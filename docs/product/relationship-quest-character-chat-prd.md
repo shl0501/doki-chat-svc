@@ -1,6 +1,6 @@
 # 관계 공략형 AI 캐릭터챗 PRD 및 구현 계획
 
-- 문서 상태: Draft v0.16
+- 문서 상태: Draft v0.17
 - 기준일: 2026-08-05
 - 작업명: Relationship Quest Chat
 - 참조 구현: `character-chat-poc`
@@ -749,11 +749,17 @@ Golden v5는 모든 PASS 시나리오의 confirmation path를
 기존 실행은 파이프라인 smoke와 회귀 근거로는 보존하되 제품 성공 검증과 production 승격
 근거로는 사용하지 않는다.
 
-#### 9.1.2 First-meeting Metric Catalog v4
+#### 9.1.2 First-meeting Metric Catalog v5
 
 이 표가 첫 만남 성공 기준의 제품 SSOT다. 수치·의미·hard gate를 바꾸려면 PRD revision,
 `metric_catalog_version`, `judge_rule_set_version`, 관련 Golden dataset version을 함께 올리고
 baseline과 candidate를 모두 새 기준으로 다시 실행해야 한다.
+
+meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 아닌 적용 delta, 새 flag,
+새 blocker — 가 하나 이상 있는 턴이다. positive meaningful turn은 그중 적용 delta 합이
+양수이고 새 blocker가 없는 턴이다. meaningful 여부는 RelationshipEngine이 파생하는
+결정론적 사실이며, assessor의 `meaningful` 필드는 turn-assessment-v1 호환을 위해
+유지하되 판정 입력으로 사용하지 않는다.
 
 | metric ID | 타입·범위 | 기준 | 역할 |
 |---|---|---|---|
@@ -1027,7 +1033,7 @@ reasoning assessor는 dialogue commit 뒤 별도로 다음 payload를 반환한�
 - impact는 Core Proof에서 턴당 최대 3개로 제한한다.
 - evidence는 짧은 관찰 근거이며 사고 과정이 아니다.
 - reason code와 magnitude 조합은 Core rule set의 허용표에 있어야 한다.
-- `meaningful`과 flag·blocker 후보는 LLM의 최종 판정이 아니며 엔진이 evidence와 rule로 재검증한다.
+- flag·blocker 후보는 LLM의 최종 판정이 아니며 엔진이 evidence와 rule로 재검증한다. `meaningful`은 엔진이 반영된 evidence에서 직접 파생하며 LLM 값은 판정에 사용하지 않는다.
 - LLM은 `scene_key` 밖으로 이동하거나 새로운 장소에서 대화를 계속하지 않는다.
 - 대사에는 내부 점수, reason code, 프롬프트, 시스템 규칙이 드러나면 안 된다.
 - `TurnAssessment`에는 dialogue와 chapter outcome을 두지 않는다.
@@ -2476,7 +2482,7 @@ Post-Core 변경 완료 조건:
 2. 첫 장면을 `CAFE_FIRST_MEETING`으로 확정할 것인가?
 3. `[대체됨 v0.13]` v0.7의 캐릭터 선제 제안 경로를 폐기한다. `PASS`는 사용자의 구체적 뮤지컬 제안과 FinalSettlementJudge가 결정한 캐릭터의 `ACCEPT | ACCEPT_WITH_CONDITION`으로 `NEXT_DATE_CONFIRMED:MUSICAL`이 파생될 때만 가능하다.
 4. Core reason code 6~8개와 `LARGE`를 허용할 reason은 무엇인가?
-5. meaningful turn, distinct positive reason, 필수 evidence와 blocker의 초기 정의는 무엇인가?
+5. `[확정 v0.17]` meaningful turn은 엔진이 실제 반영한 evidence에서 파생하는 결정론적 사실로 확정한다. positive meaningful turn은 적용 delta 합이 양수이고 새 blocker가 없는 턴이다. distinct positive reason·필수 evidence·blocker는 기존 reason code enum과 rule set의 운영 정의를 유지한다.
 6. `[대체됨 v0.13]` 축별 threshold 충돌로 판정하지 않는다. FinalSettlementJudge는 terminal
    blocker, character musical preference disclosure, positive meaningful turn 수와 reason 다양성을
    순서대로 평가한다.
