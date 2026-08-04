@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class RejectingDialogueVerifier:
+    def verify_dialogue(self, **_kwargs) -> None:
+        raise ValueError("managed prompt drift")
+
+
+def _persona():
+    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r3"
+    )
+
+
+def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "다음에 같이 뮤지컬 보러 가실래요?",
+            },
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "저는 배우마다 같은 장면이 달라지는 게 재미있더라고요.",
+            },
+        ],
+        streamed=True,
+        time_to_first_token_ms=250,
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+    )
+
+    generated = pipeline.generate_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="취미가 뭐예요?",
+        ),
+    )
+
+    assert generated.dialogue.startswith("저는 배우마다")
+    assert generated.repaired is True
+    assert generated.attempt_count == 2
+    assert generated.completion.time_to_first_token_ms == 250
+    assert client.requests[0].operation_name == "generate-character-dialogue"
+    assert client.requests[1].operation_name == "generate-character-dialogue.repair"
+
+
+def test_managed_prompt_is_verified_before_dialogue_provider_call() -> None:
+    client = StubStructuredAuthorClient([])
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        dialogue_prompt_verifier=RejectingDialogueVerifier(),
+    )
+
+    try:
+        pipeline.generate_dialogue(
+            persona=_persona(),
+            prompt_input=DialoguePromptInput(
+                chapter_id="FIRST_MEETING_CAFE",
+                scene_key="CAFE_FIRST_MEETING",
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+                history=(),
+                current_user_message="공연도 자주 보세요?",
+            ),
+        )
+    except ValueError as error:
+        assert str(error) == "managed prompt drift"
+    else:
+        raise AssertionError("managed prompt drift must stop generation")
+    assert client.requests == []
+
+
+def test_assessment_pipeline_uses_independent_contract() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [
+                    {
+                        "axis": "FAMILIARITY",
+                        "direction": "UP",
+                        "magnitude": "SMALL",
+                        "reasonCode": "RESPECTFUL_CURIOSITY",
+                        "evidence": "왜 좋아하는지 궁금해요",
+                    }
+                ],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [
+                    {
+                        "activity": "MUSICAL",
+                        "kind": "PREFERENCE_DISCLOSED",
+                        "actor": "CHARACTER",
+                        "evidence": "뮤지컬을 좋아해요",
+                    }
+                ],
+                "meaningful": True,
+            }
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient([]),
+        assessor_client=client,
+        final_dialogue_client=StubStructuredAuthorClient([]),
+    )
+
+    generated = pipeline.assess_turn(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(
+                ChatMessage(ChatRole.USER, "취미가 뭐예요?"),
+                ChatMessage(ChatRole.ASSISTANT, "뮤지컬을 좋아해요."),
+            ),
+            current_user_message="왜 좋아하는지 궁금해요.",
+            character_dialogue="뮤지컬을 좋아해요. 배우별 해석이 다르거든요.",
+        ),
+    )
+
+    assert generated.assessment.meaningful is True
+    assert generated.attempt_count == 1
+    assert client.requests[0].operation_name == "assess-character-turn"
+    assert client.requests[0].model_config_version == (
+        "assessor-gemini-3-6-flash-low-v1"
+    )
+
+
+def test_final_pipeline_pins_engine_act_in_schema_and_validation() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+                "dialogue": "좋아요. 일정이랑 작품은 같이 골라봐요.",
+            }
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient([]),
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=client,
+    )
+
+    generated = pipeline.generate_final_dialogue(
+        persona=_persona(),
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            user_proposal="다음에 같이 뮤지컬 보러 가실래요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
+            response_context="제안을 받아들이고 세부 선택은 열어 둔다.",
+        ),
+    )
+
+    assert generated.dialogue.startswith("좋아요")
+    request = client.requests[0]
+    assert request.operation_name == "generate-final-dialogue"
+    assert request.model_config_version == "final-dialogue-gemini-3-6-flash-minimal-v1"
+    assert request.response_schema["properties"]["requiredCharacterAct"] == {
+        "const": "ACCEPT_WITH_CONDITION"
+    }

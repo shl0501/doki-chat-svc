@@ -1,0 +1,14 @@
+{
+  "configVersion": "writer-gemini-3-6-flash-minimal-v1",
+  "provider": "google-gemini",
+  "endpoint": "openai-chat-completions",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "apiKeyEnv": "GEMINI_API_KEY",
+  "model": "gemini-3.6-flash",
+  "reasoningEffort": "minimal",
+  "temperature": null,
+  "maxOutputTokens": 1200,
+  "timeoutSeconds": 60,
+  "maxRetries": 0,
+  "store": false
+}

@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+
+from relationship_quest_chat.domain.objective.models import ObjectiveActivity
+
+FINAL_PROPOSAL_ROUTER_VERSION = "first-meeting-final-proposal-router-v1"
+
+
+class ProposalRoute(StrEnum):
+    NORMAL_CHAT = "NORMAL_CHAT"
+    FINAL_PROPOSAL = "FINAL_PROPOSAL"
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalRouteDecision:
+    route: ProposalRoute
+    activity: ObjectiveActivity | None = None
+    evidence: str | None = None
+
+
+_MUSICAL = re.compile(r"뮤지컬")
+_SHARED_PARTICIPATION = re.compile(r"(?:같이|함께|저랑|우리(?:\s*둘)?|데이트)")
+_INVITATION_END = re.compile(
+    r"(?:보러\s*(?:가실래요|갈래요|갈까요|가요|가자)|"
+    r"(?:보실래요|볼래요|볼까요|봐요|보자)|"
+    r"뮤지컬(?:은|이)?\s*어때요|"
+    r"볼\s*수\s*있을까요)\s*[?.!~]*$"
+)
+
+
+class FinalProposalRouter:
+    """High-precision, zero-provider-latency router for explicit musical invitations.
+
+    Ambiguous references intentionally remain normal chat until a learned router has its own
+    Golden set. A client can also send an explicit proposal action using the same route contract.
+    """
+
+    def route(self, user_message: str) -> ProposalRouteDecision:
+        message = user_message.strip()
+        if not message:
+            raise ValueError("user message must not be empty")
+        if (
+            _MUSICAL.search(message)
+            and _SHARED_PARTICIPATION.search(message)
+            and _INVITATION_END.search(message)
+        ):
+            return ProposalRouteDecision(
+                route=ProposalRoute.FINAL_PROPOSAL,
+                activity=ObjectiveActivity.MUSICAL,
+                evidence=message,
+            )
+        return ProposalRouteDecision(route=ProposalRoute.NORMAL_CHAT)
+
+
+__all__ = [
+    "FINAL_PROPOSAL_ROUTER_VERSION",
+    "FinalProposalRouter",
+    "ProposalRoute",
+    "ProposalRouteDecision",
+]

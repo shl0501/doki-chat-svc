@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import hashlib
+from dataclasses import replace
+
+from relationship_quest_chat.domain.topic.models import (
+    TOPIC_EVENT_RULE_SET_VERSION,
+    TopicActor,
+    TopicEventCandidate,
+    TopicEventLedger,
+    TopicEventRecord,
+)
+
+
+class TopicEventRuleViolation(ValueError):
+    """Raised when a topic event is not contiguous or grounded in committed dialogue."""
+
+
+class TopicEventEngine:
+    rule_set_version = TOPIC_EVENT_RULE_SET_VERSION
+
+    def apply(
+        self,
+        *,
+        run_id: str,
+        turn_no: int,
+        ledger: TopicEventLedger,
+        candidates: tuple[TopicEventCandidate, ...],
+        character_dialogue: str,
+    ) -> TopicEventLedger:
+        if run_id != ledger.run_id:
+            raise TopicEventRuleViolation("topic run_id does not match ledger")
+        if ledger.rule_set_version != self.rule_set_version:
+            raise TopicEventRuleViolation("topic rule set version differs")
+        if turn_no != ledger.processed_turns + 1:
+            raise TopicEventRuleViolation(
+                f"expected topic turn {ledger.processed_turns + 1}, got {turn_no}"
+            )
+        source = character_dialogue.strip()
+        if not source:
+            raise TopicEventRuleViolation("topic source dialogue must not be empty")
+        records: list[TopicEventRecord] = []
+        for candidate in candidates:
+            if candidate.actor is not TopicActor.CHARACTER:
+                raise TopicEventRuleViolation("first-meeting topic actor must be CHARACTER")
+            evidence = candidate.evidence.strip()
+            if evidence not in source:
+                raise TopicEventRuleViolation(
+                    "topic evidence must be an exact substring of character dialogue"
+                )
+            records.append(
+                TopicEventRecord(
+                    run_id=run_id,
+                    turn_no=turn_no,
+                    rule_set_version=self.rule_set_version,
+                    activity=candidate.activity,
+                    kind=candidate.kind,
+                    actor=candidate.actor,
+                    evidence=evidence,
+                    source_message_digest=hashlib.sha256(source.encode()).hexdigest(),
+                )
+            )
+        return replace(
+            ledger,
+            processed_turns=turn_no,
+            records=(*ledger.records, *records),
+        )

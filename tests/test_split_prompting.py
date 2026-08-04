@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.domain.chapter.models import (
+    ChapterOutcome,
+    MeetingContext,
+)
+from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.split import (
+    ASSESSOR_PROMPT_VERSION,
+    DIALOGUE_PROMPT_VERSION,
+    FINAL_DIALOGUE_PROMPT_VERSION,
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+    SplitPromptCompiler,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _persona():
+    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r3"
+    )
+
+
+def _history() -> tuple[ChatMessage, ...]:
+    return (
+        ChatMessage(ChatRole.USER, "표지 디자인은 어떤 식으로 시작하세요?"),
+        ChatMessage(ChatRole.ASSISTANT, "먼저 책에서 오래 남는 문장을 찾아봐요."),
+    )
+
+
+def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="공연도 자주 보세요?",
+        ),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == DIALOGUE_PROMPT_VERSION
+    assert "played by you" in wire
+    assert "CHARACTER_CANON" in wire
+    assert "캐릭터가 먼저 다음 만남" in wire
+    assert "character-dialogue-v1" in wire
+    assert "FAMILIARITY" not in wire
+    assert "OFFER_ALLOWED" not in wire
+    assert "meaningful" not in wire
+    assert "objectiveEventCandidates" not in wire
+    assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "공연도 자주 보세요?")
+
+
+def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority() -> None:
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            history=_history(),
+            current_user_message="왜 좋아하는지 궁금해요.",
+            character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
+        ),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == ASSESSOR_PROMPT_VERSION
+    assert "turn-assessment-v1" in wire
+    assert "왜 좋아하는지 궁금해요." in wire
+    assert "배우마다 같은 장면" in wire
+    assert "positiveMeaningfulTurns" not in wire
+    assert "chapterOutcome" not in wire
+    assert "objectiveEventCandidates" not in wire
+
+
+def test_final_prompt_receives_fixed_act_without_relationship_scores() -> None:
+    compiled = SplitPromptCompiler().compile_final_dialogue(
+        persona=_persona(),
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            user_proposal="다음에 같이 뮤지컬 보러 가실래요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
+            response_context="관람 의사는 받아들이고 작품과 일정 선택은 열어 둔다.",
+        ),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == FINAL_DIALOGUE_PROMPT_VERSION
+    assert "ACCEPT_WITH_CONDITION" in wire
+    assert "final-chapter-dialogue-v1" in wire
+    assert "관람 의사는 받아들이고" in wire
+    assert "FAMILIARITY" not in wire
+    assert "positiveMeaningfulTurns" not in wire
+
+
+@pytest.mark.parametrize(
+    ("version", "effort", "max_output_tokens"),
+    [
+        ("dialogue-gemini-3-6-flash-minimal-v1", "minimal", 600),
+        ("assessor-gemini-3-6-flash-low-v1", "low", 1200),
+        ("final-dialogue-gemini-3-6-flash-minimal-v1", "minimal", 600),
+    ],
+)
+def test_split_model_configs_are_independently_pinned(
+    version: str, effort: str, max_output_tokens: int
+) -> None:
+    config = LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(version)
+
+    assert config.model == "gemini-3.6-flash"
+    assert config.reasoning_effort == effort
+    assert config.max_output_tokens == max_output_tokens

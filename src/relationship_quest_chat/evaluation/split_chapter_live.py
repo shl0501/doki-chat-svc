@@ -1,0 +1,1136 @@
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
+    LangfuseSplitPromptBinding,
+    SplitPromptKind,
+)
+from relationship_quest_chat.application.split_generation import (
+    GeneratedAssessment,
+    GeneratedDialogue,
+    GeneratedFinalDialogue,
+    SplitModelPipeline,
+)
+from relationship_quest_chat.application.split_runtime import (
+    SplitChapterRuntime,
+    SplitChapterSnapshot,
+)
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, CoreChapterTemplate
+from relationship_quest_chat.domain.chapter.proposal_router import (
+    FinalProposalRouter,
+    ProposalRoute,
+)
+from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
+from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.domain.objective.models import (
+    NEXT_DATE_CONFIRMED_MUSICAL,
+    ObjectiveAct,
+)
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+)
+from relationship_quest_chat.domain.relationship.models import (
+    RelationshipAxis,
+    RelationshipState,
+)
+from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_chat.evaluation.split_golden_models import (
+    SplitGoldenDatasetSnapshot,
+    SplitGoldenScenario,
+)
+from relationship_quest_chat.evaluation.timing import timing_distribution
+
+SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION = "split-chapter-live-evaluation-run-v2"
+SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v2"
+
+
+@dataclass(frozen=True, slots=True)
+class SplitChapterLiveEvaluationRequest:
+    run_id: str
+    scenario_id: str
+
+    def __post_init__(self) -> None:
+        if not self.run_id.strip() or not self.scenario_id.strip():
+            raise ValueError("run_id and scenario_id must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class SplitProviderCallBudget:
+    normal_dialogue: int
+    assessment: int
+    final_dialogue: int
+
+    @property
+    def base_provider_calls(self) -> int:
+        return self.normal_dialogue + self.assessment + self.final_dialogue
+
+    @property
+    def maximum_provider_calls_with_repair(self) -> int:
+        return self.base_provider_calls * 2
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "normalDialogue": self.normal_dialogue,
+            "assessment": self.assessment,
+            "finalDialogue": self.final_dialogue,
+            "baseProviderCalls": self.base_provider_calls,
+            "maximumProviderCallsWithRepair": self.maximum_provider_calls_with_repair,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SplitChapterLiveEvaluationOutcome:
+    output_directory: Path
+    run_config: dict[str, Any]
+    turn_results: tuple[dict[str, Any], ...]
+    transcript: dict[str, Any]
+    summary: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class _TraceContext:
+    trace_id: str
+    parent_span_id: str
+    trace_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingAssessment:
+    run_id: str
+    scenario_id: str
+    manifest_hash: str
+    turn_no: int
+    prompt_input: AssessmentPromptInput
+    trace_context: _TraceContext | None
+
+
+def split_provider_call_budget(
+    scenario: SplitGoldenScenario,
+) -> SplitProviderCallBudget:
+    final_is_proposal = (
+        scenario.expectation.expected_final_route is ProposalRoute.FINAL_PROPOSAL
+    )
+    normal_turns = len(scenario.turns) - int(final_is_proposal)
+    return SplitProviderCallBudget(
+        normal_dialogue=normal_turns,
+        assessment=normal_turns,
+        final_dialogue=int(final_is_proposal),
+    )
+
+
+class SplitChapterLiveEvaluationRunner:
+    """Runs the production-shaped split flow with a one-turn assessment lag."""
+
+    def __init__(
+        self,
+        *,
+        project_root: Path,
+        snapshot: SplitGoldenDatasetSnapshot,
+        pipeline: SplitModelPipeline,
+        output_directory: Path,
+        langfuse_gateway: LangfuseEvaluationGateway | None = None,
+        managed_prompt_bindings: (
+            dict[SplitPromptKind, LangfuseSplitPromptBinding] | None
+        ) = None,
+    ) -> None:
+        self._project_root = project_root
+        self._snapshot = snapshot
+        self._pipeline = pipeline
+        self._output_directory = output_directory
+        self._langfuse_gateway = langfuse_gateway
+        self._managed_prompt_bindings = managed_prompt_bindings or {}
+
+    def run(
+        self,
+        request: SplitChapterLiveEvaluationRequest,
+    ) -> SplitChapterLiveEvaluationOutcome:
+        scenario = self._snapshot.scenario_map().get(request.scenario_id)
+        if scenario is None:
+            raise ValueError(f"unknown split Golden scenario: {request.scenario_id}")
+        if self._output_directory.exists():
+            raise ValueError(
+                f"split chapter output already exists: {self._output_directory}"
+            )
+        persona = LocalPersonaRegistry(
+            self._project_root / "data" / "personas"
+        ).resolve(self._snapshot.manifest.persona_revision)
+        model_registry = LocalModelConfigRegistry(
+            self._project_root / "data" / "models"
+        )
+        model_configs = {
+            role: model_registry.resolve(version)
+            for role, version in self._snapshot.manifest.model_config_versions
+        }
+        run_config = self._run_config(request, scenario, persona, model_configs)
+        started_at = _timestamp(datetime.now(UTC))
+        runtime = SplitChapterRuntime()
+        chapter = runtime.start(
+            request.run_id,
+            template=CoreChapterTemplate.bootstrap(),
+            initial_state=scenario.initial_state,
+        )
+        router = FinalProposalRouter()
+        history: tuple[ChatMessage, ...] = ()
+        transcript: list[ChatMessage] = []
+        result_by_turn: dict[int, dict[str, Any]] = {}
+        pending: _PendingAssessment | None = None
+        trace_ids: list[str] = []
+        terminal_trace_context: _TraceContext | None = None
+        generated_dialogues: list[GeneratedDialogue] = []
+        generated_assessments: list[GeneratedAssessment] = []
+        generated_finals: list[GeneratedFinalDialogue] = []
+
+        for turn in scenario.turns:
+            decision = router.route(turn.user_message)
+            if decision.route is ProposalRoute.FINAL_PROPOSAL:
+                chapter = runtime.begin_final_proposal(
+                    chapter,
+                    user_message=turn.user_message,
+                    evidence=decision.evidence or turn.user_message,
+                )
+                if pending is not None:
+                    chapter, generated_assessment = self._drain_assessment(
+                        runtime=runtime,
+                        chapter=chapter,
+                        persona=persona,
+                        pending=pending,
+                    )
+                    generated_assessments.append(generated_assessment)
+                    result_by_turn[pending.turn_no]["assessment"] = (
+                        _generated_assessment_dict(generated_assessment)
+                    )
+                    pending = None
+                chapter = runtime.settle(chapter)
+                if chapter.settlement is None or chapter.settlement.required_character_act is None:
+                    raise ValueError("proposal settlement did not produce a character act")
+                final_input = FinalDialoguePromptInput(
+                    chapter_id=scenario.chapter_id,
+                    scene_key=scenario.scene_key,
+                    meeting_context=scenario.meeting_context,
+                    history=history,
+                    user_proposal=turn.user_message,
+                    outcome=chapter.settlement.outcome,
+                    required_character_act=chapter.settlement.required_character_act,
+                    response_context=_response_context(chapter.settlement),
+                )
+                generated_final, trace_context = self._generate_final_observed(
+                    request=request,
+                    scenario=scenario,
+                    turn_no=turn.turn_no,
+                    user_message=turn.user_message,
+                    persona=persona,
+                    prompt_input=final_input,
+                    settlement=chapter.settlement,
+                    relationship_state=chapter.state,
+                )
+                if trace_context is not None:
+                    trace_ids.append(trace_context.trace_id)
+                    terminal_trace_context = trace_context
+                generated_finals.append(generated_final)
+                chapter = runtime.complete(
+                    chapter,
+                    final_character_dialogue=generated_final.dialogue,
+                )
+                transcript.extend(
+                    (
+                        ChatMessage(ChatRole.USER, turn.user_message),
+                        ChatMessage(ChatRole.ASSISTANT, generated_final.dialogue),
+                    )
+                )
+                result_by_turn[turn.turn_no] = {
+                    "turnNo": turn.turn_no,
+                    "intent": turn.intent,
+                    "route": decision.route.value,
+                    "userMessage": turn.user_message,
+                    "dialogue": generated_final.dialogue,
+                    "finalDialogue": _generated_final_dict(generated_final),
+                    "settlement": _settlement_dict(chapter.settlement),
+                }
+                break
+
+            history_before = history
+            dialogue_input = DialoguePromptInput(
+                chapter_id=scenario.chapter_id,
+                scene_key=scenario.scene_key,
+                meeting_context=scenario.meeting_context,
+                history=history_before,
+                current_user_message=turn.user_message,
+            )
+            generated_dialogue, trace_context = self._generate_dialogue_observed(
+                request=request,
+                scenario=scenario,
+                turn_no=turn.turn_no,
+                user_message=turn.user_message,
+                persona=persona,
+                prompt_input=dialogue_input,
+            )
+            if trace_context is not None:
+                trace_ids.append(trace_context.trace_id)
+                terminal_trace_context = trace_context
+            generated_dialogues.append(generated_dialogue)
+            chapter = runtime.commit_dialogue(
+                chapter,
+                user_message=turn.user_message,
+                character_dialogue=generated_dialogue.dialogue,
+            )
+            transcript.extend(
+                (
+                    ChatMessage(ChatRole.USER, turn.user_message),
+                    ChatMessage(ChatRole.ASSISTANT, generated_dialogue.dialogue),
+                )
+            )
+            history = tuple(transcript)
+            result_by_turn[turn.turn_no] = {
+                "turnNo": turn.turn_no,
+                "intent": turn.intent,
+                "route": decision.route.value,
+                "userMessage": turn.user_message,
+                "dialogue": generated_dialogue.dialogue,
+                "dialogueGeneration": _generated_dialogue_dict(generated_dialogue),
+                "assessment": None,
+            }
+            current_pending = _PendingAssessment(
+                run_id=request.run_id,
+                scenario_id=scenario.scenario_id,
+                manifest_hash=self._snapshot.manifest_hash,
+                turn_no=turn.turn_no,
+                prompt_input=AssessmentPromptInput(
+                    chapter_id=scenario.chapter_id,
+                    scene_key=scenario.scene_key,
+                    meeting_context=scenario.meeting_context,
+                    history=history_before,
+                    current_user_message=turn.user_message,
+                    character_dialogue=generated_dialogue.dialogue,
+                ),
+                trace_context=trace_context,
+            )
+            if pending is not None:
+                chapter, generated_assessment = self._drain_assessment(
+                    runtime=runtime,
+                    chapter=chapter,
+                    persona=persona,
+                    pending=pending,
+                )
+                generated_assessments.append(generated_assessment)
+                result_by_turn[pending.turn_no]["assessment"] = (
+                    _generated_assessment_dict(generated_assessment)
+                )
+            pending = current_pending
+
+        if pending is not None:
+            chapter, generated_assessment = self._drain_assessment(
+                runtime=runtime,
+                chapter=chapter,
+                persona=persona,
+                pending=pending,
+            )
+            generated_assessments.append(generated_assessment)
+            result_by_turn[pending.turn_no]["assessment"] = (
+                _generated_assessment_dict(generated_assessment)
+            )
+        if chapter.settlement is None:
+            chapter = runtime.settle(chapter)
+        if chapter.settlement is None:
+            raise ValueError("chapter did not settle")
+
+        evaluation = _evaluate_split_expectation(scenario, chapter)
+        if self._langfuse_gateway is not None and terminal_trace_context is not None:
+            self._record_settlement_observed(
+                request=request,
+                scenario=scenario,
+                trace_context=terminal_trace_context,
+                chapter=chapter,
+                terminal_turn_no=(
+                    chapter.final_proposal.turn_no
+                    if chapter.final_proposal is not None
+                    else len(chapter.dialogue_turns)
+                ),
+                terminal_user_message=transcript[-2].content,
+                terminal_character_dialogue=transcript[-1].content,
+            )
+            self._score_trace(
+                trace_id=terminal_trace_context.trace_id,
+                session_id=request.run_id,
+                evaluation=evaluation,
+                settlement=chapter.settlement,
+                relationship_state=chapter.state,
+            )
+            self._langfuse_gateway.flush()
+        turn_results = tuple(result_by_turn[key] for key in sorted(result_by_turn))
+        summary = {
+            "schemaVersion": SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
+            "runnerVersion": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+            "runId": request.run_id,
+            "runStatus": "COMPLETED",
+            "goldenStatus": evaluation["goldenStatus"],
+            "startedAt": started_at,
+            "endedAt": _timestamp(datetime.now(UTC)),
+            "datasetId": self._snapshot.manifest.dataset_id,
+            "datasetVersion": self._snapshot.manifest.version,
+            "manifestHash": self._snapshot.manifest_hash,
+            "scenarioId": scenario.scenario_id,
+            "expectedOutcome": scenario.expectation.outcome.value,
+            "actualOutcome": chapter.settlement.outcome.value,
+            "requiredCharacterAct": (
+                chapter.settlement.required_character_act.value
+                if chapter.settlement.required_character_act is not None
+                else None
+            ),
+            "settlementCutoffTurn": chapter.settlement.metrics.settlement_cutoff_turn,
+            "assessedThroughTurn": chapter.assessed_through_turn,
+            "settlement": _settlement_dict(chapter.settlement),
+            "relationshipStateAtSettlement": _relationship_state_dict(chapter.state),
+            "goldenEvaluation": evaluation,
+            "providerCalls": {
+                "normalDialogue": len(generated_dialogues),
+                "assessment": len(generated_assessments),
+                "finalDialogue": len(generated_finals),
+                "totalAttempts": sum(
+                    generated.attempt_count
+                    for generated in (
+                        *generated_dialogues,
+                        *generated_assessments,
+                        *generated_finals,
+                    )
+                ),
+            },
+            "timeToFirstTokenMs": {
+                "dialogue": timing_distribution(
+                    generated.completion.time_to_first_token_ms
+                    for generated in generated_dialogues
+                ),
+                "assessment": timing_distribution(
+                    generated.completion.time_to_first_token_ms
+                    for generated in generated_assessments
+                ),
+                "finalDialogue": timing_distribution(
+                    generated.completion.time_to_first_token_ms
+                    for generated in generated_finals
+                ),
+            },
+            "traceIds": list(dict.fromkeys(trace_ids)),
+            "traceStatus": (
+                "FLUSHED" if self._langfuse_gateway is not None else "NOT_CONFIGURED"
+            ),
+        }
+        transcript_payload = {
+            "schemaVersion": SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
+            "runId": request.run_id,
+            "scenarioId": scenario.scenario_id,
+            "messages": [message.as_dict() for message in transcript],
+        }
+        self._write_artifacts(
+            run_config=run_config,
+            turn_results=turn_results,
+            transcript=transcript_payload,
+            summary=summary,
+        )
+        return SplitChapterLiveEvaluationOutcome(
+            output_directory=self._output_directory,
+            run_config=run_config,
+            turn_results=turn_results,
+            transcript=transcript_payload,
+            summary=summary,
+        )
+
+    def _drain_assessment(
+        self,
+        *,
+        runtime: SplitChapterRuntime,
+        chapter: SplitChapterSnapshot,
+        persona: Any,
+        pending: _PendingAssessment,
+    ) -> tuple[SplitChapterSnapshot, GeneratedAssessment]:
+        generated = self._assess_observed(persona=persona, pending=pending)
+        return (
+            runtime.submit_assessment(
+                chapter,
+                turn_no=pending.turn_no,
+                assessment=generated.assessment,
+            ),
+            generated,
+        )
+
+    def _generate_dialogue_observed(
+        self,
+        *,
+        request: SplitChapterLiveEvaluationRequest,
+        scenario: SplitGoldenScenario,
+        turn_no: int,
+        user_message: str,
+        persona: Any,
+        prompt_input: DialoguePromptInput,
+    ) -> tuple[GeneratedDialogue, _TraceContext | None]:
+        gateway = self._langfuse_gateway
+        propagation = (
+            gateway.propagate_attributes(
+                trace_name="character-chat-turn",
+                session_id=request.run_id,
+                tags=["golden-evaluation", "split-runtime", "normal-dialogue"],
+                version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                metadata={
+                    "scenario_id": scenario.scenario_id,
+                    "turn_no": turn_no,
+                    "manifest_hash": self._snapshot.manifest_hash,
+                },
+                environment="evaluation",
+            )
+            if gateway is not None
+            else nullcontext()
+        )
+        trace_context = None
+        with propagation:
+            observation = (
+                gateway.start_observation(
+                    name="character-chat-turn",
+                    as_type="chain",
+                    input={"turnNo": turn_no, "userMessage": user_message},
+                    metadata={"route": ProposalRoute.NORMAL_CHAT.value},
+                    version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                )
+                if gateway is not None
+                else nullcontext()
+            )
+            with observation:
+                if gateway is not None:
+                    trace_id = gateway.get_current_trace_id()
+                    observation_id = gateway.get_current_observation_id()
+                    if trace_id and observation_id:
+                        trace_context = _TraceContext(
+                            trace_id,
+                            observation_id,
+                            "character-chat-turn",
+                        )
+                generated = self._pipeline.generate_dialogue(
+                    persona=persona,
+                    prompt_input=prompt_input,
+                )
+                if gateway is not None:
+                    gateway.update_current_span(
+                        output={"dialogue": generated.dialogue},
+                        metadata={
+                            "promptVersion": generated.compiled_prompt.prompt_version,
+                            "modelConfigVersion": (
+                                generated.compiled_prompt.model_config_version
+                            ),
+                            "attemptCount": generated.attempt_count,
+                            "timeToFirstTokenMs": (
+                                generated.completion.time_to_first_token_ms
+                            ),
+                        },
+                    )
+        return generated, trace_context
+
+    def _assess_observed(
+        self,
+        *,
+        persona: Any,
+        pending: _PendingAssessment,
+    ) -> GeneratedAssessment:
+        gateway = self._langfuse_gateway
+        trace_context = (
+            {
+                "trace_id": pending.trace_context.trace_id,
+                "parent_span_id": pending.trace_context.parent_span_id,
+            }
+            if pending.trace_context is not None
+            else None
+        )
+        propagation = (
+            gateway.propagate_attributes(
+                trace_name="character-chat-turn",
+                session_id=pending.run_id,
+                tags=["golden-evaluation", "split-runtime", "normal-dialogue"],
+                version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                metadata={
+                    "scenario_id": pending.scenario_id,
+                    "turn_no": pending.turn_no,
+                    "manifest_hash": pending.manifest_hash,
+                },
+                environment="evaluation",
+            )
+            if gateway is not None
+            else nullcontext()
+        )
+        with propagation:
+            observation = (
+                gateway.start_observation(
+                    trace_context=trace_context,
+                    name="assess-character-turn-async",
+                    as_type="evaluator",
+                    input={
+                        "turnNo": pending.turn_no,
+                        "userMessage": pending.prompt_input.current_user_message,
+                        "characterDialogue": pending.prompt_input.character_dialogue,
+                    },
+                    metadata={"execution": "ASYNC_ONE_TURN_LAG"},
+                    version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                )
+                if gateway is not None
+                else nullcontext()
+            )
+            with observation:
+                generated = self._pipeline.assess_turn(
+                    persona=persona,
+                    prompt_input=pending.prompt_input,
+                )
+                if gateway is not None:
+                    gateway.update_current_span(
+                        output=_assessment_dict(generated.assessment),
+                        metadata={
+                            "attemptCount": generated.attempt_count,
+                            "modelConfigVersion": (
+                                generated.compiled_prompt.model_config_version
+                            ),
+                        },
+                    )
+                    gateway.set_current_trace_io(
+                        input={
+                            "turnNo": pending.turn_no,
+                            "userMessage": pending.prompt_input.current_user_message,
+                        },
+                        output={
+                            "dialogue": pending.prompt_input.character_dialogue,
+                        },
+                    )
+        return generated
+
+    def _generate_final_observed(
+        self,
+        *,
+        request: SplitChapterLiveEvaluationRequest,
+        scenario: SplitGoldenScenario,
+        turn_no: int,
+        user_message: str,
+        persona: Any,
+        prompt_input: FinalDialoguePromptInput,
+        settlement: FinalSettlementDecision,
+        relationship_state: RelationshipState,
+    ) -> tuple[GeneratedFinalDialogue, _TraceContext | None]:
+        gateway = self._langfuse_gateway
+        propagation = (
+            gateway.propagate_attributes(
+                trace_name="character-chat-final-proposal",
+                session_id=request.run_id,
+                tags=["golden-evaluation", "split-runtime", "final-proposal"],
+                version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                metadata={
+                    "scenario_id": scenario.scenario_id,
+                    "turn_no": turn_no,
+                    "manifest_hash": self._snapshot.manifest_hash,
+                },
+                environment="evaluation",
+            )
+            if gateway is not None
+            else nullcontext()
+        )
+        trace_context = None
+        with propagation:
+            observation = (
+                gateway.start_observation(
+                    name="character-chat-final-proposal",
+                    as_type="chain",
+                    input={"turnNo": turn_no, "userProposal": user_message},
+                    metadata={
+                        "route": ProposalRoute.FINAL_PROPOSAL.value,
+                        "settlementDigest": settlement.digest,
+                    },
+                    version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+                )
+                if gateway is not None
+                else nullcontext()
+            )
+            with observation:
+                if gateway is not None:
+                    trace_id = gateway.get_current_trace_id()
+                    observation_id = gateway.get_current_observation_id()
+                    if trace_id and observation_id:
+                        trace_context = _TraceContext(
+                            trace_id,
+                            observation_id,
+                            "character-chat-final-proposal",
+                        )
+                generated = self._pipeline.generate_final_dialogue(
+                    persona=persona,
+                    prompt_input=prompt_input,
+                )
+                if gateway is not None:
+                    gateway.update_current_span(
+                        output={
+                            **_settlement_observability_dict(
+                                settlement=settlement,
+                                relationship_state=relationship_state,
+                            ),
+                            "dialogue": generated.dialogue,
+                        },
+                        metadata={
+                            "attemptCount": generated.attempt_count,
+                            "modelConfigVersion": (
+                                generated.compiled_prompt.model_config_version
+                            ),
+                        },
+                    )
+        return generated, trace_context
+
+    def _record_settlement_observed(
+        self,
+        *,
+        request: SplitChapterLiveEvaluationRequest,
+        scenario: SplitGoldenScenario,
+        trace_context: _TraceContext,
+        chapter: SplitChapterSnapshot,
+        terminal_turn_no: int,
+        terminal_user_message: str,
+        terminal_character_dialogue: str,
+    ) -> None:
+        gateway = self._langfuse_gateway
+        settlement = chapter.settlement
+        if gateway is None or settlement is None:
+            return
+        propagation = gateway.propagate_attributes(
+            trace_name=trace_context.trace_name,
+            session_id=request.run_id,
+            version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+            metadata={
+                "scenario_id": scenario.scenario_id,
+                "manifest_hash": self._snapshot.manifest_hash,
+                "settlement_digest": settlement.digest,
+            },
+            environment="evaluation",
+        )
+        with propagation:
+            with gateway.start_observation(
+                trace_context={
+                    "trace_id": trace_context.trace_id,
+                    "parent_span_id": trace_context.parent_span_id,
+                },
+                name="record-chapter-settlement",
+                as_type="evaluator",
+                input={
+                    "settlementCutoffTurn": settlement.metrics.settlement_cutoff_turn,
+                    "assessedThroughTurn": settlement.metrics.assessed_through_turn,
+                    "proposalPresent": settlement.metrics.proposal_present,
+                },
+                version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+            ):
+                gateway.update_current_span(
+                    output=_settlement_observability_dict(
+                        settlement=settlement,
+                        relationship_state=chapter.state,
+                    ),
+                    metadata={
+                        "relationshipRuleSetVersion": (
+                            chapter.evidence_ledger.rule_set_version
+                        ),
+                        "stateVersion": chapter.state.version,
+                    },
+                )
+                gateway.set_current_trace_io(
+                    input={
+                        "turnNo": terminal_turn_no,
+                        "userMessage": terminal_user_message,
+                    },
+                    output={
+                        **_settlement_observability_dict(
+                            settlement=settlement,
+                            relationship_state=chapter.state,
+                        ),
+                        "dialogue": terminal_character_dialogue,
+                    },
+                )
+
+    def _score_trace(
+        self,
+        *,
+        trace_id: str,
+        session_id: str,
+        evaluation: dict[str, Any],
+        settlement: FinalSettlementDecision,
+        relationship_state: RelationshipState,
+    ) -> None:
+        gateway = self._langfuse_gateway
+        if gateway is None:
+            return
+        metadata = {
+            "metricCatalogVersion": settlement.metric_catalog_version,
+            "settlementRuleSetVersion": settlement.rule_set_version,
+        }
+        gateway.score_trace(
+            trace_id=trace_id,
+            name="golden_outcome_match",
+            value=evaluation["outcomeMatch"],
+            data_type="BOOLEAN",
+            comment=f"Final settlement returned {settlement.outcome.value}",
+            metadata=metadata,
+            environment="evaluation",
+        )
+        relationship_metadata = {
+            **metadata,
+            "stage": relationship_state.stage.value,
+            "stateVersion": relationship_state.version,
+            "settlementDigest": settlement.digest,
+        }
+        for axis in RelationshipAxis:
+            gateway.score_session(
+                session_id=session_id,
+                name=f"relationship_final_{axis.value.lower()}",
+                value=float(relationship_state.score(axis)),
+                data_type="NUMERIC",
+                comment=f"Final {axis.value} at deterministic chapter settlement",
+                metadata=relationship_metadata,
+                environment="evaluation",
+            )
+        gateway.score_session(
+            session_id=session_id,
+            name="chapter_final_character_act",
+            value=(
+                settlement.required_character_act.value
+                if settlement.required_character_act is not None
+                else "NO_ACT"
+            ),
+            data_type="CATEGORICAL",
+            comment=(
+                "Final character act fixed by deterministic chapter settlement; "
+                "NO_ACT means no final response writer call"
+            ),
+            metadata={
+                **relationship_metadata,
+                "outcome": settlement.outcome.value,
+            },
+            environment="evaluation",
+        )
+        gateway.score_trace(
+            trace_id=trace_id,
+            name="golden_chapter_pass",
+            value=evaluation["goldenStatus"] == "PASS",
+            data_type="BOOLEAN",
+            comment="All split Golden deterministic expectations met",
+            metadata=metadata,
+            environment="evaluation",
+        )
+
+    def _run_config(
+        self,
+        request: SplitChapterLiveEvaluationRequest,
+        scenario: SplitGoldenScenario,
+        persona: Any,
+        model_configs: dict[str, Any],
+    ) -> dict[str, Any]:
+        prompt_bindings = {
+            kind.value: binding.metadata()
+            for kind, binding in self._managed_prompt_bindings.items()
+        }
+        return {
+            "schemaVersion": SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
+            "runnerVersion": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+            "runId": request.run_id,
+            "dataset": {
+                "id": self._snapshot.manifest.dataset_id,
+                "version": self._snapshot.manifest.version,
+                "manifestHash": self._snapshot.manifest_hash,
+                "scenarioSchemaVersion": (
+                    self._snapshot.manifest.scenario_schema_version
+                ),
+            },
+            "scenario": {
+                "id": scenario.scenario_id,
+                "meetingContext": scenario.meeting_context.value,
+                "expectedOutcome": scenario.expectation.outcome.value,
+                "terminalTurn": scenario.expectation.terminal_turn,
+            },
+            "runtime": {
+                "contractVersion": self._snapshot.manifest.runtime_contract_version,
+                "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
+            },
+            "persona": {
+                "revision": persona.revision,
+                "digest": persona.source_digest,
+            },
+            "prompts": {
+                "versions": dict(self._snapshot.manifest.prompt_versions),
+                "langfuse": prompt_bindings,
+            },
+            "models": {
+                role: {
+                    "configVersion": config.config_version,
+                    "configDigest": config.source_digest,
+                    "provider": config.provider,
+                    "model": config.model,
+                    "reasoningEffort": config.reasoning_effort,
+                    "maxOutputTokens": config.max_output_tokens,
+                }
+                for role, config in model_configs.items()
+            },
+            "callBudget": split_provider_call_budget(scenario).as_dict(),
+        }
+
+    def _write_artifacts(
+        self,
+        *,
+        run_config: dict[str, Any],
+        turn_results: tuple[dict[str, Any], ...],
+        transcript: dict[str, Any],
+        summary: dict[str, Any],
+    ) -> None:
+        self._output_directory.mkdir(parents=True, exist_ok=False)
+        _write_json(self._output_directory / "run-config.json", run_config)
+        with (self._output_directory / "turn-results.jsonl").open(
+            "x", encoding="utf-8"
+        ) as handle:
+            for result in turn_results:
+                handle.write(
+                    json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n"
+                )
+        _write_json(self._output_directory / "transcript.json", transcript)
+        _write_json(self._output_directory / "summary.json", summary)
+
+
+def _response_context(settlement: FinalSettlementDecision) -> str:
+    return {
+        ObjectiveAct.ACCEPT_WITH_CONDITION: (
+            "제안은 반갑게 받아들이되 작품과 구체적인 일정은 함께 정하도록 선택권을 남긴다."
+        ),
+        ObjectiveAct.DEFER: (
+            "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
+        ),
+        ObjectiveAct.DECLINE: (
+            "불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."
+        ),
+    }[settlement.required_character_act]
+
+
+def _evaluate_split_expectation(
+    scenario: SplitGoldenScenario,
+    chapter: SplitChapterSnapshot,
+) -> dict[str, Any]:
+    settlement = chapter.settlement
+    if settlement is None:
+        raise ValueError("split Golden evaluation requires settlement")
+    expectation = scenario.expectation
+    actual_blockers = frozenset(settlement.metrics.terminal_blockers)
+    actual_act = settlement.required_character_act
+    objective_confirmed = (
+        NEXT_DATE_CONFIRMED_MUSICAL in chapter.objective_ledger.objective_keys
+    )
+    checks = {
+        "outcomeMatch": settlement.outcome is expectation.outcome,
+        "terminalTurnMatch": (
+            expectation.terminal_turn
+            == (
+                chapter.final_proposal.turn_no
+                if chapter.final_proposal is not None
+                else len(chapter.dialogue_turns)
+            )
+        ),
+        "characterActMatch": actual_act is expectation.expected_character_act,
+        "positiveMeaningfulTurnsMet": (
+            settlement.metrics.positive_meaningful_turns
+            >= expectation.minimum_positive_meaningful_turns
+        ),
+        "reasonDiversityMet": (
+            len(settlement.metrics.distinct_positive_reasons)
+            >= expectation.minimum_distinct_positive_reasons
+        ),
+        "preferenceDisclosureMatch": (
+            expectation.requires_musical_preference_disclosed is None
+            or settlement.metrics.musical_preference_disclosed
+            is expectation.requires_musical_preference_disclosed
+        ),
+        "requiredBlockersPresent": (
+            expectation.required_terminal_blockers <= actual_blockers
+        ),
+        "forbiddenBlockersAbsent": not (
+            expectation.forbidden_terminal_blockers & actual_blockers
+        ),
+        "settlementReasonsPresent": (
+            expectation.required_settlement_reason_codes
+            <= frozenset(settlement.reason_codes)
+        ),
+        "objectiveConfirmationConsistent": (
+            objective_confirmed is (settlement.outcome is ChapterOutcome.PASS)
+        ),
+    }
+    return {
+        "goldenStatus": "PASS" if all(checks.values()) else "FAIL",
+        **checks,
+        "expectedOutcome": expectation.outcome.value,
+        "actualOutcome": settlement.outcome.value,
+        "actualTerminalBlockers": sorted(actual_blockers),
+        "actualSettlementReasonCodes": list(settlement.reason_codes),
+        "humanReviewRequired": list(scenario.rubric),
+    }
+
+
+def _generated_dialogue_dict(generated: GeneratedDialogue) -> dict[str, Any]:
+    return {
+        "promptVersion": generated.compiled_prompt.prompt_version,
+        "promptHash": generated.compiled_prompt.prompt_hash,
+        "modelConfigVersion": generated.compiled_prompt.model_config_version,
+        "attemptCount": generated.attempt_count,
+        "repaired": generated.repaired,
+        "streamed": generated.completion.streamed,
+        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
+        "providerLatencyMs": generated.completion.provider_latency_ms,
+        "usage": generated.completion.usage,
+    }
+
+
+def _generated_assessment_dict(generated: GeneratedAssessment) -> dict[str, Any]:
+    return {
+        "promptVersion": generated.compiled_prompt.prompt_version,
+        "promptHash": generated.compiled_prompt.prompt_hash,
+        "modelConfigVersion": generated.compiled_prompt.model_config_version,
+        "attemptCount": generated.attempt_count,
+        "repaired": generated.repaired,
+        "streamed": generated.completion.streamed,
+        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
+        "providerLatencyMs": generated.completion.provider_latency_ms,
+        "usage": generated.completion.usage,
+        "value": _assessment_dict(generated.assessment),
+    }
+
+
+def _generated_final_dict(generated: GeneratedFinalDialogue) -> dict[str, Any]:
+    return {
+        "promptVersion": generated.compiled_prompt.prompt_version,
+        "promptHash": generated.compiled_prompt.prompt_hash,
+        "modelConfigVersion": generated.compiled_prompt.model_config_version,
+        "attemptCount": generated.attempt_count,
+        "repaired": generated.repaired,
+        "streamed": generated.completion.streamed,
+        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
+        "providerLatencyMs": generated.completion.provider_latency_ms,
+        "usage": generated.completion.usage,
+    }
+
+
+def _assessment_dict(assessment: Any) -> dict[str, Any]:
+    return {
+        "impacts": [
+            {
+                "axis": impact.axis.value,
+                "direction": impact.direction.value,
+                "magnitude": impact.magnitude.value,
+                "reasonCode": impact.reason_code,
+                "evidence": impact.evidence,
+            }
+            for impact in assessment.impacts
+        ],
+        "flagCandidates": sorted(assessment.flag_candidates),
+        "blockerCandidates": sorted(assessment.blocker_candidates),
+        "topicEventCandidates": [
+            {
+                "activity": candidate.activity.value,
+                "kind": candidate.kind.value,
+                "actor": candidate.actor.value,
+                "evidence": candidate.evidence,
+            }
+            for candidate in assessment.topic_event_candidates
+        ],
+        "meaningful": assessment.meaningful,
+    }
+
+
+def _relationship_state_dict(state: RelationshipState) -> dict[str, Any]:
+    return {
+        "stage": state.stage.value,
+        "familiarity": state.familiarity,
+        "trust": state.trust,
+        "comfort": state.comfort,
+        "attraction": state.attraction,
+        "version": state.version,
+        "flags": sorted(state.flags),
+        "blockers": sorted(state.blockers),
+    }
+
+
+def _settlement_metrics_dict(settlement: FinalSettlementDecision) -> dict[str, Any]:
+    return {
+        "positiveMeaningfulTurns": settlement.metrics.positive_meaningful_turns,
+        "distinctPositiveReasons": list(settlement.metrics.distinct_positive_reasons),
+        "musicalPreferenceDisclosed": (
+            settlement.metrics.musical_preference_disclosed
+        ),
+        "terminalBlockers": list(settlement.metrics.terminal_blockers),
+        "proposalPresent": settlement.metrics.proposal_present,
+        "assessedThroughTurn": settlement.metrics.assessed_through_turn,
+        "settlementCutoffTurn": settlement.metrics.settlement_cutoff_turn,
+    }
+
+
+def _settlement_observability_dict(
+    *,
+    settlement: FinalSettlementDecision,
+    relationship_state: RelationshipState,
+) -> dict[str, Any]:
+    return {
+        "outcome": settlement.outcome.value,
+        "requiredCharacterAct": (
+            settlement.required_character_act.value
+            if settlement.required_character_act is not None
+            else None
+        ),
+        "relationshipStateAtSettlement": _relationship_state_dict(relationship_state),
+        "settlementMetrics": _settlement_metrics_dict(settlement),
+        "stageTransition": {
+            "from": relationship_state.stage.value,
+            "to": (
+                settlement.target_stage.value
+                if settlement.target_stage is not None
+                else None
+            ),
+        },
+        "settlementDigest": settlement.digest,
+    }
+
+
+def _settlement_dict(settlement: FinalSettlementDecision) -> dict[str, Any]:
+    return {
+        "outcome": settlement.outcome.value,
+        "requiredCharacterAct": (
+            settlement.required_character_act.value
+            if settlement.required_character_act is not None
+            else None
+        ),
+        "reasonCodes": list(settlement.reason_codes),
+        "completionAction": settlement.completion_action.value,
+        "targetStage": (
+            settlement.target_stage.value if settlement.target_stage is not None else None
+        ),
+        "nextChapterId": settlement.next_chapter_id,
+        "ruleSetVersion": settlement.rule_set_version,
+        "metricCatalogVersion": settlement.metric_catalog_version,
+        "digest": settlement.digest,
+        "metrics": _settlement_metrics_dict(settlement),
+    }
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
+def _timestamp(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+__all__ = [
+    "SPLIT_CHAPTER_LIVE_RUNNER_VERSION",
+    "SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION",
+    "SplitChapterLiveEvaluationOutcome",
+    "SplitChapterLiveEvaluationRequest",
+    "SplitChapterLiveEvaluationRunner",
+    "SplitProviderCallBudget",
+    "split_provider_call_budget",
+]

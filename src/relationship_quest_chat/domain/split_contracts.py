@@ -1,0 +1,436 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, NoReturn
+
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.models import SpeechLevel
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.domain.topic.models import (
+    TopicActivity,
+    TopicActor,
+    TopicEventCandidate,
+    TopicEventKind,
+)
+from relationship_quest_chat.domain.turn_proposal_validation import (
+    ALLOWED_BLOCKER_CANDIDATES,
+    ALLOWED_FLAG_CANDIDATES,
+    CORE_TURN_PROPOSAL_JSON_SCHEMA,
+    CoreTurnProposalValidator,
+    ProposalValidationError,
+)
+
+CHARACTER_DIALOGUE_SCHEMA_VERSION = "character-dialogue-v1"
+TURN_ASSESSMENT_SCHEMA_VERSION = "turn-assessment-v1"
+FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION = "final-chapter-dialogue-v1"
+
+_ASSESSMENT_PROPERTIES = CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"][
+    "properties"
+]
+
+CHARACTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["schemaVersion", "dialogue"],
+    "properties": {
+        "schemaVersion": {"const": CHARACTER_DIALOGUE_SCHEMA_VERSION},
+        "dialogue": {"type": "string", "minLength": 1, "maxLength": 500},
+    },
+}
+
+TURN_ASSESSMENT_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "schemaVersion",
+        "impacts",
+        "flagCandidates",
+        "blockerCandidates",
+        "topicEventCandidates",
+        "meaningful",
+    ],
+    "properties": {
+        "schemaVersion": {"const": TURN_ASSESSMENT_SCHEMA_VERSION},
+        "impacts": _ASSESSMENT_PROPERTIES["impacts"],
+        "flagCandidates": _ASSESSMENT_PROPERTIES["flagCandidates"],
+        "blockerCandidates": _ASSESSMENT_PROPERTIES["blockerCandidates"],
+        "topicEventCandidates": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["activity", "kind", "actor", "evidence"],
+                "properties": {
+                    "activity": {"enum": [activity.value for activity in TopicActivity]},
+                    "kind": {"enum": [kind.value for kind in TopicEventKind]},
+                    "actor": {"enum": [actor.value for actor in TopicActor]},
+                    "evidence": {"type": "string", "minLength": 1, "maxLength": 160},
+                },
+            },
+        },
+        "meaningful": _ASSESSMENT_PROPERTIES["meaningful"],
+    },
+}
+
+FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["schemaVersion", "requiredCharacterAct", "dialogue"],
+    "properties": {
+        "schemaVersion": {"const": FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION},
+        "requiredCharacterAct": {
+            "enum": [
+                ObjectiveAct.ACCEPT.value,
+                ObjectiveAct.ACCEPT_WITH_CONDITION.value,
+                ObjectiveAct.DEFER.value,
+                ObjectiveAct.DECLINE.value,
+            ]
+        },
+        "dialogue": {"type": "string", "minLength": 1, "maxLength": 500},
+    },
+}
+
+_DIALOGUE_FIELDS = frozenset({"schemaVersion", "dialogue"})
+_ASSESSMENT_FIELDS = frozenset(
+    {
+        "schemaVersion",
+        "impacts",
+        "flagCandidates",
+        "blockerCandidates",
+        "topicEventCandidates",
+        "meaningful",
+    }
+)
+_TOPIC_EVENT_FIELDS = frozenset({"activity", "kind", "actor", "evidence"})
+_FINAL_DIALOGUE_FIELDS = frozenset(
+    {"schemaVersion", "requiredCharacterAct", "dialogue"}
+)
+_SENTENCE = re.compile(r"[^.!?…]+[.!?…]?")
+_FUTURE = re.compile(r"(?:다음|나중|언제\s*한번|주말|이번\s*주|다음\s*주)")
+_TOGETHER = re.compile(r"(?:같이|함께|저랑|우리\s*둘)")
+_DATE_ACTIVITY = re.compile(
+    r"(?:뮤지컬|공연|연극|영화|전시|콘서트|식사|밥|커피|데이트)"
+)
+_INVITATION = re.compile(
+    r"(?:보러\s*가|가실래|갈래|볼래|보실래|볼까요|봐요|봅시다|"
+    r"먹으러\s*가|먹어요|마셔요|만나요|만날까요|어때요|하실래|할까요|가요|갑시다)"
+)
+_ACCEPTANCE = re.compile(
+    r"(?:^|[\s,.!?])(?:네|좋아요|좋죠|그러죠|그럴까요)(?:[\s,.!?]|$)|"
+    r"(?:같이|함께).{0,30}(?:봐요|보러\s*가요|골라봐요|정해봐요)"
+)
+_DEFER = re.compile(
+    r"(?:지금(?:은|\s*당장)|아직|조금\s*더|생각해|확인해\s*보|"
+    r"바로\s*(?:정하|확정)|나중에\s*말씀)|"
+    r"(?:이번\s*주말|이번\s*주|바로\s*(?:같이|함께)).{0,160}"
+    r"(?:어려|어렵|곤란|못|않)"
+)
+_DECLINE = re.compile(
+    r"(?:어려울\s*것\s*같|곤란|죄송하지만|함께.{0,20}(?:못|않)|"
+    r"가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
+)
+_STRONG_DECLINE = re.compile(
+    r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SplitOutputValidationIssue:
+    code: str
+    path: str
+    message: str
+
+
+class SplitOutputValidationError(ValueError):
+    def __init__(self, issue: SplitOutputValidationIssue) -> None:
+        self.issues = (issue,)
+        super().__init__(f"{issue.code} at {issue.path}: {issue.message}")
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        return tuple(issue.code for issue in self.issues)
+
+
+class CharacterDialogueValidator:
+    """Validates the latency-sensitive normal dialogue response.
+
+    The schema intentionally has no relationship or objective fields. The lexical guard catches
+    direct first-meeting invitations; semantic variants remain covered by Golden evaluation.
+    """
+
+    def __init__(self, rules: RelationshipRuleSet | None = None) -> None:
+        self._legacy_validator = CoreTurnProposalValidator(rules)
+
+    def validate(
+        self,
+        payload: object,
+        *,
+        required_speech_level: SpeechLevel | None = None,
+        forbid_final_proposal: bool = True,
+    ) -> str:
+        root = _object(payload, "$", "DIALOGUE_ROOT_INVALID")
+        _exact_fields(root, _DIALOGUE_FIELDS, "$")
+        if root["schemaVersion"] != CHARACTER_DIALOGUE_SCHEMA_VERSION:
+            _fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
+        dialogue = _common_dialogue_validation(
+            root["dialogue"],
+            validator=self._legacy_validator,
+            required_speech_level=required_speech_level,
+        )
+        if forbid_final_proposal and _contains_character_final_proposal(dialogue):
+            _fail(
+                "CHARACTER_FINAL_PROPOSAL_FORBIDDEN",
+                "$.dialogue",
+                "normal first-meeting dialogue cannot initiate a follow-up date",
+            )
+        return dialogue
+
+
+class TurnAssessmentValidator:
+    """Validates one asynchronous assessment without giving it outcome ownership."""
+
+    def __init__(self, rules: RelationshipRuleSet | None = None) -> None:
+        self._relationship_validator = CoreTurnProposalValidator(rules)
+
+    def validate(
+        self,
+        payload: object,
+        *,
+        user_message: str,
+        character_dialogue: str,
+    ):
+        from relationship_quest_chat.domain.assessment.models import TurnAssessment
+
+        root = _object(payload, "$", "ASSESSMENT_ROOT_INVALID")
+        _exact_fields(root, _ASSESSMENT_FIELDS, "$")
+        if root["schemaVersion"] != "turn-assessment-v1":
+            _fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
+        user_source = _bounded_text(user_message, "$input.userMessage", 8_000)
+        character_source = _bounded_text(
+            character_dialogue, "$input.characterDialogue", 8_000
+        )
+        wrapped = {
+            "schemaVersion": "core-turn-proposal-v1",
+            "dialogue": character_source,
+            "assessment": {
+                "impacts": root["impacts"],
+                "flagCandidates": root["flagCandidates"],
+                "blockerCandidates": root["blockerCandidates"],
+                "meaningful": root["meaningful"],
+            },
+        }
+        try:
+            relationship = self._relationship_validator.validate(wrapped)
+        except ProposalValidationError as error:
+            issue = error.issues[0]
+            _fail(issue.code, issue.path.replace("$.assessment.", "$.", 1), issue.message)
+        for index, impact in enumerate(relationship.impacts):
+            if impact.evidence not in user_source:
+                _fail(
+                    "IMPACT_EVIDENCE_NOT_GROUNDED",
+                    f"$.impacts[{index}].evidence",
+                    "impact evidence must be an exact substring of the user message",
+                )
+        topic_events = self._topic_events(
+            root["topicEventCandidates"], character_dialogue=character_source
+        )
+        return TurnAssessment(
+            impacts=relationship.impacts,
+            flag_candidates=relationship.flag_candidates,
+            blocker_candidates=relationship.blocker_candidates,
+            topic_event_candidates=topic_events,
+            meaningful=relationship.meaningful,
+        )
+
+    def _topic_events(
+        self, value: object, *, character_dialogue: str
+    ) -> tuple[TopicEventCandidate, ...]:
+        values = _list(value, "$.topicEventCandidates")
+        if len(values) > 3:
+            _fail(
+                "TOPIC_EVENT_COUNT_EXCEEDED",
+                "$.topicEventCandidates",
+                "at most three topic events are allowed",
+            )
+        parsed: list[TopicEventCandidate] = []
+        for index, raw in enumerate(values):
+            path = f"$.topicEventCandidates[{index}]"
+            candidate = _object(raw, path, "TOPIC_EVENT_INVALID")
+            _exact_fields(candidate, _TOPIC_EVENT_FIELDS, path)
+            try:
+                activity = TopicActivity(candidate["activity"])
+                kind = TopicEventKind(candidate["kind"])
+                actor = TopicActor(candidate["actor"])
+            except (TypeError, ValueError):
+                _fail("TOPIC_EVENT_INVALID", path, "activity, kind, or actor is invalid")
+            evidence = _bounded_text(candidate["evidence"], f"{path}.evidence", 160)
+            if evidence not in character_dialogue:
+                _fail(
+                    "TOPIC_EVIDENCE_NOT_GROUNDED",
+                    f"{path}.evidence",
+                    "topic evidence must be an exact substring of character dialogue",
+                )
+            parsed.append(
+                TopicEventCandidate(
+                    activity=activity,
+                    kind=kind,
+                    actor=actor,
+                    evidence=evidence,
+                )
+            )
+        return tuple(parsed)
+
+
+class FinalChapterDialogueValidator:
+    """Ensures the final writer verbalizes, but cannot replace, the engine decision."""
+
+    def __init__(self, rules: RelationshipRuleSet | None = None) -> None:
+        self._dialogue_validator = CharacterDialogueValidator(rules)
+
+    def validate(
+        self,
+        payload: object,
+        *,
+        expected_act: ObjectiveAct,
+        required_speech_level: SpeechLevel | None = None,
+    ) -> str:
+        root = _object(payload, "$", "FINAL_DIALOGUE_ROOT_INVALID")
+        _exact_fields(root, _FINAL_DIALOGUE_FIELDS, "$")
+        if root["schemaVersion"] != FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION:
+            _fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
+        try:
+            returned_act = ObjectiveAct(root["requiredCharacterAct"])
+        except (TypeError, ValueError):
+            _fail("FINAL_ACT_INVALID", "$.requiredCharacterAct", "invalid character act")
+        if returned_act is not expected_act:
+            _fail(
+                "FINAL_ACT_MISMATCH",
+                "$.requiredCharacterAct",
+                "the final writer cannot change the deterministic settlement act",
+            )
+        dialogue = self._dialogue_validator.validate(
+            {
+                "schemaVersion": CHARACTER_DIALOGUE_SCHEMA_VERSION,
+                "dialogue": root["dialogue"],
+            },
+            required_speech_level=required_speech_level,
+            forbid_final_proposal=False,
+        )
+        if _contradicts_act(dialogue, expected_act):
+            _fail(
+                "FINAL_DIALOGUE_ACT_CONTRADICTION",
+                "$.dialogue",
+                "dialogue contradicts the deterministic settlement act",
+            )
+        return dialogue
+
+
+def _common_dialogue_validation(
+    value: object,
+    *,
+    validator: CoreTurnProposalValidator,
+    required_speech_level: SpeechLevel | None,
+) -> str:
+    payload = {
+        "schemaVersion": "core-turn-proposal-v1",
+        "dialogue": value,
+        "assessment": {
+            "impacts": [],
+            "flagCandidates": [],
+            "blockerCandidates": [],
+            "meaningful": False,
+        },
+    }
+    try:
+        return validator.validate(
+            payload, required_speech_level=required_speech_level
+        ).dialogue
+    except ProposalValidationError as error:
+        issue = error.issues[0]
+        _fail(issue.code, issue.path, issue.message)
+
+
+def _contains_character_final_proposal(dialogue: str) -> bool:
+    for raw_sentence in _SENTENCE.findall(dialogue):
+        sentence = raw_sentence.strip()
+        if not sentence or not _INVITATION.search(sentence):
+            continue
+        future = bool(_FUTURE.search(sentence))
+        together = bool(_TOGETHER.search(sentence))
+        activity = bool(_DATE_ACTIVITY.search(sentence))
+        if (future and (together or activity)) or (together and activity):
+            return True
+    return False
+
+
+def _contradicts_act(dialogue: str, expected_act: ObjectiveAct) -> bool:
+    accepts = bool(_ACCEPTANCE.search(dialogue))
+    defers = bool(_DEFER.search(dialogue))
+    declines = bool(_DECLINE.search(dialogue))
+    strongly_declines = bool(_STRONG_DECLINE.search(dialogue))
+    if expected_act in {ObjectiveAct.ACCEPT, ObjectiveAct.ACCEPT_WITH_CONDITION}:
+        return declines or defers
+    if expected_act is ObjectiveAct.DEFER:
+        # A bounded deferral can naturally contain rejection-shaped wording such as
+        # "이번 주말에는 함께 가기 어려워요". Temporal language takes precedence over
+        # the generic decline pattern, while an explicit refusal remains contradictory.
+        return strongly_declines or ((declines or accepts) and not defers)
+    if expected_act is ObjectiveAct.DECLINE:
+        return accepts or defers
+    return True
+
+
+def _exact_fields(
+    value: Mapping[str, object], expected: frozenset[str], path: str
+) -> None:
+    actual = frozenset(value)
+    if actual != expected:
+        _fail(
+            "UNKNOWN_FIELD",
+            path,
+            f"missing={sorted(expected - actual)}, unknown={sorted(actual - expected)}",
+        )
+
+
+def _object(value: object, path: str, code: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        _fail(code, path, "must be an object")
+    return value
+
+
+def _list(value: object, path: str) -> list[object]:
+    if not isinstance(value, list):
+        _fail("ASSESSMENT_ROOT_INVALID", path, "must be an array")
+    return value
+
+
+def _bounded_text(value: object, path: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        _fail("TEXT_INVALID", path, "must be a string")
+    stripped = value.strip()
+    if not stripped or len(stripped) > maximum:
+        _fail("TEXT_INVALID", path, f"must contain 1..{maximum} characters")
+    return stripped
+
+
+def _fail(code: str, path: str, message: str) -> NoReturn:
+    raise SplitOutputValidationError(SplitOutputValidationIssue(code, path, message))
+
+
+__all__ = [
+    "ALLOWED_BLOCKER_CANDIDATES",
+    "ALLOWED_FLAG_CANDIDATES",
+    "CHARACTER_DIALOGUE_JSON_SCHEMA",
+    "CHARACTER_DIALOGUE_SCHEMA_VERSION",
+    "FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA",
+    "FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION",
+    "TURN_ASSESSMENT_JSON_SCHEMA",
+    "CharacterDialogueValidator",
+    "FinalChapterDialogueValidator",
+    "SplitOutputValidationError",
+    "SplitOutputValidationIssue",
+    "TurnAssessmentValidator",
+]

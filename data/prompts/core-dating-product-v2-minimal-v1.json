@@ -1,0 +1,11 @@
+{
+  "bundleVersion": "core-dating-product-v2-minimal-v1",
+  "authorFrameVersion": "relationship-author-frames-v2",
+  "serviceContractVersion": "core-service-contract-v6",
+  "personaRevision": "han-seoyun-musical-r2",
+  "relationshipPolicyVersion": "core-relationship-policy-v1",
+  "responseSchemaVersion": "core-turn-proposal-v1",
+  "compilerVersion": "openai-compatible-prompt-v1",
+  "modelConfigVersion": "writer-gemini-3-6-flash-minimal-v1",
+  "ruleSetVersion": "core-relationship-rules-v1"
+}

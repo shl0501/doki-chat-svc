@@ -1,0 +1,11 @@
+{
+  "bundleVersion": "core-dating-gemini-v3",
+  "authorFrameVersion": "relationship-author-frames-v1",
+  "serviceContractVersion": "core-service-contract-v3",
+  "personaRevision": "seed-character-r1",
+  "relationshipPolicyVersion": "core-relationship-policy-v1",
+  "responseSchemaVersion": "core-turn-proposal-v1",
+  "compilerVersion": "openai-compatible-prompt-v1",
+  "modelConfigVersion": "writer-gemini-3-6-flash-low-v1",
+  "ruleSetVersion": "core-relationship-rules-v1"
+}

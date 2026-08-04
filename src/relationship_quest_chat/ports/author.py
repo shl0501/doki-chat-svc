@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from relationship_quest_chat.domain.prompting.models import ChatMessage
+
+
+class AuthorClientError(RuntimeError):
+    """Provider-neutral failure raised by structured author adapters."""
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredAuthorRequest:
+    messages: tuple[ChatMessage, ...]
+    response_schema_version: str
+    response_schema: dict[str, Any]
+    model_config_version: str
+    operation_name: str = "generate-character-turn"
+    metadata: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredAuthorCompletion:
+    payload: dict[str, Any]
+    provider: str
+    model: str
+    usage: dict[str, Any] | None = None
+    response_id: str | None = None
+    streamed: bool = False
+    time_to_first_token_ms: int | None = None
+    provider_latency_ms: int | None = None
+
+
+class StructuredAuthorClient(Protocol):
+    def complete_structured(
+        self, request: StructuredAuthorRequest
+    ) -> StructuredAuthorCompletion: ...

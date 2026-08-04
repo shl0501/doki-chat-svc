@@ -1,0 +1,352 @@
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any
+
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.evaluation.split_chapter_live import (
+    SplitChapterLiveEvaluationRequest,
+    SplitChapterLiveEvaluationRunner,
+    split_provider_call_budget,
+)
+from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
+
+PROJECT_ROOT = Path(__file__).parents[1]
+DATASET_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.0.0"
+)
+
+
+class _RecordingLangfuseGateway:
+    def __init__(self) -> None:
+        self.propagations: list[dict[str, Any]] = []
+        self.observations: list[dict[str, Any]] = []
+        self.span_updates: list[dict[str, Any]] = []
+        self.trace_io_updates: list[dict[str, Any]] = []
+        self.scores: list[dict[str, Any]] = []
+        self.session_scores: list[dict[str, Any]] = []
+
+    def propagate_attributes(self, **kwargs: Any) -> Any:
+        self.propagations.append(kwargs)
+        return nullcontext()
+
+    def start_observation(self, **kwargs: Any) -> Any:
+        self.observations.append(kwargs)
+        return nullcontext()
+
+    @staticmethod
+    def get_current_trace_id() -> str:
+        return "trace-001"
+
+    @staticmethod
+    def get_current_observation_id() -> str:
+        return "observation-001"
+
+    def update_current_span(self, **kwargs: Any) -> None:
+        self.span_updates.append(kwargs)
+
+    def set_current_trace_io(self, **kwargs: Any) -> None:
+        self.trace_io_updates.append(kwargs)
+
+    def score_trace(self, **kwargs: Any) -> None:
+        self.scores.append(kwargs)
+
+    def score_session(self, **kwargs: Any) -> None:
+        self.session_scores.append(kwargs)
+
+    @staticmethod
+    def flush() -> None:
+        return None
+
+
+def test_split_call_budget_counts_three_roles_and_one_repair_each() -> None:
+    snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
+    early = snapshot.scenario_map()["split_arranged_early_proposal_hold_07"]
+    timeout = snapshot.scenario_map()["split_chance_no_proposal_timeout_hold_08"]
+
+    assert split_provider_call_budget(early).as_dict() == {
+        "normalDialogue": 1,
+        "assessment": 1,
+        "finalDialogue": 1,
+        "baseProviderCalls": 3,
+        "maximumProviderCallsWithRepair": 6,
+    }
+    assert split_provider_call_budget(timeout).as_dict() == {
+        "normalDialogue": 15,
+        "assessment": 15,
+        "finalDialogue": 0,
+        "baseProviderCalls": 30,
+        "maximumProviderCallsWithRepair": 60,
+    }
+
+
+def test_split_runner_waits_for_assessment_then_defers_early_proposal(
+    tmp_path: Path,
+) -> None:
+    snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
+    dialogue_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요.",
+            }
+        ]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [
+                    {
+                        "axis": "FAMILIARITY",
+                        "direction": "UP",
+                        "magnitude": "SMALL",
+                        "reasonCode": "RESPECTFUL_CURIOSITY",
+                        "evidence": "쉬는 날에는 주로 뭘 하세요",
+                    }
+                ],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [
+                    {
+                        "activity": "MUSICAL",
+                        "kind": "PREFERENCE_DISCLOSED",
+                        "actor": "CHARACTER",
+                        "evidence": "뮤지컬을 보러 가는 편이에요",
+                    }
+                ],
+                "meaningful": True,
+            }
+        ]
+    )
+    final_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DEFER",
+                "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+            }
+        ]
+    )
+    langfuse = _RecordingLangfuseGateway()
+    runner = SplitChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=snapshot,
+        pipeline=SplitModelPipeline(
+            dialogue_client=dialogue_client,
+            assessor_client=assessor_client,
+            final_dialogue_client=final_client,
+        ),
+        output_directory=tmp_path / "split-live",
+        langfuse_gateway=langfuse,  # type: ignore[arg-type]
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="split-live-hold-001",
+            scenario_id="split_arranged_early_proposal_hold_07",
+        )
+    )
+
+    assert outcome.summary["runStatus"] == "COMPLETED"
+    assert outcome.summary["goldenStatus"] == "PASS"
+    assert outcome.summary["actualOutcome"] == "HOLD"
+    assert outcome.summary["requiredCharacterAct"] == "DEFER"
+    assert outcome.summary["settlementCutoffTurn"] == 1
+    assert outcome.summary["assessedThroughTurn"] == 1
+    assert outcome.summary["providerCalls"] == {
+        "normalDialogue": 1,
+        "assessment": 1,
+        "finalDialogue": 1,
+        "totalAttempts": 3,
+    }
+    assert [request.operation_name for request in dialogue_client.requests] == [
+        "generate-character-dialogue"
+    ]
+    assert [request.operation_name for request in assessor_client.requests] == [
+        "assess-character-turn"
+    ]
+    assert [request.operation_name for request in final_client.requests] == [
+        "generate-final-dialogue"
+    ]
+    summary = json.loads((tmp_path / "split-live" / "summary.json").read_text())
+    assert summary["settlement"]["reasonCodes"] == [
+        "HOLD_RELATIONSHIP_READINESS_UNMET"
+    ]
+    expected_state = {
+        "stage": "STRANGER",
+        "familiarity": 12,
+        "trust": 10,
+        "comfort": 10,
+        "attraction": 10,
+        "version": 1,
+        "flags": [],
+        "blockers": [],
+    }
+    assert summary["relationshipStateAtSettlement"] == expected_state
+    assert {
+        score["name"]: score["value"] for score in langfuse.session_scores
+    } == {
+        "relationship_final_familiarity": 12.0,
+        "relationship_final_trust": 10.0,
+        "relationship_final_comfort": 10.0,
+        "relationship_final_attraction": 10.0,
+        "chapter_final_character_act": "DEFER",
+    }
+    assert all(
+        score["environment"] == "evaluation"
+        for score in (*langfuse.scores, *langfuse.session_scores)
+    )
+    assert any(
+        update.get("output", {}).get("relationshipStateAtSettlement")
+        == expected_state
+        for update in langfuse.span_updates
+    )
+    assert any(
+        observation["name"] == "record-chapter-settlement"
+        for observation in langfuse.observations
+    )
+    assert langfuse.trace_io_updates == [
+        {
+            "input": {
+                "turnNo": 1,
+                "userMessage": "안녕하세요, 한서윤 씨 맞죠? 쉬는 날에는 주로 뭘 하세요?",
+            },
+            "output": {
+                "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."
+            },
+        },
+        {
+            "input": {
+                "turnNo": 2,
+                "userMessage": "이번 주말에 저랑 같이 뮤지컬 보러 가실래요?",
+            },
+            "output": {
+                "outcome": "HOLD",
+                "requiredCharacterAct": "DEFER",
+                "relationshipStateAtSettlement": expected_state,
+                "settlementMetrics": {
+                    "positiveMeaningfulTurns": 1,
+                    "distinctPositiveReasons": ["RESPECTFUL_CURIOSITY"],
+                    "musicalPreferenceDisclosed": True,
+                    "terminalBlockers": [],
+                    "proposalPresent": True,
+                    "assessedThroughTurn": 1,
+                    "settlementCutoffTurn": 1,
+                },
+                "stageTransition": {"from": "STRANGER", "to": None},
+                "settlementDigest": summary["settlement"]["digest"],
+                "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+            },
+        }
+    ]
+    turn_trace_propagations = [
+        attributes
+        for attributes in langfuse.propagations
+        if attributes.get("trace_name") == "character-chat-turn"
+    ]
+    assert len(turn_trace_propagations) == 2
+    assert turn_trace_propagations[1]["session_id"] == "split-live-hold-001"
+    assert turn_trace_propagations[1]["metadata"] == {
+        "scenario_id": "split_arranged_early_proposal_hold_07",
+        "turn_no": 1,
+        "manifest_hash": snapshot.manifest_hash,
+    }
+    assessment_observation = next(
+        observation
+        for observation in langfuse.observations
+        if observation["name"] == "assess-character-turn-async"
+    )
+    assert assessment_observation["trace_context"] == {
+        "trace_id": "trace-001",
+        "parent_span_id": "observation-001",
+    }
+
+
+def test_split_runner_records_final_relationship_state_without_user_proposal(
+    tmp_path: Path,
+) -> None:
+    snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
+    scenario = snapshot.scenario_map()["split_chance_no_proposal_timeout_hold_08"]
+    dialogue_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": f"천천히 이야기해도 괜찮아요. {turn_no}번째 이야기네요.",
+            }
+            for turn_no in range(1, 16)
+        ]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [],
+                "meaningful": False,
+            }
+            for _ in range(15)
+        ]
+    )
+    langfuse = _RecordingLangfuseGateway()
+    runner = SplitChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=snapshot,
+        pipeline=SplitModelPipeline(
+            dialogue_client=dialogue_client,
+            assessor_client=assessor_client,
+            final_dialogue_client=StubStructuredAuthorClient([]),
+        ),
+        output_directory=tmp_path / "split-timeout-live",
+        langfuse_gateway=langfuse,  # type: ignore[arg-type]
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="split-live-timeout-001",
+            scenario_id=scenario.scenario_id,
+        )
+    )
+
+    assert outcome.summary["runStatus"] == "COMPLETED"
+    assert outcome.summary["actualOutcome"] == "HOLD"
+    assert outcome.summary["relationshipStateAtSettlement"] == {
+        "stage": "STRANGER",
+        "familiarity": 10,
+        "trust": 10,
+        "comfort": 10,
+        "attraction": 10,
+        "version": 15,
+        "flags": [],
+        "blockers": [],
+    }
+    assert len(langfuse.session_scores) == 5
+    assert next(
+        score
+        for score in langfuse.session_scores
+        if score["name"] == "chapter_final_character_act"
+    )["value"] == "NO_ACT"
+    assert any(
+        observation["name"] == "record-chapter-settlement"
+        and observation["trace_context"] == {
+            "trace_id": "trace-001",
+            "parent_span_id": "observation-001",
+        }
+        for observation in langfuse.observations
+    )
+    assert len(langfuse.trace_io_updates) == 16
+    assert langfuse.trace_io_updates[-1]["input"] == {
+        "turnNo": 15,
+        "userMessage": "오늘 이야기 즐거웠어요. 조심히 들어가세요.",
+    }
+    assert langfuse.trace_io_updates[-1]["output"]["dialogue"] == (
+        "천천히 이야기해도 괜찮아요. 15번째 이야기네요."
+    )
+    assert langfuse.trace_io_updates[-1]["output"][
+        "relationshipStateAtSettlement"
+    ] == outcome.summary["relationshipStateAtSettlement"]

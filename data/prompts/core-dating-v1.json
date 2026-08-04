@@ -1,0 +1,11 @@
+{
+  "bundleVersion": "core-dating-v1",
+  "authorFrameVersion": "relationship-author-frames-v1",
+  "serviceContractVersion": "core-service-contract-v1",
+  "personaRevision": "seed-character-r1",
+  "relationshipPolicyVersion": "core-relationship-policy-v1",
+  "responseSchemaVersion": "core-turn-proposal-v1",
+  "compilerVersion": "openai-compatible-prompt-v1",
+  "modelConfigVersion": "writer-model-dev-v1",
+  "ruleSetVersion": "core-relationship-rules-v1"
+}

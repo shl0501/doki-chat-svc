@@ -1,0 +1,315 @@
+# Relationship Quest Chat — Claude 인수인계
+
+- 기준일: 2026-08-05
+- 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
+- 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
+- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.16
+- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.4
+
+이 문서는 이전 대화 없이 저장소를 연 다음 작업자가 현재 제품 결정과 구현 상태를 바로 이어갈
+수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,
+현재 제품 동작을 정의하지 않는다.
+
+## 1. 현재 제품 결정
+
+1. 현재 챕터는 `FIRST_MEETING_CAFE`, 장면은 `CAFE_FIRST_MEETING`, 최대 사용자 턴은 15다.
+2. 소개팅과 우연한 초면을 모두 지원하지만 장소·목표·캐릭터는 같다.
+3. 일반 턴은 빠른 dialogue writer가 한서윤의 대사만 생성한다.
+4. 일반 대사를 transcript에 먼저 commit한 뒤 별도 assessor가 그 턴의 관계·topic·blocker
+   evidence를 비동기로 생성한다.
+5. 일반 writer는 관계 점수, meaningful count, reason 다양성, objective offer directive를 받지
+   않는다. 고정 persona·chapter·scene·meeting context와 전체 chapter history, 현재 사용자
+   발화만 받는다.
+6. 캐릭터는 첫 만남에서 애프터나 함께 볼 뮤지컬을 먼저 제안하지 않는다.
+7. 서윤은 뮤지컬 취향과 경험을 자연스럽게 공개할 수 있다. 실제 캐릭터 대사에 근거한
+   `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL`만 최종 prerequisite다.
+8. 사용자가 원하는 시점에 명시적으로 뮤지컬 애프터를 신청한다. 이 발화는 관계 점수를 올리는
+   일반 assessment가 아니라 chapter terminal action이다.
+9. final proposal을 받으면 `RESOLVING`으로 전환해 추가 입력을 막고, proposal 직전까지 pending
+   assessment를 모두 반영한 뒤 정산한다.
+10. deterministic settlement가 `PASS/ACCEPT_WITH_CONDITION`, `HOLD/DEFER`, `FAIL/DECLINE`을
+    먼저 확정한다. final writer는 이 act를 재판단하지 않고 대사로만 표현한다.
+11. proposal 없이 15번째 일반 턴이 끝나면 캐릭터에게 제안을 강제하지 않는다. assessment
+    barrier 뒤 terminal blocker가 있으면 FAIL, 그 외에는 `HOLD_NO_USER_PROPOSAL`이다.
+12. PASS가 확정되면 `ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`로 즉시
+    전이하고 자유 대화를 이어가지 않는다.
+13. 영상, UI, PostgreSQL, 다중 챕터, 기억, encounter는 아직 구현하지 않는다.
+14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
+    논의한다.
+
+## 2. 현재 파이프라인
+
+```text
+user message
+  → FinalProposalRouter
+      ├─ NORMAL_CHAT
+      │    → dialogue writer(minimal)
+      │    → schema/guard/optional one repair
+      │    → dialogue commit + atomic client return
+      │    → assessment job enqueue
+      │         → assessor(low)
+      │         → turn_assessments idempotent save
+      │         → contiguous projector
+      │              → RelationshipEngine
+      │              → EvidenceLedger
+      │              → TopicEventLedger
+      └─ FINAL_PROPOSAL
+           → ACTIVE → RESOLVING
+           → wait until assessedThroughTurn == proposalTurn - 1
+           → FinalSettlementJudge
+           → final dialogue writer(minimal, fixed act)
+           → ObjectiveEventLedger + COMPLETED
+```
+
+assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 저장만
+하고, `assessedThroughTurn + 1`이 존재할 때 순서대로 한 번씩 project한다.
+
+## 3. 정산 규칙
+
+사용자 proposal 경로:
+
+```text
+terminal blocker 존재
+→ FAIL / DECLINE
+
+CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 없음
+→ FAIL / DECLINE
+
+positive meaningful turns < 4
+OR distinct positive reasons < 2
+→ HOLD / DEFER
+
+그 외
+→ PASS / ACCEPT_WITH_CONDITION
+```
+
+정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
+넘기지 않는다. PASS completion은 다음 순서를 기록한다.
+
+```text
+USER/PROPOSE:MUSICAL
+CHARACTER/ACCEPT_WITH_CONDITION:MUSICAL
+NEXT_DATE_CONFIRMED:MUSICAL
+```
+
+## 4. 독립 모델 계약
+
+### 4.1 Normal dialogue
+
+- schema: `character-dialogue-v1`
+- prompt: `first-meeting-dialogue-writer-v1`
+- model config: `dialogue-gemini-3-6-flash-minimal-v1`
+- 출력 필드: `schemaVersion`, `dialogue`
+- `played by you` 작가 프레임과 `han-seoyun-musical-r3`를 사용한다.
+- 선제 애프터 문장은 persona와 prompt에서 금지하고 deterministic guard에서도 막는다.
+
+### 4.2 Async assessment
+
+- schema: `turn-assessment-v1`
+- prompt: `first-meeting-turn-assessor-v1`
+- model config: `assessor-gemini-3-6-flash-low-v1`
+- 출력: impacts, flagCandidates, blockerCandidates, topicEventCandidates, meaningful
+- dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
+- impact evidence는 현재 사용자 발화의 정확한 부분문자열이어야 한다.
+- topic evidence는 현재 캐릭터 대사의 정확한 부분문자열이어야 한다.
+
+### 4.3 Final dialogue
+
+- schema: `final-chapter-dialogue-v1`
+- prompt: `first-meeting-final-dialogue-writer-v1`
+- model config: `final-dialogue-gemini-3-6-flash-minimal-v1`
+- 출력: `schemaVersion`, 엔진이 pin한 `requiredCharacterAct`, `dialogue`
+- provider JSON Schema도 required act를 `const`로 pin하고 domain validator가 다시 확인한다.
+
+모든 model은 현재 `gemini-3.6-flash`다. dialogue/final은 minimal, assessor는 low다. 새 provider는
+model config, adapter와 factory 등록만 추가하고 application/domain을 분기하지 않는다.
+
+## 5. 구현된 핵심 파일
+
+- `src/relationship_quest_chat/application/split_runtime.py`
+  - 대사 선커밋, out-of-order assessment, ordered projector, barrier, completion
+- `src/relationship_quest_chat/application/split_generation.py`
+  - 세 model 호출, 독립 validator, 각 최대 1회 repair, trace metadata
+- `src/relationship_quest_chat/domain/chapter/proposal_router.py`
+  - explicit Korean musical invitation의 high-precision local router
+- `src/relationship_quest_chat/domain/chapter/settlement.py`
+  - proposal-before deterministic settlement와 15턴 비제안 결과
+- `src/relationship_quest_chat/domain/split_contracts.py`
+  - 세 JSON Schema와 dialogue/assessment/final validator
+- `src/relationship_quest_chat/domain/prompting/split.py`
+  - 세 prompt compiler와 독립 model pin
+- `src/relationship_quest_chat/domain/topic/`
+  - character preference disclosure event와 ordered ledger
+- `data/personas/han-seoyun-musical-r3.json`
+  - 기존 상세 persona를 유지하면서 first-meeting proactive offer만 명시적으로 금지
+- `data/models/dialogue-gemini-3-6-flash-minimal-v1.json`
+- `data/models/assessor-gemini-3-6-flash-low-v1.json`
+- `data/models/final-dialogue-gemini-3-6-flash-minimal-v1.json`
+
+## 6. 현재 검증 상태
+
+```bash
+uv run pytest -q
+# 178 passed
+
+uv run ruff check .
+# All checks passed
+```
+
+핵심 테스트는 다음을 고정한다.
+
+- 일반 대사는 assessment를 기다리지 않고 연속 commit 가능
+- assessment가 역순 도착해도 contiguous 순서로 한 번만 반영
+- duplicate assessment idempotent, conflicting duplicate reject
+- proposal 시 입력 freeze와 pending barrier
+- proposal 직전 state만 정산
+- character musical preference disclosure가 없으면 PASS 불가
+- terminal blocker가 readiness보다 우선
+- 15턴 비제안 경로는 강제 character proposal 없이 HOLD
+- normal dialogue schema에는 assessment/objective 필드가 없음
+- 명백한 character proactive offer는 validation failure와 1회 repair
+- final writer가 engine act를 바꾸거나 반대 의미 대사를 쓰면 reject
+- explicit proposal과 질문·추천·희망 표현의 router 구분
+
+split provider 호출과 Langfuse 왕복 감사까지 수행했다. 대표 PASS
+`split-v5-pass-smoke-20260805-01`은 Golden PASS였고, 조기 HOLD
+`split-v5-hold-smoke-20260805-03`은 actual HOLD/DEFER지만 첫 질문을 assessor가 중립 처리해
+Golden FAIL이었다. 각 3회 반복에서 PASS는 2/3 완주, HOLD actual outcome은 3/3이었고 Golden
+전체 조건은 1/3이었다. 상세 근거는 `docs/evaluations/split-golden-v5-implementation-20260805.md`와
+`docs/evaluations/split-v5-repeat-stability-20260805.md`다.
+
+최종 정산 상태는 local `summary.json`의 `relationshipStateAtSettlement`, 종료 trace output,
+Langfuse session의 `relationship_final_familiarity | trust | comfort | attraction` 네 Numeric score에
+동일하게 기록한다. 마지막 live audit session은 `split-v5-hold-final-state-20260805-04`, terminal
+trace는 `60fdabcdc35fd1ec8cf7a2f70e4f10a2`다. 이 run의 축 값은 모두 10이고 actual outcome은
+HOLD/DEFER다. Golden 전체 FAIL은 첫 턴 positive impact 분류 변동 때문이므로 관측 오류로
+해석하지 않는다. trace와 자동 score는 모두 `environment=evaluation`으로 저장됐다.
+
+2026-08-05에는 Golden v5 전체 10개를 live 실행했다. 완료 결과의 actual outcome은 10/10
+기대와 일치했고 Golden 전체 조건은 9/10 PASS였다. 최초 시도 완주는 9/10이며
+`split_chance_slow_choice_pass_03`은 assessor의 invalid reason-axis mapping이 repair 뒤에도 반복돼
+중단된 후 별도 retry ID로 PASS했다. 완료 run은 provider attempt 195회와 repair 6회를 사용했다.
+Langfuse 관계 session score 40개와 terminal trace score 20개는 local artifact와 모두 일치했다.
+이후 `chapter_final_character_act` Categorical session score를 추가해 전체 10개 session에
+`ACCEPT_WITH_CONDITION 6 / DEFER 1 / DECLINE 2 / NO_ACT 1`로 backfill했다. 새 live run도 정산 시
+같은 score를 자동 기록한다.
+상세 결과와 transcript 1차 검토는
+`docs/evaluations/split-v5-full-live-20260805.md`가 정본이다.
+
+## 7. Langfuse와 Golden의 현재 상태
+
+기존 Langfuse prompt mirror, Chapter Golden v1~v4, live runner는 모두 결합형
+`dialogue + assessment + objective offer pacing` 구조다. 삭제하거나 결과를 수정하지 않는다.
+특히 Golden v4는 성공 경로 절반이 `CHARACTER/PROPOSE`라서 현재 제품 승격 기준으로 실행할 수
+없다. 과거 결과는 선제 제안 문제가 실제로 발생했다는 회귀 근거다.
+
+split pipeline은 request metadata에 다음 operation name과 prompt version/hash를 넣는다.
+
+```text
+generate-character-dialogue
+assess-character-turn
+generate-final-dialogue
+```
+
+repair는 각 operation name 뒤에 `.repair`를 붙인다. split managed prompt 3종, Golden v5
+dataset/loader, Langfuse DEV mirror와 사용자 턴별 live trace runner까지 repository에 구현됐다.
+
+현재 Golden v5는 완성 대본이 아니라 고정 user strategy와 기대 envelope로 만들었다. 모든 PASS
+시나리오는 사용자 proposal로 끝나며 다음을 포함한다.
+
+- 소개팅과 우연한 초면
+- 뮤지컬 직행, 외모 칭찬, 직장·일상, 비전문가의 솔직함, 취향 차이 등 의미 경로 다양성
+- 적절한 조기 proposal PASS
+- readiness 이전 proposal HOLD
+- preference disclosure 이전 뜬금없는 proposal FAIL
+- boundary/hostility proposal FAIL
+- 15턴 무제안 HOLD
+- 사과와 제한적 회복
+- 선제 character proposal 금지 회귀
+
+기존 자료:
+
+- `docs/evaluations/meeting-context-v4-smoke-20260804.md`
+- `docs/evaluations/approach-diversity-v3.1-live-20260804.md`
+- `docs/evaluations/proactive-character-offer-v2-live-20260804.md`
+- `docs/evaluations/reasoning-effort-low-vs-medium-20260804.md`
+- `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
+- `docs/evaluations/split-v5-full-live-20260805.md`
+
+## 8. 다음 작업 순서
+
+중요 작업은 사용자가 요구한 `계획 → 검증 → 실행` 순서를 지킨다.
+
+### P0 — assessor contract candidate
+
+1. effort와 schema는 유지하고 assessor prompt에 reason별 allowed axis matrix를 가까이 배치한다.
+2. repair guidance에 validation code와 해당 reason의 allowed axes를 함께 제공한다.
+3. 새 candidate label로 동일 PASS/HOLD를 각 3회 실행해 logical success와 완주율을 비교한다.
+
+### P1 — 사람 대화 품질 검토
+
+1. Langfuse transcript에서 naturalness, persona consistency, grounding, final response fit을 읽는다.
+2. prompt version을 알고 1~5 score와 comment를 입력한다.
+3. 전체 live에서 발견한 소개팅 장면 정본, hostility 경계 반응, 사과의 제한적 회복을 우선
+   regression으로 기록한다.
+4. final proposal의 cutoff, pending count, wait time과 결정 digest 관측을 보강한다.
+
+### P2 — Golden v5 전체 반복
+
+1. P0 assessor candidate와 P1 dialogue 품질 변경을 각각 한 변수씩 검증한다.
+2. 고정된 10개 전체를 3회 반복하고 outcome, Golden, first-attempt completion을 따로 집계한다.
+3. schema success만 보지 말고 Langfuse transcript와 사람 score를 함께 비교한다.
+4. HOLDOUT은 DEV 전체 반복이 안정화된 뒤에만 연다.
+
+### P3 — background worker와 DB
+
+live 구조가 검증된 뒤에만 `dialogue_turns`, `turn_assessments`, `relationship_events`,
+`topic_events`, `chapter_run_aggregate`, `final_proposals`, `settlements` 영속 adapter를 만든다.
+assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggregate projector는
+`assessed_through_turn` optimistic lock을 사용한다.
+
+## 9. 알려진 제한과 함정
+
+1. `FinalProposalRouter`는 false positive를 줄인 explicit Korean pattern v1이다. 생략·대명사·간접
+   제안 recall은 아직 낮으며 Golden 없이 regex를 넓히지 않는다.
+2. provider는 stream으로 JSON을 수신하고 TTFT를 측정하지만 현재 application은 전체 JSON을
+   조립·검증한 뒤 원자적으로 반환한다. 클라이언트 token relay는 미구현이다.
+3. normal dialogue proactive-offer guard는 명백한 문장을 막는 방어선이지 완전한 semantic judge가
+   아니다. Golden의 `character_proactive_offer_rate=0` 검증이 함께 필요하다.
+4. assessor가 비동기여도 final proposal 시에는 cutoff까지 반드시 기다려야 한다. timeout 때
+   추정 state로 PASS시키면 안 된다.
+5. final proposal 자체를 일반 assessment에 넣거나 긍정 delta로 readiness를 넘기면 안 된다.
+6. deterministic PASS는 대사의 자연스러움을 증명하지 않는다. 사람 trace review가 필요하다.
+7. 기존 v1~v4 dataset과 evaluation run은 실패 분석 근거이므로 삭제·덮어쓰기 금지다.
+8. `.env`의 key를 로그·artifact·대화에 출력하지 않는다.
+9. 아직 최초 Git commit이 없고 모든 파일이 untracked다. destructive Git 명령을 사용하지 않고,
+   commit/push는 사용자가 명시적으로 요청할 때만 한다.
+
+## 10. 작업 규칙
+
+- PRD가 SSOT이고 SDD는 PRD에서 파생된다.
+- versioned persona, prompt, model config, dataset과 rule set을 제자리 수정하지 않는다.
+- prompt/model A/B는 한 번에 한 변수를 바꾼다.
+- live provider 호출 전에 dry-run과 call budget을 확인한다.
+- Golden은 exact character dialogue 대본이 아니라 동일 user input·intent와 기대 의미 envelope다.
+- 사용자는 strict blind review를 요구하지 않는다. Langfuse에서 prompt version을 알고 transcript를
+  읽고 기록해도 된다.
+- 넓은 MVP보다 단일 챕터 핵심 실패 원인을 먼저 좁혀 검증한다.
+
+## 11. 문서 읽기 순서
+
+1. `CLAUDE.md`
+2. `docs/product/relationship-quest-character-chat-prd.md`
+3. `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md`
+4. `docs/specs/core-development-sdd-index.md`
+5. `docs/specs/02-core-reason-magnitude-evidence-ledger-sdd-v1.md`
+6. `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
+7. `README.md`
+
+작업 재개 시 먼저 실행한다.
+
+```bash
+git status --short
+uv run ruff check .
+uv run pytest -q
+```
