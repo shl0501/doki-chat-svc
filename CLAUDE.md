@@ -3,8 +3,8 @@
 - 기준일: 2026-08-05
 - 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
 - 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
-- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.16
-- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.4
+- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.17
+- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6
 
 이 문서는 이전 대화 없이 저장소를 연 다음 작업자가 현재 제품 결정과 구현 상태를 바로 이어갈
 수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,
@@ -83,6 +83,11 @@ OR distinct positive reasons < 2
 → PASS / ACCEPT_WITH_CONDITION
 ```
 
+meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
+있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
+`first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
+Golden `core-split-chapter-golden-v5.1.0`이다.
+
 정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
 넘기지 않는다. PASS completion은 다음 순서를 기록한다.
 
@@ -150,7 +155,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 178 passed
+# 183 passed
 
 uv run ruff check .
 # All checks passed

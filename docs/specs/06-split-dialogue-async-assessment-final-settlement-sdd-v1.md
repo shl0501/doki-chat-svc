@@ -1,8 +1,8 @@
 # Split Dialogue · Async Assessment · Final Settlement SDD v1
 
-- 문서 상태: Draft v1.5 — 최종 관계·최종 act Langfuse session score live 검증 완료, DB 검증 전
+- 문서 상태: Draft v1.6 — meaningful turn 엔진 파생 정의 반영, DB 검증 전
 - 기준일: 2026-08-05
-- 상위 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.16
+- 상위 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.17
 - 대상 단계: Core Proof runtime v2
 
 ## 1. 목적
@@ -120,6 +120,13 @@ assessment에는 dialogue·objective·outcome 필드가 없으며, final dialogu
 | 취향 발견 | TopicEventLedger |
 | blocker와 제한적 회복 | RelationshipEngine rule set |
 | objective confirmation | final settlement + ObjectiveEventEngine |
+
+meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 아닌 적용 delta, 새 flag,
+새 blocker — 가 하나 이상 있는 턴이다. positive meaningful turn은 그중 적용 delta 합이
+양수이고 새 blocker가 없는 턴이다. assessor의 `meaningful` 필드는 turn-assessment-v1
+호환을 위해 유지하되 판정 입력으로 사용하지 않는다. 이 정의는
+`first-meeting-success-metrics-v5`와 `first-meeting-settlement-rules-v2`부터 적용되며,
+그 이전 live 결과는 이전 정의 기준의 기록으로 보존한다.
 
 ## 7. 취향 발견 계약
 
@@ -300,6 +307,7 @@ writer가 없는 무제안 종료만 `NO_ACT`로 기록한다. Golden runner가 
 - 조기 proposal과 15턴 무제안 양쪽의 최종 관계 snapshot 회귀 테스트
 - Langfuse 종료 trace snapshot·정산 evaluator·세션 단위 최종 관계 4축 Score Config live 감사
 - async assessor와 settlement가 추가된 뒤에도 trace 대표 I/O가 사용자 발화·캐릭터 대사를 유지
+- meaningful turn 엔진 파생 전환, settlement metric catalog v5·rules v2 bump, Golden v5.1.0 re-pin
 
 미완료:
 
