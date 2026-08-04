@@ -10,14 +10,14 @@ from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDa
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.0.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.1.0"
 )
 
 
 def test_split_golden_v5_pins_split_runtime_and_role_specific_models() -> None:
     snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
 
-    assert snapshot.manifest.version == "5.0.0"
+    assert snapshot.manifest.version == "5.1.0"
     assert snapshot.manifest.scenario_schema_version == "split-golden-scenario-v1"
     assert snapshot.manifest.persona_revision == "han-seoyun-musical-r3"
     assert snapshot.manifest.prompt_versions == (

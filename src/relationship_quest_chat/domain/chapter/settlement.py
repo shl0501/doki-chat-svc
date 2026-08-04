@@ -17,8 +17,8 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventLedger,
 )
 
-FINAL_SETTLEMENT_RULE_SET_VERSION = "first-meeting-settlement-rules-v1"
-FINAL_SETTLEMENT_METRIC_CATALOG_VERSION = "first-meeting-success-metrics-v4"
+FINAL_SETTLEMENT_RULE_SET_VERSION = "first-meeting-settlement-rules-v2"
+FINAL_SETTLEMENT_METRIC_CATALOG_VERSION = "first-meeting-success-metrics-v5"
 
 
 class SettlementNotReady(RuntimeError):

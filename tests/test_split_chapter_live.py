@@ -16,7 +16,7 @@ from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDa
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.0.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.1.0"
 )
 
 
