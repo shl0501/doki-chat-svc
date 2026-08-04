@@ -58,7 +58,9 @@ def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> Tur
             ),
         ),
         topic_event_candidates=topic_events,
-        meaningful=True,
+        # Deliberately False: settlement's positive_meaningful_turns must be derived
+        # by the engine from applied evidence, not from the assessor's raw flag.
+        meaningful=False,
     )
 
 
@@ -193,6 +195,8 @@ def test_final_proposal_freezes_input_and_waits_for_pending_assessment() -> None
 
 
 def test_ready_grounded_user_proposal_passes_and_records_confirmation() -> None:
+    # _positive_assessment sets meaningful=False on every contributing turn: PASS
+    # settlement here must come from engine-derived evidence, not the assessor flag.
     runtime, snapshot = _ready_snapshot()
 
     assert MUSICAL_PREFERENCE_DISCLOSED in snapshot.topic_ledger.topic_keys
@@ -206,6 +210,7 @@ def test_ready_grounded_user_proposal_passes_and_records_confirmation() -> None:
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
     assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT_WITH_CONDITION
+    assert snapshot.settlement.metrics.positive_meaningful_turns == 4
 
     snapshot = runtime.complete(
         snapshot,

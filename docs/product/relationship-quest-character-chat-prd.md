@@ -723,7 +723,7 @@ ChapterOutcome = judge(
 
 #### 9.1.1 첫 만남 Objective Event 계약
 
-`metric_catalog_version=first-meeting-success-metrics-v4`는 다음 사건을 구분한다.
+`metric_catalog_version=first-meeting-success-metrics-v5`는 다음 사건을 구분한다.
 
 | event | 의미 | 최종 성공 단독 충족 여부 |
 |---|---|---|
@@ -870,8 +870,8 @@ FAIL → END_RUN
 Core Proof는 전이 명령까지 생성·검증하되 실제 다음 챕터 본문과 run 생성은 아직 구현하지 않는다. 제품 runtime에서는 PASS 커밋과 stage 변경·다음 chapter run 생성이 하나의 전이 경계에서 실행되어야 한다.
 
 과거 `first-meeting-judge-rules-v3`의 offer pacing과 Golden v1~v4는 선제 제안 회귀를 증명하는
-historical baseline이다. 새 runtime은 `first-meeting-settlement-rules-v1`, metric catalog v4와
-모든 PASS가 사용자 제안 경로인 Golden v5를 사용한다.
+historical baseline이다. 새 runtime은 `first-meeting-settlement-rules-v2`, metric catalog v5와
+모든 PASS가 사용자 제안 경로인 Golden v5.1.0을 사용한다.
 
 ### 9.2 Post-Core 관계 stage 승급 게이트
 

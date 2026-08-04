@@ -203,3 +203,27 @@ def test_fully_dampened_repetition_is_not_meaningful() -> None:
     assert last is not None
     assert last.evidence.applied_impacts[0].delta == 0
     assert last.evidence.meaningful is False
+
+
+def test_proposal_digest_still_varies_with_raw_assessor_meaningful_flag() -> None:
+    """meaningful is engine-derived for settlement, but the raw assessor flag must
+    remain part of the audit-trail digest so a changed input is still detectable."""
+    base_kwargs = {
+        "dialogue": "동일한 근거이지만 assessor의 meaningful 판단만 다르다.",
+        "impacts": (make_impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
+    }
+    transition_true = RelationshipEngine().apply(
+        run_id="run",
+        turn_no=1,
+        state=RelationshipState(),
+        proposal=CoreTurnProposal(**base_kwargs, meaningful=True),
+    )
+    transition_false = RelationshipEngine().apply(
+        run_id="run",
+        turn_no=1,
+        state=RelationshipState(),
+        proposal=CoreTurnProposal(**base_kwargs, meaningful=False),
+    )
+
+    assert isinstance(transition_true.evidence.proposal_digest, str)
+    assert transition_true.evidence.proposal_digest != transition_false.evidence.proposal_digest
