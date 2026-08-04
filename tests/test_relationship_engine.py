@@ -149,3 +149,57 @@ def test_negative_reason_cannot_increase_a_score() -> None:
                 meaningful=True,
             ),
         )
+
+
+def test_meaningful_is_derived_from_applied_evidence_not_assessor_flag() -> None:
+    transition = RelationshipEngine().apply(
+        run_id="run",
+        turn_no=1,
+        state=RelationshipState(),
+        proposal=CoreTurnProposal(
+            dialogue="유효한 긍정 근거가 있지만 assessor는 meaningful을 부정한다.",
+            impacts=(make_impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
+            meaningful=False,
+        ),
+    )
+
+    assert transition.evidence.meaningful is True
+    assert transition.evidence.positive is True
+
+
+def test_meaningful_requires_applied_evidence() -> None:
+    transition = RelationshipEngine().apply(
+        run_id="run",
+        turn_no=1,
+        state=RelationshipState(),
+        proposal=CoreTurnProposal(
+            dialogue="반영할 evidence가 없는 일상 대화.",
+            impacts=(),
+            meaningful=True,
+        ),
+    )
+
+    assert transition.evidence.meaningful is False
+    assert transition.evidence.positive is False
+
+
+def test_fully_dampened_repetition_is_not_meaningful() -> None:
+    engine = RelationshipEngine()
+    state = RelationshipState()
+    last = None
+    for turn_no in range(1, 5):
+        last = engine.apply(
+            run_id="run",
+            turn_no=turn_no,
+            state=state,
+            proposal=CoreTurnProposal(
+                dialogue="같은 공통 관심사를 반복한다.",
+                impacts=(make_impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
+                meaningful=True,
+            ),
+        )
+        state = last.after
+
+    assert last is not None
+    assert last.evidence.applied_impacts[0].delta == 0
+    assert last.evidence.meaningful is False

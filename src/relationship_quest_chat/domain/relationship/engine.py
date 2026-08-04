@@ -58,7 +58,7 @@ class RelationshipEngine:
         has_evidence = any(impact.delta != 0 for impact in applied) or bool(
             flags_added or blockers_added
         )
-        meaningful = proposal.meaningful and has_evidence
+        meaningful = has_evidence
         positive = meaningful and sum(impact.delta for impact in applied) > 0 and not blockers_added
         recent = (*state.recent_turn_reasons, turn_reasons)[-self._rules.recent_turn_window :]
         after = state.with_scores(
