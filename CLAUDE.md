@@ -86,7 +86,7 @@ OR distinct positive reasons < 2
 meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
 있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
 `first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
-Golden `core-split-chapter-golden-v5.1.0`이다.
+Golden `core-split-chapter-golden-v5.1.0`(baseline)과 `v5.2.0`(문체·커버리지 확장)이다.
 
 정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
 넘기지 않는다. PASS completion은 다음 순서를 기록한다.
@@ -155,7 +155,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 183 passed
+# 186 passed
 
 uv run ruff check .
 # All checks passed
@@ -223,14 +223,21 @@ dataset/loader, Langfuse DEV mirror와 사용자 턴별 live trace runner까지 
 시나리오는 사용자 proposal로 끝나며 다음을 포함한다.
 
 - 소개팅과 우연한 초면
-- 뮤지컬 직행, 외모 칭찬, 직장·일상, 비전문가의 솔직함, 취향 차이 등 의미 경로 다양성
-- 적절한 조기 proposal PASS
+- 뮤지컬 직행, 직장·일상, 비전문가의 솔직함 등 의미 경로 다양성
 - readiness 이전 proposal HOLD
 - preference disclosure 이전 뜬금없는 proposal FAIL
 - boundary/hostility proposal FAIL
 - 15턴 무제안 HOLD
 - 사과와 제한적 회복
 - 선제 character proposal 금지 회귀
+
+Golden 버전 정리: `v5.0.0`은 구 settlement pin(metrics v4/rules v1)이라 현행 loader에서
+로드되지 않는 역사 자료다. `v5.1.0`은 같은 10개 시나리오를 새 pin(v5/v2)으로 재발급한
+현행 baseline이며 P0 assessor candidate 비교에 사용한다. `v5.2.0`(14개, PASS 9/HOLD 3/
+FAIL 2)은 v5.1.0의 10개를 구어체로 문체 수정하고 외모 칭찬 PASS, 취향 차이 PASS, 정산
+경계값(정확히 4턴/2종) PASS, 경계 바로 아래 near-miss HOLD 4개를 추가한 확장판이다.
+v5.2.0은 아직 live 미실행이며 상세는
+`docs/evaluations/split-golden-v5.2-authoring-20260805.md`가 정본이다.
 
 기존 자료:
 
@@ -240,6 +247,7 @@ dataset/loader, Langfuse DEV mirror와 사용자 턴별 live trace runner까지 
 - `docs/evaluations/reasoning-effort-low-vs-medium-20260804.md`
 - `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
 - `docs/evaluations/split-v5-full-live-20260805.md`
+- `docs/evaluations/split-golden-v5.2-authoring-20260805.md`
 
 ## 8. 다음 작업 순서
 
