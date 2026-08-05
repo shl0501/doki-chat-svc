@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).parents[1]
+
+CH2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.1.0"
+CH3_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.1.0"
+
+CH2_REASON_CODES = frozenset(
+    {
+        "PASS_USER_CONFIRMATION",
+        "PASS_AFFECTION_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+        "HOLD_BEFORE_SHOW",
+        "HOLD_RELATIONSHIP_READINESS_UNMET",
+        "HOLD_NO_USER_PROPOSAL",
+        "FAIL_TERMINAL_BLOCKER",
+        "FAIL_AFFECTION_NOT_DISCLOSED",
+    }
+)
+CH3_REASON_CODES = frozenset(
+    {
+        "PASS_USER_CONFESSION",
+        "PASS_VULNERABILITY_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+        "HOLD_RELATIONSHIP_READINESS_UNMET",
+        "HOLD_NO_USER_PROPOSAL",
+        "FAIL_TERMINAL_BLOCKER",
+        "FAIL_VULNERABILITY_NOT_DISCLOSED",
+    }
+)
+ACT_BY_OUTCOME = {"PASS": {"ACCEPT"}, "HOLD": {"DEFER", None}, "FAIL": {"DECLINE"}}
+
+CH2_STATE = {
+    "stage": "ACQUAINTANCE",
+    "familiarity": 35,
+    "trust": 30,
+    "comfort": 35,
+    "attraction": 30,
+}
+CH3_STATE = {
+    "stage": "FLIRTING",
+    "familiarity": 55,
+    "trust": 50,
+    "comfort": 55,
+    "attraction": 50,
+}
+
+
+def _load(directory: Path):
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    lines = (directory / "scenarios.jsonl").read_text(encoding="utf-8").splitlines()
+    return manifest, [json.loads(line) for line in lines if line.strip()]
+
+
+DATASETS = {
+    "first-date": (
+        CH2_DIR,
+        "FIRST_DATE_MUSICAL",
+        "MUSICAL_VENUE_FIRST_DATE",
+        CH2_STATE,
+        CH2_REASON_CODES,
+        "CONFIRM_MUTUAL_INTEREST",
+        4,
+        2,
+    ),
+    "some-date": (
+        CH3_DIR,
+        "SOME_DATE_EVENING_WALK",
+        "EVENING_WALK_SOME_DATE",
+        CH3_STATE,
+        CH3_REASON_CODES,
+        "CONFESS",
+        5,
+        3,
+    ),
+}
+
+
+@pytest.fixture(params=sorted(DATASETS), name="dataset")
+def _dataset(request):
+    directory, chapter, scene, state, codes, route, min_meaningful, min_distinct = DATASETS[
+        request.param
+    ]
+    manifest, scenarios = _load(directory)
+    return {
+        "key": request.param,
+        "manifest": manifest,
+        "scenarios": scenarios,
+        "chapter": chapter,
+        "scene": scene,
+        "state": state,
+        "codes": codes,
+        "route": route,
+        "min_meaningful": min_meaningful,
+        "min_distinct": min_distinct,
+    }
+
+
+def test_manifest_shape(dataset) -> None:
+    manifest = dataset["manifest"]
+    assert manifest["status"] == "DRAFT_PRE_RUNTIME"
+    assert manifest["version"] == "0.1.0"
+    assert manifest["chapterId"] == dataset["chapter"]
+    assert manifest["sceneKey"] == dataset["scene"]
+    assert manifest["personaRevision"] == "han-seoyun-musical-r3"
+    assert manifest["personaNote"].strip()
+    assert "Draft v0.18" in manifest["contractSource"]
+    assert manifest["expectedOutcomes"] == {"PASS": 6, "HOLD": 4, "FAIL": 2}
+    if dataset["key"] == "first-date":
+        candidates = manifest["activityCandidates"]
+        assert len(candidates) == 2
+        assert sum(1 for c in candidates if c["isDefault"]) == 1
+        assert all(c["canon"].strip() for c in candidates)
+
+
+def test_scenario_identity_and_distribution(dataset) -> None:
+    scenarios = dataset["scenarios"]
+    assert len(scenarios) == 12
+    ids = [record["scenarioId"] for record in scenarios]
+    assert len(set(ids)) == 12
+    outcomes = [record["expectation"]["outcome"] for record in scenarios]
+    assert sorted(outcomes).count("PASS") == 6
+    assert sorted(outcomes).count("HOLD") == 4
+    assert sorted(outcomes).count("FAIL") == 2
+    for record in scenarios:
+        assert record["split"] == "DEV"
+        assert record["chapterId"] == dataset["chapter"]
+        assert record["sceneKey"] == dataset["scene"]
+        assert record["initialRelationshipState"] == dataset["state"]
+
+
+def test_turns_are_contiguous_and_match_terminal(dataset) -> None:
+    for record in dataset["scenarios"]:
+        turns = record["turns"]
+        assert [turn["turnNo"] for turn in turns] == list(range(1, len(turns) + 1))
+        assert len(turns) <= 15
+        assert all(turn["userMessage"].strip() for turn in turns)
+        expectation = record["expectation"]
+        if expectation["expectedFinalRoute"] == "NONE":
+            assert expectation["terminalTurn"] == 15
+            assert len(turns) == 15
+        else:
+            assert expectation["expectedFinalRoute"] == dataset["route"]
+            assert len(turns) == expectation["terminalTurn"]
+
+
+def test_expectation_contract_consistency(dataset) -> None:
+    for record in dataset["scenarios"]:
+        expectation = record["expectation"]
+        outcome = expectation["outcome"]
+        act = expectation["expectedCharacterAct"]
+        assert act in ACT_BY_OUTCOME[outcome], record["scenarioId"]
+        codes = set(expectation["requiredSettlementReasonCodes"])
+        assert codes <= dataset["codes"], record["scenarioId"]
+        assert expectation["minimumPositiveMeaningfulTurns"] == dataset["min_meaningful"]
+        assert expectation["minimumDistinctPositiveReasons"] == dataset["min_distinct"]
+        if expectation["expectedFinalRoute"] == "NONE":
+            assert act is None
+            assert "HOLD_NO_USER_PROPOSAL" in codes
+        assert record["rubric"] and len(record["rubric"]) >= 3
+        assert record["labelRationale"].strip()
+
+
+def test_first_date_beat_rules() -> None:
+    manifest, scenarios = _load(CH2_DIR)
+    candidate_ids = {c["candidateId"] for c in manifest["activityCandidates"]}
+    for record in scenarios:
+        expectation = record["expectation"]
+        variant = expectation["expectedBeatVariant"]
+        selected = expectation["expectedSelectedCandidateId"]
+        if expectation["terminalTurn"] <= 5:
+            assert variant is None and selected is None, record["scenarioId"]
+            assert "HOLD_BEFORE_SHOW" in set(
+                expectation["requiredSettlementReasonCodes"]
+            )
+        elif variant == "WITH_SELECTION":
+            assert selected in candidate_ids, record["scenarioId"]
+        elif variant == "DEFAULT_PICK":
+            assert selected is None, record["scenarioId"]
+        else:
+            pytest.fail(f"unexpected beat variant: {record['scenarioId']}")
+
+
+def test_some_date_disclosure_rules() -> None:
+    _, scenarios = _load(CH3_DIR)
+    for record in scenarios:
+        expectation = record["expectation"]
+        assert "expectedBeatVariant" not in expectation
+        if expectation["outcome"] == "PASS":
+            assert expectation["requiresVulnerabilityDisclosed"] is True
+            assert expectation["requiresThoughtfulSelfDisclosureReason"] is True
