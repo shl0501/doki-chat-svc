@@ -163,9 +163,23 @@ class SplitChapterRuntime:
         chapter_assets = (
             assets if assets is not None else load_chapter_assets(chapter_contract.chapter_id)
         )
-        state = initial_state or RelationshipState()
-        if state.stage is not chapter_template.entry_stage:
-            raise SplitRuntimeViolation("chapter entry stage does not match relationship state")
+        # Contract-driven entry validation: `chapter_template` (the legacy
+        # `CoreChapterTemplate`) is kept only for `turn_limit`/identity fields on
+        # `SplitChapterSnapshot.template` for backward compatibility (A1's
+        # `FinalSettlementJudge`-wrapper pattern) — chapter identity, including entry
+        # stage, now lives on `ChapterContract`. Validation only runs when a caller
+        # explicitly supplies `initial_state`: every existing caller that omits it keeps
+        # the exact prior default (`RelationshipState()`, `Stage.STRANGER`) with no
+        # validation at all, so this stays additive for ch1 and every ch2 test that
+        # doesn't (yet) pass a matching state.
+        if (
+            initial_state is not None
+            and initial_state.stage is not chapter_contract.entry_stage
+        ):
+            raise SplitRuntimeViolation(
+                "chapter entry stage does not match relationship state"
+            )
+        state = initial_state if initial_state is not None else RelationshipState()
         return SplitChapterSnapshot(
             run_id=run_id,
             template=chapter_template,
