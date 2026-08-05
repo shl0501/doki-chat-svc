@@ -6,12 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+from relationship_quest_chat.domain.chapter.contract import (
+    first_date_contract,
+    first_meeting_contract,
+)
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
-from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting import split as split_module
@@ -22,6 +28,9 @@ from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V2,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_PROMPT_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -43,6 +52,10 @@ def _history() -> tuple[ChatMessage, ...]:
         ChatMessage(ChatRole.USER, "표지 디자인은 어떤 식으로 시작하세요?"),
         ChatMessage(ChatRole.ASSISTANT, "먼저 책에서 오래 남는 문장을 찾아봐요."),
     )
+
+
+def _first_date_assets() -> ChapterPromptAssets:
+    return load_chapter_assets("FIRST_DATE_MUSICAL")
 
 
 def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
@@ -215,3 +228,147 @@ def test_split_module_source_does_not_hardcode_the_character_name() -> None:
 
     source = Path(inspect.getfile(split_module)).read_text(encoding="utf-8")
     assert "한서윤" not in source
+
+
+def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="오늘 공연 진짜 기대돼요.",
+        ),
+        contract=contract,
+        assets=assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == FIRST_DATE_DIALOGUE_PROMPT_VERSION
+    assert "relationship_stage=ACQUAINTANCE" in wire
+    assert "[NORMAL_DIALOGUE_TURN]" in wire
+    assert "[SHOW_BEGINS_TURN" not in wire
+    assert "오늘 볼 작품은 저작된 후보 안에서만 말한다" in wire
+    assert "연인 관계 선언, 고백" in wire
+    assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "오늘 공연 진짜 기대돼요.")
+
+
+def test_first_date_beat_with_selection_renders_selected_candidate_block() -> None:
+    contract = first_date_contract()
+    assets = _first_date_assets()
+    selected = next(
+        candidate for candidate in assets.activity_candidates if not candidate.is_default
+    )
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="드디어 시작하나 봐요!",
+        ),
+        contract=contract,
+        assets=assets,
+        beat_variant="WITH_SELECTION",
+        todays_activity=selected,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "[SHOW_BEGINS_TURN: WITH_SELECTION]" in wire
+    assert "[NORMAL_DIALOGUE_TURN]" not in wire
+    assert selected.title in wire
+    assert selected.canon in wire
+    assert "사용자와 함께 고른" in wire
+
+
+def test_first_date_beat_default_pick_renders_default_candidate_without_reasking() -> None:
+    contract = first_date_contract()
+    assets = _first_date_assets()
+    default_candidate = next(
+        candidate for candidate in assets.activity_candidates if candidate.is_default
+    )
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="아직 뭘 볼지 못 정했어요.",
+        ),
+        contract=contract,
+        assets=assets,
+        beat_variant="DEFAULT_PICK",
+        todays_activity=default_candidate,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "[SHOW_BEGINS_TURN: DEFAULT_PICK]" in wire
+    assert "[NORMAL_DIALOGUE_TURN]" not in wire
+    assert default_candidate.title in wire
+    assert default_candidate.canon in wire
+    assert "사용자에게 선택을 되묻지" in wire
+
+
+def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    compiled = SplitPromptCompiler().compile_final_dialogue(
+        persona=_persona(),
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            user_proposal="저도 서윤씨한테 마음이 커요. 우리 앞으로 더 자주 볼래요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT,
+            response_context="상호 호감을 확인했으니 받아들인다.",
+        ),
+        contract=contract,
+        assets=assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION
+    assert "ACCEPT" in wire
+    assert "첫 데이트의 관계 확인에 대한 응답" in wire
+    assert "상호 호감을 확인했으니 받아들인다." in wire
+
+
+def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -> None:
+    """Not one of the brief's four required wire snapshots, but proves `compile_assessment`
+    actually dispatches to `_first_date_assessor_contract()` for ch2 instead of silently
+    reusing ch1's musical-preference TOPIC_EVIDENCE section."""
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="저는 달빛 도서관이 더 끌려요.",
+            character_dialogue="그럼 그걸로 볼까요? 저도 그 작품 좋아해요.",
+        ),
+        contract=contract,
+        assets=assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert "AFFECTION_DISCLOSED" in wire
+    assert "OPTION_SELECTED" in wire
+    assert "달빛 도서관(moonlight-library)" in wire
+    assert "유리 도시(glass-city)" in wire
+    assert "CHARACTER_PREFERENCE_DISCLOSED/MUSICAL" not in wire
