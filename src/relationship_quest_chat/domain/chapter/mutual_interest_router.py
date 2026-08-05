@@ -14,7 +14,7 @@ MUTUAL_INTEREST_ROUTER_VERSION = "first-date-confirm-router-v1"
 # message. Any one signal alone (praise for the show, a question about the character's
 # own taste, speculation) stays NORMAL_CHAT.
 _AFFECTION = re.compile(
-    r"(?:좋았어요|좋아요|좋아졌|마음이\s*(?:가요|가는|커요|커졌|생겼)|설레|확실해졌)"
+    r"(?:좋았어요|좋아요|좋아졌|마음\s*(?:이\s*)?(?:가요|가는|커요|커졌|생겼|있어요)|설레|확실해졌)"
 )
 _PROGRESS = re.compile(
     r"(?:더\s*자주|앞으로\s*(?:더|자주)|계속\s*(?:보고|만나|봐요)|"
