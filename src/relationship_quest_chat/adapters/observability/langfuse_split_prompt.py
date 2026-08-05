@@ -44,7 +44,7 @@ from relationship_quest_chat.domain.split_contracts import (
 LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-split-prompt-v1"
 LANGFUSE_SPLIT_PROMPT_TEMPLATE_VERSION = "split-runtime-chat-template-v1"
 DEFAULT_SPLIT_PROMPT_LABEL = "split-runtime-v1"
-SPLIT_PERSONA_REVISION = "han-seoyun-musical-r3"
+SPLIT_PERSONA_REVISION = "han-seoyun-musical-r4"
 
 
 class SplitPromptKind(StrEnum):
@@ -365,7 +365,7 @@ def build_repository_split_prompt_definitions(
     )
     character_and_scene = "\n\n".join(
         (
-            render_persona(persona, frame_version=PROMPT_FRAME_VERSION_V3),
+            render_persona(persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3),
             _scene_contract_template(),
         )
     )
@@ -399,7 +399,9 @@ def build_repository_split_prompt_definitions(
             "content": "\n\n".join(
                 (
                     _assessor_contract(),
-                    render_persona(persona, frame_version=PROMPT_FRAME_VERSION_V3),
+                    render_persona(
+                        persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
+                    ),
                     _scene_contract_template(),
                 )
             ),

@@ -10,7 +10,7 @@ from relationship_quest_chat.evaluation.split_langfuse_gateway import (
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.1.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
 )
 
 
@@ -52,7 +52,7 @@ def test_split_dataset_sync_is_repository_backed_and_idempotent() -> None:
 
     assert created.status == "CREATED"
     assert unchanged.status == "UNCHANGED"
-    assert created.item_count == unchanged.item_count == 10
+    assert created.item_count == unchanged.item_count == 14
     assert client.flush_count == 1
     assert client.dataset.metadata["manifestHash"] == snapshot.manifest_hash
     assert client.dataset.metadata["sourceOfTruth"] == "repository"

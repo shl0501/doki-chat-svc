@@ -273,7 +273,9 @@ def build_repository_prompt_definition(
     )
     character_and_facts = "\n\n".join(
         (
-            frames.render_persona(persona, frame_version=bundle.author_frame_version),
+            frames.render_persona(
+                persona, stage="STRANGER", frame_version=bundle.author_frame_version
+            ),
             canonical_facts,
         )
     )

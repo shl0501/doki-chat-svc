@@ -98,6 +98,14 @@ class LocalPersonaRegistry:
         }
     )
     _FIELDS_V3 = _FIELDS_V2 | frozenset({"speechLevelByStage"})
+    _FIELDS_V4 = (_FIELDS_V3 - {"relationshipExpressionPolicy"}) | frozenset(
+        {
+            "relationshipExpressionCommon",
+            "relationshipExpressionByStage",
+            "reactionRulesByStage",
+        }
+    )
+    _LEGACY_FIELD_SETS = frozenset({_FIELDS_V1, _FIELDS_V2, _FIELDS_V3})
     _REACTION_FIELDS = frozenset(
         {
             "trigger",
@@ -117,30 +125,30 @@ class LocalPersonaRegistry:
         path = self._directory / f"{revision}.json"
         payload, digest = _load_json(path)
         actual_fields = frozenset(payload)
-        if actual_fields not in {self._FIELDS_V1, self._FIELDS_V2, self._FIELDS_V3}:
+        if actual_fields not in self._LEGACY_FIELD_SETS and actual_fields != self._FIELDS_V4:
             missing = sorted(self._FIELDS_V1 - actual_fields)
-            unknown = sorted(actual_fields - self._FIELDS_V3)
+            unknown = sorted(actual_fields - self._FIELDS_V4)
             raise ValueError(f"persona asset fields differ; missing={missing}, unknown={unknown}")
         if payload["revision"] != revision:
             raise ValueError("persona file name and revision differ")
         previous_digest = self._digests.setdefault(revision, digest)
         if previous_digest != digest:
             raise ImmutableAssetChanged(f"persona {revision} changed after it was pinned")
-        reaction_rules: list[ReactionRule] = []
-        for raw_rule in payload["reactionRules"]:
-            if not isinstance(raw_rule, dict):
-                raise ValueError("reaction rule must be an object")
-            _require_exact_fields(raw_rule, self._REACTION_FIELDS)
-            reaction_rules.append(
-                ReactionRule(
-                    trigger=raw_rule["trigger"],
-                    appraisal=raw_rule["appraisal"],
-                    impulse=raw_rule["impulse"],
-                    expression=raw_rule["expression"],
-                    softening_conditions=tuple(raw_rule["softeningConditions"]),
-                    forbidden_shortcut=raw_rule["forbiddenShortcut"],
-                )
+        reaction_rules = tuple(
+            self._reaction_rule(raw_rule) for raw_rule in payload["reactionRules"]
+        )
+        if actual_fields == self._FIELDS_V4:
+            relationship_expression_common = tuple(payload["relationshipExpressionCommon"])
+            relationship_expression_by_stage = self._stage_bullet_map(
+                payload["relationshipExpressionByStage"]
             )
+            reaction_rules_by_stage = self._stage_reaction_rule_map(
+                payload["reactionRulesByStage"]
+            )
+        else:
+            relationship_expression_common = tuple(payload["relationshipExpressionPolicy"])
+            relationship_expression_by_stage = ()
+            reaction_rules_by_stage = ()
         return PersonaSpec(
             persona_id=payload["personaId"],
             revision=payload["revision"],
@@ -153,11 +161,43 @@ class LocalPersonaRegistry:
             ),
             values_and_preferences=tuple(payload["valuesAndPreferences"]),
             voice_spec=tuple(payload["voiceSpec"]),
-            relationship_expression_policy=tuple(payload["relationshipExpressionPolicy"]),
+            relationship_expression_common=relationship_expression_common,
+            relationship_expression_by_stage=relationship_expression_by_stage,
             latent_conflicts=tuple(payload.get("latentConflicts", ())),
             conversation_drivers=tuple(payload.get("conversationDrivers", ())),
-            reaction_rules=tuple(reaction_rules),
+            reaction_rules=reaction_rules,
+            reaction_rules_by_stage=reaction_rules_by_stage,
             forbidden_shortcuts=tuple(payload["forbiddenShortcuts"]),
             quality_scenario_ids=tuple(payload["qualityScenarioIds"]),
             source_digest=digest,
+        )
+
+    def _reaction_rule(self, raw_rule: object) -> ReactionRule:
+        if not isinstance(raw_rule, dict):
+            raise ValueError("reaction rule must be an object")
+        _require_exact_fields(raw_rule, self._REACTION_FIELDS)
+        return ReactionRule(
+            trigger=raw_rule["trigger"],
+            appraisal=raw_rule["appraisal"],
+            impulse=raw_rule["impulse"],
+            expression=raw_rule["expression"],
+            softening_conditions=tuple(raw_rule["softeningConditions"]),
+            forbidden_shortcut=raw_rule["forbiddenShortcut"],
+        )
+
+    def _stage_bullet_map(
+        self, payload: dict[str, Any]
+    ) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        if not isinstance(payload, dict):
+            raise ValueError("relationshipExpressionByStage must be an object")
+        return tuple((stage, tuple(items)) for stage, items in payload.items())
+
+    def _stage_reaction_rule_map(
+        self, payload: dict[str, Any]
+    ) -> tuple[tuple[str, tuple[ReactionRule, ...]], ...]:
+        if not isinstance(payload, dict):
+            raise ValueError("reactionRulesByStage must be an object")
+        return tuple(
+            (stage, tuple(self._reaction_rule(raw_rule) for raw_rule in raw_rules))
+            for stage, raw_rules in payload.items()
         )

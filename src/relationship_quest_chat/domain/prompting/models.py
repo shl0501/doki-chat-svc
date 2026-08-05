@@ -64,10 +64,12 @@ class PersonaSpec:
     speech_level_by_stage: tuple[tuple[str, SpeechLevel], ...]
     values_and_preferences: tuple[str, ...]
     voice_spec: tuple[str, ...]
-    relationship_expression_policy: tuple[str, ...]
+    relationship_expression_common: tuple[str, ...]
+    relationship_expression_by_stage: tuple[tuple[str, tuple[str, ...]], ...]
     latent_conflicts: tuple[str, ...]
     conversation_drivers: tuple[str, ...]
     reaction_rules: tuple[ReactionRule, ...]
+    reaction_rules_by_stage: tuple[tuple[str, tuple[ReactionRule, ...]], ...]
     forbidden_shortcuts: tuple[str, ...]
     quality_scenario_ids: tuple[str, ...]
     source_digest: str
@@ -88,6 +90,12 @@ class PersonaSpec:
 
     def speech_level_for(self, stage: str) -> SpeechLevel | None:
         return dict(self.speech_level_by_stage).get(stage)
+
+    def relationship_expression_for(self, stage: str) -> tuple[str, ...] | None:
+        return dict(self.relationship_expression_by_stage).get(stage)
+
+    def reaction_rules_for(self, stage: str) -> tuple[ReactionRule, ...] | None:
+        return dict(self.reaction_rules_by_stage).get(stage)
 
 
 @dataclass(frozen=True, slots=True)

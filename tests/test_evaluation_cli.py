@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidate-v1.1.0"
 CHAPTER_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golden-v1.7.0"
 SPLIT_CHAPTER_DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.1.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
 )
 
 
@@ -144,9 +144,9 @@ def test_validate_split_chapter_dataset_reports_role_pins(capsys) -> None:
     output = json.loads(capsys.readouterr().out)
 
     assert exit_code == 0
-    assert output["version"] == "5.1.0"
-    assert output["scenarioCount"] == 10
-    assert output["outcomeCounts"] == {"FAIL": 2, "HOLD": 2, "PASS": 6}
+    assert output["version"] == "5.3.0"
+    assert output["scenarioCount"] == 14
+    assert output["outcomeCounts"] == {"FAIL": 2, "HOLD": 3, "PASS": 9}
     assert output["modelConfigVersions"] == {
         "ASSESSOR": "assessor-gemini-3-6-flash-low-v1",
         "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",

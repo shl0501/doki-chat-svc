@@ -28,7 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 def _persona():
     return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r3"
+        "han-seoyun-musical-r4"
     )
 
 

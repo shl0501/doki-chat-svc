@@ -48,6 +48,7 @@ class PromptBuilder:
             ),
             character_instruction=frames.render_persona(
                 persona,
+                stage="STRANGER",
                 frame_version=bundle.author_frame_version,
             ),
             canonical_facts=frames.render_canonical_facts(

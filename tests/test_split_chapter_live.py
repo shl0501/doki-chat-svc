@@ -16,7 +16,7 @@ from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDa
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.1.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
 )
 
 
@@ -105,7 +105,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                         "direction": "UP",
                         "magnitude": "SMALL",
                         "reasonCode": "RESPECTFUL_CURIOSITY",
-                        "evidence": "쉬는 날에는 주로 뭘 하세요",
+                        "evidence": "쉬는 날엔 주로 뭐 하세요",
                     }
                 ],
                 "flagCandidates": [],
@@ -213,7 +213,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         {
             "input": {
                 "turnNo": 1,
-                "userMessage": "안녕하세요, 한서윤 씨 맞죠? 쉬는 날에는 주로 뭘 하세요?",
+                "userMessage": "안녕하세요, 한서윤 씨 맞으시죠? 쉬는 날엔 주로 뭐 하세요?",
             },
             "output": {
                 "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."
@@ -342,7 +342,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     assert len(langfuse.trace_io_updates) == 16
     assert langfuse.trace_io_updates[-1]["input"] == {
         "turnNo": 15,
-        "userMessage": "오늘 이야기 즐거웠어요. 조심히 들어가세요.",
+        "userMessage": "오늘 얘기 즐거웠어요. 조심히 들어가세요.",
     }
     assert langfuse.trace_io_updates[-1]["output"]["dialogue"] == (
         "천천히 이야기해도 괜찮아요. 15번째 이야기네요."

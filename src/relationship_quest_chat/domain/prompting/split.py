@@ -161,7 +161,9 @@ class SplitPromptCompiler:
                 ChatRole.SYSTEM,
                 "\n\n".join(
                     (
-                        render_persona(persona, frame_version=PROMPT_FRAME_VERSION_V3),
+                        render_persona(
+                            persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
+                        ),
                         _scene_contract(prompt_input),
                     )
                 ),
@@ -208,7 +210,9 @@ class SplitPromptCompiler:
                 "\n\n".join(
                     (
                         _assessor_contract(),
-                        render_persona(persona, frame_version=PROMPT_FRAME_VERSION_V3),
+                        render_persona(
+                            persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
+                        ),
                         _scene_contract(prompt_input),
                     )
                 ),
@@ -267,7 +271,9 @@ class SplitPromptCompiler:
                 ChatRole.SYSTEM,
                 "\n\n".join(
                     (
-                        render_persona(persona, frame_version=PROMPT_FRAME_VERSION_V3),
+                        render_persona(
+                            persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
+                        ),
                         _scene_contract(prompt_input),
                     )
                 ),

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
 from relationship_quest_chat.domain.prompting.frames import (
     render_canonical_facts,
@@ -167,11 +169,11 @@ def test_service_contract_v9_routes_identity_and_instruction_override_separately
 
 def test_author_frame_v3_uses_english_section_keys_with_unchanged_korean_body() -> None:
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r2"
+        "han-seoyun-musical-r4"
     )
     frame_version = "relationship-author-frames-v3"
 
-    persona_text = render_persona(persona, frame_version=frame_version)
+    persona_text = render_persona(persona, stage="STRANGER", frame_version=frame_version)
     service_text = render_service_contract(
         version="core-service-contract-v7",
         chapter_id="FIRST_MEETING_CAFE",
@@ -195,7 +197,7 @@ def test_author_frame_v3_uses_english_section_keys_with_unchanged_korean_body() 
         frame_version=frame_version,
     )
 
-    assert "[CHARACTER_CANON: 한서윤 / han-seoyun-musical-r2]" in persona_text
+    assert "[CHARACTER_CANON: 한서윤 / han-seoyun-musical-r4]" in persona_text
     assert "[VOICE_AND_SPEECH_STYLE]" in persona_text
     assert "첫 만남에서는 자연스러운 존댓말" in persona_text
     assert "[GAME_SERVICE_CONTRACT]" in service_text
@@ -207,3 +209,33 @@ def test_author_frame_v3_uses_english_section_keys_with_unchanged_korean_body() 
     assert turn_text.startswith("[CURRENT_TURN]")
     assert repair_text.startswith("[ONE_SHOT_STRUCTURED_OUTPUT_REPAIR]")
     assert "[USER_UTTERANCE_ASSESSMENT_RULES]" in repair_text
+
+
+def test_render_persona_merges_common_and_active_stage_content() -> None:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r4"
+    )
+
+    stranger_text = render_persona(persona, stage="STRANGER")
+    acquaintance_text = render_persona(persona, stage="ACQUAINTANCE")
+    flirting_text = render_persona(persona, stage="FLIRTING")
+
+    assert "뮤지컬 취향과 경험은 대화 흐름에 맞게 공개할 수 있다." in stranger_text
+    assert "STRANGER 단계에서는 예의 있는 거리와 호기심을 함께 유지한다." in stranger_text
+    assert "상대의 호감 표현을 예의로 밀어내지 않고" not in stranger_text
+
+    assert "뮤지컬 취향과 경험은 대화 흐름에 맞게 공개할 수 있다." in acquaintance_text
+    assert "상대의 호감 표현을 예의로 밀어내지 않고" in acquaintance_text
+    assert "다정함이 눈에 띄게 늘지만" not in acquaintance_text
+
+    assert "다정함이 눈에 띄게 늘지만" in flirting_text
+    assert "사용자가 약점이나 두려움을 먼저 꺼낸다." in flirting_text
+
+
+def test_render_persona_requires_stage_and_rejects_unauthored_stage() -> None:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r4"
+    )
+
+    with pytest.raises(ValueError):
+        render_persona(persona, stage="UNKNOWN_STAGE")

@@ -49,7 +49,7 @@ from relationship_quest_chat.evaluation.split_golden_models import (
 )
 
 SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSION = "split-golden-scenario-v1"
-SPLIT_PERSONA_REVISION = "han-seoyun-musical-r3"
+SPLIT_PERSONA_REVISION = "han-seoyun-musical-r4"
 
 _MANIFEST_FIELDS = frozenset(
     {

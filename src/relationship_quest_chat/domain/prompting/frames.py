@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
-from relationship_quest_chat.domain.prompting.models import PersonaSpec
+from relationship_quest_chat.domain.prompting.models import PersonaSpec, ReactionRule
 
 PROMPT_FRAME_VERSION_V1 = "relationship-author-frames-v1"
 PROMPT_FRAME_VERSION_V2 = "relationship-author-frames-v2"
@@ -179,14 +179,54 @@ def _section_label(key: str, *, frame_version: str) -> str:
     return labels[key]
 
 
-def render_persona(persona: PersonaSpec, *, frame_version: str = PROMPT_FRAME_VERSION) -> str:
+def _merge_stage_bullets(
+    common: tuple[str, ...],
+    by_stage: tuple[tuple[str, tuple[str, ...]], ...],
+    *,
+    stage: str,
+    field_name: str,
+) -> tuple[str, ...]:
+    stage_map = dict(by_stage)
+    if stage_map and stage not in stage_map:
+        raise ValueError(f"persona is missing {field_name} for stage={stage}")
+    return common + stage_map.get(stage, ())
+
+
+def _merge_stage_reaction_rules(
+    common: tuple[ReactionRule, ...],
+    by_stage: tuple[tuple[str, tuple[ReactionRule, ...]], ...],
+    *,
+    stage: str,
+) -> tuple[ReactionRule, ...]:
+    stage_map = dict(by_stage)
+    if stage_map and stage not in stage_map:
+        raise ValueError(f"persona is missing reaction rules for stage={stage}")
+    return common + stage_map.get(stage, ())
+
+
+def render_persona(
+    persona: PersonaSpec, *, stage: str, frame_version: str = PROMPT_FRAME_VERSION
+) -> str:
+    if not stage.strip():
+        raise ValueError("render_persona requires a non-empty stage")
+    expression_items = _merge_stage_bullets(
+        persona.relationship_expression_common,
+        persona.relationship_expression_by_stage,
+        stage=stage,
+        field_name="relationship expression",
+    )
+    active_reaction_rules = _merge_stage_reaction_rules(
+        persona.reaction_rules,
+        persona.reaction_rules_by_stage,
+        stage=stage,
+    )
     reaction_rules = "\n".join(
         (
             f"- trigger={rule.trigger}; appraisal={rule.appraisal}; impulse={rule.impulse}; "
             f"expression={rule.expression}; softening={', '.join(rule.softening_conditions)}; "
             f"forbidden={rule.forbidden_shortcut}"
         )
-        for rule in persona.reaction_rules
+        for rule in active_reaction_rules
     )
     character_label = _section_label("character_canon", frame_version=frame_version)
     character_canon = f"{character_label}: {persona.display_name} / {persona.revision}"
@@ -205,7 +245,7 @@ def render_persona(persona: PersonaSpec, *, frame_version: str = PROMPT_FRAME_VE
     label = _section_label("voice_and_speech_style", frame_version=frame_version)
     sections.append(f"[{label}]\n{_bullets(persona.voice_spec)}")
     label = _section_label("relationship_expression_policy", frame_version=frame_version)
-    sections.append(f"[{label}]\n{_bullets(persona.relationship_expression_policy)}")
+    sections.append(f"[{label}]\n{_bullets(expression_items)}")
     if persona.latent_conflicts:
         label = _section_label("latent_tensions_and_contradictions", frame_version=frame_version)
         sections.append(f"[{label}]\n{_bullets(persona.latent_conflicts)}")
