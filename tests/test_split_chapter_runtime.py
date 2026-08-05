@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.relationship.models import (
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
+    Stage,
 )
 from relationship_quest_chat.domain.split_contracts import (
     BeatDialogueGuard,
@@ -498,3 +499,77 @@ def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -
         todays_activity=activity,
     )
     assert default_pick == "저는 오늘 유리 도시가 보고 싶었어요. 같이 들어가요."
+
+
+def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:
+    """Binding fix (C2 review, addressed here): `SplitChapterRuntime.settle()` used to
+    always delegate to `FinalSettlementJudge`, a compatibility wrapper hard-bound to
+    `first_meeting_contract()` at class-definition time — so settling a ch2
+    (`first_date_contract()`) snapshot would silently apply ch1's gate table (wrong
+    prerequisite, wrong pass_act, wrong phase gate) instead of `snapshot.contract`'s own.
+    `complete()` also hardcoded `ObjectiveActivity.MUSICAL` and the MUSICAL-specific
+    `NEXT_DATE_CONFIRMED_MUSICAL` ledger key, which ch2's mutual-interest confirmation
+    (no activity being proposed) cannot honestly produce.
+
+    This proves both are now contract-driven: settling a ch2 snapshot past the phase
+    gate (turn 6 proposal, after `max_proposal_turn=5`) with readiness evidence and an
+    AFFECTION_DISCLOSED topic record yields ch2's own pass_codes, ACCEPT act, and
+    FLIRTING/SOME_DATE_EVENING_WALK transition (all sourced from `contract`, not ch1's
+    literals) — and `complete()` succeeds without needing a MUSICAL objective (since
+    `first_date_contract().objective_activity is None`), recording the contract's
+    `completion_events` on the completed snapshot."""
+    contract = first_date_contract()
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+    runtime = SplitChapterRuntime()
+    snapshot = runtime.start("split-ch2-settle", contract=contract, assets=assets)
+
+    for turn_no in range(1, 6):
+        character_dialogue = "너랑 있으면 편안해" if turn_no == 1 else f"캐릭터 대사 {turn_no}"
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=character_dialogue,
+        )
+        assessment = _positive_assessment(turn_no)
+        if turn_no == 1:
+            assessment = replace(
+                assessment,
+                topic_event_candidates=(
+                    TopicEventCandidate(
+                        activity=TopicActivity.MUSICAL,
+                        kind=TopicEventKind.AFFECTION_DISCLOSED,
+                        actor=TopicActor.CHARACTER,
+                        evidence="너랑 있으면 편안해",
+                    ),
+                ),
+            )
+        snapshot = runtime.submit_assessment(snapshot, turn_no=turn_no, assessment=assessment)
+
+    assert snapshot.assessed_through_turn == 5
+
+    snapshot = runtime.begin_final_proposal(
+        snapshot,
+        user_message=(
+            "서윤 씨, 저 오늘 확실해졌어요. 서윤 씨한테 계속 마음이 가요. 우리 이제 더 자주 봐요."
+        ),
+        evidence="서윤 씨한테 계속 마음이 가요",
+    )
+    snapshot = runtime.settle(snapshot)
+
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    assert snapshot.settlement.reason_codes == contract.gate_table.pass_codes
+    assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT
+    assert snapshot.settlement.target_stage is Stage.FLIRTING
+    assert snapshot.settlement.next_chapter_id == "SOME_DATE_EVENING_WALK"
+
+    snapshot = runtime.complete(
+        snapshot,
+        final_character_dialogue="저도 좋아요. 우리 앞으로도 자주 만나요.",
+    )
+
+    assert snapshot.status is ChapterStatus.COMPLETED
+    assert snapshot.completion_events == contract.completion_events
+    # ch2 has no activity-scoped objective (`objective_activity is None`): the MUSICAL
+    # objective ledger must stay untouched by completion, unlike ch1's PASS path.
+    assert snapshot.objective_ledger.records == ()

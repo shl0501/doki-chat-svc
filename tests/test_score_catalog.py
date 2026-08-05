@@ -79,8 +79,11 @@ def test_score_catalog_defines_final_character_act_categories() -> None:
         "DEFER",
         "DECLINE",
         "NO_ACT",
+        "ACCEPT",
     ]
-    assert [category.value for category in definition.categories or ()] == [0, 1, 2, 3]
+    # Pre-existing category values are unchanged; ACCEPT (chapter 2+ PASS act) is
+    # appended, not inserted or renumbered.
+    assert [category.value for category in definition.categories or ()] == [0, 1, 2, 3, 4]
 
 
 def test_gateway_links_scores_to_the_named_config() -> None:

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
 
@@ -61,6 +61,14 @@ class ChapterContract:
     completion_events: tuple[str, ...]
     settlement_rule_set_version: str
     metric_catalog_version: str
+    # Which `ObjectiveActivity` (if any) this chapter's terminal action negotiates via
+    # `ObjectiveEventLedger` (e.g. ch1's musical-outing proposal/accept pacing). `None`
+    # means the chapter's terminal action (e.g. ch2's mutual-interest confirmation) has
+    # no activity-scoped objective to record — `SplitChapterRuntime.complete()` reads
+    # this field instead of hardcoding `ObjectiveActivity.MUSICAL`. Defaulted so this
+    # addition does not require updating pre-existing direct `ChapterContract(...)`
+    # constructions.
+    objective_activity: ObjectiveActivity | None = None
 
 
 def first_meeting_contract() -> ChapterContract:
@@ -104,6 +112,7 @@ def first_meeting_contract() -> ChapterContract:
         ),
         settlement_rule_set_version="first-meeting-settlement-rules-v2",
         metric_catalog_version="first-meeting-success-metrics-v5",
+        objective_activity=ObjectiveActivity.MUSICAL,
     )
 
 
@@ -153,4 +162,8 @@ def first_date_contract() -> ChapterContract:
         ),
         settlement_rule_set_version="first-date-settlement-rules-v1",
         metric_catalog_version="first-date-success-metrics-v1",
+        # No activity-scoped objective for a mutual-interest confirmation: unlike ch1's
+        # musical-outing proposal, there is nothing here to track through
+        # `ObjectiveEventLedger`'s MUSICAL-only pacing model.
+        objective_activity=None,
     )

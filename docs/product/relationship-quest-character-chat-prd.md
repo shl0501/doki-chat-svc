@@ -1,6 +1,6 @@
 # 관계 공략형 AI 캐릭터챗 PRD 및 구현 계획
 
-- 문서 상태: Draft v0.18
+- 문서 상태: Draft v0.19
 - 기준일: 2026-08-05
 - 작업명: Relationship Quest Chat
 - 참조 구현: `character-chat-poc`
@@ -2160,7 +2160,7 @@ Langfuse score는 가능하면 immutable Score Config에 연결한다. 자동 sc
 | `relationship_final_trust` | Numeric 0..100, Session | deterministic settlement의 `TRUST` | 공식 outcome이나 단일 호감도 백분율이 아님 |
 | `relationship_final_comfort` | Numeric 0..100, Session | deterministic settlement의 `COMFORT` | 공식 outcome이나 단일 호감도 백분율이 아님 |
 | `relationship_final_attraction` | Numeric 0..100, Session | deterministic settlement의 `ATTRACTION` | 공식 outcome이나 단일 호감도 백분율이 아님 |
-| `chapter_final_character_act` | Categorical, Session | settlement의 `ACCEPT_WITH_CONDITION`, `DEFER`, `DECLINE`; final writer가 없는 무제안 종료는 `NO_ACT` | 실제 캐릭터 최종 행동이며 outcome PASS/HOLD/FAIL의 별칭이 아님 |
+| `chapter_final_character_act` | Categorical, Session | settlement의 `ACCEPT_WITH_CONDITION`, `DEFER`, `DECLINE`, `ACCEPT`(챕터 2 이후 PASS act); final writer가 없는 무제안 종료는 `NO_ACT` | 실제 캐릭터 최종 행동이며 outcome PASS/HOLD/FAIL의 별칭이 아님 |
 
 네 `relationship_final_*` score와 `chapter_final_character_act`는 chapter run의 `session_id`에
 한 번씩 기록한다. 각 score의
@@ -2615,6 +2615,7 @@ Post-Core 변경 완료 조건:
 18. `[확정 v0.15]` deterministic settlement 시점의 `FAMILIARITY | TRUST | COMFORT | ATTRACTION`은 종료 trace의 `relationshipStateAtSettlement`와 chapter session의 `relationship_final_*` Numeric Score Config 네 개에 동일하게 투영한다. 하나의 합산 호감도는 만들지 않으며 stage 전이는 별도 필드다.
 19. `[확정 v0.16]` settlement의 최종 캐릭터 행동은 chapter session의 `chapter_final_character_act` Categorical Score Config에 `ACCEPT_WITH_CONDITION | DEFER | DECLINE | NO_ACT`로 기록한다. `NO_ACT`는 사용자 제안과 final writer 호출 없이 최대 턴으로 종료된 경우다.
 20. `[확정 v0.18]` 챕터 2·3 초기 계약과 챕터 계약 공통 골격(7-슬롯)을 확정한다. 챕터 2는 캐릭터 호감 표현을 허용하되 정산 트리거는 사용자의 명시적 발화이고, 챕터 3의 고백은 사용자 전용이다. 작품 선택은 저작 후보 목록 안의 assessor 이벤트이며 `SHOW_BEGINS`는 고정 턴에 variant로 발생하고 미선택 시 결정론적 기본 후보를 쓴다. 코드 일반화는 챕터 2 runtime 구현 시점에 수행한다.
+21. `[확정 v0.19]` chapter_final_character_act에 ACCEPT를 추가한다(챕터 2 이후 PASS act). 기존 값 번호는 불변이다.
 
 ### Core GO 이후 확정
 

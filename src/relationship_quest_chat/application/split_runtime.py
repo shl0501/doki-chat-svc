@@ -13,8 +13,8 @@ from relationship_quest_chat.domain.chapter.models import (
     CoreChapterTemplate,
 )
 from relationship_quest_chat.domain.chapter.settlement import (
+    ChapterSettlementJudge,
     FinalSettlementDecision,
-    FinalSettlementJudge,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
@@ -25,7 +25,6 @@ from relationship_quest_chat.domain.objective.engine import ObjectiveEventEngine
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
-    ObjectiveActivity,
     ObjectiveActor,
     ObjectiveEventCandidate,
     ObjectiveEventLedger,
@@ -119,6 +118,10 @@ class SplitChapterSnapshot:
     settlement: FinalSettlementDecision | None = None
     final_character_dialogue: str | None = None
     beat_resolutions: tuple[BeatResolution, ...] = ()
+    # Set by `complete()` to `contract.completion_events` — a contract-sourced record of
+    # what fired, independent of `objective_ledger`'s MUSICAL-only pacing model (which
+    # chapters without an `objective_activity`, e.g. ch2, never populate).
+    completion_events: tuple[str, ...] = ()
 
     @property
     def pending_assessment_turns(self) -> tuple[int, ...]:
@@ -142,7 +145,7 @@ class SplitChapterRuntime:
         self._relationship_engine = RelationshipEngine()
         self._topic_engine = TopicEventEngine()
         self._objective_engine = ObjectiveEventEngine()
-        self._settlement_judge = FinalSettlementJudge()
+        self._settlement_judge = ChapterSettlementJudge()
 
     def start(
         self,
@@ -335,7 +338,7 @@ class SplitChapterRuntime:
         if snapshot.settlement is not None:
             return snapshot
         decision = self._settlement_judge.decide(
-            template=snapshot.template,
+            contract=snapshot.contract,
             state_before_proposal=snapshot.state,
             evidence_ledger=snapshot.evidence_ledger,
             topic_ledger=snapshot.topic_ledger,
@@ -368,20 +371,29 @@ class SplitChapterRuntime:
         dialogue = final_character_dialogue.strip()
         if not dialogue:
             raise SplitRuntimeViolation("final character dialogue must not be empty")
-        candidates = (
-            ObjectiveEventCandidate(
-                activity=ObjectiveActivity.MUSICAL,
-                act=ObjectiveAct.PROPOSE,
-                actor=ObjectiveActor.USER,
-                evidence=snapshot.final_proposal.evidence,
-            ),
-            ObjectiveEventCandidate(
-                activity=ObjectiveActivity.MUSICAL,
-                act=snapshot.settlement.required_character_act,
-                actor=ObjectiveActor.CHARACTER,
-                evidence=dialogue,
-            ),
-        )
+
+        # Contract-driven: only chapters that negotiate an activity through
+        # `ObjectiveEventLedger` (ch1's musical outing) build candidates and run the
+        # MUSICAL-specific confirmation check. Chapters without one (ch2's
+        # mutual-interest confirmation has no activity being proposed) leave the
+        # objective ledger untouched — there is no honest `ObjectiveActivity` to record.
+        objective_activity = snapshot.contract.objective_activity
+        candidates: tuple[ObjectiveEventCandidate, ...] = ()
+        if objective_activity is not None:
+            candidates = (
+                ObjectiveEventCandidate(
+                    activity=objective_activity,
+                    act=ObjectiveAct.PROPOSE,
+                    actor=ObjectiveActor.USER,
+                    evidence=snapshot.final_proposal.evidence,
+                ),
+                ObjectiveEventCandidate(
+                    activity=objective_activity,
+                    act=snapshot.settlement.required_character_act,
+                    actor=ObjectiveActor.CHARACTER,
+                    evidence=dialogue,
+                ),
+            )
         objective_ledger = self._objective_engine.apply(
             run_id=snapshot.run_id,
             turn_no=snapshot.final_proposal.turn_no,
@@ -390,16 +402,18 @@ class SplitChapterRuntime:
             user_message=snapshot.final_proposal.user_message,
             character_dialogue=dialogue,
         )
-        confirmed = NEXT_DATE_CONFIRMED_MUSICAL in objective_ledger.objective_keys
-        if snapshot.settlement.outcome.value == "PASS" and not confirmed:
-            raise SplitRuntimeViolation("PASS completion did not confirm the objective")
-        if snapshot.settlement.outcome.value != "PASS" and confirmed:
-            raise SplitRuntimeViolation("non-PASS completion confirmed the objective")
+        if objective_activity is not None:
+            confirmed = NEXT_DATE_CONFIRMED_MUSICAL in objective_ledger.objective_keys
+            if snapshot.settlement.outcome.value == "PASS" and not confirmed:
+                raise SplitRuntimeViolation("PASS completion did not confirm the objective")
+            if snapshot.settlement.outcome.value != "PASS" and confirmed:
+                raise SplitRuntimeViolation("non-PASS completion confirmed the objective")
         return replace(
             snapshot,
             status=ChapterStatus.COMPLETED,
             objective_ledger=objective_ledger,
             final_character_dialogue=dialogue,
+            completion_events=snapshot.contract.completion_events,
         )
 
     def _project_contiguous(

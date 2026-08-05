@@ -3,6 +3,9 @@ from __future__ import annotations
 from typing import Protocol
 
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
+from relationship_quest_chat.domain.chapter.mutual_interest_router import (
+    MutualInterestConfirmRouter,
+)
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRouteDecision,
@@ -17,16 +20,18 @@ class TerminalActionRouter(Protocol):
         """Router version identifier."""
         ...
 
-    def route(self, message: str) -> ProposalRouteDecision:
+    def route(self, user_message: str) -> ProposalRouteDecision:
         """Route a user message to determine if it triggers a terminal action."""
         ...
 
 
 # Module-level registry of terminal action routers
 _final_proposal_router = FinalProposalRouter()
+_mutual_interest_router = MutualInterestConfirmRouter()
 
 ROUTER_REGISTRY: dict[TerminalActionType, TerminalActionRouter] = {
     TerminalActionType.USER_PROPOSE_ACTIVITY: _final_proposal_router,
+    TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST: _mutual_interest_router,
 }
 
 

@@ -114,6 +114,9 @@ FINAL_CHARACTER_ACT_CATEGORIES = (
     ConfigCategory(value=1, label="DEFER"),
     ConfigCategory(value=2, label="DECLINE"),
     ConfigCategory(value=3, label="NO_ACT"),
+    # Added for chapter 2+ PASS settlements (`first_date_contract().gate_table.pass_act`).
+    # Existing category values above are unchanged.
+    ConfigCategory(value=4, label="ACCEPT"),
 )
 
 SCORE_CONFIG_DEFINITIONS = tuple(
