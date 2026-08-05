@@ -366,8 +366,8 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 6. deterministic PASS는 대사의 자연스러움을 증명하지 않는다. 사람 trace review가 필요하다.
 7. 기존 v1~v4 dataset과 evaluation run은 실패 분석 근거이므로 삭제·덮어쓰기 금지다.
 8. `.env`의 key를 로그·artifact·대화에 출력하지 않는다.
-9. 아직 최초 Git commit이 없고 모든 파일이 untracked다. destructive Git 명령을 사용하지 않고,
-   commit/push는 사용자가 명시적으로 요청할 때만 한다.
+9. 저장소는 커밋 히스토리를 가진다. destructive Git 명령(`reset --hard`, force push, `clean -f`
+   등)을 사용하지 않고, commit/push는 사용자가 명시적으로 요청할 때만 한다.
 
 ## 10. 작업 규칙
 

@@ -1,6 +1,6 @@
 # Core Development SDD Index
 
-- 상위 SSOT: `relationship-quest-character-chat-prd.md` Draft v0.14
+- 상위 SSOT: `relationship-quest-character-chat-prd.md` Draft v0.19
 - 대상: Track A — Core Validation
 - 원칙: 아래 순서로 계약을 고정하고 C1 구현을 시작한다.
 

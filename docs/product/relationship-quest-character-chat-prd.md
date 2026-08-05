@@ -630,7 +630,7 @@ MVP에서는 벡터 데이터베이스보다 게임에 필요한 명시적 기�
 | `Direction` | `UP`, `DOWN`, `NO_CHANGE` | 축별 변화의 양·음·무변화를 빠짐없이 표현하는 최소 집합이다. | 한 턴에 축별 impact를 여러 개 낼 수 있으므로 `MIXED`는 두지 않는다. 중립 발화는 `NO_CHANGE` 또는 빈 impact로 표현한다. |
 | `Magnitude` | `NO_CHANGE`, `SMALL`, `MEDIUM`, `LARGE` | 이진 변화보다 행동 강도를 보존하면서도 LLM이 안정적으로 구분할 수 있는 3단계 ordinal과 무변화다. 실제 `2/5/9` 및 캐릭터 가중치·감쇠는 엔진이 결정한다. | 1~10 세분화는 인접 값 경계가 불안정하고 사실상 LLM에게 숫자 결정권을 돌려준다. |
 | `ReasonPolarity` | `POSITIVE`, `NEGATIVE` | reason과 direction의 부호를 기계적으로 검증한다. | 중립 reason은 점수를 바꾸지 않으므로 별도 분류하지 않고 빈 impact로 둔다. |
-| Core `Stage` | `STRANGER`, `ACQUAINTANCE` | 현재 구현한 첫 만남의 진입과 성공 전이만 표현한다. | `FLIRTING`, `DATING`은 Target Architecture에는 존재하지만 해당 챕터·승급 gate 구현 전에는 Core enum에 넣지 않는다. |
+| Core `Stage` | `STRANGER`, `ACQUAINTANCE`, `FLIRTING` | 첫 만남의 진입·성공 전이에 더해, 챕터 2 `FIRST_DATE_MUSICAL`의 승급 gate가 구현되어 `FLIRTING` 진입 조건을 실제로 충족한다. | `DATING`은 Target Architecture에는 존재하지만 해당 챕터·승급 gate 구현 전에는 Core enum에 넣지 않는다. |
 
 관계 축의 점수는 0~100 연속값이며 enum이 아니다. enum은 “어떤 의미가 어느 방향과 크기로
 변했는가”를 제한하고, 숫자는 RelationshipEngine이 계산한다. First-meeting Metric Catalog v3에서

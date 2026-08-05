@@ -224,12 +224,15 @@ beat 대사 지시 블록이다. `compile_dialogue`가 `beat_variant`/`todays_ac
 같은 골격에 `[TOPIC_EVIDENCE]` 절만 `CHARACTER/AFFECTION_DISCLOSED`·
 `USER/OPTION_SELECTED:{candidateId}` 규칙으로 교체한다.
 
-`BeatDialogueGuard`(`domain/split_contracts.py`)는 beat 대사가 (a) `todays_activity.title`
-을 반드시 포함하고 (b) `variant == "DEFAULT_PICK"`이면 그 제목을 다시 묻는 의문문을
-포함하지 않도록 검증한다. `SplitModelPipeline.generate_dialogue`(`application/
-split_generation.py`)는 `beat_variant is not None`일 때 일반 turn의 "선제 애프터 금지"
-lexical guard(`forbid_final_proposal`)를 끄고 대신 이 guard를 적용하며 — beat 대사는
-공연 시작을 알리며 "함께"·"공연" 같은 어휘를 정당하게 쓰므로 일반 guard와 충돌한다 —
+`BeatDialogueGuard`(`domain/split_contracts.py`)는 PRD ch2 계약대로 beat 대사를 세 가지로
+검증한다: (a) `todays_activity.title`을 반드시 포함하고(`BEAT_DIALOGUE_MISSING_ACTIVITY_TITLE`),
+(b) 시작/입장 계열 표현(`시작|막이 오|들어가|입장|올라가`)이 대사에 존재하며
+(`BEAT_DIALOGUE_MISSING_START_EXPRESSION`), (c) `variant == "DEFAULT_PICK"`이면 그 제목을
+다시 묻는 의문문을 포함하지 않는다(`BEAT_DIALOGUE_DEFAULT_PICK_REASKS_SELECTION`). 세 검증은
+이 순서로 실행되며 첫 위반에서 즉시 실패한다. `SplitModelPipeline.generate_dialogue`
+(`application/split_generation.py`)는 `beat_variant is not None`일 때 일반 turn의 "선제
+애프터 금지" lexical guard(`forbid_final_proposal`)를 끄고 대신 이 guard를 적용하며 — beat
+대사는 공연 시작을 알리며 "함께"·"공연" 같은 어휘를 정당하게 쓰므로 일반 guard와 충돌한다 —
 위반 시 다른 두 operation과 동일한 `generate-character-dialogue.repair` 1회 재시도 경로를
 탄다.
 
