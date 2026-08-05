@@ -367,7 +367,7 @@ def build_repository_split_prompt_definitions(
     character_and_scene = "\n\n".join(
         (
             render_persona(persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3),
-            _scene_contract_template(),
+            _scene_contract_template(project_root),
         )
     )
     author_frame = render_author_frame(
@@ -403,7 +403,7 @@ def build_repository_split_prompt_definitions(
                     render_persona(
                         persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
                     ),
-                    _scene_contract_template(),
+                    _scene_contract_template(project_root),
                 )
             ),
         },
@@ -512,11 +512,16 @@ def _common_compile_values(
     }
 
 
-def _scene_contract_template() -> str:
+def _scene_contract_template(project_root: Path) -> str:
     # Ch1-specific mirror kept in parity with domain.prompting.split._scene_contract's
     # rendering for the FIRST_MEETING_CAFE default contract/assets (relationship_stage is
     # STRANGER, relationshipCanon is empty so no CURRENT_RELATIONSHIP_FACTS section renders).
-    assets = load_chapter_assets("FIRST_MEETING_CAFE")
+    # Reads from the same project_root as every other repository asset resolved in this
+    # module (LocalPersonaRegistry, LocalModelConfigRegistry) instead of falling back to
+    # template_assets.py's own package-relative default directory.
+    assets = load_chapter_assets(
+        "FIRST_MEETING_CAFE", directory=project_root / "data" / "chapters"
+    )
     scene_fact_lines = "\n".join(f"- {fact}" for fact in assets.scene_facts)
     return (
         "[SCENE_CANON]\n"
