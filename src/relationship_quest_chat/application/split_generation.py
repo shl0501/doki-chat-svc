@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
+    ActivityCandidate,
     ChapterPromptAssets,
     load_chapter_assets,
 )
@@ -28,6 +29,7 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.split_contracts import (
+    BeatDialogueGuard,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
     SplitOutputValidationError,
@@ -126,6 +128,7 @@ class SplitModelPipeline:
         dialogue_validator: CharacterDialogueValidator | None = None,
         assessment_validator: TurnAssessmentValidator | None = None,
         final_dialogue_validator: FinalChapterDialogueValidator | None = None,
+        beat_dialogue_guard: BeatDialogueGuard | None = None,
         dialogue_prompt_verifier: DialogueManagedPromptVerifier | None = None,
         assessment_prompt_verifier: AssessmentManagedPromptVerifier | None = None,
         final_dialogue_prompt_verifier: FinalDialogueManagedPromptVerifier | None = None,
@@ -141,6 +144,7 @@ class SplitModelPipeline:
         self._final_dialogue_validator = (
             final_dialogue_validator or FinalChapterDialogueValidator()
         )
+        self._beat_dialogue_guard = beat_dialogue_guard or BeatDialogueGuard()
         self._dialogue_prompt_verifier = dialogue_prompt_verifier
         self._assessment_prompt_verifier = assessment_prompt_verifier
         self._final_dialogue_prompt_verifier = final_dialogue_prompt_verifier
@@ -150,12 +154,16 @@ class SplitModelPipeline:
         *,
         persona: PersonaSpec,
         prompt_input: DialoguePromptInput,
+        beat_variant: str | None = None,
+        todays_activity: ActivityCandidate | None = None,
     ) -> GeneratedDialogue:
         compiled = self._prompt_compiler.compile_dialogue(
             persona=persona,
             prompt_input=prompt_input,
             contract=self._contract,
             assets=self._assets,
+            beat_variant=beat_variant,
+            todays_activity=todays_activity,
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
@@ -163,13 +171,32 @@ class SplitModelPipeline:
                 compiled_prompt=compiled,
             )
         speech_level = persona.speech_level_for(self._contract.entry_stage.value)
+
+        def _validate(payload: object) -> str:
+            dialogue = self._dialogue_validator.validate(
+                payload,
+                required_speech_level=speech_level,
+                # A SHOW_BEGINS beat is an engine-pinned fixed event, not an ordinary
+                # free turn: the normal "no proactive future-date invitation" guard is
+                # tuned for spontaneous character-initiated proposals and false-positives
+                # on the beat's own "함께"/"공연" vocabulary (e.g. announcing the show
+                # that is about to start). BeatDialogueGuard below is the beat-specific
+                # check instead.
+                forbid_final_proposal=beat_variant is None,
+            )
+            if beat_variant is not None:
+                if todays_activity is None:
+                    raise ValueError("beat_variant requires todays_activity")
+                dialogue = self._beat_dialogue_guard.validate(
+                    dialogue, variant=beat_variant, todays_activity=todays_activity
+                )
+            return dialogue
+
         result = self._complete_with_repair(
             client=self._dialogue_client,
             compiled=compiled,
             operation_name="generate-character-dialogue",
-            validator=lambda payload: self._dialogue_validator.validate(
-                payload, required_speech_level=speech_level
-            ),
+            validator=_validate,
         )
         return GeneratedDialogue(
             dialogue=result.value,

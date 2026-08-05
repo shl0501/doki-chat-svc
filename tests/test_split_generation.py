@@ -4,7 +4,12 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ActivityCandidate,
+    load_chapter_assets,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -64,6 +69,57 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
     assert generated.repaired is True
     assert generated.attempt_count == 2
     assert generated.completion.time_to_first_token_ms == 250
+    assert client.requests[0].operation_name == "generate-character-dialogue"
+    assert client.requests[1].operation_name == "generate-character-dialogue.repair"
+
+
+def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
+    """The BeatDialogueGuard (C2) reuses the same one-shot repair path as every other
+    split validator: a SHOW_BEGINS beat dialogue missing the pinned activity title is
+    rejected and repaired exactly once."""
+    activity = ActivityCandidate(
+        candidate_id="glass-city",
+        title="유리 도시",
+        canon="유리로 지은 도시의 붕괴와 재건을 그린 군무 중심 도시 설화. "
+        "강렬한 앙상블과 무대 전환이 감상 포인트.",
+        is_default=False,
+    )
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "드디어 시작하나 봐요! 같이 들어가요.",
+            },
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "드디어 유리 도시가 시작되네요! 같이 들어가요.",
+            },
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=first_date_contract(),
+        assets=load_chapter_assets("FIRST_DATE_MUSICAL"),
+    )
+
+    generated = pipeline.generate_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_DATE_MUSICAL",
+            scene_key="MUSICAL_VENUE_FIRST_DATE",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="드디어 시작하나 봐요!",
+        ),
+        beat_variant="WITH_SELECTION",
+        todays_activity=activity,
+    )
+
+    assert generated.dialogue == "드디어 유리 도시가 시작되네요! 같이 들어가요."
+    assert generated.repaired is True
+    assert generated.attempt_count == 2
     assert client.requests[0].operation_name == "generate-character-dialogue"
     assert client.requests[1].operation_name == "generate-character-dialogue.repair"
 

@@ -624,11 +624,21 @@ def _scene_contract(
         lines.append(f"meeting_context={meeting_context.value}")
         lines.append(f"- {meeting_context_fact(meeting_context)}")
     lines.extend(f"- {fact}" for fact in assets.scene_facts)
-    scene_canon = "\n".join(lines)
-    if not assets.relationship_canon:
-        return scene_canon
-    relationship_facts = "\n".join(f"- {fact}" for fact in assets.relationship_canon)
-    return f"{scene_canon}\n\n[CURRENT_RELATIONSHIP_FACTS]\n{relationship_facts}"
+    parts = ["\n".join(lines)]
+    if assets.relationship_canon:
+        relationship_facts = "\n".join(f"- {fact}" for fact in assets.relationship_canon)
+        parts.append(f"[CURRENT_RELATIONSHIP_FACTS]\n{relationship_facts}")
+    if assets.activity_candidates:
+        # Grounds the "오늘 볼 작품은 저작된 후보 안에서만 말한다" service-contract rule for
+        # writer and assessor alike (both compile through this shared scene contract).
+        # Empty for ch1 (no activity candidates authored), so ch1's rendering is
+        # byte-identical to before this section existed.
+        candidate_lines = "\n".join(
+            f"- {candidate.title}: {candidate.canon}"
+            for candidate in assets.activity_candidates
+        )
+        parts.append(f"[ACTIVITY_CANDIDATES]\n{candidate_lines}")
+    return "\n\n".join(parts)
 
 
 def _compiled(

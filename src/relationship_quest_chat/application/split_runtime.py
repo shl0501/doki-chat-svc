@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
+    BeatDefinition,
     ChapterContract,
     first_meeting_contract,
 )
@@ -16,6 +17,7 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementJudge,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
+    ActivityCandidate,
     ChapterPromptAssets,
     load_chapter_assets,
 )
@@ -32,11 +34,17 @@ from relationship_quest_chat.domain.relationship.engine import RelationshipEngin
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
-from relationship_quest_chat.domain.topic.models import TopicEventLedger
+from relationship_quest_chat.domain.topic.models import TopicEventKind, TopicEventLedger
 
 SPLIT_RUNTIME_CONTRACT_VERSION = (
     "split-dialogue-async-assessment-final-settlement-v1"
 )
+
+# `BeatResolution.variant` values. Kept as plain string literals (not a shared enum)
+# to match `domain.prompting.split.SHOW_BEGINS_TURN_BLOCKS`'s existing dict-key
+# convention for the same two variants.
+BEAT_VARIANT_WITH_SELECTION = "WITH_SELECTION"
+BEAT_VARIANT_DEFAULT_PICK = "DEFAULT_PICK"
 
 
 class SplitRuntimeViolation(ValueError):
@@ -80,6 +88,19 @@ class FinalProposal:
 
 
 @dataclass(frozen=True, slots=True)
+class BeatResolution:
+    """A chapter beat's deterministically pinned dialogue variant and activity.
+
+    Produced once, by `SplitChapterRuntime.resolve_beat`, right before the character
+    dialogue for the beat's trigger turn is generated — never recomputed afterward.
+    """
+
+    beat_id: str
+    variant: str
+    todays_activity: ActivityCandidate
+
+
+@dataclass(frozen=True, slots=True)
 class SplitChapterSnapshot:
     run_id: str
     template: CoreChapterTemplate
@@ -97,6 +118,7 @@ class SplitChapterSnapshot:
     settlement_cutoff_turn: int | None = None
     settlement: FinalSettlementDecision | None = None
     final_character_dialogue: str | None = None
+    beat_resolutions: tuple[BeatResolution, ...] = ()
 
     @property
     def pending_assessment_turns(self) -> tuple[int, ...]:
@@ -105,6 +127,12 @@ class SplitChapterSnapshot:
             for turn in self.dialogue_turns
             if turn.turn_no > self.assessed_through_turn
         )
+
+    def beat_resolution(self, beat_id: str) -> BeatResolution | None:
+        for resolution in self.beat_resolutions:
+            if resolution.beat_id == beat_id:
+                return resolution
+        return None
 
 
 class SplitChapterRuntime:
@@ -178,6 +206,57 @@ class SplitChapterRuntime:
                 settlement_cutoff_turn=turn_no,
             )
         return replace(snapshot, dialogue_turns=turns)
+
+    def resolve_beat(
+        self,
+        snapshot: SplitChapterSnapshot,
+        *,
+        beat_id: str,
+    ) -> SplitChapterSnapshot:
+        """Deterministically resolve and pin one chapter beat's dialogue variant.
+
+        Must be called right before the character dialogue for the beat's trigger turn
+        is generated (user turn N == `beat.trigger_response_no`): projected
+        `OPTION_SELECTED` topic events within `beat.selection_window_last_turn` select
+        `WITH_SELECTION` and that candidate; otherwise the beat resolves `DEFAULT_PICK`
+        with the chapter's default activity candidate.
+
+        Idempotent and forward-only: once `beat_id` has a pinned resolution, calling
+        this again is a no-op, even if more `OPTION_SELECTED` events are projected
+        afterward for turns inside the selection window. This pin-once check — not the
+        topic ledger or the assessment projector — is where the PRD's "늦게 project된
+        선택은 소급 변경하지 않는다" invariant lives.
+        """
+        if snapshot.beat_resolution(beat_id) is not None:
+            return snapshot
+        beat = _beat_definition(snapshot.contract, beat_id)
+        trigger_turn_no = len(snapshot.dialogue_turns) + 1
+        if trigger_turn_no != beat.trigger_response_no:
+            raise SplitRuntimeViolation(
+                "beat resolution requested outside its trigger response turn"
+            )
+        selected = _selected_activity_candidate(
+            topic_ledger=snapshot.topic_ledger,
+            selection_window_last_turn=beat.selection_window_last_turn,
+            candidates=snapshot.assets.activity_candidates,
+        )
+        if selected is not None:
+            resolution = BeatResolution(
+                beat_id=beat_id,
+                variant=BEAT_VARIANT_WITH_SELECTION,
+                todays_activity=selected,
+            )
+        else:
+            resolution = BeatResolution(
+                beat_id=beat_id,
+                variant=BEAT_VARIANT_DEFAULT_PICK,
+                todays_activity=_default_activity_candidate(
+                    snapshot.assets.activity_candidates
+                ),
+            )
+        return replace(
+            snapshot, beat_resolutions=(*snapshot.beat_resolutions, resolution)
+        )
 
     def submit_assessment(
         self,
@@ -355,6 +434,11 @@ class SplitChapterRuntime:
                 ledger=topic_ledger,
                 candidates=assessment.topic_event_candidates,
                 character_dialogue=turn.character_dialogue,
+                user_message=turn.user_message,
+                allowed_candidate_ids=frozenset(
+                    candidate.candidate_id
+                    for candidate in snapshot.assets.activity_candidates
+                ),
             )
             objective_ledger = self._objective_engine.apply(
                 run_id=snapshot.run_id,
@@ -374,3 +458,36 @@ class SplitChapterRuntime:
             topic_ledger=topic_ledger,
             objective_ledger=objective_ledger,
         )
+
+
+def _beat_definition(contract: ChapterContract, beat_id: str) -> BeatDefinition:
+    for beat in contract.beats:
+        if beat.beat_id == beat_id:
+            return beat
+    raise SplitRuntimeViolation(f"chapter contract has no beat: {beat_id}")
+
+
+def _selected_activity_candidate(
+    *,
+    topic_ledger: TopicEventLedger,
+    selection_window_last_turn: int,
+    candidates: tuple[ActivityCandidate, ...],
+) -> ActivityCandidate | None:
+    by_id = {candidate.candidate_id: candidate for candidate in candidates}
+    for record in topic_ledger.records:
+        if (
+            record.kind is TopicEventKind.OPTION_SELECTED
+            and record.turn_no <= selection_window_last_turn
+            and record.candidate_id in by_id
+        ):
+            return by_id[record.candidate_id]
+    return None
+
+
+def _default_activity_candidate(
+    candidates: tuple[ActivityCandidate, ...],
+) -> ActivityCandidate:
+    for candidate in candidates:
+        if candidate.is_default:
+            return candidate
+    raise SplitRuntimeViolation("chapter assets have no default activity candidate")

@@ -344,6 +344,47 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     assert "상호 호감을 확인했으니 받아들인다." in wire
 
 
+def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> None:
+    """B2 → C2 carry-forward: the shared writer/assessor scene contract must render the
+    ch2 activity candidate list (title + canon) so the service contract's "후보 안에서만"
+    rule is actually grounded. ch1's asset file has no candidates, so its scene contract
+    (and therefore every existing ch1 wire test's exact-content assertions) is unaffected."""
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="오늘 뭐 볼지 궁금해요.",
+        ),
+        contract=contract,
+        assets=assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "[ACTIVITY_CANDIDATES]" in wire
+    for candidate in assets.activity_candidates:
+        assert candidate.title in wire
+        assert candidate.canon in wire
+
+    ch1_compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="공연도 자주 보세요?",
+        ),
+    )
+    ch1_wire = "\n".join(message.content for message in ch1_compiled.messages)
+    assert "[ACTIVITY_CANDIDATES]" not in ch1_wire
+
+
 def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -> None:
     """Not one of the brief's four required wire snapshots, but proves `compile_assessment`
     actually dispatches to `_first_date_assessor_contract()` for ch2 instead of silently

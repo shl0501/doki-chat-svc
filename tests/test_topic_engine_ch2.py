@@ -136,3 +136,26 @@ def test_option_selected_accepts_user_actor_but_preference_disclosed_still_rejec
             character_dialogue="나도 뮤지컬 좋아해",
             user_message="나도 뮤지컬 좋아해요",
         )
+
+
+def test_affection_disclosed_rejects_user_actor() -> None:
+    """C1 → C2 carry-forward: `AFFECTION_DISCLOSED` is CHARACTER-only, same as
+    `PREFERENCE_DISCLOSED` — the user cannot author the prerequisite disclosure event."""
+    engine = TopicEventEngine()
+    ledger = TopicEventLedger(run_id="ch2-run")
+    candidate = TopicEventCandidate(
+        activity=TopicActivity.MUSICAL,
+        kind=TopicEventKind.AFFECTION_DISCLOSED,
+        actor=TopicActor.USER,
+        evidence="저는 서윤씨가 좋아요",
+    )
+
+    with pytest.raises(TopicEventRuleViolation):
+        engine.apply(
+            run_id="ch2-run",
+            turn_no=1,
+            ledger=ledger,
+            candidates=(candidate,),
+            character_dialogue="오늘 즐거웠어요.",
+            user_message="저는 서윤씨가 좋아요",
+        )
