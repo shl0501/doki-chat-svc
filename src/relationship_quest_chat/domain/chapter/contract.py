@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
@@ -103,4 +104,53 @@ def first_meeting_contract() -> ChapterContract:
         ),
         settlement_rule_set_version="first-meeting-settlement-rules-v2",
         metric_catalog_version="first-meeting-success-metrics-v5",
+    )
+
+
+def first_date_contract() -> ChapterContract:
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+    return ChapterContract(
+        chapter_id="FIRST_DATE_MUSICAL",
+        scene_key="MUSICAL_VENUE_FIRST_DATE",
+        entry_stage=Stage.ACQUAINTANCE,
+        turn_limit=15,
+        starting_relationship_canon=assets.relationship_canon,
+        dialogue_policy_id="first-date-v1",
+        beats=(
+            BeatDefinition(
+                "SHOW_BEGINS", trigger_response_no=5, selection_window_last_turn=4
+            ),
+        ),
+        terminal_action=TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST,
+        gate_table=GateTable(
+            terminal_blockers=frozenset(
+                {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
+            ),
+            fail_blocker_code="FAIL_TERMINAL_BLOCKER",
+            phase_gate=PhaseGate(max_proposal_turn=5, hold_reason_code="HOLD_BEFORE_SHOW"),
+            prerequisite_kind=TopicEventKind.AFFECTION_DISCLOSED,
+            prerequisite_activity=None,
+            fail_prerequisite_code="FAIL_AFFECTION_NOT_DISCLOSED",
+            min_positive_meaningful=4,
+            min_distinct_reasons=2,
+            required_reason_code=None,
+            hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
+            hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+            pass_codes=(
+                "PASS_USER_CONFIRMATION",
+                "PASS_AFFECTION_DISCLOSED",
+                "PASS_RELATIONSHIP_READINESS_MET",
+                "PASS_EVIDENCE_DIVERSITY_MET",
+            ),
+            pass_act=ObjectiveAct.ACCEPT,
+        ),
+        target_stage=Stage.FLIRTING,
+        next_chapter_id="SOME_DATE_EVENING_WALK",
+        completion_events=(
+            "USER/CONFIRM_MUTUAL_INTEREST",
+            "CHARACTER/ACCEPT",
+            "MUTUAL_INTEREST_CONFIRMED",
+        ),
+        settlement_rule_set_version="first-date-settlement-rules-v1",
+        metric_catalog_version="first-date-success-metrics-v1",
     )

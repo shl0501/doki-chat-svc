@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+
+
+def test_load_chapter_assets_raises_for_unknown_chapter_id(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no chapter asset file found"):
+        load_chapter_assets("SOME_UNKNOWN_CHAPTER", directory=tmp_path)
+
+
+def test_load_chapter_assets_loads_first_date_musical_v1() -> None:
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+
+    assert assets.chapter_asset_id == "first-date-musical-context-v1"
+    assert assets.chapter_id == "FIRST_DATE_MUSICAL"
+    assert len(assets.activity_candidates) == 2
+    default_candidates = [
+        candidate for candidate in assets.activity_candidates if candidate.is_default
+    ]
+    assert len(default_candidates) == 1
+    assert {candidate.candidate_id for candidate in assets.activity_candidates} == {
+        "moonlight-library",
+        "glass-city",
+    }
+
+
+def test_load_chapter_assets_matches_by_chapter_id_field_not_filename(tmp_path: Path) -> None:
+    first_meeting_payload = {
+        "chapterAssetId": "synthetic-first-meeting-v1",
+        "chapterId": "SYNTHETIC_FIRST_MEETING",
+        "sceneFacts": ["synthetic first-meeting scene fact"],
+        "relationshipCanon": [],
+        "activityCandidates": [],
+    }
+    first_date_payload = {
+        "chapterAssetId": "synthetic-first-date-v1",
+        "chapterId": "SYNTHETIC_FIRST_DATE",
+        "sceneFacts": ["synthetic first-date scene fact"],
+        "relationshipCanon": ["synthetic canon fact"],
+        "activityCandidates": [
+            {
+                "candidateId": "synthetic-candidate",
+                "title": "Synthetic Candidate",
+                "canon": "synthetic candidate canon",
+                "isDefault": True,
+            }
+        ],
+    }
+    # Deliberately misleading filenames so the test proves the match is by the
+    # `chapterId` field inside the JSON, not by filename convention.
+    (tmp_path / "zz-not-first-date.json").write_text(
+        json.dumps(first_meeting_payload), encoding="utf-8"
+    )
+    (tmp_path / "aa-not-first-meeting.json").write_text(
+        json.dumps(first_date_payload), encoding="utf-8"
+    )
+
+    resolved = load_chapter_assets("SYNTHETIC_FIRST_DATE", directory=tmp_path)
+
+    assert resolved.chapter_asset_id == "synthetic-first-date-v1"
+    assert resolved.scene_facts == ("synthetic first-date scene fact",)
+    assert resolved.relationship_canon == ("synthetic canon fact",)
+    assert len(resolved.activity_candidates) == 1
+    assert resolved.activity_candidates[0].candidate_id == "synthetic-candidate"

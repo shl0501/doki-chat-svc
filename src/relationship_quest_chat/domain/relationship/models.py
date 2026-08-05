@@ -29,6 +29,7 @@ class Magnitude(StrEnum):
 class Stage(StrEnum):
     STRANGER = "STRANGER"
     ACQUAINTANCE = "ACQUAINTANCE"
+    FLIRTING = "FLIRTING"
 
 
 @dataclass(frozen=True, slots=True)

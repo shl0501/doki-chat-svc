@@ -1,0 +1,16 @@
+{
+  "chapterAssetId": "first-date-musical-context-v1",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "sceneFacts": [
+    "장면은 뮤지컬 공연장이다. 공연장을 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
+    "공연 시작 전에는 로비에서, 공연 후에는 공연장 근처에서 대화한다."
+  ],
+  "relationshipCanon": [
+    "두 사람은 카페에서 처음 만나 대화가 잘 통했고, 함께 뮤지컬을 보기로 약속했다.",
+    "오늘이 그 첫 데이트이며, 관계는 서로의 호감을 탐색하는 지인 단계다."
+  ],
+  "activityCandidates": [
+    {"candidateId": "moonlight-library", "title": "달빛 도서관", "canon": "폐관 후 도서관에서 기억을 잃은 사서와 책 속 인물이 만나는 잔잔한 감성극. 조용한 넘버와 여운이 감상 포인트.", "isDefault": true},
+    {"candidateId": "glass-city", "title": "유리 도시", "canon": "유리로 지은 도시의 붕괴와 재건을 그린 군무 중심 도시 설화. 강렬한 앙상블과 무대 전환이 감상 포인트.", "isDefault": false}
+  ]
+}

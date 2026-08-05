@@ -19,6 +19,9 @@ from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicEventLedger
 
+# 정본은 first_meeting_contract()의 settlement_rule_set_version/metric_catalog_version이다.
+# 이 두 모듈 상수는 FinalSettlementJudge(ch1 호환 래퍼)의 레거시 참조용 사본이며,
+# tests/test_chapter_contract.py의 동기화 assert가 두 값의 값 일치를 강제한다.
 FINAL_SETTLEMENT_RULE_SET_VERSION = "first-meeting-settlement-rules-v2"
 FINAL_SETTLEMENT_METRIC_CATALOG_VERSION = "first-meeting-success-metrics-v5"
 

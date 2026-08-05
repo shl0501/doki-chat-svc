@@ -15,6 +15,8 @@ class TopicActivity(StrEnum):
 
 class TopicEventKind(StrEnum):
     PREFERENCE_DISCLOSED = "PREFERENCE_DISCLOSED"
+    AFFECTION_DISCLOSED = "AFFECTION_DISCLOSED"
+    OPTION_SELECTED = "OPTION_SELECTED"
 
 
 class TopicActor(StrEnum):
