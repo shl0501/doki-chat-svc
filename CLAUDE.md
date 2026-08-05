@@ -3,8 +3,9 @@
 - 기준일: 2026-08-05
 - 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
 - 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
-- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.17
-- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6
+- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.19
+- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6,
+  `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.0
 
 이 문서는 이전 대화 없이 저장소를 연 다음 작업자가 현재 제품 결정과 구현 상태를 바로 이어갈
 수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,
@@ -36,6 +37,10 @@
 13. 영상, UI, PostgreSQL, 다중 챕터, 기억, encounter는 아직 구현하지 않는다.
 14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
     논의한다.
+15. 챕터 계약은 7-슬롯 골격(`ChapterContract`/`GateTable`)으로 일반화됐고, 챕터 2
+    `FIRST_DATE_MUSICAL`(`ACQUAINTANCE → FLIRTING`, 뮤지컬 공연장, 고정 beat `SHOW_BEGINS`)이
+    stub adapter 기준 로컬 runtime까지 구현됐다(`docs/specs/07-...-sdd-v1.md`). live 검증·
+    Langfuse mirror는 별도 승인된 Phase D다.
 
 ## 2. 현재 파이프라인
 
@@ -63,6 +68,16 @@ user message
 
 assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 저장만
 하고, `assessedThroughTurn + 1`이 존재할 때 순서대로 한 번씩 project한다.
+
+위 다이어그램은 챕터 1(`beats=()`)의 인스턴스다. `contract.beats`가 비어 있지 않은 챕터
+(예: 챕터 2의 `SHOW_BEGINS`)는 `dialogue writer` 호출 직전에 beat 분기가 하나 더 낀다 —
+사용자 턴이 `beat.trigger_response_no`와 같아지면 `SplitChapterRuntime.resolve_beat`가 그
+시점까지 project된 `OPTION_SELECTED`로 variant(`WITH_SELECTION`/`DEFAULT_PICK`)를
+결정론적으로 고정하고, writer는 일반 turn 지시 대신 그 variant 블록으로 대사를 생성한 뒤
+`BeatDialogueGuard`를 추가로 통과한다. 라우터도 챕터별로 다르다 — `FinalProposalRouter`는
+`router_registry.router_for(contract.terminal_action)`이 조회하는 여러 라우터 중
+`USER_PROPOSE_ACTIVITY`(챕터 1) 하나일 뿐이다. 상세는
+`docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` §3·§9.
 
 ## 3. 정산 규칙
 
@@ -150,16 +165,33 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `data/models/dialogue-gemini-3-6-flash-minimal-v1.json`
 - `data/models/assessor-gemini-3-6-flash-low-v1.json`
 - `data/models/final-dialogue-gemini-3-6-flash-minimal-v1.json`
+- `src/relationship_quest_chat/domain/chapter/contract.py`
+  - `ChapterContract`/`GateTable`/`PhaseGate`/`BeatDefinition`/`TerminalActionType`, 7-슬롯을
+    코드화한 `first_meeting_contract()`/`first_date_contract()`
+- `src/relationship_quest_chat/domain/chapter/router_registry.py`,
+  `src/relationship_quest_chat/domain/chapter/mutual_interest_router.py`
+  - 터미널 액션 타입별 라우터 레지스트리, 챕터 2 `first-date-confirm-router-v1`
+- `src/relationship_quest_chat/domain/chapter/template_assets.py`,
+  `data/chapters/first-meeting-cafe-v2.json`, `data/chapters/first-date-musical-v1.json`
+  - 챕터별 장면 사실·시작 관계 정본·작품 후보를 `chapterId`로 조회하는 자산 로더
+- `data/personas/han-seoyun-musical-r4.json`
+  - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
+- `src/relationship_quest_chat/evaluation/first_date_golden_loader.py`
+  - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates)과 stub 로컬 replay
 
 ## 6. 현재 검증 상태
 
 ```bash
 uv run pytest -q
-# 191 passed
+# 276 passed
 
 uv run ruff check .
 # All checks passed
 ```
+
+276개 중 33개는 챕터 2 Golden(`core-first-date-golden-v0.1.0`) 12개 시나리오의 라우팅·beat
+해석·phase-gate 정산·15턴 무제안 HOLD를 stub adapter로 로컬 재현하는
+`tests/test_first_date_replay.py`다. live provider는 호출하지 않았다(§8 Phase D).
 
 핵심 테스트는 다음을 고정한다.
 
@@ -303,6 +335,22 @@ live 구조가 검증된 뒤에만 `dialogue_turns`, `turn_assessments`, `relati
 `topic_events`, `chapter_run_aggregate`, `final_proposals`, `settlements` 영속 adapter를 만든다.
 assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggregate projector는
 `assessed_through_turn` optimistic lock을 사용한다.
+
+### Phase D — 챕터 2 live 승격 + 챕터 1 v5.3.0(r4) 전체 재검증 (별도 승인)
+
+챕터 계약 일반화와 챕터 2 stub runtime(`docs/specs/07-...-sdd-v1.md`)은 로컬 replay까지만
+검증됐다. live 호출·Langfuse mirror는 사용자의 별도 승인 이후에만 진행한다.
+
+1. 챕터 1 `core-split-chapter-golden-v5.3.0`(persona r4 re-pin) 전체를 live 재실행해 persona
+   ByStage 재구조화가 실제 대사 품질·outcome을 바꾸지 않는지 r3 baseline과 비교한다.
+2. `OPTION_SELECTED`의 JSON-schema/validator 배선(`candidateId` 필드, `userMessage` grounding)을
+   먼저 메운다(SDD 07 §13 item 6) — 이것 없이는 챕터 2 assessor의 topic event가 실제로 검증되지
+   않는다.
+3. 챕터 2 Golden(`core-first-date-golden-v0.1.0`, 12개) smoke → 전체 live. dataset을 r4 기준으로
+   재pin하거나 새 버전으로 올린다(SDD 07 §13 item 8).
+4. Langfuse mirror(챕터 2 prompt 3종 + v5.3.0), dry-run과 call budget을 live 호출 전에 확인한다.
+5. `chapter_final_character_act`의 `ACCEPT` 세션 score가 챕터 2 live run에서 실제로 기록되는지
+   확인한다(현재는 score config만 준비된 상태).
 
 ## 9. 알려진 제한과 함정
 

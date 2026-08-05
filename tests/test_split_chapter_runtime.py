@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.relationship.models import (
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
+    RelationshipState,
     Stage,
 )
 from relationship_quest_chat.domain.split_contracts import (
@@ -573,3 +574,27 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     # ch2 has no activity-scoped objective (`objective_activity is None`): the MUSICAL
     # objective ledger must stay untouched by completion, unlike ch1's PASS path.
     assert snapshot.objective_ledger.records == ()
+
+
+def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entry_stage() -> None:
+    """C4 fix round carried test (progress.md C4 → C5 handoff): `start()`'s
+    contract-driven entry-stage check (`split_runtime.py`, fix commit `d74da37`) only
+    runs when a caller explicitly supplies `initial_state` — every prior test exercises
+    either the omitted-`initial_state` default path (no validation at all) or a
+    matching explicit state (`_ch2_snapshot` never overrides `initial_state`, and the
+    replay's own positive proof lives in `tests/test_first_date_replay.py`). This is the
+    first direct proof of the raise path itself: an explicit `initial_state` whose stage
+    does not match `contract.entry_stage` must reject the run before any snapshot is
+    produced."""
+    runtime = SplitChapterRuntime()
+    contract = first_date_contract()  # entry_stage=Stage.ACQUAINTANCE
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+    mismatched_state = RelationshipState()  # defaults to Stage.STRANGER
+
+    with pytest.raises(SplitRuntimeViolation, match="entry stage"):
+        runtime.start(
+            "split-entry-stage-mismatch",
+            contract=contract,
+            assets=assets,
+            initial_state=mismatched_state,
+        )
