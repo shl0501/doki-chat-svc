@@ -21,6 +21,7 @@ class TopicEventKind(StrEnum):
 
 class TopicActor(StrEnum):
     CHARACTER = "CHARACTER"
+    USER = "USER"
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,7 @@ class TopicEventCandidate:
     kind: TopicEventKind
     actor: TopicActor
     evidence: str
+    candidate_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.evidence.strip():
@@ -55,6 +57,7 @@ class TopicEventRecord:
     actor: TopicActor
     evidence: str
     source_message_digest: str
+    candidate_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +99,7 @@ class TopicEventLedger:
                 {
                     "activity": record.activity.value,
                     "actor": record.actor.value,
+                    "candidate_id": record.candidate_id,
                     "evidence": record.evidence,
                     "kind": record.kind.value,
                     "source_message_digest": record.source_message_digest,

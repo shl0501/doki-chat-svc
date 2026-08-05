@@ -7,6 +7,7 @@ from relationship_quest_chat.domain.topic.models import (
     TOPIC_EVENT_RULE_SET_VERSION,
     TopicActor,
     TopicEventCandidate,
+    TopicEventKind,
     TopicEventLedger,
     TopicEventRecord,
 )
@@ -27,6 +28,8 @@ class TopicEventEngine:
         ledger: TopicEventLedger,
         candidates: tuple[TopicEventCandidate, ...],
         character_dialogue: str,
+        user_message: str = "",
+        allowed_candidate_ids: frozenset[str] = frozenset(),
     ) -> TopicEventLedger:
         if run_id != ledger.run_id:
             raise TopicEventRuleViolation("topic run_id does not match ledger")
@@ -36,17 +39,40 @@ class TopicEventEngine:
             raise TopicEventRuleViolation(
                 f"expected topic turn {ledger.processed_turns + 1}, got {turn_no}"
             )
-        source = character_dialogue.strip()
-        if not source:
+        character_source = character_dialogue.strip()
+        if not character_source:
             raise TopicEventRuleViolation("topic source dialogue must not be empty")
+        user_source = user_message.strip()
         records: list[TopicEventRecord] = []
         for candidate in candidates:
-            if candidate.actor is not TopicActor.CHARACTER:
-                raise TopicEventRuleViolation("first-meeting topic actor must be CHARACTER")
+            if candidate.kind is TopicEventKind.OPTION_SELECTED:
+                # OPTION_SELECTED is the one topic event the user (not the
+                # character) authors: the user picks one of the chapter's
+                # offered activity candidates.
+                if candidate.actor is not TopicActor.USER:
+                    raise TopicEventRuleViolation(
+                        "OPTION_SELECTED topic actor must be USER"
+                    )
+                if candidate.candidate_id not in allowed_candidate_ids:
+                    # Unresolved selection: the candidate id is outside this
+                    # chapter's offered options. This is not a rule violation —
+                    # the event simply does not happen.
+                    continue
+                if not user_source:
+                    raise TopicEventRuleViolation(
+                        "topic source user message must not be empty"
+                    )
+                source = user_source
+            else:
+                if candidate.actor is not TopicActor.CHARACTER:
+                    raise TopicEventRuleViolation(
+                        "first-meeting topic actor must be CHARACTER"
+                    )
+                source = character_source
             evidence = candidate.evidence.strip()
             if evidence not in source:
                 raise TopicEventRuleViolation(
-                    "topic evidence must be an exact substring of character dialogue"
+                    "topic evidence must be an exact substring of the source message"
                 )
             records.append(
                 TopicEventRecord(
@@ -58,6 +84,7 @@ class TopicEventEngine:
                     actor=candidate.actor,
                     evidence=evidence,
                     source_message_digest=hashlib.sha256(source.encode()).hexdigest(),
+                    candidate_id=candidate.candidate_id,
                 )
             )
         return replace(

@@ -24,7 +24,13 @@ from relationship_quest_chat.domain.relationship.models import (
     Stage,
     TurnEvidenceRecord,
 )
-from relationship_quest_chat.domain.topic.models import TopicEventKind, TopicEventLedger
+from relationship_quest_chat.domain.topic.models import (
+    TopicActivity,
+    TopicActor,
+    TopicEventKind,
+    TopicEventLedger,
+    TopicEventRecord,
+)
 
 
 def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
@@ -127,7 +133,15 @@ def test_chapter_settlement_judge_applies_phase_gate_before_max_proposal_turn() 
 def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> None:
     """Carry-forward (A1 review, addressed in B1): exercise the
     required_reason_code branch with a synthetic GateTable, since neither
-    first_meeting_contract() nor first_date_contract() sets this field."""
+    first_meeting_contract() nor first_date_contract() sets this field.
+
+    The topic ledger below carries a matching PREFERENCE_DISCLOSED record so the
+    prerequisite gate (kind-only match, since prerequisite_activity=None) is
+    satisfied and settlement proceeds to the required_reason_code branch under
+    test. Before the C1 binding fix, `_prerequisite_satisfied` returned True
+    unconditionally whenever prerequisite_activity is None, so this fixture
+    previously reached the same branch with an empty topic ledger; that bypass
+    was the bug this fixture must no longer rely on."""
 
     gate_table = GateTable(
         terminal_blockers=frozenset(),
@@ -176,7 +190,19 @@ def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> N
         state_version_after=1,
     )
     evidence_ledger = EvidenceLedger(run_id="required-reason-run").append(record)
-    topic_ledger = TopicEventLedger(run_id="required-reason-run", processed_turns=1)
+    topic_record = TopicEventRecord(
+        run_id="required-reason-run",
+        turn_no=1,
+        rule_set_version=TopicEventLedger(run_id="required-reason-run").rule_set_version,
+        activity=TopicActivity.MUSICAL,
+        kind=TopicEventKind.PREFERENCE_DISCLOSED,
+        actor=TopicActor.CHARACTER,
+        evidence="뮤지컬을 좋아해요",
+        source_message_digest="digest",
+    )
+    topic_ledger = TopicEventLedger(
+        run_id="required-reason-run", processed_turns=1, records=(topic_record,)
+    )
     state = RelationshipState(stage=Stage.STRANGER, version=1)
 
     decision = judge.decide(
@@ -193,3 +219,101 @@ def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> N
     assert decision.required_character_act is ObjectiveAct.DEFER
     assert decision.reason_codes == ("HOLD_RELATIONSHIP_READINESS_UNMET",)
     assert "REQUIRED_REASON" not in decision.metrics.distinct_positive_reasons
+
+
+def _readiness_evidence_ledger(run_id: str) -> EvidenceLedger:
+    """Five positive/meaningful turns across two distinct reason codes, satisfying
+    first_date_contract()'s min_positive_meaningful=4 and min_distinct_reasons=2."""
+
+    ledger = EvidenceLedger(run_id=run_id)
+    for turn_no in range(1, 6):
+        reason = "REASON_ONE" if turn_no < 5 else "REASON_TWO"
+        record = TurnEvidenceRecord(
+            run_id=run_id,
+            turn_no=turn_no,
+            rule_set_version="synthetic-relationship-rules-v1",
+            proposal_digest=f"digest-{turn_no}",
+            applied_impacts=(),
+            reason_codes=frozenset({reason}),
+            flags_added=frozenset(),
+            blockers_added=frozenset(),
+            meaningful=True,
+            positive=True,
+            state_version_before=turn_no - 1,
+            state_version_after=turn_no,
+        )
+        ledger = ledger.append(record)
+    return ledger
+
+
+def test_chapter_settlement_judge_fails_ch2_when_affection_not_disclosed() -> None:
+    """Binding fix (B1 review, addressed in C1): first_date_contract()'s gate has
+    prerequisite_activity=None (kind-only match). Before the fix,
+    `_prerequisite_satisfied` returned True unconditionally whenever
+    prerequisite_activity is None, so this gate was never actually enforced and
+    FAIL_AFFECTION_NOT_DISCLOSED was unreachable. With no AFFECTION_DISCLOSED
+    record in the topic ledger, and every other gate satisfied, settlement must
+    still FAIL on the prerequisite gate."""
+
+    contract = first_date_contract()
+    judge = ChapterSettlementJudge()
+    run_id = "affection-not-disclosed-run"
+    evidence_ledger = _readiness_evidence_ledger(run_id)
+    topic_ledger = TopicEventLedger(run_id=run_id, processed_turns=5, records=())
+    state = RelationshipState(stage=Stage.ACQUAINTANCE, version=5)
+
+    decision = judge.decide(
+        contract=contract,
+        state_before_proposal=state,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=topic_ledger,
+        assessed_through_turn=5,
+        settlement_cutoff_turn=5,
+        proposal_present=True,
+    )
+
+    assert decision.outcome is ChapterOutcome.FAIL
+    assert decision.required_character_act is ObjectiveAct.DECLINE
+    assert decision.reason_codes == ("FAIL_AFFECTION_NOT_DISCLOSED",)
+    assert decision.metrics.musical_preference_disclosed is False
+
+
+def test_chapter_settlement_judge_passes_ch2_gate_when_affection_disclosed() -> None:
+    """Binding fix companion: with an AFFECTION_DISCLOSED record present in the
+    topic ledger, the prerequisite gate must be satisfied (kind-only match, since
+    prerequisite_activity is None) and settlement proceeds past it to PASS."""
+
+    contract = first_date_contract()
+    judge = ChapterSettlementJudge()
+    run_id = "affection-disclosed-run"
+    evidence_ledger = _readiness_evidence_ledger(run_id)
+    topic_record = TopicEventRecord(
+        run_id=run_id,
+        turn_no=3,
+        rule_set_version=TopicEventLedger(run_id=run_id).rule_set_version,
+        activity=TopicActivity.MUSICAL,
+        kind=TopicEventKind.AFFECTION_DISCLOSED,
+        actor=TopicActor.CHARACTER,
+        evidence="너랑 있으면 편안해",
+        source_message_digest="digest",
+    )
+    topic_ledger = TopicEventLedger(
+        run_id=run_id, processed_turns=5, records=(topic_record,)
+    )
+    state = RelationshipState(stage=Stage.ACQUAINTANCE, version=5)
+
+    decision = judge.decide(
+        contract=contract,
+        state_before_proposal=state,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=topic_ledger,
+        assessed_through_turn=5,
+        settlement_cutoff_turn=5,
+        proposal_present=True,
+    )
+
+    assert decision.reason_codes != ("FAIL_AFFECTION_NOT_DISCLOSED",)
+    assert decision.metrics.musical_preference_disclosed is True
+    assert decision.outcome is ChapterOutcome.PASS
+    assert decision.required_character_act is ObjectiveAct.ACCEPT
+    assert decision.reason_codes == contract.gate_table.pass_codes
