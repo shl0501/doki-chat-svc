@@ -409,11 +409,13 @@ Langfuse를 전혀 호출하지 않는다.
    않는다. 완전한 재현에는 live 또는 stub assessor가 필요하며 Phase D 몫이다(모듈
    docstring에 명시).
 2. **챕터 2 라우터 recall v1 + proximity 한계.** `MutualInterestConfirmRouter`는
-   `FinalProposalRouter`와 같은 "false positive 억제 우선" 설계다. 정규식 3종은 순서·
-   근접성을 보지 않고 문장 전체에서 무순서 매칭하므로, 세 신호가 멀리 떨어져 서로
-   무관한 문맥에서 각각 등장해도 매치될 수 있다(근접성 한계, `progress.md` C3 리뷰
-   기록). recall 확장(대명사·생략 표현 포함)은 챕터 1 라우터와 같은 원칙 — 고정된
-   Golden에서 precision 비회귀가 확인된 새 버전으로만 — 을 따른다.
+   `FinalProposalRouter`와 같은 "false positive 억제 우선" 설계다. 정규식 3종
+   (`_AFFECTION`/`_PROGRESS`/`_ABOUT_PARTNER`)은 순서·근접성을 보지 않고 문장 전체에서
+   무순서 매칭하므로, 세 신호가 멀리 떨어져 서로 무관한 문맥에서 각각 등장해도 매치될
+   수 있다(리뷰가 발견한 근접성 한계 — 이번 브랜치에서는 규칙을 좁히지 않고 §4의 11/11·
+   0-false-positive 전수 검증만으로 회귀 없음을 확인했다). recall 확장(대명사·생략 표현
+   포함)은 챕터 1 라우터와 같은 원칙 — 고정된 Golden에서 precision 비회귀가 확인된 새
+   버전으로만 — 을 따른다.
 3. **레거시 flat persona 경로 유지.** `LocalPersonaRegistry`는 `_FIELDS_V1`~`_FIELDS_V3`
    (r1~r3의 평평한 `relationshipExpressionPolicy` 구조)를 여전히 로드할 수 있다. 이는
    A3 태스크에서 "새 persona를 저작하는 다른 캐릭터/실험이 r3 시대 평평한 구조를 아직
