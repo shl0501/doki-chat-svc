@@ -270,7 +270,7 @@ MVP에서는 캐릭터별로 저작된 정본 경로를 사용한다. 첫 만남
 - meaningful turn은 엔진 파생 정의(§9.1.2)를 그대로 사용한다.
 - 최대 사용자 턴은 15이며, 15턴 무제안 경로는 terminal blocker가 있으면 FAIL, 그 외에는
   `HOLD_NO_USER_PROPOSAL`이다.
-- terminal blocker 집합은 전 챕터 공통이며 항상 최우선이다.
+- terminal blocker 집합(BOUNDARY_VIOLATION, HOSTILITY_UNRESOLVED, REPEATED_PRESSURE)은 전 챕터 공통이며 항상 최우선이다.
 - proposal 발화 자체는 relationship score나 meaningful turn을 추가하지 않는다.
 - prerequisite 이벤트는 모두 캐릭터의 실제 대사에 근거한 evidence 이벤트다.
 
@@ -309,13 +309,13 @@ writer·assessor 프롬프트에는 후보의 정본 사실만 공급해 공연 
 variant=`WITH_SELECTION`, 없으면 variant=`DEFAULT_PICK`과 기본 후보다. 선택 인정 구간은
 사용자 턴 1~4이며 늦게 project된 선택은 소급 변경하지 않는다. `DEFAULT_PICK`은 실패 상태가
 아니라 저작된 beat다 — 캐릭터가 기본 후보를 자기 취향으로 자연화해 직접 고르고 입장을
-이끈다. beat 대사는 일반 턴 지시 대신 엔진이 pin한 `[SHOW_BEGINS_TURN: <variant>]` 블록과
+이끈다. beat 대사는 일반 턴 지시 대신 엔진이 pin한 `[SHOW_BEGINS_TURN: <variant>]` 블록(버전 고정 프롬프트 자산 2종)과
 todaysActivity 정본 사실로 생성하며(장면 사실이므로 writer 비입력 계약과 충돌 없음), 작품명
 포함·시작 표현 존재·`DEFAULT_PICK`에서 선택 재질문 금지를 guard로 검증하고 위반 시 1회
 repair한다.
 
 대사 정책: 캐릭터의 선제 호감 표현을 허용한다. 단 연인 관계 선언, 고백, 독점·영원 표현,
-다음 챕터 선제 제안은 금지한다. prerequisite 이벤트 `CHARACTER_AFFECTION_DISCLOSED`는
+다음 챕터 선제 제안은 금지한다. 캐릭터는 작품 감상과 개인 경험을 자연스럽게 공개할 수 있다. prerequisite 이벤트 `CHARACTER_AFFECTION_DISCLOSED`는
 캐릭터가 실제 대사에서 사용자를 향한 호감을 표현했을 때만 성립하며 단순 친절·감상 표현으로는
 성립하지 않는다. 터미널 액션 `USER/CONFIRM_MUTUAL_INTEREST`의 최소 의미 조건은 상대를 향한
 현재의 명시적 호감 + 관계 진전 의사이며, 질문·추측·작품 칭찬만으로는 트리거하지 않는다.
