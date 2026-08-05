@@ -6,6 +6,14 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.contract import (
+    ChapterContract,
+    first_meeting_contract,
+)
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
+)
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
@@ -98,6 +106,10 @@ class _ValidatedCompletion[T]:
 
 T = TypeVar("T")
 
+# Module-level singleton so it can be used as a parameter default (ruff B008) without
+# re-evaluating first_meeting_contract() on every call.
+_DEFAULT_CONTRACT: ChapterContract = first_meeting_contract()
+
 
 class SplitModelPipeline:
     """Provider-neutral invocation boundary for the three split model responsibilities."""
@@ -108,6 +120,8 @@ class SplitModelPipeline:
         dialogue_client: StructuredAuthorClient,
         assessor_client: StructuredAuthorClient,
         final_dialogue_client: StructuredAuthorClient,
+        contract: ChapterContract = _DEFAULT_CONTRACT,
+        assets: ChapterPromptAssets | None = None,
         prompt_compiler: SplitPromptCompiler | None = None,
         dialogue_validator: CharacterDialogueValidator | None = None,
         assessment_validator: TurnAssessmentValidator | None = None,
@@ -119,6 +133,8 @@ class SplitModelPipeline:
         self._dialogue_client = dialogue_client
         self._assessor_client = assessor_client
         self._final_dialogue_client = final_dialogue_client
+        self._contract = contract
+        self._assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
         self._prompt_compiler = prompt_compiler or SplitPromptCompiler()
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
         self._assessment_validator = assessment_validator or TurnAssessmentValidator()
@@ -136,14 +152,17 @@ class SplitModelPipeline:
         prompt_input: DialoguePromptInput,
     ) -> GeneratedDialogue:
         compiled = self._prompt_compiler.compile_dialogue(
-            persona=persona, prompt_input=prompt_input
+            persona=persona,
+            prompt_input=prompt_input,
+            contract=self._contract,
+            assets=self._assets,
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
-        speech_level = persona.speech_level_for("STRANGER")
+        speech_level = persona.speech_level_for(self._contract.entry_stage.value)
         result = self._complete_with_repair(
             client=self._dialogue_client,
             compiled=compiled,
@@ -169,7 +188,10 @@ class SplitModelPipeline:
         prompt_input: AssessmentPromptInput,
     ) -> GeneratedAssessment:
         compiled = self._prompt_compiler.compile_assessment(
-            persona=persona, prompt_input=prompt_input
+            persona=persona,
+            prompt_input=prompt_input,
+            contract=self._contract,
+            assets=self._assets,
         )
         if self._assessment_prompt_verifier is not None:
             self._assessment_prompt_verifier.verify_assessment(
@@ -203,14 +225,17 @@ class SplitModelPipeline:
         prompt_input: FinalDialoguePromptInput,
     ) -> GeneratedFinalDialogue:
         compiled = self._prompt_compiler.compile_final_dialogue(
-            persona=persona, prompt_input=prompt_input
+            persona=persona,
+            prompt_input=prompt_input,
+            contract=self._contract,
+            assets=self._assets,
         )
         if self._final_dialogue_prompt_verifier is not None:
             self._final_dialogue_prompt_verifier.verify_final_dialogue(
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
-        speech_level = persona.speech_level_for("STRANGER")
+        speech_level = persona.speech_level_for(self._contract.entry_stage.value)
         result = self._complete_with_repair(
             client=self._final_dialogue_client,
             compiled=compiled,

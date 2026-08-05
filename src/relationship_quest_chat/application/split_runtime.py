@@ -3,6 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.contract import (
+    ChapterContract,
+    first_meeting_contract,
+)
 from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     CoreChapterTemplate,
@@ -10,6 +14,10 @@ from relationship_quest_chat.domain.chapter.models import (
 from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementJudge,
+)
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
 )
 from relationship_quest_chat.domain.objective.engine import ObjectiveEventEngine
 from relationship_quest_chat.domain.objective.models import (
@@ -83,6 +91,8 @@ class SplitChapterSnapshot:
     evidence_ledger: EvidenceLedger
     topic_ledger: TopicEventLedger
     objective_ledger: ObjectiveEventLedger
+    contract: ChapterContract
+    assets: ChapterPromptAssets
     final_proposal: FinalProposal | None = None
     settlement_cutoff_turn: int | None = None
     settlement: FinalSettlementDecision | None = None
@@ -112,10 +122,16 @@ class SplitChapterRuntime:
         *,
         template: CoreChapterTemplate | None = None,
         initial_state: RelationshipState | None = None,
+        contract: ChapterContract | None = None,
+        assets: ChapterPromptAssets | None = None,
     ) -> SplitChapterSnapshot:
         if not run_id.strip():
             raise SplitRuntimeViolation("run_id must not be empty")
         chapter_template = template or CoreChapterTemplate.bootstrap()
+        chapter_contract = contract or first_meeting_contract()
+        chapter_assets = (
+            assets if assets is not None else load_chapter_assets(chapter_contract.chapter_id)
+        )
         state = initial_state or RelationshipState()
         if state.stage is not chapter_template.entry_stage:
             raise SplitRuntimeViolation("chapter entry stage does not match relationship state")
@@ -130,6 +146,8 @@ class SplitChapterRuntime:
             evidence_ledger=EvidenceLedger(run_id=run_id),
             topic_ledger=TopicEventLedger(run_id=run_id),
             objective_ledger=ObjectiveEventLedger(run_id=run_id),
+            contract=chapter_contract,
+            assets=chapter_assets,
         )
 
     def commit_dialogue(

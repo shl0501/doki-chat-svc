@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import inspect
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting import split as split_module
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
@@ -22,6 +27,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
+from relationship_quest_chat.domain.relationship.models import Stage
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +63,7 @@ def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
     assert "CHARACTER_CANON" in wire
     assert "캐릭터가 먼저 다음 만남" in wire
     assert "character-dialogue-v1" in wire
+    assert "relationship_stage=STRANGER" in wire
     assert "FAMILIARITY" not in wire
     assert "OFFER_ALLOWED" not in wire
     assert "meaningful" not in wire
@@ -168,3 +175,43 @@ def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
     )
     assert "금지" in disclosure_line
     assert "COMFORT" in disclosure_line
+
+
+def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input() -> None:
+    """The compiler takes chapter/stage/scene as input instead of hardcoding ch1."""
+
+    custom_contract = replace(first_meeting_contract(), entry_stage=Stage.ACQUAINTANCE)
+    custom_assets = ChapterPromptAssets(
+        chapter_asset_id="test-chapter-assets-v1",
+        chapter_id="FIRST_MEETING_CAFE",
+        scene_facts=("테스트 전용 장면 제약 문장이다.",),
+        relationship_canon=("지금은 이미 두 번째 만남이라는 사실이다.",),
+        activity_candidates=(),
+    )
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="공연도 자주 보세요?",
+        ),
+        contract=custom_contract,
+        assets=custom_assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "relationship_stage=ACQUAINTANCE" in wire
+    assert "테스트 전용 장면 제약 문장이다." in wire
+    assert "[CURRENT_RELATIONSHIP_FACTS]" in wire
+    assert "지금은 이미 두 번째 만남이라는 사실이다." in wire
+    assert "고정된 카페를 벗어나는" not in wire
+
+
+def test_split_module_source_does_not_hardcode_the_character_name() -> None:
+    """Regression: the compiler must read the display name from PersonaSpec, not literals."""
+
+    source = Path(inspect.getfile(split_module)).read_text(encoding="utf-8")
+    assert "한서윤" not in source

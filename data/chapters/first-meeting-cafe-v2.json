@@ -1,0 +1,10 @@
+{
+  "chapterAssetId": "first-meeting-cafe-context-v2",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "sceneFacts": [
+    "고정된 카페를 벗어나는 장소 이동, 행동 지문 또는 영상 연출을 만들지 않는다.",
+    "첫 만남에서 사용자가 명시적으로 신청하기 전에는 캐릭터가 먼저 다음 만남이나 함께 볼 공연을 제안하지 않는다."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

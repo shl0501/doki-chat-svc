@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
-from relationship_quest_chat.domain.prompting.models import PersonaSpec, ReactionRule
+from relationship_quest_chat.domain.prompting.models import PersonaSpec
 
 PROMPT_FRAME_VERSION_V1 = "relationship-author-frames-v1"
 PROMPT_FRAME_VERSION_V2 = "relationship-author-frames-v2"
@@ -179,28 +179,16 @@ def _section_label(key: str, *, frame_version: str) -> str:
     return labels[key]
 
 
-def _merge_stage_bullets(
-    common: tuple[str, ...],
-    by_stage: tuple[tuple[str, tuple[str, ...]], ...],
+def _merge_stage_items[T](
+    common: tuple[T, ...],
+    by_stage: tuple[tuple[str, tuple[T, ...]], ...],
     *,
     stage: str,
     field_name: str,
-) -> tuple[str, ...]:
+) -> tuple[T, ...]:
     stage_map = dict(by_stage)
     if stage_map and stage not in stage_map:
         raise ValueError(f"persona is missing {field_name} for stage={stage}")
-    return common + stage_map.get(stage, ())
-
-
-def _merge_stage_reaction_rules(
-    common: tuple[ReactionRule, ...],
-    by_stage: tuple[tuple[str, tuple[ReactionRule, ...]], ...],
-    *,
-    stage: str,
-) -> tuple[ReactionRule, ...]:
-    stage_map = dict(by_stage)
-    if stage_map and stage not in stage_map:
-        raise ValueError(f"persona is missing reaction rules for stage={stage}")
     return common + stage_map.get(stage, ())
 
 
@@ -209,16 +197,17 @@ def render_persona(
 ) -> str:
     if not stage.strip():
         raise ValueError("render_persona requires a non-empty stage")
-    expression_items = _merge_stage_bullets(
+    expression_items = _merge_stage_items(
         persona.relationship_expression_common,
         persona.relationship_expression_by_stage,
         stage=stage,
         field_name="relationship expression",
     )
-    active_reaction_rules = _merge_stage_reaction_rules(
+    active_reaction_rules = _merge_stage_items(
         persona.reaction_rules,
         persona.reaction_rules_by_stage,
         stage=stage,
+        field_name="reaction rules",
     )
     reaction_rules = "\n".join(
         (
@@ -236,7 +225,8 @@ def render_persona(
         sections.append(f"[{label}]\n{_bullets(persona.profile_details)}")
     if persona.speech_level_by_stage:
         speech_levels = tuple(
-            f"{stage}: {level.value}" for stage, level in persona.speech_level_by_stage
+            f"{stage_name}: {level.value}"
+            for stage_name, level in persona.speech_level_by_stage
         )
         label = _section_label("speech_level_by_relationship_stage", frame_version=frame_version)
         sections.append(f"[{label}]\n{_bullets(speech_levels)}")

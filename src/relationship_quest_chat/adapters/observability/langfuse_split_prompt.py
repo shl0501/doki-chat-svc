@@ -8,6 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -512,13 +513,19 @@ def _common_compile_values(
 
 
 def _scene_contract_template() -> str:
+    # Ch1-specific mirror kept in parity with domain.prompting.split._scene_contract's
+    # rendering for the FIRST_MEETING_CAFE default contract/assets (relationship_stage is
+    # STRANGER, relationshipCanon is empty so no CURRENT_RELATIONSHIP_FACTS section renders).
+    assets = load_chapter_assets("FIRST_MEETING_CAFE")
+    scene_fact_lines = "\n".join(f"- {fact}" for fact in assets.scene_facts)
     return (
         "[SCENE_CANON]\n"
         "chapter_id={{chapter_id}}\n"
         "scene_key={{scene_key}}\n"
         "relationship_stage=STRANGER\n"
         "meeting_context={{meeting_context}}\n"
-        "- {{meeting_context_fact}}"
+        "- {{meeting_context_fact}}\n"
+        f"{scene_fact_lines}"
     )
 
 
