@@ -189,3 +189,61 @@ def test_final_pipeline_pins_engine_act_in_schema_and_validation() -> None:
     assert request.response_schema["properties"]["requiredCharacterAct"] == {
         "const": "ACCEPT_WITH_CONDITION"
     }
+
+
+def test_assessment_repair_request_includes_violation_details() -> None:
+    base = {
+        "schemaVersion": "turn-assessment-v1",
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": [],
+        "meaningful": True,
+    }
+    invalid = {
+        **base,
+        "impacts": [
+            {
+                "axis": "COMFORT",
+                "direction": "UP",
+                "magnitude": "LARGE",
+                "reasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+                "evidence": "저도 그런 편이에요",
+            }
+        ],
+    }
+    valid = {
+        **base,
+        "impacts": [
+            {
+                "axis": "TRUST",
+                "direction": "UP",
+                "magnitude": "LARGE",
+                "reasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+                "evidence": "저도 그런 편이에요",
+            }
+        ],
+    }
+    client = StubStructuredAuthorClient([invalid, valid])
+    pipeline = SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient([]),
+        assessor_client=client,
+        final_dialogue_client=StubStructuredAuthorClient([]),
+    )
+
+    generated = pipeline.assess_turn(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            history=(),
+            current_user_message="저도 그런 편이에요.",
+            character_dialogue="저는 배우 해석 차이를 좋아해요.",
+        ),
+    )
+
+    assert generated.repaired is True
+    repair_text = client.requests[1].messages[-1].content
+    assert "REASON_AXIS_NOT_ALLOWED" in repair_text
+    assert "$.impacts[0].axis" in repair_text
+    assert "THOUGHTFUL_SELF_DISCLOSURE" in repair_text

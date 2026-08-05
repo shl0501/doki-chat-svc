@@ -21,6 +21,7 @@ from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegist
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
+    ASSESSOR_PROMPT_VERSION_V2,
     DIALOGUE_MODEL_CONFIG_VERSION,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
@@ -32,6 +33,7 @@ from relationship_quest_chat.domain.prompting.split import (
     _assessor_contract,
     _dialogue_output_contract,
     _dialogue_service_contract,
+    assessment_current_turn_text,
 )
 from relationship_quest_chat.domain.split_contracts import (
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
@@ -240,6 +242,7 @@ class LangfuseSplitPromptGateway:
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
+        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         if not label.strip() or label == "production":
             raise LangfuseSplitPromptError(
@@ -248,6 +251,7 @@ class LangfuseSplitPromptGateway:
         definitions = build_repository_split_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            assessor_prompt_version=assessor_prompt_version,
         )
         results: list[LangfuseSplitPromptSyncResult] = []
         for definition in definitions:
@@ -288,10 +292,12 @@ class LangfuseSplitPromptGateway:
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
+        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
     ) -> dict[SplitPromptKind, LangfuseSplitPromptBinding]:
         definitions = build_repository_split_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            assessor_prompt_version=assessor_prompt_version,
         )
         bindings: dict[SplitPromptKind, LangfuseSplitPromptBinding] = {}
         for definition in definitions:
@@ -337,10 +343,18 @@ def build_repository_split_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_SPLIT_PROMPT_LABEL,
+    assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
     if not primary_label.strip() or primary_label == "production":
         raise LangfuseSplitPromptError(
             "split prompt definitions require a non-production candidate label"
+        )
+    if assessor_prompt_version not in {
+        ASSESSOR_PROMPT_VERSION,
+        ASSESSOR_PROMPT_VERSION_V2,
+    }:
+        raise LangfuseSplitPromptError(
+            f"unsupported assessor prompt version: {assessor_prompt_version}"
         )
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         SPLIT_PERSONA_REVISION
@@ -393,11 +407,9 @@ def build_repository_split_prompt_definitions(
         history,
         {
             "role": "user",
-            "content": (
-                "[CURRENT_COMMITTED_TURN]\n"
-                "{{current_pair}}\n\n"
-                "위의 현재 턴에서 사용자 발화가 관계에 준 영향과 캐릭터가 실제로 공개한 "
-                "취향 사건만 구조화해 반환한다."
+            "content": assessment_current_turn_text(
+                "{{current_pair}}",
+                prompt_version=assessor_prompt_version,
             ),
         },
     )
@@ -438,7 +450,7 @@ def build_repository_split_prompt_definitions(
         (
             SplitPromptKind.ASSESSOR,
             assessor_prompt,
-            ASSESSOR_PROMPT_VERSION,
+            assessor_prompt_version,
             TURN_ASSESSMENT_SCHEMA_VERSION,
             ASSESSOR_MODEL_CONFIG_VERSION,
         ),

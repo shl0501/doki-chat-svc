@@ -31,6 +31,10 @@ from relationship_quest_chat.domain.prompting.registry import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
+from relationship_quest_chat.domain.prompting.split import (
+    ASSESSOR_PROMPT_VERSION,
+    SplitPromptCompiler,
+)
 from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,
@@ -144,6 +148,9 @@ def _parser() -> argparse.ArgumentParser:
     split_chapter_live.add_argument(
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
+    split_chapter_live.add_argument(
+        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+    )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
     split_chapter_live.add_argument(
@@ -161,6 +168,9 @@ def _parser() -> argparse.ArgumentParser:
     prompt_sync.add_argument("--label", default="production")
     split_prompt_sync = subparsers.add_parser("sync-langfuse-split-prompts")
     split_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
+    split_prompt_sync.add_argument(
+        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+    )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
     subparsers.add_parser("sync-langfuse-score-configs")
@@ -268,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "sync-langfuse-split-prompts":
             load_dotenv(project_root / ".env")
             results = LangfuseSplitPromptGateway.from_environment().sync_all(
+                assessor_prompt_version=args.assessor_prompt_version,
                 project_root=project_root,
                 label=args.label,
             )
@@ -656,6 +667,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
     bindings = prompt_gateway.resolve_all(
         project_root=project_root,
         label=args.prompt_label,
+        assessor_prompt_version=args.assessor_prompt_version,
     )
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
@@ -681,6 +693,9 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
+        prompt_compiler=SplitPromptCompiler(
+            assessor_prompt_version=args.assessor_prompt_version
+        ),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],

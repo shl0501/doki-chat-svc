@@ -352,7 +352,13 @@ class CoreTurnProposalValidator:
         except ValueError:
             self._fail("UNKNOWN_REASON_CODE", f"{path}.reasonCode", "unknown reason code")
         if axis not in reason.allowed_axes:
-            self._fail("REASON_AXIS_NOT_ALLOWED", f"{path}.axis", "axis is not allowed")
+            allowed = "|".join(sorted(value.value for value in reason.allowed_axes))
+            self._fail(
+                "REASON_AXIS_NOT_ALLOWED",
+                f"{path}.axis",
+                f"axis {axis.value} is not allowed for {reason.code}; "
+                f"allowed axes: {allowed}",
+            )
         expected_direction = (
             Direction.UP if reason.polarity is ReasonPolarity.POSITIVE else Direction.DOWN
         )

@@ -22,6 +22,11 @@ from relationship_quest_chat.domain.prompting.models import (
     PersonaSpec,
 )
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.domain.relationship.rules import (
+    ReasonPolarity,
+    RelationshipRuleSet,
+)
 from relationship_quest_chat.domain.split_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
@@ -33,6 +38,7 @@ from relationship_quest_chat.domain.split_contracts import (
 
 DIALOGUE_PROMPT_VERSION = "first-meeting-dialogue-writer-v1"
 ASSESSOR_PROMPT_VERSION = "first-meeting-turn-assessor-v1"
+ASSESSOR_PROMPT_VERSION_V2 = "first-meeting-turn-assessor-v2"
 FINAL_DIALOGUE_PROMPT_VERSION = "first-meeting-final-dialogue-writer-v1"
 
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
@@ -123,6 +129,16 @@ class SplitPromptCompiler:
     act from the deterministic settlement.
     """
 
+    def __init__(self, *, assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION) -> None:
+        if assessor_prompt_version not in {
+            ASSESSOR_PROMPT_VERSION,
+            ASSESSOR_PROMPT_VERSION_V2,
+        }:
+            raise ValueError(
+                f"unsupported assessor prompt version: {assessor_prompt_version}"
+            )
+        self._assessor_prompt_version = assessor_prompt_version
+
     def compile_dialogue(
         self,
         *,
@@ -200,15 +216,15 @@ class SplitPromptCompiler:
             *prompt_input.history,
             ChatMessage(
                 ChatRole.USER,
-                "[CURRENT_COMMITTED_TURN]\n"
-                f"{current_pair}\n\n"
-                "위의 현재 턴에서 사용자 발화가 관계에 준 영향과 캐릭터가 실제로 공개한 "
-                "취향 사건만 구조화해 반환한다.",
+                assessment_current_turn_text(
+                    current_pair,
+                    prompt_version=self._assessor_prompt_version,
+                ),
             ),
         )
         return _compiled(
             messages=messages,
-            prompt_version=ASSESSOR_PROMPT_VERSION,
+            prompt_version=self._assessor_prompt_version,
             response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
             response_schema=TURN_ASSESSMENT_JSON_SCHEMA,
             model_config_version=model_config_version,
@@ -304,6 +320,37 @@ def _dialogue_output_contract() -> str:
     )
 
 
+def assessment_current_turn_text(current_pair: str, *, prompt_version: str) -> str:
+    head = f"[CURRENT_COMMITTED_TURN]\n{current_pair}\n\n"
+    tail = (
+        "위의 현재 턴에서 사용자 발화가 관계에 준 영향과 캐릭터가 실제로 공개한 "
+        "취향 사건만 구조화해 반환한다."
+    )
+    if prompt_version == ASSESSOR_PROMPT_VERSION:
+        return head + tail
+    return head + _reason_axis_matrix() + "\n\n" + tail
+
+
+def _reason_axis_matrix() -> str:
+    axis_order = tuple(RelationshipAxis)
+    lines = []
+    for rule in RelationshipRuleSet.bootstrap().reason_rules:
+        allowed = "|".join(axis.value for axis in axis_order if axis in rule.allowed_axes)
+        forbidden = "|".join(
+            axis.value for axis in axis_order if axis not in rule.allowed_axes
+        )
+        direction = "UP" if rule.polarity is ReasonPolarity.POSITIVE else "DOWN"
+        lines.append(
+            f"- {rule.code}: {direction}, 축은 {allowed}만 허용, "
+            f"최대 {rule.max_magnitude.value}. 금지 축: {forbidden}."
+        )
+    return (
+        "[REASON_AXIS_MATRIX]\n"
+        "impact를 반환하기 전에 각 reasonCode의 허용 축을 다시 확인한다. "
+        "금지 축 조합은 검증에서 거부된다.\n" + "\n".join(lines)
+    )
+
+
 def _assessor_contract() -> str:
     return (
         "[TURN_ASSESSOR: first-meeting-turn-assessor-v1]\n"
@@ -385,6 +432,7 @@ def _validate_common_input(
 __all__ = [
     "ASSESSOR_MODEL_CONFIG_VERSION",
     "ASSESSOR_PROMPT_VERSION",
+    "ASSESSOR_PROMPT_VERSION_V2",
     "DIALOGUE_MODEL_CONFIG_VERSION",
     "DIALOGUE_PROMPT_VERSION",
     "FINAL_DIALOGUE_MODEL_CONFIG_VERSION",
@@ -394,4 +442,5 @@ __all__ = [
     "FinalDialoguePromptInput",
     "SplitCompiledPrompt",
     "SplitPromptCompiler",
+    "assessment_current_turn_text",
 ]

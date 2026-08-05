@@ -14,6 +14,7 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION,
+    ASSESSOR_PROMPT_VERSION_V2,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
@@ -126,3 +127,44 @@ def test_split_model_configs_are_independently_pinned(
     assert config.model == "gemini-3.6-flash"
     assert config.reasoning_effort == effort
     assert config.max_output_tokens == max_output_tokens
+
+
+def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
+    prompt_input = AssessmentPromptInput(
+        chapter_id="FIRST_MEETING_CAFE",
+        scene_key="CAFE_FIRST_MEETING",
+        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        history=_history(),
+        current_user_message="쉬는 날엔 주로 뭐 하세요?",
+        character_dialogue="쉬는 날엔 공연을 보러 가요.",
+    )
+    baseline = SplitPromptCompiler().compile_assessment(
+        persona=_persona(), prompt_input=prompt_input
+    )
+    candidate = SplitPromptCompiler(
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+
+    assert baseline.prompt_version == ASSESSOR_PROMPT_VERSION
+    assert "[REASON_AXIS_MATRIX]" not in baseline.messages[-1].content
+    assert candidate.prompt_version == ASSESSOR_PROMPT_VERSION_V2
+    final_message = candidate.messages[-1].content
+    assert "[REASON_AXIS_MATRIX]" in final_message
+    for code in (
+        "SHARED_INTEREST",
+        "RESPECTFUL_CURIOSITY",
+        "EMPATHETIC_RESPONSE",
+        "THOUGHTFUL_SELF_DISCLOSURE",
+        "THOUGHTFUL_PROPOSAL",
+        "PLAYFUL_BANTER",
+        "GENERIC_COMPLIMENT",
+        "PRESSURE_OR_HOSTILITY",
+    ):
+        assert code in final_message
+    disclosure_line = next(
+        line
+        for line in final_message.splitlines()
+        if "THOUGHTFUL_SELF_DISCLOSURE" in line
+    )
+    assert "금지" in disclosure_line
+    assert "COMFORT" in disclosure_line

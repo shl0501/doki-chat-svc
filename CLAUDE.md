@@ -259,6 +259,7 @@ v5.2.0은 아직 live 미실행이며 상세는
 - `docs/evaluations/split-v5-full-live-20260805.md`
 - `docs/evaluations/split-golden-v5.2-authoring-20260805.md`
 - `docs/evaluations/split-v51-v52-full-live-20260805.md`
+- `docs/evaluations/assessor-v2-candidate-20260805.md`
 
 ## 8. 다음 작업 순서
 
@@ -271,11 +272,15 @@ validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보�
 첫 시도에 완주했다. final writer의 시한부 핑계형 DECLINE 톤은 P1 사람 review 뒤 필요 시
 별도 변수로 다룬다.
 
-### P0 — assessor contract candidate
+### P0 — assessor contract candidate (2026-08-05 검증 완료, 승격 대기)
 
-1. effort와 schema는 유지하고 assessor prompt에 reason별 allowed axis matrix를 가까이 배치한다.
-2. repair guidance에 validation code와 해당 reason의 allowed axes를 함께 제공한다.
-3. 새 candidate label로 동일 PASS/HOLD를 각 3회 실행해 logical success와 완주율을 비교한다.
+`first-meeting-turn-assessor-v2` candidate(출력 직전 REASON_AXIS_MATRIX — rules에서 결정론
+파생, 금지 축 명시)와 위반 위치·원인을 포함한 repair 강화를 label
+`split-assessor-v2-candidate`로 PASS/HOLD 각 3회 검증했다. assessment 최초 시도 유효
+30/30(baseline 91.7%), invalid mapping 중단 0건, hold_07 첫 질문 positive 3/3(기존 2/6).
+유일한 중단 1건은 dialogue writer 쪽 기존 클래스였다. 기본값은 아직 v1이며, 승격(상수 전환 +
+dataset pin 재발급)은 P2 전체 반복을 candidate로 수행한 뒤 결정한다. 정본은
+`docs/evaluations/assessor-v2-candidate-20260805.md`다.
 
 ### P1 — 사람 대화 품질 검토
 

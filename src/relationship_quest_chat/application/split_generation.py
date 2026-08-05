@@ -255,6 +255,9 @@ class SplitModelPipeline:
                 sort_keys=True,
                 separators=(",", ":"),
             )
+            violation_details = "; ".join(
+                f"{issue.path}: {issue.message}" for issue in first_error.issues
+            )
             repair_messages = (
                 *compiled.messages,
                 ChatMessage(ChatRole.ASSISTANT, invalid_payload),
@@ -262,8 +265,10 @@ class SplitModelPipeline:
                     ChatRole.USER,
                     "[ONE_SHOT_OUTPUT_REPAIR]\n"
                     f"직전 출력의 위반 코드는 {', '.join(first_error.codes)}다. "
-                    "앞서 받은 역할·장면·출력 계약을 유지하고 같은 입력에 대해 허용된 "
-                    "필드만 다시 반환한다. 내부 판정이나 수치를 새로 만들지 않는다.",
+                    f"위반 위치와 원인: {violation_details}. "
+                    "같은 잘못된 조합을 반복하지 말고, 앞서 받은 역할·장면·출력 계약을 "
+                    "유지하며 같은 입력에 대해 허용된 필드만 다시 반환한다. 내부 판정이나 "
+                    "수치를 새로 만들지 않는다.",
                 ),
             )
             second = client.complete_structured(

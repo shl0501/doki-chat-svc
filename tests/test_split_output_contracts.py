@@ -115,6 +115,32 @@ def test_assessment_rejects_ungrounded_topic_evidence() -> None:
     assert captured.value.codes == ("TOPIC_EVIDENCE_NOT_GROUNDED",)
 
 
+def test_reason_axis_violation_message_names_reason_and_allowed_axes() -> None:
+    payload = _assessment_payload()
+    payload["impacts"] = [
+        {
+            "axis": "COMFORT",
+            "direction": "UP",
+            "magnitude": "MEDIUM",
+            "reasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+            "evidence": "저도 그런 적이 있어요",
+        }
+    ]
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            payload,
+            user_message="저도 그런 적이 있어요.",
+            character_dialogue="뮤지컬을 좋아해요.",
+        )
+
+    assert captured.value.codes == ("REASON_AXIS_NOT_ALLOWED",)
+    message = str(captured.value)
+    assert "THOUGHTFUL_SELF_DISCLOSURE" in message
+    assert "FAMILIARITY" in message
+    assert "TRUST" in message
+
+
 def test_final_dialogue_cannot_change_engine_required_act() -> None:
     validator = FinalChapterDialogueValidator()
 
