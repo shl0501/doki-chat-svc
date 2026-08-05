@@ -207,7 +207,7 @@ def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input()
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="공연도 자주 보세요?",
         ),
@@ -221,6 +221,32 @@ def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input()
     assert "[CURRENT_RELATIONSHIP_FACTS]" in wire
     assert "지금은 이미 두 번째 만남이라는 사실이다." in wire
     assert "고정된 카페를 벗어나는" not in wire
+
+
+def test_scene_contract_rejects_meeting_context_when_relationship_canon_is_authored() -> None:
+    """(Fix 1 guard) A chapter with authored relationship_canon must not also render the
+    first-meeting meeting_context fact — that would double-author the "how we first met"
+    canon (e.g. ch2's "we already met at a cafe" vs. meeting_context's "we just met")."""
+    custom_assets = ChapterPromptAssets(
+        chapter_asset_id="test-chapter-assets-v1",
+        chapter_id="FIRST_MEETING_CAFE",
+        scene_facts=("테스트 전용 장면 제약 문장이다.",),
+        relationship_canon=("지금은 이미 두 번째 만남이라는 사실이다.",),
+        activity_candidates=(),
+    )
+
+    with pytest.raises(ValueError, match="meeting_context"):
+        SplitPromptCompiler().compile_dialogue(
+            persona=_persona(),
+            prompt_input=DialoguePromptInput(
+                chapter_id="FIRST_MEETING_CAFE",
+                scene_key="CAFE_FIRST_MEETING",
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+                history=_history(),
+                current_user_message="공연도 자주 보세요?",
+            ),
+            assets=custom_assets,
+        )
 
 
 def test_split_module_source_does_not_hardcode_the_character_name() -> None:
@@ -239,7 +265,7 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="오늘 공연 진짜 기대돼요.",
         ),
@@ -254,6 +280,9 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
     assert "[SHOW_BEGINS_TURN" not in wire
     assert "오늘 볼 작품은 저작된 후보 안에서만 말한다" in wire
     assert "연인 관계 선언, 고백" in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
+    assert "우연히" not in wire
     assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "오늘 공연 진짜 기대돼요.")
 
 
@@ -269,7 +298,7 @@ def test_first_date_beat_with_selection_renders_selected_candidate_block() -> No
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="드디어 시작하나 봐요!",
         ),
@@ -285,6 +314,8 @@ def test_first_date_beat_with_selection_renders_selected_candidate_block() -> No
     assert selected.title in wire
     assert selected.canon in wire
     assert "사용자와 함께 고른" in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
 
 
 def test_first_date_beat_default_pick_renders_default_candidate_without_reasking() -> None:
@@ -299,7 +330,7 @@ def test_first_date_beat_default_pick_renders_default_candidate_without_reasking
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="아직 뭘 볼지 못 정했어요.",
         ),
@@ -315,6 +346,8 @@ def test_first_date_beat_default_pick_renders_default_candidate_without_reasking
     assert default_candidate.title in wire
     assert default_candidate.canon in wire
     assert "사용자에게 선택을 되묻지" in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
 
 
 def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
@@ -326,7 +359,7 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             user_proposal="저도 서윤씨한테 마음이 커요. 우리 앞으로 더 자주 볼래요?",
             outcome=ChapterOutcome.PASS,
@@ -342,6 +375,8 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     assert "ACCEPT" in wire
     assert "이 대사는 첫 데이트의 관계 확인에 대한 응답이다." in wire
     assert "상호 호감을 확인했으니 받아들인다." in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
 
 
 def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> None:
@@ -357,7 +392,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="오늘 뭐 볼지 궁금해요.",
         ),
@@ -370,6 +405,8 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     for candidate in assets.activity_candidates:
         assert candidate.title in wire
         assert candidate.canon in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
 
     ch1_compiled = SplitPromptCompiler().compile_dialogue(
         persona=_persona(),
@@ -383,6 +420,8 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     )
     ch1_wire = "\n".join(message.content for message in ch1_compiled.messages)
     assert "[ACTIVITY_CANDIDATES]" not in ch1_wire
+    assert "meeting_context=ARRANGED_INTRODUCTION" in ch1_wire
+    assert "소개를 통해" in ch1_wire
 
 
 def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -> None:
@@ -397,7 +436,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
         prompt_input=AssessmentPromptInput(
             chapter_id=contract.chapter_id,
             scene_key=contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=_history(),
             current_user_message="저는 달빛 도서관이 더 끌려요.",
             character_dialogue="그럼 그걸로 볼까요? 저도 그 작품 좋아해요.",
@@ -413,3 +452,5 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     assert "달빛 도서관(moonlight-library)" in wire
     assert "유리 도시(glass-city)" in wire
     assert "CHARACTER_PREFERENCE_DISCLOSED/MUSICAL" not in wire
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire

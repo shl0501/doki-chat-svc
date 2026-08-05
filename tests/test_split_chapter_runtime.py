@@ -459,9 +459,11 @@ def test_show_begins_beat_ignores_option_selected_outside_the_selection_window()
 
 
 def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -> None:
-    """(d) A beat dialogue that never names the pinned activity fails validation, and a
-    DEFAULT_PICK beat dialogue that re-asks the user which activity to pick also fails,
-    even though it does name the title."""
+    """(d) A beat dialogue that never names the pinned activity fails validation, a beat
+    dialogue that names the title but never actually says the show/entrance is starting
+    also fails (PRD ch2 guard's 3rd check), and a DEFAULT_PICK beat dialogue that re-asks
+    the user which activity to pick fails even though it names the title and a start
+    expression."""
     activity = ActivityCandidate(
         candidate_id="glass-city",
         title="유리 도시",
@@ -470,21 +472,35 @@ def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -
     )
     guard = BeatDialogueGuard()
 
-    with pytest.raises(SplitOutputValidationError):
+    missing_title = pytest.raises(SplitOutputValidationError)
+    with missing_title as captured:
         guard.validate(
             "드디어 공연이 시작되네요! 같이 들어가요.",
             variant=BEAT_VARIANT_WITH_SELECTION,
             todays_activity=activity,
         )
+    assert captured.value.codes == ("BEAT_DIALOGUE_MISSING_ACTIVITY_TITLE",)
 
-    with pytest.raises(SplitOutputValidationError):
+    missing_start_expression = pytest.raises(SplitOutputValidationError)
+    with missing_start_expression as captured:
         guard.validate(
-            "유리 도시 볼래요? 저랑 같이 골라봐요.",
+            "유리 도시 정말 좋아해요. 다들 만족하실 거예요.",
+            variant=BEAT_VARIANT_WITH_SELECTION,
+            todays_activity=activity,
+        )
+    assert captured.value.codes == ("BEAT_DIALOGUE_MISSING_START_EXPRESSION",)
+
+    default_pick_reasks = pytest.raises(SplitOutputValidationError)
+    with default_pick_reasks as captured:
+        guard.validate(
+            "드디어 입장이에요! 유리 도시 볼래요? 저랑 같이 골라봐요.",
             variant=BEAT_VARIANT_DEFAULT_PICK,
             todays_activity=activity,
         )
+    assert captured.value.codes == ("BEAT_DIALOGUE_DEFAULT_PICK_REASKS_SELECTION",)
 
-    # Sanity: a compliant WITH_SELECTION dialogue passes.
+    # Sanity: a compliant WITH_SELECTION dialogue (title + "시작"/"들어가" start
+    # expression) passes.
     with_selection = guard.validate(
         "드디어 유리 도시가 시작되네요! 같이 들어가요.",
         variant=BEAT_VARIANT_WITH_SELECTION,
@@ -492,14 +508,22 @@ def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -
     )
     assert with_selection == "드디어 유리 도시가 시작되네요! 같이 들어가요."
 
-    # Sanity: a compliant DEFAULT_PICK dialogue (naming the title without re-asking)
-    # passes.
+    # Sanity: a compliant DEFAULT_PICK dialogue (naming the title, a start expression,
+    # and not re-asking) passes.
     default_pick = guard.validate(
         "저는 오늘 유리 도시가 보고 싶었어요. 같이 들어가요.",
         variant=BEAT_VARIANT_DEFAULT_PICK,
         todays_activity=activity,
     )
     assert default_pick == "저는 오늘 유리 도시가 보고 싶었어요. 같이 들어가요."
+
+    # Sanity: a different start-expression phrasing ("입장") also satisfies the guard.
+    with_selection_entrance_wording = guard.validate(
+        "유리 도시 입장 시간이 됐어요. 얼른 들어가요!",
+        variant=BEAT_VARIANT_WITH_SELECTION,
+        todays_activity=activity,
+    )
+    assert with_selection_entrance_wording == "유리 도시 입장 시간이 됐어요. 얼른 들어가요!"
 
 
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:

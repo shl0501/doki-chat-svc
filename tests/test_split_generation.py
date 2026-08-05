@@ -109,7 +109,7 @@ def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_DATE_MUSICAL",
             scene_key="MUSICAL_VENUE_FIRST_DATE",
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=None,
             history=(),
             current_user_message="드디어 시작하나 봐요!",
         ),

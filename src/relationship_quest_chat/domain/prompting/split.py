@@ -68,7 +68,7 @@ _DEFAULT_CONTRACT: ChapterContract = first_meeting_contract()
 class DialoguePromptInput:
     chapter_id: str
     scene_key: str
-    meeting_context: MeetingContext
+    meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
     current_user_message: str
 
@@ -86,7 +86,7 @@ class DialoguePromptInput:
 class AssessmentPromptInput:
     chapter_id: str
     scene_key: str
-    meeting_context: MeetingContext
+    meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
     current_user_message: str
     character_dialogue: str
@@ -105,7 +105,7 @@ class AssessmentPromptInput:
 class FinalDialoguePromptInput:
     chapter_id: str
     scene_key: str
-    meeting_context: MeetingContext
+    meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
     user_proposal: str
     outcome: ChapterOutcome
@@ -614,6 +614,12 @@ def _scene_contract(
     assets: ChapterPromptAssets,
 ) -> str:
     meeting_context = prompt_input.meeting_context
+    if meeting_context is not None and assets.relationship_canon:
+        raise ValueError(
+            "meeting_context and a chapter's authored relationship_canon are mutually "
+            "exclusive canon sources: a chapter with its own relationship facts must not "
+            "also render the first-meeting meeting_context fact (canon duplication)"
+        )
     lines = [
         "[SCENE_CANON]",
         f"chapter_id={prompt_input.chapter_id}",
