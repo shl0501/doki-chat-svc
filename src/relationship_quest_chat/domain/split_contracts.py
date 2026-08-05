@@ -130,7 +130,7 @@ _DEFER = re.compile(
 )
 _DECLINE = re.compile(
     r"(?:어려울\s*것\s*같|곤란|죄송하지만|함께.{0,20}(?:못|않)|"
-    r"가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
+    r"가고\s*싶지|보고\s*싶지|거절할게|그만할게|사양하|사양할)"
 )
 _STRONG_DECLINE = re.compile(
     r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
@@ -379,7 +379,11 @@ def _contradicts_act(dialogue: str, expected_act: ObjectiveAct) -> bool:
         # the generic decline pattern, while an explicit refusal remains contradictory.
         return strongly_declines or ((declines or accepts) and not defers)
     if expected_act is ObjectiveAct.DECLINE:
-        return accepts or defers
+        # Polite Korean refusals routinely carry defer-shaped tokens ("아직 서로를
+        # 잘 모르는", "이번 주말은 어려울 것 같아요") as the stated reason. An explicit
+        # refusal expression takes precedence over those tokens; only a deferral
+        # without any refusal signal contradicts the DECLINE act.
+        return accepts or (defers and not declines)
     return True
 
 

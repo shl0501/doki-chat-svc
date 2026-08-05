@@ -155,7 +155,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 186 passed
+# 191 passed
 
 uv run ruff check .
 # All checks passed
@@ -204,10 +204,11 @@ Langfuse 관계 session score 40개와 terminal trace score 20개는 local artif
 meaningful 엔진 파생 병합 직후 v5.1.0 전체와 v5.2.0 전체를 순차 live 실행했다(main
 `36c2f5f`). 완료 23개 run의 actual outcome은 23/23 기대와 일치했고 Golden은 v5.1.0 9/10
 (조기 HOLD 07 첫 질문 경계 1건), v5.2.0 완료분 13/13이다. 신규 경계값 시나리오 4개는 모두
-설계대로 판정됐다(near-miss 14는 정확히 3/2에서 HOLD). 유일한 시스템 결함은 final DECLINE
-대사 계약으로, 4회 중 3회가 `FINAL_DIALOGUE_ACT_CONTRADICTION` 후 중단됐다. 원인은 완곡
-거절 표현("아직 ~", "이번 주말은 어려-")의 defer-token 오탐이며 로컬 재현까지 완료했다.
-v5.2 fail_09는 validator 수정 전 재시도하지 않는다. 정본은
+설계대로 판정됐다(near-miss 14는 정확히 3/2에서 HOLD). 유일한 시스템 결함이던 final DECLINE
+대사 계약(4회 중 3회 `FINAL_DIALOGUE_ACT_CONTRADICTION` 중단)은 같은 날 P0a로 수정했다.
+명시적 거절 표현이 defer-token보다 우선하도록 validator를 고치고 실패 대사 3건을 회귀
+fixture로 고정했으며, 수정 직후 v5.2 fail_09가 첫 시도에 완주해 v5.2.0 스윕이 14/14
+outcome·Golden 일치로 완결됐다. 정본은
 `docs/evaluations/split-v51-v52-full-live-20260805.md`다.
 
 ## 7. Langfuse와 Golden의 현재 상태
@@ -263,13 +264,12 @@ v5.2.0은 아직 live 미실행이며 상세는
 
 중요 작업은 사용자가 요구한 `계획 → 검증 → 실행` 순서를 지킨다.
 
-### P0a — final DECLINE 계약 수정
+### P0a — final DECLINE 계약 수정 (2026-08-05 완료)
 
-1. validator: DECLINE 검증에서 명시적 거절 표현이 있으면 defer-token 단독으로 모순 처리하지
-   않는다. 2026-08-05 live의 실패 대사 3건을 회귀 fixture로 고정한다.
-2. final writer prompt: DECLINE일 때 시한부 핑계가 아니라 이유를 동반한 분명한 거절을 쓰도록
-   보강한다. validator와 prompt는 한 번에 한 변수씩 검증한다.
-3. 수정 뒤 v5.2 fail_09를 포함한 DECLINE 경로를 재실행한다.
+validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보다 우선하고 `사양하/사양할`을
+거절 표현에 추가했으며 live 실패 대사 3건을 회귀 fixture로 고정했다. v5.2 fail_09 재실행이
+첫 시도에 완주했다. final writer의 시한부 핑계형 DECLINE 톤은 P1 사람 review 뒤 필요 시
+별도 변수로 다룬다.
 
 ### P0 — assessor contract candidate
 

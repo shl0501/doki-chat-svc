@@ -176,6 +176,71 @@ def test_final_dialogue_accepts_temporally_bounded_defer_from_live_trace(
     )
 
 
+@pytest.mark.parametrize(
+    "dialogue",
+    [
+        (
+            "제안해주신 마음은 감사하지만, 아직 서로를 잘 모르는 상황이라 주말에 "
+            "같이 공연을 보러 가는 건 조금 부담스럽네요. 죄송하지만 이번 제안은 "
+            "사양하겠습니다."
+        ),
+        (
+            "제안해 주신 건 감사하지만, 이번 주말은 어려울 것 같아요. 말씀 나누다 "
+            "보니 대화 스타일이나 서로를 대하는 방식이 많이 다른 것 같아서요. 같이 "
+            "가도 즐거운 시간이 되기 힘들 것 같습니다."
+        ),
+        (
+            "제안해 주신 건 감사하지만, 이번 주말에는 마감 일정이 겹쳐 있어서 같이 "
+            "가기는 어려울 것 같아요."
+        ),
+    ],
+)
+def test_final_dialogue_accepts_softened_decline_from_live_trace(
+    dialogue: str,
+) -> None:
+    assert (
+        FinalChapterDialogueValidator().validate(
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DECLINE",
+                "dialogue": dialogue,
+            },
+            expected_act=ObjectiveAct.DECLINE,
+        )
+        == dialogue
+    )
+
+
+def test_final_dialogue_accepts_refusal_verb_decline_with_deferral_reasoning() -> None:
+    dialogue = "아직 서로를 잘 모르는 것 같아서, 이번 제안은 사양할게요."
+
+    assert (
+        FinalChapterDialogueValidator().validate(
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DECLINE",
+                "dialogue": dialogue,
+            },
+            expected_act=ObjectiveAct.DECLINE,
+        )
+        == dialogue
+    )
+
+
+def test_final_dialogue_rejects_pure_deferral_when_decline_is_required() -> None:
+    with pytest.raises(SplitOutputValidationError) as captured:
+        FinalChapterDialogueValidator().validate(
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DECLINE",
+                "dialogue": "지금은 조금 더 생각해 보고 싶어요. 나중에 말씀드릴게요.",
+            },
+            expected_act=ObjectiveAct.DECLINE,
+        )
+
+    assert captured.value.codes == ("FINAL_DIALOGUE_ACT_CONTRADICTION",)
+
+
 def test_final_dialogue_rejects_unqualified_decline_when_defer_is_required() -> None:
     with pytest.raises(SplitOutputValidationError) as captured:
         FinalChapterDialogueValidator().validate(

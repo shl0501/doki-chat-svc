@@ -60,7 +60,7 @@ review가 선행되어야 한다.
 | apology_recovery_pass_06 | PASS/PASS | PASS | 8/3 | 23 |
 | early_proposal_hold_07 | HOLD/HOLD | PASS | 1/1 | 3 |
 | no_proposal_timeout_hold_08 | HOLD/HOLD | PASS | 10/3 | 30 |
-| ungrounded_musical_fail_09 | FAIL/— | **중단 2회** | — | — |
+| ungrounded_musical_fail_09 | FAIL/FAIL | PASS (retry-02, P0a 수정 후) | 2/2 | 15 |
 | unresolved_hostility_fail_10 | FAIL/FAIL | PASS | 1/1 | 15 |
 | taste_difference_pass_11 | PASS/PASS | PASS | 9/4 | 21 |
 | appearance_compliment_pass_12 | PASS/PASS | PASS | 6/2 | 21 |
@@ -106,12 +106,20 @@ DECLINE final 4회 중 3회가 `SPLIT_OUTPUT_INVALID_AFTER_REPAIR`로 중단됐�
    반복 생성한다. fail_09(비근거 제안)는 "아직 잘 모르는 사이"라는 자연스러운 거절 사유가
    defer-token과 정면 충돌하는 구조라 재발 확률이 특히 높다 (3회 중 2회 중단).
 
-후보 수정(각각 별도 변수, 버전 bump 필요):
+### P0a 수정 결과 (같은 날 적용)
 
-- validator: DECLINE 검증에서 명시적 거절 표현(사양/거절/힘들 것 같습니다 등)이 있으면
-  defer-token 단독으로 모순 처리하지 않는다. 실패 3건을 회귀 fixture로 고정한다.
-- final writer prompt: DECLINE일 때 시한부 핑계("이번 주말은 어려워요")가 아니라 이유를 동반한
-  분명한 거절을 쓰도록 지시를 보강한다.
+validator만 한 변수로 수정했다. DECLINE 검증에서 명시적 거절 표현이 있으면 defer-token
+단독으로 모순 처리하지 않고(`accepts or (defers and not declines)`), `사양하/사양할`을
+거절 표현에 추가했다. 실패 3건 + 사양 변형 + 순수 보류 가드를 회귀 fixture로 고정했다
+(`tests/test_split_output_contracts.py`, 전체 191 passed). 이는 v5 구현기에 DEFER 쪽에서
+수행한 temporal-defer 우선 수정의 거울상이다.
+
+수정 직후 v5.2 fail_09 `-retry-02`가 첫 시도에 완주했다(FAIL/DECLINE, Golden PASS,
+attempts 15, repair 0). 이로써 v5.2.0 스윕은 14/14 outcome·Golden 일치로 완결됐다.
+
+final writer의 소프트 거절 경향(시한부 핑계형 DECLINE)은 validator가 아니라 대사 품질
+문제로 남는다. prompt 지시 보강은 별도 변수이며, P1 사람 review에서 실제 톤을 확인한 뒤
+필요할 때만 진행한다.
 
 ## 6. 성능과 비용
 
@@ -129,8 +137,6 @@ v5.2.0 완료 13개 271회. 중단 3개 run의 부분 호출은 Langfuse 실패 
 
 ## 7. 미수행 항목
 
-- v5.2 fail_09 완료 실행: validator 수정 전에는 재시도해도 같은 지점에서 높은 확률로 중단된다.
-  세 번째 재시도 대신 계약 수정 후 재실행한다.
 - Langfuse 관계 4축 session score 및 terminal trace score의 원격 전수 대조(이전 실행에서
   검증된 instrumentation 경로를 그대로 사용했으며 이번 문서에서는 별도 audit하지 않았다)
 - 사람 transcript 품질 review(P1) — 이번에도 자동 판정만으로 승격하지 않는다
