@@ -477,7 +477,7 @@ def _final_settlement_contract(
     focus = _FINAL_RESPONSE_FOCUS.get(policy_id)
     header = "[FINAL_SETTLEMENT_CONTRACT]\n"
     if focus is not None:
-        header += f"이 대사는 {focus}다.\n"
+        header += f"이 대사는 {focus}이다.\n"
     return (
         header
         + "게임 엔진은 이미 결과를 확정했다. 결과를 재판단하거나 더 유리하게 바꾸지 않는다.\n"

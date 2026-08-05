@@ -340,7 +340,7 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
 
     assert compiled.prompt_version == FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION
     assert "ACCEPT" in wire
-    assert "첫 데이트의 관계 확인에 대한 응답" in wire
+    assert "이 대사는 첫 데이트의 관계 확인에 대한 응답이다." in wire
     assert "상호 호감을 확인했으니 받아들인다." in wire
 
 
