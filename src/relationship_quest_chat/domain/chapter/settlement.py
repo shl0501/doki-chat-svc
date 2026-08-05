@@ -4,6 +4,11 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from relationship_quest_chat.domain.chapter.contract import (
+    ChapterContract,
+    GateTable,
+    first_meeting_contract,
+)
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
@@ -12,10 +17,7 @@ from relationship_quest_chat.domain.chapter.models import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
-from relationship_quest_chat.domain.topic.models import (
-    MUSICAL_PREFERENCE_DISCLOSED,
-    TopicEventLedger,
-)
+from relationship_quest_chat.domain.topic.models import TopicEventLedger
 
 FINAL_SETTLEMENT_RULE_SET_VERSION = "first-meeting-settlement-rules-v2"
 FINAL_SETTLEMENT_METRIC_CATALOG_VERSION = "first-meeting-success-metrics-v5"
@@ -52,19 +54,21 @@ class FinalSettlementDecision:
     digest: str
 
 
-class FinalSettlementJudge:
-    """Deterministically settles a user-initiated musical proposal."""
+class ChapterSettlementJudge:
+    """Deterministically settles a chapter terminal proposal via a gate table.
 
-    terminal_blockers = frozenset(
-        {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
-    )
-    minimum_positive_meaningful_turns = 4
-    minimum_distinct_positive_reasons = 2
+    `decide` interprets `contract.gate_table` as the six-step gate sequence
+    documented alongside `ChapterContract`: terminal blockers, proposal
+    presence, an optional phase gate, a topic-ledger prerequisite, evidence
+    readiness thresholds, and finally a pass. Chapter-specific behavior is
+    entirely data-driven through the contract; this class contains no
+    chapter identity.
+    """
 
     def decide(
         self,
         *,
-        template: CoreChapterTemplate,
+        contract: ChapterContract,
         state_before_proposal: RelationshipState,
         evidence_ledger: EvidenceLedger,
         topic_ledger: TopicEventLedger,
@@ -85,6 +89,8 @@ class FinalSettlementJudge:
         if state_before_proposal.version != settlement_cutoff_turn:
             raise ValueError("relationship state does not match the settlement cutoff")
 
+        gate = contract.gate_table
+
         positive_records = tuple(
             record for record in evidence_ledger.records if record.positive
         )
@@ -97,8 +103,8 @@ class FinalSettlementJudge:
                 }
             )
         )
-        blockers = tuple(sorted(state_before_proposal.blockers & self.terminal_blockers))
-        disclosed = MUSICAL_PREFERENCE_DISCLOSED in topic_ledger.topic_keys
+        blockers = tuple(sorted(state_before_proposal.blockers & gate.terminal_blockers))
+        disclosed = self._prerequisite_satisfied(gate, topic_ledger)
         metrics = FinalSettlementMetrics(
             positive_meaningful_turns=len(positive_records),
             distinct_positive_reasons=positive_reasons,
@@ -111,39 +117,51 @@ class FinalSettlementJudge:
             topic_ledger_digest=topic_ledger.digest,
         )
 
+        # 1. terminal blockers take priority over everything else.
         if blockers:
             outcome = ChapterOutcome.FAIL
             character_act = ObjectiveAct.DECLINE if proposal_present else None
-            reason_codes = ("FAIL_TERMINAL_BLOCKER",)
+            reason_codes = (gate.fail_blocker_code,)
+        # 2. no terminal proposal yet — nothing else to settle.
         elif not proposal_present:
             outcome = ChapterOutcome.HOLD
             character_act = None
-            reason_codes = ("HOLD_NO_USER_PROPOSAL",)
-        elif not disclosed:
-            outcome = ChapterOutcome.FAIL
-            character_act = ObjectiveAct.DECLINE
-            reason_codes = ("FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",)
-        elif (
-            len(positive_records) < self.minimum_positive_meaningful_turns
-            or len(positive_reasons) < self.minimum_distinct_positive_reasons
+            reason_codes = (gate.hold_no_proposal_code,)
+        # 3. optional phase gate: proposal arrived before the earliest
+        #    allowed turn for this chapter's terminal action.
+        elif gate.phase_gate is not None and (
+            settlement_cutoff_turn + 1 <= gate.phase_gate.max_proposal_turn
         ):
             outcome = ChapterOutcome.HOLD
             character_act = ObjectiveAct.DEFER
-            reason_codes = ("HOLD_RELATIONSHIP_READINESS_UNMET",)
+            reason_codes = (gate.phase_gate.hold_reason_code,)
+        # 4. topic-ledger prerequisite (e.g. a disclosure) must be present.
+        elif not disclosed:
+            outcome = ChapterOutcome.FAIL
+            character_act = ObjectiveAct.DECLINE
+            reason_codes = (gate.fail_prerequisite_code,)
+        # 5. relationship-evidence readiness thresholds.
+        elif (
+            len(positive_records) < gate.min_positive_meaningful
+            or len(positive_reasons) < gate.min_distinct_reasons
+            or (
+                gate.required_reason_code is not None
+                and gate.required_reason_code not in positive_reasons
+            )
+        ):
+            outcome = ChapterOutcome.HOLD
+            character_act = ObjectiveAct.DEFER
+            reason_codes = (gate.hold_readiness_code,)
+        # 6. every gate cleared.
         else:
             outcome = ChapterOutcome.PASS
-            character_act = ObjectiveAct.ACCEPT_WITH_CONDITION
-            reason_codes = (
-                "PASS_USER_PROPOSAL",
-                "PASS_MUSICAL_PREFERENCE_DISCLOSED",
-                "PASS_RELATIONSHIP_READINESS_MET",
-                "PASS_EVIDENCE_DIVERSITY_MET",
-            )
+            character_act = gate.pass_act
+            reason_codes = gate.pass_codes
 
         if outcome is ChapterOutcome.PASS:
             completion_action = ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
-            target_stage = template.pass_target_stage
-            next_chapter_id = template.next_chapter_id
+            target_stage = contract.target_stage
+            next_chapter_id = contract.next_chapter_id
         elif outcome is ChapterOutcome.HOLD:
             completion_action = ChapterCompletionAction.RETRY_CHAPTER
             target_stage = None
@@ -152,6 +170,7 @@ class FinalSettlementJudge:
             completion_action = ChapterCompletionAction.END_RUN
             target_stage = None
             next_chapter_id = None
+
         digest = self._digest(
             outcome=outcome,
             character_act=character_act,
@@ -160,6 +179,8 @@ class FinalSettlementJudge:
             completion_action=completion_action,
             target_stage=target_stage,
             next_chapter_id=next_chapter_id,
+            rule_set_version=contract.settlement_rule_set_version,
+            metric_catalog_version=contract.metric_catalog_version,
         )
         return FinalSettlementDecision(
             outcome=outcome,
@@ -169,9 +190,19 @@ class FinalSettlementJudge:
             completion_action=completion_action,
             target_stage=target_stage,
             next_chapter_id=next_chapter_id,
-            rule_set_version=FINAL_SETTLEMENT_RULE_SET_VERSION,
-            metric_catalog_version=FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
+            rule_set_version=contract.settlement_rule_set_version,
+            metric_catalog_version=contract.metric_catalog_version,
             digest=digest,
+        )
+
+    @staticmethod
+    def _prerequisite_satisfied(gate: GateTable, topic_ledger: TopicEventLedger) -> bool:
+        if gate.prerequisite_activity is None:
+            return True
+        return any(
+            record.kind is gate.prerequisite_kind
+            and record.activity is gate.prerequisite_activity
+            for record in topic_ledger.records
         )
 
     @staticmethod
@@ -184,13 +215,15 @@ class FinalSettlementJudge:
         completion_action: ChapterCompletionAction,
         target_stage: Stage | None,
         next_chapter_id: str | None,
+        rule_set_version: str,
+        metric_catalog_version: str,
     ) -> str:
         payload = {
             "character_act": (
                 character_act.value if character_act is not None else None
             ),
             "completion_action": completion_action.value,
-            "metric_catalog_version": FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
+            "metric_catalog_version": metric_catalog_version,
             "metrics": {
                 "assessed_through_turn": metrics.assessed_through_turn,
                 "distinct_positive_reasons": list(metrics.distinct_positive_reasons),
@@ -205,8 +238,49 @@ class FinalSettlementJudge:
             "next_chapter_id": next_chapter_id,
             "outcome": outcome.value,
             "reason_codes": list(reason_codes),
-            "rule_set_version": FINAL_SETTLEMENT_RULE_SET_VERSION,
+            "rule_set_version": rule_set_version,
             "target_stage": target_stage.value if target_stage is not None else None,
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+class FinalSettlementJudge:
+    """Deterministically settles a user-initiated musical proposal.
+
+    Compatibility wrapper: binds the first-meeting chapter contract and
+    delegates to `ChapterSettlementJudge`. Kept so existing callers/tests
+    that construct `FinalSettlementJudge()` with no arguments, read its
+    `terminal_blockers`/`minimum_*` class attributes, or call `decide(...)`
+    with the legacy `template=` keyword keep working unchanged.
+    """
+
+    _contract: ChapterContract = first_meeting_contract()
+    terminal_blockers = _contract.gate_table.terminal_blockers
+    minimum_positive_meaningful_turns = _contract.gate_table.min_positive_meaningful
+    minimum_distinct_positive_reasons = _contract.gate_table.min_distinct_reasons
+
+    def __init__(self) -> None:
+        self._interpreter = ChapterSettlementJudge()
+
+    def decide(
+        self,
+        *,
+        template: CoreChapterTemplate,
+        state_before_proposal: RelationshipState,
+        evidence_ledger: EvidenceLedger,
+        topic_ledger: TopicEventLedger,
+        assessed_through_turn: int,
+        settlement_cutoff_turn: int,
+        proposal_present: bool = True,
+    ) -> FinalSettlementDecision:
+        del template  # ch1 contract already carries chapter identity/targets
+        return self._interpreter.decide(
+            contract=self._contract,
+            state_before_proposal=state_before_proposal,
+            evidence_ledger=evidence_ledger,
+            topic_ledger=topic_ledger,
+            assessed_through_turn=assessed_through_turn,
+            settlement_cutoff_turn=settlement_cutoff_turn,
+            proposal_present=proposal_present,
+        )
