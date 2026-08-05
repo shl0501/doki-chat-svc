@@ -1,6 +1,6 @@
 # 관계 공략형 AI 캐릭터챗 PRD 및 구현 계획
 
-- 문서 상태: Draft v0.17
+- 문서 상태: Draft v0.18
 - 기준일: 2026-08-05
 - 작업명: Relationship Quest Chat
 - 참조 구현: `character-chat-poc`
@@ -220,8 +220,8 @@ MVP의 메인 플로우는 일반적인 연애 진행을 세 개의 챕터로 �
 | 챕터 | 시작 관계 | 고정 장소·배경 | 챕터 목표 | 성공 결과 |
 |---|---|---|---|---|
 | 1. 첫 만남 | `STRANGER` | 소개팅 또는 우연한 초면이 발생하는 고정 카페 | 캐릭터의 핵심 취향을 발견하고 그 취향에 맞는 다음 데이트 약속을 만든다 | `ACQUAINTANCE`, `NEXT_DATE_CONFIRMED` |
-| 2. 첫 데이트 | `ACQUAINTANCE` | 앞 챕터에서 합의한 취향 기반 장소 | 함께 활동하고 취향·감정을 교환하며 상호 호감을 확인한다 | `FLIRTING` |
-| 3. 썸 단계 데이트 | `FLIRTING` | 친밀감을 쌓기 좋은 저작된 단일 장소 | 감정적 친밀감과 상호 애정 표현을 쌓아 최종 고백을 진행한다 | `DATING` |
+| 2. 첫 데이트 | `ACQUAINTANCE` | 앞 챕터에서 합의한 취향 기반 장소 | 함께 활동하고 취향·감정을 교환하며 상호 호감을 확인한다 | `FLIRTING`, `MUTUAL_INTEREST_CONFIRMED` |
+| 3. 썸 단계 데이트 | `FLIRTING` | 친밀감을 쌓기 좋은 저작된 단일 장소 | 감정적 친밀감과 상호 애정 표현을 쌓아 최종 고백을 진행한다 | `DATING`, `RELATIONSHIP_CONFIRMED` |
 
 예를 들어 캐릭터의 핵심 취향이 뮤지컬이라면 다음 경로가 된다.
 
@@ -246,6 +246,121 @@ MVP의 메인 플로우는 일반적인 연애 진행을 세 개의 챕터로 �
 ```
 
 MVP에서는 캐릭터별로 저작된 정본 경로를 사용한다. 첫 만남에서 사용자가 어떤 문장으로 접근하는지는 자유지만, 챕터의 성공 결과는 `NEXT_DATE_CONFIRMED:MUSICAL`처럼 제작된 다음 챕터와 연결되는 사건이어야 한다. 성공 사건이 확정된 응답이 현재 챕터의 마지막 응답이며, 잔여 턴은 보상성 자유 대화로 전환하지 않는다. 제작되지 않은 장소를 제안하면 캐릭터가 보류·거절·저작된 경로로 유도하며, 챕터 도중 새로운 배경을 만들지 않는다.
+
+#### 챕터 계약 공통 골격
+
+모든 메인 챕터는 아래 7개 슬롯의 인스턴스로 정의한다. 새 챕터와 새 캐릭터는 이 골격의
+슬롯을 채우는 것으로 정의하며, 골격 밖의 챕터별 특수 로직을 만들지 않는다.
+
+| 슬롯 | 1. 첫 만남 | 2. 첫 데이트 | 3. 썸 데이트(최종) |
+|---|---|---|---|
+| ① 장면 정본 | 고정 카페 | 활동 장소(공연장) | 저녁 산책로(야경) |
+| ② 대사 정책 | 선제 제안 금지 | 호감 표현 허용, 연인 선언·고백·다음 챕터 선제 제안 금지 | 호감 표현 자유, 고백 금지(사용자 전용) |
+| ③ 고정 beat | 없음 | `SHOW_BEGINS` (variant 2종) | 없음 |
+| ④ prerequisite 이벤트 | `CHARACTER_PREFERENCE_DISCLOSED:<ACTIVITY>` | `CHARACTER_AFFECTION_DISCLOSED` | `CHARACTER_VULNERABILITY_DISCLOSED` |
+| ⑤ 터미널 액션 | `USER/PROPOSE:<ACTIVITY>` | `USER/CONFIRM_MUTUAL_INTEREST` | `USER/CONFESS` |
+| ⑥ 정산 게이트 | blocker → ④ → 4/2 | blocker → phase → ④ → 4/2 | blocker → ④ → 5/3+자기공개 |
+| ⑦ 전이 | → `ACQUAINTANCE`, next=첫 데이트 | → `FLIRTING`, next=썸 데이트 | → `DATING`, 메인 플로우 완료 |
+
+공통 규칙은 세 챕터에서 동일하다.
+
+- 사용자 주도 터미널 액션 → `RESOLVING` 전환·입력 동결 → assessment barrier
+  (`assessedThroughTurn >= proposalTurn - 1`) → 결정론적 정산 → final writer는 확정 act만
+  문장화한다.
+- meaningful turn은 엔진 파생 정의(§9.1.2)를 그대로 사용한다.
+- 최대 사용자 턴은 15이며, 15턴 무제안 경로는 terminal blocker가 있으면 FAIL, 그 외에는
+  `HOLD_NO_USER_PROPOSAL`이다.
+- terminal blocker 집합은 전 챕터 공통이며 항상 최우선이다.
+- proposal 발화 자체는 relationship score나 meaningful turn을 추가하지 않는다.
+- prerequisite 이벤트는 모두 캐릭터의 실제 대사에 근거한 evidence 이벤트다.
+
+명명은 캐릭터·활동 중립으로 일반화한다. 캐릭터의 핵심 취향은 `coreActivity` 파라미터이며
+뮤지컬은 한서윤 플로우의 인스턴스 값이다. 활동 선택 이벤트는
+`ACTIVITY_OPTION_SELECTED:<candidateId>`, 고정 beat는 `FIXED_EVENT:<beatId>` + 엔진 variant
+해석 규칙의 일반형으로 정의하고 `SHOW_BEGINS`는 그 인스턴스다.
+
+코드 일반화는 챕터 2 runtime 구현 시점에 수행하며 선제 리팩토링은 금지한다. 그 시점의
+리팩토링 대상: `FinalSettlementJudge` → 게이트 표를 데이터로 받는 판정기,
+`FinalProposalRouter` → 터미널 액션 타입별 라우터 레지스트리, `TopicActivity` enum → 챕터
+템플릿 등록 레지스트리, 프롬프트 컴파일러 → 챕터 템플릿 입력. 범용 챕터 DSL·플러그인
+시스템·다중 캐릭터 저장 구조는 설계하지 않는다.
+
+#### 챕터 2·3 초기 계약
+
+아래 계약은 초기 계약이며 챕터 1과 같은 live 검증으로 임계값·턴 번호를 조정할 수 있다.
+
+##### 챕터 2 — FIRST_DATE_MUSICAL (ACQUAINTANCE → FLIRTING)
+
+작품은 장소와 같은 저작 콘텐츠 자산이다. 챕터 템플릿에 후보 2~3개를
+`candidateId, 제목, 정본 사실(한 줄 줄거리·분위기·감상 포인트), isDefault` 형태로 저작하고,
+writer·assessor 프롬프트에는 후보의 정본 사실만 공급해 공연 전 선택 대화와 공연 후 감상
+대화를 ground한다. 후보 목록 밖 작품 발화는 선택 이벤트가 되지 않으며 캐릭터가 저작
+경로로 유도한다.
+
+작품 선택은 터미널 액션이 아니므로 동기 라우터를 쓰지 않는다. assessor가
+`ACTIVITY_OPTION_SELECTED:<candidateId>` topic event 후보로 감지하고(actor=USER, evidence는
+현재 사용자 발화의 정확한 부분문자열 — 직접 지명 또는 캐릭터 제안에 대한 명시적 동의),
+엔진이 candidateId를 후보 목록과 대조해 검증·기록한다. 선택 여부는 정산 게이트에 들어가지
+않는다.
+
+고정 beat `SHOW_BEGINS`는 5번째 사용자 턴에 대한 캐릭터 응답이다. 공연 전 phase는 사용자
+턴 1~5, 공연 후 phase는 사용자 턴 6~15다. beat 해석은 응답 5 생성 직전에 엔진이
+결정론적으로 확정한다: project된 `ACTIVITY_OPTION_SELECTED`가 있으면
+variant=`WITH_SELECTION`, 없으면 variant=`DEFAULT_PICK`과 기본 후보다. 선택 인정 구간은
+사용자 턴 1~4이며 늦게 project된 선택은 소급 변경하지 않는다. `DEFAULT_PICK`은 실패 상태가
+아니라 저작된 beat다 — 캐릭터가 기본 후보를 자기 취향으로 자연화해 직접 고르고 입장을
+이끈다. beat 대사는 일반 턴 지시 대신 엔진이 pin한 `[SHOW_BEGINS_TURN: <variant>]` 블록과
+todaysActivity 정본 사실로 생성하며(장면 사실이므로 writer 비입력 계약과 충돌 없음), 작품명
+포함·시작 표현 존재·`DEFAULT_PICK`에서 선택 재질문 금지를 guard로 검증하고 위반 시 1회
+repair한다.
+
+대사 정책: 캐릭터의 선제 호감 표현을 허용한다. 단 연인 관계 선언, 고백, 독점·영원 표현,
+다음 챕터 선제 제안은 금지한다. prerequisite 이벤트 `CHARACTER_AFFECTION_DISCLOSED`는
+캐릭터가 실제 대사에서 사용자를 향한 호감을 표현했을 때만 성립하며 단순 친절·감상 표현으로는
+성립하지 않는다. 터미널 액션 `USER/CONFIRM_MUTUAL_INTEREST`의 최소 의미 조건은 상대를 향한
+현재의 명시적 호감 + 관계 진전 의사이며, 질문·추측·작품 칭찬만으로는 트리거하지 않는다.
+
+```text
+terminal blocker 존재                        → FAIL / DECLINE
+공연 전 phase(proposalTurn <= 5)의 proposal   → HOLD / DEFER (HOLD_BEFORE_SHOW)
+CHARACTER_AFFECTION_DISCLOSED 없음            → FAIL / DECLINE
+positive meaningful < 4 OR distinct < 2       → HOLD / DEFER
+그 외                                         → PASS / ACCEPT
+```
+
+PASS completion은 `USER/CONFIRM_MUTUAL_INTEREST`, `CHARACTER/ACCEPT`,
+`MUTUAL_INTEREST_CONFIRMED`, `ADVANCE_TO_NEXT_CHAPTER / targetStage=FLIRTING /
+nextChapterId=SOME_DATE_EVENING_WALK` 순서로 기록한다. settlement reason code는
+`PASS_USER_CONFIRMATION`, `PASS_AFFECTION_DISCLOSED`, `PASS_RELATIONSHIP_READINESS_MET`,
+`PASS_EVIDENCE_DIVERSITY_MET`, `HOLD_BEFORE_SHOW`, `HOLD_RELATIONSHIP_READINESS_UNMET`,
+`HOLD_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`, `FAIL_AFFECTION_NOT_DISCLOSED`다.
+
+##### 챕터 3 — SOME_DATE_EVENING_WALK (FLIRTING → DATING, 최종 챕터)
+
+장면은 저녁 산책로(야경)이며 고정 beat는 없다. 캐릭터의 호감 표현은 FLIRTING 온도로
+자유이고 취약성 자기 공개를 허용·권장한다. 고백은 캐릭터 금지 — 사용자 전용이며, 캐릭터가
+먼저 연인 관계를 요청하는 대사는 validation failure다.
+
+prerequisite 이벤트 `CHARACTER_VULNERABILITY_DISCLOSED`는 캐릭터가 약점·두려움·진심을 실제
+대사로 공개했을 때만 성립한다. readiness는 positive meaningful turns >= 5 AND distinct
+positive reasons >= 3 AND 그 안에 `THOUGHTFUL_SELF_DISCLOSURE` 포함으로 강화한다(새 reason
+code 없음). 터미널 액션 `USER/CONFESS`의 최소 의미 조건은 현재 상대를 향한 명시적
+사랑/연인 관계 의사이며, 호감 언급이나 미래 희망만으로는 트리거하지 않는다.
+
+```text
+terminal blocker 존재                         → FAIL / DECLINE
+CHARACTER_VULNERABILITY_DISCLOSED 없음         → FAIL / DECLINE
+meaningful < 5 OR distinct < 3
+  OR THOUGHTFUL_SELF_DISCLOSURE 미포함         → HOLD / DEFER
+그 외                                          → PASS / ACCEPT
+```
+
+PASS completion은 `USER/CONFESS`, `CHARACTER/ACCEPT`, `RELATIONSHIP_CONFIRMED`,
+`targetStage=DATING`(메인 플로우 완료, 자유 대화 해금 조건 충족) 순서로 기록한다.
+settlement reason code는 `PASS_USER_CONFESSION`, `PASS_VULNERABILITY_DISCLOSED`,
+`PASS_RELATIONSHIP_READINESS_MET`, `PASS_EVIDENCE_DIVERSITY_MET`,
+`HOLD_RELATIONSHIP_READINESS_UNMET`, `HOLD_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`,
+`FAIL_VULNERABILITY_NOT_DISCLOSED`다.
 
 #### 첫 만남 전제 계약
 
@@ -2499,11 +2614,12 @@ Post-Core 변경 완료 조건:
 17. `[확정 v0.14]` Langfuse trace root는 사용자 턴 하나다. 한 챕터의 턴들은 같은 `session_id`로 묶고, 늦게 완료된 assessment는 원래 dialogue turn trace에 명시적 trace context로 연결한다.
 18. `[확정 v0.15]` deterministic settlement 시점의 `FAMILIARITY | TRUST | COMFORT | ATTRACTION`은 종료 trace의 `relationshipStateAtSettlement`와 chapter session의 `relationship_final_*` Numeric Score Config 네 개에 동일하게 투영한다. 하나의 합산 호감도는 만들지 않으며 stage 전이는 별도 필드다.
 19. `[확정 v0.16]` settlement의 최종 캐릭터 행동은 chapter session의 `chapter_final_character_act` Categorical Score Config에 `ACCEPT_WITH_CONDITION | DEFER | DECLINE | NO_ACT`로 기록한다. `NO_ACT`는 사용자 제안과 final writer 호출 없이 최대 턴으로 종료된 경우다.
+20. `[확정 v0.18]` 챕터 2·3 초기 계약과 챕터 계약 공통 골격(7-슬롯)을 확정한다. 챕터 2는 캐릭터 호감 표현을 허용하되 정산 트리거는 사용자의 명시적 발화이고, 챕터 3의 고백은 사용자 전용이다. 작품 선택은 저작 후보 목록 안의 assessor 이벤트이며 `SHOW_BEGINS`는 고정 턴에 variant로 발생하고 미선택 시 결정론적 기본 후보를 쓴다. 코드 일반화는 챕터 2 runtime 구현 시점에 수행한다.
 
 ### Core GO 이후 확정
 
 1. 4개 관계 stage와 실패 시 장기 stats 보존 정책
-2. 세 챕터의 장소, 15~20턴 예산과 hard event 위치
+2. 세 챕터의 장소, 15~20턴 예산과 hard event 위치. `[초기값 v0.18]` 챕터 2·3의 장소, 15턴 예산, `SHOW_BEGINS` 위치는 초기 계약으로 정했고 live 검증으로 조정한다.
 3. 명시적 기억·encounter·수집 범위
 4. PromptOps production 승인 권한과 runtime 운영 정책
 5. PresentationComposer 종류, action preset, asset registry와 실제 영상 mapping 시점
