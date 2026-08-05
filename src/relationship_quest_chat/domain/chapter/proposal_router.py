@@ -38,6 +38,11 @@ class FinalProposalRouter:
     Golden set. A client can also send an explicit proposal action using the same route contract.
     """
 
+    @property
+    def version(self) -> str:
+        """Router version identifier."""
+        return FINAL_PROPOSAL_ROUTER_VERSION
+
     def route(self, user_message: str) -> ProposalRouteDecision:
         message = user_message.strip()
         if not message:
