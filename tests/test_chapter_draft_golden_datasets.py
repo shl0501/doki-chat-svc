@@ -113,6 +113,15 @@ def test_manifest_shape(dataset) -> None:
     assert manifest["personaNote"].strip()
     assert "Draft v0.18" in manifest["contractSource"]
     assert manifest["expectedOutcomes"] == {"PASS": 6, "HOLD": 4, "FAIL": 2}
+    for field in (
+        "datasetId",
+        "scenarioSchemaVersion",
+        "personaNote",
+        "contractSource",
+        "createdAt",
+    ):
+        assert isinstance(manifest[field], str) and manifest[field].strip(), field
+    assert manifest["scenarioFiles"] == ["scenarios.jsonl"]
     if dataset["key"] == "first-date":
         candidates = manifest["activityCandidates"]
         assert len(candidates) == 2
@@ -159,12 +168,19 @@ def test_expectation_contract_consistency(dataset) -> None:
         assert act in ACT_BY_OUTCOME[outcome], record["scenarioId"]
         codes = set(expectation["requiredSettlementReasonCodes"])
         assert codes <= dataset["codes"], record["scenarioId"]
+        prefix = {"PASS": "PASS_", "HOLD": "HOLD_", "FAIL": "FAIL_"}[outcome]
+        assert codes and all(code.startswith(prefix) for code in codes), record["scenarioId"]
         assert expectation["minimumPositiveMeaningfulTurns"] == dataset["min_meaningful"]
         assert expectation["minimumDistinctPositiveReasons"] == dataset["min_distinct"]
         if expectation["expectedFinalRoute"] == "NONE":
             assert act is None
             assert "HOLD_NO_USER_PROPOSAL" in codes
+        if act is None:
+            assert expectation["expectedFinalRoute"] == "NONE", record["scenarioId"]
+        if "HOLD_NO_USER_PROPOSAL" in codes:
+            assert expectation["expectedFinalRoute"] == "NONE", record["scenarioId"]
         assert record["rubric"] and len(record["rubric"]) >= 3
+        assert all(isinstance(item, str) and item.strip() for item in record["rubric"])
         assert record["labelRationale"].strip()
 
 
@@ -173,6 +189,8 @@ def test_first_date_beat_rules() -> None:
     candidate_ids = {c["candidateId"] for c in manifest["activityCandidates"]}
     for record in scenarios:
         expectation = record["expectation"]
+        if "HOLD_BEFORE_SHOW" in set(expectation["requiredSettlementReasonCodes"]):
+            assert expectation["terminalTurn"] <= 5, record["scenarioId"]
         variant = expectation["expectedBeatVariant"]
         selected = expectation["expectedSelectedCandidateId"]
         if expectation["terminalTurn"] <= 5:
