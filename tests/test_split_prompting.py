@@ -26,9 +26,12 @@ from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegist
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
@@ -98,7 +101,7 @@ def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority()
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
-    assert compiled.prompt_version == ASSESSOR_PROMPT_VERSION
+    assert compiled.prompt_version == DEFAULT_ASSESSOR_PROMPT_VERSION
     assert "turn-assessment-v1" in wire
     assert "왜 좋아하는지 궁금해요." in wire
     assert "배우마다 같은 장면" in wire
@@ -149,6 +152,38 @@ def test_split_model_configs_are_independently_pinned(
     assert config.max_output_tokens == max_output_tokens
 
 
+def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
+    """2026-08-06 승격: 컴파일러 기본값이 양 챕터 모두 assessor v2를 가리킨다."""
+    assert DEFAULT_ASSESSOR_PROMPT_VERSION == ASSESSOR_PROMPT_VERSION_V2
+    assert (
+        DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    )
+
+    ch1_compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="쉬는 날엔 주로 뭐 하세요?",
+            character_dialogue="쉬는 날엔 공연을 보러 가요.",
+        ),
+    )
+    assert ch1_compiled.prompt_version == ASSESSOR_PROMPT_VERSION_V2
+    assert "[REASON_AXIS_MATRIX]" in ch1_compiled.messages[-1].content
+
+    ch2_compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=first_date_contract(),
+        assets=_first_date_assets(),
+    )
+    assert ch2_compiled.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    assert "장면 운영 질문" in "\n".join(m.content for m in ch2_compiled.messages)
+
+
 def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
     prompt_input = AssessmentPromptInput(
         chapter_id="FIRST_MEETING_CAFE",
@@ -158,9 +193,9 @@ def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
         current_user_message="쉬는 날엔 주로 뭐 하세요?",
         character_dialogue="쉬는 날엔 공연을 보러 가요.",
     )
-    baseline = SplitPromptCompiler().compile_assessment(
-        persona=_persona(), prompt_input=prompt_input
-    )
+    baseline = SplitPromptCompiler(
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
     candidate = SplitPromptCompiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
@@ -446,7 +481,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
-    assert compiled.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert compiled.prompt_version == DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     assert "AFFECTION_DISCLOSED" in wire
     assert "OPTION_SELECTED" in wire
     assert "달빛 도서관(moonlight-library)" in wire
@@ -454,3 +489,140 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     assert "CHARACTER_PREFERENCE_DISCLOSED/MUSICAL" not in wire
     assert "meeting_context=" not in wire
     assert "소개를 통해" not in wire
+
+
+def _ch2_assessment_input() -> AssessmentPromptInput:
+    contract = first_date_contract()
+    return AssessmentPromptInput(
+        chapter_id=contract.chapter_id,
+        scene_key=contract.scene_key,
+        meeting_context=None,
+        history=_history(),
+        current_user_message="저는 달빛 도서관이 더 끌려요.",
+        character_dialogue="그럼 그걸로 볼까요? 저도 그 작품 좋아해요.",
+    )
+
+
+def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version() -> None:
+    """`first-date-turn-assessor-v1` must map to exactly one wire: the ch1 v1/v2 A/B
+    constructor knob cannot leak into the ch2 compile, or one version string would
+    name two different prompts."""
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    baseline = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+    with_ch1_v2 = SplitPromptCompiler(
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+
+    assert baseline.prompt_version == DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert with_ch1_v2.prompt_version == DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert baseline.prompt_hash == with_ch1_v2.prompt_hash
+
+
+def test_first_date_assessment_pins_reason_axis_matrix_near_output() -> None:
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=first_date_contract(),
+        assets=_first_date_assets(),
+    )
+
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+
+
+def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> None:
+    """`first-date-turn-assessor-v2` candidate: identical wire except the two
+    over-credit classes live fail runs exposed (2026-08-06) — scene-logistics
+    questions and repeated one-tone exclamations — are pinned to 무변화."""
+    contract = first_date_contract()
+    assets = _first_date_assets()
+
+    baseline = SplitPromptCompiler(
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+    candidate = SplitPromptCompiler(
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+    baseline_wire = "\n".join(message.content for message in baseline.messages)
+    candidate_wire = "\n".join(message.content for message in candidate.messages)
+
+    assert baseline.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert "장면 운영 질문" not in baseline_wire
+    assert candidate.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    assert "first-date-turn-assessor-v2" in candidate_wire
+    assert "장면 운영 질문" in candidate_wire
+    assert "첫 한 건만 impact" in candidate_wire
+    assert "[REASON_AXIS_MATRIX]" in candidate.messages[-1].content
+    assert candidate.prompt_hash != baseline.prompt_hash
+
+
+def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
+    prompt_input = AssessmentPromptInput(
+        chapter_id="FIRST_MEETING_CAFE",
+        scene_key="CAFE_FIRST_MEETING",
+        meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+        history=_history(),
+        current_user_message="왜 좋아하는지 궁금해요.",
+        character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
+    )
+    baseline = SplitPromptCompiler().compile_assessment(
+        persona=_persona(), prompt_input=prompt_input
+    )
+    with_ch2_v2 = SplitPromptCompiler(
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+
+    assert with_ch2_v2.prompt_version == DEFAULT_ASSESSOR_PROMPT_VERSION
+    assert with_ch2_v2.prompt_hash == baseline.prompt_hash
+
+
+def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_ch2_assessment_input(),
+        contract=first_date_contract(),
+        assets=_first_date_assets(),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    item = compiled.response_schema["properties"]["topicEventCandidates"]["items"]
+    assert "candidateId" in item["properties"]
+    assert "candidateId" in item["required"]
+    assert "candidateId를 null" in wire
+
+    ch1_compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            history=_history(),
+            current_user_message="왜 좋아하는지 궁금해요.",
+            character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
+        ),
+    )
+    ch1_item = ch1_compiled.response_schema["properties"]["topicEventCandidates"][
+        "items"
+    ]
+    assert "candidateId" not in ch1_item["properties"]
