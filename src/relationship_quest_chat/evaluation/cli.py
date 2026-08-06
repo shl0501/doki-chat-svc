@@ -37,8 +37,8 @@ from relationship_quest_chat.domain.prompting.registry import (
     LocalPromptRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_PROMPT_VERSION,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     SplitPromptCompiler,
 )
 from relationship_quest_chat.evaluation.ab import (
@@ -164,7 +164,7 @@ def _parser() -> argparse.ArgumentParser:
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
     split_chapter_live.add_argument(
-        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
@@ -183,7 +183,7 @@ def _parser() -> argparse.ArgumentParser:
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
     first_date_live.add_argument(
-        "--assessor-prompt-version", default=FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
@@ -200,7 +200,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     first_date_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     first_date_prompt_sync.add_argument(
-        "--assessor-prompt-version", default=FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
     first_date_dataset_sync = subparsers.add_parser(
         "sync-langfuse-first-date-dataset"
@@ -214,7 +214,7 @@ def _parser() -> argparse.ArgumentParser:
     split_prompt_sync = subparsers.add_parser("sync-langfuse-split-prompts")
     split_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     split_prompt_sync.add_argument(
-        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)

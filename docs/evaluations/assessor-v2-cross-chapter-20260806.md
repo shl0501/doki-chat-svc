@@ -73,6 +73,23 @@ v2는 정당한 탐색 질문·자기 공개를 더 일관되게 credit한다.
    기본값으로 승격하고, hold_10 재저작(호감 여지)과 fail_11 blocker envelope 완화를 다음
    저작 사이클에 포함.
 
+## 승격 기록 (2026-08-06, 검증 당일)
+
+사용자 결정으로 v2를 양 챕터 기본값으로 승격했다.
+
+- 상수 전환: `DEFAULT_ASSESSOR_PROMPT_VERSION = first-meeting-turn-assessor-v2`,
+  `DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION = first-date-turn-assessor-v2`
+  (컴파일러 ctor·CLI `--assessor-prompt-version`·prompt gateway 기본값, ch1 Golden loader
+  ASSESSOR pin). v1 상수는 역사 자료 재현용으로 보존.
+- dataset pin 재발급: `core-split-chapter-golden-v5.3.1`(v5.3.0과 시나리오 byte-동일,
+  promptVersions.ASSESSOR만 v2). v5.3.0은 assessor v1 시대 역사 자료로 보존. ch2 v0.2.0은
+  prompt pin이 없어 재발급 불필요.
+- Langfuse: 새 기본 label `split-runtime-v2`(ch1 3종 v5, ch2 3종 v4) 등록,
+  `core-first-meeting-split-chapter-golden-v5-3-1-dev` mirror 생성.
+- 기본값 경로 live smoke: 플래그 없이 ch1 v5.3.1 hold_07, ch2 v0.2.0 hold_07 각 1건 —
+  둘 다 HOLD/HOLD Golden PASS
+  (`split-v531-default-20260806-hold07-smoke`, `first-date-default-20260806-hold07-smoke`).
+
 ## Artifacts
 
 - ch1: `evaluation-runs/split-v53-av2-20260806-*` (14 + retry 2)

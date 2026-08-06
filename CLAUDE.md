@@ -106,8 +106,9 @@ OR distinct positive reasons < 2
 meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
 있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
 `first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
-Golden `core-split-chapter-golden-v5.1.0`(baseline)과 `v5.2.0`(문체·커버리지 확장),
-`v5.3.0`(v5.2.0 동일 콘텐츠, persona r4 re-pin — 현행 loader pin, live 재검증은 Phase D)이다.
+Golden `core-split-chapter-golden-v5.3.1`(v5.3.0과 시나리오 byte-동일, assessor v2 pin
+재발급 — 현행 loader pin)이다. v5.1.0/v5.2.0(r3)과 v5.3.0(r4·assessor v1)은 역사
+자료로 보존한다.
 
 정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
 넘기지 않는다. PASS completion은 다음 순서를 기록한다.
@@ -132,7 +133,9 @@ NEXT_DATE_CONFIRMED:MUSICAL
 ### 4.2 Async assessment
 
 - schema: `turn-assessment-v1`
-- prompt: `first-meeting-turn-assessor-v1`
+- prompt: `first-meeting-turn-assessor-v2`(2026-08-06 승격 — near-output
+  REASON_AXIS_MATRIX. 챕터 2는 `first-date-turn-assessor-v2`: 행렬 + 장면 운영
+  질문·단일 톤 감탄 반복 무변화 규칙)
 - model config: `assessor-gemini-3-6-flash-low-v1`
 - 출력: impacts, flagCandidates, blockerCandidates, topicEventCandidates, meaningful
 - dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
@@ -197,7 +200,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 317 passed
+# 321 passed
 
 uv run ruff check .
 # All checks passed
@@ -312,11 +315,12 @@ hold_08(HOLD→PASS)·hold_10(HOLD→FAIL)은 assessor v1의 meaningfulness 과�
 2/2 재현되는 systematic 이탈로 판정됐다 — envelope 재저작보다 assessor candidate 검증이
 선행돼야 한다(평가 문서 §5).
 
-**Langfuse 등록 상태(2026-08-06 기준)**: label `split-runtime-r4`에 ch1 split prompt 3종의
-r4 wire(v3)와 first-date prompt 3종(`relationship-quest/first-date-*`)이 등록·왕복 검증됐다.
-assessor v2 후보는 label `split-assessor-v2-r4`(ch1 3종 v4)와
-`first-date-assessor-v2-candidate`(ch2 3종 v3)에 있다. 기존 `split-runtime-v1` label은 r3
-wire에 그대로 남아 있다(이동 금지). dataset mirror는 ch1 v5.0~v5.3 DEV와
+**Langfuse 등록 상태(2026-08-06 승격 후)**: 현행 기본 label은 **`split-runtime-v2`**
+(ch1 3종 v5 + first-date 3종 v4, 모두 persona r4 + assessor v2 wire, 왕복 검증·기본값
+경로 smoke 완료)다. 역사 label: `split-runtime-v1`(r3·assessor v1), `split-runtime-r4`
+(r4·assessor v1), `split-assessor-v2-r4`/`first-date-assessor-v2-candidate`(승격 전 A/B),
+`split-assessor-v2-candidate`(r3 시절) — 전부 이동·삭제 금지. dataset mirror는 ch1
+v5.0~v5.3 및 `core-first-meeting-split-chapter-golden-v5-3-1-dev`,
 `core-first-date-split-chapter-golden-v0-2-0-dev`까지 있다. `chapter_final_character_act`
 score config는 `ACCEPT`(value=4) 포함 신규 config로 재발급됐고 구 config는 복원 가능한
 archive 상태다. 챕터 3 dataset mirror는 미등록이다.
@@ -346,7 +350,7 @@ validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보�
 첫 시도에 완주했다. final writer의 시한부 핑계형 DECLINE 톤은 P1 사람 review 뒤 필요 시
 별도 변수로 다룬다.
 
-### P0 — assessor contract candidate (2026-08-06 챕터 교차 전체 검증 완료, 승격 결정 대기)
+### P0 — assessor v2 (2026-08-06 챕터 교차 전체 검증 후 같은 날 승격 완료)
 
 `first-meeting-turn-assessor-v2`(near-output REASON_AXIS_MATRIX)를 ch1 v5.3.0 전체 14개에,
 신규 `first-date-turn-assessor-v2`(v1 + 과대 credit 2클래스 무변화 명시 — 장면 운영 질문,
@@ -354,8 +358,12 @@ validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보�
 결과: ch1 14/14 outcome·Golden 동급 유지(hold_07 안정), **ch2 outcome 9/12 → 11/12**
 (systematic이던 hold_08 해소, hold_10은 readiness 절반 해소·호감 여지 부재만 잔존 = 순수
 envelope 문제). 유효성은 소폭 하락(중단 4/28, 전부 retry 회복 — evidence 복사·actor 라벨
-클래스). 기본값은 아직 양쪽 v1이며 승격(상수 전환 + dataset pin 재발급)은 사용자 결정
-사항이다. 정본은 `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
+클래스). 사용자 결정으로 같은 날 승격했다: `DEFAULT_ASSESSOR_PROMPT_VERSION`/
+`DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION`이 v2를 가리키고(컴파일러·CLI·gateway 기본값),
+ch1 dataset pin은 `core-split-chapter-golden-v5.3.1`(assessor v2 pin, 시나리오 byte-동일)로
+재발급했으며, 승격 wire는 Langfuse 기본 label `split-runtime-v2`(ch1 3종 v5, ch2 3종 v4)로
+등록·왕복 검증 후 양 챕터 기본값 경로 live smoke(hold_07 각 1건, Golden PASS)까지 확인했다.
+정본은 `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
 (1차 candidate 검증은 `docs/evaluations/assessor-v2-candidate-20260805.md`).
 
 ### P1 — 사람 대화 품질 검토
@@ -400,17 +408,15 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 차단하도록 `future_signal_required`를 추가하고 live 실패 대사를 회귀 fixture로 고정, retry
 첫 시도 완주.
 
-### 다음 — assessor v2 승격 결정과 잔여 저작 (2026-08-06 교차 검증 반영)
+### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
-같은 날 v2를 두 챕터 전체에 걸어 확인했다(위 P0 항목·정본 문서 참조). 남은 결정·작업:
-
-1. assessor v2 승격 여부(양 챕터 기본값 전환 + dataset pin 재발급) — 사용자 결정.
-2. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
-   추가만 남음(hold_08에서 검증된 패턴).
-3. fail_11 blocker envelope: outcome은 불변이므로 `HOSTILITY_UNRESOLVED` 특정 요구를
-   "적대 계열 1개 이상"으로 완화할지 저작 결정.
-4. P1 사람 review: fail_11 초회의 후보 밖 작품 grounding 위반, pass_05/06의 호감 공개
+1. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
+   추가만 남음(hold_08에서 검증된 패턴). ch2 Golden v0.3.0 재발급 사이클에서 처리.
+2. fail_11 blocker envelope: outcome은 불변이므로 `HOSTILITY_UNRESOLVED` 특정 요구를
+   "적대 계열 1개 이상"으로 완화할지 저작 결정(같은 v0.3.0 사이클).
+3. P1 사람 review: fail_11 초회의 후보 밖 작품 grounding 위반, pass_05/06의 호감 공개
    변동("몽글몽글" 미기록 사례) transcript 포함.
+4. P2 반복(3회)에서 v2의 유효성 중단률(evidence 복사·actor 라벨 클래스)을 계측한다.
 
 ## 9. 알려진 제한과 함정
 

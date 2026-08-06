@@ -23,6 +23,7 @@ from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
@@ -44,7 +45,7 @@ from relationship_quest_chat.domain.split_contracts import (
 
 LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-split-prompt-v1"
 LANGFUSE_SPLIT_PROMPT_TEMPLATE_VERSION = "split-runtime-chat-template-v1"
-DEFAULT_SPLIT_PROMPT_LABEL = "split-runtime-v1"
+DEFAULT_SPLIT_PROMPT_LABEL = "split-runtime-v2"
 SPLIT_PERSONA_REVISION = "han-seoyun-musical-r4"
 
 
@@ -243,7 +244,7 @@ class LangfuseSplitPromptGateway:
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
+        assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         if not label.strip() or label == "production":
             raise LangfuseSplitPromptError(
@@ -301,7 +302,7 @@ class LangfuseSplitPromptGateway:
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
+        assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
     ) -> dict[SplitPromptKind, LangfuseSplitPromptBinding]:
         definitions = build_repository_split_prompt_definitions(
             project_root=project_root,
@@ -362,7 +363,7 @@ def build_repository_split_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-    assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
+    assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
     if not primary_label.strip() or primary_label == "production":
         raise LangfuseSplitPromptError(

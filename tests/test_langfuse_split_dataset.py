@@ -13,7 +13,7 @@ from relationship_quest_chat.evaluation.split_langfuse_gateway import (
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
 )
 FIRST_DATE_DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"

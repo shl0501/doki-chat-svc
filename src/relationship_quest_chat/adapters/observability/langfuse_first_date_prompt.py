@@ -40,6 +40,7 @@ from relationship_quest_chat.domain.prompting.frames import (
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION,
@@ -145,7 +146,7 @@ class LangfuseFirstDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         definitions = build_repository_first_date_prompt_definitions(
             project_root=project_root,
@@ -159,7 +160,7 @@ class LangfuseFirstDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> dict[SplitPromptKind, LangfuseSplitPromptBinding]:
         definitions = build_repository_first_date_prompt_definitions(
             project_root=project_root,
@@ -175,7 +176,7 @@ def build_repository_first_date_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-    assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
     if not primary_label.strip() or primary_label == "production":
         raise LangfuseSplitPromptError(

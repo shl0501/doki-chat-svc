@@ -56,6 +56,12 @@ FIRST_DATE_ASSESSOR_PROMPT_VERSION = "first-date-turn-assessor-v1"
 FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-v2"
 FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION = "first-date-final-dialogue-writer-v1"
 
+# 2026-08-06 승격: 챕터 교차 전체 검증(docs/evaluations/assessor-v2-cross-chapter-20260806.md)
+# 이후 두 챕터 모두 assessor v2가 기본값이다. v1 상수는 역사 자료(v5.0~v5.2 스윕 재현,
+# candidate A/B의 legacy arm)용으로만 명시 전달한다.
+DEFAULT_ASSESSOR_PROMPT_VERSION = ASSESSOR_PROMPT_VERSION_V2
+DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION = FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
@@ -152,8 +158,10 @@ class SplitPromptCompiler:
     def __init__(
         self,
         *,
-        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
-        first_date_assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
+        first_date_assessor_prompt_version: str = (
+            DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        ),
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
@@ -705,6 +713,8 @@ __all__ = [
     "ASSESSOR_MODEL_CONFIG_VERSION",
     "ASSESSOR_PROMPT_VERSION",
     "ASSESSOR_PROMPT_VERSION_V2",
+    "DEFAULT_ASSESSOR_PROMPT_VERSION",
+    "DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION",
     "DIALOGUE_MODEL_CONFIG_VERSION",
     "DIALOGUE_PROMPT_VERSION",
     "FINAL_DIALOGUE_MODEL_CONFIG_VERSION",
