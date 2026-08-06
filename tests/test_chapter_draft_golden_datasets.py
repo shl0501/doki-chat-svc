@@ -10,6 +10,7 @@ PROJECT_ROOT = Path(__file__).parents[1]
 CH2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.1.0"
 CH2_V2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 CH3_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.1.0"
+CH3_V2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
 
 # Both draft chapters share ch2's contract-level terminal blocker vocabulary; the
 # ch3 value set is asserted here as raw data because ch3 has no contract yet.
@@ -97,6 +98,16 @@ DATASETS = {
         5,
         3,
     ),
+    "some-date-v2": (
+        CH3_V2_DIR,
+        "SOME_DATE_YAJANG",
+        "YAJANG_SOME_DATE",
+        CH3_STATE,
+        CH3_REASON_CODES,
+        "CONFESS",
+        5,
+        3,
+    ),
 }
 
 # (version, status, personaRevision, contractSource fragment) per dataset key. The two
@@ -111,6 +122,9 @@ MANIFEST_PINS = {
         "Draft v0.19",
     ),
     "some-date": ("0.1.0", "DRAFT_PRE_RUNTIME", "han-seoyun-musical-r3", "Draft v0.18"),
+    # 야장 테마 재발급(2026-08-07): 담당 작업자 확정 현행 테마, PRD 개정 대기 —
+    # contractSource가 설계 정본을 가리킨다.
+    "some-date-v2": ("0.2.0", "DRAFT_PRE_RUNTIME", "han-seoyun-musical-r4", "야장"),
 }
 
 
@@ -258,8 +272,9 @@ def test_first_date_beat_rules(directory: Path) -> None:
             pytest.fail(f"unexpected beat variant: {record['scenarioId']}")
 
 
-def test_some_date_disclosure_rules() -> None:
-    _, scenarios = _load(CH3_DIR)
+@pytest.mark.parametrize("directory", [CH3_DIR, CH3_V2_DIR], ids=["v0.1.0", "v0.2.0"])
+def test_some_date_disclosure_rules(directory: Path) -> None:
+    _, scenarios = _load(directory)
     for record in scenarios:
         expectation = record["expectation"]
         assert "expectedBeatVariant" not in expectation

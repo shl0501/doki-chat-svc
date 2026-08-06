@@ -42,10 +42,14 @@
     Phase D(2026-08-06)에서 live 검증까지 완료됐다 — Golden v0.2.0 12개 전부 완주, beat
     해석 12/12 설계 일치, outcome 9/12(경계 이탈 3건은 assessor v1 분류 클래스, §8 Phase D
     결과 참조). ch2 일반 턴의 선제 제안 guard는 미래 신호 조건부다(P0b).
-16. 챕터 3 `SOME_DATE_EVENING_WALK`(`FLIRTING → DATING`, 저녁 산책로, 사용자 전용 고백)은
-    PRD v0.18 초기 계약과 draft Golden까지 존재하고 runtime은 미구현이다. persona는
-    r4(ByStage 단일 스키마)가 split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된
-    레거시 결합형 파이프라인 전용으로만 로드된다.
+16. 챕터 3의 현행 테마는 **야장 술자리 고백** `SOME_DATE_YAJANG`(`FLIRTING → DATING`,
+    가게 앞 야외 술자리, 사용자 전용 고백, beat 없음)이다 — 담당 작업자 피드백으로
+    2026-08-07 확정, draft Golden `core-some-date-golden-v0.2.0`(12개, r4 pin)과 설계 정본
+    `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`까지
+    저작됐고 PRD 챕터 3 절 개정과 runtime은 미구현이다. 구 저녁 산책 테마
+    (`SOME_DATE_EVENING_WALK`, v0.1.0)는 역사 자료다. persona는 r4(ByStage 단일 스키마)가
+    split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된 레거시 결합형 파이프라인
+    전용으로만 로드된다.
 
 ## 2. 현재 파이프라인
 
@@ -308,9 +312,10 @@ re-pin이다 — persona ByStage 재구조화 이후 split loader가 로드하�
 r3 시대 live 기록(v5.1/v5.2 스윕)과의 비교 재검증이 Phase D다.
 
 챕터 2 Golden 현행은 `core-first-date-golden-v0.2.0`(r4 pin, DRAFT_PRODUCT_CANDIDATE,
-hold_08·hold_10 envelope 보강, 2026-08-06 live 1회 완료)이다. v0.1.0(r3, DRAFT_PRE_RUNTIME)과
-`core-some-date-golden-v0.1.0`(챕터 3, 미구현)은 역사 자료로 불변 보존하며
-`tests/test_chapter_draft_golden_datasets.py`가 세 dataset 모두의 구조를 고정한다. live에서
+hold_08·hold_10 envelope 보강, 2026-08-06 live 1회 완료)이다. 챕터 3 Golden 현행은
+`core-some-date-golden-v0.2.0`(야장 테마, r4 pin, DRAFT_PRE_RUNTIME, 2026-08-07 저작)이다.
+ch2 v0.1.0(r3)과 ch3 v0.1.0(저녁 산책 테마)은 역사 자료로 불변 보존하며
+`tests/test_chapter_draft_golden_datasets.py`가 네 dataset 모두의 구조를 고정한다. live에서
 hold_08(HOLD→PASS)·hold_10(HOLD→FAIL)은 assessor v1의 meaningfulness 과대 credit 때문에
 2/2 재현되는 systematic 이탈로 판정됐다 — envelope 재저작보다 assessor candidate 검증이
 선행돼야 한다(평가 문서 §5).
