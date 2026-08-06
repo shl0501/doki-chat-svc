@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -124,6 +125,41 @@ def test_first_date_assessment_binding_round_trips() -> None:
         prompt_input=prompt_input,
         compiled_prompt=compiled,
     )
+
+
+def test_first_date_assessor_v2_candidate_binding_round_trips() -> None:
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseFirstDatePromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="first-date-assessor-v2-candidate",
+        assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="first-date-assessor-v2-candidate",
+        assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    )
+    prompt_input = AssessmentPromptInput(
+        chapter_id=_CONTRACT.chapter_id,
+        scene_key=_CONTRACT.scene_key,
+        meeting_context=None,
+        history=_history(),
+        current_user_message="자리는 어디쯤이에요?",
+        character_dialogue="무대가 잘 보이는 중앙 쪽이에요.",
+    )
+    compiled = SplitPromptCompiler(
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=prompt_input,
+        contract=_CONTRACT,
+        assets=_ASSETS,
+    )
+
+    binding = bindings[SplitPromptKind.ASSESSOR]
+    assert binding.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    binding.verify_assessment(prompt_input=prompt_input, compiled_prompt=compiled)
 
 
 def test_first_date_final_binding_round_trips() -> None:

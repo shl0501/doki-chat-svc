@@ -314,7 +314,8 @@ hold_08(HOLD→PASS)·hold_10(HOLD→FAIL)은 assessor v1의 meaningfulness 과�
 
 **Langfuse 등록 상태(2026-08-06 기준)**: label `split-runtime-r4`에 ch1 split prompt 3종의
 r4 wire(v3)와 first-date prompt 3종(`relationship-quest/first-date-*`)이 등록·왕복 검증됐다.
-기존 `split-runtime-v1` label은 r3
+assessor v2 후보는 label `split-assessor-v2-r4`(ch1 3종 v4)와
+`first-date-assessor-v2-candidate`(ch2 3종 v3)에 있다. 기존 `split-runtime-v1` label은 r3
 wire에 그대로 남아 있다(이동 금지). dataset mirror는 ch1 v5.0~v5.3 DEV와
 `core-first-date-split-chapter-golden-v0-2-0-dev`까지 있다. `chapter_final_character_act`
 score config는 `ACCEPT`(value=4) 포함 신규 config로 재발급됐고 구 config는 복원 가능한
@@ -332,6 +333,7 @@ archive 상태다. 챕터 3 dataset mirror는 미등록이다.
 - `docs/evaluations/split-v51-v52-full-live-20260805.md`
 - `docs/evaluations/assessor-v2-candidate-20260805.md`
 - `docs/evaluations/phase-d-ch1-v53-ch2-v02-live-20260806.md`
+- `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
 
 ## 8. 다음 작업 순서
 
@@ -344,15 +346,17 @@ validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보�
 첫 시도에 완주했다. final writer의 시한부 핑계형 DECLINE 톤은 P1 사람 review 뒤 필요 시
 별도 변수로 다룬다.
 
-### P0 — assessor contract candidate (2026-08-05 검증 완료, 승격 대기)
+### P0 — assessor contract candidate (2026-08-06 챕터 교차 전체 검증 완료, 승격 결정 대기)
 
-`first-meeting-turn-assessor-v2` candidate(출력 직전 REASON_AXIS_MATRIX — rules에서 결정론
-파생, 금지 축 명시)와 위반 위치·원인을 포함한 repair 강화를 label
-`split-assessor-v2-candidate`로 PASS/HOLD 각 3회 검증했다. assessment 최초 시도 유효
-30/30(baseline 91.7%), invalid mapping 중단 0건, hold_07 첫 질문 positive 3/3(기존 2/6).
-유일한 중단 1건은 dialogue writer 쪽 기존 클래스였다. 기본값은 아직 v1이며, 승격(상수 전환 +
-dataset pin 재발급)은 P2 전체 반복을 candidate로 수행한 뒤 결정한다. 정본은
-`docs/evaluations/assessor-v2-candidate-20260805.md`다.
+`first-meeting-turn-assessor-v2`(near-output REASON_AXIS_MATRIX)를 ch1 v5.3.0 전체 14개에,
+신규 `first-date-turn-assessor-v2`(v1 + 과대 credit 2클래스 무변화 명시 — 장면 운영 질문,
+단일 톤 감탄 반복)를 ch2 v0.2.0 전체 12개에 각각 단일 변수로 걸어 당일 v1 스윕과 비교했다.
+결과: ch1 14/14 outcome·Golden 동급 유지(hold_07 안정), **ch2 outcome 9/12 → 11/12**
+(systematic이던 hold_08 해소, hold_10은 readiness 절반 해소·호감 여지 부재만 잔존 = 순수
+envelope 문제). 유효성은 소폭 하락(중단 4/28, 전부 retry 회복 — evidence 복사·actor 라벨
+클래스). 기본값은 아직 양쪽 v1이며 승격(상수 전환 + dataset pin 재발급)은 사용자 결정
+사항이다. 정본은 `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
+(1차 candidate 검증은 `docs/evaluations/assessor-v2-candidate-20260805.md`).
 
 ### P1 — 사람 대화 품질 검토
 
@@ -396,13 +400,17 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 차단하도록 `future_signal_required`를 추가하고 live 실패 대사를 회귀 fixture로 고정, retry
 첫 시도 완주.
 
-### 다음 — ch2 hold envelope와 assessor candidate 연계 (P2에 통합)
+### 다음 — assessor v2 승격 결정과 잔여 저작 (2026-08-06 교차 검증 반영)
 
-hold_08·hold_10의 systematic 이탈은 assessor v1의 meaningfulness 과대 credit(ch1 hold_07
-첫 질문 경계와 동일 클래스)이 지배 원인이다. P2 반복 시 assessor candidate를 ch2 hold
-2건에도 적용해, candidate가 사무적 질문·단일 톤 감탄을 무변화로 처리하면 envelope 재저작
-없이 해소되는지 먼저 확인한다. fail_11 초회의 후보 밖 작품 grounding 위반 1건은 P1 사람
-review 목록에 올린다.
+같은 날 v2를 두 챕터 전체에 걸어 확인했다(위 P0 항목·정본 문서 참조). 남은 결정·작업:
+
+1. assessor v2 승격 여부(양 챕터 기본값 전환 + dataset pin 재발급) — 사용자 결정.
+2. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
+   추가만 남음(hold_08에서 검증된 패턴).
+3. fail_11 blocker envelope: outcome은 불변이므로 `HOSTILITY_UNRESOLVED` 특정 요구를
+   "적대 계열 1개 이상"으로 완화할지 저작 결정.
+4. P1 사람 review: fail_11 초회의 후보 밖 작품 grounding 위반, pass_05/06의 호감 공개
+   변동("몽글몽글" 미기록 사례) transcript 포함.
 
 ## 9. 알려진 제한과 함정
 

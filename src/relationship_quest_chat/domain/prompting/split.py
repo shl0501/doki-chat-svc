@@ -53,6 +53,7 @@ FINAL_DIALOGUE_PROMPT_VERSION = "first-meeting-final-dialogue-writer-v1"
 
 FIRST_DATE_DIALOGUE_PROMPT_VERSION = "first-date-dialogue-writer-v1"
 FIRST_DATE_ASSESSOR_PROMPT_VERSION = "first-date-turn-assessor-v1"
+FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-v2"
 FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION = "first-date-final-dialogue-writer-v1"
 
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
@@ -148,7 +149,12 @@ class SplitPromptCompiler:
     act from the deterministic settlement.
     """
 
-    def __init__(self, *, assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION) -> None:
+    def __init__(
+        self,
+        *,
+        assessor_prompt_version: str = ASSESSOR_PROMPT_VERSION,
+        first_date_assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
             ASSESSOR_PROMPT_VERSION_V2,
@@ -156,7 +162,16 @@ class SplitPromptCompiler:
             raise ValueError(
                 f"unsupported assessor prompt version: {assessor_prompt_version}"
             )
+        if first_date_assessor_prompt_version not in {
+            FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+            FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        }:
+            raise ValueError(
+                "unsupported first-date assessor prompt version: "
+                f"{first_date_assessor_prompt_version}"
+            )
         self._assessor_prompt_version = assessor_prompt_version
+        self._first_date_assessor_prompt_version = first_date_assessor_prompt_version
 
     def compile_dialogue(
         self,
@@ -231,12 +246,16 @@ class SplitPromptCompiler:
             assessor_contract_text = _assessor_contract()
             assessor_prompt_version = self._assessor_prompt_version
             response_schema = TURN_ASSESSMENT_JSON_SCHEMA
-        else:
-            assessor_contract_text = _assessor_contract_for(
-                contract.dialogue_policy_id, chapter_assets
+        elif contract.dialogue_policy_id == "first-date-v1":
+            assessor_prompt_version = self._first_date_assessor_prompt_version
+            assessor_contract_text = _first_date_assessor_contract(
+                chapter_assets, version=assessor_prompt_version
             )
-            assessor_prompt_version = _assessor_prompt_version_for(contract.dialogue_policy_id)
             response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+        else:
+            raise ValueError(
+                f"unsupported dialogue policy id: {contract.dialogue_policy_id}"
+            )
         current_pair = json.dumps(
             {
                 "characterDialogue": prompt_input.character_dialogue.strip(),
@@ -402,10 +421,6 @@ _FINAL_DIALOGUE_PROMPT_VERSIONS: dict[str, str] = {
     "first-date-v1": FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
 }
 
-_ASSESSOR_PROMPT_VERSIONS: dict[str, str] = {
-    "first-date-v1": FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-}
-
 # Only chapters beyond ch1 get a response-focus sentence — ch1's final_contract wording is frozen
 # (existing wire tests assert its exact text), so this dict only ever gains new, non-ch1 entries.
 _FINAL_RESPONSE_FOCUS: dict[str, str] = {
@@ -443,13 +458,6 @@ def _dialogue_prompt_version_for(policy_id: str) -> str:
 def _final_dialogue_prompt_version_for(policy_id: str) -> str:
     try:
         return _FINAL_DIALOGUE_PROMPT_VERSIONS[policy_id]
-    except KeyError as error:
-        raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
-
-
-def _assessor_prompt_version_for(policy_id: str) -> str:
-    try:
-        return _ASSESSOR_PROMPT_VERSIONS[policy_id]
     except KeyError as error:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
 
@@ -561,11 +569,29 @@ def _assessor_contract() -> str:
     )
 
 
-def _first_date_assessor_contract(assets: ChapterPromptAssets) -> str:
-    """Same skeleton as `_assessor_contract()`; only `[TOPIC_EVIDENCE]` differs for ch2."""
+def _first_date_assessor_contract(
+    assets: ChapterPromptAssets, *, version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION
+) -> str:
+    """Same skeleton as `_assessor_contract()`; only `[TOPIC_EVIDENCE]` differs for ch2.
+
+    v2 additionally pins the two over-credit classes the 2026-08-06 live sweep exposed
+    (scene-logistics questions counted as RESPECTFUL_CURIOSITY, repeated one-tone
+    exclamations split into multiple reason families) to 무변화.
+    """
     candidates = _format_activity_candidates(assets.activity_candidates)
+    discipline = (
+        ""
+        if version == FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        else (
+            "- 좌석·시간·주차·동선·입장 확인 같은 장면 운영 질문과 의례적 안부는 상대를 "
+            "알아가려는 시도가 아니므로 RESPECTFUL_CURIOSITY가 아니라 무변화다.\n"
+            "- 공연이나 무대에 대한 같은 계열의 들뜬 감탄이 반복되면 첫 한 건만 impact로 "
+            "평가하고 나머지 반복은 무변화다. 상대를 향한 질문이나 자기 공개로 확장될 "
+            "때만 새 impact다.\n"
+        )
+    )
     return (
-        f"[TURN_ASSESSOR: {FIRST_DATE_ASSESSOR_PROMPT_VERSION}]\n"
+        f"[TURN_ASSESSOR: {version}]\n"
         "너는 대사를 쓰는 작가가 아니라 이미 커밋된 현재 한 턴의 의미를 분류하는 평가자다. "
         "이전 대화는 현재 발화의 맥락·사과·반복 여부를 해석하는 데만 사용한다. 누적 점수, "
         "챕터 결과, 다음 약속 성립 여부를 만들지 않는다.\n\n"
@@ -586,6 +612,7 @@ def _first_date_assessor_contract(assets: ChapterPromptAssets) -> str:
         "PRESSURE_OR_HOSTILITY(DOWN, TRUST|COMFORT|ATTRACTION, LARGE).\n"
         "- 일상 정보·짧은 수긍·근거 없는 호의는 무변화가 기본이다. 독립된 효과가 명확하지 "
         "않으면 가장 지배적인 impact 하나만 쓴다.\n"
+        f"{discipline}"
         "- flag 후보는 SHARED_INTEREST_DISCOVERED, NEXT_DATE_PROPOSAL_SUPPORTED만 허용한다. "
         "blocker 후보는 BOUNDARY_VIOLATION, HOSTILITY_UNRESOLVED만 허용한다.\n"
         "- 앞선 갈등 뒤 구체적인 책임 인정과 사과는 제한적 회복이다. 현재 발화가 수습이라면 "
@@ -601,14 +628,6 @@ def _first_date_assessor_contract(assets: ChapterPromptAssets) -> str:
         "- topic evidence 규칙은 기존과 같다: CHARACTER 사건은 characterDialogue의, USER 사건은 "
         "userMessage의 정확한 부분문자열이어야 한다."
     )
-
-
-def _assessor_contract_for(policy_id: str, assets: ChapterPromptAssets) -> str:
-    if policy_id == "first-meeting-v1":
-        return _assessor_contract()
-    if policy_id == "first-date-v1":
-        return _first_date_assessor_contract(assets)
-    raise ValueError(f"unsupported dialogue policy id: {policy_id}")
 
 
 def _format_activity_candidates(candidates: tuple[ActivityCandidate, ...]) -> str:
@@ -691,6 +710,7 @@ __all__ = [
     "FINAL_DIALOGUE_MODEL_CONFIG_VERSION",
     "FINAL_DIALOGUE_PROMPT_VERSION",
     "FIRST_DATE_ASSESSOR_PROMPT_VERSION",
+    "FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2",
     "FIRST_DATE_DIALOGUE_PROMPT_VERSION",
     "FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION",
     "SHOW_BEGINS_TURN_BLOCKS",
