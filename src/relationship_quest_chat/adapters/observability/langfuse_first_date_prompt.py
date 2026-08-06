@@ -40,11 +40,9 @@ from relationship_quest_chat.domain.prompting.frames import (
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
@@ -146,12 +144,10 @@ class LangfuseFirstDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         definitions = build_repository_first_date_prompt_definitions(
             project_root=project_root,
             primary_label=label,
-            assessor_prompt_version=assessor_prompt_version,
         )
         return self._sync_definitions(definitions, label=label)
 
@@ -160,12 +156,10 @@ class LangfuseFirstDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-        assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> dict[SplitPromptKind, LangfuseSplitPromptBinding]:
         definitions = build_repository_first_date_prompt_definitions(
             project_root=project_root,
             primary_label=label,
-            assessor_prompt_version=assessor_prompt_version,
         )
         return self._resolve_definitions(
             definitions, label=label, binding_factory=FirstDatePromptBinding
@@ -176,7 +170,7 @@ def build_repository_first_date_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_SPLIT_PROMPT_LABEL,
-    assessor_prompt_version: str = DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    assessor_prompt_version: str = FIRST_DATE_ASSESSOR_PROMPT_VERSION,
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
     if not primary_label.strip() or primary_label == "production":
         raise LangfuseSplitPromptError(
@@ -184,8 +178,7 @@ def build_repository_first_date_prompt_definitions(
         )
     if assessor_prompt_version not in {
         FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-        FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    }:
+        }:
         raise LangfuseSplitPromptError(
             f"unsupported first-date assessor prompt version: {assessor_prompt_version}"
         )
@@ -229,9 +222,7 @@ def build_repository_first_date_prompt_definitions(
             "role": "system",
             "content": "\n\n".join(
                 (
-                    _first_date_assessor_contract(
-                        assets, version=assessor_prompt_version
-                    ),
+                    _first_date_assessor_contract(assets),
                     render_persona(
                         persona, stage=stage, frame_version=PROMPT_FRAME_VERSION_V3
                     ),
@@ -244,7 +235,7 @@ def build_repository_first_date_prompt_definitions(
             "role": "user",
             "content": assessment_current_turn_text(
                 "{{current_pair}}",
-                prompt_version=assessor_prompt_version,
+                prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION,
             ),
         },
     )
@@ -286,7 +277,7 @@ def build_repository_first_date_prompt_definitions(
         (
             SplitPromptKind.ASSESSOR,
             assessor_prompt,
-            assessor_prompt_version,
+            FIRST_DATE_ASSESSOR_PROMPT_VERSION,
             TURN_ASSESSMENT_SCHEMA_VERSION,
             ASSESSOR_MODEL_CONFIG_VERSION,
         ),

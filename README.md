@@ -65,20 +65,20 @@ Golden v1~v4 명령은 결합형 회귀용이고, 현재 제품 검증은 Golden
 
 ```bash
 relationship-quest-eval validate-split-chapter-dataset \
-  --dataset data/evaluation/core-split-chapter-golden-v5.3.1
+  --dataset data/evaluation/core-split-chapter-golden-v5.3.0
 
 relationship-quest-eval sync-langfuse-split-prompts \
-  --label split-runtime-v2
+  --label split-runtime-v1
 
 relationship-quest-eval sync-langfuse-split-dataset \
-  --dataset data/evaluation/core-split-chapter-golden-v5.3.1
+  --dataset data/evaluation/core-split-chapter-golden-v5.3.0
 
 # repository 소유 Score Config를 멱등 동기화
 relationship-quest-eval sync-langfuse-score-configs
 
 # 기본 3회, repair 포함 최대 6회인 조기 HOLD 대표의 비용 없는 계획
 relationship-quest-eval run-split-chapter-live \
-  --dataset data/evaluation/core-split-chapter-golden-v5.3.1 \
+  --dataset data/evaluation/core-split-chapter-golden-v5.3.0 \
   --scenario-id split_arranged_early_proposal_hold_07
 
 relationship-quest-eval validate-dataset \

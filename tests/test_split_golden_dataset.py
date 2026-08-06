@@ -10,18 +10,18 @@ from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDa
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
 )
 
 
 def test_split_golden_v5_pins_split_runtime_and_role_specific_models() -> None:
     snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
 
-    assert snapshot.manifest.version == "5.3.1"
+    assert snapshot.manifest.version == "5.3.0"
     assert snapshot.manifest.scenario_schema_version == "split-golden-scenario-v1"
     assert snapshot.manifest.persona_revision == "han-seoyun-musical-r4"
     assert snapshot.manifest.prompt_versions == (
-        ("ASSESSOR", "first-meeting-turn-assessor-v2"),
+        ("ASSESSOR", "first-meeting-turn-assessor-v1"),
         ("DIALOGUE", "first-meeting-dialogue-writer-v1"),
         ("FINAL_DIALOGUE", "first-meeting-final-dialogue-writer-v1"),
     )
@@ -60,7 +60,7 @@ def test_split_golden_v5_has_no_character_propose_success_path() -> None:
 def test_split_golden_v53_reflects_v52_boundary_and_coverage_paths() -> None:
     snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
 
-    assert snapshot.manifest.version == "5.3.1"
+    assert snapshot.manifest.version == "5.3.0"
     assert len(snapshot.scenarios) == 14
     assert Counter(scenario.meeting_context for scenario in snapshot.scenarios) == {
         MeetingContext.ARRANGED_INTRODUCTION: 7,

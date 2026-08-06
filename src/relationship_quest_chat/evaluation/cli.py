@@ -37,8 +37,7 @@ from relationship_quest_chat.domain.prompting.registry import (
     LocalPromptRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    ASSESSOR_PROMPT_VERSION,
     SplitPromptCompiler,
 )
 from relationship_quest_chat.evaluation.ab import (
@@ -164,7 +163,7 @@ def _parser() -> argparse.ArgumentParser:
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
     split_chapter_live.add_argument(
-        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
@@ -182,9 +181,6 @@ def _parser() -> argparse.ArgumentParser:
     first_date_live.add_argument(
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
-    first_date_live.add_argument(
-        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
-    )
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -199,9 +195,6 @@ def _parser() -> argparse.ArgumentParser:
         "sync-langfuse-first-date-prompts"
     )
     first_date_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
-    first_date_prompt_sync.add_argument(
-        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
-    )
     first_date_dataset_sync = subparsers.add_parser(
         "sync-langfuse-first-date-dataset"
     )
@@ -214,7 +207,7 @@ def _parser() -> argparse.ArgumentParser:
     split_prompt_sync = subparsers.add_parser("sync-langfuse-split-prompts")
     split_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     split_prompt_sync.add_argument(
-        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
@@ -345,7 +338,6 @@ def main(argv: list[str] | None = None) -> int:
             results = LangfuseFirstDatePromptGateway.from_environment().sync_all(
                 project_root=project_root,
                 label=args.label,
-                assessor_prompt_version=args.assessor_prompt_version,
             )
             print(
                 json.dumps(
@@ -744,7 +736,6 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
     bindings = prompt_gateway.resolve_all(
         project_root=project_root,
         label=args.prompt_label,
-        assessor_prompt_version=args.assessor_prompt_version,
     )
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
@@ -834,10 +825,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
                     "expectedBeatVariant": scenario.expectation.expected_beat_variant,
                     "callBudget": budget.as_dict(),
                     "promptLabel": args.prompt_label,
-                    "promptVersions": {
-                        **FIRST_DATE_PROMPT_VERSIONS,
-                        "ASSESSOR": args.assessor_prompt_version,
-                    },
+                    "promptVersions": dict(FIRST_DATE_PROMPT_VERSIONS),
                     "personaRevision": persona.revision,
                     "models": {
                         role: {
@@ -874,7 +862,6 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
     bindings = prompt_gateway.resolve_all(
         project_root=project_root,
         label=args.prompt_label,
-        assessor_prompt_version=args.assessor_prompt_version,
     )
     clients = {
         kind: build_author_client(
@@ -895,9 +882,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         contract=contract,
         assets=assets,
-        prompt_compiler=SplitPromptCompiler(
-            first_date_assessor_prompt_version=args.assessor_prompt_version
-        ),
+        prompt_compiler=SplitPromptCompiler(),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],

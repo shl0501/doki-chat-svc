@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidate-v1.1.0"
 CHAPTER_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golden-v1.7.0"
 SPLIT_CHAPTER_DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.0"
 )
 FIRST_DATE_DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
@@ -147,7 +147,7 @@ def test_validate_split_chapter_dataset_reports_role_pins(capsys) -> None:
     output = json.loads(capsys.readouterr().out)
 
     assert exit_code == 0
-    assert output["version"] == "5.3.1"
+    assert output["version"] == "5.3.0"
     assert output["scenarioCount"] == 14
     assert output["outcomeCounts"] == {"FAIL": 2, "HOLD": 3, "PASS": 9}
     assert output["modelConfigVersions"] == {
@@ -228,7 +228,7 @@ def test_run_first_date_live_reports_ch2_pins_and_budget_without_execution(
     assert output["personaRevision"] == "han-seoyun-musical-r4"
     assert output["promptVersions"] == {
         "DIALOGUE": "first-date-dialogue-writer-v1",
-        "ASSESSOR": "first-date-turn-assessor-v2",
+        "ASSESSOR": "first-date-turn-assessor-v1",
         "FINAL_DIALOGUE": "first-date-final-dialogue-writer-v1",
     }
     assert output["models"]["ASSESSOR"]["reasoningEffort"] == "low"

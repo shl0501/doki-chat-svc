@@ -31,7 +31,7 @@ from relationship_quest_chat.domain.objective.models import (
 )
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
@@ -176,7 +176,7 @@ class SplitGoldenDatasetLoader:
         )
         expected_prompts = {
             "DIALOGUE": DIALOGUE_PROMPT_VERSION,
-            "ASSESSOR": DEFAULT_ASSESSOR_PROMPT_VERSION,
+            "ASSESSOR": ASSESSOR_PROMPT_VERSION,
             "FINAL_DIALOGUE": FINAL_DIALOGUE_PROMPT_VERSION,
         }
         expected_models = {
