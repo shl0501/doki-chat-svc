@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Mapping
@@ -145,6 +146,7 @@ class FirstDateGoldenManifest:
 @dataclass(frozen=True, slots=True)
 class FirstDateGoldenDatasetSnapshot:
     manifest: FirstDateGoldenManifest
+    manifest_hash: str
     scenarios: tuple[FirstDateGoldenScenario, ...]
 
     def scenario_map(self) -> dict[str, FirstDateGoldenScenario]:
@@ -165,7 +167,8 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     read, so a manifest-level identity drift never silently loads stale scenarios.
     """
     manifest_path = directory / "manifest.json"
-    payload = _object(json.loads(manifest_path.read_bytes()), "manifest")
+    manifest_raw = manifest_path.read_bytes()
+    payload = _object(json.loads(manifest_raw), "manifest")
     _exact_fields(payload, _MANIFEST_FIELDS, "manifest")
     manifest = _manifest(payload)
 
@@ -173,15 +176,16 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     assets = load_chapter_assets(contract.chapter_id)
     _pin_manifest_against_contract_and_assets(manifest, contract=contract, assets=assets)
 
+    hash_inputs = [("manifest.json", manifest_raw)]
     scenarios: list[FirstDateGoldenScenario] = []
     for index, file_value in enumerate(
         _list(payload["scenarioFiles"], "manifest.scenarioFiles")
     ):
         relative_path = _text(file_value, f"manifest.scenarioFiles[{index}]")
         path = directory / relative_path
-        for line_no, line in enumerate(
-            path.read_text(encoding="utf-8").splitlines(), start=1
-        ):
+        raw = path.read_bytes()
+        hash_inputs.append((relative_path, raw))
+        for line_no, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
             if line.strip():
                 scenarios.append(
                     _scenario(
@@ -191,7 +195,11 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
                 )
 
     _validate_scenarios(scenarios, manifest, contract=contract)
-    return FirstDateGoldenDatasetSnapshot(manifest=manifest, scenarios=tuple(scenarios))
+    return FirstDateGoldenDatasetSnapshot(
+        manifest=manifest,
+        manifest_hash=_manifest_hash(hash_inputs),
+        scenarios=tuple(scenarios),
+    )
 
 
 def _manifest(payload: Mapping[str, Any]) -> FirstDateGoldenManifest:
@@ -383,6 +391,12 @@ def _expectation(value: object, path: str) -> FirstDateGoldenExpectation:
         _fail(f"unknown forbidden terminal blocker at {path}")
     if required_blockers & forbidden_blockers:
         _fail(f"terminal blocker cannot be both required and forbidden at {path}")
+    fail_blocker_code = first_date_contract().gate_table.fail_blocker_code
+    if (fail_blocker_code in reason_codes) != bool(required_blockers):
+        _fail(
+            f"{fail_blocker_code} in requiredSettlementReasonCodes and a non-empty "
+            f"requiredTerminalBlockers must imply each other at {path}"
+        )
     return FirstDateGoldenExpectation(
         outcome=outcome,
         expected_final_route=final_route,
@@ -462,6 +476,16 @@ def _validate_scenarios(
                 f"outcome count mismatch for {outcome.value}: "
                 f"expected {expected.get(outcome, 0)}, got {actual[outcome]}"
             )
+
+
+def _manifest_hash(inputs: list[tuple[str, bytes]]) -> str:
+    digest = hashlib.sha256()
+    for name, raw in sorted(inputs):
+        digest.update(name.encode())
+        digest.update(b"\0")
+        digest.update(raw)
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def _object(value: object, path: str) -> Mapping[str, Any]:

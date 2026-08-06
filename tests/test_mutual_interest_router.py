@@ -14,7 +14,7 @@ DATASET_PATH = (
     PROJECT_ROOT
     / "data"
     / "evaluation"
-    / "core-first-date-golden-v0.1.0"
+    / "core-first-date-golden-v0.2.0"
     / "scenarios.jsonl"
 )
 

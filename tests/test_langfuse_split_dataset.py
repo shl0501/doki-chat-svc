@@ -3,6 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+from relationship_quest_chat.evaluation.first_date_golden_loader import (
+    load_first_date_golden,
+)
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
 from relationship_quest_chat.evaluation.split_langfuse_gateway import (
     LangfuseSplitDatasetGateway,
@@ -11,6 +14,9 @@ from relationship_quest_chat.evaluation.split_langfuse_gateway import (
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+)
+FIRST_DATE_DATASET_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 )
 
 
@@ -58,3 +64,29 @@ def test_split_dataset_sync_is_repository_backed_and_idempotent() -> None:
     assert client.dataset.metadata["sourceOfTruth"] == "repository"
     assert client.items[0].input["turns"]
     assert set(client.items[0].expected_output) == {"expectation", "rubric"}
+
+
+def test_first_date_dataset_sync_mirrors_ch2_manifest_and_beat_expectations() -> None:
+    snapshot = load_first_date_golden(FIRST_DATE_DATASET_DIR)
+    client = FakeLangfuseClient()
+    gateway = LangfuseSplitDatasetGateway(client)
+
+    created = gateway.sync_first_date_dev_dataset(snapshot)
+    unchanged = gateway.sync_first_date_dev_dataset(snapshot)
+
+    assert created.status == "CREATED"
+    assert unchanged.status == "UNCHANGED"
+    assert created.item_count == unchanged.item_count == 12
+    assert created.dataset_name == "core-first-date-split-chapter-golden-v0-2-0-dev"
+    metadata = client.dataset.metadata
+    assert metadata["chapterId"] == "FIRST_DATE_MUSICAL"
+    assert metadata["personaRevision"] == "han-seoyun-musical-r4"
+    assert metadata["manifestHash"] == snapshot.manifest_hash
+    assert metadata["sourceOfTruth"] == "repository"
+    by_scenario = {item.input["scenarioId"]: item for item in client.items}
+    expectation = by_scenario["first_date_select_and_confirm_pass_01"].expected_output[
+        "expectation"
+    ]
+    assert expectation["expectedBeatVariant"] == "WITH_SELECTION"
+    assert expectation["expectedSelectedCandidateId"] == "moonlight-library"
+    assert expectation["requiresAffectionDisclosed"] is True

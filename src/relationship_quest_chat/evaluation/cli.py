@@ -14,6 +14,9 @@ from uuid import uuid4
 from dotenv import load_dotenv
 
 from relationship_quest_chat.adapters.llm.factory import build_author_client
+from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
+    LangfuseFirstDatePromptGateway,
+)
 from relationship_quest_chat.adapters.observability.langfuse_prompt import (
     LangfusePromptError,
     LangfusePromptGateway,
@@ -26,13 +29,16 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     SplitPromptKind,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.domain.chapter.contract import first_date_contract
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.registry import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_PROMPT_VERSION,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     SplitPromptCompiler,
 )
 from relationship_quest_chat.evaluation.ab import (
@@ -53,6 +59,15 @@ from relationship_quest_chat.evaluation.chapter_loader import (
     GoldenChapterDatasetLoader,
 )
 from relationship_quest_chat.evaluation.evaluator import DeterministicTurnEvaluator
+from relationship_quest_chat.evaluation.first_date_chapter_live import (
+    FIRST_DATE_MODEL_CONFIG_VERSIONS,
+    FIRST_DATE_PROMPT_VERSIONS,
+    FirstDateChapterLiveEvaluationRunner,
+    first_date_provider_call_budget,
+)
+from relationship_quest_chat.evaluation.first_date_golden_loader import (
+    load_first_date_golden,
+)
 from relationship_quest_chat.evaluation.langfuse_gateway import (
     LangfuseEvaluationError,
     LangfuseEvaluationGateway,
@@ -149,7 +164,7 @@ def _parser() -> argparse.ArgumentParser:
         "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
     )
     split_chapter_live.add_argument(
-        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
@@ -161,6 +176,36 @@ def _parser() -> argparse.ArgumentParser:
             "Without this flag the command is a dry run."
         ),
     )
+    first_date_live = subparsers.add_parser("run-first-date-live")
+    first_date_live.add_argument("--dataset", type=Path, required=True)
+    first_date_live.add_argument("--scenario-id", required=True)
+    first_date_live.add_argument(
+        "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
+    )
+    first_date_live.add_argument(
+        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    first_date_live.add_argument("--run-id")
+    first_date_live.add_argument("--output", type=Path)
+    first_date_live.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize first-date dialogue, assessment, and final provider calls. "
+            "Without this flag the command is a dry run."
+        ),
+    )
+    first_date_prompt_sync = subparsers.add_parser(
+        "sync-langfuse-first-date-prompts"
+    )
+    first_date_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
+    first_date_prompt_sync.add_argument(
+        "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    first_date_dataset_sync = subparsers.add_parser(
+        "sync-langfuse-first-date-dataset"
+    )
+    first_date_dataset_sync.add_argument("--dataset", type=Path, required=True)
     sync = subparsers.add_parser("sync-langfuse-dataset")
     sync.add_argument("--dataset", type=Path, required=True)
     prompt_sync = subparsers.add_parser("sync-langfuse-prompts")
@@ -169,7 +214,7 @@ def _parser() -> argparse.ArgumentParser:
     split_prompt_sync = subparsers.add_parser("sync-langfuse-split-prompts")
     split_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     split_prompt_sync.add_argument(
-        "--assessor-prompt-version", default=ASSESSOR_PROMPT_VERSION
+        "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
@@ -293,6 +338,38 @@ def main(argv: list[str] | None = None) -> int:
                     indent=2,
                 )
             )
+            return 0
+
+        if args.command == "sync-langfuse-first-date-prompts":
+            load_dotenv(project_root / ".env")
+            results = LangfuseFirstDatePromptGateway.from_environment().sync_all(
+                project_root=project_root,
+                label=args.label,
+                assessor_prompt_version=args.assessor_prompt_version,
+            )
+            print(
+                json.dumps(
+                    {
+                        "syncStatus": "COMPLETED",
+                        "label": args.label,
+                        "prompts": [result.as_dict() for result in results],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command in {"run-first-date-live", "sync-langfuse-first-date-dataset"}:
+            first_date_snapshot = load_first_date_golden(args.dataset)
+            if args.command == "run-first-date-live":
+                return _run_first_date_live(args, first_date_snapshot)
+            load_dotenv(project_root / ".env")
+            langfuse = LangfuseEvaluationGateway.from_environment()
+            result = LangfuseSplitDatasetGateway(
+                langfuse.client
+            ).sync_first_date_dev_dataset(first_date_snapshot)
+            print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
         if args.command in {
@@ -708,6 +785,133 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         output_directory=output,
         langfuse_gateway=langfuse_gateway,
         managed_prompt_bindings=bindings,
+    ).run(
+        SplitChapterLiveEvaluationRequest(
+            run_id=run_id,
+            scenario_id=scenario.scenario_id,
+        )
+    )
+    print(
+        json.dumps(
+            {**outcome.summary, "outputDirectory": str(outcome.output_directory)},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if outcome.summary["goldenStatus"] == "PASS" else 1
+
+
+def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
+    project_root = Path(__file__).parents[3]
+    scenario = snapshot.scenario_map().get(args.scenario_id)
+    if scenario is None:
+        raise ValueError(f"unknown first-date Golden scenario: {args.scenario_id}")
+    run_id = args.run_id or _new_chapter_run_id().replace("chapter", "first-date", 1)
+    output = args.output or project_root / "evaluation-runs" / run_id
+    model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
+    model_configs = {
+        role: model_registry.resolve(version)
+        for role, version in FIRST_DATE_MODEL_CONFIG_VERSIONS
+    }
+    persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
+        snapshot.manifest.persona_revision
+    )
+    budget = first_date_provider_call_budget(scenario)
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    "runStatus": "DRY_RUN",
+                    "executionAuthorized": False,
+                    "runId": run_id,
+                    "datasetId": snapshot.manifest.dataset_id,
+                    "datasetVersion": snapshot.manifest.version,
+                    "manifestHash": snapshot.manifest_hash,
+                    "chapterId": snapshot.manifest.chapter_id,
+                    "scenarioId": scenario.scenario_id,
+                    "expectedOutcome": scenario.expectation.outcome.value,
+                    "terminalTurn": scenario.expectation.terminal_turn,
+                    "expectedBeatVariant": scenario.expectation.expected_beat_variant,
+                    "callBudget": budget.as_dict(),
+                    "promptLabel": args.prompt_label,
+                    "promptVersions": {
+                        **FIRST_DATE_PROMPT_VERSIONS,
+                        "ASSESSOR": args.assessor_prompt_version,
+                    },
+                    "personaRevision": persona.revision,
+                    "models": {
+                        role: {
+                            "configVersion": config.config_version,
+                            "provider": config.provider,
+                            "configuredModel": config.model,
+                            "reasoningEffort": config.reasoning_effort,
+                            "maxOutputTokens": config.max_output_tokens,
+                        }
+                        for role, config in model_configs.items()
+                    },
+                    "assessmentExecution": (
+                        "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER"
+                    ),
+                    "tracePlan": "ONE_TRACE_PER_USER_TURN_SHARED_SESSION",
+                    "output": str(output),
+                    "nextAction": (
+                        "Add --execute after reviewing the role-specific call budget."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    load_dotenv(project_root / ".env")
+    for config in model_configs.values():
+        if not os.environ.get(config.api_key_env):
+            raise ValueError(
+                f"{config.api_key_env} is required for first-date live evaluation"
+            )
+    prompt_gateway = LangfuseFirstDatePromptGateway.from_environment()
+    bindings = prompt_gateway.resolve_all(
+        project_root=project_root,
+        label=args.prompt_label,
+        assessor_prompt_version=args.assessor_prompt_version,
+    )
+    clients = {
+        kind: build_author_client(
+            config=model_configs[kind.value],
+            api_key=os.environ[model_configs[kind.value].api_key_env],
+            langfuse_tracing=True,
+            langfuse_prompt=bindings[kind].prompt_client,
+        )
+        for kind in SplitPromptKind
+    }
+    contract = first_date_contract()
+    assets = load_chapter_assets(
+        contract.chapter_id, directory=project_root / "data" / "chapters"
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=clients[SplitPromptKind.DIALOGUE],
+        assessor_client=clients[SplitPromptKind.ASSESSOR],
+        final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
+        contract=contract,
+        assets=assets,
+        prompt_compiler=SplitPromptCompiler(
+            first_date_assessor_prompt_version=args.assessor_prompt_version
+        ),
+        dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
+        assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
+        final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
+    )
+    langfuse_gateway = LangfuseEvaluationGateway(prompt_gateway.client)
+    outcome = FirstDateChapterLiveEvaluationRunner(
+        project_root=project_root,
+        snapshot=snapshot,
+        pipeline=pipeline,
+        output_directory=output,
+        langfuse_gateway=langfuse_gateway,
+        managed_prompt_bindings=bindings,
+        contract=contract,
+        assets=assets,
     ).run(
         SplitChapterLiveEvaluationRequest(
             run_id=run_id,

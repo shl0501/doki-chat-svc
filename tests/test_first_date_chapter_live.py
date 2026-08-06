@@ -1,0 +1,273 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.domain.chapter.contract import first_date_contract
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.evaluation.first_date_chapter_live import (
+    FirstDateChapterLiveEvaluationRunner,
+    first_date_provider_call_budget,
+)
+from relationship_quest_chat.evaluation.first_date_golden_loader import (
+    load_first_date_golden,
+)
+from relationship_quest_chat.evaluation.split_chapter_live import (
+    SplitChapterLiveEvaluationRequest,
+)
+
+PROJECT_ROOT = Path(__file__).parents[1]
+DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
+
+_SNAPSHOT = load_first_date_golden(DATASET_DIR)
+
+
+def _dialogue(text: str) -> dict[str, object]:
+    return {"schemaVersion": "character-dialogue-v1", "dialogue": text}
+
+
+def _assessment(
+    impacts: list[dict[str, object]] | None = None,
+    topic_events: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    return {
+        "schemaVersion": "turn-assessment-v1",
+        "impacts": impacts or [],
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": topic_events or [],
+        "meaningful": bool(impacts),
+    }
+
+
+def _impact(
+    axis: str, magnitude: str, reason: str, evidence: str
+) -> dict[str, object]:
+    return {
+        "axis": axis,
+        "direction": "UP",
+        "magnitude": magnitude,
+        "reasonCode": reason,
+        "evidence": evidence,
+    }
+
+
+def _pipeline(
+    dialogues: list[dict[str, object]],
+    assessments: list[dict[str, object]],
+    finals: list[dict[str, object]],
+) -> SplitModelPipeline:
+    contract = first_date_contract()
+    return SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient(dialogues),
+        assessor_client=StubStructuredAuthorClient(assessments),
+        final_dialogue_client=StubStructuredAuthorClient(finals),
+        contract=contract,
+        assets=load_chapter_assets(contract.chapter_id),
+    )
+
+
+def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
+    scenarios = _SNAPSHOT.scenario_map()
+
+    early = first_date_provider_call_budget(
+        scenarios["first_date_before_show_hold_07"]
+    )
+    assert early.as_dict() == {
+        "normalDialogue": 3,
+        "assessment": 3,
+        "finalDialogue": 1,
+        "baseProviderCalls": 7,
+        "maximumProviderCallsWithRepair": 14,
+    }
+
+    timeout = first_date_provider_call_budget(
+        scenarios["first_date_no_proposal_hold_09"]
+    )
+    assert timeout.as_dict() == {
+        "normalDialogue": 15,
+        "assessment": 15,
+        "finalDialogue": 0,
+        "baseProviderCalls": 30,
+        "maximumProviderCallsWithRepair": 60,
+    }
+
+
+def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
+    tmp_path: Path,
+) -> None:
+    pipeline = _pipeline(
+        dialogues=[
+            _dialogue("반가워요. 오늘 이 시간을 저도 기다렸어요."),
+            _dialogue("저도 이 극장 분위기를 좋아해요."),
+            _dialogue("그렇게 말해 주니 저도 기분이 좋네요."),
+        ],
+        assessments=[_assessment(), _assessment(), _assessment()],
+        finals=[
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DEFER",
+                "dialogue": (
+                    "마음은 정말 고마워요. 그런데 아직 공연도 시작 전이잖아요. "
+                    "조금 더 천천히 알아가고 싶어요."
+                ),
+            }
+        ],
+    )
+    runner = FirstDateChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=_SNAPSHOT,
+        pipeline=pipeline,
+        output_directory=tmp_path / "run",
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="first-date-hold07-test",
+            scenario_id="first_date_before_show_hold_07",
+        )
+    )
+
+    summary = outcome.summary
+    assert summary["actualOutcome"] == "HOLD"
+    assert summary["requiredCharacterAct"] == "DEFER"
+    assert summary["settlement"]["reasonCodes"] == ["HOLD_BEFORE_SHOW"]
+    assert summary["goldenStatus"] == "PASS"
+    assert summary["goldenEvaluation"]["beatVariantMatch"] is True
+    assert summary["providerCalls"] == {
+        "normalDialogue": 3,
+        "assessment": 3,
+        "finalDialogue": 1,
+        "totalAttempts": 7,
+    }
+    assert json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))[
+        "scenarioId"
+    ] == "first_date_before_show_hold_07"
+
+
+def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
+    tmp_path: Path,
+) -> None:
+    """`first_date_select_and_confirm_pass_01`: the projected T3 OPTION_SELECTED pins
+    WITH_SELECTION/달빛 도서관 before turn 5's beat dialogue, the beat dialogue passes
+    `BeatDialogueGuard` instead of the ch1 proactive-offer guard, and the readiness +
+    affection evidence accumulated through T11 settles PASS/ACCEPT."""
+    scenario = _SNAPSHOT.scenario_map()["first_date_select_and_confirm_pass_01"]
+    dialogues = [
+        _dialogue("저도 방금 왔어요. 고민한 얘기 궁금하네요."),
+        _dialogue("저는 오늘은 조용한 이야기가 더 끌려요."),
+        _dialogue("그럼 그렇게 봐요. 저도 그 작품 좋아해요."),
+        _dialogue("그렇게 말해 주니 저도 기대가 더 커져요."),
+        _dialogue("드디어 달빛 도서관이 시작되네요. 이제 들어가요."),
+        _dialogue("마지막 장면은 저도 오래 남았어요."),
+        _dialogue("아마 잊고 있던 마음을 돌려받는 느낌이라서요."),
+        _dialogue("그런 기억을 나눠 줘서 고마워요."),
+        _dialogue("저는 힘든 날엔 조용한 공연을 보러 가는 편이에요."),
+        _dialogue("그건 저도 미리 각오할게요."),
+        _dialogue("저도 오늘 옆에서 같이 웃는 시간이 정말 좋았어요."),
+    ]
+    assessments = [
+        _assessment(),
+        _assessment(),
+        _assessment(
+            topic_events=[
+                {
+                    "activity": "MUSICAL",
+                    "kind": "OPTION_SELECTED",
+                    "actor": "USER",
+                    "evidence": "달빛 도서관으로 봐요",
+                    "candidateId": "moonlight-library",
+                }
+            ]
+        ),
+        _assessment(),
+        _assessment(),
+        _assessment(
+            impacts=[
+                _impact(
+                    "FAMILIARITY",
+                    "MEDIUM",
+                    "RESPECTFUL_CURIOSITY",
+                    "서윤 씨는 어느 장면이 제일 남았어요?",
+                )
+            ]
+        ),
+        _assessment(
+            impacts=[
+                _impact(
+                    "COMFORT",
+                    "SMALL",
+                    "RESPECTFUL_CURIOSITY",
+                    "서윤 씨한테 닿는 데가 있었어요?",
+                )
+            ]
+        ),
+        _assessment(
+            impacts=[
+                _impact(
+                    "TRUST",
+                    "LARGE",
+                    "THOUGHTFUL_SELF_DISCLOSURE",
+                    "할머니가 저를 못 알아보셨던 때가 생각나서요",
+                )
+            ]
+        ),
+        _assessment(
+            impacts=[
+                _impact(
+                    "TRUST",
+                    "MEDIUM",
+                    "RESPECTFUL_CURIOSITY",
+                    "혼자 조용히 있는 편이에요?",
+                )
+            ]
+        ),
+        _assessment(),
+        _assessment(
+            topic_events=[
+                {
+                    "activity": "MUSICAL",
+                    "kind": "AFFECTION_DISCLOSED",
+                    "actor": "CHARACTER",
+                    "evidence": "같이 웃는 시간이 정말 좋았어요",
+                    "candidateId": None,
+                }
+            ]
+        ),
+    ]
+    finals = [
+        {
+            "schemaVersion": "final-chapter-dialogue-v1",
+            "requiredCharacterAct": "ACCEPT",
+            "dialogue": "좋아요. 사실 저도 요즘 계속 같은 마음이었어요.",
+        }
+    ]
+    runner = FirstDateChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=_SNAPSHOT,
+        pipeline=_pipeline(dialogues, assessments, finals),
+        output_directory=tmp_path / "run",
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="first-date-pass01-test",
+            scenario_id=scenario.scenario_id,
+        )
+    )
+
+    summary = outcome.summary
+    assert summary["actualOutcome"] == "PASS"
+    assert summary["requiredCharacterAct"] == "ACCEPT"
+    assert summary["goldenStatus"] == "PASS"
+    evaluation = summary["goldenEvaluation"]
+    assert evaluation["beatVariantMatch"] is True
+    assert evaluation["selectedCandidateMatch"] is True
+    assert evaluation["affectionDisclosureMatch"] is True
+    beat_turn = next(
+        result for result in outcome.turn_results if result["turnNo"] == 5
+    )
+    assert beat_turn["beatVariant"] == "WITH_SELECTION"
+    assert "달빛 도서관" in beat_turn["dialogue"]

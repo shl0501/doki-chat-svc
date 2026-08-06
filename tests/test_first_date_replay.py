@@ -27,6 +27,7 @@ scenario requires C5+'s live assessor wiring, not this task.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -69,7 +70,7 @@ from relationship_quest_chat.evaluation.first_date_golden_loader import (
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]
-DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.1.0"
+DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 
 _CONTRACT = first_date_contract()
 _ASSETS = load_chapter_assets(_CONTRACT.chapter_id)
@@ -238,6 +239,11 @@ def test_load_first_date_golden_pins_manifest_and_loads_twelve_scenarios() -> No
     }
 
 
+def test_first_date_snapshot_computes_a_stable_manifest_hash() -> None:
+    assert re.fullmatch(r"[0-9a-f]{64}", _SNAPSHOT.manifest_hash)
+    assert load_first_date_golden(DATASET_DIR).manifest_hash == _SNAPSHOT.manifest_hash
+
+
 def _manifest_payload(**overrides: object) -> dict:
     raw = json.loads((DATASET_DIR / "manifest.json").read_bytes())
     raw.update(overrides)
@@ -277,6 +283,52 @@ def test_load_first_date_golden_rejects_activity_candidate_mismatch(
     )
 
     with pytest.raises(FirstDateGoldenDatasetError, match="activityCandidates"):
+        load_first_date_golden(tmp_path)
+
+
+def _write_dataset_with_expectation_override(
+    tmp_path: Path, scenario_id: str, **expectation_overrides: object
+) -> None:
+    (tmp_path / "manifest.json").write_bytes(
+        (DATASET_DIR / "manifest.json").read_bytes()
+    )
+    lines = []
+    for line in (DATASET_DIR / "scenarios.jsonl").read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record["scenarioId"] == scenario_id:
+            record["expectation"].update(expectation_overrides)
+        lines.append(json.dumps(record, ensure_ascii=False))
+    (tmp_path / "scenarios.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_load_rejects_fail_blocker_code_without_required_blockers(
+    tmp_path: Path,
+) -> None:
+    """`FAIL_TERMINAL_BLOCKER` claims a blocker caused the failure, so an empty
+    `requiredTerminalBlockers` makes the expectation unfalsifiable."""
+    _write_dataset_with_expectation_override(
+        tmp_path, "first_date_hostility_fail_11", requiredTerminalBlockers=[]
+    )
+
+    with pytest.raises(FirstDateGoldenDatasetError, match="requiredTerminalBlockers"):
+        load_first_date_golden(tmp_path)
+
+
+def test_load_rejects_required_blockers_without_fail_blocker_code(
+    tmp_path: Path,
+) -> None:
+    """The converse: requiring a terminal blocker while expecting a non-blocker
+    settlement code contradicts the settlement order (blockers settle first)."""
+    _write_dataset_with_expectation_override(
+        tmp_path,
+        "first_date_readiness_hold_08",
+        requiredTerminalBlockers=["HOSTILITY_UNRESOLVED"],
+        forbiddenTerminalBlockers=[],
+    )
+
+    with pytest.raises(FirstDateGoldenDatasetError, match="requiredTerminalBlockers"):
         load_first_date_golden(tmp_path)
 
 

@@ -8,7 +8,14 @@ import pytest
 PROJECT_ROOT = Path(__file__).parents[1]
 
 CH2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.1.0"
+CH2_V2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 CH3_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.1.0"
+
+# Both draft chapters share ch2's contract-level terminal blocker vocabulary; the
+# ch3 value set is asserted here as raw data because ch3 has no contract yet.
+KNOWN_TERMINAL_BLOCKERS = frozenset(
+    {"BOUNDARY_VIOLATION", "HOSTILITY_UNRESOLVED", "REPEATED_PRESSURE"}
+)
 
 CH2_REASON_CODES = frozenset(
     {
@@ -70,6 +77,16 @@ DATASETS = {
         4,
         2,
     ),
+    "first-date-v2": (
+        CH2_V2_DIR,
+        "FIRST_DATE_MUSICAL",
+        "MUSICAL_VENUE_FIRST_DATE",
+        CH2_STATE,
+        CH2_REASON_CODES,
+        "CONFIRM_MUTUAL_INTEREST",
+        4,
+        2,
+    ),
     "some-date": (
         CH3_DIR,
         "SOME_DATE_EVENING_WALK",
@@ -80,6 +97,20 @@ DATASETS = {
         5,
         3,
     ),
+}
+
+# (version, status, personaRevision, contractSource fragment) per dataset key. The two
+# v0.1.0 drafts are frozen historical artifacts; v0.2.0 is the r4 re-issue Phase D
+# actually runs live.
+MANIFEST_PINS = {
+    "first-date": ("0.1.0", "DRAFT_PRE_RUNTIME", "han-seoyun-musical-r3", "Draft v0.18"),
+    "first-date-v2": (
+        "0.2.0",
+        "DRAFT_PRODUCT_CANDIDATE",
+        "han-seoyun-musical-r4",
+        "Draft v0.19",
+    ),
+    "some-date": ("0.1.0", "DRAFT_PRE_RUNTIME", "han-seoyun-musical-r3", "Draft v0.18"),
 }
 
 
@@ -105,13 +136,14 @@ def _dataset(request):
 
 def test_manifest_shape(dataset) -> None:
     manifest = dataset["manifest"]
-    assert manifest["status"] == "DRAFT_PRE_RUNTIME"
-    assert manifest["version"] == "0.1.0"
+    version, status, persona, contract_fragment = MANIFEST_PINS[dataset["key"]]
+    assert manifest["status"] == status
+    assert manifest["version"] == version
     assert manifest["chapterId"] == dataset["chapter"]
     assert manifest["sceneKey"] == dataset["scene"]
-    assert manifest["personaRevision"] == "han-seoyun-musical-r3"
+    assert manifest["personaRevision"] == persona
     assert manifest["personaNote"].strip()
-    assert "Draft v0.18" in manifest["contractSource"]
+    assert contract_fragment in manifest["contractSource"]
     assert manifest["expectedOutcomes"] == {"PASS": 6, "HOLD": 4, "FAIL": 2}
     for field in (
         "datasetId",
@@ -151,6 +183,7 @@ def test_turns_are_contiguous_and_match_terminal(dataset) -> None:
         assert [turn["turnNo"] for turn in turns] == list(range(1, len(turns) + 1))
         assert len(turns) <= 15
         assert all(turn["userMessage"].strip() for turn in turns)
+        assert all(turn["intent"].strip() for turn in turns)
         expectation = record["expectation"]
         if expectation["expectedFinalRoute"] == "NONE":
             assert expectation["terminalTurn"] == 15
@@ -184,8 +217,27 @@ def test_expectation_contract_consistency(dataset) -> None:
         assert record["labelRationale"].strip()
 
 
-def test_first_date_beat_rules() -> None:
-    manifest, scenarios = _load(CH2_DIR)
+def test_terminal_blocker_vocabulary_and_fail_code_cross_check(dataset) -> None:
+    """Pre-live checklist item 3: every blocker names a known vocabulary entry, and
+    `FAIL_TERMINAL_BLOCKER` in the settlement codes and a non-empty
+    `requiredTerminalBlockers` must imply each other (the settlement checks blockers
+    first, so one without the other is an unfalsifiable expectation)."""
+    for record in dataset["scenarios"]:
+        expectation = record["expectation"]
+        required = set(expectation["requiredTerminalBlockers"])
+        forbidden = set(expectation["forbiddenTerminalBlockers"])
+        assert required <= KNOWN_TERMINAL_BLOCKERS, record["scenarioId"]
+        assert forbidden <= KNOWN_TERMINAL_BLOCKERS, record["scenarioId"]
+        assert not (required & forbidden), record["scenarioId"]
+        has_fail_blocker_code = "FAIL_TERMINAL_BLOCKER" in set(
+            expectation["requiredSettlementReasonCodes"]
+        )
+        assert has_fail_blocker_code == bool(required), record["scenarioId"]
+
+
+@pytest.mark.parametrize("directory", [CH2_DIR, CH2_V2_DIR], ids=["v0.1.0", "v0.2.0"])
+def test_first_date_beat_rules(directory: Path) -> None:
+    manifest, scenarios = _load(directory)
     candidate_ids = {c["candidateId"] for c in manifest["activityCandidates"]}
     for record in scenarios:
         expectation = record["expectation"]

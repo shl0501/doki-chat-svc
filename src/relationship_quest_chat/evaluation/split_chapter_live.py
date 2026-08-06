@@ -169,17 +169,14 @@ class SplitChapterLiveEvaluationRunner:
         )
         model_configs = {
             role: model_registry.resolve(version)
-            for role, version in self._snapshot.manifest.model_config_versions
+            for role, version in self._model_config_versions()
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
         runtime = SplitChapterRuntime()
-        chapter = runtime.start(
-            request.run_id,
-            template=CoreChapterTemplate.bootstrap(),
-            initial_state=scenario.initial_state,
-        )
-        router = FinalProposalRouter()
+        chapter = self._start_chapter(runtime, request.run_id, scenario)
+        router = self._router()
+        meeting_context = self._meeting_context(scenario)
         history: tuple[ChatMessage, ...] = ()
         transcript: list[ChatMessage] = []
         result_by_turn: dict[int, dict[str, Any]] = {}
@@ -216,12 +213,12 @@ class SplitChapterLiveEvaluationRunner:
                 final_input = FinalDialoguePromptInput(
                     chapter_id=scenario.chapter_id,
                     scene_key=scenario.scene_key,
-                    meeting_context=scenario.meeting_context,
+                    meeting_context=meeting_context,
                     history=history,
                     user_proposal=turn.user_message,
                     outcome=chapter.settlement.outcome,
                     required_character_act=chapter.settlement.required_character_act,
-                    response_context=_response_context(chapter.settlement),
+                    response_context=self._response_context_for(chapter.settlement),
                 )
                 generated_final, trace_context = self._generate_final_observed(
                     request=request,
@@ -259,10 +256,13 @@ class SplitChapterLiveEvaluationRunner:
                 break
 
             history_before = history
+            chapter, beat_variant, todays_activity = self._resolve_beat_if_due(
+                runtime, chapter, turn.turn_no
+            )
             dialogue_input = DialoguePromptInput(
                 chapter_id=scenario.chapter_id,
                 scene_key=scenario.scene_key,
-                meeting_context=scenario.meeting_context,
+                meeting_context=meeting_context,
                 history=history_before,
                 current_user_message=turn.user_message,
             )
@@ -273,6 +273,8 @@ class SplitChapterLiveEvaluationRunner:
                 user_message=turn.user_message,
                 persona=persona,
                 prompt_input=dialogue_input,
+                beat_variant=beat_variant,
+                todays_activity=todays_activity,
             )
             if trace_context is not None:
                 trace_ids.append(trace_context.trace_id)
@@ -296,6 +298,7 @@ class SplitChapterLiveEvaluationRunner:
                 "route": decision.route.value,
                 "userMessage": turn.user_message,
                 "dialogue": generated_dialogue.dialogue,
+                "beatVariant": beat_variant,
                 "dialogueGeneration": _generated_dialogue_dict(generated_dialogue),
                 "assessment": None,
             }
@@ -307,7 +310,7 @@ class SplitChapterLiveEvaluationRunner:
                 prompt_input=AssessmentPromptInput(
                     chapter_id=scenario.chapter_id,
                     scene_key=scenario.scene_key,
-                    meeting_context=scenario.meeting_context,
+                    meeting_context=meeting_context,
                     history=history_before,
                     current_user_message=turn.user_message,
                     character_dialogue=generated_dialogue.dialogue,
@@ -343,7 +346,7 @@ class SplitChapterLiveEvaluationRunner:
         if chapter.settlement is None:
             raise ValueError("chapter did not settle")
 
-        evaluation = _evaluate_split_expectation(scenario, chapter)
+        evaluation = self._evaluate(scenario, chapter)
         if self._langfuse_gateway is not None and terminal_trace_context is not None:
             self._record_settlement_observed(
                 request=request,
@@ -443,6 +446,56 @@ class SplitChapterLiveEvaluationRunner:
             summary=summary,
         )
 
+    # ------------------------------------------------------------------
+    # Chapter hooks — the ch1 defaults below reproduce the original runner
+    # behavior byte-for-byte; a chapter-2 subclass overrides them without
+    # touching the shared turn loop, observability, or artifact plumbing.
+    # ------------------------------------------------------------------
+
+    def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
+        return tuple(self._snapshot.manifest.model_config_versions)
+
+    def _start_chapter(
+        self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
+    ) -> SplitChapterSnapshot:
+        return runtime.start(
+            run_id,
+            template=CoreChapterTemplate.bootstrap(),
+            initial_state=scenario.initial_state,
+        )
+
+    def _router(self) -> Any:
+        return FinalProposalRouter()
+
+    def _meeting_context(self, scenario: Any) -> Any:
+        return scenario.meeting_context
+
+    def _resolve_beat_if_due(
+        self,
+        runtime: SplitChapterRuntime,
+        chapter: SplitChapterSnapshot,
+        turn_no: int,
+    ) -> tuple[SplitChapterSnapshot, str | None, Any]:
+        return chapter, None, None
+
+    def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
+        return _response_context(settlement)
+
+    def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
+        return _evaluate_split_expectation(scenario, chapter)
+
+    def _call_budget(self, scenario: Any) -> SplitProviderCallBudget:
+        return split_provider_call_budget(scenario)
+
+    def _prompt_versions(self) -> dict[str, str]:
+        return dict(self._snapshot.manifest.prompt_versions)
+
+    def _runtime_config(self) -> dict[str, Any]:
+        return {
+            "contractVersion": self._snapshot.manifest.runtime_contract_version,
+            "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
+        }
+
     def _drain_assessment(
         self,
         *,
@@ -470,6 +523,8 @@ class SplitChapterLiveEvaluationRunner:
         user_message: str,
         persona: Any,
         prompt_input: DialoguePromptInput,
+        beat_variant: str | None = None,
+        todays_activity: Any = None,
     ) -> tuple[GeneratedDialogue, _TraceContext | None]:
         gateway = self._langfuse_gateway
         propagation = (
@@ -514,6 +569,8 @@ class SplitChapterLiveEvaluationRunner:
                 generated = self._pipeline.generate_dialogue(
                     persona=persona,
                     prompt_input=prompt_input,
+                    beat_variant=beat_variant,
+                    todays_activity=todays_activity,
                 )
                 if gateway is not None:
                     gateway.update_current_span(
@@ -844,20 +901,21 @@ class SplitChapterLiveEvaluationRunner:
             },
             "scenario": {
                 "id": scenario.scenario_id,
-                "meetingContext": scenario.meeting_context.value,
+                "meetingContext": (
+                    self._meeting_context(scenario).value
+                    if self._meeting_context(scenario) is not None
+                    else None
+                ),
                 "expectedOutcome": scenario.expectation.outcome.value,
                 "terminalTurn": scenario.expectation.terminal_turn,
             },
-            "runtime": {
-                "contractVersion": self._snapshot.manifest.runtime_contract_version,
-                "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
-            },
+            "runtime": self._runtime_config(),
             "persona": {
                 "revision": persona.revision,
                 "digest": persona.source_digest,
             },
             "prompts": {
-                "versions": dict(self._snapshot.manifest.prompt_versions),
+                "versions": self._prompt_versions(),
                 "langfuse": prompt_bindings,
             },
             "models": {
@@ -871,7 +929,7 @@ class SplitChapterLiveEvaluationRunner:
                 }
                 for role, config in model_configs.items()
             },
-            "callBudget": split_provider_call_budget(scenario).as_dict(),
+            "callBudget": self._call_budget(scenario).as_dict(),
         }
 
     def _write_artifacts(
@@ -1034,6 +1092,7 @@ def _assessment_dict(assessment: Any) -> dict[str, Any]:
                 "kind": candidate.kind.value,
                 "actor": candidate.actor.value,
                 "evidence": candidate.evidence,
+                "candidateId": candidate.candidate_id,
             }
             for candidate in assessment.topic_event_candidates
         ],

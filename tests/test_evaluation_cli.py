@@ -11,6 +11,9 @@ CHAPTER_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golde
 SPLIT_CHAPTER_DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
 )
+FIRST_DATE_DATASET_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
+)
 
 
 def test_validate_dataset_cli_returns_versioned_summary(capsys) -> None:
@@ -188,6 +191,47 @@ def test_run_split_chapter_live_reports_three_role_call_budget_without_execution
     assert output["models"]["ASSESSOR"]["reasoningEffort"] == "low"
     assert output["models"]["FINAL_DIALOGUE"]["reasoningEffort"] == "minimal"
     assert output["tracePlan"] == "ONE_TRACE_PER_USER_TURN_SHARED_SESSION"
+    assert not output_dir.exists()
+
+
+def test_run_first_date_live_reports_ch2_pins_and_budget_without_execution(
+    tmp_path: Path, capsys
+) -> None:
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-first-date-live",
+            "--dataset",
+            str(FIRST_DATE_DATASET_DIR),
+            "--scenario-id",
+            "first_date_before_show_hold_07",
+            "--run-id",
+            "first-date-dry-001",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["runStatus"] == "DRY_RUN"
+    assert output["chapterId"] == "FIRST_DATE_MUSICAL"
+    assert output["expectedOutcome"] == "HOLD"
+    assert output["callBudget"] == {
+        "normalDialogue": 3,
+        "assessment": 3,
+        "finalDialogue": 1,
+        "baseProviderCalls": 7,
+        "maximumProviderCallsWithRepair": 14,
+    }
+    assert output["personaRevision"] == "han-seoyun-musical-r4"
+    assert output["promptVersions"] == {
+        "DIALOGUE": "first-date-dialogue-writer-v1",
+        "ASSESSOR": "first-date-turn-assessor-v2",
+        "FINAL_DIALOGUE": "first-date-final-dialogue-writer-v1",
+    }
+    assert output["models"]["ASSESSOR"]["reasoningEffort"] == "low"
     assert not output_dir.exists()
 
 
