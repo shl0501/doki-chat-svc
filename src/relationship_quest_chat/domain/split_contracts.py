@@ -76,6 +76,33 @@ TURN_ASSESSMENT_JSON_SCHEMA: dict[str, Any] = {
     },
 }
 
+# Chapter 2 extends the topic event item with `candidateId` so USER/OPTION_SELECTED can
+# name the chosen activity candidate. The field is required-but-nullable (not optional)
+# because the provider schema is sent with strict structured output, and ch1's wire stays
+# byte-identical by keeping its own schema constant untouched.
+FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA: dict[str, Any] = {
+    **TURN_ASSESSMENT_JSON_SCHEMA,
+    "properties": {
+        **TURN_ASSESSMENT_JSON_SCHEMA["properties"],
+        "topicEventCandidates": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["activity", "kind", "actor", "evidence", "candidateId"],
+                "properties": {
+                    "activity": {"enum": [activity.value for activity in TopicActivity]},
+                    "kind": {"enum": [kind.value for kind in TopicEventKind]},
+                    "actor": {"enum": [actor.value for actor in TopicActor]},
+                    "evidence": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "candidateId": {"type": ["string", "null"], "maxLength": 64},
+                },
+            },
+        },
+    },
+}
+
 FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -106,6 +133,7 @@ _ASSESSMENT_FIELDS = frozenset(
     }
 )
 _TOPIC_EVENT_FIELDS = frozenset({"activity", "kind", "actor", "evidence"})
+_TOPIC_EVENT_FIELDS_WITH_CANDIDATE = _TOPIC_EVENT_FIELDS | {"candidateId"}
 _FINAL_DIALOGUE_FIELDS = frozenset(
     {"schemaVersion", "requiredCharacterAct", "dialogue"}
 )
@@ -172,6 +200,7 @@ class CharacterDialogueValidator:
         *,
         required_speech_level: SpeechLevel | None = None,
         forbid_final_proposal: bool = True,
+        future_signal_required: bool = False,
     ) -> str:
         root = _object(payload, "$", "DIALOGUE_ROOT_INVALID")
         _exact_fields(root, _DIALOGUE_FIELDS, "$")
@@ -182,11 +211,17 @@ class CharacterDialogueValidator:
             validator=self._legacy_validator,
             required_speech_level=required_speech_level,
         )
-        if forbid_final_proposal and _contains_character_final_proposal(dialogue):
+        if forbid_final_proposal and _contains_character_final_proposal(
+            dialogue, future_signal_required=future_signal_required
+        ):
             _fail(
                 "CHARACTER_FINAL_PROPOSAL_FORBIDDEN",
                 "$.dialogue",
-                "normal first-meeting dialogue cannot initiate a follow-up date",
+                (
+                    "normal dialogue cannot propose a future date"
+                    if future_signal_required
+                    else "normal first-meeting dialogue cannot initiate a follow-up date"
+                ),
             )
         return dialogue
 
@@ -237,7 +272,9 @@ class TurnAssessmentValidator:
                     "impact evidence must be an exact substring of the user message",
                 )
         topic_events = self._topic_events(
-            root["topicEventCandidates"], character_dialogue=character_source
+            root["topicEventCandidates"],
+            character_dialogue=character_source,
+            user_message=user_source,
         )
         return TurnAssessment(
             impacts=relationship.impacts,
@@ -248,7 +285,7 @@ class TurnAssessmentValidator:
         )
 
     def _topic_events(
-        self, value: object, *, character_dialogue: str
+        self, value: object, *, character_dialogue: str, user_message: str
     ) -> tuple[TopicEventCandidate, ...]:
         values = _list(value, "$.topicEventCandidates")
         if len(values) > 3:
@@ -261,26 +298,77 @@ class TurnAssessmentValidator:
         for index, raw in enumerate(values):
             path = f"$.topicEventCandidates[{index}]"
             candidate = _object(raw, path, "TOPIC_EVENT_INVALID")
-            _exact_fields(candidate, _TOPIC_EVENT_FIELDS, path)
+            fields = frozenset(candidate)
+            if fields not in (_TOPIC_EVENT_FIELDS, _TOPIC_EVENT_FIELDS_WITH_CANDIDATE):
+                _fail(
+                    "UNKNOWN_FIELD",
+                    path,
+                    f"missing={sorted(_TOPIC_EVENT_FIELDS - fields)}, "
+                    f"unknown={sorted(fields - _TOPIC_EVENT_FIELDS_WITH_CANDIDATE)}",
+                )
             try:
                 activity = TopicActivity(candidate["activity"])
                 kind = TopicEventKind(candidate["kind"])
                 actor = TopicActor(candidate["actor"])
             except (TypeError, ValueError):
                 _fail("TOPIC_EVENT_INVALID", path, "activity, kind, or actor is invalid")
+            raw_candidate_id = candidate.get("candidateId")
             evidence = _bounded_text(candidate["evidence"], f"{path}.evidence", 160)
-            if evidence not in character_dialogue:
-                _fail(
-                    "TOPIC_EVIDENCE_NOT_GROUNDED",
-                    f"{path}.evidence",
-                    "topic evidence must be an exact substring of character dialogue",
-                )
+            if kind is TopicEventKind.OPTION_SELECTED:
+                # The one USER-authored topic event: the user names a chapter activity
+                # candidate, so the evidence lives in the user message and candidateId
+                # must carry the chosen id. Catalog membership stays with the topic
+                # engine (an out-of-catalog id is a non-event, not a wire violation).
+                if actor is not TopicActor.USER:
+                    _fail(
+                        "TOPIC_EVENT_INVALID",
+                        f"{path}.actor",
+                        "OPTION_SELECTED actor must be USER",
+                    )
+                if (
+                    not isinstance(raw_candidate_id, str)
+                    or not raw_candidate_id.strip()
+                    or len(raw_candidate_id.strip()) > 64
+                ):
+                    _fail(
+                        "TOPIC_EVENT_INVALID",
+                        f"{path}.candidateId",
+                        "OPTION_SELECTED requires candidateId as a 1..64 character string",
+                    )
+                candidate_id: str | None = raw_candidate_id.strip()
+                if evidence not in user_message:
+                    _fail(
+                        "TOPIC_EVIDENCE_NOT_GROUNDED",
+                        f"{path}.evidence",
+                        "topic evidence must be an exact substring of the user message",
+                    )
+            else:
+                if actor is not TopicActor.CHARACTER:
+                    _fail(
+                        "TOPIC_EVENT_INVALID",
+                        f"{path}.actor",
+                        "character disclosure topic actor must be CHARACTER",
+                    )
+                if raw_candidate_id is not None:
+                    _fail(
+                        "TOPIC_EVENT_INVALID",
+                        f"{path}.candidateId",
+                        "candidateId must be null unless kind is OPTION_SELECTED",
+                    )
+                candidate_id = None
+                if evidence not in character_dialogue:
+                    _fail(
+                        "TOPIC_EVIDENCE_NOT_GROUNDED",
+                        f"{path}.evidence",
+                        "topic evidence must be an exact substring of character dialogue",
+                    )
             parsed.append(
                 TopicEventCandidate(
                     activity=activity,
                     kind=kind,
                     actor=actor,
                     evidence=evidence,
+                    candidate_id=candidate_id,
                 )
             )
         return tuple(parsed)
@@ -403,7 +491,9 @@ def _common_dialogue_validation(
         _fail(issue.code, issue.path, issue.message)
 
 
-def _contains_character_final_proposal(dialogue: str) -> bool:
+def _contains_character_final_proposal(
+    dialogue: str, *, future_signal_required: bool = False
+) -> bool:
     for raw_sentence in _SENTENCE.findall(dialogue):
         sentence = raw_sentence.strip()
         if not sentence or not _INVITATION.search(sentence):
@@ -411,7 +501,13 @@ def _contains_character_final_proposal(dialogue: str) -> bool:
         future = bool(_FUTURE.search(sentence))
         together = bool(_TOGETHER.search(sentence))
         activity = bool(_DATE_ACTIVITY.search(sentence))
-        if (future and (together or activity)) or (together and activity):
+        if future_signal_required:
+            # Chapters that ARE a date (ch2+): only a future-dated invitation is a
+            # proposal. "오늘 같이 보는 공연" is the scene itself, and live fail_11
+            # showed "받아들였나 봐요" tripping the ch1 together+activity branch.
+            if future and (together or activity):
+                return True
+        elif (future and (together or activity)) or (together and activity):
             return True
     return False
 
@@ -481,6 +577,7 @@ __all__ = [
     "CHARACTER_DIALOGUE_SCHEMA_VERSION",
     "FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA",
     "FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION",
+    "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA",
     "TURN_ASSESSMENT_JSON_SCHEMA",
     "BeatDialogueGuard",
     "CharacterDialogueValidator",

@@ -6,13 +6,19 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.split_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
     TURN_ASSESSMENT_JSON_SCHEMA,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
-from relationship_quest_chat.domain.topic.models import MUSICAL_PREFERENCE_DISCLOSED
+from relationship_quest_chat.domain.topic.engine import TopicEventEngine
+from relationship_quest_chat.domain.topic.models import (
+    MUSICAL_PREFERENCE_DISCLOSED,
+    TopicEventKind,
+    TopicEventLedger,
+)
 
 
 def _assessment_payload() -> dict[str, object]:
@@ -80,6 +86,59 @@ def test_normal_dialogue_allows_character_preference_disclosure() -> None:
     assert dialogue == "저는 작은 극장에서 보는 창작 뮤지컬을 좋아해요."
 
 
+@pytest.mark.parametrize(
+    "dialogue",
+    [
+        # Live fail_11 abort fixture (2026-08-06): "받아들였나 봐요" is not an
+        # invitation, and today's shared show is the ch2 scene itself.
+        (
+            "아, 농담이셨어요? 제가 오늘 당신이랑 같이 보는 공연이라 잘 시작하고 "
+            "싶은 마음에 너무 진지하게 받아들였나 봐요. 기분 상하게 하려던 건 "
+            "아니었어요."
+        ),
+        # The repair attempt of the same live turn ("데이트" is also activity vocab).
+        (
+            "아, 농담이셨어요? 제가 오늘 당신이랑 같이 보는 첫 데이트라 잘 시작하고 "
+            "싶은 마음에 너무 진지하게 받아들였나 봐요."
+        ),
+        # Same-scene entry language from the same live run.
+        (
+            "우리가 같이 보기로 고른 달빛 도서관, 이제 들어가서 함께 즐겨볼까요?"
+        ),
+    ],
+)
+def test_first_date_normal_dialogue_allows_same_scene_watch_language(
+    dialogue: str,
+) -> None:
+    assert (
+        CharacterDialogueValidator().validate(
+            {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+            future_signal_required=True,
+        )
+        == dialogue
+    )
+
+
+@pytest.mark.parametrize(
+    "dialogue",
+    [
+        "다음 주에 저랑 같이 뮤지컬 한 편 더 보러 가실래요?",
+        "이번 주말에 같이 저녁 먹으러 가요.",
+        "언제 한번 같이 전시 보러 갈래요?",
+    ],
+)
+def test_first_date_normal_dialogue_still_rejects_future_date_proposals(
+    dialogue: str,
+) -> None:
+    with pytest.raises(SplitOutputValidationError) as captured:
+        CharacterDialogueValidator().validate(
+            {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+            future_signal_required=True,
+        )
+
+    assert captured.value.codes == ("CHARACTER_FINAL_PROPOSAL_FORBIDDEN",)
+
+
 def test_assessment_is_grounded_and_derives_topic_event() -> None:
     assessment = TurnAssessmentValidator().validate(
         _assessment_payload(),
@@ -113,6 +172,179 @@ def test_assessment_rejects_ungrounded_topic_evidence() -> None:
         )
 
     assert captured.value.codes == ("TOPIC_EVIDENCE_NOT_GROUNDED",)
+
+
+_CH2_USER_MESSAGE = "오늘은 달빛 도서관으로 볼래요."
+_CH2_CHARACTER_DIALOGUE = "그럼 그 작품으로 입장할까요? 저도 그쪽이 끌렸어요."
+
+
+def _ch2_option_selected_payload() -> dict[str, object]:
+    return {
+        "schemaVersion": "turn-assessment-v1",
+        "impacts": [],
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": [
+            {
+                "activity": "MUSICAL",
+                "kind": "OPTION_SELECTED",
+                "actor": "USER",
+                "evidence": "달빛 도서관으로 볼래요",
+                "candidateId": "moonlight-library",
+            }
+        ],
+        "meaningful": False,
+    }
+
+
+def test_assessment_accepts_option_selected_grounded_in_user_message() -> None:
+    assessment = TurnAssessmentValidator().validate(
+        _ch2_option_selected_payload(),
+        user_message=_CH2_USER_MESSAGE,
+        character_dialogue=_CH2_CHARACTER_DIALOGUE,
+    )
+
+    candidate = assessment.topic_event_candidates[0]
+    assert candidate.kind is TopicEventKind.OPTION_SELECTED
+    assert candidate.candidate_id == "moonlight-library"
+
+
+def test_assessment_rejects_option_selected_without_candidate_id() -> None:
+    payload = _ch2_option_selected_payload()
+    del payload["topicEventCandidates"][0]["candidateId"]
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            payload,
+            user_message=_CH2_USER_MESSAGE,
+            character_dialogue=_CH2_CHARACTER_DIALOGUE,
+        )
+
+    assert captured.value.codes == ("TOPIC_EVENT_INVALID",)
+
+
+def test_assessment_rejects_option_selected_evidence_not_in_user_message() -> None:
+    payload = _ch2_option_selected_payload()
+    payload["topicEventCandidates"][0]["evidence"] = "그럼 그 작품으로 입장할까요?"
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            payload,
+            user_message=_CH2_USER_MESSAGE,
+            character_dialogue=_CH2_CHARACTER_DIALOGUE,
+        )
+
+    assert captured.value.codes == ("TOPIC_EVIDENCE_NOT_GROUNDED",)
+
+
+def test_assessment_rejects_option_selected_with_character_actor() -> None:
+    payload = _ch2_option_selected_payload()
+    payload["topicEventCandidates"][0]["actor"] = "CHARACTER"
+    payload["topicEventCandidates"][0]["evidence"] = "그럼 그 작품으로 입장할까요?"
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            payload,
+            user_message=_CH2_USER_MESSAGE,
+            character_dialogue=_CH2_CHARACTER_DIALOGUE,
+        )
+
+    assert captured.value.codes == ("TOPIC_EVENT_INVALID",)
+
+
+def test_assessment_rejects_candidate_id_on_character_disclosure() -> None:
+    payload = _assessment_payload()
+    payload["topicEventCandidates"][0]["candidateId"] = "moonlight-library"
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            payload,
+            user_message="뮤지컬은 어떤 점이 좋아요? 왜 좋아하는지 궁금해요.",
+            character_dialogue="저는 작은 극장의 뮤지컬을 좋아해요.",
+        )
+
+    assert captured.value.codes == ("TOPIC_EVENT_INVALID",)
+
+
+def test_assessment_accepts_null_candidate_id_on_character_disclosure() -> None:
+    payload = _assessment_payload()
+    payload["topicEventCandidates"][0]["candidateId"] = None
+
+    assessment = TurnAssessmentValidator().validate(
+        payload,
+        user_message="뮤지컬은 어떤 점이 좋아요? 왜 좋아하는지 궁금해요.",
+        character_dialogue="저는 작은 극장의 뮤지컬을 좋아해요.",
+    )
+
+    candidate = assessment.topic_event_candidates[0]
+    assert candidate.candidate_id is None
+    assert candidate.derived_key == MUSICAL_PREFERENCE_DISCLOSED
+
+
+def test_ch2_assessment_schema_extends_topic_items_with_nullable_candidate_id() -> None:
+    ch1_item = TURN_ASSESSMENT_JSON_SCHEMA["properties"]["topicEventCandidates"]["items"]
+    assert "candidateId" not in ch1_item["properties"]
+    assert set(ch1_item["required"]) == {"activity", "kind", "actor", "evidence"}
+
+    ch2_item = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA["properties"][
+        "topicEventCandidates"
+    ]["items"]
+    assert set(ch2_item["required"]) == {
+        "activity",
+        "kind",
+        "actor",
+        "evidence",
+        "candidateId",
+    }
+    assert ch2_item["properties"]["candidateId"]["type"] == ["string", "null"]
+    assert ch2_item["additionalProperties"] is False
+
+
+def test_option_selected_round_trips_from_wire_to_topic_ledger() -> None:
+    assessment = TurnAssessmentValidator().validate(
+        _ch2_option_selected_payload(),
+        user_message=_CH2_USER_MESSAGE,
+        character_dialogue=_CH2_CHARACTER_DIALOGUE,
+    )
+
+    ledger = TopicEventEngine().apply(
+        run_id="run-ch2-wire",
+        turn_no=1,
+        ledger=TopicEventLedger(run_id="run-ch2-wire"),
+        candidates=assessment.topic_event_candidates,
+        character_dialogue=_CH2_CHARACTER_DIALOGUE,
+        user_message=_CH2_USER_MESSAGE,
+        allowed_candidate_ids=frozenset({"moonlight-library", "glass-city"}),
+    )
+
+    record = ledger.records[0]
+    assert record.kind is TopicEventKind.OPTION_SELECTED
+    assert record.candidate_id == "moonlight-library"
+    assert record.evidence == "달빛 도서관으로 볼래요"
+
+
+def test_option_selected_outside_catalog_validates_but_does_not_become_an_event() -> None:
+    payload = _ch2_option_selected_payload()
+    payload["topicEventCandidates"][0]["candidateId"] = "phantom-of-nowhere"
+
+    assessment = TurnAssessmentValidator().validate(
+        payload,
+        user_message=_CH2_USER_MESSAGE,
+        character_dialogue=_CH2_CHARACTER_DIALOGUE,
+    )
+
+    ledger = TopicEventEngine().apply(
+        run_id="run-ch2-wire",
+        turn_no=1,
+        ledger=TopicEventLedger(run_id="run-ch2-wire"),
+        candidates=assessment.topic_event_candidates,
+        character_dialogue=_CH2_CHARACTER_DIALOGUE,
+        user_message=_CH2_USER_MESSAGE,
+        allowed_candidate_ids=frozenset({"moonlight-library", "glass-city"}),
+    )
+
+    assert ledger.records == ()
+    assert ledger.processed_turns == 1
 
 
 def test_reason_axis_violation_message_names_reason_and_allowed_axes() -> None:

@@ -183,6 +183,12 @@ class SplitModelPipeline:
                 # that is about to start). BeatDialogueGuard below is the beat-specific
                 # check instead.
                 forbid_final_proposal=beat_variant is None,
+                # Chapters that are themselves a date (ch2+) legitimately talk about
+                # watching today's show together; only future-dated invitations are
+                # proposals there (live fail_11 abort, 2026-08-06).
+                future_signal_required=(
+                    self._contract.dialogue_policy_id != "first-meeting-v1"
+                ),
             )
             if beat_variant is not None:
                 if todays_activity is None:
