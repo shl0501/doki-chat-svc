@@ -38,9 +38,10 @@
 14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
     논의한다.
 15. 챕터 계약은 7-슬롯 골격(`ChapterContract`/`GateTable`)으로 일반화됐고, 챕터 2
-    `FIRST_DATE_MUSICAL`(`ACQUAINTANCE → FLIRTING`, 뮤지컬 공연장, 고정 beat `SHOW_BEGINS`)이
-    stub adapter 기준 로컬 runtime까지 구현됐다(`docs/specs/07-...-sdd-v1.md`). live 검증·
-    Langfuse mirror는 별도 승인된 Phase D다.
+    `FIRST_DATE_MUSICAL`(`ACQUAINTANCE → FLIRTING`, 뮤지컬 공연장, 고정 beat `SHOW_BEGINS`)은
+    Phase D(2026-08-06)에서 live 검증까지 완료됐다 — Golden v0.2.0 12개 전부 완주, beat
+    해석 12/12 설계 일치, outcome 9/12(경계 이탈 3건은 assessor v1 분류 클래스, §8 Phase D
+    결과 참조). ch2 일반 턴의 선제 제안 guard는 미래 신호 조건부다(P0b).
 16. 챕터 3 `SOME_DATE_EVENING_WALK`(`FLIRTING → DATING`, 저녁 산책로, 사용자 전용 고백)은
     PRD v0.18 초기 계약과 draft Golden까지 존재하고 runtime은 미구현이다. persona는
     r4(ByStage 단일 스키마)가 split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된
@@ -105,8 +106,9 @@ OR distinct positive reasons < 2
 meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
 있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
 `first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
-Golden `core-split-chapter-golden-v5.1.0`(baseline)과 `v5.2.0`(문체·커버리지 확장),
-`v5.3.0`(v5.2.0 동일 콘텐츠, persona r4 re-pin — 현행 loader pin, live 재검증은 Phase D)이다.
+Golden `core-split-chapter-golden-v5.3.1`(v5.3.0과 시나리오 byte-동일, assessor v2 pin
+재발급 — 현행 loader pin)이다. v5.1.0/v5.2.0(r3)과 v5.3.0(r4·assessor v1)은 역사
+자료로 보존한다.
 
 정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
 넘기지 않는다. PASS completion은 다음 순서를 기록한다.
@@ -131,7 +133,9 @@ NEXT_DATE_CONFIRMED:MUSICAL
 ### 4.2 Async assessment
 
 - schema: `turn-assessment-v1`
-- prompt: `first-meeting-turn-assessor-v1`
+- prompt: `first-meeting-turn-assessor-v2`(2026-08-06 승격 — near-output
+  REASON_AXIS_MATRIX. 챕터 2는 `first-date-turn-assessor-v2`: 행렬 + 장면 운영
+  질문·단일 톤 감탄 반복 무변화 규칙)
 - model config: `assessor-gemini-3-6-flash-low-v1`
 - 출력: impacts, flagCandidates, blockerCandidates, topicEventCandidates, meaningful
 - dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
@@ -182,21 +186,29 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `data/personas/han-seoyun-musical-r4.json`
   - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
 - `src/relationship_quest_chat/evaluation/first_date_golden_loader.py`
-  - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates)과 stub 로컬 replay
+  - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates), manifest hash,
+    `FAIL_TERMINAL_BLOCKER` ⇔ requiredTerminalBlockers 상호 함의 검증
+- `src/relationship_quest_chat/evaluation/first_date_chapter_live.py`
+  - 챕터 2 live runner — ch1 runner의 챕터 hook 일반화 위에 beat 해석·라우터 레지스트리·
+    ch2 envelope 평가를 얹음. CLI `run-first-date-live`(기본 dry-run)
+- `src/relationship_quest_chat/adapters/observability/langfuse_first_date_prompt.py`
+  - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수)
+- `data/evaluation/core-first-date-golden-v0.2.0/`
+  - 챕터 2 Golden 현행(r4 pin, hold_08·hold_10 envelope 보강). v0.1.0은 불변 보존
 
 ## 6. 현재 검증 상태
 
 ```bash
 uv run pytest -q
-# 277 passed
+# 317 passed
 
 uv run ruff check .
 # All checks passed
 ```
 
-277개 중 33개는 챕터 2 Golden(`core-first-date-golden-v0.1.0`) 12개 시나리오의 라우팅·beat
-해석·phase-gate 정산·15턴 무제안 HOLD를 stub adapter로 로컬 재현하는
-`tests/test_first_date_replay.py`다. live provider는 호출하지 않았다(§8 Phase D).
+replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
+OPTION_SELECTED wire 왕복(validator→engine→ledger), ch2 runner stub 완주, first-date
+prompt mirror의 컴파일 byte-일치까지 고정한다.
 
 핵심 테스트는 다음을 고정한다.
 
@@ -248,6 +260,12 @@ fixture로 고정했으며, 수정 직후 v5.2 fail_09가 첫 시도에 완주�
 outcome·Golden 일치로 완결됐다. 정본은
 `docs/evaluations/split-v51-v52-full-live-20260805.md`다.
 
+2026-08-06 Phase D에서 ch1 v5.3.0(persona r4) 전체 14개를 label `split-runtime-r4`로 live
+재실행해 14/14 outcome·Golden 일치, 중단 0을 확인했다 — persona ByStage 재구조화는 ch1
+거동을 바꾸지 않으며 v5.3.0이 현행 baseline이다. 같은 날 ch2 v0.2.0 12개를 최초 live
+실행했다(완주 12/12, outcome 9/12, beat 12/12, `ACCEPT` session score 실기록). 정본은
+`docs/evaluations/phase-d-ch1-v53-ch2-v02-live-20260806.md`다.
+
 ## 7. Langfuse와 Golden의 현재 상태
 
 기존 Langfuse prompt mirror, Chapter Golden v1~v4, live runner는 모두 결합형
@@ -289,16 +307,23 @@ scenario가 byte-동일하고 manifest의 personaRevision(r4)·chapterTemplateVe
 re-pin이다 — persona ByStage 재구조화 이후 split loader가 로드하는 유일한 ch1 버전이며,
 r3 시대 live 기록(v5.1/v5.2 스윕)과의 비교 재검증이 Phase D다.
 
-챕터 2·3 draft Golden도 repository에 존재한다: `core-first-date-golden-v0.1.0`과
-`core-some-date-golden-v0.1.0`(각 12개, PASS 6/HOLD 4/FAIL 2, status DRAFT_PRE_RUNTIME,
-PRD v0.18 계약 기반, 참고 정본은 `docs/superpowers/specs/2026-08-05-chapter-2-3-golden-scenarios-design.md`).
-구조 검증은 `tests/test_chapter_draft_golden_datasets.py`가 고정한다. 챕터 2 dataset은 아직
-persona r3를 pin하므로 live 전 r4 기준 v0.2.0 재발급이 필요하다(SDD 07 §13).
+챕터 2 Golden 현행은 `core-first-date-golden-v0.2.0`(r4 pin, DRAFT_PRODUCT_CANDIDATE,
+hold_08·hold_10 envelope 보강, 2026-08-06 live 1회 완료)이다. v0.1.0(r3, DRAFT_PRE_RUNTIME)과
+`core-some-date-golden-v0.1.0`(챕터 3, 미구현)은 역사 자료로 불변 보존하며
+`tests/test_chapter_draft_golden_datasets.py`가 세 dataset 모두의 구조를 고정한다. live에서
+hold_08(HOLD→PASS)·hold_10(HOLD→FAIL)은 assessor v1의 meaningfulness 과대 credit 때문에
+2/2 재현되는 systematic 이탈로 판정됐다 — envelope 재저작보다 assessor candidate 검증이
+선행돼야 한다(평가 문서 §5).
 
-**Langfuse에는 이 세션 산출물이 아직 없다**: first-date managed prompt 3종, v5.3.0 mirror,
-챕터 2·3 dataset mirror 모두 미등록이며 Phase D에서 wire 왕복 검증과 함께 올린다. 현재
-Langfuse에 있는 것은 ch1 v5.0~v5.2 DEV mirror, split prompt 3종(`split-runtime-v1` +
-`split-assessor-v2-candidate` label), 결합형 시절 자산뿐이다.
+**Langfuse 등록 상태(2026-08-06 승격 후)**: 현행 기본 label은 **`split-runtime-v2`**
+(ch1 3종 v5 + first-date 3종 v4, 모두 persona r4 + assessor v2 wire, 왕복 검증·기본값
+경로 smoke 완료)다. 역사 label: `split-runtime-v1`(r3·assessor v1), `split-runtime-r4`
+(r4·assessor v1), `split-assessor-v2-r4`/`first-date-assessor-v2-candidate`(승격 전 A/B),
+`split-assessor-v2-candidate`(r3 시절) — 전부 이동·삭제 금지. dataset mirror는 ch1
+v5.0~v5.3 및 `core-first-meeting-split-chapter-golden-v5-3-1-dev`,
+`core-first-date-split-chapter-golden-v0-2-0-dev`까지 있다. `chapter_final_character_act`
+score config는 `ACCEPT`(value=4) 포함 신규 config로 재발급됐고 구 config는 복원 가능한
+archive 상태다. 챕터 3 dataset mirror는 미등록이다.
 
 기존 자료:
 
@@ -311,6 +336,8 @@ Langfuse에 있는 것은 ch1 v5.0~v5.2 DEV mirror, split prompt 3종(`split-run
 - `docs/evaluations/split-golden-v5.2-authoring-20260805.md`
 - `docs/evaluations/split-v51-v52-full-live-20260805.md`
 - `docs/evaluations/assessor-v2-candidate-20260805.md`
+- `docs/evaluations/phase-d-ch1-v53-ch2-v02-live-20260806.md`
+- `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
 
 ## 8. 다음 작업 순서
 
@@ -323,15 +350,21 @@ validator 한 변수만 수정했다. 명시적 거절 표현이 defer-token보�
 첫 시도에 완주했다. final writer의 시한부 핑계형 DECLINE 톤은 P1 사람 review 뒤 필요 시
 별도 변수로 다룬다.
 
-### P0 — assessor contract candidate (2026-08-05 검증 완료, 승격 대기)
+### P0 — assessor v2 (2026-08-06 챕터 교차 전체 검증 후 같은 날 승격 완료)
 
-`first-meeting-turn-assessor-v2` candidate(출력 직전 REASON_AXIS_MATRIX — rules에서 결정론
-파생, 금지 축 명시)와 위반 위치·원인을 포함한 repair 강화를 label
-`split-assessor-v2-candidate`로 PASS/HOLD 각 3회 검증했다. assessment 최초 시도 유효
-30/30(baseline 91.7%), invalid mapping 중단 0건, hold_07 첫 질문 positive 3/3(기존 2/6).
-유일한 중단 1건은 dialogue writer 쪽 기존 클래스였다. 기본값은 아직 v1이며, 승격(상수 전환 +
-dataset pin 재발급)은 P2 전체 반복을 candidate로 수행한 뒤 결정한다. 정본은
-`docs/evaluations/assessor-v2-candidate-20260805.md`다.
+`first-meeting-turn-assessor-v2`(near-output REASON_AXIS_MATRIX)를 ch1 v5.3.0 전체 14개에,
+신규 `first-date-turn-assessor-v2`(v1 + 과대 credit 2클래스 무변화 명시 — 장면 운영 질문,
+단일 톤 감탄 반복)를 ch2 v0.2.0 전체 12개에 각각 단일 변수로 걸어 당일 v1 스윕과 비교했다.
+결과: ch1 14/14 outcome·Golden 동급 유지(hold_07 안정), **ch2 outcome 9/12 → 11/12**
+(systematic이던 hold_08 해소, hold_10은 readiness 절반 해소·호감 여지 부재만 잔존 = 순수
+envelope 문제). 유효성은 소폭 하락(중단 4/28, 전부 retry 회복 — evidence 복사·actor 라벨
+클래스). 사용자 결정으로 같은 날 승격했다: `DEFAULT_ASSESSOR_PROMPT_VERSION`/
+`DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION`이 v2를 가리키고(컴파일러·CLI·gateway 기본값),
+ch1 dataset pin은 `core-split-chapter-golden-v5.3.1`(assessor v2 pin, 시나리오 byte-동일)로
+재발급했으며, 승격 wire는 Langfuse 기본 label `split-runtime-v2`(ch1 3종 v5, ch2 3종 v4)로
+등록·왕복 검증 후 양 챕터 기본값 경로 live smoke(hold_07 각 1건, Golden PASS)까지 확인했다.
+정본은 `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
+(1차 candidate 검증은 `docs/evaluations/assessor-v2-candidate-20260805.md`).
 
 ### P1 — 사람 대화 품질 검토
 
@@ -355,21 +388,35 @@ live 구조가 검증된 뒤에만 `dialogue_turns`, `turn_assessments`, `relati
 assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggregate projector는
 `assessed_through_turn` optimistic lock을 사용한다.
 
-### Phase D — 챕터 2 live 승격 + 챕터 1 v5.3.0(r4) 전체 재검증 (별도 승인)
+### Phase D — 챕터 2 live 승격 + 챕터 1 v5.3.0(r4) 전체 재검증 (2026-08-06 완료)
 
-챕터 계약 일반화와 챕터 2 stub runtime(`docs/specs/07-...-sdd-v1.md`)은 로컬 replay까지만
-검증됐다. live 호출·Langfuse mirror는 사용자의 별도 승인 이후에만 진행한다.
+5개 항목 모두 수행했다. 정본은 `docs/evaluations/phase-d-ch1-v53-ch2-v02-live-20260806.md`.
 
-1. 챕터 1 `core-split-chapter-golden-v5.3.0`(persona r4 re-pin) 전체를 live 재실행해 persona
-   ByStage 재구조화가 실제 대사 품질·outcome을 바꾸지 않는지 r3 baseline과 비교한다.
-2. `OPTION_SELECTED`의 JSON-schema/validator 배선(`candidateId` 필드, `userMessage` grounding)을
-   먼저 메운다(SDD 07 §13 item 6) — 이것 없이는 챕터 2 assessor의 topic event가 실제로 검증되지
-   않는다.
-3. 챕터 2 Golden(`core-first-date-golden-v0.1.0`, 12개) smoke → 전체 live. dataset을 r4 기준으로
-   재pin하거나 새 버전으로 올린다(SDD 07 §13 item 8).
-4. Langfuse mirror(챕터 2 prompt 3종 + v5.3.0), dry-run과 call budget을 live 호출 전에 확인한다.
-5. `chapter_final_character_act`의 `ACCEPT` 세션 score가 챕터 2 live run에서 실제로 기록되는지
-   확인한다(현재는 score config만 준비된 상태).
+1. ch1 v5.3.0 전체 14개 live: 14/14 outcome·Golden 일치, 중단 0 — persona r4는 ch1 거동을
+   바꾸지 않음. v5.3.0이 현행 baseline.
+2. `OPTION_SELECTED` wire(candidateId + userMessage grounding + 왕복 테스트) 선행 배선 후
+   live에서 실증(assessor가 candidateId 실제 산출, beat 12/12 설계 일치).
+3. ch2 Golden v0.2.0 재발급 후 smoke → 전체 12개 live 완주. outcome 9/12 — 이탈 3건 중
+   hold_08·hold_10은 assessor v1 과대 credit의 systematic 클래스(2/2 재현), pass_06은
+   호감 공개 변동의 확률적 클래스(retry PASS).
+4. Langfuse mirror(first-date 3종 + ch1 r4 wire, label `split-runtime-r4`)·dataset 2종·score
+   config 재발급, 전부 wire 왕복 검증.
+5. `chapter_final_character_act`의 `ACCEPT` 세션 score 실기록 확인(API 재조회로 로컬 일치).
+
+발견·수정한 시스템 결함 1건(P0b): ch1 튜닝 lexical guard가 ch2 정당 대사("같이 보는
+공연… 받아들였나 봐요")를 차단해 fail_11이 중단 — ch2+에서는 미래 신호가 있는 초대만
+차단하도록 `future_signal_required`를 추가하고 live 실패 대사를 회귀 fixture로 고정, retry
+첫 시도 완주.
+
+### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
+
+1. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
+   추가만 남음(hold_08에서 검증된 패턴). ch2 Golden v0.3.0 재발급 사이클에서 처리.
+2. fail_11 blocker envelope: outcome은 불변이므로 `HOSTILITY_UNRESOLVED` 특정 요구를
+   "적대 계열 1개 이상"으로 완화할지 저작 결정(같은 v0.3.0 사이클).
+3. P1 사람 review: fail_11 초회의 후보 밖 작품 grounding 위반, pass_05/06의 호감 공개
+   변동("몽글몽글" 미기록 사례) transcript 포함.
+4. P2 반복(3회)에서 v2의 유효성 중단률(evidence 복사·actor 라벨 클래스)을 계측한다.
 
 ## 9. 알려진 제한과 함정
 
@@ -378,7 +425,9 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 2. provider는 stream으로 JSON을 수신하고 TTFT를 측정하지만 현재 application은 전체 JSON을
    조립·검증한 뒤 원자적으로 반환한다. 클라이언트 token relay는 미구현이다.
 3. normal dialogue proactive-offer guard는 명백한 문장을 막는 방어선이지 완전한 semantic judge가
-   아니다. Golden의 `character_proactive_offer_rate=0` 검증이 함께 필요하다.
+   아니다. Golden의 `character_proactive_offer_rate=0` 검증이 함께 필요하다. ch2+에서는
+   미래 신호 조건부(`future_signal_required`)다 — 데이트 장면 자체의 "같이 봐요" 어휘를
+   ch1 규칙으로 다시 조이면 P0b 오탐이 재발한다.
 4. assessor가 비동기여도 final proposal 시에는 cutoff까지 반드시 기다려야 한다. timeout 때
    추정 state로 PASS시키면 안 된다.
 5. final proposal 자체를 일반 assessment에 넣거나 긍정 delta로 readiness를 넘기면 안 된다.
