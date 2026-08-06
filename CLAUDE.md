@@ -1,6 +1,6 @@
 # Relationship Quest Chat — Claude 인수인계
 
-- 기준일: 2026-08-05
+- 기준일: 2026-08-06
 - 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
 - 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
 - 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.19
@@ -41,6 +41,10 @@
     `FIRST_DATE_MUSICAL`(`ACQUAINTANCE → FLIRTING`, 뮤지컬 공연장, 고정 beat `SHOW_BEGINS`)이
     stub adapter 기준 로컬 runtime까지 구현됐다(`docs/specs/07-...-sdd-v1.md`). live 검증·
     Langfuse mirror는 별도 승인된 Phase D다.
+16. 챕터 3 `SOME_DATE_EVENING_WALK`(`FLIRTING → DATING`, 저녁 산책로, 사용자 전용 고백)은
+    PRD v0.18 초기 계약과 draft Golden까지 존재하고 runtime은 미구현이다. persona는
+    r4(ByStage 단일 스키마)가 split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된
+    레거시 결합형 파이프라인 전용으로만 로드된다.
 
 ## 2. 현재 파이프라인
 
@@ -101,7 +105,8 @@ OR distinct positive reasons < 2
 meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
 있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
 `first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
-Golden `core-split-chapter-golden-v5.1.0`(baseline)과 `v5.2.0`(문체·커버리지 확장)이다.
+Golden `core-split-chapter-golden-v5.1.0`(baseline)과 `v5.2.0`(문체·커버리지 확장),
+`v5.3.0`(v5.2.0 동일 콘텐츠, persona r4 re-pin — 현행 loader pin, live 재검증은 Phase D)이다.
 
 정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
 넘기지 않는다. PASS completion은 다음 순서를 기록한다.
@@ -183,13 +188,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 276 passed
+# 277 passed
 
 uv run ruff check .
 # All checks passed
 ```
 
-276개 중 33개는 챕터 2 Golden(`core-first-date-golden-v0.1.0`) 12개 시나리오의 라우팅·beat
+277개 중 33개는 챕터 2 Golden(`core-first-date-golden-v0.1.0`) 12개 시나리오의 라우팅·beat
 해석·phase-gate 정산·15턴 무제안 HOLD를 stub adapter로 로컬 재현하는
 `tests/test_first_date_replay.py`다. live provider는 호출하지 않았다(§8 Phase D).
 
@@ -279,7 +284,21 @@ Golden 버전 정리: `v5.0.0`은 구 settlement pin(metrics v4/rules v1)이라 
 FAIL 2)은 v5.1.0의 10개를 구어체로 문체 수정하고 외모 칭찬 PASS, 취향 차이 PASS, 정산
 경계값(정확히 4턴/2종) PASS, 경계 바로 아래 near-miss HOLD 4개를 추가한 확장판이다.
 v5.2.0은 아직 live 미실행이며 상세는
-`docs/evaluations/split-golden-v5.2-authoring-20260805.md`가 정본이다.
+`docs/evaluations/split-golden-v5.2-authoring-20260805.md`가 정본이다. `v5.3.0`은 v5.2.0과
+scenario가 byte-동일하고 manifest의 personaRevision(r4)·chapterTemplateVersion(v2)만 다른
+re-pin이다 — persona ByStage 재구조화 이후 split loader가 로드하는 유일한 ch1 버전이며,
+r3 시대 live 기록(v5.1/v5.2 스윕)과의 비교 재검증이 Phase D다.
+
+챕터 2·3 draft Golden도 repository에 존재한다: `core-first-date-golden-v0.1.0`과
+`core-some-date-golden-v0.1.0`(각 12개, PASS 6/HOLD 4/FAIL 2, status DRAFT_PRE_RUNTIME,
+PRD v0.18 계약 기반, 참고 정본은 `docs/superpowers/specs/2026-08-05-chapter-2-3-golden-scenarios-design.md`).
+구조 검증은 `tests/test_chapter_draft_golden_datasets.py`가 고정한다. 챕터 2 dataset은 아직
+persona r3를 pin하므로 live 전 r4 기준 v0.2.0 재발급이 필요하다(SDD 07 §13).
+
+**Langfuse에는 이 세션 산출물이 아직 없다**: first-date managed prompt 3종, v5.3.0 mirror,
+챕터 2·3 dataset mirror 모두 미등록이며 Phase D에서 wire 왕복 검증과 함께 올린다. 현재
+Langfuse에 있는 것은 ch1 v5.0~v5.2 DEV mirror, split prompt 3종(`split-runtime-v1` +
+`split-assessor-v2-candidate` label), 결합형 시절 자산뿐이다.
 
 기존 자료:
 
