@@ -55,40 +55,53 @@ def read_observation_scores(
 
     collected: list[ObservationScore] = []
     for batch in _batched(unique_trace_ids, _TRACE_BATCH):
-        response = client.api.scores_v3.get_many_v3(
-            trace_id=",".join(batch), fields="core,subject", limit=_PAGE_LIMIT
-        )
-        for score in list(getattr(response, "data", ()) or ()):
-            subject = getattr(score, "subject", None)
-            if subject is None or getattr(subject, "kind", None) != "observation":
-                continue
-            if score.name not in dimensions:
-                continue
-            observation_id = str(subject.id)
-            observation = judged.get(observation_id)
-            if observation is None:
-                # A score on some other observation — e.g. a rule that also matched the
-                # final dialogue, which is out of scope by design. Not an error.
-                continue
-            name, prompt_text = observation
-            if not prompt_text:
-                raise JudgeScoreError(
-                    "judged observation has no readable prompt, so citations cannot be "
-                    f"verified: {observation_id}"
-                )
-            trace_id = str(getattr(subject, "trace_id", "") or "")
-            collected.append(
-                ObservationScore(
-                    observation_id=observation_id,
-                    observation_name=name,
-                    trace_id=trace_id,
-                    turn_no=turns.get(trace_id),
-                    dimension=str(score.name),
-                    value=float(score.value),
-                    reasoning=str(getattr(score, "comment", None) or ""),
-                    observation_input=prompt_text,
-                )
+        # A batch is 50 traces and this query is not filtered by name, so it also returns
+        # the runner's own golden_* trace scores; 50 traces x 2 dimensions already reaches
+        # the page limit before those are counted. Reading a single page would drop the
+        # excess with no error, and a dropped score is indistinguishable from a turn the
+        # judge never scored — the run would report INCOMPLETE and lose its 1-point turns.
+        cursor = None
+        while True:
+            response = client.api.scores_v3.get_many_v3(
+                trace_id=",".join(batch),
+                fields="core,subject",
+                limit=_PAGE_LIMIT,
+                cursor=cursor,
             )
+            for score in list(getattr(response, "data", ()) or ()):
+                subject = getattr(score, "subject", None)
+                if subject is None or getattr(subject, "kind", None) != "observation":
+                    continue
+                if score.name not in dimensions:
+                    continue
+                observation_id = str(subject.id)
+                observation = judged.get(observation_id)
+                if observation is None:
+                    # A score on some other observation — e.g. a rule that also matched the
+                    # final dialogue, which is out of scope by design. Not an error.
+                    continue
+                name, prompt_text = observation
+                if not prompt_text:
+                    raise JudgeScoreError(
+                        "judged observation has no readable prompt, so citations cannot be "
+                        f"verified: {observation_id}"
+                    )
+                trace_id = str(getattr(subject, "trace_id", "") or "")
+                collected.append(
+                    ObservationScore(
+                        observation_id=observation_id,
+                        observation_name=name,
+                        trace_id=trace_id,
+                        turn_no=turns.get(trace_id),
+                        dimension=str(score.name),
+                        value=float(score.value),
+                        reasoning=str(getattr(score, "comment", None) or ""),
+                        observation_input=prompt_text,
+                    )
+                )
+            cursor = getattr(getattr(response, "meta", None), "cursor", None)
+            if not cursor:
+                break
     return tuple(collected)
 
 

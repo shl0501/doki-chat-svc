@@ -54,6 +54,22 @@ class FakeScores:
         return SimpleNamespace(data=[s for tid in requested for s in self.by_trace.get(tid, [])])
 
 
+class PagedScores:
+    """Mirrors scores_v3 cursor pagination: one page per call until the cursor runs out."""
+
+    def __init__(self, pages: list[list], cursors: list) -> None:
+        self.pages = pages
+        self.cursors = cursors
+        self.calls: list[dict] = []
+
+    def get_many_v3(self, **kwargs):
+        index = len(self.calls)
+        self.calls.append(kwargs)
+        data = self.pages[index] if index < len(self.pages) else []
+        cursor = self.cursors[index] if index < len(self.cursors) else None
+        return SimpleNamespace(data=data, meta=SimpleNamespace(cursor=cursor))
+
+
 class FakeObservations:
     """Mirrors the real endpoint: name is filtered server-side and IO comes as a string."""
 
@@ -87,7 +103,7 @@ class FakeTrace:
 
 class FakeClient:
     def __init__(self, *, scores, observations, turns) -> None:
-        self.scores = FakeScores(scores)
+        self.scores = FakeScores(scores) if isinstance(scores, dict) else scores
         self.observations = FakeObservations(observations)
         self.api = SimpleNamespace(
             scores_v3=self.scores, observations=self.observations, trace=FakeTrace(turns)
@@ -207,6 +223,37 @@ def test_cursor_continuation_fetches_paginated_observations() -> None:
     # obs-2 is on page 2; without cursor loop it would never be fetched.
     assert len(result) == 1
     assert result[0].observation_id == "obs-2"
+
+
+def test_score_pages_beyond_the_first_are_not_dropped() -> None:
+    # One batch is 50 traces x 2 dimensions, which reaches the 100-score page limit before
+    # the golden_* trace scores this same query also returns are counted. Reading only the
+    # first page drops the excess silently, and a dropped score is indistinguishable from an
+    # unscored turn: the run degrades to INCOMPLETE and loses its 1-point entries.
+    scores = PagedScores(
+        pages=[
+            [_score("persona_consistency_v2", 3.0, "obs-1", "t1")],
+            [_score("persona_consistency_v2", 1.0, "obs-2", "t2")],
+        ],
+        cursors=["next-page", None],
+    )
+    client = FakeClient(
+        scores=scores,
+        observations={
+            ("t1", BASE): [_observation("obs-1")],
+            ("t1", REPAIR): [],
+            ("t2", BASE): [_observation("obs-2")],
+            ("t2", REPAIR): [],
+        },
+        turns={"t1": 1, "t2": 2},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1", "t2"], dimensions=DIMENSIONS)
+
+    # obs-2 carries the only 1-point verdict and lives on page 2.
+    assert sorted(s.observation_id for s in result) == ["obs-1", "obs-2"]
+    assert len(scores.calls) == 2
+    assert scores.calls[1]["cursor"] == "next-page"
 
 
 def test_flattening_removes_json_structure() -> None:
