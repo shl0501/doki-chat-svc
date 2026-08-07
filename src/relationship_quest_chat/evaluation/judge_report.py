@@ -1,13 +1,31 @@
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+from relationship_quest_chat.evaluation.judge_scores import (
+    BASE_DIALOGUE_OBSERVATION,
+    REPAIR_DIALOGUE_OBSERVATION,
+    ObservationScore,
+)
 
 OK = "OK"
 SPEC_CITED = "SPEC_CITED"
 INFERRED = "INFERRED"
 SPEC_CITED_INVALID = "SPEC_CITED_INVALID"
 UNPARSEABLE = "UNPARSEABLE"
+
+STATUS_OK = "OK"
+STATUS_REGRESSION = "REGRESSION_CANDIDATE"
+STATUS_INCOMPLETE = "INCOMPLETE"
+
+
+class JudgeReportError(RuntimeError):
+    """Raised when a run's artifacts cannot be read."""
+
 
 _LABEL = re.compile(r"^\s*LABEL:\s*(OK|SPEC_CITED|INFERRED)\s*$", re.MULTILINE)
 _FIELD = re.compile(r'^\s*(SPEC|OUTPUT|BASIS):\s*(?:"(.*)"|(.*?))\s*$', re.MULTILINE)
@@ -59,3 +77,172 @@ def classify_reasoning(parsed: ParsedReasoning, *, observation_input: str) -> st
     if not quote or quote not in observation_input:
         return SPEC_CITED_INVALID
     return SPEC_CITED
+
+
+@dataclass(frozen=True, slots=True)
+class ScorableTurn:
+    turn_no: int
+    repaired: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DimensionVerdict:
+    dimension: str
+    minimum: float | None
+    scored: int
+    total: int
+    status: str
+    one_point_turns: tuple[dict, ...]
+    inferred: tuple[dict, ...]
+    invalid_citations: tuple[dict, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "dimension": self.dimension,
+            "minimum": self.minimum,
+            "coverage": f"{self.scored}/{self.total}",
+            "n": self.scored,
+            "status": self.status,
+            "onePointTurns": list(self.one_point_turns),
+            "inferred": list(self.inferred),
+            "invalidCitations": list(self.invalid_citations),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RunVerdict:
+    run_id: str
+    scenario_id: str
+    dimensions: tuple[DimensionVerdict, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "runId": self.run_id,
+            "scenarioId": self.scenario_id,
+            "dimensions": [d.as_dict() for d in self.dimensions],
+        }
+
+
+def read_scorable_turns(run_dir: Path) -> tuple[ScorableTurn, ...]:
+    """The turns a judge is expected to have scored.
+
+    Only committed dialogue turns count. The final proposal turn is written by a different
+    prompt under a pinned act and is excluded from judging, so counting it in the
+    denominator would mark every proposal-ending run short of coverage.
+    """
+    path = Path(run_dir) / "turn-results.jsonl"
+    if not path.is_file():
+        raise JudgeReportError(f"run turn results not found: {path}")
+    turns: list[ScorableTurn] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        generation = row.get("dialogueGeneration") or {}
+        if not generation:
+            continue
+        turns.append(ScorableTurn(int(row["turnNo"]), bool(generation.get("repaired"))))
+    return tuple(turns)
+
+
+def build_run_verdict(
+    *,
+    run_id: str,
+    scenario_id: str,
+    turns: Sequence[ScorableTurn],
+    scores: Sequence[ObservationScore],
+    dimensions: Sequence[str],
+) -> RunVerdict:
+    verdicts = [
+        _dimension_verdict(
+            dimension=dimension,
+            turns=turns,
+            scores=[s for s in scores if s.dimension == dimension],
+        )
+        for dimension in dimensions
+    ]
+    return RunVerdict(run_id=run_id, scenario_id=scenario_id, dimensions=tuple(verdicts))
+
+
+def _dimension_verdict(
+    *,
+    dimension: str,
+    turns: Sequence[ScorableTurn],
+    scores: Sequence[ObservationScore],
+) -> DimensionVerdict:
+    by_turn: dict[int, dict[str, ObservationScore]] = {}
+    for score in scores:
+        if score.turn_no is None:
+            continue
+        by_turn.setdefault(score.turn_no, {})[score.observation_name] = score
+
+    adopted: list[ObservationScore] = []
+    for turn in turns:
+        candidates = by_turn.get(turn.turn_no, {})
+        # Keyed on the artifact's repaired flag, not on which score happens to exist. If a
+        # repaired turn's repair score is missing, falling back to the base score would
+        # reinstate the discarded attempt while still looking covered.
+        wanted = REPAIR_DIALOGUE_OBSERVATION if turn.repaired else BASE_DIALOGUE_OBSERVATION
+        score = candidates.get(wanted)
+        if score is not None:
+            adopted.append(score)
+
+    one_point: list[dict] = []
+    inferred: list[dict] = []
+    invalid: list[dict] = []
+    for score in adopted:
+        parsed = parse_reasoning(score.reasoning)
+        # The prompt travels on the score itself, so the citation check needs no extra
+        # lookup here and cannot silently fall back to an empty string.
+        label = classify_reasoning(parsed, observation_input=score.observation_input)
+        entry = {
+            "turnNo": score.turn_no,
+            "value": score.value,
+            "label": label,
+            "spec": parsed.spec_quote,
+            "output": parsed.output_quote,
+            "basis": parsed.basis,
+        }
+        if score.value <= 1.0:
+            one_point.append(entry)
+        if label == INFERRED:
+            inferred.append(entry)
+        if label in (SPEC_CITED_INVALID, UNPARSEABLE):
+            invalid.append(entry)
+
+    scored = len(adopted)
+    total = len(turns)
+    minimum = min((s.value for s in adopted), default=None)
+    if scored < total:
+        status = STATUS_INCOMPLETE
+    elif one_point:
+        status = STATUS_REGRESSION
+    else:
+        status = STATUS_OK
+    return DimensionVerdict(
+        dimension=dimension,
+        minimum=minimum,
+        scored=scored,
+        total=total,
+        status=status,
+        one_point_turns=tuple(one_point),
+        inferred=tuple(inferred),
+        invalid_citations=tuple(invalid),
+    )
+
+
+__all__ = [
+    "INFERRED",
+    "OK",
+    "SPEC_CITED",
+    "SPEC_CITED_INVALID",
+    "UNPARSEABLE",
+    "DimensionVerdict",
+    "JudgeReportError",
+    "RunVerdict",
+    "ScorableTurn",
+    "build_run_verdict",
+    "classify_reasoning",
+    "parse_reasoning",
+    "read_scorable_turns",
+]

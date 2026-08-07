@@ -1,9 +1,40 @@
 from __future__ import annotations
 
+import json
+
 from relationship_quest_chat.evaluation.judge_report import (
+    ScorableTurn,
+    build_run_verdict,
     classify_reasoning,
     parse_reasoning,
+    read_scorable_turns,
 )
+from relationship_quest_chat.evaluation.judge_scores import ObservationScore
+
+DIMS = ("persona_consistency_v2",)
+BASE = "generate-character-dialogue"
+REPAIR = "generate-character-dialogue.repair"
+
+
+def _obs(
+    turn_no,
+    value,
+    *,
+    name=BASE,
+    dimension="persona_consistency_v2",
+    reasoning="LABEL: OK",
+    prompt="규칙",
+):
+    return ObservationScore(
+        observation_id=f"obs-{turn_no}-{name}",
+        observation_name=name,
+        trace_id=f"t{turn_no}",
+        turn_no=turn_no,
+        dimension=dimension,
+        value=value,
+        reasoning=reasoning,
+        observation_input=prompt,
+    )
 
 PROMPT = '한서윤은 첫 만남에서 다음 만남을 먼저 제안하지 않는다.\n장면은 카페다.'
 
@@ -76,3 +107,124 @@ def test_a_spec_with_embedded_quote_is_correctly_classified() -> None:
     )
 
     assert classify_reasoning(parsed, observation_input=prompt_with_embedded) == "SPEC_CITED"
+
+
+def test_only_committed_dialogue_turns_are_scorable(tmp_path) -> None:
+    # The final proposal turn has no dialogue generation and is excluded from judging, so
+    # counting it would make every proposal-ending run look short of coverage.
+    (tmp_path / "turn-results.jsonl").write_text(
+        "\n".join(
+            json.dumps(row, ensure_ascii=False)
+            for row in (
+                {"turnNo": 1, "route": "NORMAL_CHAT", "dialogueGeneration": {"repaired": False}},
+                {"turnNo": 2, "route": "NORMAL_CHAT", "dialogueGeneration": {"repaired": True}},
+                {"turnNo": 3, "route": "FINAL_PROPOSAL", "dialogueGeneration": {}},
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    turns = read_scorable_turns(tmp_path)
+
+    assert turns == (ScorableTurn(1, False), ScorableTurn(2, True))
+
+
+def test_minimum_wins_and_the_one_point_turn_is_listed() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
+        scores=(
+            _obs(1, 3.0),
+            _obs(2, 1.0, reasoning='LABEL: SPEC_CITED\nSPEC: "규칙"\nOUTPUT: "위반"'),
+        ),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.minimum == 1.0
+    assert dimension.status == "REGRESSION_CANDIDATE"
+    assert [t["turnNo"] for t in dimension.one_point_turns] == [2]
+    assert dimension.one_point_turns[0]["label"] == "SPEC_CITED"
+
+
+def test_a_repaired_turn_adopts_the_repair_score() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, True),),
+        scores=(_obs(1, 1.0, name=BASE), _obs(1, 3.0, name=REPAIR)),
+        dimensions=DIMS,
+    )
+
+    # The base observation holds the attempt that failed validation and was never shown
+    # to the user; scoring it would judge text the product never produced.
+    assert verdict.dimensions[0].minimum == 3.0
+    assert verdict.dimensions[0].status == "OK"
+
+
+def test_a_repaired_turn_without_a_repair_score_is_unscored() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, True), ScorableTurn(2, False)),
+        scores=(_obs(1, 1.0, name=BASE), _obs(2, 3.0)),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    # Falling back to the base score here would silently reinstate the discarded attempt,
+    # and the turn would look covered, so the coverage check could never catch it.
+    assert dimension.scored == 1
+    assert dimension.total == 2
+    assert dimension.status == "INCOMPLETE"
+
+
+def test_incomplete_never_erases_a_confirmed_violation() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
+        scores=(_obs(1, 1.0),),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.status == "INCOMPLETE"
+    # INCOMPLETE withholds the "no violation found" reading only; findings survive.
+    assert [t["turnNo"] for t in dimension.one_point_turns] == [1]
+
+
+def test_a_run_with_no_scores_at_all_is_incomplete_not_perfect() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False),),
+        scores=(),
+        dimensions=DIMS,
+    )
+
+    assert verdict.dimensions[0].minimum is None
+    assert verdict.dimensions[0].status == "INCOMPLETE"
+
+
+def test_inferred_and_invalid_citations_are_collected_separately() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
+        scores=(
+            _obs(1, 2.0, reasoning="LABEL: INFERRED\nBASIS: 차분한 말투\nOUTPUT: \"대박!!\""),
+            _obs(
+                2,
+                1.0,
+                reasoning='LABEL: SPEC_CITED\nSPEC: "없는 규칙"\nOUTPUT: "x"',
+                prompt="다른 내용",
+            ),
+        ),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert [i["turnNo"] for i in dimension.inferred] == [1]
+    assert [i["turnNo"] for i in dimension.invalid_citations] == [2]
