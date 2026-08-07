@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from relationship_quest_chat.evaluation.judge_scores import (
+    JudgeScoreError,
+    read_observation_scores,
+)
+
+DIMENSIONS = frozenset({"persona_consistency_v2", "response_grounding_v2"})
+BASE = "generate-character-dialogue"
+REPAIR = "generate-character-dialogue.repair"
+PROMPT_JSON = json.dumps(
+    [
+        {"role": "user", "content": "한서윤은 차분하다."},
+        {"role": "user", "content": "장면은 카페다."},
+    ],
+    ensure_ascii=False,
+)
+
+
+def _score(
+    name: str,
+    value: float,
+    observation_id: str,
+    trace_id: str,
+    reasoning: str = "LABEL: OK",
+):
+    return SimpleNamespace(
+        name=name,
+        value=value,
+        comment=reasoning,
+        subject=SimpleNamespace(kind="observation", id=observation_id, trace_id=trace_id),
+    )
+
+
+def _session_score(name: str):
+    return SimpleNamespace(
+        name=name, value=1.0, comment=None, subject=SimpleNamespace(kind="session", id="run-1")
+    )
+
+
+class FakeScores:
+    def __init__(self, by_trace: dict[str, list]) -> None:
+        self.by_trace = by_trace
+        self.calls: list[dict] = []
+
+    def get_many_v3(self, **kwargs):
+        self.calls.append(kwargs)
+        requested = (kwargs.get("trace_id") or "").split(",")
+        return SimpleNamespace(data=[s for tid in requested for s in self.by_trace.get(tid, [])])
+
+
+class FakeObservations:
+    """Mirrors the real endpoint: name is filtered server-side and IO comes as a string."""
+
+    def __init__(self, by_trace_and_name: dict[tuple[str, str], list]) -> None:
+        self.by_trace_and_name = by_trace_and_name
+        self.calls: list[dict] = []
+
+    def get_many(self, *, trace_id: str, name: str, fields: str, limit: int, cursor=None):
+        self.calls.append({"trace_id": trace_id, "name": name, "fields": fields})
+        rows = self.by_trace_and_name.get((trace_id, name), [])
+        return SimpleNamespace(data=rows, meta=SimpleNamespace(cursor=None))
+
+
+class FakeTrace:
+    def __init__(self, turn_by_trace: dict[str, int]) -> None:
+        self.turn_by_trace = turn_by_trace
+
+    def get(self, trace_id: str):
+        return SimpleNamespace(metadata={"turn_no": self.turn_by_trace.get(trace_id)})
+
+
+class FakeClient:
+    def __init__(self, *, scores, observations, turns) -> None:
+        self.scores = FakeScores(scores)
+        self.observations = FakeObservations(observations)
+        self.api = SimpleNamespace(
+            scores_v3=self.scores, observations=self.observations, trace=FakeTrace(turns)
+        )
+
+
+def _observation(observation_id: str, payload: str = PROMPT_JSON):
+    # The real endpoint returns name=None when fields="core,io", which is why the reader
+    # learns the name from the server-side filter instead of the payload.
+    return SimpleNamespace(id=observation_id, name=None, input=payload)
+
+
+def test_reads_observation_scores_and_resolves_names_turns_and_input() -> None:
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 3.0, "obs-1", "t1")]},
+        observations={("t1", BASE): [_observation("obs-1")], ("t1", REPAIR): []},
+        turns={"t1": 4},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    assert len(result) == 1
+    assert result[0].observation_name == BASE
+    assert result[0].turn_no == 4
+    assert result[0].value == 3.0
+    # Flattened message content, so a citation can be substring-checked against it.
+    assert "한서윤은 차분하다." in result[0].observation_input
+    assert "장면은 카페다." in result[0].observation_input
+
+
+def test_ignores_session_and_trace_scores_and_other_dimensions() -> None:
+    # The runner already writes golden_* trace scores and relationship_* session scores
+    # into the same run; reading them as judge verdicts would corrupt every aggregate.
+    client = FakeClient(
+        scores={
+            "t1": [
+                _score("persona_consistency_v2", 2.0, "obs-1", "t1"),
+                _score("golden_outcome_match", 1.0, "obs-1", "t1"),
+                _session_score("relationship_final_trust"),
+            ]
+        },
+        observations={("t1", BASE): [_observation("obs-1")], ("t1", REPAIR): []},
+        turns={"t1": 1},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    assert [s.dimension for s in result] == ["persona_consistency_v2"]
+
+
+def test_ignores_scores_on_observations_outside_the_judged_names() -> None:
+    # A rule that also matched generate-final-dialogue would attach scores under the same
+    # dimension name. The final line is written by a different prompt under a pinned act
+    # and is deliberately out of scope, so it must not reach the aggregate.
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 1.0, "obs-final", "t1")]},
+        observations={("t1", BASE): [], ("t1", REPAIR): []},
+        turns={"t1": 1},
+    )
+
+    assert read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS) == ()
+
+
+def test_queries_traces_not_the_session() -> None:
+    client = FakeClient(
+        scores={"t1": [], "t2": []},
+        observations={(t, n): [] for t in ("t1", "t2") for n in (BASE, REPAIR)},
+        turns={"t1": 1, "t2": 2},
+    )
+
+    read_observation_scores(client, trace_ids=["t1", "t2"], dimensions=DIMENSIONS)
+
+    # sessionId is a subject selector in Langfuse, not a traversal: querying by session
+    # returns only session-attached scores and none of these. Passing it would read zero.
+    assert all("session_id" not in call for call in client.scores.calls)
+    assert any("t1" in (call.get("trace_id") or "") for call in client.scores.calls)
+    # IO must be requested explicitly or input comes back null and every citation check
+    # would silently fail.
+    assert all(call["fields"] == "core,io" for call in client.observations.calls)
+
+
+def test_rejects_a_judged_observation_without_a_readable_prompt() -> None:
+    # Without the prompt text, every SPEC_CITED verdict would be classified as fabricated.
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 1.0, "obs-1", "t1")]},
+        observations={("t1", BASE): [_observation("obs-1", payload="")], ("t1", REPAIR): []},
+        turns={"t1": 1},
+    )
+
+    with pytest.raises(JudgeScoreError) as error:
+        read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    assert "obs-1" in str(error.value)
