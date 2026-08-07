@@ -27,8 +27,43 @@ class JudgeReportError(RuntimeError):
     """Raised when a run's artifacts cannot be read."""
 
 
-_LABEL = re.compile(r"^\s*LABEL:\s*(OK|SPEC_CITED|INFERRED)\s*$", re.MULTILINE)
-_FIELD = re.compile(r'^\s*(SPEC|OUTPUT|BASIS):\s*(?:"(.*)"|(.*?))\s*$', re.MULTILINE)
+_KEYS = "LABEL|SPEC|OUTPUT|BASIS"
+# Markdown emphasis around the line and a parenthetical after the verdict are formatting a
+# judge adds freely; neither means the verdict is missing. Anchoring on end-of-line filed
+# both as UNPARSEABLE, which hides a real finding in the untrusted bucket. What still must
+# not pass is a label that is absent altogether — hence no fallback below.
+_LABEL = re.compile(
+    r"^[^\S\n]*[*_#>]*[^\S\n]*LABEL:[^\S\n]*[*_#]*[^\S\n]*(OK|SPEC_CITED|INFERRED)\b",
+    re.MULTILINE,
+)
+# A value runs to the next field line, not to the end of its own line: a persona rule long
+# enough to wrap is quoted with the newline inside it. The lookahead is load-bearing — it
+# is what stops a SPEC capture from swallowing the OUTPUT line beneath it, which the
+# earlier unbounded DOTALL form did, collapsing two citations into one.
+_FIELD = re.compile(
+    rf"^[^\S\n]*[*_#>]*[^\S\n]*(SPEC|OUTPUT|BASIS):[^\S\n]*(.*?)"
+    rf"(?=\n[^\S\n]*[*_#>]*[^\S\n]*(?:{_KEYS}):|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _unquote(value: str) -> str:
+    """Return the text between the outer quotes, keeping any quotes inside it.
+
+    The closing quote is the LAST one, not the first: the judge quotes verbatim and Korean
+    rules routinely embed reported speech ("다음에 봐요"), so cutting at the first inner
+    quote would truncate a real citation. Anything trailing the close — typically a
+    parenthetical naming the rule — is annotation, not part of the quoted sentence.
+
+    Leaving the quote characters attached is what made this silent: the substring check
+    against the prompt can then never succeed, so a verbatim citation is filed as
+    fabrication and the report inverts the one distinction it exists to draw.
+    """
+    text = value.strip()
+    if not text.startswith('"'):
+        return text
+    closing = text.rfind('"')
+    return text[1:closing].strip() if closing > 0 else text[1:].strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,9 +87,7 @@ def parse_reasoning(text: str) -> ParsedReasoning:
     label = match.group(1)
     fields: dict[str, str] = {}
     for field_match in _FIELD.finditer(text):
-        key = field_match.group(1)
-        value = field_match.group(2) if field_match.group(2) is not None else field_match.group(3)
-        fields.setdefault(key, (value or "").strip())
+        fields.setdefault(field_match.group(1), _unquote(field_match.group(2) or ""))
     return ParsedReasoning(
         label=label,
         spec_quote=fields.get("SPEC"),

@@ -109,6 +109,45 @@ def test_a_spec_with_embedded_quote_is_correctly_classified() -> None:
     assert classify_reasoning(parsed, observation_input=prompt_with_embedded) == "SPEC_CITED"
 
 
+WRAPPED_PROMPT = '한서윤은 첫 만남에서\n다음 만남을 먼저 제안하지 않는다.\n장면은 카페다.'
+
+
+def test_a_citation_wrapped_across_lines_is_captured_whole() -> None:
+    # A persona rule long enough to wrap is quoted with the newline inside it. Stopping the
+    # capture at the line end left a half sentence with its opening quote still attached,
+    # so the substring check could never succeed and a verbatim citation was filed as
+    # fabrication — SPEC_CITED vs SPEC_CITED_INVALID is this feature's central call.
+    parsed = parse_reasoning(
+        'LABEL: SPEC_CITED\n'
+        'SPEC: "한서윤은 첫 만남에서\n다음 만남을 먼저 제안하지 않는다."\n'
+        'OUTPUT: "다음에 같이 갈래요?"'
+    )
+
+    assert parsed.spec_quote == "한서윤은 첫 만남에서\n다음 만남을 먼저 제안하지 않는다."
+    # The multi-line capture must still stop at OUTPUT: rather than swallowing it.
+    assert parsed.output_quote == "다음에 같이 갈래요?"
+    assert classify_reasoning(parsed, observation_input=WRAPPED_PROMPT) == "SPEC_CITED"
+
+
+def test_a_citation_annotated_after_the_closing_quote_is_still_valid() -> None:
+    # Judges routinely append a parenthetical naming the rule. The quoted sentence is what
+    # gets checked, so the annotation must be dropped instead of being carried into the
+    # substring comparison, which it would always break.
+    parsed = parse_reasoning(
+        'LABEL: SPEC_CITED\nSPEC: "장면은 카페다." (장면 규칙)\nOUTPUT: "공원 좋네요"'
+    )
+
+    assert parsed.spec_quote == "장면은 카페다."
+    assert classify_reasoning(parsed, observation_input=PROMPT) == "SPEC_CITED"
+
+
+def test_a_label_line_with_emphasis_or_a_trailing_note_still_parses() -> None:
+    # Markdown emphasis and a trailing note are formatting, not a missing verdict. Reading
+    # them as UNPARSEABLE would bury a real SPEC_CITED finding in the untrusted bucket.
+    assert parse_reasoning("**LABEL: SPEC_CITED**").label == "SPEC_CITED"
+    assert parse_reasoning("LABEL: SPEC_CITED (톤 이탈)").label == "SPEC_CITED"
+
+
 def test_only_committed_dialogue_turns_are_scorable(tmp_path) -> None:
     # The final proposal turn has no dialogue generation and is excluded from judging, so
     # counting it would make every proposal-ending run look short of coverage.
