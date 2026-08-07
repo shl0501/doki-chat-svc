@@ -64,3 +64,15 @@ def test_inferred_is_not_substring_checked() -> None:
     parsed = parse_reasoning("LABEL: INFERRED\nBASIS: 없는 근거\nOUTPUT: \"뭐라고?\"")
 
     assert classify_reasoning(parsed, observation_input=PROMPT) == "INFERRED"
+
+
+def test_a_spec_with_embedded_quote_is_correctly_classified() -> None:
+    # Korean reported speech like "다음에 봐요"라고 했잖아요 contains embedded quotes.
+    # A true citation must be recognized even with internal quotes, not mislabeled as
+    # SPEC_CITED_INVALID (which would be the silent verdict inversion this test prevents).
+    prompt_with_embedded = '한서윤은 "음악"을 좋아한다.'
+    parsed = parse_reasoning(
+        'LABEL: SPEC_CITED\nSPEC: "한서윤은 "음악"을 좋아한다."\nOUTPUT: "네"'
+    )
+
+    assert classify_reasoning(parsed, observation_input=prompt_with_embedded) == "SPEC_CITED"

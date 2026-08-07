@@ -10,7 +10,7 @@ SPEC_CITED_INVALID = "SPEC_CITED_INVALID"
 UNPARSEABLE = "UNPARSEABLE"
 
 _LABEL = re.compile(r"^\s*LABEL:\s*(OK|SPEC_CITED|INFERRED)\s*$", re.MULTILINE)
-_FIELD = re.compile(r'^\s*(SPEC|OUTPUT|BASIS):\s*(?:"([^"]*)"|(.*?))\s*$', re.MULTILINE)
+_FIELD = re.compile(r'^\s*(SPEC|OUTPUT|BASIS):\s*(?:"(.*)"|(.*?))\s*$', re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)
