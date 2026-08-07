@@ -295,6 +295,17 @@ def test_run_ab_requires_explicit_authorization_for_experimental_baseline(
     assert accepted_output["changedPromptComponents"] == ["authorFrameVersion"]
 
 
+def test_judge_report_fails_before_the_network_on_a_bad_run_directory(tmp_path, capsys) -> None:
+    from relationship_quest_chat.evaluation.cli import main
+
+    # Directory validation runs before dotenv/credentials so a typo fails immediately
+    # rather than after a round trip, matching push-annotation-queue.
+    exit_code = main(["judge-report", "--run", str(tmp_path / "missing")])
+
+    assert exit_code == 2
+    assert json.loads(capsys.readouterr().out)["runStatus"] == "INVALID"
+
+
 def test_run_model_ab_defaults_to_controlled_cost_free_dry_run(
     tmp_path: Path, capsys
 ) -> None:

@@ -80,6 +80,15 @@ from relationship_quest_chat.evaluation.judge_evaluators import (
     load_judge_evaluators,
     verify_judge_evaluators,
 )
+from relationship_quest_chat.evaluation.judge_report import (
+    JudgeReportError,
+    build_run_verdict,
+    read_scorable_turns,
+)
+from relationship_quest_chat.evaluation.judge_scores import (
+    JudgeScoreError,
+    read_observation_scores,
+)
 from relationship_quest_chat.evaluation.langfuse_gateway import (
     LangfuseEvaluationError,
     LangfuseEvaluationGateway,
@@ -241,6 +250,8 @@ def _parser() -> argparse.ArgumentParser:
         choices=("TRACE", "OBSERVATION", "SESSION"),
         default=DEFAULT_OBJECT_TYPE,
     )
+    judge_report = subparsers.add_parser("judge-report")
+    judge_report.add_argument("--run", type=Path, action="append", required=True)
     subparsers.add_parser("verify-judge-evaluators")
     ab = subparsers.add_parser("run-ab")
     ab.add_argument("--dataset", type=Path, required=True)
@@ -488,6 +499,54 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
+        if args.command == "judge-report":
+            definitions = load_judge_evaluators()
+            dimensions = tuple(d.score_name for d in definitions)
+            # Read every artifact before touching the network so a bad path fails without
+            # credentials, the same ordering push-annotation-queue uses.
+            runs = []
+            for run_dir in args.run:
+                summary_path = Path(run_dir) / "summary.json"
+                if not summary_path.is_file():
+                    raise JudgeReportError(f"run summary not found: {summary_path}")
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+                runs.append((summary, read_scorable_turns(Path(run_dir))))
+
+            load_dotenv(project_root / ".env")
+            gateway = LangfuseEvaluationGateway.from_environment()
+            verdicts = []
+            for summary, turns in runs:
+                trace_ids = list(summary.get("traceIds") or ())
+                scores = read_observation_scores(
+                    gateway.client,
+                    trace_ids=trace_ids,
+                    dimensions=frozenset(dimensions),
+                )
+                verdicts.append(
+                    build_run_verdict(
+                        run_id=str(summary.get("runId", "")),
+                        scenario_id=str(summary.get("scenarioId", "")),
+                        turns=turns,
+                        scores=scores,
+                        dimensions=dimensions,
+                    )
+                )
+            gateway.flush()
+            incomplete = sum(
+                1 for v in verdicts for d in v.dimensions if d.status == "INCOMPLETE"
+            )
+            print(
+                json.dumps(
+                    {
+                        "runs": [v.as_dict() for v in verdicts],
+                        "incompleteDimensions": incomplete,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+
         if args.command == "verify-judge-evaluators":
             definitions = load_judge_evaluators()
             load_dotenv(project_root / ".env")
@@ -622,6 +681,8 @@ def main(argv: list[str] | None = None) -> int:
     except (
         AnnotationQueueError,
         JudgeEvaluatorError,
+        JudgeReportError,
+        JudgeScoreError,
         GoldenDatasetError,
         GoldenChapterDatasetError,
         LangfuseEvaluationError,
