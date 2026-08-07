@@ -47,9 +47,9 @@ CHAPTER_META: dict[str, dict[str, str]] = {
         "title": "뮤지컬 첫 데이트",
         "goalSummary": "상호 호감을 확인하고 썸 단계로 진입한다",
     },
-    "SOME_DATE_EVENING_WALK": {
-        "title": "저녁 산책",
-        "goalSummary": "고백으로 연인 관계를 확정한다 (runtime stub)",
+    "SOME_DATE_YAJANG": {
+        "title": "야장 술자리",
+        "goalSummary": "고백으로 연인 관계를 확정한다 (POC 미배선)",
     },
 }
 
@@ -86,8 +86,10 @@ class PocRunStore:
     ) -> dict[str, Any]:
         if character_id != "han-seoyun":
             raise ValueError("unknown characterId")
-        if chapter_id == "SOME_DATE_EVENING_WALK":
-            raise ValueError("chapter not available in POC runtime (stub only)")
+        # Ch3 has a runtime (`some_date_contract()`, SDD 08) but is not wired here yet:
+        # this store hardcodes each chapter's router and initial state below.
+        if chapter_id == "SOME_DATE_YAJANG":
+            raise ValueError("chapter not wired into the POC runtime yet")
         if chapter_id == "FIRST_DATE_MUSICAL":
             contract = first_date_contract()
             initial = RelationshipState(
@@ -356,7 +358,7 @@ class PocRunStore:
                 "metrics": {
                     "positiveMeaningfulTurns": s.metrics.positive_meaningful_turns,
                     "distinctPositiveReasons": list(s.metrics.distinct_positive_reasons),
-                    "prerequisiteSatisfied": s.metrics.musical_preference_disclosed,
+                    "prerequisiteSatisfied": s.metrics.prerequisite_disclosed,
                     "terminalBlockers": list(s.metrics.terminal_blockers),
                 },
                 "digest": s.digest,
