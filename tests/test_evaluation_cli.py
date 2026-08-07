@@ -295,15 +295,37 @@ def test_run_ab_requires_explicit_authorization_for_experimental_baseline(
     assert accepted_output["changedPromptComponents"] == ["authorFrameVersion"]
 
 
-def test_judge_report_fails_before_the_network_on_a_bad_run_directory(tmp_path, capsys) -> None:
+def test_judge_report_fails_before_the_network_on_a_bad_run_directory(
+    tmp_path, capsys, monkeypatch
+) -> None:
     from relationship_quest_chat.evaluation.cli import main
+    from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationError
 
-    # Directory validation runs before dotenv/credentials so a typo fails immediately
-    # rather than after a round trip, matching push-annotation-queue.
+    from_environment_calls: list[None] = []
+
+    class _UnreachableGateway:
+        @classmethod
+        def from_environment(cls):
+            from_environment_calls.append(None)
+            raise LangfuseEvaluationError("judge-report must not construct a gateway here")
+
+    # Directory validation must run before dotenv/credentials so a typo fails immediately
+    # rather than after a round trip, matching push-annotation-queue. Exit code and runStatus
+    # alone cannot prove that ordering: if gateway construction moved ahead of the artifact
+    # loop, from_environment raising here would still produce the same exit_code == 2 /
+    # runStatus == "INVALID" output. Only whether from_environment was ever called
+    # distinguishes the two orderings — and patching it out also keeps this test off the
+    # network regardless of what cli.py does.
+    monkeypatch.setattr(
+        "relationship_quest_chat.evaluation.cli.LangfuseEvaluationGateway",
+        _UnreachableGateway,
+    )
+
     exit_code = main(["judge-report", "--run", str(tmp_path / "missing")])
 
     assert exit_code == 2
     assert json.loads(capsys.readouterr().out)["runStatus"] == "INVALID"
+    assert from_environment_calls == []
 
 
 def test_run_model_ab_defaults_to_controlled_cost_free_dry_run(
