@@ -1,5 +1,4 @@
-import pytest
-
+from relationship_quest_chat.domain.chapter.confess_router import CONFESS_ROUTER_VERSION
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.chapter.mutual_interest_router import (
     MUTUAL_INTEREST_ROUTER_VERSION,
@@ -23,6 +22,15 @@ def test_mutual_interest_router_registered() -> None:
     assert decision.route is ProposalRoute.FINAL_PROPOSAL
 
 
-def test_router_for_raises_key_error_when_action_is_unregistered() -> None:
-    with pytest.raises(KeyError):
-        router_for(TerminalActionType.USER_CONFESS)
+def test_confess_router_registered() -> None:
+    router = router_for(TerminalActionType.USER_CONFESS)
+    assert router.version == CONFESS_ROUTER_VERSION
+    decision = router.route("서윤 씨, 좋아해요. 저랑 사귀어 줄래요?")
+    assert decision.route is ProposalRoute.FINAL_PROPOSAL
+
+
+def test_every_terminal_action_type_has_a_registered_router() -> None:
+    """The registry is the single lookup the runtime uses; a `TerminalActionType` with
+    no entry would only fail at run time, inside a chapter."""
+    for action in TerminalActionType:
+        assert router_for(action) is not None

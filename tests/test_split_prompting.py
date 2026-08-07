@@ -9,6 +9,7 @@ import pytest
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
+    some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
@@ -34,6 +35,9 @@ from relationship_quest_chat.domain.prompting.split import (
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -626,3 +630,196 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
         "items"
     ]
     assert "candidateId" not in ch1_item["properties"]
+
+
+# ---------------------------------------------------------------------------
+# Ch3 (`SOME_DATE_YAJANG`, dialogue policy `some-date-v1`)
+# ---------------------------------------------------------------------------
+
+
+def _some_date_assets() -> ChapterPromptAssets:
+    return load_chapter_assets("SOME_DATE_YAJANG")
+
+
+def _some_date_assessment_input() -> AssessmentPromptInput:
+    contract = some_date_contract()
+    return AssessmentPromptInput(
+        chapter_id=contract.chapter_id,
+        scene_key=contract.scene_key,
+        meeting_context=None,
+        history=_history(),
+        current_user_message="저도 사실 강한 척이 버릇이에요.",
+        character_dialogue="저도 무너지는 날이 있어요. 이런 얘기 잘 안 하는데요.",
+    )
+
+
+def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
+    contract = some_date_contract()
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=_history(),
+            current_user_message="오늘은 좀 어땠어요?",
+        ),
+        contract=contract,
+        assets=_some_date_assets(),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == SOME_DATE_DIALOGUE_PROMPT_VERSION
+    assert "relationship_stage=FLIRTING" in wire
+    assert "[NORMAL_DIALOGUE_TURN]" in wire
+    assert "[SHOW_BEGINS_TURN" not in wire
+    # Ch3 authors no activity candidates, so the shared scene contract must not render
+    # the ch2 candidate block at all.
+    assert "[ACTIVITY_CANDIDATES]" not in wire
+    # Ch1's meeting-context canon must not leak into a chapter with its own canon.
+    assert "meeting_context=" not in wire
+    assert "소개를 통해" not in wire
+    # The two ch3-specific policy rules: no character-initiated confession, and a
+    # disciplined depiction of drinking.
+    assert "캐릭터가 먼저 고백하거나 연인 관계를 선언하지 않는다" in wire
+    assert "취한 척" in wire
+    assert "술을 권하거나 강권하지 않는다" in wire
+    assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "오늘은 좀 어땠어요?")
+
+
+def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None:
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_some_date_assessment_input(),
+        contract=some_date_contract(),
+        assets=_some_date_assets(),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION
+    assert "VULNERABILITY_DISCLOSED" in wire
+    # Neither other chapter's prerequisite vocabulary may leak in.
+    assert "CHARACTER_PREFERENCE_DISCLOSED/MUSICAL" not in wire
+    assert "AFFECTION_DISCLOSED" not in wire
+    assert "OPTION_SELECTED" not in wire
+    # Ch2's live-sweep over-credit discipline is present from birth, not bolted on in a
+    # later v2 (2026-08-06 sweep: scene-logistics questions, repeated one-tone awe).
+    assert "장면 운영 질문" in wire
+    assert "무변화" in wire
+    # Ch3 has no OPTION_SELECTED, so it uses the base schema without `candidateId`.
+    item = compiled.response_schema["properties"]["topicEventCandidates"]["items"]
+    assert "candidateId" not in item["properties"]
+
+
+def test_some_date_assessment_pins_reason_axis_matrix_near_output() -> None:
+    """Ch3's assessor is v1, but only ch1's *v1* predates the near-output matrix — every
+    later chapter pins it from birth."""
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_some_date_assessment_input(),
+        contract=some_date_contract(),
+        assets=_some_date_assets(),
+    )
+
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+
+
+def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() -> None:
+    """`some-date-turn-assessor-v1` must name exactly one wire: neither the ch1 nor the
+    ch2 assessor A/B constructor knob may change it."""
+    contract = some_date_contract()
+    assets = _some_date_assets()
+
+    baseline = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=_some_date_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+    with_other_knobs = SplitPromptCompiler(
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION,
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=_some_date_assessment_input(),
+        contract=contract,
+        assets=assets,
+    )
+
+    assert baseline.prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION
+    assert with_other_knobs.prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION
+    assert baseline.prompt_hash == with_other_knobs.prompt_hash
+
+
+def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
+    contract = some_date_contract()
+
+    compiled = SplitPromptCompiler().compile_final_dialogue(
+        persona=_persona(),
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=_history(),
+            user_proposal="서윤 씨, 좋아해요. 저랑 사귀어 줄래요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT,
+            response_context="서로 약한 부분까지 보여준 뒤의 고백이라 받아들인다.",
+        ),
+        contract=contract,
+        assets=_some_date_assets(),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION
+    assert "ACCEPT" in wire
+    assert "이 대사는 썸 데이트의 고백에 대한 응답이다." in wire
+    assert "서로 약한 부분까지 보여준 뒤의 고백이라 받아들인다." in wire
+    assert "meeting_context=" not in wire
+
+
+def test_some_date_scene_contract_renders_yajang_canon() -> None:
+    contract = some_date_contract()
+    assets = _some_date_assets()
+
+    compiled = SplitPromptCompiler().compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=_history(),
+            current_user_message="한 잔만 가볍게 해요.",
+        ),
+        contract=contract,
+        assets=assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "scene_key=YAJANG_SOME_DATE" in wire
+    assert "[CURRENT_RELATIONSHIP_FACTS]" in wire
+    for fact in assets.scene_facts:
+        assert fact in wire
+    for fact in assets.relationship_canon:
+        assert fact in wire
+
+
+def test_three_chapters_pin_nine_distinct_prompt_versions() -> None:
+    """Version discipline across chapters: no chapter reuses another's prompt version
+    string, and each chapter's three contracts are distinct from one another."""
+    versions = {
+        DIALOGUE_PROMPT_VERSION,
+        DEFAULT_ASSESSOR_PROMPT_VERSION,
+        FINAL_DIALOGUE_PROMPT_VERSION,
+        FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+        DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
+        SOME_DATE_DIALOGUE_PROMPT_VERSION,
+        SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
+    }
+    assert len(versions) == 9
+    assert SOME_DATE_DIALOGUE_PROMPT_VERSION == "some-date-dialogue-writer-v1"
+    assert SOME_DATE_ASSESSOR_PROMPT_VERSION == "some-date-turn-assessor-v1"
+    assert SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION == "some-date-final-dialogue-writer-v1"

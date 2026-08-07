@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from relationship_quest_chat.domain.chapter.confess_router import ConfessRouter
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.chapter.mutual_interest_router import (
     MutualInterestConfirmRouter,
@@ -28,10 +29,12 @@ class TerminalActionRouter(Protocol):
 # Module-level registry of terminal action routers
 _final_proposal_router = FinalProposalRouter()
 _mutual_interest_router = MutualInterestConfirmRouter()
+_confess_router = ConfessRouter()
 
 ROUTER_REGISTRY: dict[TerminalActionType, TerminalActionRouter] = {
     TerminalActionType.USER_PROPOSE_ACTIVITY: _final_proposal_router,
     TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST: _mutual_interest_router,
+    TerminalActionType.USER_CONFESS: _confess_router,
 }
 
 

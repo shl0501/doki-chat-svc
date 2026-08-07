@@ -216,12 +216,12 @@ def _evaluate_first_date_expectation(
                 >= expectation.minimum_distinct_positive_reasons
             )
         ),
-        # `musical_preference_disclosed` is the settlement metrics' legacy field name
-        # for the chapter's topic-ledger prerequisite; for ch2 it carries
+        # `prerequisite_disclosed` is the chapter-neutral settlement metric for the
+        # chapter's topic-ledger prerequisite; for ch2 it carries
         # CHARACTER/AFFECTION_DISCLOSED (SDD 07 §13 item 7).
         "affectionDisclosureMatch": (
             expectation.requires_affection_disclosed is None
-            or settlement.metrics.musical_preference_disclosed
+            or settlement.metrics.prerequisite_disclosed
             is expectation.requires_affection_disclosed
         ),
         "requiredBlockersPresent": (

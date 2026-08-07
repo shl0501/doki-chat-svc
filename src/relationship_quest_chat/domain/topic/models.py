@@ -17,6 +17,10 @@ class TopicEventKind(StrEnum):
     PREFERENCE_DISCLOSED = "PREFERENCE_DISCLOSED"
     AFFECTION_DISCLOSED = "AFFECTION_DISCLOSED"
     OPTION_SELECTED = "OPTION_SELECTED"
+    # Ch3 (`SOME_DATE_YAJANG`) prerequisite: the character discloses a weak side of
+    # herself — a fear, an exhaustion, a night she fell apart. CHARACTER-only, like
+    # every kind except OPTION_SELECTED.
+    VULNERABILITY_DISCLOSED = "VULNERABILITY_DISCLOSED"
 
 
 class TopicActor(StrEnum):

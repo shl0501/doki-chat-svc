@@ -11,7 +11,10 @@ from relationship_quest_chat.application.split_runtime import (
     SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.contract import first_date_contract
+from relationship_quest_chat.domain.chapter.contract import (
+    first_date_contract,
+    first_meeting_contract,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
 from relationship_quest_chat.domain.chapter.template_assets import (
@@ -539,7 +542,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     This proves both are now contract-driven: settling a ch2 snapshot past the phase
     gate (turn 6 proposal, after `max_proposal_turn=5`) with readiness evidence and an
     AFFECTION_DISCLOSED topic record yields ch2's own pass_codes, ACCEPT act, and
-    FLIRTING/SOME_DATE_EVENING_WALK transition (all sourced from `contract`, not ch1's
+    FLIRTING/SOME_DATE_YAJANG transition (all sourced from `contract`, not ch1's
     literals) — and `complete()` succeeds without needing a MUSICAL objective (since
     `first_date_contract().objective_activity is None`), recording the contract's
     `completion_events` on the completed snapshot."""
@@ -586,7 +589,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     assert snapshot.settlement.reason_codes == contract.gate_table.pass_codes
     assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT
     assert snapshot.settlement.target_stage is Stage.FLIRTING
-    assert snapshot.settlement.next_chapter_id == "SOME_DATE_EVENING_WALK"
+    assert snapshot.settlement.next_chapter_id == "SOME_DATE_YAJANG"
 
     snapshot = runtime.complete(
         snapshot,
@@ -598,6 +601,66 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     # ch2 has no activity-scoped objective (`objective_activity is None`): the MUSICAL
     # objective ledger must stay untouched by completion, unlike ch1's PASS path.
     assert snapshot.objective_ledger.records == ()
+
+
+def test_turn_limit_reads_contract_not_legacy_template() -> None:
+    """ch1/ch2 both happen to declare 15 turns on `ChapterContract` *and* on the legacy
+    `CoreChapterTemplate`, so which one the runtime actually consults was invisible
+    (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
+    template's default (15) makes the single source observable: the contract must win."""
+    contract = replace(first_meeting_contract(), turn_limit=3)
+    runtime = SplitChapterRuntime()
+    snapshot = runtime.start("split-contract-turn-limit", contract=contract)
+
+    for turn_no in (1, 2, 3):
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=f"캐릭터 응답 {turn_no}",
+        )
+        snapshot = runtime.submit_assessment(
+            snapshot, turn_no=turn_no, assessment=TurnAssessment()
+        )
+
+    assert snapshot.status is ChapterStatus.RESOLVING
+    assert snapshot.settlement_cutoff_turn == 3
+    with pytest.raises(SplitRuntimeViolation):
+        runtime.commit_dialogue(
+            snapshot, user_message="4턴", character_dialogue="응답 4"
+        )
+
+
+def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
+    """The same single-source rule on `begin_final_proposal`: with a 2-turn contract, a
+    proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
+    template would still allow it."""
+    contract = replace(first_meeting_contract(), turn_limit=2)
+    runtime = SplitChapterRuntime()
+    snapshot = runtime.start("split-contract-proposal-limit", contract=contract)
+    snapshot = runtime.commit_dialogue(
+        snapshot, user_message="사용자 발화 1", character_dialogue="캐릭터 응답 1"
+    )
+
+    # Turn 2 is still inside the budget: a proposal there is accepted.
+    accepted = runtime.begin_final_proposal(
+        snapshot,
+        user_message="같이 뮤지컬 보러 갈래요?",
+        evidence="같이 뮤지컬 보러 갈래요?",
+    )
+    assert accepted.final_proposal is not None
+    assert accepted.final_proposal.turn_no == 2
+
+    snapshot = runtime.commit_dialogue(
+        snapshot, user_message="사용자 발화 2", character_dialogue="캐릭터 응답 2"
+    )
+    # Committing turn 2 exhausted the budget, so the chapter is already RESOLVING and no
+    # turn-3 proposal is possible at all.
+    with pytest.raises(SplitRuntimeViolation):
+        runtime.begin_final_proposal(
+            snapshot,
+            user_message="같이 뮤지컬 보러 갈래요?",
+            evidence="같이 뮤지컬 보러 갈래요?",
+        )
 
 
 def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entry_stage() -> None:
