@@ -275,7 +275,9 @@ def test_chapter_settlement_judge_fails_ch2_when_affection_not_disclosed() -> No
     assert decision.outcome is ChapterOutcome.FAIL
     assert decision.required_character_act is ObjectiveAct.DECLINE
     assert decision.reason_codes == ("FAIL_AFFECTION_NOT_DISCLOSED",)
-    assert decision.metrics.musical_preference_disclosed is False
+    # Chapter-neutral field name: this metric is "the chapter's topic prerequisite was
+    # satisfied", which for ch2 is AFFECTION_DISCLOSED, not a musical preference.
+    assert decision.metrics.prerequisite_disclosed is False
 
 
 def test_chapter_settlement_judge_passes_ch2_gate_when_affection_disclosed() -> None:
@@ -313,7 +315,7 @@ def test_chapter_settlement_judge_passes_ch2_gate_when_affection_disclosed() -> 
     )
 
     assert decision.reason_codes != ("FAIL_AFFECTION_NOT_DISCLOSED",)
-    assert decision.metrics.musical_preference_disclosed is True
+    assert decision.metrics.prerequisite_disclosed is True
     assert decision.outcome is ChapterOutcome.PASS
     assert decision.required_character_act is ObjectiveAct.ACCEPT
     assert decision.reason_codes == contract.gate_table.pass_codes

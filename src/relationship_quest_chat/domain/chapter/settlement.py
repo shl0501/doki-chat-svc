@@ -34,7 +34,12 @@ class SettlementNotReady(RuntimeError):
 class FinalSettlementMetrics:
     positive_meaningful_turns: int
     distinct_positive_reasons: tuple[str, ...]
-    musical_preference_disclosed: bool
+    # "This chapter's topic-ledger prerequisite (`gate_table.prerequisite_kind`, with an
+    # optional `prerequisite_activity`) was satisfied" — ch1's
+    # CHARACTER/PREFERENCE_DISCLOSED:MUSICAL, ch2's CHARACTER/AFFECTION_DISCLOSED, ch3's
+    # CHARACTER/VULNERABILITY_DISCLOSED. Chapter-neutral by name as well as by meaning
+    # (SDD 07 §13 item 7).
+    prerequisite_disclosed: bool
     terminal_blockers: tuple[str, ...]
     proposal_present: bool
     assessed_through_turn: int
@@ -111,7 +116,7 @@ class ChapterSettlementJudge:
         metrics = FinalSettlementMetrics(
             positive_meaningful_turns=len(positive_records),
             distinct_positive_reasons=positive_reasons,
-            musical_preference_disclosed=disclosed,
+            prerequisite_disclosed=disclosed,
             terminal_blockers=blockers,
             proposal_present=proposal_present,
             assessed_through_turn=assessed_through_turn,
@@ -236,7 +241,12 @@ class ChapterSettlementJudge:
                 "assessed_through_turn": metrics.assessed_through_turn,
                 "distinct_positive_reasons": list(metrics.distinct_positive_reasons),
                 "evidence_ledger_digest": metrics.evidence_ledger_digest,
-                "musical_preference_disclosed": metrics.musical_preference_disclosed,
+                # Digest key deliberately keeps the legacy name: this payload is hashed
+                # into `FinalSettlementDecision.digest`, which is compared across live
+                # runs and artifacts. Renaming the key would silently invalidate every
+                # historical digest. It moves with the P3 persistence schema version,
+                # together with the `musicalPreferenceDisclosed` artifact key.
+                "musical_preference_disclosed": metrics.prerequisite_disclosed,
                 "positive_meaningful_turns": metrics.positive_meaningful_turns,
                 "proposal_present": metrics.proposal_present,
                 "settlement_cutoff_turn": metrics.settlement_cutoff_turn,

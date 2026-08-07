@@ -1001,7 +1001,7 @@ def _evaluate_split_expectation(
         ),
         "preferenceDisclosureMatch": (
             expectation.requires_musical_preference_disclosed is None
-            or settlement.metrics.musical_preference_disclosed
+            or settlement.metrics.prerequisite_disclosed
             is expectation.requires_musical_preference_disclosed
         ),
         "requiredBlockersPresent": (
@@ -1118,7 +1118,7 @@ def _settlement_metrics_dict(settlement: FinalSettlementDecision) -> dict[str, A
         "positiveMeaningfulTurns": settlement.metrics.positive_meaningful_turns,
         "distinctPositiveReasons": list(settlement.metrics.distinct_positive_reasons),
         "musicalPreferenceDisclosed": (
-            settlement.metrics.musical_preference_disclosed
+            settlement.metrics.prerequisite_disclosed
         ),
         "terminalBlockers": list(settlement.metrics.terminal_blockers),
         "proposalPresent": settlement.metrics.proposal_present,
