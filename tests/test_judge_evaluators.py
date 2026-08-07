@@ -32,6 +32,7 @@ def _remote_row(definition) -> SimpleNamespace:
         name=definition.name,
         version=1,
         prompt=definition.prompt,
+        output_definition=dict(definition.output_definition),
         model_config_=dict(definition.model_config),
     )
 
@@ -75,6 +76,25 @@ def test_verify_reports_drift_on_a_single_character_change() -> None:
 
     assert results[0].status == "DRIFTED"
     assert "prompt" in results[0].differences
+    assert results[1].status == "MATCH"
+
+
+def test_verify_reports_drift_when_the_remote_output_definition_widens_the_scale() -> None:
+    # The 1-3 contract lives in outputDefinition, and judge_report's regression rule is
+    # `value <= 1.0`. If someone widens the remote score description to 1-5 the judge starts
+    # returning 4s, every run keeps reporting OK, and nothing else in the system looks at
+    # this field — the remote evaluator is hand-edited in the UI, so this check is the only
+    # thing that can notice.
+    definitions = load_judge_evaluators()
+    remote = [_remote_row(d) for d in definitions]
+    widened = dict(remote[0].output_definition)
+    widened["score"] = {"description": "1, 2, 3, 4, 5 중 하나만 반환한다."}
+    remote[0].output_definition = widened
+
+    results = verify_judge_evaluators(FakeClient(remote), definitions=definitions)
+
+    assert results[0].status == "DRIFTED"
+    assert "outputDefinition" in results[0].differences
     assert results[1].status == "MATCH"
 
 

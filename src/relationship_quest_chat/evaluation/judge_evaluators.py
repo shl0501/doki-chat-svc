@@ -100,6 +100,14 @@ def verify_judge_evaluators(
         remote_model = getattr(remote, "model_config_", None) or {}
         if _as_plain_dict(remote_model) != definition.model_config:
             differences.append("modelConfig")
+        # The 1-3 range is declared here, not in the prompt, and nothing downstream can
+        # detect that it moved: judge_report flags a regression on `value <= 1.0`, so a
+        # remote widening to 1-5 makes the judge emit 4s while every run still reports OK.
+        # Comparing the prompt alone would leave that edit invisible to the one command
+        # whose job is to notice a hand-edited evaluator drifting from the reviewed copy.
+        remote_output = getattr(remote, "output_definition", None) or {}
+        if _as_plain_dict(remote_output) != definition.output_definition:
+            differences.append("outputDefinition")
         results.append(
             EvaluatorDriftResult(
                 definition.name,

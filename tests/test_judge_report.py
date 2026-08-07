@@ -273,6 +273,28 @@ def test_a_run_with_no_scores_at_all_is_incomplete_not_perfect() -> None:
     assert verdict.dimensions[0].status == "INCOMPLETE"
 
 
+def test_a_score_outside_the_declared_scale_is_bucketed_not_silently_averaged_in() -> None:
+    # If the remote output definition drifts to 1-5 the judge returns 4s. Those satisfy no
+    # regression rule (`value <= 1.0`) and only ever raise the minimum, so a whole run would
+    # report OK on values the 1-3 anchors never defined. A value off the declared scale is
+    # not a verdict this report can read, so it is withheld from the aggregate the same way
+    # a missing score is, and listed like invalid_citations so it is visible rather than
+    # inferred from a coverage number.
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
+        scores=(_obs(1, 4.0), _obs(2, 3.0)),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert [t["turnNo"] for t in dimension.out_of_range] == [1]
+    assert dimension.minimum == 3.0
+    assert dimension.status == "INCOMPLETE"
+    assert dimension.as_dict()["outOfRange"][0]["value"] == 4.0
+
+
 def test_inferred_and_invalid_citations_are_collected_separately() -> None:
     verdict = build_run_verdict(
         run_id="r",

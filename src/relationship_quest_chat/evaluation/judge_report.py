@@ -22,6 +22,12 @@ STATUS_OK = "OK"
 STATUS_REGRESSION = "REGRESSION_CANDIDATE"
 STATUS_INCOMPLETE = "INCOMPLETE"
 
+# The judge's output definition declares 1-3. A value off that scale means the remote
+# evaluator no longer matches the anchors these buckets are written against, so it is not
+# a verdict this report can read.
+_MIN_SCORE = 1.0
+_MAX_SCORE = 3.0
+
 
 class JudgeReportError(RuntimeError):
     """Raised when a run's artifacts cannot be read."""
@@ -128,6 +134,7 @@ class DimensionVerdict:
     one_point_turns: tuple[dict, ...]
     inferred: tuple[dict, ...]
     invalid_citations: tuple[dict, ...]
+    out_of_range: tuple[dict, ...]
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -139,6 +146,7 @@ class DimensionVerdict:
             "onePointTurns": list(self.one_point_turns),
             "inferred": list(self.inferred),
             "invalidCitations": list(self.invalid_citations),
+            "outOfRange": list(self.out_of_range),
         }
 
 
@@ -232,6 +240,8 @@ def _dimension_verdict(
     one_point: list[dict] = []
     inferred: list[dict] = []
     invalid: list[dict] = []
+    out_of_range: list[dict] = []
+    usable: list[ObservationScore] = []
     for score in adopted:
         parsed = parse_reasoning(score.reasoning)
         # The prompt travels on the score itself, so the citation check needs no extra
@@ -245,16 +255,27 @@ def _dimension_verdict(
             "output": parsed.output_quote,
             "basis": parsed.basis,
         }
-        if score.value <= 1.0:
-            one_point.append(entry)
         if label == INFERRED:
             inferred.append(entry)
         if label in (SPEC_CITED_INVALID, UNPARSEABLE):
             invalid.append(entry)
+        # Listed like invalid_citations — both are judge output the report cannot trust —
+        # but additionally withheld from the aggregate, because unlike a bad citation a bad
+        # value corrupts the verdict itself. A 4 satisfies no regression rule and only ever
+        # raises the minimum, so letting it through would report OK on a scale the anchors
+        # never defined. Withholding it makes the turn read as uncovered, which is honest:
+        # INCOMPLETE is exactly the flag for "this run may not be read as clean", and §5.1
+        # already forbids treating an unreadable turn as a pass.
+        if not _MIN_SCORE <= score.value <= _MAX_SCORE:
+            out_of_range.append(entry)
+            continue
+        usable.append(score)
+        if score.value <= 1.0:
+            one_point.append(entry)
 
-    scored = len(adopted)
+    scored = len(usable)
     total = len(turns)
-    minimum = min((s.value for s in adopted), default=None)
+    minimum = min((s.value for s in usable), default=None)
     if scored < total:
         status = STATUS_INCOMPLETE
     elif one_point:
@@ -270,6 +291,7 @@ def _dimension_verdict(
         one_point_turns=tuple(one_point),
         inferred=tuple(inferred),
         invalid_citations=tuple(invalid),
+        out_of_range=tuple(out_of_range),
     )
 
 
