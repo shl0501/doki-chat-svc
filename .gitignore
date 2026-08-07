@@ -10,3 +10,6 @@ dist/
 build/
 *.egg-info/
 evaluation-runs/
+
+# 에이전트 worktree — add -A로 nested 체크아웃이 커밋되는 사고 방지
+.claude/worktrees/
