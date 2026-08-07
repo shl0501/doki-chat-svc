@@ -436,6 +436,16 @@ P1로 사람 점수가 30~50건 쌓인 뒤에만 착수한다. 비교 대상 없
 일치율을 바로 계측할 수 있고, 합의된 차원만 전수 스캔을 맡기고 사람은 1점 판정과 불일치만
 확인한다. **judge 점수는 어떤 경우에도 챕터 진행이나 승격 판정의 입력이 되지 않는다.**
 
+설계·구현 정본은
+`docs/superpowers/specs/2026-08-07-llm-judge-persona-grounding-design.md`와
+`docs/superpowers/plans/2026-08-07-llm-judge-persona-grounding.md`다. judge 위임 대상은
+`persona_consistency_v2`·`response_grounding_v2` 2종이며 `naturalness_v2`는 참조물이 없어
+사람 전용으로 되돌렸다. 저장소는 evaluator 정본(`data/evaluators/`), 드리프트 검증
+(`verify-judge-evaluators`), run 단위 판정(`judge-report`)을 소유하고 채점 실행은 Langfuse가 한다.
+
+실행 전 선행 조건: 프로젝트에 LLM Connection이 있어야 한다(현재 0개). 없으면 evaluator 생성이
+`422 evaluator_preflight_failed`로 실패한다.
+
 ### P3 — background worker와 DB
 
 live 구조가 검증된 뒤에만 `dialogue_turns`, `turn_assessments`, `relationship_events`,
@@ -505,6 +515,12 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 13. 관측 변경(트레이스에 필드를 더하는 등)은 **과거 run에 소급 적용되지 않는다.** 그 관측에
     의존하는 리뷰·평가 워크플로를 과거 데이터에 붙이기 전에 실제로 보이는지 확인한다. 전사 리뷰의
     기본 단위가 세션인 이유가 이것이다 — 세션은 러너 변경과 무관하게 항상 모든 턴을 담는다.
+14. judge 점수는 **세션 id로 조회되지 않는다.** Langfuse의 score 조회에서 `sessionId`는 세션
+    객체에 붙은 점수만 돌려주는 subject 선택자이고 `traceId`와 상호 배타적이다. run의 judge
+    점수는 `summary.json`의 `traceIds`를 먼저 확보해 traceId로 읽는다. score payload에는
+    observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
+15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
+    버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 
 ## 10. 작업 규칙
 
