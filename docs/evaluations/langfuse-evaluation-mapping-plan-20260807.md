@@ -30,10 +30,15 @@
 
 | 이름 | 대상 | judge 위임 |
 | --- | --- | --- |
-| `naturalness_v2` | 대사가 사람의 대화처럼 읽히는가 | 가능 |
+| `naturalness_v2` | 대사가 사람의 대화처럼 읽히는가 | 불가 (참조 없음) |
 | `persona_consistency_v2` | 한서윤의 말투·가치관·취향이 일관되는가 | 가능 |
 | `response_grounding_v2` | 사용자 발화와 장면에 실제로 반응하는가 | 가능 |
 | `settlement_plausibility_v2` | 전사를 읽고 최종 판정이 납득되는가 | 불가 (사람 전용) |
+
+2026-08-07 개정: judge 위임 대상을 3개에서 2개로 줄였다. `naturalness_v2`는 참조물이 없어
+judge가 자기 문체 선호로 채점하게 되며, LLM은 LLM스러운 문장을 자연스럽다고 평가하는 편향이
+있다. 사람 전용으로 되돌렸다. 설계 정본은
+`docs/superpowers/specs/2026-08-07-llm-judge-persona-grounding-design.md`다.
 
 `settlement_plausibility_v2`가 신규 차원이다. dialogue writer는 장부(blocker, 관계 점수)를
 받지 않으므로 대사 톤과 엔진 판정이 어긋날 구조적 여지가 있는데 이를 관측하는 지표가 없었다.
@@ -208,7 +213,7 @@ langfuse api dataset-run-items create \
 1. **착수 조건**: Phase A로 사람 점수가 최소 30~50건 쌓인 뒤. 비교 대상이 없으면 judge가 맞는지
    알 수 없고, 검증되지 않은 judge는 관측이 아니라 소음이다.
 2. **세팅**: A1과 글자 그대로 같은 앵커를 주고 1~3으로 출력하게 한다. 대상은
-   `JUDGE_ELIGIBLE_TRIAGE_CONFIGS` 3종뿐이다. 평가 대상은 실시간 트래픽이 아니라 실험
+   `JUDGE_ELIGIBLE_TRIAGE_CONFIGS` 2종뿐이다. 평가 대상은 실시간 트래픽이 아니라 실험
    (dataset run) 데이터로 잡는다 — A2 덕분에 judge가 전사 전체를 본다.
 3. **캘리브레이션**: 같은 트레이스에 사람 점수와 judge 점수가 나란히 붙으므로 일치율을 바로
    본다. 어긋나는 항목이 judge 프롬프트를 고칠 지점이다. 합의된 차원만 전수 스캔을 맡기고

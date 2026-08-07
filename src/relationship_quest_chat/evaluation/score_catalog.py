@@ -235,11 +235,13 @@ SCORE_CONFIG_DEFINITIONS = tuple(
     ]
 )
 
-# Dimensions a transcript-only judge may score once calibrated against human scores.
-# `settlement_plausibility_v2` is excluded on purpose: it requires the engine verdict,
-# which the transcript alone does not carry.
+# Dimensions a judge may score once calibrated against human scores. A judge compares an
+# answer against a written reference, so only dimensions that HAVE one qualify:
+# persona_consistency has the persona file, response_grounding has sceneFacts and the
+# activity candidates. naturalness_v2 has no reference and stays human-only.
+# settlement_plausibility_v2 is excluded for a different reason: it requires the engine
+# verdict, which the transcript alone does not carry.
 JUDGE_ELIGIBLE_TRIAGE_CONFIGS = (
-    "naturalness_v2",
     "persona_consistency_v2",
     "response_grounding_v2",
 )

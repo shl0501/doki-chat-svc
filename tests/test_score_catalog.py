@@ -128,6 +128,17 @@ def test_settlement_plausibility_is_not_delegated_to_a_judge() -> None:
     assert "settlement_plausibility_v2" not in JUDGE_ELIGIBLE_TRIAGE_CONFIGS
 
 
+def test_only_reference_backed_dimensions_are_delegated_to_a_judge() -> None:
+    # A judge scores by comparing an answer against a written reference. naturalness has
+    # none — it would be scored by the judge's own taste for prose, and an LLM's taste
+    # runs toward LLM-shaped sentences, which is the failure the anchor asks it to catch.
+    assert JUDGE_ELIGIBLE_TRIAGE_CONFIGS == (
+        "persona_consistency_v2",
+        "response_grounding_v2",
+    )
+    assert "naturalness_v2" not in JUDGE_ELIGIBLE_TRIAGE_CONFIGS
+
+
 def test_gateway_links_scores_to_the_named_config() -> None:
     client = FakeClient()
     result = LangfuseScoreConfigCatalog(client).sync()
