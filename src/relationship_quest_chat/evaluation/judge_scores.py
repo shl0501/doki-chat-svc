@@ -80,13 +80,16 @@ def read_observation_scores(
                     # A score on some other observation — e.g. a rule that also matched the
                     # final dialogue, which is out of scope by design. Not an error.
                     continue
-                name, prompt_text = observation
+                # The trace id rides along from the lookup rather than being read off
+                # `subject.trace_id`, which the SDK types as Optional. A null there would
+                # silently become "", stranding every score with turn_no None so the report
+                # drops all of them and blames the judge for zero coverage.
+                name, prompt_text, trace_id = observation
                 if not prompt_text:
                     raise JudgeScoreError(
                         "judged observation has no readable prompt, so citations cannot be "
                         f"verified: {observation_id}"
                     )
-                trace_id = str(getattr(subject, "trace_id", "") or "")
                 collected.append(
                     ObservationScore(
                         observation_id=observation_id,
@@ -107,13 +110,15 @@ def read_observation_scores(
 
 def _judged_observations(
     client: Any, trace_ids: Sequence[str]
-) -> dict[str, tuple[str, str]]:
-    """observationId -> (name, flattened prompt text) for the two judged names only.
+) -> dict[str, tuple[str, str, str]]:
+    """observationId -> (name, flattened prompt text, traceId) for the judged names only.
 
     `fields="core,io"` is required or `input` comes back null, but it also blanks `name`,
-    so the name is established by the server-side filter instead — one call per name.
+    so the name is established by the server-side filter instead — one call per name. The
+    trace id is carried out of the loop for the same reason the name is: the score payload
+    cannot be trusted to supply either, and the caller needs both to place the turn.
     """
-    found: dict[str, tuple[str, str]] = {}
+    found: dict[str, tuple[str, str, str]] = {}
     for trace_id in trace_ids:
         for name in JUDGED_OBSERVATION_NAMES:
             cursor = None
@@ -126,7 +131,11 @@ def _judged_observations(
                     cursor=cursor,
                 )
                 for observation in list(getattr(response, "data", ()) or ()):
-                    found[str(observation.id)] = (name, _prompt_text(observation.input))
+                    found[str(observation.id)] = (
+                        name,
+                        _prompt_text(observation.input),
+                        trace_id,
+                    )
                 cursor = getattr(getattr(response, "meta", None), "cursor", None)
                 if not cursor:
                     break

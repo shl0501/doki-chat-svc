@@ -225,6 +225,29 @@ def test_cursor_continuation_fetches_paginated_observations() -> None:
     assert result[0].observation_id == "obs-2"
 
 
+def test_turn_association_survives_a_null_subject_trace_id() -> None:
+    # ScoreSubjectV3_Observation.trace_id is Optional in the SDK. When Langfuse returns it
+    # null for an evaluator-created score, the "" fallback made turn_no None and
+    # _dimension_verdict discards every such score: 0 coverage, all dimensions INCOMPLETE,
+    # and nothing in the output says why. The loop that fetched the observation already
+    # knows which trace it came from, so the association must not depend on this field.
+    score = SimpleNamespace(
+        name="persona_consistency_v2",
+        value=1.0,
+        comment="LABEL: OK",
+        subject=SimpleNamespace(kind="observation", id="obs-1", trace_id=None),
+    )
+    client = FakeClient(
+        scores={"t1": [score]},
+        observations={("t1", BASE): [_observation("obs-1")], ("t1", REPAIR): []},
+        turns={"t1": 4},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    assert [(s.trace_id, s.turn_no) for s in result] == [("t1", 4)]
+
+
 def test_score_pages_beyond_the_first_are_not_dropped() -> None:
     # One batch is 50 traces x 2 dimensions, which reaches the 100-score page limit before
     # the golden_* trace scores this same query also returns are counted. Reading only the
