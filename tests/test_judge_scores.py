@@ -60,10 +60,20 @@ class FakeObservations:
     def __init__(self, by_trace_and_name: dict[tuple[str, str], list]) -> None:
         self.by_trace_and_name = by_trace_and_name
         self.calls: list[dict] = []
+        self.call_count: dict[tuple[str, str], int] = {}
 
     def get_many(self, *, trace_id: str, name: str, fields: str, limit: int, cursor=None):
         self.calls.append({"trace_id": trace_id, "name": name, "fields": fields})
-        rows = self.by_trace_and_name.get((trace_id, name), [])
+        key = (trace_id, name)
+        self.call_count[key] = self.call_count.get(key, 0) + 1
+        rows = self.by_trace_and_name.get(key, [])
+        # Support multi-page results: paginate_on marks pages with {"page": 1}, {"page": 2}
+        if isinstance(rows, dict) and "paginate_on" in rows:
+            pages = rows["pages"]
+            call_no = self.call_count[key] - 1
+            data = pages[call_no] if call_no < len(pages) else []
+            next_cursor = rows["cursors"][call_no] if call_no < len(rows["cursors"]) else None
+            return SimpleNamespace(data=data, meta=SimpleNamespace(cursor=next_cursor))
         return SimpleNamespace(data=rows, meta=SimpleNamespace(cursor=None))
 
 
@@ -171,3 +181,84 @@ def test_rejects_a_judged_observation_without_a_readable_prompt() -> None:
         read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
 
     assert "obs-1" in str(error.value)
+
+
+def test_cursor_continuation_fetches_paginated_observations() -> None:
+    # Cursor pagination must be exercised: if it's deleted, observations on page 2+ are lost.
+    # FakeObservations returns cursor="more" on first call, None on second, with different rows.
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 3.0, "obs-2", "t1")]},
+        observations={
+            ("t1", BASE): {
+                "paginate_on": True,
+                "pages": (
+                    [_observation("obs-1")],  # Page 1
+                    [_observation("obs-2")],  # Page 2
+                ),
+                "cursors": ("more", None),  # First call returns "more", second returns None
+            },
+            ("t1", REPAIR): [],
+        },
+        turns={"t1": 4},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    # obs-2 is on page 2; without cursor loop it would never be fetched.
+    assert len(result) == 1
+    assert result[0].observation_id == "obs-2"
+
+
+def test_flattening_removes_json_structure() -> None:
+    # Prompt flattening must extract content only; if stubbed to str(payload), raw JSON
+    # keys like "role" and "content" would remain visible.
+    payload = json.dumps(
+        [
+            {"role": "system", "content": "한서윤은 차분하다."},
+            {"role": "user", "content": "뮤지컬을 좋아하나요?"},
+        ],
+        ensure_ascii=False,
+    )
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 2.0, "obs-1", "t1")]},
+        observations={("t1", BASE): [_observation("obs-1", payload=payload)], ("t1", REPAIR): []},
+        turns={"t1": 1},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    # Flattened result contains message content but not JSON structural keys.
+    assert len(result) == 1
+    assert "한서윤은 차분하다." in result[0].observation_input
+    assert "뮤지컬을 좋아하나요?" in result[0].observation_input
+    # If _prompt_text were stubbed to str(payload), these JSON keys would be present.
+    assert '"role"' not in result[0].observation_input
+    assert '"content"' not in result[0].observation_input
+
+
+def test_excludes_scores_by_subject_kind_not_observation() -> None:
+    # Subject kind filtering must exclude non-observation kinds; without it, a session or
+    # trace score would be counted as a turn verdict if its dimension name matched.
+    trace_score = SimpleNamespace(
+        name="persona_consistency_v2",
+        value=2.0,
+        comment="LABEL: WRONG_KIND",
+        subject=SimpleNamespace(
+            kind="trace", id="obs-trace", trace_id="t1"
+        ),  # kind="trace", not "observation"
+    )
+    client = FakeClient(
+        scores={"t1": [trace_score]},
+        observations={
+            # Observation exists, but score.subject.kind="trace" (not "observation")
+            ("t1", BASE): [_observation("obs-trace")],
+            ("t1", REPAIR): [],
+        },
+        turns={"t1": 1},
+    )
+
+    result = read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
+
+    # Even though persona_consistency_v2 is in DIMENSIONS and observation exists,
+    # kind mismatch excludes it.
+    assert len(result) == 0
