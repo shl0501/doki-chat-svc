@@ -542,7 +542,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     This proves both are now contract-driven: settling a ch2 snapshot past the phase
     gate (turn 6 proposal, after `max_proposal_turn=5`) with readiness evidence and an
     AFFECTION_DISCLOSED topic record yields ch2's own pass_codes, ACCEPT act, and
-    FLIRTING/SOME_DATE_EVENING_WALK transition (all sourced from `contract`, not ch1's
+    FLIRTING/SOME_DATE_YAJANG transition (all sourced from `contract`, not ch1's
     literals) — and `complete()` succeeds without needing a MUSICAL objective (since
     `first_date_contract().objective_activity is None`), recording the contract's
     `completion_events` on the completed snapshot."""
@@ -589,7 +589,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     assert snapshot.settlement.reason_codes == contract.gate_table.pass_codes
     assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT
     assert snapshot.settlement.target_stage is Stage.FLIRTING
-    assert snapshot.settlement.next_chapter_id == "SOME_DATE_EVENING_WALK"
+    assert snapshot.settlement.next_chapter_id == "SOME_DATE_YAJANG"
 
     snapshot = runtime.complete(
         snapshot,

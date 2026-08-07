@@ -154,7 +154,9 @@ def first_date_contract() -> ChapterContract:
             pass_act=ObjectiveAct.ACCEPT,
         ),
         target_stage=Stage.FLIRTING,
-        next_chapter_id="SOME_DATE_EVENING_WALK",
+        # Ch3's theme was re-authored on 2026-08-07 from the PRD v0.18 evening walk
+        # (`SOME_DATE_EVENING_WALK`, now historical) to the yajang drinking confession.
+        next_chapter_id="SOME_DATE_YAJANG",
         completion_events=(
             "USER/CONFIRM_MUTUAL_INTEREST",
             "CHARACTER/ACCEPT",
@@ -165,5 +167,70 @@ def first_date_contract() -> ChapterContract:
         # No activity-scoped objective for a mutual-interest confirmation: unlike ch1's
         # musical-outing proposal, there is nothing here to track through
         # `ObjectiveEventLedger`'s MUSICAL-only pacing model.
+        objective_activity=None,
+    )
+
+
+def some_date_contract() -> ChapterContract:
+    """Chapter 3 — `SOME_DATE_YAJANG`, the yajang (street-side outdoor table) drinking
+    confession that moves FLIRTING → DATING.
+
+    Design source:
+    `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`.
+    Two shape differences from ch2 are deliberate, not omissions:
+
+    * `beats=()` and `phase_gate=None` — this chapter has no fixed scene event, so no
+      turn is structurally "too early" for a confession; the readiness gate alone
+      decides whether it lands.
+    * `required_reason_code="THOUGHTFUL_SELF_DISCLOSURE"` — the first chapter to use the
+      gate table's third readiness slot. Count and diversity are not enough: the user
+      must actually have opened up about themselves at least once, which is what makes
+      the character's own vulnerability disclosure a mutual thing rather than an
+      extraction.
+    """
+    assets = load_chapter_assets("SOME_DATE_YAJANG")
+    return ChapterContract(
+        chapter_id="SOME_DATE_YAJANG",
+        scene_key="YAJANG_SOME_DATE",
+        entry_stage=Stage.FLIRTING,
+        turn_limit=15,
+        starting_relationship_canon=assets.relationship_canon,
+        dialogue_policy_id="some-date-v1",
+        beats=(),
+        terminal_action=TerminalActionType.USER_CONFESS,
+        gate_table=GateTable(
+            terminal_blockers=frozenset(
+                {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
+            ),
+            fail_blocker_code="FAIL_TERMINAL_BLOCKER",
+            phase_gate=None,
+            prerequisite_kind=TopicEventKind.VULNERABILITY_DISCLOSED,
+            prerequisite_activity=None,
+            fail_prerequisite_code="FAIL_VULNERABILITY_NOT_DISCLOSED",
+            min_positive_meaningful=5,
+            min_distinct_reasons=3,
+            required_reason_code="THOUGHTFUL_SELF_DISCLOSURE",
+            hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
+            hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+            pass_codes=(
+                "PASS_USER_CONFESSION",
+                "PASS_VULNERABILITY_DISCLOSED",
+                "PASS_RELATIONSHIP_READINESS_MET",
+                "PASS_EVIDENCE_DIVERSITY_MET",
+            ),
+            pass_act=ObjectiveAct.ACCEPT,
+        ),
+        target_stage=Stage.DATING,
+        # Last authored chapter: PASS advances the stage but names no successor.
+        next_chapter_id=None,
+        completion_events=(
+            "USER/CONFESS",
+            "CHARACTER/ACCEPT",
+            "RELATIONSHIP_CONFIRMED",
+        ),
+        settlement_rule_set_version="some-date-settlement-rules-v1",
+        metric_catalog_version="some-date-success-metrics-v1",
+        # A confession negotiates no activity, so there is nothing honest to record in
+        # `ObjectiveEventLedger`'s MUSICAL-only pacing model (same as ch2).
         objective_activity=None,
     )

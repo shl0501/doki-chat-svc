@@ -8,6 +8,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
     first_date_contract,
     first_meeting_contract,
+    some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterCompletionAction, ChapterOutcome
 from relationship_quest_chat.domain.chapter.settlement import (
@@ -86,7 +87,9 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
     assert gate.pass_act is ObjectiveAct.ACCEPT
 
     assert contract.target_stage is Stage.FLIRTING
-    assert contract.next_chapter_id == "SOME_DATE_EVENING_WALK"
+    # Ch3's theme was re-authored on 2026-08-07 (야장 술자리 고백); the evening-walk
+    # chapter id it used to point at no longer names any authored chapter.
+    assert contract.next_chapter_id == "SOME_DATE_YAJANG"
     assert contract.completion_events == (
         "USER/CONFIRM_MUTUAL_INTEREST",
         "CHARACTER/ACCEPT",
@@ -94,6 +97,64 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
     )
     assert contract.settlement_rule_set_version == "first-date-settlement-rules-v1"
     assert contract.metric_catalog_version == "first-date-success-metrics-v1"
+
+
+def test_some_date_contract_matches_the_yajang_design() -> None:
+    """Ch3 (`SOME_DATE_YAJANG`) — the 7-slot contract for the yajang drinking confession
+    (design: docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md).
+    No beat and no phase gate: unlike ch2 there is no fixed scene event, so a confession
+    is legitimate from turn 1 and the readiness gate alone decides."""
+    contract = some_date_contract()
+
+    assert contract.chapter_id == "SOME_DATE_YAJANG"
+    assert contract.scene_key == "YAJANG_SOME_DATE"
+    assert contract.entry_stage is Stage.FLIRTING
+    assert contract.turn_limit == 15
+    assert contract.dialogue_policy_id == "some-date-v1"
+    assert contract.beats == ()
+    assert contract.terminal_action is TerminalActionType.USER_CONFESS
+
+    gate = contract.gate_table
+    assert gate.terminal_blockers == frozenset(
+        {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
+    )
+    assert gate.fail_blocker_code == "FAIL_TERMINAL_BLOCKER"
+    assert gate.phase_gate is None
+    assert gate.prerequisite_kind is TopicEventKind.VULNERABILITY_DISCLOSED
+    assert gate.prerequisite_activity is None
+    assert gate.fail_prerequisite_code == "FAIL_VULNERABILITY_NOT_DISCLOSED"
+    assert gate.min_positive_meaningful == 5
+    assert gate.min_distinct_reasons == 3
+    assert gate.required_reason_code == "THOUGHTFUL_SELF_DISCLOSURE"
+    assert gate.hold_readiness_code == "HOLD_RELATIONSHIP_READINESS_UNMET"
+    assert gate.hold_no_proposal_code == "HOLD_NO_USER_PROPOSAL"
+    assert gate.pass_codes == (
+        "PASS_USER_CONFESSION",
+        "PASS_VULNERABILITY_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+    )
+    assert gate.pass_act is ObjectiveAct.ACCEPT
+
+    assert contract.target_stage is Stage.DATING
+    # Ch3 is the last authored chapter: a PASS advances the stage but names no successor.
+    assert contract.next_chapter_id is None
+    assert contract.completion_events == (
+        "USER/CONFESS",
+        "CHARACTER/ACCEPT",
+        "RELATIONSHIP_CONFIRMED",
+    )
+    assert contract.settlement_rule_set_version == "some-date-settlement-rules-v1"
+    assert contract.metric_catalog_version == "some-date-success-metrics-v1"
+    # No activity is negotiated through `ObjectiveEventLedger`'s MUSICAL-only pacing.
+    assert contract.objective_activity is None
+
+
+def test_some_date_contract_canon_is_sourced_from_chapter_assets() -> None:
+    assets = load_chapter_assets("SOME_DATE_YAJANG")
+    contract = some_date_contract()
+    assert contract.starting_relationship_canon == assets.relationship_canon
+    assert contract.starting_relationship_canon != ()
 
 
 def test_first_date_contract_canon_is_sourced_from_chapter_assets() -> None:

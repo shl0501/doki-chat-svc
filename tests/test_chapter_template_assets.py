@@ -29,6 +29,22 @@ def test_load_chapter_assets_loads_first_date_musical_v1() -> None:
     }
 
 
+def test_load_chapter_assets_loads_some_date_yajang_v1() -> None:
+    """Ch3's assets carry no activity candidates (nothing is chosen in this chapter) but
+    do carry a relationship canon, so `ChapterPromptAssets.__post_init__`'s
+    exactly-one-default rule must stay satisfied by the empty-candidates path."""
+    assets = load_chapter_assets("SOME_DATE_YAJANG")
+
+    assert assets.chapter_asset_id == "some-date-yajang-context-v1"
+    assert assets.chapter_id == "SOME_DATE_YAJANG"
+    assert assets.activity_candidates == ()
+    assert assets.relationship_canon != ()
+    joined = " ".join(assets.scene_facts)
+    assert "야장" in joined
+    # 취기 절제: the scene canon must forbid glamorizing heavy drinking outright.
+    assert "과음" in joined
+
+
 def test_load_chapter_assets_matches_by_chapter_id_field_not_filename(tmp_path: Path) -> None:
     first_meeting_payload = {
         "chapterAssetId": "synthetic-first-meeting-v1",
