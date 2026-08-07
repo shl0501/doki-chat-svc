@@ -75,6 +75,11 @@ from relationship_quest_chat.evaluation.first_date_chapter_live import (
 from relationship_quest_chat.evaluation.first_date_golden_loader import (
     load_first_date_golden,
 )
+from relationship_quest_chat.evaluation.judge_evaluators import (
+    JudgeEvaluatorError,
+    load_judge_evaluators,
+    verify_judge_evaluators,
+)
 from relationship_quest_chat.evaluation.langfuse_gateway import (
     LangfuseEvaluationError,
     LangfuseEvaluationGateway,
@@ -236,6 +241,7 @@ def _parser() -> argparse.ArgumentParser:
         choices=("TRACE", "OBSERVATION", "SESSION"),
         default=DEFAULT_OBJECT_TYPE,
     )
+    subparsers.add_parser("verify-judge-evaluators")
     ab = subparsers.add_parser("run-ab")
     ab.add_argument("--dataset", type=Path, required=True)
     ab.add_argument("--split", choices=("DEV", "HOLDOUT"), default="DEV")
@@ -482,6 +488,24 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
+        if args.command == "verify-judge-evaluators":
+            definitions = load_judge_evaluators()
+            load_dotenv(project_root / ".env")
+            gateway = LangfuseEvaluationGateway.from_environment()
+            results = verify_judge_evaluators(gateway.client, definitions=definitions)
+            drifted = [r for r in results if r.status != "MATCH"]
+            print(
+                json.dumps(
+                    {
+                        "evaluators": [r.as_dict() for r in results],
+                        "status": "MATCH" if not drifted else "DRIFTED",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1 if drifted else 0
+
         if args.command == "sync-langfuse-chapter-draft":
             snapshot = GoldenChapterDatasetLoader().load(args.dataset)
             load_dotenv(project_root / ".env")
@@ -597,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if failure_count else 0
     except (
         AnnotationQueueError,
+        JudgeEvaluatorError,
         GoldenDatasetError,
         GoldenChapterDatasetError,
         LangfuseEvaluationError,
