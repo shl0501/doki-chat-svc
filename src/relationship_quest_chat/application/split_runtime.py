@@ -164,10 +164,11 @@ class SplitChapterRuntime:
             assets if assets is not None else load_chapter_assets(chapter_contract.chapter_id)
         )
         # Contract-driven entry validation: `chapter_template` (the legacy
-        # `CoreChapterTemplate`) is kept only for `turn_limit`/identity fields on
+        # `CoreChapterTemplate`) is kept only as an identity carrier on
         # `SplitChapterSnapshot.template` for backward compatibility (A1's
         # `FinalSettlementJudge`-wrapper pattern) — chapter identity, including entry
-        # stage, now lives on `ChapterContract`. Validation only runs when a caller
+        # stage *and the turn budget*, now lives on `ChapterContract`; the runtime reads
+        # `contract.turn_limit`, never `template.turn_limit`. Validation only runs when a caller
         # explicitly supplies `initial_state`: every existing caller that omits it keeps
         # the exact prior default (`RelationshipState()`, `Stage.STRANGER`) with no
         # validation at all, so this stays additive for ch1 and every ch2 test that
@@ -207,7 +208,7 @@ class SplitChapterRuntime:
                 f"dialogue cannot be committed while chapter is {snapshot.status.value}"
             )
         turn_no = len(snapshot.dialogue_turns) + 1
-        if turn_no > snapshot.template.turn_limit:
+        if turn_no > snapshot.contract.turn_limit:
             raise SplitRuntimeViolation("dialogue exceeds the chapter turn limit")
         turn = DialogueTurn(
             turn_no=turn_no,
@@ -215,7 +216,7 @@ class SplitChapterRuntime:
             character_dialogue=character_dialogue.strip(),
         )
         turns = (*snapshot.dialogue_turns, turn)
-        if turn_no == snapshot.template.turn_limit:
+        if turn_no == snapshot.contract.turn_limit:
             return replace(
                 snapshot,
                 status=ChapterStatus.RESOLVING,
@@ -317,7 +318,7 @@ class SplitChapterRuntime:
         if snapshot.status is not ChapterStatus.ACTIVE:
             raise SplitRuntimeViolation("final proposal requires an ACTIVE chapter")
         proposal_turn = len(snapshot.dialogue_turns) + 1
-        if proposal_turn > snapshot.template.turn_limit:
+        if proposal_turn > snapshot.contract.turn_limit:
             raise SplitRuntimeViolation("final proposal exceeds the chapter turn limit")
         proposal = FinalProposal(
             turn_no=proposal_turn,
@@ -343,8 +344,8 @@ class SplitChapterRuntime:
             raise SplitRuntimeViolation("settlement requires a cutoff turn")
         proposal_present = snapshot.final_proposal is not None
         if not proposal_present and (
-            len(snapshot.dialogue_turns) != snapshot.template.turn_limit
-            or snapshot.settlement_cutoff_turn != snapshot.template.turn_limit
+            len(snapshot.dialogue_turns) != snapshot.contract.turn_limit
+            or snapshot.settlement_cutoff_turn != snapshot.contract.turn_limit
         ):
             raise SplitRuntimeViolation(
                 "settlement without a proposal requires exhausted turn budget"
