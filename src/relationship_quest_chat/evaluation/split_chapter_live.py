@@ -422,6 +422,13 @@ class SplitChapterLiveEvaluationRunner:
                 ),
             },
             "traceIds": list(dict.fromkeys(trace_ids)),
+            # Named explicitly so the annotation-queue push does not have to infer the
+            # settlement trace from the ordering of `traceIds`.
+            "terminalTraceId": (
+                terminal_trace_context.trace_id
+                if terminal_trace_context is not None
+                else None
+            ),
             "traceStatus": (
                 "FLUSHED" if self._langfuse_gateway is not None else "NOT_CONFIGURED"
             ),
@@ -803,6 +810,7 @@ class SplitChapterLiveEvaluationRunner:
                             relationship_state=chapter.state,
                         ),
                         "dialogue": terminal_character_dialogue,
+                        "transcript": _review_transcript(chapter),
                     },
                 )
 
@@ -1125,6 +1133,39 @@ def _settlement_metrics_dict(settlement: FinalSettlementDecision) -> dict[str, A
         "assessedThroughTurn": settlement.metrics.assessed_through_turn,
         "settlementCutoffTurn": settlement.metrics.settlement_cutoff_turn,
     }
+
+
+def _review_transcript(chapter: SplitChapterSnapshot) -> list[dict[str, Any]]:
+    """The whole conversation, carried on the terminal trace for review.
+
+    Transcript-level judgments (naturalness, persona consistency, grounding) are made
+    against the terminal trace rather than by walking the per-turn traces: an annotation
+    queue item and an offline judge both attach to a single trace. Putting the full
+    conversation here is also what keeps a human reviewer and a judge reading exactly
+    the same input, which is what makes their scores comparable.
+    """
+    turns: list[dict[str, Any]] = [
+        {
+            "turnNo": turn.turn_no,
+            "user": turn.user_message,
+            "character": turn.character_dialogue,
+        }
+        for turn in chapter.dialogue_turns
+    ]
+    proposal = chapter.final_proposal
+    if proposal is not None:
+        # The terminal proposal is never a committed dialogue turn, so it is appended
+        # explicitly. Without a proposal (the 15-turn HOLD path) there is no final
+        # writer call and the committed turns above are already the whole conversation.
+        turns.append(
+            {
+                "turnNo": proposal.turn_no,
+                "user": proposal.user_message,
+                "character": chapter.final_character_dialogue or "",
+                "terminal": True,
+            }
+        )
+    return turns
 
 
 def _settlement_observability_dict(

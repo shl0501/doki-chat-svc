@@ -3,7 +3,7 @@
 - 기준일: 2026-08-06
 - 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
 - 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
-- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.19
+- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.20
 - 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6,
   `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.0
 
@@ -46,7 +46,7 @@
     가게 앞 야외 술자리, 사용자 전용 고백, beat 없음)이다 — 담당 작업자 피드백으로
     2026-08-07 확정, draft Golden `core-some-date-golden-v0.2.0`(12개, r4 pin)과 설계 정본
     `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`까지
-    저작됐고 PRD 챕터 3 절 개정과 runtime은 미구현이다. 구 저녁 산책 테마
+    저작됐고 PRD 챕터 3 절은 v0.20으로 개정 완료(2026-08-07), runtime은 구현 진행 중이다. 구 저녁 산책 테마
     (`SOME_DATE_EVENING_WALK`, v0.1.0)는 역사 자료다. persona는 r4(ByStage 단일 스키마)가
     split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된 레거시 결합형 파이프라인
     전용으로만 로드된다.
@@ -204,7 +204,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 321 passed
+# 339 passed
 
 uv run ruff check .
 # All checks passed
@@ -343,6 +343,7 @@ archive 상태다. 챕터 3 dataset mirror는 미등록이다.
 - `docs/evaluations/assessor-v2-candidate-20260805.md`
 - `docs/evaluations/phase-d-ch1-v53-ch2-v02-live-20260806.md`
 - `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
+- `docs/evaluations/langfuse-evaluation-mapping-plan-20260807.md`
 
 ## 8. 다음 작업 순서
 
@@ -371,20 +372,69 @@ ch1 dataset pin은 `core-split-chapter-golden-v5.3.1`(assessor v2 pin, 시나리
 정본은 `docs/evaluations/assessor-v2-cross-chapter-20260806.md`
 (1차 candidate 검증은 `docs/evaluations/assessor-v2-candidate-20260805.md`).
 
-### P1 — 사람 대화 품질 검토
+### P1 — 사람 대화 품질 검토 (Langfuse annotation queue)
 
-1. Langfuse transcript에서 naturalness, persona consistency, grounding, final response fit을 읽는다.
-2. prompt version을 알고 1~5 score와 comment를 입력한다.
-3. 전체 live에서 발견한 소개팅 장면 정본, hostility 경계 반응, 사과의 제한적 회복을 우선
-   regression으로 기록한다.
-4. final proposal의 cutoff, pending count, wait time과 결정 digest 관측을 보강한다.
+척도·차원·집계 방식과 근거는 `docs/evaluations/langfuse-evaluation-mapping-plan-20260807.md`가
+정본이다. 요지는 세 가지다.
 
-### P2 — Golden v5 전체 반복
+- **1~5가 아니라 1~3**이다. 1~5로 운영해 보니 실제로는 3~5만 쓰였다(관대성 편향). 점수 개수만
+  줄이면 여전히 가운데로 몰리므로 각 점수를 행동으로 정의했다 — `3` 이대로 나가도 됨,
+  `2` 거슬리지만 치명적이지 않음, `1` 불합격·회귀 항목으로 기록.
+- **차원은 4개**다. `naturalness_v2`, `persona_consistency_v2`, `response_grounding_v2`,
+  `settlement_plausibility_v2`. 앞의 3개는 전사만 보면 되어 judge 위임이 가능하고
+  (`JUDGE_ELIGIBLE_TRIAGE_CONFIGS`), 마지막 1개는 엔진 판정을 알아야 하므로 사람 전용이다.
+- **집계는 차원별로 평균과 1점 비율을 함께** 낸다. 차원을 합친 종합 점수는 만들지 않는다.
+
+`settlement_plausibility_v2`는 신규 차원이다. dialogue writer는 장부(blocker·관계 점수)를 받지
+않으므로 대사 톤과 엔진 판정이 어긋날 구조적 여지가 있는데 이를 관측하는 지표가 없었다.
+
+작업 순서:
+
+1. (완료) 1~3 score config 4종을 `score_catalog.py`에 추가. 앵커는 `description`에 넣어 채점
+   화면에서 바로 보이게 했다. `SCORE_CATALOG_VERSION`은 올리지 않는다 — 아래 §9 참조.
+2. (완료) 종단 트레이스 output에 전사 전체 적재(`_review_transcript`). annotation queue와 이후
+   judge가 같은 트레이스를 읽게 하는 공통 전제다. ch2 러너는 상속으로 함께 적용된다.
+3. (완료) `evaluation/annotation_queue.py`의 `TranscriptReviewQueue`와 CLI
+   `sync-langfuse-annotation-queue` / `push-annotation-queue`. 두 연산 모두 idempotent이고,
+   끝난 run의 `summary.json`에서 `terminalTraceId`를 읽는다. **queue object type 기본값은
+   `SESSION`이다** — 세션만이 한 run의 모든 턴을 담으므로 전사 단위 채점의 단위가 된다.
+   `--object-type`으로 `TRACE`/`OBSERVATION`도 지정 가능하다(SDK 4.14.2에서 셋 다 지원).
+   처음에는 `TRACE`를 기본값으로 잡았다가 실사용에서 뒤집혔다: 과거 run의 종단 트레이스에는
+   마지막 턴만 있어 전체 맥락이 안 보인다(A2는 이후 실행되는 run에만 적용된다). A2 자체는
+   유지한다 — Phase C의 judge가 트레이스를 읽기 때문이다.
+   원격 반영 완료(2026-08-07): 큐 `split-transcript-review`(`cmshqr216003iad0drugep418`)에
+   rubric 4종 부착, ch1 v5.3.0 `split-v53-av2-*` 14건이 `SESSION`·`PENDING`으로 등록됨.
+   재실행 시 `enqueued 0 / skipped 14`로 idempotency 실증.
+4. **사람이 큐 14건을 소진한다.** 14건 × 4차원 = 56개 점수. 1점 항목은 회귀 후보로 기록하고,
+   특히 `settlement_plausibility_v2`의 1점은 dialogue writer가 장부를 보지 못해 생기는 톤·판정
+   괴리의 첫 실측이므로 따로 모은다.
+5. 전체 live에서 발견한 소개팅 장면 정본, hostility 경계 반응, 사과의 제한적 회복,
+   fail_11 후보 밖 작품 grounding 위반, pass_05/06 호감 공개 변동을 우선 regression으로 기록한다.
+6. final proposal의 cutoff, pending count, wait time과 결정 digest 관측을 보강한다.
+
+### P2 — Golden 전체 반복 (Langfuse dataset run으로 비교)
 
 1. P0 assessor candidate와 P1 dialogue 품질 변경을 각각 한 변수씩 검증한다.
-2. 고정된 10개 전체를 3회 반복하고 outcome, Golden, first-attempt completion을 따로 집계한다.
-3. schema success만 보지 말고 Langfuse transcript와 사람 score를 함께 비교한다.
-4. HOLDOUT은 DEV 전체 반복이 안정화된 뒤에만 연다.
+2. **dataset run 연결**: split 러너는 독립 트레이스만 만들고 dataset은 미러로만 존재해, 버전 간
+   비교를 로컬 `summary.json` 손집계로 하고 있다. 종단 트레이스를 `dataset-run-items create`로
+   run에 링크하면 실행 간 비교가 Langfuse 화면에서 된다. 레거시 `live.py`는 이미
+   `run_experiment`로 이 구조를 갖췄으므로 새 개념이 아니라 복원이다.
+3. **observation 레벨 score**: `assess-character-turn`에 `first_attempt_valid` / `repair_used`를
+   붙인다. 지금은 최초 시도 유효율과 repair 수를 사람이 세고 있고, observation score는 하나도
+   없어 이 축이 비어 있다.
+4. **run 레벨 집계**: 차원별 평균·1점 비율, `assessment_first_attempt_rate`, 완주율, provider
+   시도 수. 레거시 `deterministic_pass_rate`와 같은 패턴이다.
+5. 고정 시나리오 전체를 3회 반복하고 outcome, Golden, first-attempt completion을 따로 집계한다.
+6. schema success만 보지 말고 Langfuse transcript와 사람 score를 함께 비교한다.
+7. HOLDOUT은 DEV 전체 반복이 안정화된 뒤에만 연다.
+
+### P2.5 — LLM-as-a-judge (게이트 아님)
+
+P1로 사람 점수가 30~50건 쌓인 뒤에만 착수한다. 비교 대상 없이 도입한 judge는 관측이 아니라
+소음이다. 사람과 **글자 그대로 같은 앵커·같은 1~3 척도**를 주고, 대상은 실시간 트래픽이 아니라
+실험(dataset run) 데이터로 잡는다. 같은 트레이스에 사람 점수와 judge 점수가 나란히 붙으므로
+일치율을 바로 계측할 수 있고, 합의된 차원만 전수 스캔을 맡기고 사람은 1점 판정과 불일치만
+확인한다. **judge 점수는 어떤 경우에도 챕터 진행이나 승격 판정의 입력이 되지 않는다.**
 
 ### P3 — background worker와 DB
 
@@ -441,6 +491,20 @@ assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggreg
 8. `.env`의 key를 로그·artifact·대화에 출력하지 않는다.
 9. 저장소는 커밋 히스토리를 가진다. destructive Git 명령(`reset --hard`, force push, `clean -f`
    등)을 사용하지 않고, commit/push는 사용자가 명시적으로 요청할 때만 한다.
+10. `SCORE_CATALOG_VERSION`을 올리면 안 된다. `_description()`이 카탈로그 버전을 설명 문자열에
+    포함하고 `_assert_matches()`가 설명을 바이트 단위로 비교하는데 `sync()`에는 갱신 경로가 없다.
+    버전을 올리는 순간 라이브 프로젝트의 기존 config가 전부 "description differs"로 거부된다.
+    새 세대는 `HUMAN_RUBRIC_CATALOG_VERSION`처럼 별도 상수로 분리하고 기존 정의는 건드리지 않는다.
+11. 사람 rubric은 1~5(`HUMAN_QUALITY_CONFIGS`)와 1~3(`HUMAN_TRIAGE_CONFIGS`) 두 세대가 공존한다.
+    신규 리뷰는 1~3만 쓰고, 1~5 config는 과거 점수 보존용이므로 수정·삭제하지 않는다.
+    두 스케일의 점수를 한 지표로 섞어 집계하지 않는다.
+12. Langfuse Hobby 플랜은 **annotation queue를 프로젝트당 1개**만 허용하고, **큐 삭제·수정 API가
+    없다**(생성·조회·항목 추가/삭제/할당만 존재). 챕터별·후보별로 큐를 나누는 설계는 현재 플랜에서
+    불가능하며, 큐를 교체하려면 UI 삭제가 선행돼야 한다. 교체해도 이미 입력된 점수는 트레이스·세션에
+    붙어 있어 보존된다.
+13. 관측 변경(트레이스에 필드를 더하는 등)은 **과거 run에 소급 적용되지 않는다.** 그 관측에
+    의존하는 리뷰·평가 워크플로를 과거 데이터에 붙이기 전에 실제로 보이는지 확인한다. 전사 리뷰의
+    기본 단위가 세션인 이유가 이것이다 — 세션은 러너 변경과 무관하게 항상 모든 턴을 담는다.
 
 ## 10. 작업 규칙
 

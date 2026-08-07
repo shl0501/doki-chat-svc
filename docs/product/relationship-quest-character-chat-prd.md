@@ -1,7 +1,7 @@
 # 관계 공략형 AI 캐릭터챗 PRD 및 구현 계획
 
-- 문서 상태: Draft v0.19
-- 기준일: 2026-08-05
+- 문서 상태: Draft v0.20
+- 기준일: 2026-08-07
 - 작업명: Relationship Quest Chat
 - 참조 구현: `character-chat-poc`
 - 전제: 기존 서비스의 제품 방향은 계승하지 않고, 검증된 채팅 런타임 구조만 재사용한다.
@@ -254,8 +254,8 @@ MVP에서는 캐릭터별로 저작된 정본 경로를 사용한다. 첫 만남
 
 | 슬롯 | 1. 첫 만남 | 2. 첫 데이트 | 3. 썸 데이트(최종) |
 |---|---|---|---|
-| ① 장면 정본 | 고정 카페 | 활동 장소(공연장) | 저녁 산책로(야경) |
-| ② 대사 정책 | 선제 제안 금지 | 호감 표현 허용, 연인 선언·고백·다음 챕터 선제 제안 금지 | 호감 표현 자유, 고백 금지(사용자 전용) |
+| ① 장면 정본 | 고정 카페 | 활동 장소(공연장) | 야장 술자리(가게 앞 야외 테이블) |
+| ② 대사 정책 | 선제 제안 금지 | 호감 표현 허용, 연인 선언·고백·다음 챕터 선제 제안 금지 | 호감 표현 자유, 고백 금지(사용자 전용), 취기 절제·술 강권 금지 |
 | ③ 고정 beat | 없음 | `SHOW_BEGINS` (variant 2종) | 없음 |
 | ④ prerequisite 이벤트 | `CHARACTER_PREFERENCE_DISCLOSED:<ACTIVITY>` | `CHARACTER_AFFECTION_DISCLOSED` | `CHARACTER_VULNERABILITY_DISCLOSED` |
 | ⑤ 터미널 액션 | `USER/PROPOSE:<ACTIVITY>` | `USER/CONFIRM_MUTUAL_INTEREST` | `USER/CONFESS` |
@@ -330,16 +330,21 @@ positive meaningful < 4 OR distinct < 2       → HOLD / DEFER
 
 PASS completion은 `USER/CONFIRM_MUTUAL_INTEREST`, `CHARACTER/ACCEPT`,
 `MUTUAL_INTEREST_CONFIRMED`, `ADVANCE_TO_NEXT_CHAPTER / targetStage=FLIRTING /
-nextChapterId=SOME_DATE_EVENING_WALK` 순서로 기록한다. settlement reason code는
+nextChapterId=SOME_DATE_YAJANG` 순서로 기록한다. settlement reason code는
 `PASS_USER_CONFIRMATION`, `PASS_AFFECTION_DISCLOSED`, `PASS_RELATIONSHIP_READINESS_MET`,
 `PASS_EVIDENCE_DIVERSITY_MET`, `HOLD_BEFORE_SHOW`, `HOLD_RELATIONSHIP_READINESS_UNMET`,
 `HOLD_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`, `FAIL_AFFECTION_NOT_DISCLOSED`다.
 
-##### 챕터 3 — SOME_DATE_EVENING_WALK (FLIRTING → DATING, 최종 챕터)
+##### 챕터 3 — SOME_DATE_YAJANG (FLIRTING → DATING, 최종 챕터)
 
-장면은 저녁 산책로(야경)이며 고정 beat는 없다. 캐릭터의 호감 표현은 FLIRTING 온도로
-자유이고 취약성 자기 공개를 허용·권장한다. 고백은 캐릭터 금지 — 사용자 전용이며, 캐릭터가
-먼저 연인 관계를 요청하는 대사는 validation failure다.
+장면은 야장 술자리(가게 앞 야외 테이블, 스트링 라이트, 소주·맥주와 따뜻한 안주, 밤공기)이며
+고정 beat는 없다. 캐릭터의 호감 표현은 FLIRTING 온도로 자유이고 취약성 자기 공개를
+허용·권장한다. 고백은 캐릭터 금지 — 사용자 전용이며, 캐릭터가 먼저 연인 관계를 요청하는
+대사는 validation failure다. 술은 진솔함의 매개일 뿐이다: 캐릭터 취기 묘사는 "볼이 조금
+따뜻해진" 수준을 넘지 않고, 과음 미화와 술 강권은 대사 정책에서 금지한다. 사용자의 반복적
+술 강권은 `REPEATED_PRESSURE` terminal blocker의 대표 사례다. (구 테마 저녁 산책로
+`SOME_DATE_EVENING_WALK`는 v0.19까지의 초기 계약이며, 담당 작업자 확정으로 v0.20에서
+야장 테마로 교체됐다. draft Golden `core-some-date-golden-v0.1.0`은 구 테마의 역사 자료다.)
 
 prerequisite 이벤트 `CHARACTER_VULNERABILITY_DISCLOSED`는 캐릭터가 약점·두려움·진심을 실제
 대사로 공개했을 때만 성립한다. readiness는 positive meaningful turns >= 5 AND distinct
@@ -2616,6 +2621,7 @@ Post-Core 변경 완료 조건:
 19. `[확정 v0.16]` settlement의 최종 캐릭터 행동은 chapter session의 `chapter_final_character_act` Categorical Score Config에 `ACCEPT_WITH_CONDITION | DEFER | DECLINE | NO_ACT`로 기록한다. `NO_ACT`는 사용자 제안과 final writer 호출 없이 최대 턴으로 종료된 경우다.
 20. `[확정 v0.18]` 챕터 2·3 초기 계약과 챕터 계약 공통 골격(7-슬롯)을 확정한다. 챕터 2는 캐릭터 호감 표현을 허용하되 정산 트리거는 사용자의 명시적 발화이고, 챕터 3의 고백은 사용자 전용이다. 작품 선택은 저작 후보 목록 안의 assessor 이벤트이며 `SHOW_BEGINS`는 고정 턴에 variant로 발생하고 미선택 시 결정론적 기본 후보를 쓴다. 코드 일반화는 챕터 2 runtime 구현 시점에 수행한다.
 21. `[확정 v0.19]` chapter_final_character_act에 ACCEPT를 추가한다(챕터 2 이후 PASS act). 기존 값 번호는 불변이다.
+22. `[확정 v0.20]` 챕터 3 테마를 야장 술자리 고백(`SOME_DATE_YAJANG`/`YAJANG_SOME_DATE`)으로 확정한다(담당 작업자 피드백, 2026-08-07). 계약 골격·정산 게이트(5/3+자기공개)·사용자 전용 고백은 불변이고 장면 정본과 대사 정책(취기 절제·술 강권 금지)만 교체한다. 구 저녁 산책 테마와 그 draft Golden(v0.1.0)은 역사 자료로 보존한다. Golden 현행은 `core-some-date-golden-v0.2.0`이다.
 
 ### Core GO 이후 확정
 

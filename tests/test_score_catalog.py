@@ -4,6 +4,10 @@ from types import SimpleNamespace
 
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
 from relationship_quest_chat.evaluation.score_catalog import (
+    HUMAN_QUALITY_CONFIGS,
+    HUMAN_TRIAGE_CONFIGS,
+    JUDGE_ELIGIBLE_TRIAGE_CONFIGS,
+    SCORE_CATALOG_VERSION,
     SCORE_CONFIG_DEFINITIONS,
     LangfuseScoreConfigCatalog,
 )
@@ -84,6 +88,44 @@ def test_score_catalog_defines_final_character_act_categories() -> None:
     # Pre-existing category values are unchanged; ACCEPT (chapter 2+ PASS act) is
     # appended, not inserted or renumbered.
     assert [category.value for category in definition.categories or ()] == [0, 1, 2, 3, 4]
+
+
+def test_human_triage_rubric_scores_one_to_three_with_anchors() -> None:
+    definitions = {definition.name: definition for definition in SCORE_CONFIG_DEFINITIONS}
+
+    for name, _ in HUMAN_TRIAGE_CONFIGS:
+        definition = definitions[name]
+        assert definition.data_type.value == "NUMERIC"
+        assert definition.min_value == 1
+        assert definition.max_value == 3
+        # Each point must be defined in the description so the anchor renders next to
+        # the score while the reviewer is deciding.
+        for anchor in ("3=", "2=", "1="):
+            assert anchor in definition.description
+
+
+def test_human_triage_rubric_does_not_disturb_the_legacy_one_to_five_configs() -> None:
+    definitions = {definition.name: definition for definition in SCORE_CONFIG_DEFINITIONS}
+
+    # Historical scores were recorded on the 1~5 scale; mixing scales under one name
+    # would corrupt them, so the legacy configs keep both their range and their
+    # catalog version while the new rubric ships under new names.
+    for name in HUMAN_QUALITY_CONFIGS:
+        definition = definitions[name]
+        assert definition.min_value == 1
+        assert definition.max_value == 5
+        assert f"Catalog={SCORE_CATALOG_VERSION}." in definition.description
+
+    triage_names = {name for name, _ in HUMAN_TRIAGE_CONFIGS}
+    assert triage_names.isdisjoint(HUMAN_QUALITY_CONFIGS)
+
+
+def test_settlement_plausibility_is_not_delegated_to_a_judge() -> None:
+    triage_names = {name for name, _ in HUMAN_TRIAGE_CONFIGS}
+
+    assert set(JUDGE_ELIGIBLE_TRIAGE_CONFIGS) < triage_names
+    # Scoring it requires the engine verdict, which a transcript-only judge cannot see.
+    assert "settlement_plausibility_v2" not in JUDGE_ELIGIBLE_TRIAGE_CONFIGS
 
 
 def test_gateway_links_scores_to_the_named_config() -> None:

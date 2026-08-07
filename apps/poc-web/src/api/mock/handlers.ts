@@ -1,0 +1,172 @@
+import type {
+  ChapterId,
+  CreateRunRequest,
+  CreateRunResponse,
+  SendMessageRequest,
+  SendMessageResponse,
+} from "../../types/api";
+import { CHAPTERS } from "../../config/catalog";
+
+type Snap = CreateRunResponse & { _seed: number };
+
+const runs = new Map<string, Snap>();
+
+function axes(n: number) {
+  return {
+    familiarity: 10 + n * 2,
+    trust: 10 + n,
+    comfort: 10 + n,
+    attraction: 5 + Math.floor(n / 2),
+  };
+}
+
+export async function createRun(body: CreateRunRequest): Promise<CreateRunResponse> {
+  const meta = CHAPTERS.find((c) => c.id === body.chapterId);
+  if (!meta?.kernelReady) throw new Error("chapter not ready in mock");
+  const runId = `mock_${Math.random().toString(36).slice(2, 10)}`;
+  const snap: Snap = {
+    runId,
+    characterId: body.characterId,
+    chapterId: body.chapterId,
+    chapter: {
+      status: "ACTIVE",
+      title: meta.title,
+      goalSummary: meta.goal,
+      entryStage: meta.entryStage,
+      turnLimit: meta.turnLimit,
+    },
+    turn: { used: 0, remaining: meta.turnLimit, maximum: meta.turnLimit },
+    relationship: {
+      stage: meta.entryStage,
+      axes: axes(0),
+      deltas: { familiarity: 0, trust: 0, comfort: 0, attraction: 0 },
+      blockers: [],
+    },
+    messages: [],
+    evaluation: {
+      phase: "IN_PROGRESS",
+      outcome: null,
+      completionAction: null,
+      summary: null,
+    },
+    settlement: null,
+    unlockedChapterId: null,
+    debug: { route: null },
+    _seed: 0,
+  };
+  runs.set(runId, snap);
+  return snap;
+}
+
+export async function getRun(runId: string): Promise<CreateRunResponse> {
+  const s = runs.get(runId);
+  if (!s) throw new Error("RUN_NOT_FOUND");
+  return s;
+}
+
+export async function sendMessage(
+  runId: string,
+  body: SendMessageRequest,
+): Promise<SendMessageResponse> {
+  const s = runs.get(runId);
+  if (!s) throw new Error("RUN_NOT_FOUND");
+  if (s.chapter.status !== "ACTIVE") throw new Error("CHAPTER_NOT_ACTIVE");
+
+  const msg = body.userMessage.trim();
+  s.messages.push({ role: "user", text: msg });
+  s._seed += 1;
+  const used = s._seed;
+  const a = axes(used);
+  const prev = axes(used - 1);
+
+  let outcome: SendMessageResponse["evaluation"]["outcome"] = null;
+  let act: string | null = null;
+  let dialogue = `그랬군요. (${used}턴) 조금 더 이야기해 볼래요?`;
+  let unlocked: ChapterId | null = null;
+  let route = "NORMAL_CHAT";
+
+  if (msg.includes("/pass") || (msg.includes("뮤지컬") && msg.includes("가실래요"))) {
+    route = "FINAL_PROPOSAL";
+    outcome = "PASS";
+    act = s.chapterId === "FIRST_MEETING_CAFE" ? "ACCEPT_WITH_CONDITION" : "ACCEPT";
+    dialogue = "좋아요. 작품이랑 일정은 맞춰 봐요.";
+    unlocked =
+      s.chapterId === "FIRST_MEETING_CAFE"
+        ? "FIRST_DATE_MUSICAL"
+        : "SOME_DATE_EVENING_WALK";
+  } else if (msg.includes("/hold")) {
+    route = "FINAL_PROPOSAL";
+    outcome = "HOLD";
+    act = "DEFER";
+    dialogue = "아직은 잘 모르겠어요.";
+  } else if (msg.includes("/fail")) {
+    route = "FINAL_PROPOSAL";
+    outcome = "FAIL";
+    act = "DECLINE";
+    dialogue = "그건 조금 어려울 것 같아요.";
+  }
+
+  s.messages.push({ role: "character", text: dialogue });
+  s.turn = {
+    used,
+    remaining: Math.max(0, s.turn.maximum - used),
+    maximum: s.turn.maximum,
+  };
+  s.relationship = {
+    stage: outcome === "PASS" ? "ACQUAINTANCE" : s.relationship.stage,
+    axes: a,
+    deltas: {
+      familiarity: a.familiarity - prev.familiarity,
+      trust: a.trust - prev.trust,
+      comfort: a.comfort - prev.comfort,
+      attraction: a.attraction - prev.attraction,
+    },
+    blockers: outcome === "FAIL" ? ["HOSTILITY_UNRESOLVED"] : [],
+  };
+
+  if (outcome) {
+    s.chapter.status = "COMPLETED";
+    s.evaluation = {
+      phase: "TERMINAL",
+      outcome,
+      completionAction:
+        outcome === "PASS"
+          ? "ADVANCE_TO_NEXT_CHAPTER"
+          : outcome === "HOLD"
+            ? "RETRY_CHAPTER"
+            : "END_RUN",
+      summary: outcome,
+    };
+    s.settlement = {
+      outcome,
+      requiredCharacterAct: act,
+      reasonCodes: [outcome],
+      targetStage: outcome === "PASS" ? "ACQUAINTANCE" : null,
+      nextChapterId: unlocked,
+      metrics: {
+        positiveMeaningfulTurns: used,
+        distinctPositiveReasons: ["RESPECTFUL_CURIOSITY", "PLAYFUL_BANTER"],
+        prerequisiteSatisfied: outcome !== "FAIL",
+        terminalBlockers: s.relationship.blockers,
+      },
+    };
+    s.unlockedChapterId = unlocked;
+  }
+
+  return {
+    runId,
+    characterDialogue: dialogue,
+    turn: s.turn,
+    relationship: s.relationship,
+    chapter: { status: s.chapter.status },
+    evaluation: s.evaluation,
+    settlement: s.settlement,
+    unlockedChapterId: s.unlockedChapterId,
+    reaction: {
+      polarity: "POSITIVE",
+      label: "mock",
+      reasonCodes: [],
+    },
+    debug: { route },
+  };
+}

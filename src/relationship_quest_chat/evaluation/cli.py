@@ -45,6 +45,13 @@ from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,
 )
+from relationship_quest_chat.evaluation.annotation_queue import (
+    DEFAULT_OBJECT_TYPE,
+    TRANSCRIPT_REVIEW_QUEUE_NAME,
+    AnnotationQueueError,
+    TranscriptReviewQueue,
+    review_items_from_run_directories,
+)
 from relationship_quest_chat.evaluation.chapter_draft import (
     DEFAULT_CHAPTER_DRAFT_DATASET_NAME,
     LangfuseChapterDraftService,
@@ -219,6 +226,16 @@ def _parser() -> argparse.ArgumentParser:
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
     subparsers.add_parser("sync-langfuse-score-configs")
+    queue_sync = subparsers.add_parser("sync-langfuse-annotation-queue")
+    queue_sync.add_argument("--queue-name", default=TRANSCRIPT_REVIEW_QUEUE_NAME)
+    queue_push = subparsers.add_parser("push-annotation-queue")
+    queue_push.add_argument("--run", type=Path, action="append", required=True)
+    queue_push.add_argument("--queue-name", default=TRANSCRIPT_REVIEW_QUEUE_NAME)
+    queue_push.add_argument(
+        "--object-type",
+        choices=("TRACE", "OBSERVATION", "SESSION"),
+        default=DEFAULT_OBJECT_TYPE,
+    )
     ab = subparsers.add_parser("run-ab")
     ab.add_argument("--dataset", type=Path, required=True)
     ab.add_argument("--split", choices=("DEV", "HOLDOUT"), default="DEV")
@@ -436,6 +453,35 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
+        if args.command == "sync-langfuse-annotation-queue":
+            load_dotenv(project_root / ".env")
+            gateway = LangfuseEvaluationGateway.from_environment()
+            # The queue is created with the rubric attached, so the score configs have
+            # to exist first; syncing them here keeps the two from drifting apart.
+            catalog = LangfuseScoreConfigCatalog(gateway.client).sync()
+            result = TranscriptReviewQueue(
+                gateway.client, queue_name=args.queue_name
+            ).ensure(score_config_ids=dict(catalog.config_ids))
+            gateway.flush()
+            print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+            return 0
+
+        if args.command == "push-annotation-queue":
+            items = review_items_from_run_directories(args.run)
+            load_dotenv(project_root / ".env")
+            gateway = LangfuseEvaluationGateway.from_environment()
+            catalog = LangfuseScoreConfigCatalog(gateway.client).sync()
+            queue = TranscriptReviewQueue(gateway.client, queue_name=args.queue_name)
+            ensured = queue.ensure(score_config_ids=dict(catalog.config_ids))
+            result = queue.enqueue(
+                queue_id=ensured.queue_id,
+                items=items,
+                object_type=args.object_type,
+            )
+            gateway.flush()
+            print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+            return 0
+
         if args.command == "sync-langfuse-chapter-draft":
             snapshot = GoldenChapterDatasetLoader().load(args.dataset)
             load_dotenv(project_root / ".env")
@@ -550,6 +596,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1 if failure_count else 0
     except (
+        AnnotationQueueError,
         GoldenDatasetError,
         GoldenChapterDatasetError,
         LangfuseEvaluationError,

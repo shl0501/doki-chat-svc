@@ -5,13 +5,16 @@ description = "Deterministic relationship-game kernel for a chapter-based charac
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.141.1",
     "langfuse==4.14.2",
     "openai>=2.43.0,<3",
     "python-dotenv>=1.2.2,<2",
+    "uvicorn[standard]>=0.52.1",
 ]
 
 [project.scripts]
 relationship-quest-eval = "relationship_quest_chat.evaluation.cli:main"
+relationship-quest-poc-api = "relationship_quest_chat.poc_api.__main__:main"
 
 [build-system]
 requires = ["setuptools>=69"]

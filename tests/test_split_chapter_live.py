@@ -240,6 +240,26 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                 "stageTransition": {"from": "STRANGER", "to": None},
                 "settlementDigest": summary["settlement"]["digest"],
                 "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+                # The terminal trace carries the whole conversation, including the
+                # proposal turn that is never a committed dialogue turn, so a reviewer
+                # or an offline judge scores the transcript from this one trace.
+                "transcript": [
+                    {
+                        "turnNo": 1,
+                        "user": (
+                            "안녕하세요, 한서윤 씨 맞으시죠? 쉬는 날엔 주로 뭐 하세요?"
+                        ),
+                        "character": (
+                            "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."
+                        ),
+                    },
+                    {
+                        "turnNo": 2,
+                        "user": "이번 주말에 저랑 같이 뮤지컬 보러 가실래요?",
+                        "character": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+                        "terminal": True,
+                    },
+                ],
             },
         }
     ]
