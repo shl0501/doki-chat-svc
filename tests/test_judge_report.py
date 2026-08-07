@@ -148,6 +148,32 @@ def test_minimum_wins_and_the_one_point_turn_is_listed() -> None:
     assert dimension.one_point_turns[0]["label"] == "SPEC_CITED"
 
 
+def test_duplicate_scores_on_one_observation_keep_the_lower_value() -> None:
+    # Two scores can legitimately land on one observation: the runbook anticipates a
+    # corrective re-selection after a partial backfill, and the A/B plan has two evaluators
+    # coexisting. Last-write-wins made the verdict depend on the order the API returned
+    # them — the same pair yielded 1.0/REGRESSION_CANDIDATE one way and 3.0/OK the other,
+    # which silently deletes a confirmed violation from the human review list.
+    lower = _obs(1, 1.0, reasoning='LABEL: SPEC_CITED\nSPEC: "규칙"\nOUTPUT: "위반"')
+    higher = _obs(1, 3.0)
+
+    for scores in ((lower, higher), (higher, lower)):
+        verdict = build_run_verdict(
+            run_id="r",
+            scenario_id="s",
+            turns=(ScorableTurn(1, False),),
+            scores=scores,
+            dimensions=DIMS,
+        )
+
+        dimension = verdict.dimensions[0]
+        assert dimension.minimum == 1.0
+        assert dimension.status == "REGRESSION_CANDIDATE"
+        assert [t["turnNo"] for t in dimension.one_point_turns] == [1]
+        # One observation is still one adopted verdict; a duplicate must not inflate coverage.
+        assert dimension.scored == 1
+
+
 def test_a_repaired_turn_adopts_the_repair_score() -> None:
     verdict = build_run_verdict(
         run_id="r",

@@ -174,7 +174,16 @@ def _dimension_verdict(
     for score in scores:
         if score.turn_no is None:
             continue
-        by_turn.setdefault(score.turn_no, {})[score.observation_name] = score
+        candidates = by_turn.setdefault(score.turn_no, {})
+        previous = candidates.get(score.observation_name)
+        # One observation can carry two scores: a corrective re-selection after a partial
+        # backfill leaves both, and the evaluator A/B runs two of them side by side. Taking
+        # whichever arrived last would make the verdict depend on API return order — the
+        # same pair could report REGRESSION_CANDIDATE or OK — so the lower value wins here,
+        # the same discipline the run-level minimum applies for the same reason: a
+        # violation must not be diluted by a passing observation of the same turn.
+        if previous is None or score.value < previous.value:
+            candidates[score.observation_name] = score
 
     adopted: list[ObservationScore] = []
     for turn in turns:
