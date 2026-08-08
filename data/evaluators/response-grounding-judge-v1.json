@@ -13,7 +13,7 @@
     }
   },
   "modelConfig": {
-    "provider": "google-gemini",
-    "model": "gemini-3.6-flash"
+    "provider": "클로드",
+    "model": "claude-opus-5"
   }
 }
