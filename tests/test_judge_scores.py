@@ -183,6 +183,9 @@ def test_queries_traces_not_the_session() -> None:
     # IO must be requested explicitly or input comes back null and every citation check
     # would silently fail.
     assert all(call["fields"] == "core,io" for call in client.observations.calls)
+    # The score query needs `details` for the same reason: without it `comment` comes back
+    # null, every verdict parses as UNPARSEABLE, and the citation split reads as fabricated.
+    assert all("details" in (call.get("fields") or "") for call in client.scores.calls)
 
 
 def test_rejects_a_judged_observation_without_a_readable_prompt() -> None:

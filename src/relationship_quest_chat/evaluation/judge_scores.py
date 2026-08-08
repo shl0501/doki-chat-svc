@@ -64,7 +64,11 @@ def read_observation_scores(
         while True:
             response = client.api.scores_v3.get_many_v3(
                 trace_id=",".join(batch),
-                fields="core,subject",
+                # `details` carries `comment`, which is where the judge's reasoning lives.
+                # Without it the field comes back null rather than missing, so every
+                # verdict parses as UNPARSEABLE and the whole SPEC_CITED/INFERRED split —
+                # the feature's central discrimination — silently reads as fabricated.
+                fields="core,details,subject",
                 limit=_PAGE_LIMIT,
                 cursor=cursor,
             )
