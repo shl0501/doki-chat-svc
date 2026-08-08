@@ -98,7 +98,7 @@ def verify_judge_evaluators(
         # returns {'protected_namespaces': (), ...}, which would compare unequal forever.
         # The API field is aliased to `model_config_` on the SDK model.
         remote_model = getattr(remote, "model_config_", None) or {}
-        if _as_plain_dict(remote_model) != definition.model_config:
+        if _canonical(remote_model) != _canonical(definition.model_config):
             differences.append("modelConfig")
         # The 1-3 range is declared here, not in the prompt, and nothing downstream can
         # detect that it moved: judge_report flags a regression on `value <= 1.0`, so a
@@ -106,7 +106,7 @@ def verify_judge_evaluators(
         # Comparing the prompt alone would leave that edit invisible to the one command
         # whose job is to notice a hand-edited evaluator drifting from the reviewed copy.
         remote_output = getattr(remote, "output_definition", None) or {}
-        if _as_plain_dict(remote_output) != definition.output_definition:
+        if _canonical(remote_output) != _canonical(definition.output_definition):
             differences.append("outputDefinition")
         results.append(
             EvaluatorDriftResult(
@@ -123,6 +123,26 @@ def _as_plain_dict(value: Any) -> dict[str, Any]:
         return dict(value)
     dump = getattr(value, "model_dump", None)
     return dict(dump()) if callable(dump) else {}
+
+
+def _snake(key: str) -> str:
+    return "".join(f"_{c.lower()}" if c.isupper() else c for c in key)
+
+
+def _canonical(value: Any) -> Any:
+    """Both sides of the comparison, reduced to one key convention.
+
+    The repository files use the API's wire names (`dataType`) while the SDK hands back
+    the same payload under Python names (`data_type`). Comparing them raw reports drift on
+    every run, and a drift check that always cries wolf is worth no more than none at all.
+    """
+    if hasattr(value, "model_dump") and callable(value.model_dump):
+        value = value.model_dump()
+    if isinstance(value, dict):
+        return {_snake(str(k)): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(item) for item in value]
+    return value
 
 
 def _remote_by_name(client: Any) -> dict[str, Any]:

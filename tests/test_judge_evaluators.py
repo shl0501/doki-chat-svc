@@ -137,3 +137,42 @@ def _root_with_modelless_definition():
         payload.pop("modelConfig", None)
         (root / filename).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     return root
+
+
+def test_verify_matches_across_key_conventions() -> None:
+    # The repository files carry the API's wire names (`dataType`); the SDK returns the
+    # same payload under Python names (`data_type`). Reporting that as drift would make
+    # the command cry wolf on every run, which is how a real drift eventually gets ignored.
+    definitions = load_judge_evaluators()
+    remote = []
+    for d in definitions:
+        row = _remote_row(d)
+        row.output_definition = {
+            "data_type": d.output_definition["dataType"],
+            "reasoning": dict(d.output_definition["reasoning"]),
+            "score": dict(d.output_definition["score"]),
+        }
+        remote.append(row)
+
+    results = verify_judge_evaluators(FakeClient(remote), definitions=definitions)
+
+    assert [r.status for r in results] == ["MATCH", "MATCH"]
+
+
+def test_verify_still_catches_a_widened_score_range() -> None:
+    # The guard the previous test must not weaken: a remote scale edit stays visible.
+    definitions = load_judge_evaluators()
+    remote = []
+    for d in definitions:
+        row = _remote_row(d)
+        row.output_definition = {
+            "data_type": d.output_definition["dataType"],
+            "reasoning": dict(d.output_definition["reasoning"]),
+            "score": {"description": "1에서 5 사이의 값을 반환한다."},
+        }
+        remote.append(row)
+
+    results = verify_judge_evaluators(FakeClient(remote), definitions=definitions)
+
+    assert [r.status for r in results] == ["DRIFTED", "DRIFTED"]
+    assert "outputDefinition" in results[0].differences
