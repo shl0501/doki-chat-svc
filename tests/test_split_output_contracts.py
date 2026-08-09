@@ -511,3 +511,74 @@ def test_final_dialogue_rejects_unqualified_decline_when_defer_is_required() -> 
         )
 
     assert captured.value.codes == ("FINAL_DIALOGUE_ACT_CONTRADICTION",)
+
+
+# Live r5 Ch2 failure, 2026-08-09: the user disclosed vulnerability and the assessor
+# minted a CHARACTER-only topic event for it. The repair told the model to flip the
+# actor, which cannot be satisfied without inventing character dialogue — so the model
+# repeated itself and the run aborted. The message must point at the only honest fix.
+LIVE_USER_DISCLOSURE = (
+    "저는 기억을 잃는 이야기에 약해요. 할머니가 저를 못 알아보셨던 때가 생각나서요. "
+    "그래서 오늘 이야기가 더 크게 왔나 봐요."
+)
+LIVE_CHARACTER_LINE = "그 이야기가 그렇게 다가오셨군요. 저도 오늘 무대가 오래 남을 것 같아요."
+
+
+def _user_attributed_disclosure_payload() -> dict[str, object]:
+    return {
+        "schemaVersion": "turn-assessment-v1",
+        "impacts": [
+            {
+                "axis": "TRUST",
+                "direction": "UP",
+                "magnitude": "MEDIUM",
+                "reasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+                "evidence": LIVE_USER_DISCLOSURE,
+            }
+        ],
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": [
+            {
+                "activity": "MUSICAL",
+                "kind": "VULNERABILITY_DISCLOSED",
+                "actor": "USER",
+                "evidence": LIVE_USER_DISCLOSURE,
+                "candidateId": None,
+            }
+        ],
+        "meaningful": True,
+    }
+
+
+def test_user_attributed_disclosure_tells_the_model_to_drop_the_event() -> None:
+    with pytest.raises(SplitOutputValidationError) as error:
+        TurnAssessmentValidator().validate(
+            _user_attributed_disclosure_payload(),
+            user_message=LIVE_USER_DISCLOSURE,
+            character_dialogue=LIVE_CHARACTER_LINE,
+        )
+
+    assert "TOPIC_EVENT_INVALID" in error.value.codes
+    message = " ".join(issue.message for issue in error.value.issues)
+    # Must not steer toward relabelling the actor, which would forge character evidence.
+    assert "do not create" in message.lower()
+    assert "impact" in message.lower()
+
+
+def test_dropping_the_event_keeps_the_user_disclosure_recorded_as_an_impact() -> None:
+    """The honest fix loses no information: the impact already captured it."""
+
+    payload = _user_attributed_disclosure_payload()
+    payload["topicEventCandidates"] = []
+
+    assessment = TurnAssessmentValidator().validate(
+        payload,
+        user_message=LIVE_USER_DISCLOSURE,
+        character_dialogue=LIVE_CHARACTER_LINE,
+    )
+
+    assert [impact.reason_code for impact in assessment.impacts] == [
+        "THOUGHTFUL_SELF_DISCLOSURE"
+    ]
+    assert assessment.topic_event_candidates == ()

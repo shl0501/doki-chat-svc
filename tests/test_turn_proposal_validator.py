@@ -9,11 +9,16 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct, Object
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.relationship.models import Direction, Magnitude
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.domain.split_contracts import (
+    CharacterDialogueValidator,
+    SplitOutputValidationError,
+)
 from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
     CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2,
     CoreTurnProposalValidator,
     ProposalValidationError,
+    _first_casual_korean_fragment,
 )
 
 
@@ -203,3 +208,45 @@ def test_polite_speech_level_accepts_polite_korean(dialogue: str) -> None:
     )
 
     assert proposal.dialogue == dialogue
+
+
+# Live r5 Ch3 (야장) failures: trailing off mid-clause before a polite ending is the
+# scene's intended register, not banmal. Pinned from the 2026-08-09 run.
+TRAILING_OFF_POLITE_DIALOGUES = (
+    "약한 모습 보여드린 것 같아서 살짝 부끄럽기도 했는데… "
+    "그렇게 받아주시니까 마음이 되게 편해지네요. "
+    "실은 오늘 그쪽 만나러 오면서 좀 위로받고 싶었나 봐요.",
+    "말해도 되나 싶었는데… 오늘은 이상하게 편하네요.",
+    "저도 그런 날이 있거든요... 그래서 더 와닿았어요.",
+)
+
+GENUINELY_CASUAL_DIALOGUES = (
+    "나 어제 거기 갔는데.",
+    "밥 먹었어…",
+    "오늘 좀 힘들었는데… 그래도 진짜 괜찮아.",
+    "그건 좀 아니야",
+)
+
+
+@pytest.mark.parametrize("dialogue", TRAILING_OFF_POLITE_DIALOGUES)
+def test_trailing_off_before_a_polite_ending_is_not_a_speech_level_violation(
+    dialogue: str,
+) -> None:
+    assert _first_casual_korean_fragment(dialogue) is None
+    CharacterDialogueValidator().validate(
+        {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+        required_speech_level=SpeechLevel.POLITE_KOREAN,
+    )
+
+
+@pytest.mark.parametrize("dialogue", GENUINELY_CASUAL_DIALOGUES)
+def test_real_banmal_is_still_rejected_after_the_trailing_off_fix(
+    dialogue: str,
+) -> None:
+    assert _first_casual_korean_fragment(dialogue) is not None
+    with pytest.raises(SplitOutputValidationError) as error:
+        CharacterDialogueValidator().validate(
+            {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+            required_speech_level=SpeechLevel.POLITE_KOREAN,
+        )
+    assert "SPEECH_LEVEL_MISMATCH" in error.value.codes

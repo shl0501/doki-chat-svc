@@ -344,10 +344,18 @@ class TurnAssessmentValidator:
                     )
             else:
                 if actor is not TopicActor.CHARACTER:
+                    # Never say "set actor to CHARACTER" here. This ledger records only
+                    # what the character disclosed, and the evidence rule then demands a
+                    # substring of characterDialogue — so relabelling the actor is either
+                    # unsatisfiable or forces the model to invent a line she never said.
+                    # Dropping the event is the only honest repair, and the user's own
+                    # disclosure is already carried by impacts.
                     _fail(
                         "TOPIC_EVENT_INVALID",
                         f"{path}.actor",
-                        "character disclosure topic actor must be CHARACTER",
+                        "this topic event records a character disclosure only; "
+                        "the user disclosing something is not one, so do not create "
+                        "the event at all — record it as an impact instead",
                     )
                 if raw_candidate_id is not None:
                     _fail(

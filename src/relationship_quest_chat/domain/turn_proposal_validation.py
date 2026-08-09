@@ -176,7 +176,7 @@ _SCENE_ESCAPE = re.compile(
     r"(?:카페(?:를|에서)\s*(?:나가|떠나)|다른\s*(?:장소|배경)(?:로)?\s*이동|"
     r"장소를\s*옮기|\*[^*]*(?:나간다|이동한다)[^*]*\*|\[[^]]*(?:이동|장소)[^]]*\])"
 )
-_DIALOGUE_SENTENCE = re.compile(r"[^.!?…]+")
+_DIALOGUE_SENTENCE = re.compile(r"([^.!?…‥]+)([.!?…‥]*)")
 _CASUAL_KOREAN_ENDING = re.compile(
     r"(?:했어|였어|이었어|됐어|났어|왔어|갔어|봤어|먹었어|없어|있어|"
     r"같아|좋아|싫어|괜찮아|맞아|아니야|거야|할래|볼래|해봐|말해줘|"
@@ -452,10 +452,26 @@ class CoreTurnProposalValidator:
         raise ProposalValidationError(ProposalValidationIssue(code, path, message))
 
 
+def _trails_off(terminator: str) -> bool:
+    """True when the clause is left hanging rather than ended."""
+
+    return "…" in terminator or "‥" in terminator or terminator.count(".") >= 2
+
+
 def _first_casual_korean_fragment(dialogue: str) -> str | None:
-    for raw_fragment in _DIALOGUE_SENTENCE.findall(dialogue):
-        fragment = raw_fragment.strip(" \t\n\r\"'“”‘’()[]")
+    clauses = [
+        match for match in _DIALOGUE_SENTENCE.finditer(dialogue) if match.group(1).strip()
+    ]
+    for index, match in enumerate(clauses):
+        fragment = match.group(1).strip(" \t\n\r\"'“”‘’()[]")
         if not fragment or fragment in {"네", "예", "아뇨", "아니요"}:
+            continue
+        # A clause that trails off and then keeps going is one unfinished utterance, so
+        # its connective ending ("…했는데… 편해지네요") is not the speaker's chosen
+        # sentence-final form. Judging it as banmal rejects the hesitant register Ch3
+        # deliberately asks for. A clause that trails off at the very end still counts,
+        # because nothing follows it.
+        if _trails_off(match.group(2)) and index + 1 < len(clauses):
             continue
         if _CASUAL_KOREAN_ENDING.search(fragment):
             return fragment[-40:]
