@@ -165,6 +165,8 @@ class PocRunStore:
                     "questSessionId": rec.quest_session_id,
                     "chapterId": rec.chapter_id,
                     "resultingStage": rec.pass_archive.resulting_stage.value,
+                    # user/character 메시지 쌍의 개수 — 일반 turn과 terminal
+                    # proposal/final 응답 쌍까지 포함한다(archive.messages 전체 절반).
                     "turnCount": len(rec.pass_archive.messages) // 2,
                     "eligible": True,
                 }
