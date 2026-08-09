@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -145,14 +146,23 @@ class LangfuseEvaluationGateway:
             raise LangfuseEvaluationError(f"Langfuse DEV mirror is missing cases: {missing}")
         return sorted(selected, key=lambda item: wanted[item.id])
 
-    def run_experiment(self, **kwargs: Any) -> Any:
-        from langfuse import propagate_attributes
+    def run_experiment(
+        self,
+        *,
+        trace_name: str = "evaluate-golden-case",
+        tags: Sequence[str] = ("golden-evaluation", "core-dev"),
+        environment: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        import langfuse
 
         # Set trace-level attributes before the SDK creates the experiment root span.
-        with propagate_attributes(
-            trace_name="evaluate-golden-case",
-            tags=["golden-evaluation", "core-dev"],
-        ):
+        # The defaults keep the legacy single-turn Golden experiment identical; the
+        # cross-chapter journey passes its own name, tags, and environment.
+        attributes: dict[str, Any] = {"trace_name": trace_name, "tags": list(tags)}
+        if environment is not None:
+            attributes["environment"] = environment
+        with langfuse.propagate_attributes(**attributes):
             return self._client.run_experiment(**kwargs)
 
     def update_current_span(self, **kwargs: Any) -> None:

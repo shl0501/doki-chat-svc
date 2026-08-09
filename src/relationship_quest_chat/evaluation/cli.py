@@ -17,10 +17,21 @@ from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
 )
+from relationship_quest_chat.adapters.observability.langfuse_modular_prompt import (
+    DEFAULT_MODULAR_PROMPT_LABEL,
+    LangfuseModularPromptGateway,
+    build_arm_prompt_binding_index,
+    build_repository_modular_prompt_definitions,
+)
 from relationship_quest_chat.adapters.observability.langfuse_prompt import (
     LangfusePromptError,
     LangfusePromptGateway,
     build_repository_prompt_definition,
+)
+from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
+    DEFAULT_SOME_DATE_PROMPT_LABEL,
+    LangfuseSomeDatePromptGateway,
+    build_repository_some_date_prompt_definitions,
 )
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     DEFAULT_SPLIT_PROMPT_LABEL,
@@ -28,17 +39,43 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     LangfuseSplitPromptGateway,
     SplitPromptKind,
 )
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.domain.chapter.contract import first_date_contract
+from relationship_quest_chat.application.split_generation import (
+    R5SplitGenerationContext,
+    SplitModelPipeline,
+)
+from relationship_quest_chat.domain.chapter.contract import (
+    first_date_contract,
+    first_meeting_contract,
+    some_date_contract,
+)
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.domain.chapter.transcript import (
+    NO_CARRYOVER_EVALUATION_POLICY,
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.registry import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.domain.prompting.split import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_SOME_DATE_FINAL_PROMPT_VERSION,
     SplitPromptCompiler,
 )
 from relationship_quest_chat.evaluation.ab import (
@@ -64,6 +101,14 @@ from relationship_quest_chat.evaluation.chapter_live import (
 from relationship_quest_chat.evaluation.chapter_loader import (
     GoldenChapterDatasetError,
     GoldenChapterDatasetLoader,
+)
+from relationship_quest_chat.evaluation.cross_chapter_journey import (
+    load_cross_chapter_journey,
+)
+from relationship_quest_chat.evaluation.cross_chapter_live import (
+    AttemptRuntime,
+    CrossChapterLiveEvaluationRunner,
+    cross_chapter_provider_call_budget,
 )
 from relationship_quest_chat.evaluation.evaluator import DeterministicTurnEvaluator
 from relationship_quest_chat.evaluation.first_date_chapter_live import (
@@ -98,13 +143,32 @@ from relationship_quest_chat.evaluation.live import (
     LiveEvaluationRunner,
 )
 from relationship_quest_chat.evaluation.loader import GoldenDatasetError, GoldenDatasetLoader
+from relationship_quest_chat.evaluation.local_prompt_blueprint import ArmPromptKey
 from relationship_quest_chat.evaluation.model_ab import (
     build_model_ab_comparison,
     write_model_ab_artifacts,
 )
 from relationship_quest_chat.evaluation.models import DeterministicStatus, GoldenSplit
+from relationship_quest_chat.evaluation.r5_candidate import load_r5_experiment_arms
+from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
+    R5JourneyDatasetGateway,
+    R5LangfuseGatewayError,
+    build_journey_dataset_mirror,
+    build_journey_experiment_plan,
+    build_journey_task_output,
+    run_journey_experiment,
+)
 from relationship_quest_chat.evaluation.score_catalog import LangfuseScoreConfigCatalog
+from relationship_quest_chat.evaluation.some_date_chapter_live import (
+    SOME_DATE_PROMPT_VERSIONS,
+    SomeDateChapterLiveEvaluationRunner,
+    some_date_provider_call_budget,
+)
+from relationship_quest_chat.evaluation.some_date_golden_loader import (
+    load_some_date_golden,
+)
 from relationship_quest_chat.evaluation.split_chapter_live import (
+    EvaluationArmRuntimeContext,
     SplitChapterLiveEvaluationRequest,
     SplitChapterLiveEvaluationRunner,
     split_provider_call_budget,
@@ -187,6 +251,7 @@ def _parser() -> argparse.ArgumentParser:
     split_chapter_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
+    split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
     split_chapter_live.add_argument(
@@ -206,6 +271,7 @@ def _parser() -> argparse.ArgumentParser:
     first_date_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
+    first_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -213,6 +279,21 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Authorize first-date dialogue, assessment, and final provider calls. "
+            "Without this flag the command is a dry run."
+        ),
+    )
+    some_date_live = subparsers.add_parser("run-some-date-live")
+    some_date_live.add_argument("--dataset", type=Path, required=True)
+    some_date_live.add_argument("--scenario-id", required=True)
+    some_date_live.add_argument("--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL)
+    some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    some_date_live.add_argument("--run-id")
+    some_date_live.add_argument("--output", type=Path)
+    some_date_live.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize some-date dialogue, assessment, and final provider calls. "
             "Without this flag the command is a dry run."
         ),
     )
@@ -249,6 +330,57 @@ def _parser() -> argparse.ArgumentParser:
         "--object-type",
         choices=("TRACE", "OBSERVATION", "SESSION"),
         default=DEFAULT_OBJECT_TYPE,
+    )
+    # --- persona r5 cross-chapter journey (Phase 2 local readiness) -----------------
+    # `plan-...` is deliberately execute-less: it is the review surface that has to be
+    # safe to run with real credentials in the environment. Prompt sync, dataset sync,
+    # and the hosted experiment are three separate `--execute` gates so approving one
+    # never authorizes the next.
+    r5_plan = subparsers.add_parser("plan-r5-langfuse-evaluation")
+    r5_plan.add_argument("--journey-dataset", type=Path, required=True)
+    r5_plan.add_argument("--arms", type=Path, required=True)
+    r5_plan.add_argument("--output", type=Path)
+    r5_plan.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
+    r5_plan.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
+    r5_prompt_sync = subparsers.add_parser("sync-r5-langfuse-prompts")
+    r5_prompt_sync.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
+    r5_prompt_sync.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
+    r5_prompt_sync.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize creating the 12 new managed prompt definitions. Without this "
+            "flag the command is a dry run."
+        ),
+    )
+    r5_dataset_sync = subparsers.add_parser("sync-r5-journey-dataset")
+    r5_dataset_sync.add_argument("--journey-dataset", type=Path, required=True)
+    r5_dataset_sync.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize creating the hosted journey dataset mirror. Without this flag "
+            "the command is a dry run."
+        ),
+    )
+    r5_experiment = subparsers.add_parser("run-r5-journey-experiment")
+    r5_experiment.add_argument("--journey-dataset", type=Path, required=True)
+    r5_experiment.add_argument("--arms", type=Path, required=True)
+    r5_experiment.add_argument("--arm", choices=("baseline", "candidate"), required=True)
+    r5_experiment.add_argument("--journey-id", action="append", default=[])
+    r5_experiment.add_argument("--output", type=Path)
+    r5_experiment.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
+    r5_experiment.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
+    r5_experiment.add_argument(
+        "--baseline-existing-label", default=DEFAULT_SPLIT_PROMPT_LABEL
+    )
+    r5_experiment.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize the hosted dataset experiment and its provider calls. Without "
+            "this flag the command is a dry run."
+        ),
     )
     judge_report = subparsers.add_parser("judge-report")
     judge_report.add_argument("--run", type=Path, action="append", required=True)
@@ -354,6 +486,18 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         project_root = Path(__file__).parents[3]
+        if args.command == "plan-r5-langfuse-evaluation":
+            return _plan_r5_langfuse_evaluation(args, project_root)
+
+        if args.command == "sync-r5-langfuse-prompts":
+            return _sync_r5_langfuse_prompts(args, project_root)
+
+        if args.command == "sync-r5-journey-dataset":
+            return _sync_r5_journey_dataset(args, project_root)
+
+        if args.command == "run-r5-journey-experiment":
+            return _run_r5_journey_experiment(args, project_root)
+
         if args.command == "sync-langfuse-split-prompts":
             load_dotenv(project_root / ".env")
             results = LangfuseSplitPromptGateway.from_environment().sync_all(
@@ -393,6 +537,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0
+
+        if args.command == "run-some-date-live":
+            return _run_some_date_live(args, load_some_date_golden(args.dataset))
 
         if args.command in {"run-first-date-live", "sync-langfuse-first-date-dataset"}:
             first_date_snapshot = load_first_date_golden(args.dataset)
@@ -689,6 +836,7 @@ def main(argv: list[str] | None = None) -> int:
         LangfusePromptError,
         LangfuseSplitDatasetError,
         LangfuseSplitPromptError,
+        R5LangfuseGatewayError,
         SplitGoldenDatasetError,
         ValueError,
         OSError,
@@ -696,6 +844,768 @@ def main(argv: list[str] | None = None) -> int:
     ) as error:
         print(json.dumps({"runStatus": "INVALID", "error": str(error)}, ensure_ascii=False))
         return 2
+
+
+_SHARED_MODEL_CONFIG_VERSIONS: tuple[tuple[str, str], ...] = (
+    ("DIALOGUE", DIALOGUE_MODEL_CONFIG_VERSION),
+    ("ASSESSOR", ASSESSOR_MODEL_CONFIG_VERSION),
+    ("FINAL_DIALOGUE", FINAL_DIALOGUE_MODEL_CONFIG_VERSION),
+)
+_CHAPTER_MODEL_CONFIG_VERSIONS = {
+    "FIRST_MEETING_CAFE": _SHARED_MODEL_CONFIG_VERSIONS,
+    "FIRST_DATE_MUSICAL": _SHARED_MODEL_CONFIG_VERSIONS,
+    "SOME_DATE_YAJANG": _SHARED_MODEL_CONFIG_VERSIONS,
+}
+_R5_CHAPTER_PROFILE_REVISIONS = {
+    "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
+    "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r1",
+    "SOME_DATE_YAJANG": "han-seoyun-some-date-r1",
+}
+_R5_CHAPTER_PROMPT_VERSIONS = {
+    "FIRST_MEETING_CAFE": {
+        "DIALOGUE": R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+        "ASSESSOR": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+        "FINAL_DIALOGUE": R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    },
+    "FIRST_DATE_MUSICAL": {
+        "DIALOGUE": R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+        "ASSESSOR": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        "FINAL_DIALOGUE": R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    },
+    "SOME_DATE_YAJANG": {
+        "DIALOGUE": R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+        "ASSESSOR": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        "FINAL_DIALOGUE": R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    },
+}
+
+
+def _r5_chapter_arm_context(
+    *,
+    project_root: Path,
+    chapter_id: str,
+    model_config_versions: tuple[tuple[str, str], ...],
+) -> EvaluationArmRuntimeContext:
+    """Build the controlled per-chapter r5 arm with memory pinned off.
+
+    Every chapter is evaluated standalone here, so carryover is not merely absent —
+    `NO_CARRYOVER_EVALUATION_POLICY` makes a prior archive an error. That keeps the
+    single variable under test the prompt structure, not the memory.
+    """
+
+    persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
+        "han-seoyun-musical-r5"
+    )
+    profile = LocalRelationshipProfileRegistry(
+        project_root / "data" / "relationship_profiles"
+    ).resolve(_R5_CHAPTER_PROFILE_REVISIONS[chapter_id])
+    generation_context = R5SplitGenerationContext(
+        persona=persona,
+        relationship_profile=profile,
+        prior_chapter_transcripts=(),
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+    )
+    return EvaluationArmRuntimeContext(
+        arm="candidate",
+        chapter_id=chapter_id,
+        persona=persona,
+        prompt_versions=tuple(
+            (role, _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role])
+            for role, _ in model_config_versions
+        ),
+        model_config_versions=model_config_versions,
+        r5_generation_context=generation_context,
+    )
+
+
+def _chapter_arm_summary(
+    args: argparse.Namespace,
+    *,
+    chapter_id: str,
+    baseline_persona_revision: str,
+    baseline_prompt_versions: dict[str, str],
+    baseline_label: str,
+) -> tuple[dict[str, object], EvaluationArmRuntimeContext | None]:
+    """Return the dry-run/report fields plus the runtime override for this arm."""
+
+    arm = getattr(args, "arm", "baseline")
+    if arm != "candidate":
+        return (
+            {
+                "experimentArm": "baseline",
+                "personaRevision": baseline_persona_revision,
+                "transcriptPolicyVersion": "legacy-relationship-canon-v1",
+                "relationshipProfileRevision": None,
+                "priorChapterTranscriptCount": 0,
+                "promptVersions": baseline_prompt_versions,
+                "promptLabel": baseline_label,
+            },
+            None,
+        )
+    label = args.prompt_label
+    if label == DEFAULT_SPLIT_PROMPT_LABEL:
+        # The r4 default cannot resolve r5 prompt names; use the candidate namespace
+        # unless the operator named a label explicitly.
+        label = DEFAULT_MODULAR_PROMPT_LABEL
+    _assert_non_production_label(label, flag="--prompt-label")
+    context = _r5_chapter_arm_context(
+        project_root=Path(__file__).parents[3],
+        chapter_id=chapter_id,
+        model_config_versions=_CHAPTER_MODEL_CONFIG_VERSIONS[chapter_id],
+    )
+    assert context.r5_generation_context is not None
+    return (
+        {
+            "experimentArm": "candidate",
+            "personaRevision": context.persona.revision,
+            "transcriptPolicyVersion": NO_CARRYOVER_EVALUATION_POLICY,
+            "relationshipProfileRevision": (
+                context.r5_generation_context.relationship_profile.revision
+            ),
+            "priorChapterTranscriptCount": 0,
+            "promptVersions": dict(context.prompt_versions),
+            "promptLabel": label,
+        },
+        context,
+    )
+
+
+def _r5_langfuse_gateway(project_root: Path) -> LangfuseEvaluationGateway:
+    """Single entry point to credentials for every r5 command.
+
+    Every remote edge goes through here, so a command that never calls it provably
+    performs no dotenv load, no client construction, and no network I/O.
+    """
+
+    load_dotenv(project_root / ".env")
+    return LangfuseEvaluationGateway.from_environment()
+
+
+def _r5_prompt_definitions(
+    args: argparse.Namespace,
+    project_root: Path,
+) -> tuple[dict[str, object], ...]:
+    """Build the 12 new local definitions, rejecting bad labels before any client."""
+
+    baseline = build_repository_some_date_prompt_definitions(
+        project_root=project_root,
+        primary_label=args.baseline_label,
+    )
+    candidate = build_repository_modular_prompt_definitions(
+        project_root=project_root,
+        primary_label=args.candidate_label,
+    )
+    return (
+        *(
+            _r5_planned_prompt(args.baseline_label, "managed-r4-ch3-mirror-v1", definition)
+            for definition in baseline
+        ),
+        *(
+            _r5_planned_prompt(args.candidate_label, "managed-r5-candidate-v1", definition)
+            for definition in candidate
+        ),
+    )
+
+
+def _r5_planned_prompt(label: str, binding_mode: str, definition) -> dict[str, object]:
+    return {
+        "label": label,
+        "bindingMode": binding_mode,
+        "chapterId": definition.config["chapterId"],
+        "promptKind": definition.kind.value,
+        "name": definition.name,
+        "repositoryPromptVersion": definition.prompt_version,
+        "templateDigest": definition.template_digest,
+        "modelConfigVersion": definition.model_config_version,
+    }
+
+
+def _r5_arm_summary(arm, *, run_name: str, manifest_hash: str, label: str) -> dict[str, object]:
+    return {
+        "arm": arm.arm,
+        "personaRevision": arm.persona_revision,
+        "personaDigest": arm.persona_digest,
+        "transcriptPolicyVersion": arm.transcript_policy_version,
+        "manifestHash": manifest_hash,
+        "managedPromptLabel": label,
+        "promptBindingCount": len(arm.prompt_definitions),
+        "relationshipProfileCount": len(arm.relationship_profiles),
+        "runName": run_name,
+    }
+
+
+def _plan_r5_langfuse_evaluation(args: argparse.Namespace, project_root: Path) -> int:
+    planned_prompts = _r5_prompt_definitions(args, project_root)
+    journey = load_cross_chapter_journey(args.journey_dataset)
+    arms = load_r5_experiment_arms(
+        args.arms,
+        project_root=project_root,
+        journey_snapshot=journey,
+    )
+    mirror = build_journey_dataset_mirror(journey)
+    labels = {"baseline": args.baseline_label, "candidate": args.candidate_label}
+    plans = {
+        arm: build_journey_experiment_plan(
+            snapshot=journey,
+            arms=arms,
+            arm=arm,
+            managed_prompt_label=labels[arm],
+        )
+        for arm in ("baseline", "candidate")
+    }
+    budget = cross_chapter_provider_call_budget(journey, arm_count=len(plans))
+    output = args.output or (
+        project_root / "evaluation-runs" / f"{arms.manifest_id}-v{arms.version}"
+    )
+    print(
+        json.dumps(
+            {
+                "runStatus": "DRY_RUN",
+                "readinessStatus": "READY_LOCAL",
+                "executionAuthorized": False,
+                "remoteAccessAttempted": False,
+                "candidateId": arms.candidate_id,
+                "journeyDataset": {
+                    "datasetId": journey.manifest.dataset_id,
+                    "version": journey.manifest.version,
+                    "status": journey.manifest.status,
+                    "manifestHash": journey.manifest_hash,
+                    "sourceDatasets": [
+                        {
+                            "chapterId": source.chapter_id,
+                            "datasetId": source.dataset_id,
+                            "version": source.version,
+                            "manifestHash": source.manifest_hash,
+                        }
+                        for source in journey.manifest.source_datasets
+                    ],
+                },
+                "journeyCount": len(journey.journeys),
+                "journeyIds": [item.journey_id for item in journey.journeys],
+                "armCount": len(plans),
+                "arms": {
+                    name: _r5_arm_summary(
+                        getattr(arms, name),
+                        run_name=plans[name].run_name,
+                        manifest_hash=arms.manifest_hash,
+                        label=labels[name],
+                    )
+                    for name in plans
+                },
+                "promptBindingCount": sum(
+                    len(getattr(arms, name).prompt_definitions) for name in plans
+                ),
+                "newPromptDefinitionCount": len(planned_prompts),
+                "plannedPromptNames": [prompt["name"] for prompt in planned_prompts],
+                "plannedPrompts": list(planned_prompts),
+                "plannedDatasetName": mirror.dataset_name,
+                "plannedDatasetItemCount": len(mirror.items),
+                "plannedExperimentName": plans["candidate"].experiment_name,
+                "plannedRunNames": {name: plans[name].run_name for name in plans},
+                "callBudgetByRole": {
+                    "dialogue": budget.normal_dialogue,
+                    "assessor": budget.assessment,
+                    "finalDialogue": budget.final_dialogue,
+                },
+                "totalCallBudget": budget.base_provider_calls,
+                "maximumProviderCallsWithRepair": (
+                    budget.maximum_provider_calls_with_repair
+                ),
+                # Phase 2 never syncs or executes; Phase 3 read-back fills these in.
+                "remotePromptVersions": None,
+                "remoteDatasetRunId": None,
+                "remoteDatasetRunUrl": None,
+                "remoteLinkVerified": False,
+                "artifactOutput": str(output),
+                "nextGate": "APPROVE_REMOTE_SYNC",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _sync_r5_langfuse_prompts(args: argparse.Namespace, project_root: Path) -> int:
+    planned_prompts = _r5_prompt_definitions(args, project_root)
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    "runStatus": "DRY_RUN",
+                    "executionAuthorized": False,
+                    "remoteAccessAttempted": False,
+                    "newPromptDefinitionCount": len(planned_prompts),
+                    "prompts": list(planned_prompts),
+                    "nextAction": (
+                        "Add --execute after approving the 12 new non-production "
+                        "managed prompt definitions."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    client = _r5_langfuse_gateway(project_root).client
+    results = (
+        *LangfuseSomeDatePromptGateway(client).sync_all(
+            project_root=project_root,
+            label=args.baseline_label,
+        ),
+        *LangfuseModularPromptGateway(client).sync_all(
+            project_root=project_root,
+            label=args.candidate_label,
+        ),
+    )
+    print(
+        json.dumps(
+            {
+                "runStatus": "COMPLETED",
+                "baselineLabel": args.baseline_label,
+                "candidateLabel": args.candidate_label,
+                "prompts": [result.as_dict() for result in results],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _sync_r5_journey_dataset(args: argparse.Namespace, project_root: Path) -> int:
+    journey = load_cross_chapter_journey(args.journey_dataset)
+    mirror = build_journey_dataset_mirror(journey)
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    "runStatus": "DRY_RUN",
+                    "executionAuthorized": False,
+                    "remoteAccessAttempted": False,
+                    "datasetName": mirror.dataset_name,
+                    "itemCount": len(mirror.items),
+                    "manifestHash": mirror.manifest_hash,
+                    "journeyIds": [item.journey_id for item in journey.journeys],
+                    "nextAction": (
+                        "Add --execute after approving the hosted journey dataset "
+                        "mirror."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    gateway = _r5_langfuse_gateway(project_root)
+    result = R5JourneyDatasetGateway(gateway.client).sync(mirror)
+    print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _r5_attempt_runtime_factory(
+    *,
+    project_root: Path,
+    client: Any,
+    experiment_arm,
+    candidate_label: str,
+    baseline_label: str,
+    baseline_existing_label: str,
+):
+    """Bind managed prompts and provider clients for one experiment arm.
+
+    Prompt resolution lives here rather than at command start so the experiment
+    command reaches Langfuse only after an authorized `--execute`, and so local tests
+    can substitute a deterministic factory without any prompt or provider edge.
+    """
+
+    bindings = build_arm_prompt_binding_index(
+        baseline_first_meeting=LangfuseSplitPromptGateway(client).resolve_all(
+            project_root=project_root,
+            label=baseline_existing_label,
+        ),
+        baseline_first_date=LangfuseFirstDatePromptGateway(client).resolve_all(
+            project_root=project_root,
+            label=baseline_existing_label,
+        ),
+        baseline_some_date=LangfuseSomeDatePromptGateway(client).resolve_all(
+            project_root=project_root,
+            label=baseline_label,
+        ),
+        candidate=LangfuseModularPromptGateway(client).resolve_all(
+            project_root=project_root,
+            label=candidate_label,
+        ),
+    )
+    model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
+    model_configs = {
+        pin.prompt_kind: model_registry.resolve(pin.version)
+        for pin in experiment_arm.model_configs
+    }
+    api_keys: dict[SplitPromptKind, str] = {}
+    for kind, config in model_configs.items():
+        api_key = os.environ.get(config.api_key_env)
+        if not api_key:
+            raise ValueError(
+                f"{config.api_key_env} is required for the r5 journey experiment"
+            )
+        api_keys[kind] = api_key
+    persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
+        experiment_arm.persona_revision
+    )
+    profiles = LocalRelationshipProfileRegistry(
+        project_root / "data" / "relationship_profiles"
+    )
+    contracts = {
+        contract.chapter_id: contract
+        for contract in (
+            first_meeting_contract(),
+            first_date_contract(),
+            some_date_contract(),
+        )
+    }
+
+    def factory(request) -> AttemptRuntime:
+        chapter_id = request.chapter.chapter_id
+        chapter_bindings = {
+            kind: bindings[ArmPromptKey(request.arm, chapter_id, kind)]
+            for kind in SplitPromptKind
+        }
+        clients = {
+            kind: build_author_client(
+                config=model_configs[kind],
+                api_key=api_keys[kind],
+                langfuse_tracing=True,
+                langfuse_prompt=chapter_bindings[kind].prompt_client,
+            )
+            for kind in SplitPromptKind
+        }
+        r5_context = None
+        if request.arm == "candidate":
+            profile_pin = next(
+                pin
+                for pin in experiment_arm.relationship_profiles
+                if pin.chapter_id == chapter_id
+            )
+            r5_context = R5SplitGenerationContext(
+                persona=persona,
+                relationship_profile=profiles.resolve(profile_pin.revision),
+                prior_chapter_transcripts=request.prior_chapter_transcripts,
+            )
+        contract = contracts[chapter_id]
+        return AttemptRuntime(
+            pipeline=SplitModelPipeline(
+                dialogue_client=clients[SplitPromptKind.DIALOGUE],
+                assessor_client=clients[SplitPromptKind.ASSESSOR],
+                final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
+                contract=contract,
+                assets=load_chapter_assets(chapter_id),
+                r5_context=r5_context,
+                dialogue_prompt_verifier=chapter_bindings[SplitPromptKind.DIALOGUE],
+                assessment_prompt_verifier=chapter_bindings[SplitPromptKind.ASSESSOR],
+                final_dialogue_prompt_verifier=(
+                    chapter_bindings[SplitPromptKind.FINAL_DIALOGUE]
+                ),
+            ),
+            arm_runtime_context=EvaluationArmRuntimeContext(
+                arm=request.arm,
+                chapter_id=chapter_id,
+                persona=persona,
+                prompt_versions=tuple(
+                    (pin.prompt_kind.value, pin.prompt_version)
+                    for pin in experiment_arm.prompt_definitions
+                    if pin.chapter_id == chapter_id
+                ),
+                model_config_versions=tuple(
+                    (pin.prompt_kind.value, pin.version)
+                    for pin in experiment_arm.model_configs
+                ),
+                r5_generation_context=r5_context,
+            ),
+        )
+
+    return factory
+
+
+def _assert_non_production_label(label: str, *, flag: str) -> None:
+    if not label.strip() or label.strip() == "production":
+        raise ValueError(f"{flag} requires a non-production label")
+
+
+def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> int:
+    # Validate every label the run will touch — including the read-only selector for the
+    # pre-existing r4 Ch1/Ch2 bindings — before anything can construct a client.
+    _r5_prompt_definitions(args, project_root)
+    _assert_non_production_label(
+        args.baseline_existing_label, flag="--baseline-existing-label"
+    )
+    journey = load_cross_chapter_journey(args.journey_dataset)
+    arms = load_r5_experiment_arms(
+        args.arms,
+        project_root=project_root,
+        journey_snapshot=journey,
+    )
+    experiment_arm = getattr(arms, args.arm)
+    mirror = build_journey_dataset_mirror(journey)
+    plan = build_journey_experiment_plan(
+        snapshot=journey,
+        arms=arms,
+        arm=args.arm,
+        managed_prompt_label=(
+            args.candidate_label if args.arm == "candidate" else args.baseline_label
+        ),
+    )
+    journey_ids = tuple(dict.fromkeys(args.journey_id)) or None
+    selected = list(journey_ids) if journey_ids else [
+        item.journey_id for item in journey.journeys
+    ]
+    output = args.output or project_root / "evaluation-runs" / plan.run_name
+    # Scope the budget to the selection: a one-journey smoke must not be approved
+    # against the whole suite's number.
+    budget = cross_chapter_provider_call_budget(
+        journey,
+        arm_count=1,
+        journey_ids=journey_ids,
+    )
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    **plan.as_dict(),
+                    "runStatus": "DRY_RUN",
+                    "executionAuthorized": False,
+                    "remoteAccessAttempted": False,
+                    "journeyIds": selected,
+                    "journeyCount": len(selected),
+                    "callBudgetByRole": {
+                        "dialogue": budget.normal_dialogue,
+                        "assessor": budget.assessment,
+                        "finalDialogue": budget.final_dialogue,
+                    },
+                    "totalCallBudget": budget.base_provider_calls,
+                    "maximumProviderCallsWithRepair": (
+                        budget.maximum_provider_calls_with_repair
+                    ),
+                    "artifactOutput": str(output),
+                    "nextAction": (
+                        "Sync the prompts and the journey dataset first, then add "
+                        "--execute to authorize this arm."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    gateway = _r5_langfuse_gateway(project_root)
+    factory = _r5_attempt_runtime_factory(
+        project_root=project_root,
+        client=gateway.client,
+        experiment_arm=experiment_arm,
+        candidate_label=args.candidate_label,
+        baseline_label=args.baseline_label,
+        baseline_existing_label=args.baseline_existing_label,
+    )
+
+    def task(*, item, **_kwargs) -> dict[str, Any]:
+        outcome = CrossChapterLiveEvaluationRunner(
+            project_root=project_root,
+            snapshot=journey,
+            experiment_arm=experiment_arm,
+            attempt_runtime_factory=factory,
+            output_directory=output,
+        ).run(item.metadata["journeyId"])
+        return build_journey_task_output(
+            outcome=outcome,
+            experiment_arm=experiment_arm,
+            output_root=output,
+        )
+
+    result = run_journey_experiment(
+        gateway=gateway,
+        mirror=mirror,
+        plan=plan,
+        task=task,
+        journey_ids=journey_ids,
+    )
+    print(
+        json.dumps(
+            {
+                "runStatus": "COMPLETED",
+                "experimentArm": plan.arm,
+                "experimentName": plan.experiment_name,
+                "runName": plan.run_name,
+                "datasetName": plan.dataset_name,
+                "journeyIds": selected,
+                "journeyCount": len(selected),
+                "artifactOutput": str(output),
+                "remoteDatasetRunId": getattr(result, "dataset_run_id", None),
+                "remoteDatasetRunUrl": getattr(result, "dataset_run_url", None),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _chapter_prompt_bindings(
+    *,
+    project_root: Path,
+    chapter_id: str,
+    arm_context: EvaluationArmRuntimeContext | None,
+    label: str,
+    baseline_gateway_factory,
+    baseline_resolve_kwargs: dict[str, Any],
+):
+    """Resolve one chapter's three managed prompts for the selected arm."""
+
+    if arm_context is None:
+        gateway = baseline_gateway_factory()
+        return gateway.client, gateway.resolve_all(
+            project_root=project_root,
+            label=label,
+            **baseline_resolve_kwargs,
+        )
+    client = _r5_langfuse_gateway(project_root).client
+    modular = LangfuseModularPromptGateway(client).resolve_all(
+        project_root=project_root,
+        label=label,
+        carryover_policy=arm_context.r5_generation_context.carryover_policy
+        if arm_context.r5_generation_context is not None
+        else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    )
+    return client, {
+        kind: modular[ArmPromptKey("candidate", chapter_id, kind)]
+        for kind in SplitPromptKind
+    }
+
+
+def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
+    project_root = Path(__file__).parents[3]
+    scenario = snapshot.scenario_map().get(args.scenario_id)
+    if scenario is None:
+        raise ValueError(f"unknown some-date Golden scenario: {args.scenario_id}")
+    run_id = args.run_id or _new_chapter_run_id().replace("chapter", "some-date", 1)
+    output = args.output or project_root / "evaluation-runs" / run_id
+    model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
+    model_configs = {
+        role: model_registry.resolve(version)
+        for role, version in _CHAPTER_MODEL_CONFIG_VERSIONS["SOME_DATE_YAJANG"]
+    }
+    persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
+        snapshot.manifest.persona_revision
+    )
+    budget = some_date_provider_call_budget(scenario)
+    arm_summary, arm_context = _chapter_arm_summary(
+        args,
+        chapter_id="SOME_DATE_YAJANG",
+        baseline_persona_revision=persona.revision,
+        baseline_prompt_versions=dict(SOME_DATE_PROMPT_VERSIONS),
+        baseline_label=args.prompt_label,
+    )
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    "runStatus": "DRY_RUN",
+                    "executionAuthorized": False,
+                    "runId": run_id,
+                    "datasetId": snapshot.manifest.dataset_id,
+                    "datasetVersion": snapshot.manifest.version,
+                    "manifestHash": snapshot.manifest_hash,
+                    "chapterId": snapshot.manifest.chapter_id,
+                    "scenarioId": scenario.scenario_id,
+                    "expectedOutcome": scenario.expectation.outcome.value,
+                    "terminalTurn": scenario.expectation.terminal_turn,
+                    "callBudget": budget.as_dict(),
+                    **arm_summary,
+                    "models": {
+                        role: {
+                            "configVersion": config.config_version,
+                            "provider": config.provider,
+                            "configuredModel": config.model,
+                            "reasoningEffort": config.reasoning_effort,
+                            "maxOutputTokens": config.max_output_tokens,
+                        }
+                        for role, config in model_configs.items()
+                    },
+                    "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
+                    "tracePlan": "ONE_TRACE_PER_USER_TURN_SHARED_SESSION",
+                    "output": str(output),
+                    "nextAction": (
+                        "Add --execute after reviewing the role-specific call budget."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    load_dotenv(project_root / ".env")
+    for config in model_configs.values():
+        if not os.environ.get(config.api_key_env):
+            raise ValueError(
+                f"{config.api_key_env} is required for some-date live evaluation"
+            )
+    client, bindings = _chapter_prompt_bindings(
+        project_root=project_root,
+        chapter_id="SOME_DATE_YAJANG",
+        arm_context=arm_context,
+        label=str(arm_summary["promptLabel"]),
+        baseline_gateway_factory=LangfuseSomeDatePromptGateway.from_environment,
+        baseline_resolve_kwargs={},
+    )
+    clients = {
+        kind: build_author_client(
+            config=model_configs[kind.value],
+            api_key=os.environ[model_configs[kind.value].api_key_env],
+            langfuse_tracing=True,
+            langfuse_prompt=bindings[kind].prompt_client,
+        )
+        for kind in SplitPromptKind
+    }
+    contract = some_date_contract()
+    assets = load_chapter_assets(
+        contract.chapter_id, directory=project_root / "data" / "chapters"
+    )
+    outcome = SomeDateChapterLiveEvaluationRunner(
+        project_root=project_root,
+        snapshot=snapshot,
+        pipeline=SplitModelPipeline(
+            dialogue_client=clients[SplitPromptKind.DIALOGUE],
+            assessor_client=clients[SplitPromptKind.ASSESSOR],
+            final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
+            contract=contract,
+            assets=assets,
+            r5_context=(
+                arm_context.r5_generation_context if arm_context is not None else None
+            ),
+            dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
+            assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
+            final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
+        ),
+        output_directory=output,
+        langfuse_gateway=LangfuseEvaluationGateway(client),
+        managed_prompt_bindings=bindings,
+        arm_runtime_context=arm_context,
+        contract=contract,
+        assets=assets,
+    ).run(
+        SplitChapterLiveEvaluationRequest(run_id=run_id, scenario_id=scenario.scenario_id)
+    )
+    print(
+        json.dumps(
+            {**outcome.summary, "outputDirectory": str(outcome.output_directory)},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if outcome.summary["goldenStatus"] == "PASS" else 1
 
 
 def _run_chapter_live(args: argparse.Namespace, snapshot) -> int:
@@ -825,6 +1735,13 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         snapshot.manifest.persona_revision
     )
     budget = split_provider_call_budget(scenario)
+    arm_summary, arm_context = _chapter_arm_summary(
+        args,
+        chapter_id="FIRST_MEETING_CAFE",
+        baseline_persona_revision=persona.revision,
+        baseline_prompt_versions=dict(snapshot.manifest.prompt_versions),
+        baseline_label=args.prompt_label,
+    )
     if not args.execute:
         print(
             json.dumps(
@@ -839,9 +1756,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
                     "expectedOutcome": scenario.expectation.outcome.value,
                     "terminalTurn": scenario.expectation.terminal_turn,
                     "callBudget": budget.as_dict(),
-                    "promptLabel": args.prompt_label,
-                    "promptVersions": dict(snapshot.manifest.prompt_versions),
-                    "personaRevision": persona.revision,
+                    **arm_summary,
                     "models": {
                         role: {
                             "configVersion": config.config_version,
@@ -873,11 +1788,15 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for split chapter live evaluation"
             )
-    prompt_gateway = LangfuseSplitPromptGateway.from_environment()
-    bindings = prompt_gateway.resolve_all(
+    client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
-        label=args.prompt_label,
-        assessor_prompt_version=args.assessor_prompt_version,
+        chapter_id="FIRST_MEETING_CAFE",
+        arm_context=arm_context,
+        label=str(arm_summary["promptLabel"]),
+        baseline_gateway_factory=LangfuseSplitPromptGateway.from_environment,
+        baseline_resolve_kwargs={
+            "assessor_prompt_version": args.assessor_prompt_version
+        },
     )
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
@@ -906,18 +1825,21 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         prompt_compiler=SplitPromptCompiler(
             assessor_prompt_version=args.assessor_prompt_version
         ),
+        r5_context=(
+            arm_context.r5_generation_context if arm_context is not None else None
+        ),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
     )
-    langfuse_gateway = LangfuseEvaluationGateway(prompt_gateway.client)
     outcome = SplitChapterLiveEvaluationRunner(
         project_root=project_root,
         snapshot=snapshot,
         pipeline=pipeline,
         output_directory=output,
-        langfuse_gateway=langfuse_gateway,
+        langfuse_gateway=LangfuseEvaluationGateway(client),
         managed_prompt_bindings=bindings,
+        arm_runtime_context=arm_context,
     ).run(
         SplitChapterLiveEvaluationRequest(
             run_id=run_id,
@@ -950,6 +1872,16 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         snapshot.manifest.persona_revision
     )
     budget = first_date_provider_call_budget(scenario)
+    arm_summary, arm_context = _chapter_arm_summary(
+        args,
+        chapter_id="FIRST_DATE_MUSICAL",
+        baseline_persona_revision=persona.revision,
+        baseline_prompt_versions={
+            **FIRST_DATE_PROMPT_VERSIONS,
+            "ASSESSOR": args.assessor_prompt_version,
+        },
+        baseline_label=args.prompt_label,
+    )
     if not args.execute:
         print(
             json.dumps(
@@ -966,12 +1898,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
                     "terminalTurn": scenario.expectation.terminal_turn,
                     "expectedBeatVariant": scenario.expectation.expected_beat_variant,
                     "callBudget": budget.as_dict(),
-                    "promptLabel": args.prompt_label,
-                    "promptVersions": {
-                        **FIRST_DATE_PROMPT_VERSIONS,
-                        "ASSESSOR": args.assessor_prompt_version,
-                    },
-                    "personaRevision": persona.revision,
+                    **arm_summary,
                     "models": {
                         role: {
                             "configVersion": config.config_version,
@@ -1003,11 +1930,15 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for first-date live evaluation"
             )
-    prompt_gateway = LangfuseFirstDatePromptGateway.from_environment()
-    bindings = prompt_gateway.resolve_all(
+    client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
-        label=args.prompt_label,
-        assessor_prompt_version=args.assessor_prompt_version,
+        chapter_id="FIRST_DATE_MUSICAL",
+        arm_context=arm_context,
+        label=str(arm_summary["promptLabel"]),
+        baseline_gateway_factory=LangfuseFirstDatePromptGateway.from_environment,
+        baseline_resolve_kwargs={
+            "assessor_prompt_version": args.assessor_prompt_version
+        },
     )
     clients = {
         kind: build_author_client(
@@ -1031,18 +1962,21 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         prompt_compiler=SplitPromptCompiler(
             first_date_assessor_prompt_version=args.assessor_prompt_version
         ),
+        r5_context=(
+            arm_context.r5_generation_context if arm_context is not None else None
+        ),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
     )
-    langfuse_gateway = LangfuseEvaluationGateway(prompt_gateway.client)
     outcome = FirstDateChapterLiveEvaluationRunner(
         project_root=project_root,
         snapshot=snapshot,
         pipeline=pipeline,
         output_directory=output,
-        langfuse_gateway=langfuse_gateway,
+        langfuse_gateway=LangfuseEvaluationGateway(client),
         managed_prompt_bindings=bindings,
+        arm_runtime_context=arm_context,
         contract=contract,
         assets=assets,
     ).run(
