@@ -594,6 +594,28 @@ def test_chapter_live_candidate_arm_rejects_a_production_label_before_a_client(
     assert forbid_external_calls.calls == []
 
 
+@pytest.mark.parametrize("chapter_id", sorted(CHAPTER_COMMANDS))
+def test_chapter_live_baseline_arm_default_prompt_label_matches_chapter_id(
+    chapter_id: str, capsys, forbid_external_calls
+) -> None:
+    """Verify that each chapter's default prompt label is correct for its own chapter."""
+    command, dataset, scenario_id, _ = CHAPTER_COMMANDS[chapter_id]
+
+    exit_code = main(
+        [command, "--dataset", str(dataset), "--scenario-id", scenario_id]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    if chapter_id == "SOME_DATE_YAJANG":
+        # Chapter 3 should default to persona-r5-evaluation-baseline
+        assert output["promptLabel"] == "persona-r5-evaluation-baseline"
+    else:
+        # Chapters 1 and 2 should default to split-runtime-v2
+        assert output["promptLabel"] == "split-runtime-v2"
+    assert forbid_external_calls.calls == []
+
+
 def test_journey_task_output_matches_the_deterministic_cross_runner(
     tmp_path: Path,
 ) -> None:

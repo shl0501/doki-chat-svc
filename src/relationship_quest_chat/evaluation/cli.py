@@ -285,7 +285,7 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live = subparsers.add_parser("run-some-date-live")
     some_date_live.add_argument("--dataset", type=Path, required=True)
     some_date_live.add_argument("--scenario-id", required=True)
-    some_date_live.add_argument("--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL)
+    some_date_live.add_argument("--prompt-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
     some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
     some_date_live.add_argument("--run-id")
     some_date_live.add_argument("--output", type=Path)
@@ -943,8 +943,8 @@ def _chapter_arm_summary(
             None,
         )
     label = args.prompt_label
-    if label == DEFAULT_SPLIT_PROMPT_LABEL:
-        # The r4 default cannot resolve r5 prompt names; use the candidate namespace
+    if label in (DEFAULT_SPLIT_PROMPT_LABEL, DEFAULT_SOME_DATE_PROMPT_LABEL):
+        # The r4 defaults cannot resolve r5 prompt names; use the candidate namespace
         # unless the operator named a label explicitly.
         label = DEFAULT_MODULAR_PROMPT_LABEL
     _assert_non_production_label(label, flag="--prompt-label")
