@@ -106,7 +106,12 @@ export function ChatPage() {
       const res = await sendMessage(runId, body);
       setLatency(Math.round(performance.now() - t0));
       setLastRes(res);
-      setMessages((m) => [...m, { role: "character", text: res.characterDialogue }]);
+      // Reconcile from the server's canonical transcript instead of appending
+      // locally: `_dto` always returns the full committed `messages` array, so
+      // this is the single source of truth after any turn — including a turn
+      // whose dialogue committed server-side but whose response the client
+      // never saw (an ASSESSMENT-stage failure on the *previous* send).
+      setMessages(res.messages);
       setTurn(res.turn);
       setRelationship(res.relationship);
       setEvaluation(res.evaluation);
@@ -192,11 +197,7 @@ export function ChatPage() {
           value={input}
           disabled={locked}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={
-            locked
-              ? "입력 잠금"
-              : "메시지… (테스트: 뮤지컬 제안 문장 또는 /pass /hold /fail)"
-          }
+          placeholder={locked ? "입력 잠금" : "메시지… (예: 다음에 같이 뮤지컬 보러 가실래요?)"}
         />
         <button className="btn primary" type="submit" disabled={locked || !input.trim()}>
           전송
@@ -224,6 +225,11 @@ export function ChatPage() {
                   onClick={() =>
                     nav(
                       `/characters/${characterId}/chapters/${settlement.nextChapterId}/chat`,
+                      // Explicit continue-this-lineage action: this run just PASSed,
+                      // so it is guaranteed carryover-eligible for its unlocked next
+                      // chapter — distinct from ChapterSelectPage's default "기억
+                      // 없이" (no `state`, which `runId` above would need too).
+                      { state: { carryoverFromRunId: runId } },
                     )
                   }
                 >

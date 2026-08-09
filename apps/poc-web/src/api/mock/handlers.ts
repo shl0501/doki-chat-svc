@@ -160,6 +160,11 @@ export async function sendMessage(
     turn: s.turn,
     relationship: s.relationship,
     chapter: { status: s.chapter.status },
+    // `s.messages` already accumulates every pushed turn for this run (mirrors
+    // the real API's always-full `messages` array) — reuse it rather than
+    // re-deriving, so mock mode reconciles via the same `setMessages(res.messages)`
+    // path the real backend exercises.
+    messages: s.messages,
     evaluation: s.evaluation,
     settlement: s.settlement,
     unlockedChapterId: s.unlockedChapterId,

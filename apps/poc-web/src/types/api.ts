@@ -102,6 +102,11 @@ export interface SendMessageResponse {
   turn: TurnState;
   relationship: RelationshipDto;
   chapter: { status: ChapterRuntimeStatus };
+  // Full transcript so far, in the same shape `_dto` always returns it —
+  // lets the caller reconcile local state instead of only appending, so an
+  // ASSESSMENT-stage failure's resend can't double-commit or hide the turn
+  // that was already committed server-side before the failure.
+  messages: ChatMessageDto[];
   evaluation: EvaluationDto;
   settlement: SettlementDto | null;
   unlockedChapterId: ChapterId | null;
