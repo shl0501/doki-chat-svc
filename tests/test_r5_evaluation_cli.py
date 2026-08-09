@@ -595,7 +595,7 @@ def test_run_r5_journey_experiment_execute_reports_completed_with_errors_on_part
     )
     output = json.loads(capsys.readouterr().out)
 
-    assert exit_code == 0
+    assert exit_code == 1
     assert output["journeyCount"] == 2
     assert output["runStatus"] == "COMPLETED_WITH_ERRORS"
     assert output["itemSuccessCount"] == 1
@@ -666,7 +666,7 @@ def test_run_r5_journey_experiment_execute_reports_null_dataset_run_id_when_ever
     )
     output = json.loads(capsys.readouterr().out)
 
-    assert exit_code == 0
+    assert exit_code == 1
     assert output["journeyCount"] == 1
     assert output["runStatus"] == "COMPLETED_WITH_ERRORS"
     assert output["itemSuccessCount"] == 0

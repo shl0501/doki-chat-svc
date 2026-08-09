@@ -1468,7 +1468,7 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
             indent=2,
         )
     )
-    return 0
+    return 0 if item_failed_count == 0 else 1
 
 
 def _chapter_prompt_bindings(
