@@ -245,5 +245,8 @@ Phase 3 승인 순서는 계획 §10을 그대로 따른다.
 - **완주 판정은 stdout이 아니라 7번 read-back으로 한다.** 명령이 출력하는
   `runStatus: COMPLETED`의 `journeyCount`는 *요청한* 개수다. 개별 item이 실패해도 그 실패는
   DatasetRun 쪽에 ERROR로 기록되고 stderr로 나가므로, stdout만 보고 성공을 판단하면 안 된다.
+  fix/r5-eval-observability 이후로는 명령이 `runStatus: COMPLETED_WITH_ERRORS`와
+  `itemSuccessCount`/`itemFailedCount`를 함께 출력하고 item 실패가 하나라도 있으면 종료
+  코드도 0이 아니게 되지만, read-back은 여전히 완주 판정의 최종 근거다.
 
 이 문서가 커버하는 범위에서 commit, push, PR, remote sync, provider 실행은 수행하지 않았다.

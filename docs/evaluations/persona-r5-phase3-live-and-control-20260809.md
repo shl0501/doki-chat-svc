@@ -542,9 +542,10 @@ ch3 persona)은 노이즈와 구분되지 않는다.** 유일하게 재현이 �
    결말이 열린다. `actor`는 부수 필드가 아니라 사건 정체성의 절반이다.
 4. **한 번도 live 실행되지 않은 챕터에는 잠복 결함이 있다고 가정하라.** Ch3의 화계 정규식이
    그랬다. stub 러너 통과는 live 통과를 뜻하지 않는다.
-5. **`run-some-date-live`의 기본 `--prompt-label`이 틀렸다(미수정).** r4 Ch3 mirror는
-   `persona-r5-evaluation-baseline`에 sync됐는데 기본값이 `split-runtime-v2`를 가리킨다.
-   Ch1/Ch2는 기본값이 맞고 Ch3만 다르다.
+5. **`run-some-date-live`의 기본 `--prompt-label`이 틀렸다(미수정 → 2026-08-09
+   fix/r5-eval-observability 7b78340에서 수정: 기본값이 persona-r5-evaluation-baseline을
+   가리킨다).** r4 Ch3 mirror는 `persona-r5-evaluation-baseline`에 sync됐는데 기본값이
+   `split-runtime-v2`를 가리킨다. Ch1/Ch2는 기본값이 맞고 Ch3만 다르다.
 6. **블라인드 A/B 배정을 뒤집었으면 집계 단계에도 알려라.** §7.1에서 챕터마다 A/B를 뒤집어
    추론을 막았는데 종합 에이전트에게 그 사실을 안 알려서, 개별 판정은 정확한데 종합 결론만
    틀렸다. 뒤집기는 읽는 사람에게만 숨기고 집계하는 쪽에는 키를 줘야 한다.
