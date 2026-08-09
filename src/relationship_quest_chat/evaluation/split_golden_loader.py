@@ -40,6 +40,11 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TOPIC_EVENT_RULE_SET_VERSION
 from relationship_quest_chat.evaluation.chapter_models import GoldenChapterTurn
+from relationship_quest_chat.evaluation.golden_conversation import (
+    GoldenConversationContractError,
+    parse_response_contract,
+    validate_conversation_turns,
+)
 from relationship_quest_chat.evaluation.models import GoldenSplit
 from relationship_quest_chat.evaluation.split_golden_models import (
     SplitGoldenDatasetSnapshot,
@@ -49,6 +54,13 @@ from relationship_quest_chat.evaluation.split_golden_models import (
 )
 
 SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSION = "split-golden-scenario-v1"
+SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION = "split-golden-scenario-v2"
+SUPPORTED_SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSIONS = frozenset(
+    {
+        SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSION,
+        SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION,
+    }
+)
 SPLIT_PERSONA_REVISION = "han-seoyun-musical-r4"
 
 _MANIFEST_FIELDS = frozenset(
@@ -90,6 +102,7 @@ _SCENARIO_FIELDS = frozenset(
 )
 _STATE_FIELDS = frozenset({"stage", "familiarity", "trust", "comfort", "attraction"})
 _TURN_FIELDS = frozenset({"turnNo", "intent", "userMessage"})
+_TURN_FIELDS_V2 = _TURN_FIELDS | frozenset({"responseContract"})
 _EXPECTATION_FIELDS = frozenset(
     {
         "outcome",
@@ -150,6 +163,7 @@ class SplitGoldenDatasetLoader:
                                 json.loads(line), f"{relative_path}:{line_no}"
                             ),
                             f"{relative_path}:{line_no}",
+                            schema_version=manifest.scenario_schema_version,
                         )
                     )
         self._validate_scenarios(scenarios, manifest)
@@ -166,7 +180,7 @@ class SplitGoldenDatasetLoader:
         schema = self._text(
             payload["scenarioSchemaVersion"], "manifest.scenarioSchemaVersion"
         )
-        if schema != SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSION:
+        if schema not in SUPPORTED_SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSIONS:
             self._fail(f"unsupported split Golden schema: {schema}")
         prompt_versions = self._role_map(
             payload["promptVersions"], "manifest.promptVersions"
@@ -238,7 +252,13 @@ class SplitGoldenDatasetLoader:
             created_at=self._text(payload["createdAt"], "manifest.createdAt"),
         )
 
-    def _scenario(self, payload: Mapping[str, Any], path: str) -> SplitGoldenScenario:
+    def _scenario(
+        self,
+        payload: Mapping[str, Any],
+        path: str,
+        *,
+        schema_version: str,
+    ) -> SplitGoldenScenario:
         self._exact_fields(payload, _SCENARIO_FIELDS, path)
         state_payload = self._object(
             payload["initialRelationshipState"], f"{path}.initialRelationshipState"
@@ -257,7 +277,11 @@ class SplitGoldenDatasetLoader:
         except (TypeError, ValueError) as error:
             raise SplitGoldenDatasetError(f"invalid scenario enum at {path}") from error
         turns = tuple(
-            self._turn(value, f"{path}.turns[{index}]")
+            self._turn(
+                value,
+                f"{path}.turns[{index}]",
+                schema_version=schema_version,
+            )
             for index, value in enumerate(self._list(payload["turns"], f"{path}.turns"))
         )
         return SplitGoldenScenario(
@@ -275,13 +299,37 @@ class SplitGoldenDatasetLoader:
             ),
         )
 
-    def _turn(self, value: object, path: str) -> GoldenChapterTurn:
+    def _turn(
+        self,
+        value: object,
+        path: str,
+        *,
+        schema_version: str,
+    ) -> GoldenChapterTurn:
         payload = self._object(value, path)
-        self._exact_fields(payload, _TURN_FIELDS, path)
+        conversation_schema = (
+            schema_version == SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION
+        )
+        self._exact_fields(
+            payload,
+            _TURN_FIELDS_V2 if conversation_schema else _TURN_FIELDS,
+            path,
+        )
+        try:
+            response_contract = (
+                parse_response_contract(
+                    payload["responseContract"], f"{path}.responseContract"
+                )
+                if conversation_schema
+                else None
+            )
+        except GoldenConversationContractError as error:
+            raise SplitGoldenDatasetError(str(error)) from error
         return GoldenChapterTurn(
             turn_no=self._positive_int(payload["turnNo"], f"{path}.turnNo"),
             intent=self._text(payload["intent"], f"{path}.intent"),
             user_message=self._text(payload["userMessage"], f"{path}.userMessage"),
+            response_contract=response_contract,
         )
 
     def _expectation(self, value: object, path: str) -> SplitGoldenExpectation:
@@ -371,6 +419,22 @@ class SplitGoldenDatasetLoader:
                 self._fail(f"scenario {scenario.scenario_id} proposes before terminal turn")
             if routes[-1] is not expectation.expected_final_route:
                 self._fail(f"scenario {scenario.scenario_id} terminal route differs")
+            if (
+                manifest.scenario_schema_version
+                == SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION
+            ):
+                try:
+                    validate_conversation_turns(
+                        scenario.turns,
+                        scenario_id=scenario.scenario_id,
+                        terminal_is_proposal=(
+                            expectation.expected_final_route
+                            is ProposalRoute.FINAL_PROPOSAL
+                        ),
+                        expected_character_act=expectation.expected_character_act,
+                    )
+                except GoldenConversationContractError as error:
+                    raise SplitGoldenDatasetError(str(error)) from error
             if expectation.expected_final_route is ProposalRoute.NORMAL_CHAT:
                 if len(scenario.turns) != template.turn_limit:
                     self._fail("no-proposal scenario must exhaust the turn limit")
@@ -482,6 +546,7 @@ class SplitGoldenDatasetLoader:
 
 
 __all__ = [
+    "SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION",
     "SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSION",
     "SplitGoldenDatasetError",
     "SplitGoldenDatasetLoader",
