@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -369,19 +370,46 @@ def test_run_r5_journey_experiment_execute_never_syncs_prompts_or_datasets(
     R5JourneyDatasetGateway(client).sync(build_journey_dataset_mirror(snapshot))
     created_datasets_before = len(client.created_datasets)
     task_outputs: list[dict[str, object]] = []
-    record_experiment = client.run_experiment
 
     def fake_run_experiment(**kwargs):
         # Execute exactly one journey through the task so the CLI wiring is proven
         # without re-running the deterministic 14-journey matrix owned by
-        # tests/test_cross_chapter_live.py.
+        # tests/test_cross_chapter_live.py. This builds the SDK-shaped result
+        # directly instead of delegating to the base FakeLangfuseJourneyClient
+        # fake: that base fake now also invokes `task` per item (to mirror the
+        # real langfuse.experiment.ExperimentResult contract elsewhere), and
+        # calling the deterministic live runner a second time for the same
+        # journey would collide on its output directory
+        # (SplitChapterLiveEvaluationRunner.run uses `mkdir(exist_ok=False)` /
+        # `open(..., "x")`, so a second run raises FileExistsError).
         item = next(
             value
             for value in kwargs["data"]
             if value.metadata["journeyId"] == CONTINUOUS_JOURNEY_ID
         )
-        task_outputs.append(kwargs["task"](item=item))
-        return record_experiment(**kwargs)
+        output = kwargs["task"](item=item)
+        task_outputs.append(output)
+        client.experiments.append(dict(kwargs))
+        # Shape matches langfuse 4.14.2's real result classes (see
+        # .venv/lib/python3.12/site-packages/langfuse/experiment.py
+        # ExperimentItemResult.__init__ / ExperimentResult.__init__): this fake
+        # dataset never wires a real dataset_run_id, so both stay None, exactly
+        # like the SDK does when no item carries one (langfuse/_client/client.py
+        # Langfuse._run_experiment_async, lines ~2855-2862).
+        return SimpleNamespace(
+            run_name=kwargs.get("run_name"),
+            item_results=[
+                SimpleNamespace(
+                    item=item,
+                    output=output,
+                    evaluations=[],
+                    trace_id=None,
+                    dataset_run_id=None,
+                )
+            ],
+            dataset_run_id=None,
+            dataset_run_url=None,
+        )
 
     monkeypatch.setattr(client, "run_experiment", fake_run_experiment)
     monkeypatch.setattr(cli, "_r5_langfuse_gateway", lambda project_root: gateway)
@@ -412,11 +440,239 @@ def test_run_r5_journey_experiment_execute_never_syncs_prompts_or_datasets(
     assert exit_code == 0
     assert output["runStatus"] == "COMPLETED"
     assert output["experimentArm"] == "candidate"
+    assert output["itemSuccessCount"] == 1
+    assert output["itemFailedCount"] == 0
+    assert output["remoteDatasetRunId"] is None
+    assert output["remoteDatasetRunUrl"] is None
     assert len(client.created_datasets) == created_datasets_before
     assert task_outputs[0]["journeyId"] == CONTINUOUS_JOURNEY_ID
     assert task_outputs[0]["completed"] is True
     assert task_outputs[0]["finalStage"] == "DATING"
     assert task_outputs[0]["armPinParity"] is True
+
+
+def test_run_r5_journey_experiment_execute_reports_the_sdk_dataset_run_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """A2 regression: cli.py must read `dataset_run_id`/`dataset_run_url` straight off
+    the object `run_journey_experiment` returns, not through a `getattr(result, name,
+    None)` that silently accepts a result object missing that attribute entirely.
+
+    SDK contract verified against langfuse 4.14.2
+    (.venv/lib/python3.12/site-packages/langfuse/experiment.py,
+    class ExperimentResult.__init__, lines 367-398): every ExperimentResult carries
+    `dataset_run_id` / `dataset_run_url` attributes (default None), populated by
+    `Langfuse._run_experiment_async`
+    (.venv/lib/python3.12/site-packages/langfuse/_client/client.py, lines 2855-2910)
+    from the first successfully processed item that carries a `dataset_run_id`. This
+    fake mirrors that shape directly with a non-None id/url, which the previous fake
+    (a bare `SimpleNamespace(run_name=..., item_results=[])`) could never do — it had
+    no such attributes at all, so `getattr(..., None)` masked the mismatch.
+    """
+
+    def fake_run_journey_experiment(*, gateway, mirror, plan, task, journey_ids=None):
+        del gateway, mirror, task, journey_ids
+        item_result = SimpleNamespace(
+            item=SimpleNamespace(metadata={"journeyId": CONTINUOUS_JOURNEY_ID}),
+            output={"journeyId": CONTINUOUS_JOURNEY_ID},
+            evaluations=[],
+            trace_id="fake-trace-1",
+            dataset_run_id="4c991dab-b736-4285-b25f-79facc962377",
+        )
+        return SimpleNamespace(
+            run_name=plan.run_name,
+            item_results=[item_result],
+            dataset_run_id="4c991dab-b736-4285-b25f-79facc962377",
+            dataset_run_url=(
+                "https://example.langfuse.com/project/p1/datasets/d1/runs/"
+                "4c991dab-b736-4285-b25f-79facc962377"
+            ),
+        )
+
+    monkeypatch.setattr(cli, "run_journey_experiment", fake_run_journey_experiment)
+    monkeypatch.setattr(
+        cli,
+        "_r5_langfuse_gateway",
+        lambda project_root: LangfuseEvaluationGateway(FakeLangfuseJourneyClient()),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_r5_attempt_runtime_factory",
+        lambda **_kwargs: DeterministicAttemptRuntimeFactory(),
+    )
+
+    exit_code = main(
+        [
+            "run-r5-journey-experiment",
+            "--journey-dataset",
+            str(JOURNEY_DATASET_DIR),
+            "--arms",
+            str(ARMS_DATASET_DIR),
+            "--arm",
+            "candidate",
+            "--journey-id",
+            CONTINUOUS_JOURNEY_ID,
+            "--output",
+            str(tmp_path / "runs"),
+            "--execute",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["runStatus"] == "COMPLETED"
+    assert output["itemSuccessCount"] == 1
+    assert output["itemFailedCount"] == 0
+    assert output["remoteDatasetRunId"] == "4c991dab-b736-4285-b25f-79facc962377"
+    assert output["remoteDatasetRunUrl"] == (
+        "https://example.langfuse.com/project/p1/datasets/d1/runs/"
+        "4c991dab-b736-4285-b25f-79facc962377"
+    )
+
+
+def test_run_r5_journey_experiment_execute_reports_completed_with_errors_on_partial_item_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """A1 regression: SDK item failures are dropped from `ExperimentResult.item_results`
+    silently (langfuse 4.14.2
+    .venv/lib/python3.12/site-packages/langfuse/_client/client.py,
+    `Langfuse._run_experiment_async`, lines 2832-2841: a raising task is caught by
+    `asyncio.gather(..., return_exceptions=True)`, logged, and simply excluded from
+    `valid_results` — no per-item error field survives into the returned
+    `ExperimentResult`). The experiment loop itself still completes, so a fixed
+    2-item selection where only one item's task actually produced a result must not
+    print `COMPLETED` on stdout.
+    """
+    second_journey_id = "r5_cross_chapter_recall_repair_scene_boundary_pass_01"
+
+    def fake_run_journey_experiment(*, gateway, mirror, plan, task, journey_ids=None):
+        del gateway, mirror, task, journey_ids
+        # Two journeys were submitted; only one produced an ExperimentItemResult —
+        # the other's task raised and the SDK excluded it (see docstring above).
+        item_result = SimpleNamespace(
+            item=SimpleNamespace(metadata={"journeyId": CONTINUOUS_JOURNEY_ID}),
+            output={"journeyId": CONTINUOUS_JOURNEY_ID},
+            evaluations=[],
+            trace_id="fake-trace-1",
+            dataset_run_id="fake-dataset-run-1",
+        )
+        return SimpleNamespace(
+            run_name=plan.run_name,
+            item_results=[item_result],
+            dataset_run_id="fake-dataset-run-1",
+            dataset_run_url="https://example.langfuse.com/runs/fake-dataset-run-1",
+        )
+
+    monkeypatch.setattr(cli, "run_journey_experiment", fake_run_journey_experiment)
+    monkeypatch.setattr(
+        cli,
+        "_r5_langfuse_gateway",
+        lambda project_root: LangfuseEvaluationGateway(FakeLangfuseJourneyClient()),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_r5_attempt_runtime_factory",
+        lambda **_kwargs: DeterministicAttemptRuntimeFactory(),
+    )
+
+    exit_code = main(
+        [
+            "run-r5-journey-experiment",
+            "--journey-dataset",
+            str(JOURNEY_DATASET_DIR),
+            "--arms",
+            str(ARMS_DATASET_DIR),
+            "--arm",
+            "candidate",
+            "--journey-id",
+            CONTINUOUS_JOURNEY_ID,
+            "--journey-id",
+            second_journey_id,
+            "--output",
+            str(tmp_path / "runs"),
+            "--execute",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["journeyCount"] == 2
+    assert output["runStatus"] == "COMPLETED_WITH_ERRORS"
+    assert output["itemSuccessCount"] == 1
+    assert output["itemFailedCount"] == 1
+    assert output["remoteDatasetRunId"] == "fake-dataset-run-1"
+
+
+def test_run_r5_journey_experiment_execute_reports_null_dataset_run_id_when_every_item_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Pins the exact 2026-08-09 incident shape without inventing a remote read-back.
+
+    That live run created a real remote DatasetRun
+    (`4c991dab-b736-4285-b25f-79facc962377`) yet the SDK result's `dataset_run_id`
+    was legitimately `None`: langfuse links a dataset run item to the task's trace
+    *before* invoking the task
+    (.venv/lib/python3.12/site-packages/langfuse/_client/client.py,
+    `Langfuse._process_experiment_item`, `dataset_run_items.create(...)` at
+    lines 3004-3015), but if the task then raises, the function re-raises out of its
+    surrounding `try` (lines 3065-3069) before ever reaching the
+    `ExperimentItemResult(...)` construction at lines 3219-3225 that would have
+    carried the id forward — so that item never lands in `valid_results`. When every
+    submitted item fails this way, `_run_experiment_async`'s
+    `next(result.dataset_run_id for result in valid_results if result.dataset_run_id)`
+    (lines 2855-2862) has nothing to search, so `ExperimentResult.dataset_run_id` is
+    `None` — genuinely unavailable from the result object the SDK hands back, even
+    though the remote DatasetRun exists. This is a known SDK limitation, not a caller
+    bug: the fix here is only that stdout must say `COMPLETED_WITH_ERRORS`, not a
+    lying `COMPLETED`, while still reporting the (honestly null) id.
+    """
+
+    def fake_run_journey_experiment(*, gateway, mirror, plan, task, journey_ids=None):
+        del gateway, mirror, task, journey_ids
+        return SimpleNamespace(
+            run_name=plan.run_name,
+            item_results=[],
+            dataset_run_id=None,
+            dataset_run_url=None,
+        )
+
+    monkeypatch.setattr(cli, "run_journey_experiment", fake_run_journey_experiment)
+    monkeypatch.setattr(
+        cli,
+        "_r5_langfuse_gateway",
+        lambda project_root: LangfuseEvaluationGateway(FakeLangfuseJourneyClient()),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_r5_attempt_runtime_factory",
+        lambda **_kwargs: DeterministicAttemptRuntimeFactory(),
+    )
+
+    exit_code = main(
+        [
+            "run-r5-journey-experiment",
+            "--journey-dataset",
+            str(JOURNEY_DATASET_DIR),
+            "--arms",
+            str(ARMS_DATASET_DIR),
+            "--arm",
+            "candidate",
+            "--journey-id",
+            CONTINUOUS_JOURNEY_ID,
+            "--output",
+            str(tmp_path / "runs"),
+            "--execute",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["journeyCount"] == 1
+    assert output["runStatus"] == "COMPLETED_WITH_ERRORS"
+    assert output["itemSuccessCount"] == 0
+    assert output["itemFailedCount"] == 1
+    assert output["remoteDatasetRunId"] is None
+    assert output["remoteDatasetRunUrl"] is None
 
 
 CH1_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"

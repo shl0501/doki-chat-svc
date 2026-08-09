@@ -1431,19 +1431,38 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
         task=task,
         journey_ids=journey_ids,
     )
+    # `result` is the langfuse SDK's ExperimentResult (langfuse 4.14.2,
+    # langfuse/experiment.py). Its `item_results` only contains items whose task
+    # completed without raising — a failed item's task exception is caught by the
+    # SDK's own asyncio.gather(..., return_exceptions=True) and the item is dropped
+    # silently (langfuse/_client/client.py Langfuse._run_experiment_async), so a
+    # failure never stops the loop and never shows up as an exception here. Read
+    # completion back from the item count instead of assuming success.
+    item_success_count = len(result.item_results)
+    item_failed_count = len(selected) - item_success_count
     print(
         json.dumps(
             {
-                "runStatus": "COMPLETED",
+                "runStatus": (
+                    "COMPLETED"
+                    if item_failed_count == 0
+                    else "COMPLETED_WITH_ERRORS"
+                ),
                 "experimentArm": plan.arm,
                 "experimentName": plan.experiment_name,
                 "runName": plan.run_name,
                 "datasetName": plan.dataset_name,
                 "journeyIds": selected,
                 "journeyCount": len(selected),
+                "itemSuccessCount": item_success_count,
+                "itemFailedCount": item_failed_count,
                 "artifactOutput": str(output),
-                "remoteDatasetRunId": getattr(result, "dataset_run_id", None),
-                "remoteDatasetRunUrl": getattr(result, "dataset_run_url", None),
+                # Direct attribute access, not getattr(..., None): ExperimentResult
+                # always carries these two fields (default None), and a defensive
+                # getattr only hides a test double or future SDK shape drift instead
+                # of failing loudly.
+                "remoteDatasetRunId": result.dataset_run_id,
+                "remoteDatasetRunUrl": result.dataset_run_url,
             },
             ensure_ascii=False,
             indent=2,
