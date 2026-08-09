@@ -13,3 +13,9 @@ evaluation-runs/
 
 # 에이전트 worktree — add -A로 nested 체크아웃이 커밋되는 사고 방지
 .claude/worktrees/
+
+# 조사용 임시 자료 — 제3자 논문 PDF 등 재배포 권리가 없는 파일이 섞인다
+tmp/
+
+# 브라우저 자동화 세션 잔해(콘솔 로그·접근성 스냅샷)
+.playwright-mcp/
