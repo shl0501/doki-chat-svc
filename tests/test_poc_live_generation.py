@@ -624,6 +624,7 @@ def test_final_dialogue_failure_is_retryable() -> None:
 
 def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDecision:
     outcome = {
+        ObjectiveAct.ACCEPT: ChapterOutcome.PASS,
         ObjectiveAct.ACCEPT_WITH_CONDITION: ChapterOutcome.PASS,
         ObjectiveAct.DEFER: ChapterOutcome.HOLD,
         ObjectiveAct.DECLINE: ChapterOutcome.FAIL,
@@ -657,15 +658,126 @@ def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDec
     "act",
     [ObjectiveAct.ACCEPT_WITH_CONDITION, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
 )
-def test_response_context_matches_evaluation_source(act: ObjectiveAct) -> None:
-    """`_poc_response_context` must be a byte-identical copy of
+def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> None:
+    """`_poc_response_context("FIRST_MEETING_CAFE", ...)` must be byte-identical to
     `evaluation.split_chapter_live._response_context` — the evaluation module is
     imported here, in a test, only; `poc_api` runtime code must never import it."""
     from relationship_quest_chat.evaluation.split_chapter_live import (
-        _response_context as evaluation_response_context,
+        _response_context as ch1_evaluation_response_context,
     )
     from relationship_quest_chat.poc_api.service import _poc_response_context
 
     settlement = _fake_settlement(act)
 
-    assert _poc_response_context(settlement) == evaluation_response_context(settlement)
+    assert _poc_response_context(
+        "FIRST_MEETING_CAFE", settlement
+    ) == ch1_evaluation_response_context(settlement)
+
+
+@pytest.mark.parametrize(
+    "act",
+    [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+)
+def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> None:
+    """`_poc_response_context("FIRST_DATE_MUSICAL", ...)` must be byte-identical to
+    ch2's own evaluation dict `_FIRST_DATE_RESPONSE_CONTEXTS`
+    (`evaluation/first_date_chapter_live.py:61-73`), keyed ACCEPT/DEFER/DECLINE — not
+    ch1's ACCEPT_WITH_CONDITION/DEFER/DECLINE dict, which has no ACCEPT entry even
+    though ACCEPT is ch2's `pass_act` (`domain/chapter/contract.py:154`)."""
+    from relationship_quest_chat.evaluation.first_date_chapter_live import (
+        _FIRST_DATE_RESPONSE_CONTEXTS,
+    )
+    from relationship_quest_chat.poc_api.service import _poc_response_context
+
+    settlement = _fake_settlement(act)
+
+    assert _poc_response_context("FIRST_DATE_MUSICAL", settlement) == (
+        _FIRST_DATE_RESPONSE_CONTEXTS[act]
+    )
+
+
+@pytest.mark.parametrize(
+    "act",
+    [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+)
+def test_response_context_matches_evaluation_source_ch3(act: ObjectiveAct) -> None:
+    """`_poc_response_context("SOME_DATE_YAJANG", ...)` must be byte-identical to
+    ch3's own evaluation dict `_SOME_DATE_RESPONSE_CONTEXTS`
+    (`evaluation/some_date_chapter_live.py:53-65`) — ch3 does NOT share ch2's dict;
+    it has its own genuine (differently worded) source, confirmed by reading both
+    modules directly."""
+    from relationship_quest_chat.evaluation.some_date_chapter_live import (
+        _SOME_DATE_RESPONSE_CONTEXTS,
+    )
+    from relationship_quest_chat.poc_api.service import _poc_response_context
+
+    settlement = _fake_settlement(act)
+
+    assert _poc_response_context("SOME_DATE_YAJANG", settlement) == (
+        _SOME_DATE_RESPONSE_CONTEXTS[act]
+    )
+
+
+def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
+    """Regression coverage for the review-found KeyError: a real ch2 run driven all
+    the way to a PASS final proposal must resolve response context via ch2's own
+    ACCEPT-keyed dict (ch1's dict has no ACCEPT entry), complete with the
+    engine-pinned `ACCEPT` act, and build a PASS archive — end to end through
+    `PocRunStore`, not just the isolated parity check above."""
+    affection_dialogue = "사실 저도 마음이 있었어요. 그런 얘기 잘 안 하는데."
+    pipeline = ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("네, 저도 그렇게 생각해요."),
+            StubDialogue(affection_dialogue),
+            StubDialogue("그 말, 다시 듣고 싶어요."),
+            StubDialogue("저도 비슷한 생각을 자주 해요."),
+            StubDialogue("곧 시작하나 봐요."),
+        ],
+        assess_script=[
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(
+                simple_assessment(
+                    "THOUGHTFUL_SELF_DISCLOSURE",
+                    RelationshipAxis.TRUST,
+                    topics=(
+                        TopicEventCandidate(
+                            activity=TopicActivity.MUSICAL,
+                            kind=TopicEventKind.AFFECTION_DISCLOSED,
+                            actor=TopicActor.CHARACTER,
+                            evidence="마음이 있었어요",
+                        ),
+                    ),
+                )
+            ),
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+        ],
+        final_script=[StubDialogue("저도 그래요. 앞으로 더 자주 봐요.")],
+    )
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    run_id = run["runId"]
+
+    # 5 normal turns — turn 5 is ch2's SHOW_BEGINS beat trigger, and the confirm
+    # proposal at turn 6 clears the phase gate (`max_proposal_turn=5` requires the
+    # proposal turn to be > 5).
+    for message in (
+        "안녕하세요, 오늘 기대돼요.",
+        "저도 궁금한 게 많아요.",
+        "공연 시작 전에 커피 한 잔 할까요?",
+        "저는 이런 분위기가 좋아요.",
+        "곧 시작하나 봐요.",
+    ):
+        store.send_message(run_id, message)
+
+    dto = store.send_message(run_id, "서윤 씨가 좋아요. 앞으로 더 자주 봐요.")
+
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT"
+    assert dto["characterDialogue"] == "저도 그래요. 앞으로 더 자주 봐요."
+
+    rec = store._runs[run_id]
+    assert rec.pass_archive is not None

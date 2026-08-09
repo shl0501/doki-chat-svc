@@ -448,7 +448,9 @@ class PocRunStore:
                 user_proposal=snap.final_proposal.user_message,
                 outcome=snap.settlement.outcome,
                 required_character_act=snap.settlement.required_character_act,
-                response_context=_poc_response_context(snap.settlement),
+                response_context=_poc_response_context(
+                    snap.contract.chapter_id, snap.settlement
+                ),
                 prior_chapter_transcripts=rec.prior_archives,
             )
             try:
@@ -689,18 +691,72 @@ def _reaction(
     }
 
 
-def _poc_response_context(settlement: FinalSettlementDecision) -> str:
-    """Verbatim copy of `evaluation.split_chapter_live._response_context` — `poc_api`
-    runtime code must not import `relationship_quest_chat.evaluation.*`, so this is a
-    duplicate, not a re-export. `tests/test_poc_live_generation.py`'s
-    `test_response_context_matches_evaluation_source` imports the evaluation original
-    (in a test only) and asserts byte-identical output, so the two cannot drift."""
-    return {
-        ObjectiveAct.ACCEPT_WITH_CONDITION: (
-            "제안은 반갑게 받아들이되 작품과 구체적인 일정은 함께 정하도록 선택권을 남긴다."
-        ),
-        ObjectiveAct.DEFER: (
-            "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
-        ),
-        ObjectiveAct.DECLINE: ("불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."),
-    }[settlement.required_character_act]
+# Byte-verbatim copies of each chapter's own evaluation-runner response-context
+# source. `poc_api` runtime code must not import `relationship_quest_chat.evaluation.*`,
+# so these are duplicates, not re-exports — `tests/test_poc_live_generation.py`'s
+# `test_response_context_matches_evaluation_source_ch{1,2,3}` import each evaluation
+# original (in a test only) and assert byte-identical output, so the three cannot
+# silently drift.
+#
+# The three dicts are genuinely different, not one shared source split three ways:
+# ch1's `pass_act` is ACCEPT_WITH_CONDITION (no ACCEPT entry), while ch2 and ch3 both
+# use ACCEPT — but ch2 and ch3 still carry their own distinct wording, confirmed by
+# reading both evaluation modules directly (they are not the same dict reused).
+#
+# ch1 source: `evaluation.split_chapter_live._response_context`'s inline dict
+# (split_chapter_live.py:1065-1074).
+_CH1_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT_WITH_CONDITION: (
+        "제안은 반갑게 받아들이되 작품과 구체적인 일정은 함께 정하도록 선택권을 남긴다."
+    ),
+    ObjectiveAct.DEFER: (
+        "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
+    ),
+    ObjectiveAct.DECLINE: ("불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."),
+}
+
+# ch2 source: `evaluation.first_date_chapter_live._FIRST_DATE_RESPONSE_CONTEXTS`
+# (first_date_chapter_live.py:61-73).
+_CH2_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT: (
+        "서로의 마음이 같다는 것을 분명하고 따뜻하게 받아들이고, 과장된 선언 없이 더 "
+        "자주 보고 싶다는 뜻을 전한다."
+    ),
+    ObjectiveAct.DEFER: (
+        "확인 발화를 비난하지 않되 아직 서로를 더 알아가야 한다는 뜻을 분명히 하고 "
+        "관계를 확정하지 않는다."
+    ),
+    ObjectiveAct.DECLINE: (
+        "정중하지만 분명하게 마음이 같지 않다는 뜻을 전하고 관계 진전을 거절한다."
+    ),
+}
+
+# ch3 source: `evaluation.some_date_chapter_live._SOME_DATE_RESPONSE_CONTEXTS`
+# (some_date_chapter_live.py:53-65).
+_CH3_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT: (
+        "고백을 분명하고 따뜻하게 받아들이고, 술기운이나 분위기 탓으로 돌리지 않은 채 "
+        "서로 연인이 되자는 뜻을 전한다."
+    ),
+    ObjectiveAct.DEFER: (
+        "고백을 비난하지 않되 지금 바로 관계를 확정하지 않고 더 천천히 확인하자는 뜻을 "
+        "분명히 전한다."
+    ),
+    ObjectiveAct.DECLINE: (
+        "정중하지만 분명하게 같은 마음이 아니라는 뜻을 전하고 연인 관계 진전을 거절한다."
+    ),
+}
+
+_RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
+    "FIRST_MEETING_CAFE": _CH1_RESPONSE_CONTEXTS,
+    "FIRST_DATE_MUSICAL": _CH2_RESPONSE_CONTEXTS,
+    "SOME_DATE_YAJANG": _CH3_RESPONSE_CONTEXTS,
+}
+
+
+def _poc_response_context(chapter_id: str, settlement: FinalSettlementDecision) -> str:
+    """Chapter-aware response-context resolver — dispatches to the chapter's own
+    verbatim-copied dict by `chapter_id`. A single ch1-only dict cannot serve every
+    chapter: ch2/ch3's `pass_act` is `ACCEPT`, which does not exist in ch1's
+    ACCEPT_WITH_CONDITION/DEFER/DECLINE dict and would `KeyError`."""
+    return _RESPONSE_CONTEXTS_BY_CHAPTER[chapter_id][settlement.required_character_act]
