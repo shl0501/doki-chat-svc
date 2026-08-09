@@ -1,19 +1,26 @@
-"""In-memory chapter runs for POC — real SplitChapterRuntime + synthetic assessments."""
+"""In-memory chapter runs for POC — real SplitChapterRuntime + real split pipeline."""
 
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from relationship_quest_chat.application.split_generation import (
+    SplitModelPipeline,
+    SplitOutputInvalidAfterRepair,
+)
 from relationship_quest_chat.application.split_runtime import (
     SplitChapterRuntime,
     SplitChapterSnapshot,
     SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.models import (
+    ChapterOutcome,
+    ChapterStatus,
+    MeetingContext,
+)
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
@@ -24,20 +31,14 @@ from relationship_quest_chat.domain.chapter.transcript import (
     build_successful_chapter_archive,
     required_predecessor_chapter_ids,
 )
-from relationship_quest_chat.domain.relationship.models import (
-    Direction,
-    ImpactProposal,
-    Magnitude,
-    RelationshipAxis,
-    RelationshipState,
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
 )
-from relationship_quest_chat.domain.topic.models import (
-    TopicActivity,
-    TopicActor,
-    TopicEventCandidate,
-    TopicEventKind,
-)
+from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 
 CHAPTER_META: dict[str, dict[str, str]] = {
     "FIRST_MEETING_CAFE": {
@@ -54,13 +55,33 @@ CHAPTER_META: dict[str, dict[str, str]] = {
     },
 }
 
-_STUB_REPLIES = (
-    "아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요.",
-    "음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?",
-    "저는 보통 그런 식으로 쉬는 편이에요. 당신 얘기도 궁금해요.",
-    "그 말, 의외로 마음에 남네요. 계속해 주실래요?",
-    "뮤지컬 이야기 나오면 저도 모르게 말이 길어져요.",
-)
+
+class PocGenerationFailure(RuntimeError):
+    """A split-pipeline call exhausted its one-shot repair and stayed invalid.
+
+    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` | `"FINAL_DIALOGUE"`)
+    and `turn_unchanged` tells the caller whether anything was committed to the run's
+    transcript before the failure — `True` for a dialogue-stage failure (nothing
+    committed), `False` for an assessment-stage failure (the dialogue turn is already
+    committed; the run now has a `pending_assessment` retried on the next `send_message`).
+    """
+
+    def __init__(self, *, stage: str, turn_unchanged: bool) -> None:
+        self.stage = stage
+        self.turn_unchanged = turn_unchanged
+        super().__init__(
+            f"POC split generation failed at stage={stage} (turn_unchanged={turn_unchanged})"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PendingAssessment:
+    """A committed dialogue turn whose assessment call failed and still needs a
+    retry — consumed and cleared on the run's next `send_message`."""
+
+    turn_no: int
+    user_message: str
+    character_dialogue: str
 
 
 @dataclass
@@ -70,16 +91,29 @@ class RunRecord:
     chapter_id: str
     quest_session_id: str
     snapshot: SplitChapterSnapshot
+    # Required (no default) so every construction site — app and test — states its
+    # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
+    # `pipeline=None` since they never reach `send_message`.
+    pipeline: SplitModelPipeline | None
+    meeting_context: MeetingContext | None
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
     # completed, and — once this run itself completes with PASS — its own archive.
     prior_archives: tuple[ChapterDialogueArchive, ...] = ()
     pass_archive: ChapterDialogueArchive | None = None
     carryover_from_run_id: str | None = None
+    pending_assessment: PendingAssessment | None = None
 
 
 class PocRunStore:
-    def __init__(self) -> None:
+    def __init__(self, *, pipeline_factory: PocPipelineFactory | None = None) -> None:
+        if pipeline_factory is None:
+            raise RuntimeError(
+                "PocRunStore requires a pipeline_factory — the synthetic dialogue/"
+                "assessment path is removed; inject a real PocPipelineFactory "
+                "(or a test double shaped like one)"
+            )
+        self._pipeline_factory = pipeline_factory
         self._runtime = SplitChapterRuntime()
         self._ch1_router = FinalProposalRouter()
         self._runs: dict[str, RunRecord] = {}
@@ -104,20 +138,23 @@ class PocRunStore:
             quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
             prior_archives = ()
 
+        resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
+        pipeline = self._pipeline_factory.make(chapter_id, prior_archives)
+
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
             contract=spec.contract_factory(),
             initial_state=spec.initial_state,
         )
-        # meeting_context reserved for prompt path; runtime start uses contract assets
-        _ = meeting_context
         rec = RunRecord(
             run_id=run_id,
             character_id=character_id,
             chapter_id=chapter_id,
             quest_session_id=quest_session_id,
             snapshot=snapshot,
+            pipeline=pipeline,
+            meeting_context=resolved_meeting_context,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
             carryover_from_run_id=carryover_from_run_id,
@@ -179,6 +216,12 @@ class PocRunStore:
 
     def send_message(self, run_id: str, user_message: str) -> dict[str, Any]:
         rec = self._require(run_id)
+        if rec.pending_assessment is not None:
+            # A prior send left a committed-but-unassessed turn. Retry it first — if
+            # it fails again, the same failure is re-raised and this call's own
+            # `user_message` is never consumed (send it again once the retry works).
+            self._retry_pending_assessment(rec)
+
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
             raise PermissionError("CHAPTER_NOT_ACTIVE")
@@ -192,25 +235,61 @@ class PocRunStore:
         if route_decision.route is ProposalRoute.FINAL_PROPOSAL:
             return self._handle_final(rec, message, route_decision.evidence or message, prev)
 
-        # NORMAL — synthetic dialogue + assessment, real runtime commit/project
+        # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
+        assert rec.pipeline is not None
         turn_no = len(snap.dialogue_turns) + 1
-        chapter_id = snap.contract.chapter_id
-        dialogue = self._stub_dialogue(turn_no, message, chapter_id)
-        force_disclose = "뮤지컬" in message or turn_no >= 3
-        assessment = self._synthetic_assessment(
-            turn_no=turn_no,
-            user_message=message,
-            character_dialogue=dialogue,
-            chapter_id=chapter_id,
-            force_musical_disclose=force_disclose and chapter_id == "FIRST_MEETING_CAFE",
-            force_affection=turn_no >= 4 and chapter_id == "FIRST_DATE_MUSICAL",
+        history = _history_from_turns(snap.dialogue_turns)
+        dialogue_input = DialoguePromptInput(
+            chapter_id=snap.contract.chapter_id,
+            scene_key=snap.contract.scene_key,
+            meeting_context=rec.meeting_context,
+            history=history,
+            current_user_message=message,
+            prior_chapter_transcripts=rec.prior_archives,
         )
+        try:
+            generated_dialogue = rec.pipeline.generate_dialogue(
+                persona=self._pipeline_factory.persona,
+                prompt_input=dialogue_input,
+            )
+        except SplitOutputInvalidAfterRepair as exc:
+            raise PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True) from exc
+        dialogue = generated_dialogue.dialogue
+
         try:
             snap = self._runtime.commit_dialogue(
                 snap,
                 user_message=message,
                 character_dialogue=dialogue,
             )
+        except SplitRuntimeViolation as exc:
+            raise RuntimeError(str(exc)) from exc
+        # The dialogue turn is committed from here on — an assessment failure below
+        # must not roll this back.
+        rec.snapshot = snap
+
+        assessment_input = AssessmentPromptInput(
+            chapter_id=snap.contract.chapter_id,
+            scene_key=snap.contract.scene_key,
+            meeting_context=rec.meeting_context,
+            history=history,
+            current_user_message=message,
+            character_dialogue=dialogue,
+            prior_chapter_transcripts=rec.prior_archives,
+        )
+        try:
+            generated_assessment = rec.pipeline.assess_turn(
+                persona=self._pipeline_factory.persona,
+                prompt_input=assessment_input,
+            )
+        except SplitOutputInvalidAfterRepair as exc:
+            rec.pending_assessment = PendingAssessment(
+                turn_no=turn_no, user_message=message, character_dialogue=dialogue
+            )
+            raise PocGenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
+        assessment = generated_assessment.assessment
+
+        try:
             snap = self._runtime.submit_assessment(
                 snap, turn_no=turn_no, assessment=assessment
             )
@@ -242,6 +321,48 @@ class PocRunStore:
         )
         rec.prev_axes = _axes(snap.state)
         return dto
+
+    def _retry_pending_assessment(self, rec: RunRecord) -> None:
+        pending = rec.pending_assessment
+        assert pending is not None
+        assert rec.pipeline is not None
+        snap = rec.snapshot
+        history = _history_from_turns(
+            tuple(turn for turn in snap.dialogue_turns if turn.turn_no < pending.turn_no)
+        )
+        assessment_input = AssessmentPromptInput(
+            chapter_id=snap.contract.chapter_id,
+            scene_key=snap.contract.scene_key,
+            meeting_context=rec.meeting_context,
+            history=history,
+            current_user_message=pending.user_message,
+            character_dialogue=pending.character_dialogue,
+            prior_chapter_transcripts=rec.prior_archives,
+        )
+        try:
+            generated_assessment = rec.pipeline.assess_turn(
+                persona=self._pipeline_factory.persona,
+                prompt_input=assessment_input,
+            )
+        except SplitOutputInvalidAfterRepair as exc:
+            raise PocGenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
+        try:
+            snap = self._runtime.submit_assessment(
+                snap, turn_no=pending.turn_no, assessment=generated_assessment.assessment
+            )
+            # The retried assessment may be the chapter's last turn — if the retry is
+            # what catches assessedThroughTurn up to the exhausted turn budget with no
+            # proposal, settle right here. Nothing else drives `settle()` afterward:
+            # the caller's own message (if any) hits CHAPTER_NOT_ACTIVE once status is
+            # no longer ACTIVE, so a RESOLVING chapter left unsettled here would never
+            # settle at all.
+            if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
+                snap = self._runtime.settle(snap)
+        except SplitRuntimeViolation as exc:
+            raise RuntimeError(str(exc)) from exc
+        rec.snapshot = snap
+        rec.pending_assessment = None
+        rec.prev_axes = _axes(snap.state)
 
     def _handle_final(
         self,
@@ -312,75 +433,6 @@ class PocRunStore:
         if rec is None:
             raise KeyError(run_id)
         return rec
-
-    def _stub_dialogue(self, turn_no: int, user_message: str, chapter_id: str) -> str:
-        if chapter_id == "FIRST_MEETING_CAFE" and (
-            "뮤지컬" in user_message or turn_no >= 3
-        ):
-            return (
-                "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
-            )
-        if chapter_id == "FIRST_DATE_MUSICAL" and turn_no >= 4:
-            return "오늘 같이 있어서 좋았어요. 이런 시간, 더 있었으면 하겠어요."
-        return _STUB_REPLIES[(turn_no - 1) % len(_STUB_REPLIES)]
-
-    def _synthetic_assessment(
-        self,
-        *,
-        turn_no: int,
-        user_message: str,
-        character_dialogue: str,
-        chapter_id: str,
-        force_musical_disclose: bool,
-        force_affection: bool,
-    ) -> TurnAssessment:
-        # evidence must be substring of user message for impacts
-        evidence = user_message[: min(40, len(user_message))] or user_message
-        if turn_no % 2:
-            reason, axis = "RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY
-        else:
-            reason, axis = "THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST
-        if re.search(r"좋|재미|웃", user_message):
-            reason, axis = "PLAYFUL_BANTER", RelationshipAxis.COMFORT
-
-        topics: tuple[TopicEventCandidate, ...] = ()
-        if force_musical_disclose and "뮤지컬" in character_dialogue:
-            # topic evidence must be substring of character dialogue
-            snippet = "뮤지컬을 자주 보러 가요"
-            if snippet in character_dialogue:
-                topics = (
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.PREFERENCE_DISCLOSED,
-                        actor=TopicActor.CHARACTER,
-                        evidence=snippet,
-                    ),
-                )
-        if force_affection:
-            aff = "같이 있어서 좋았어요"
-            if aff in character_dialogue:
-                topics = (
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.AFFECTION_DISCLOSED,
-                        actor=TopicActor.CHARACTER,
-                        evidence=aff,
-                    ),
-                )
-
-        return TurnAssessment(
-            impacts=(
-                ImpactProposal(
-                    axis=axis,
-                    direction=Direction.UP,
-                    magnitude=Magnitude.SMALL,
-                    reason_code=reason,
-                    evidence=evidence,
-                ),
-            ),
-            topic_event_candidates=topics,
-            meaningful=False,
-        )
 
     def _dto(
         self,
@@ -509,6 +561,33 @@ def _axes(state: RelationshipState) -> dict[str, int]:
         "comfort": state.comfort,
         "attraction": state.attraction,
     }
+
+
+def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
+    """Committed dialogue turns as an alternating user/character `ChatMessage`
+    tuple — the same shape `evaluation/split_chapter_live.py`'s turn loop builds
+    for `DialoguePromptInput.history`/`AssessmentPromptInput.history`."""
+
+    messages: list[ChatMessage] = []
+    for turn in turns:
+        messages.append(ChatMessage(ChatRole.USER, turn.user_message))
+        messages.append(ChatMessage(ChatRole.ASSISTANT, turn.character_dialogue))
+    return tuple(messages)
+
+
+def _resolve_meeting_context(chapter_id: str, raw: str | None) -> MeetingContext | None:
+    """Only ch1 (`FIRST_MEETING_CAFE`) has a meeting-context prompt fact; ch2/ch3
+    pass `None` through. Unspecified ch1 defaults to the old synthetic-era default,
+    a chance encounter."""
+
+    if chapter_id != "FIRST_MEETING_CAFE":
+        return None
+    if raw is None:
+        return MeetingContext.CHANCE_ENCOUNTER
+    try:
+        return MeetingContext(raw)
+    except ValueError as exc:
+        raise ValueError(f"unknown meetingContext: {raw}") from exc
 
 
 def _reaction(

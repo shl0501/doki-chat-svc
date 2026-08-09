@@ -14,10 +14,21 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.poc_api.service import CHAPTER_META, PocRunStore
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    simple_assessment,
+)
 
 
 def _settled_run() -> dict:
-    store = PocRunStore()
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("저도 뮤지컬을 자주 보러 가요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -42,12 +53,15 @@ def test_chapter_ids_match_the_live_contracts() -> None:
     assert some_date_contract().chapter_id in CHAPTER_META
 
 
-def test_chapter_three_create_and_normal_turn_work_synthetically() -> None:
+def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
     """`create` now resolves every chapter through `chapter_spec`, so ch3 is no
-    longer hardcoded-rejected. A synthetic ch3 PASS stays unreachable (the
-    vulnerability prerequisite is never produced by the synthetic assessor), but
-    create and a normal turn must work."""
-    store = PocRunStore()
+    longer hardcoded-rejected. Real ch3 PASS needs a real pipeline (Task 7); here a
+    stub pipeline stands in to confirm create and a normal turn still work."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("여기 분위기 좋죠. 자주 오시나요?")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="han-seoyun",
         chapter_id=some_date_contract().chapter_id,

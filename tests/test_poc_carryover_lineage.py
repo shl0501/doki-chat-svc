@@ -1,30 +1,69 @@
 """계보(lineage) 모델 — RunRecord 확장, PASS archive, carryover 자격.
 
-이 Task는 여전히 합성 대사/assessment 위에서 동작한다(실배선은 Task 4). 여기서 고정하는
-것은 PASS run이 `ChapterDialogueArchive`로 저장되고, 후속 챕터 create가 그 archive를
-`required_predecessor_chapter_ids`와 정확히 대조해서만 carryover를 받아들인다는 계보
-규약이다.
+Task 4에서 합성 대사/assessment 경로가 삭제됐으므로, 여기서도 stub pipeline을 주입해
+실배선과 같은 계약(`generate_dialogue`/`assess_turn` → commit/project)으로 ch1 PASS를
+유도한다. 이 파일이 고정하는 것은 여전히 계보 규약이다 — PASS run이
+`ChapterDialogueArchive`로 저장되고, 후속 챕터 create가 그 archive를
+`required_predecessor_chapter_ids`와 정확히 대조해서만 carryover를 받아들인다.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
 from relationship_quest_chat.poc_api.service import PocRunStore, RunRecord
 from tests.test_poc_generation import make_pass_archive
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    musical_preference_disclosed,
+    simple_assessment,
+)
 
-# 순수 결정론적 synthetic 흐름으로 ch1 PASS를 유도하는 시퀀스. `_synthetic_assessment`는
-# 홀수 턴 RESPECTFUL_CURIOSITY/FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST를
-# 기본으로 배정하므로(좋/재미/웃 override 회피), 4턴이면 positiveMeaningfulTurns>=4와
-# distinctPositiveReasons>=2가 모두 채워진다. turn_no>=3부터는 캐릭터 대사가 자동으로
-# 뮤지컬을 언급해(`_stub_dialogue`) prerequisite disclosure도 함께 채워진다.
+# 결정론적 스크립트로 ch1 PASS를 유도하는 시퀀스. 홀수 턴 RESPECTFUL_CURIOSITY/
+# FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST를 배정하므로 4턴이면
+# positiveMeaningfulTurns>=4와 distinctPositiveReasons>=2가 모두 채워진다. 3턴째
+# 캐릭터 대사가 뮤지컬을 언급하며 `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` topic
+# 이벤트를 실어 prerequisite disclosure도 채운다 — 옛 `_synthetic_assessment`/
+# `_stub_dialogue`가 하던 일을 스크립트로 고정한 것.
 _CH1_PASS_MESSAGES = (
     "안녕하세요, 만나서 반가워요.",
     "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
     "이 동네에는 자주 오시는 편인가요?",
     "저는 주말마다 이 근처를 산책하곤 해요.",
 )
+
+_MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
+
+
+def _ch1_pass_pipeline() -> ScriptedPipeline:
+    return ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
+            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
+            StubDialogue(_MUSICAL_LINE),
+            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
+        ],
+        assess_script=[
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+            StubAssessment(
+                simple_assessment(
+                    "RESPECTFUL_CURIOSITY",
+                    RelationshipAxis.FAMILIARITY,
+                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
+                )
+            ),
+            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+        ],
+    )
+
+
+def _store_for_ch1_pass() -> PocRunStore:
+    return PocRunStore(pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()))
 
 
 def _pass_ch1_run(store: PocRunStore) -> dict:
@@ -42,7 +81,7 @@ def _pass_ch1_run(store: PocRunStore) -> dict:
 
 
 def test_fresh_run_opens_new_quest_session() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
 
     run_a = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_b = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
@@ -53,7 +92,7 @@ def test_fresh_run_opens_new_quest_session() -> None:
 
 
 def test_ch1_pass_records_archive() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
 
     final = _pass_ch1_run(store)
 
@@ -66,7 +105,7 @@ def test_ch1_pass_records_archive() -> None:
 
 
 def test_ch2_create_with_carryover_inherits_lineage() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
     ch1_run_id = final["runId"]
     ch1_archive = store._runs[ch1_run_id].pass_archive
@@ -87,7 +126,7 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
 
 
 def test_carryover_rejects_non_pass_run() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
     ch1 = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError):
@@ -99,7 +138,7 @@ def test_carryover_rejects_non_pass_run() -> None:
 
 
 def test_carryover_rejects_wrong_predecessor() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
 
     with pytest.raises(ValueError):
@@ -111,7 +150,7 @@ def test_carryover_rejects_wrong_predecessor() -> None:
 
 
 def test_carryover_rejects_for_ch1() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
 
     with pytest.raises(ValueError):
@@ -123,7 +162,7 @@ def test_carryover_rejects_for_ch1() -> None:
 
 
 def test_carryover_options_lists_eligible_and_reasons() -> None:
-    store = PocRunStore()
+    store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
@@ -141,6 +180,8 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_id="FIRST_DATE_MUSICAL",
         quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
+        pipeline=None,  # unused by carryover resolution
+        meeting_context=None,
         pass_archive=fabricated_archive,
     )
     store._runs[fabricated.run_id] = fabricated

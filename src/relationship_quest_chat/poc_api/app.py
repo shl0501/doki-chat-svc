@@ -12,7 +12,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
+from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
@@ -23,7 +24,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_store = PocRunStore()
+# `default_role_clients()` reads GEMINI_API_KEY lazily (not at module import), but
+# constructing the store still needs a real pipeline factory now that the
+# synthetic dialogue/assessment path is gone — this is the one live wiring point.
+_store = PocRunStore(pipeline_factory=PocPipelineFactory(default_role_clients()))
 
 
 class CreateRunBody(BaseModel):
@@ -97,6 +101,16 @@ def send_message(run_id: str, body: SendMessageBody) -> dict[str, Any]:
                 "retryable": False,
                 "runId": run_id,
                 "turnUnchanged": True,
+            }
+        }) from exc
+    except PocGenerationFailure as exc:
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": f"GENERATION_FAILED_{exc.stage}",
+                "message": str(exc),
+                "retryable": True,
+                "runId": run_id,
+                "turnUnchanged": exc.turn_unchanged,
             }
         }) from exc
     except (ValueError, RuntimeError) as exc:
