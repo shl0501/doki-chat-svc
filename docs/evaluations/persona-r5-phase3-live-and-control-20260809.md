@@ -526,6 +526,9 @@ ch3 persona)은 노이즈와 구분되지 않는다.** 유일하게 재현이 �
 3. **carryover 효과** — 실험 B 미실시. r5의 핵심 가치가 아직 미측정이다.
 4. **journey 원격 링크** — DatasetRun은 생성됐으나 per-turn trace/session 계층은 journey
    경로에서 실현되지 않는다(runner에 `langfuse_gateway` 미전달). 챕터별 경로는 정상.
+   (2026-08-09 후속 결정: journey hosted experiment 평가 자체를 보류하고 챕터별 평가로
+   일원화 — `persona-r5-langfuse-readiness-20260809.md` §6.2. 이 항목의 잔여분은 실험 B
+   착수 시의 gateway 스레딩으로 축소된다.)
 5. **POC** — `poc_api/service.py` 첫 줄이 `real SplitChapterRuntime + synthetic assessments`다.
    대사 생성이 없고 persona도 없다. 상태 기계 데모지 대화 시스템이 아니다.
 

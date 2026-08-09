@@ -249,4 +249,26 @@ Phase 3 승인 순서는 계획 §10을 그대로 따른다.
   `itemSuccessCount`/`itemFailedCount`를 함께 출력하고 item 실패가 하나라도 있으면 종료
   코드도 0이 아니게 되지만, read-back은 여전히 완주 판정의 최종 근거다.
 
+### 6.2 결정 (2026-08-09): journey hosted experiment 평가 보류
+
+사용자 결정으로 journey(3챕터 연속)를 hosted dataset experiment로 평가하는 경로를 당분간
+보류한다. 평가는 챕터별 live 러너(세션·per-turn trace, `environment=evaluation`)로 수행하고,
+3챕터 결과 대조는 사람이 직접 한다. LLM-as-a-judge를 도입해도 최종 점수 확인과 human
+annotation이 뒤따르므로 hosted 비교 뷰의 부재는 수용한다.
+
+이 결정의 파생 효과:
+
+- 위 Phase 3 순서의 5~7(제한 smoke 제외 hosted experiment 전체 실행·read-back)은 보류
+  상태가 된다.
+- `run_experiment` 경계의 environment 강제 문제는 결정 불요로 해소된다 — SDK 4.14.2는
+  experiment span의 environment를 `sdk-experiment`로 무조건 강제하며(`_client/client.py:
+  2979-2987·2995`, `_client/propagation.py:534-540`, 전파값 폐기 실증 완료) 지원되는
+  override가 없다. hosted experiment를 재개할 때 이 제약을 다시 판단한다.
+- journey 러너 자체는 실험 B(carryover A/B)의 in-process archive 체인용으로 유지한다.
+  archive는 직렬화 artifact에서 재구성할 수 없으므로(설계 금지) with-memory arm은 이 체인이
+  유일한 경로다. 착수 전 선행 배선 하나: 러너가 챕터 실행에 `langfuse_gateway`를 전달해
+  챕터별 세션이 남게 한다(기존 "journey per-turn trace 미생성" 결함의 축소판).
+- 원격에 이미 생성된 journey dataset(`core-cross-chapter-journey-v1-dev`)·prompt 12종·
+  DatasetRun은 non-production label 그대로 보존한다(이동·삭제 금지 관례).
+
 이 문서가 커버하는 범위에서 commit, push, PR, remote sync, provider 실행은 수행하지 않았다.
