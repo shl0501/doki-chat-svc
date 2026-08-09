@@ -7,7 +7,12 @@ from typing import Any
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.evaluation.golden_conversation import (
+    response_contract_dict,
+)
 from relationship_quest_chat.evaluation.split_chapter_live import (
+    SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
+    SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
     SplitChapterLiveEvaluationRequest,
     SplitChapterLiveEvaluationRunner,
     split_provider_call_budget,
@@ -17,6 +22,9 @@ from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDa
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+)
+V2_DATASET_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.5.0"
 )
 
 
@@ -153,6 +161,12 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
     )
 
     assert outcome.summary["runStatus"] == "COMPLETED"
+    assert outcome.summary["schemaVersion"] == SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION
+    assert outcome.summary["runnerVersion"] == SPLIT_CHAPTER_LIVE_RUNNER_VERSION
+    assert outcome.run_config["schemaVersion"] == SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION
+    assert outcome.run_config["runnerVersion"] == SPLIT_CHAPTER_LIVE_RUNNER_VERSION
+    assert SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION.endswith("run-v2")
+    assert SPLIT_CHAPTER_LIVE_RUNNER_VERSION.endswith("runner-v3")
     assert outcome.summary["goldenStatus"] == "PASS"
     assert outcome.summary["actualOutcome"] == "HOLD"
     assert outcome.summary["requiredCharacterAct"] == "DEFER"
@@ -295,6 +309,137 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         for observation in langfuse.observations
         if observation["name"] == "character-chat-final-proposal"
     )["trace_context"] == {"trace_id": "2" * 32}
+    assert all("responseContract" not in result for result in outcome.turn_results)
+    assert all(
+        "responseContract" not in update["input"]
+        for update in langfuse.trace_io_updates
+    )
+    assert all(
+        "responseContract" not in turn
+        for turn in langfuse.trace_io_updates[-1]["output"]["transcript"]
+    )
+
+
+def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
+    tmp_path: Path,
+) -> None:
+    snapshot = SplitGoldenDatasetLoader().load(V2_DATASET_DIR)
+    scenario = snapshot.scenario_map()["split_arranged_early_proposal_hold_07"]
+    dialogue_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요.",
+            }
+        ]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [
+                    {
+                        "axis": "FAMILIARITY",
+                        "direction": "UP",
+                        "magnitude": "SMALL",
+                        "reasonCode": "RESPECTFUL_CURIOSITY",
+                        "evidence": "쉬는 날엔 주로 뭐 하세요",
+                    }
+                ],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [
+                    {
+                        "activity": "MUSICAL",
+                        "kind": "PREFERENCE_DISCLOSED",
+                        "actor": "CHARACTER",
+                        "evidence": "뮤지컬을 보러 가는 편이에요",
+                    }
+                ],
+                "meaningful": True,
+            }
+        ]
+    )
+    final_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DEFER",
+                "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+            }
+        ]
+    )
+    langfuse = _RecordingLangfuseGateway()
+    runner = SplitChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=snapshot,
+        pipeline=SplitModelPipeline(
+            dialogue_client=dialogue_client,
+            assessor_client=assessor_client,
+            final_dialogue_client=final_client,
+        ),
+        output_directory=tmp_path / "split-v2-live",
+        langfuse_gateway=langfuse,  # type: ignore[arg-type]
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="split-live-v2-contract-001",
+            scenario_id=scenario.scenario_id,
+        )
+    )
+
+    contracts = []
+    for turn in scenario.turns:
+        assert turn.response_contract is not None
+        contracts.append(response_contract_dict(turn.response_contract))
+
+    dialogue_prompt = json.dumps(
+        [message.as_dict() for message in dialogue_client.requests[0].messages],
+        ensure_ascii=False,
+    )
+    final_prompt = json.dumps(
+        [message.as_dict() for message in final_client.requests[0].messages],
+        ensure_ascii=False,
+    )
+    assert "responseContract" not in dialogue_prompt
+    assert "requiredMeanings" not in dialogue_prompt
+    assert scenario.turns[1].user_message not in dialogue_prompt
+    assert contracts[0]["referenceMessage"] not in dialogue_prompt
+    assert "responseContract" not in final_prompt
+    assert "requiredMeanings" not in final_prompt
+    assert contracts[1]["referenceMessage"] not in final_prompt
+
+    assert [result["responseContract"] for result in outcome.turn_results] == contracts
+    persisted_results = [
+        json.loads(line)
+        for line in (tmp_path / "split-v2-live" / "turn-results.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert [result["responseContract"] for result in persisted_results] == contracts
+
+    turn_observation = next(
+        observation
+        for observation in langfuse.observations
+        if observation["name"] == "character-chat-turn"
+    )
+    final_observation = next(
+        observation
+        for observation in langfuse.observations
+        if observation["name"] == "character-chat-final-proposal"
+    )
+    assert turn_observation["input"]["responseContract"] == contracts[0]
+    assert final_observation["input"]["responseContract"] == contracts[1]
+
+    review_update = next(
+        update
+        for update in langfuse.trace_io_updates
+        if "transcript" in update["output"]
+    )
+    assert [
+        turn["responseContract"] for turn in review_update["output"]["transcript"]
+    ] == contracts
 
 
 def test_split_runner_records_final_relationship_state_without_user_proposal(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.objective.models import (
@@ -14,11 +15,65 @@ from relationship_quest_chat.domain.relationship.models import (
 from relationship_quest_chat.evaluation.models import GoldenSplit
 
 
+class GoldenResponseMode(StrEnum):
+    DIALOGUE = "DIALOGUE"
+    FINAL = "FINAL"
+
+
+class GoldenAssumptionSource(StrEnum):
+    CURRENT_USER_MESSAGE = "CURRENT_USER_MESSAGE"
+    PRIOR_TRANSCRIPT = "PRIOR_TRANSCRIPT"
+    PERSONA = "PERSONA"
+    SCENE = "SCENE"
+    CHAPTER_ASSETS = "CHAPTER_ASSETS"
+
+
+class GoldenNextUserConnectionMode(StrEnum):
+    RESPONSE_DEPENDENT = "RESPONSE_DEPENDENT"
+    HISTORY_CONTINUATION = "HISTORY_CONTINUATION"
+    SCENE_TRANSITION = "SCENE_TRANSITION"
+    END = "END"
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenResponseMeaning:
+    meaning_id: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenAssumptionContract:
+    allowed_sources: frozenset[GoldenAssumptionSource]
+    allowed: tuple[str, ...]
+    forbidden: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenNextUserConnection:
+    mode: GoldenNextUserConnectionMode
+    required_meaning_ids: tuple[str, ...]
+    evidence: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenResponseContract:
+    response_mode: GoldenResponseMode
+    required_character_act: ObjectiveAct | None
+    reference_message: str
+    act_sequence: tuple[str, ...]
+    required_meanings: tuple[GoldenResponseMeaning, ...]
+    allowed_meanings: tuple[GoldenResponseMeaning, ...]
+    forbidden_meanings: tuple[GoldenResponseMeaning, ...]
+    assumptions: GoldenAssumptionContract
+    next_user_connection: GoldenNextUserConnection
+
+
 @dataclass(frozen=True, slots=True)
 class GoldenChapterTurn:
     turn_no: int
     intent: str
     user_message: str
+    response_contract: GoldenResponseContract | None = None
 
 
 @dataclass(frozen=True, slots=True)

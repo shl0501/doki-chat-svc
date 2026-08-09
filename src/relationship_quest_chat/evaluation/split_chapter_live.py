@@ -51,6 +51,8 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
+from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
+from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
 from relationship_quest_chat.evaluation.split_golden_models import (
     SplitGoldenDatasetSnapshot,
@@ -58,8 +60,11 @@ from relationship_quest_chat.evaluation.split_golden_models import (
 )
 from relationship_quest_chat.evaluation.timing import timing_distribution
 
+# Run schema v2 permits the optional per-turn `responseContract`, so v1-dataset turn and
+# review/trace payload shapes stay unchanged. The runner version changes because v2
+# datasets now record that contract in result and review/trace payloads.
 SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION = "split-chapter-live-evaluation-run-v2"
-SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v2"
+SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +198,7 @@ class _PendingAssessment:
     turn_no: int
     prompt_input: AssessmentPromptInput
     trace_context: _TraceContext | None
+    response_contract: GoldenResponseContract | None
 
 
 def split_provider_call_budget(
@@ -320,6 +326,7 @@ class SplitChapterLiveEvaluationRunner:
                     prompt_input=final_input,
                     settlement=chapter.settlement,
                     relationship_state=chapter.state,
+                    response_contract=turn.response_contract,
                 )
                 if trace_context is not None:
                     trace_ids.append(trace_context.trace_id)
@@ -335,7 +342,7 @@ class SplitChapterLiveEvaluationRunner:
                         ChatMessage(ChatRole.ASSISTANT, generated_final.dialogue),
                     )
                 )
-                result_by_turn[turn.turn_no] = {
+                terminal_result = {
                     "turnNo": turn.turn_no,
                     "intent": turn.intent,
                     "route": decision.route.value,
@@ -344,6 +351,8 @@ class SplitChapterLiveEvaluationRunner:
                     "finalDialogue": _generated_final_dict(generated_final),
                     "settlement": _settlement_dict(chapter.settlement),
                 }
+                _add_response_contract(terminal_result, turn.response_contract)
+                result_by_turn[turn.turn_no] = terminal_result
                 break
 
             if pending is not None and self._assessment_barrier_before_dialogue(turn.turn_no):
@@ -379,6 +388,7 @@ class SplitChapterLiveEvaluationRunner:
                 prompt_input=dialogue_input,
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
+                response_contract=turn.response_contract,
             )
             if trace_context is not None:
                 trace_ids.append(trace_context.trace_id)
@@ -396,7 +406,7 @@ class SplitChapterLiveEvaluationRunner:
                 )
             )
             history = tuple(transcript)
-            result_by_turn[turn.turn_no] = {
+            turn_result = {
                 "turnNo": turn.turn_no,
                 "intent": turn.intent,
                 "route": decision.route.value,
@@ -406,6 +416,8 @@ class SplitChapterLiveEvaluationRunner:
                 "dialogueGeneration": _generated_dialogue_dict(generated_dialogue),
                 "assessment": None,
             }
+            _add_response_contract(turn_result, turn.response_contract)
+            result_by_turn[turn.turn_no] = turn_result
             current_pending = _PendingAssessment(
                 session_id=request.trace_session_id,
                 scenario_id=scenario.scenario_id,
@@ -421,6 +433,7 @@ class SplitChapterLiveEvaluationRunner:
                     prior_chapter_transcripts=prior_chapter_transcripts,
                 ),
                 trace_context=trace_context,
+                response_contract=turn.response_contract,
             )
             if pending is not None:
                 chapter, generated_assessment = self._drain_assessment(
@@ -641,6 +654,7 @@ class SplitChapterLiveEvaluationRunner:
         prompt_input: DialoguePromptInput,
         beat_variant: str | None = None,
         todays_activity: Any = None,
+        response_contract: GoldenResponseContract | None = None,
     ) -> tuple[GeneratedDialogue, _TraceContext | None]:
         gateway = self._langfuse_gateway
         propagation = (
@@ -664,7 +678,11 @@ class SplitChapterLiveEvaluationRunner:
         observation_kwargs: dict[str, Any] = {
             "name": "character-chat-turn",
             "as_type": "chain",
-            "input": {"turnNo": turn_no, "userMessage": user_message},
+            "input": _turn_observation_input(
+                turn_no=turn_no,
+                user_message=user_message,
+                response_contract=response_contract,
+            ),
             "metadata": {"route": ProposalRoute.NORMAL_CHAT.value},
             "version": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
         }
@@ -766,10 +784,11 @@ class SplitChapterLiveEvaluationRunner:
                         },
                     )
                     gateway.set_current_trace_io(
-                        input={
-                            "turnNo": pending.turn_no,
-                            "userMessage": pending.prompt_input.current_user_message,
-                        },
+                        input=_turn_observation_input(
+                            turn_no=pending.turn_no,
+                            user_message=pending.prompt_input.current_user_message,
+                            response_contract=pending.response_contract,
+                        ),
                         output={
                             "dialogue": pending.prompt_input.character_dialogue,
                         },
@@ -787,6 +806,7 @@ class SplitChapterLiveEvaluationRunner:
         prompt_input: FinalDialoguePromptInput,
         settlement: FinalSettlementDecision,
         relationship_state: RelationshipState,
+        response_contract: GoldenResponseContract | None = None,
     ) -> tuple[GeneratedFinalDialogue, _TraceContext | None]:
         gateway = self._langfuse_gateway
         propagation = (
@@ -810,7 +830,12 @@ class SplitChapterLiveEvaluationRunner:
         observation_kwargs: dict[str, Any] = {
             "name": "character-chat-final-proposal",
             "as_type": "chain",
-            "input": {"turnNo": turn_no, "userProposal": user_message},
+            "input": _turn_observation_input(
+                turn_no=turn_no,
+                user_message=user_message,
+                response_contract=response_contract,
+                user_field="userProposal",
+            ),
             "metadata": {
                 "route": ProposalRoute.FINAL_PROPOSAL.value,
                 "settlementDigest": settlement.digest,
@@ -870,6 +895,9 @@ class SplitChapterLiveEvaluationRunner:
         settlement = chapter.settlement
         if gateway is None or settlement is None:
             return
+        terminal_response_contract = _response_contract_for_turn(
+            scenario, terminal_turn_no
+        )
         propagation = gateway.propagate_attributes(
             trace_name=trace_context.trace_name,
             session_id=request.trace_session_id,
@@ -907,17 +935,18 @@ class SplitChapterLiveEvaluationRunner:
                     },
                 )
                 gateway.set_current_trace_io(
-                    input={
-                        "turnNo": terminal_turn_no,
-                        "userMessage": terminal_user_message,
-                    },
+                    input=_turn_observation_input(
+                        turn_no=terminal_turn_no,
+                        user_message=terminal_user_message,
+                        response_contract=terminal_response_contract,
+                    ),
                     output={
                         **_settlement_observability_dict(
                             settlement=settlement,
                             relationship_state=chapter.state,
                         ),
                         "dialogue": terminal_character_dialogue,
-                        "transcript": _review_transcript(chapter),
+                        "transcript": _review_transcript(chapter, scenario=scenario),
                     },
                 )
 
@@ -1225,7 +1254,46 @@ def _settlement_metrics_dict(settlement: FinalSettlementDecision) -> dict[str, A
     }
 
 
-def _review_transcript(chapter: SplitChapterSnapshot) -> list[dict[str, Any]]:
+def _response_contract_for_turn(
+    scenario: SplitGoldenScenario,
+    turn_no: int,
+) -> GoldenResponseContract | None:
+    for turn in scenario.turns:
+        if turn.turn_no == turn_no:
+            return turn.response_contract
+    raise ValueError(
+        f"scenario {scenario.scenario_id} has no authored turn {turn_no}"
+    )
+
+
+def _add_response_contract(
+    target: dict[str, Any],
+    contract: GoldenResponseContract | None,
+) -> None:
+    if contract is not None:
+        target["responseContract"] = response_contract_dict(contract)
+
+
+def _turn_observation_input(
+    *,
+    turn_no: int,
+    user_message: str,
+    response_contract: GoldenResponseContract | None,
+    user_field: str = "userMessage",
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "turnNo": turn_no,
+        user_field: user_message,
+    }
+    _add_response_contract(payload, response_contract)
+    return payload
+
+
+def _review_transcript(
+    chapter: SplitChapterSnapshot,
+    *,
+    scenario: SplitGoldenScenario,
+) -> list[dict[str, Any]]:
     """The whole conversation, carried on the terminal trace for review.
 
     Transcript-level judgments (naturalness, persona consistency, grounding) are made
@@ -1234,27 +1302,34 @@ def _review_transcript(chapter: SplitChapterSnapshot) -> list[dict[str, Any]]:
     conversation here is also what keeps a human reviewer and a judge reading exactly
     the same input, which is what makes their scores comparable.
     """
-    turns: list[dict[str, Any]] = [
-        {
+    turns: list[dict[str, Any]] = []
+    for turn in chapter.dialogue_turns:
+        item: dict[str, Any] = {
             "turnNo": turn.turn_no,
             "user": turn.user_message,
             "character": turn.character_dialogue,
         }
-        for turn in chapter.dialogue_turns
-    ]
+        _add_response_contract(
+            item,
+            _response_contract_for_turn(scenario, turn.turn_no),
+        )
+        turns.append(item)
     proposal = chapter.final_proposal
     if proposal is not None:
         # The terminal proposal is never a committed dialogue turn, so it is appended
         # explicitly. Without a proposal (the 15-turn HOLD path) there is no final
         # writer call and the committed turns above are already the whole conversation.
-        turns.append(
-            {
-                "turnNo": proposal.turn_no,
-                "user": proposal.user_message,
-                "character": chapter.final_character_dialogue or "",
-                "terminal": True,
-            }
+        item = {
+            "turnNo": proposal.turn_no,
+            "user": proposal.user_message,
+            "character": chapter.final_character_dialogue or "",
+            "terminal": True,
+        }
+        _add_response_contract(
+            item,
+            _response_contract_for_turn(scenario, proposal.turn_no),
         )
+        turns.append(item)
     return turns
 
 

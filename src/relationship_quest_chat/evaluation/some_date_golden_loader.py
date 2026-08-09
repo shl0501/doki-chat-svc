@@ -13,12 +13,26 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
+from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
+from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.evaluation.chapter_models import GoldenChapterTurn
+from relationship_quest_chat.evaluation.golden_conversation import (
+    GoldenConversationContractError,
+    parse_response_contract,
+    validate_conversation_turns,
+)
 from relationship_quest_chat.evaluation.models import GoldenSplit
 
 SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION = "some-date-golden-scenario-v1"
+SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION = "some-date-golden-scenario-v2"
+SUPPORTED_SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSIONS = frozenset(
+    {
+        SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION,
+        SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION,
+    }
+)
 
 # Ch3 has no authored activity candidates (nothing is chosen in this chapter), so unlike
 # the ch2 manifest there is no `activityCandidates` block to pin against chapter assets.
@@ -53,6 +67,7 @@ _SCENARIO_FIELDS = frozenset(
 )
 _STATE_FIELDS = frozenset({"stage", "familiarity", "trust", "comfort", "attraction"})
 _TURN_FIELDS = frozenset({"turnNo", "intent", "userMessage"})
+_TURN_FIELDS_V2 = _TURN_FIELDS | frozenset({"responseContract"})
 # Eleven fields: ch2's twelve minus the two beat fields (`expectedBeatVariant`,
 # `expectedSelectedCandidateId` — ch3 has `beats=()`), plus ch3's own
 # `requiresVulnerabilityDisclosed` and `requiresThoughtfulSelfDisclosureReason`.
@@ -170,6 +185,7 @@ def load_some_date_golden(directory: Path) -> SomeDateGoldenDatasetSnapshot:
                         _object(json.loads(line), f"{relative_path}:{line_no}"),
                         f"{relative_path}:{line_no}",
                         contract=contract,
+                        schema_version=manifest.scenario_schema_version,
                     )
                 )
 
@@ -183,7 +199,7 @@ def load_some_date_golden(directory: Path) -> SomeDateGoldenDatasetSnapshot:
 
 def _manifest(payload: Mapping[str, Any]) -> SomeDateGoldenManifest:
     schema = _text(payload["scenarioSchemaVersion"], "manifest.scenarioSchemaVersion")
-    if schema != SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION:
+    if schema not in SUPPORTED_SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSIONS:
         _fail(f"unsupported some-date Golden schema: {schema}")
     expected_raw = _object(payload["expectedOutcomes"], "manifest.expectedOutcomes")
     try:
@@ -227,7 +243,11 @@ def _pin_manifest_against_contract(
 
 
 def _scenario(
-    payload: Mapping[str, Any], path: str, *, contract: ChapterContract
+    payload: Mapping[str, Any],
+    path: str,
+    *,
+    contract: ChapterContract,
+    schema_version: str,
 ) -> SomeDateGoldenScenario:
     _exact_fields(payload, _SCENARIO_FIELDS, path)
     state_payload = _object(
@@ -246,7 +266,11 @@ def _scenario(
     except (TypeError, ValueError) as error:
         raise SomeDateGoldenDatasetError(f"invalid scenario enum at {path}") from error
     turns = tuple(
-        _turn(value, f"{path}.turns[{index}]")
+        _turn(
+            value,
+            f"{path}.turns[{index}]",
+            schema_version=schema_version,
+        )
         for index, value in enumerate(_list(payload["turns"], f"{path}.turns"))
     )
     return SomeDateGoldenScenario(
@@ -264,13 +288,36 @@ def _scenario(
     )
 
 
-def _turn(value: object, path: str) -> GoldenChapterTurn:
+def _turn(
+    value: object,
+    path: str,
+    *,
+    schema_version: str,
+) -> GoldenChapterTurn:
     payload = _object(value, path)
-    _exact_fields(payload, _TURN_FIELDS, path)
+    conversation_schema = (
+        schema_version == SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION
+    )
+    _exact_fields(
+        payload,
+        _TURN_FIELDS_V2 if conversation_schema else _TURN_FIELDS,
+        path,
+    )
+    try:
+        response_contract = (
+            parse_response_contract(
+                payload["responseContract"], f"{path}.responseContract"
+            )
+            if conversation_schema
+            else None
+        )
+    except GoldenConversationContractError as error:
+        raise SomeDateGoldenDatasetError(str(error)) from error
     return GoldenChapterTurn(
         turn_no=_positive_int(payload["turnNo"], f"{path}.turnNo"),
         intent=_text(payload["intent"], f"{path}.intent"),
         user_message=_text(payload["userMessage"], f"{path}.userMessage"),
+        response_contract=response_contract,
     )
 
 
@@ -381,6 +428,7 @@ def _validate_scenarios(
     ids = [scenario.scenario_id for scenario in scenarios]
     if len(ids) != len(set(ids)):
         _fail("some-date Golden scenario IDs must be unique")
+    router = router_for(contract.terminal_action)
     for scenario in scenarios:
         if scenario.chapter_id != contract.chapter_id:
             _fail(f"scenario {scenario.scenario_id} chapterId differs from the contract")
@@ -399,6 +447,48 @@ def _validate_scenarios(
             )
         if scenario.expectation.terminal_turn != len(scenario.turns):
             _fail(f"scenario {scenario.scenario_id} terminal turn differs from turn count")
+        routes = tuple(router.route(turn.user_message).route for turn in scenario.turns)
+        if any(route is ProposalRoute.FINAL_PROPOSAL for route in routes[:-1]):
+            _fail(f"scenario {scenario.scenario_id} reaches its terminal action early")
+        expected_terminal_route = (
+            ProposalRoute.NORMAL_CHAT
+            if scenario.expectation.expected_final_route == "NONE"
+            else ProposalRoute.FINAL_PROPOSAL
+        )
+        if routes[-1] is not expected_terminal_route:
+            _fail(f"scenario {scenario.scenario_id} terminal route differs")
+        if (
+            manifest.scenario_schema_version
+            == SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION
+        ):
+            try:
+                validate_conversation_turns(
+                    scenario.turns,
+                    scenario_id=scenario.scenario_id,
+                    terminal_is_proposal=(
+                        scenario.expectation.expected_final_route == "CONFESS"
+                    ),
+                    expected_character_act=(
+                        scenario.expectation.expected_character_act
+                    ),
+                )
+            except GoldenConversationContractError as error:
+                raise SomeDateGoldenDatasetError(str(error)) from error
+        if scenario.expectation.expected_final_route == "NONE":
+            if len(scenario.turns) != contract.turn_limit:
+                _fail("no-proposal scenario must exhaust the turn limit")
+            if scenario.expectation.outcome is not ChapterOutcome.HOLD:
+                _fail("no-proposal timeout must expect HOLD")
+            if scenario.expectation.expected_character_act is not None:
+                _fail("no-proposal timeout cannot require a character act")
+        else:
+            expected_act = {
+                ChapterOutcome.PASS: contract.gate_table.pass_act,
+                ChapterOutcome.HOLD: ObjectiveAct.DEFER,
+                ChapterOutcome.FAIL: ObjectiveAct.DECLINE,
+            }[scenario.expectation.outcome]
+            if scenario.expectation.expected_character_act is not expected_act:
+                _fail("proposal outcome and expected character act differ")
         if scenario.initial_state.stage is not contract.entry_stage:
             _fail(
                 f"scenario {scenario.scenario_id} initial stage differs from the "
@@ -483,6 +573,7 @@ def _fail(message: str) -> NoReturn:
 
 
 __all__ = [
+    "SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION",
     "SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION",
     "SomeDateGoldenDatasetError",
     "SomeDateGoldenDatasetSnapshot",
