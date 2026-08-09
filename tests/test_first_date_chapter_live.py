@@ -42,9 +42,7 @@ def _assessment(
     }
 
 
-def _impact(
-    axis: str, magnitude: str, reason: str, evidence: str
-) -> dict[str, object]:
+def _impact(axis: str, magnitude: str, reason: str, evidence: str) -> dict[str, object]:
     return {
         "axis": axis,
         "direction": "UP",
@@ -72,9 +70,7 @@ def _pipeline(
 def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
     scenarios = _SNAPSHOT.scenario_map()
 
-    early = first_date_provider_call_budget(
-        scenarios["first_date_before_show_hold_07"]
-    )
+    early = first_date_provider_call_budget(scenarios["first_date_before_show_hold_07"])
     assert early.as_dict() == {
         "normalDialogue": 3,
         "assessment": 3,
@@ -83,9 +79,7 @@ def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
         "maximumProviderCallsWithRepair": 14,
     }
 
-    timeout = first_date_provider_call_budget(
-        scenarios["first_date_no_proposal_hold_09"]
-    )
+    timeout = first_date_provider_call_budget(scenarios["first_date_no_proposal_hold_09"])
     assert timeout.as_dict() == {
         "normalDialogue": 15,
         "assessment": 15,
@@ -142,9 +136,10 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
         "finalDialogue": 1,
         "totalAttempts": 7,
     }
-    assert json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))[
-        "scenarioId"
-    ] == "first_date_before_show_hold_07"
+    assert (
+        json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["scenarioId"]
+        == "first_date_before_show_hold_07"
+    )
 
 
 def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
@@ -266,8 +261,64 @@ def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
     assert evaluation["beatVariantMatch"] is True
     assert evaluation["selectedCandidateMatch"] is True
     assert evaluation["affectionDisclosureMatch"] is True
-    beat_turn = next(
-        result for result in outcome.turn_results if result["turnNo"] == 5
-    )
+    beat_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
     assert beat_turn["beatVariant"] == "WITH_SELECTION"
     assert "달빛 도서관" in beat_turn["dialogue"]
+
+
+def test_first_date_runner_drains_t4_selection_before_response_five_and_pins_it(
+    tmp_path: Path,
+) -> None:
+    scenario = _SNAPSHOT.scenario_map()["first_date_no_proposal_hold_09"]
+    dialogues = [
+        _dialogue(
+            "달빛 도서관이 시작되네요. 이제 들어가요."
+            if turn.turn_no == 5
+            else f"오늘 대화 {turn.turn_no}에 대한 응답이에요."
+        )
+        for turn in scenario.turns
+    ]
+    assessments = [_assessment() for _ in scenario.turns]
+    assessments[3] = _assessment(
+        topic_events=[
+            {
+                "activity": "MUSICAL",
+                "kind": "OPTION_SELECTED",
+                "actor": "USER",
+                "evidence": "공연 보는 거",
+                "candidateId": "moonlight-library",
+            }
+        ]
+    )
+    assessments[4] = _assessment(
+        topic_events=[
+            {
+                "activity": "MUSICAL",
+                "kind": "OPTION_SELECTED",
+                "actor": "USER",
+                "evidence": "화장실",
+                "candidateId": "glass-city",
+            }
+        ]
+    )
+    runner = FirstDateChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=_SNAPSHOT,
+        pipeline=_pipeline(dialogues, assessments, []),
+        output_directory=tmp_path / "run",
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="first-date-t4-barrier-test",
+            scenario_id=scenario.scenario_id,
+        )
+    )
+
+    beat_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
+    assert beat_turn["beatVariant"] == "WITH_SELECTION"
+    snapshot = outcome.terminal_snapshot
+    resolution = snapshot.beat_resolution("SHOW_BEGINS")
+    assert resolution is not None
+    assert resolution.variant == "WITH_SELECTION"
+    assert resolution.todays_activity.candidate_id == "moonlight-library"

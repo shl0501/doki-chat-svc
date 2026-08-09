@@ -17,6 +17,25 @@ from relationship_quest_chat.domain.relationship.models import (
 )
 
 
+class ExternalCallSentinel:
+    """Shared fail-fast double for Phase 2 local-only evaluation tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
+
+    def forbidden(self, name: str):
+        def _fail(*args: object, **kwargs: object) -> None:
+            self.calls.append((name, args, kwargs))
+            raise AssertionError(f"external call forbidden during local evaluation: {name}")
+
+        return _fail
+
+
+@pytest.fixture
+def external_call_sentinel() -> ExternalCallSentinel:
+    return ExternalCallSentinel()
+
+
 def impact(
     axis: RelationshipAxis,
     reason_code: str,

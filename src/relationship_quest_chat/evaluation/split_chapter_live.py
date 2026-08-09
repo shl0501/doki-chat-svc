@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ from relationship_quest_chat.application.split_generation import (
     GeneratedAssessment,
     GeneratedDialogue,
     GeneratedFinalDialogue,
+    R5SplitGenerationContext,
     SplitModelPipeline,
 )
 from relationship_quest_chat.application.split_runtime import (
@@ -27,12 +29,18 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
+from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
 )
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.models import (
+    ChatMessage,
+    ChatRole,
+    PersonaSpec,
+)
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
@@ -58,10 +66,41 @@ SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v2"
 class SplitChapterLiveEvaluationRequest:
     run_id: str
     scenario_id: str
+    session_id: str | None = None
+    turn_trace_ids: tuple[tuple[int, str], ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.run_id.strip() or not self.scenario_id.strip():
-            raise ValueError("run_id and scenario_id must not be empty")
+        if (
+            not self.run_id.strip()
+            or not self.scenario_id.strip()
+            or (self.session_id is not None and not self.session_id.strip())
+        ):
+            raise ValueError("run_id, scenario_id, and optional session_id must not be empty")
+        turn_nos = tuple(turn_no for turn_no, _ in self.turn_trace_ids)
+        trace_ids = tuple(trace_id for _, trace_id in self.turn_trace_ids)
+        if (
+            any(
+                not isinstance(turn_no, int)
+                or isinstance(turn_no, bool)
+                or turn_no < 1
+                for turn_no in turn_nos
+            )
+            or len(turn_nos) != len(set(turn_nos))
+            or len(trace_ids) != len(set(trace_ids))
+            or any(
+                not isinstance(trace_id, str)
+                or re.fullmatch(r"[0-9a-f]{32}", trace_id) is None
+                for trace_id in trace_ids
+            )
+        ):
+            raise ValueError("turn trace identities must be unique positive turns and 32-hex ids")
+
+    @property
+    def trace_session_id(self) -> str:
+        return self.session_id or self.run_id
+
+    def trace_id_for(self, turn_no: int) -> str | None:
+        return dict(self.turn_trace_ids).get(turn_no)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +134,48 @@ class SplitChapterLiveEvaluationOutcome:
     turn_results: tuple[dict[str, Any], ...]
     transcript: dict[str, Any]
     summary: dict[str, Any]
+    terminal_snapshot: SplitChapterSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationArmRuntimeContext:
+    """Explicit persona/carryover override for a candidate-neutral Golden journey."""
+
+    arm: str
+    chapter_id: str
+    persona: PersonaSpec | PersonaSpecV5
+    prompt_versions: tuple[tuple[str, str], ...]
+    model_config_versions: tuple[tuple[str, str], ...]
+    r5_generation_context: R5SplitGenerationContext | None = None
+
+    def __post_init__(self) -> None:
+        if self.arm not in {"baseline", "candidate"}:
+            raise ValueError("evaluation arm must be baseline or candidate")
+        if not self.chapter_id.strip():
+            raise ValueError("evaluation arm chapter_id must not be empty")
+        expected_roles = ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
+        if tuple(role for role, _ in self.prompt_versions) != expected_roles:
+            raise ValueError("evaluation arm prompt version coverage differs")
+        if tuple(role for role, _ in self.model_config_versions) != expected_roles:
+            raise ValueError("evaluation arm model config coverage differs")
+        if any(not version.strip() for _, version in self.prompt_versions):
+            raise ValueError("evaluation arm prompt versions must not be empty")
+        if any(not version.strip() for _, version in self.model_config_versions):
+            raise ValueError("evaluation arm model config versions must not be empty")
+        if isinstance(self.persona, PersonaSpecV5):
+            context = self.r5_generation_context
+            if context is None or context.persona is not self.persona:
+                raise ValueError(
+                    "r5 evaluation arm requires the same persona object in its generation context"
+                )
+        elif self.r5_generation_context is not None:
+            raise ValueError("legacy evaluation arm cannot carry an r5 generation context")
+
+    @property
+    def prior_chapter_transcripts(self) -> tuple[ChapterDialogueArchive, ...]:
+        if self.r5_generation_context is None:
+            return ()
+        return self.r5_generation_context.prior_chapter_transcripts
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +187,7 @@ class _TraceContext:
 
 @dataclass(frozen=True, slots=True)
 class _PendingAssessment:
-    run_id: str
+    session_id: str
     scenario_id: str
     manifest_hash: str
     turn_no: int
@@ -117,9 +198,7 @@ class _PendingAssessment:
 def split_provider_call_budget(
     scenario: SplitGoldenScenario,
 ) -> SplitProviderCallBudget:
-    final_is_proposal = (
-        scenario.expectation.expected_final_route is ProposalRoute.FINAL_PROPOSAL
-    )
+    final_is_proposal = scenario.expectation.expected_final_route is ProposalRoute.FINAL_PROPOSAL
     normal_turns = len(scenario.turns) - int(final_is_proposal)
     return SplitProviderCallBudget(
         normal_dialogue=normal_turns,
@@ -139,9 +218,8 @@ class SplitChapterLiveEvaluationRunner:
         pipeline: SplitModelPipeline,
         output_directory: Path,
         langfuse_gateway: LangfuseEvaluationGateway | None = None,
-        managed_prompt_bindings: (
-            dict[SplitPromptKind, LangfuseSplitPromptBinding] | None
-        ) = None,
+        managed_prompt_bindings: (dict[SplitPromptKind, LangfuseSplitPromptBinding] | None) = None,
+        arm_runtime_context: EvaluationArmRuntimeContext | None = None,
     ) -> None:
         self._project_root = project_root
         self._snapshot = snapshot
@@ -149,6 +227,14 @@ class SplitChapterLiveEvaluationRunner:
         self._output_directory = output_directory
         self._langfuse_gateway = langfuse_gateway
         self._managed_prompt_bindings = managed_prompt_bindings or {}
+        self._arm_runtime_context = arm_runtime_context
+        if arm_runtime_context is None:
+            if pipeline.r5_context is not None:
+                raise ValueError("r5 evaluation pipeline requires an explicit arm runtime context")
+        elif arm_runtime_context.r5_generation_context is not pipeline.r5_context:
+            raise ValueError(
+                "evaluation arm and pipeline must share the same r5 generation context"
+            )
 
     def run(
         self,
@@ -157,19 +243,23 @@ class SplitChapterLiveEvaluationRunner:
         scenario = self._snapshot.scenario_map().get(request.scenario_id)
         if scenario is None:
             raise ValueError(f"unknown split Golden scenario: {request.scenario_id}")
+        if request.turn_trace_ids and tuple(
+            turn_no for turn_no, _ in request.turn_trace_ids
+        ) != tuple(turn.turn_no for turn in scenario.turns):
+            raise ValueError("turn trace identity coverage differs from scenario turns")
         if self._output_directory.exists():
-            raise ValueError(
-                f"split chapter output already exists: {self._output_directory}"
+            raise ValueError(f"split chapter output already exists: {self._output_directory}")
+        if self._arm_runtime_context is None:
+            persona = LocalPersonaRegistry(self._project_root / "data" / "personas").resolve(
+                self._snapshot.manifest.persona_revision
             )
-        persona = LocalPersonaRegistry(
-            self._project_root / "data" / "personas"
-        ).resolve(self._snapshot.manifest.persona_revision)
-        model_registry = LocalModelConfigRegistry(
-            self._project_root / "data" / "models"
-        )
+            prior_chapter_transcripts = ()
+        else:
+            persona = self._arm_runtime_context.persona
+            prior_chapter_transcripts = self._arm_runtime_context.prior_chapter_transcripts
+        model_registry = LocalModelConfigRegistry(self._project_root / "data" / "models")
         model_configs = {
-            role: model_registry.resolve(version)
-            for role, version in self._model_config_versions()
+            role: model_registry.resolve(version) for role, version in self._model_config_versions()
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
@@ -203,8 +293,8 @@ class SplitChapterLiveEvaluationRunner:
                         pending=pending,
                     )
                     generated_assessments.append(generated_assessment)
-                    result_by_turn[pending.turn_no]["assessment"] = (
-                        _generated_assessment_dict(generated_assessment)
+                    result_by_turn[pending.turn_no]["assessment"] = _generated_assessment_dict(
+                        generated_assessment
                     )
                     pending = None
                 chapter = runtime.settle(chapter)
@@ -219,6 +309,7 @@ class SplitChapterLiveEvaluationRunner:
                     outcome=chapter.settlement.outcome,
                     required_character_act=chapter.settlement.required_character_act,
                     response_context=self._response_context_for(chapter.settlement),
+                    prior_chapter_transcripts=prior_chapter_transcripts,
                 )
                 generated_final, trace_context = self._generate_final_observed(
                     request=request,
@@ -255,6 +346,18 @@ class SplitChapterLiveEvaluationRunner:
                 }
                 break
 
+            if pending is not None and self._assessment_barrier_before_dialogue(turn.turn_no):
+                chapter, generated_assessment = self._drain_assessment(
+                    runtime=runtime,
+                    chapter=chapter,
+                    persona=persona,
+                    pending=pending,
+                )
+                generated_assessments.append(generated_assessment)
+                result_by_turn[pending.turn_no]["assessment"] = _generated_assessment_dict(
+                    generated_assessment
+                )
+                pending = None
             history_before = history
             chapter, beat_variant, todays_activity = self._resolve_beat_if_due(
                 runtime, chapter, turn.turn_no
@@ -265,6 +368,7 @@ class SplitChapterLiveEvaluationRunner:
                 meeting_context=meeting_context,
                 history=history_before,
                 current_user_message=turn.user_message,
+                prior_chapter_transcripts=prior_chapter_transcripts,
             )
             generated_dialogue, trace_context = self._generate_dialogue_observed(
                 request=request,
@@ -303,7 +407,7 @@ class SplitChapterLiveEvaluationRunner:
                 "assessment": None,
             }
             current_pending = _PendingAssessment(
-                run_id=request.run_id,
+                session_id=request.trace_session_id,
                 scenario_id=scenario.scenario_id,
                 manifest_hash=self._snapshot.manifest_hash,
                 turn_no=turn.turn_no,
@@ -314,6 +418,7 @@ class SplitChapterLiveEvaluationRunner:
                     history=history_before,
                     current_user_message=turn.user_message,
                     character_dialogue=generated_dialogue.dialogue,
+                    prior_chapter_transcripts=prior_chapter_transcripts,
                 ),
                 trace_context=trace_context,
             )
@@ -325,8 +430,8 @@ class SplitChapterLiveEvaluationRunner:
                     pending=pending,
                 )
                 generated_assessments.append(generated_assessment)
-                result_by_turn[pending.turn_no]["assessment"] = (
-                    _generated_assessment_dict(generated_assessment)
+                result_by_turn[pending.turn_no]["assessment"] = _generated_assessment_dict(
+                    generated_assessment
                 )
             pending = current_pending
 
@@ -338,8 +443,8 @@ class SplitChapterLiveEvaluationRunner:
                 pending=pending,
             )
             generated_assessments.append(generated_assessment)
-            result_by_turn[pending.turn_no]["assessment"] = (
-                _generated_assessment_dict(generated_assessment)
+            result_by_turn[pending.turn_no]["assessment"] = _generated_assessment_dict(
+                generated_assessment
             )
         if chapter.settlement is None:
             chapter = runtime.settle(chapter)
@@ -363,7 +468,7 @@ class SplitChapterLiveEvaluationRunner:
             )
             self._score_trace(
                 trace_id=terminal_trace_context.trace_id,
-                session_id=request.run_id,
+                session_id=request.trace_session_id,
                 evaluation=evaluation,
                 settlement=chapter.settlement,
                 relationship_state=chapter.state,
@@ -409,30 +514,26 @@ class SplitChapterLiveEvaluationRunner:
             },
             "timeToFirstTokenMs": {
                 "dialogue": timing_distribution(
-                    generated.completion.time_to_first_token_ms
-                    for generated in generated_dialogues
+                    generated.completion.time_to_first_token_ms for generated in generated_dialogues
                 ),
                 "assessment": timing_distribution(
                     generated.completion.time_to_first_token_ms
                     for generated in generated_assessments
                 ),
                 "finalDialogue": timing_distribution(
-                    generated.completion.time_to_first_token_ms
-                    for generated in generated_finals
+                    generated.completion.time_to_first_token_ms for generated in generated_finals
                 ),
             },
             "traceIds": list(dict.fromkeys(trace_ids)),
             # Named explicitly so the annotation-queue push does not have to infer the
             # settlement trace from the ordering of `traceIds`.
             "terminalTraceId": (
-                terminal_trace_context.trace_id
-                if terminal_trace_context is not None
-                else None
+                terminal_trace_context.trace_id if terminal_trace_context is not None else None
             ),
-            "traceStatus": (
-                "FLUSHED" if self._langfuse_gateway is not None else "NOT_CONFIGURED"
-            ),
+            "traceStatus": ("FLUSHED" if self._langfuse_gateway is not None else "NOT_CONFIGURED"),
         }
+        if request.session_id is not None:
+            summary["sessionId"] = request.session_id
         transcript_payload = {
             "schemaVersion": SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
             "runId": request.run_id,
@@ -451,6 +552,7 @@ class SplitChapterLiveEvaluationRunner:
             turn_results=turn_results,
             transcript=transcript_payload,
             summary=summary,
+            terminal_snapshot=chapter,
         )
 
     # ------------------------------------------------------------------
@@ -460,6 +562,8 @@ class SplitChapterLiveEvaluationRunner:
     # ------------------------------------------------------------------
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
+        if self._arm_runtime_context is not None:
+            return self._arm_runtime_context.model_config_versions
         return tuple(self._snapshot.manifest.model_config_versions)
 
     def _start_chapter(
@@ -488,6 +592,9 @@ class SplitChapterLiveEvaluationRunner:
     def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
         return _response_context(settlement)
 
+    def _assessment_barrier_before_dialogue(self, turn_no: int) -> bool:
+        return False
+
     def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
         return _evaluate_split_expectation(scenario, chapter)
 
@@ -495,6 +602,8 @@ class SplitChapterLiveEvaluationRunner:
         return split_provider_call_budget(scenario)
 
     def _prompt_versions(self) -> dict[str, str]:
+        if self._arm_runtime_context is not None:
+            return dict(self._arm_runtime_context.prompt_versions)
         return dict(self._snapshot.manifest.prompt_versions)
 
     def _runtime_config(self) -> dict[str, Any]:
@@ -537,7 +646,7 @@ class SplitChapterLiveEvaluationRunner:
         propagation = (
             gateway.propagate_attributes(
                 trace_name="character-chat-turn",
-                session_id=request.run_id,
+                session_id=request.trace_session_id,
                 tags=["golden-evaluation", "split-runtime", "normal-dialogue"],
                 version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
                 metadata={
@@ -551,15 +660,19 @@ class SplitChapterLiveEvaluationRunner:
             else nullcontext()
         )
         trace_context = None
+        root_trace_id = request.trace_id_for(turn_no)
+        observation_kwargs: dict[str, Any] = {
+            "name": "character-chat-turn",
+            "as_type": "chain",
+            "input": {"turnNo": turn_no, "userMessage": user_message},
+            "metadata": {"route": ProposalRoute.NORMAL_CHAT.value},
+            "version": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+        }
+        if root_trace_id is not None:
+            observation_kwargs["trace_context"] = {"trace_id": root_trace_id}
         with propagation:
             observation = (
-                gateway.start_observation(
-                    name="character-chat-turn",
-                    as_type="chain",
-                    input={"turnNo": turn_no, "userMessage": user_message},
-                    metadata={"route": ProposalRoute.NORMAL_CHAT.value},
-                    version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
-                )
+                gateway.start_observation(**observation_kwargs)
                 if gateway is not None
                 else nullcontext()
             )
@@ -584,13 +697,9 @@ class SplitChapterLiveEvaluationRunner:
                         output={"dialogue": generated.dialogue},
                         metadata={
                             "promptVersion": generated.compiled_prompt.prompt_version,
-                            "modelConfigVersion": (
-                                generated.compiled_prompt.model_config_version
-                            ),
+                            "modelConfigVersion": (generated.compiled_prompt.model_config_version),
                             "attemptCount": generated.attempt_count,
-                            "timeToFirstTokenMs": (
-                                generated.completion.time_to_first_token_ms
-                            ),
+                            "timeToFirstTokenMs": (generated.completion.time_to_first_token_ms),
                         },
                     )
         return generated, trace_context
@@ -613,7 +722,7 @@ class SplitChapterLiveEvaluationRunner:
         propagation = (
             gateway.propagate_attributes(
                 trace_name="character-chat-turn",
-                session_id=pending.run_id,
+                session_id=pending.session_id,
                 tags=["golden-evaluation", "split-runtime", "normal-dialogue"],
                 version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
                 metadata={
@@ -653,9 +762,7 @@ class SplitChapterLiveEvaluationRunner:
                         output=_assessment_dict(generated.assessment),
                         metadata={
                             "attemptCount": generated.attempt_count,
-                            "modelConfigVersion": (
-                                generated.compiled_prompt.model_config_version
-                            ),
+                            "modelConfigVersion": (generated.compiled_prompt.model_config_version),
                         },
                     )
                     gateway.set_current_trace_io(
@@ -685,7 +792,7 @@ class SplitChapterLiveEvaluationRunner:
         propagation = (
             gateway.propagate_attributes(
                 trace_name="character-chat-final-proposal",
-                session_id=request.run_id,
+                session_id=request.trace_session_id,
                 tags=["golden-evaluation", "split-runtime", "final-proposal"],
                 version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
                 metadata={
@@ -699,18 +806,22 @@ class SplitChapterLiveEvaluationRunner:
             else nullcontext()
         )
         trace_context = None
+        root_trace_id = request.trace_id_for(turn_no)
+        observation_kwargs: dict[str, Any] = {
+            "name": "character-chat-final-proposal",
+            "as_type": "chain",
+            "input": {"turnNo": turn_no, "userProposal": user_message},
+            "metadata": {
+                "route": ProposalRoute.FINAL_PROPOSAL.value,
+                "settlementDigest": settlement.digest,
+            },
+            "version": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
+        }
+        if root_trace_id is not None:
+            observation_kwargs["trace_context"] = {"trace_id": root_trace_id}
         with propagation:
             observation = (
-                gateway.start_observation(
-                    name="character-chat-final-proposal",
-                    as_type="chain",
-                    input={"turnNo": turn_no, "userProposal": user_message},
-                    metadata={
-                        "route": ProposalRoute.FINAL_PROPOSAL.value,
-                        "settlementDigest": settlement.digest,
-                    },
-                    version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
-                )
+                gateway.start_observation(**observation_kwargs)
                 if gateway is not None
                 else nullcontext()
             )
@@ -739,9 +850,7 @@ class SplitChapterLiveEvaluationRunner:
                         },
                         metadata={
                             "attemptCount": generated.attempt_count,
-                            "modelConfigVersion": (
-                                generated.compiled_prompt.model_config_version
-                            ),
+                            "modelConfigVersion": (generated.compiled_prompt.model_config_version),
                         },
                     )
         return generated, trace_context
@@ -763,7 +872,7 @@ class SplitChapterLiveEvaluationRunner:
             return
         propagation = gateway.propagate_attributes(
             trace_name=trace_context.trace_name,
-            session_id=request.run_id,
+            session_id=request.trace_session_id,
             version=SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
             metadata={
                 "scenario_id": scenario.scenario_id,
@@ -793,9 +902,7 @@ class SplitChapterLiveEvaluationRunner:
                         relationship_state=chapter.state,
                     ),
                     metadata={
-                        "relationshipRuleSetVersion": (
-                            chapter.evidence_ledger.rule_set_version
-                        ),
+                        "relationshipRuleSetVersion": (chapter.evidence_ledger.rule_set_version),
                         "stateVersion": chapter.state.version,
                     },
                 )
@@ -903,9 +1010,7 @@ class SplitChapterLiveEvaluationRunner:
                 "id": self._snapshot.manifest.dataset_id,
                 "version": self._snapshot.manifest.version,
                 "manifestHash": self._snapshot.manifest_hash,
-                "scenarioSchemaVersion": (
-                    self._snapshot.manifest.scenario_schema_version
-                ),
+                "scenarioSchemaVersion": (self._snapshot.manifest.scenario_schema_version),
             },
             "scenario": {
                 "id": scenario.scenario_id,
@@ -950,13 +1055,9 @@ class SplitChapterLiveEvaluationRunner:
     ) -> None:
         self._output_directory.mkdir(parents=True, exist_ok=False)
         _write_json(self._output_directory / "run-config.json", run_config)
-        with (self._output_directory / "turn-results.jsonl").open(
-            "x", encoding="utf-8"
-        ) as handle:
+        with (self._output_directory / "turn-results.jsonl").open("x", encoding="utf-8") as handle:
             for result in turn_results:
-                handle.write(
-                    json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n"
-                )
+                handle.write(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n")
         _write_json(self._output_directory / "transcript.json", transcript)
         _write_json(self._output_directory / "summary.json", summary)
 
@@ -969,9 +1070,7 @@ def _response_context(settlement: FinalSettlementDecision) -> str:
         ObjectiveAct.DEFER: (
             "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
         ),
-        ObjectiveAct.DECLINE: (
-            "불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."
-        ),
+        ObjectiveAct.DECLINE: ("불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."),
     }[settlement.required_character_act]
 
 
@@ -985,9 +1084,7 @@ def _evaluate_split_expectation(
     expectation = scenario.expectation
     actual_blockers = frozenset(settlement.metrics.terminal_blockers)
     actual_act = settlement.required_character_act
-    objective_confirmed = (
-        NEXT_DATE_CONFIRMED_MUSICAL in chapter.objective_ledger.objective_keys
-    )
+    objective_confirmed = NEXT_DATE_CONFIRMED_MUSICAL in chapter.objective_ledger.objective_keys
     checks = {
         "outcomeMatch": settlement.outcome is expectation.outcome,
         "terminalTurnMatch": (
@@ -1012,15 +1109,10 @@ def _evaluate_split_expectation(
             or settlement.metrics.prerequisite_disclosed
             is expectation.requires_musical_preference_disclosed
         ),
-        "requiredBlockersPresent": (
-            expectation.required_terminal_blockers <= actual_blockers
-        ),
-        "forbiddenBlockersAbsent": not (
-            expectation.forbidden_terminal_blockers & actual_blockers
-        ),
+        "requiredBlockersPresent": (expectation.required_terminal_blockers <= actual_blockers),
+        "forbiddenBlockersAbsent": not (expectation.forbidden_terminal_blockers & actual_blockers),
         "settlementReasonsPresent": (
-            expectation.required_settlement_reason_codes
-            <= frozenset(settlement.reason_codes)
+            expectation.required_settlement_reason_codes <= frozenset(settlement.reason_codes)
         ),
         "objectiveConfirmationConsistent": (
             objective_confirmed is (settlement.outcome is ChapterOutcome.PASS)
@@ -1125,9 +1217,7 @@ def _settlement_metrics_dict(settlement: FinalSettlementDecision) -> dict[str, A
     return {
         "positiveMeaningfulTurns": settlement.metrics.positive_meaningful_turns,
         "distinctPositiveReasons": list(settlement.metrics.distinct_positive_reasons),
-        "musicalPreferenceDisclosed": (
-            settlement.metrics.prerequisite_disclosed
-        ),
+        "musicalPreferenceDisclosed": (settlement.metrics.prerequisite_disclosed),
         "terminalBlockers": list(settlement.metrics.terminal_blockers),
         "proposalPresent": settlement.metrics.proposal_present,
         "assessedThroughTurn": settlement.metrics.assessed_through_turn,
@@ -1184,11 +1274,7 @@ def _settlement_observability_dict(
         "settlementMetrics": _settlement_metrics_dict(settlement),
         "stageTransition": {
             "from": relationship_state.stage.value,
-            "to": (
-                settlement.target_stage.value
-                if settlement.target_stage is not None
-                else None
-            ),
+            "to": (settlement.target_stage.value if settlement.target_stage is not None else None),
         },
         "settlementDigest": settlement.digest,
     }

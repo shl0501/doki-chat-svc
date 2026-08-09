@@ -148,6 +148,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         SplitChapterLiveEvaluationRequest(
             run_id="split-live-hold-001",
             scenario_id="split_arranged_early_proposal_hold_07",
+            turn_trace_ids=((1, "1" * 32), (2, "2" * 32)),
         )
     )
 
@@ -284,6 +285,16 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         "trace_id": "trace-001",
         "parent_span_id": "observation-001",
     }
+    assert next(
+        observation
+        for observation in langfuse.observations
+        if observation["name"] == "character-chat-turn"
+    )["trace_context"] == {"trace_id": "1" * 32}
+    assert next(
+        observation
+        for observation in langfuse.observations
+        if observation["name"] == "character-chat-final-proposal"
+    )["trace_context"] == {"trace_id": "2" * 32}
 
 
 def test_split_runner_records_final_relationship_state_without_user_proposal(

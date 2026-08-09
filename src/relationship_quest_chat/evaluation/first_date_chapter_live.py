@@ -76,9 +76,7 @@ _FIRST_DATE_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
 def first_date_provider_call_budget(
     scenario: FirstDateGoldenScenario,
 ) -> SplitProviderCallBudget:
-    final_is_proposal = (
-        scenario.expectation.expected_final_route == FIRST_DATE_CONFIRM_ROUTE
-    )
+    final_is_proposal = scenario.expectation.expected_final_route == FIRST_DATE_CONFIRM_ROUTE
     normal_turns = len(scenario.turns) - int(final_is_proposal)
     return SplitProviderCallBudget(
         normal_dialogue=normal_turns,
@@ -100,15 +98,13 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
         super().__init__(**kwargs)
         self._contract = contract if contract is not None else first_date_contract()
         self._assets = (
-            assets
-            if assets is not None
-            else load_chapter_assets(self._contract.chapter_id)
+            assets if assets is not None else load_chapter_assets(self._contract.chapter_id)
         )
-        self._beats_by_trigger = {
-            beat.trigger_response_no: beat for beat in self._contract.beats
-        }
+        self._beats_by_trigger = {beat.trigger_response_no: beat for beat in self._contract.beats}
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
+        if self._arm_runtime_context is not None:
+            return self._arm_runtime_context.model_config_versions
         return FIRST_DATE_MODEL_CONFIG_VERSIONS
 
     def _start_chapter(
@@ -142,20 +138,23 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             raise ValueError(f"beat {beat.beat_id} did not resolve")
         return chapter, resolution.variant, resolution.todays_activity
 
+    def _assessment_barrier_before_dialogue(self, turn_no: int) -> bool:
+        return turn_no in self._beats_by_trigger
+
     def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
         if settlement.required_character_act is None:
             raise ValueError("first-date final dialogue requires a character act")
         return _FIRST_DATE_RESPONSE_CONTEXTS[settlement.required_character_act]
 
     def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
-        return _evaluate_first_date_expectation(
-            scenario, chapter, contract=self._contract
-        )
+        return _evaluate_first_date_expectation(scenario, chapter, contract=self._contract)
 
     def _call_budget(self, scenario: Any) -> SplitProviderCallBudget:
         return first_date_provider_call_budget(scenario)
 
     def _prompt_versions(self) -> dict[str, str]:
+        if self._arm_runtime_context is not None:
+            return dict(self._arm_runtime_context.prompt_versions)
         return dict(FIRST_DATE_PROMPT_VERSIONS)
 
     def _runtime_config(self) -> dict[str, Any]:
@@ -202,9 +201,7 @@ def _evaluate_first_date_expectation(
         ),
         "characterActMatch": actual_act is expectation.expected_character_act,
         "beatVariantMatch": actual_variant == expectation.expected_beat_variant,
-        "selectedCandidateMatch": (
-            actual_selected == expectation.expected_selected_candidate_id
-        ),
+        "selectedCandidateMatch": (actual_selected == expectation.expected_selected_candidate_id),
         # The dataset's minimum fields document the contract gates, not per-scenario
         # achieved metrics, so the numeric readiness checks only bind PASS outcomes.
         "readinessMetWhenPass": (
@@ -221,18 +218,12 @@ def _evaluate_first_date_expectation(
         # CHARACTER/AFFECTION_DISCLOSED (SDD 07 §13 item 7).
         "affectionDisclosureMatch": (
             expectation.requires_affection_disclosed is None
-            or settlement.metrics.prerequisite_disclosed
-            is expectation.requires_affection_disclosed
+            or settlement.metrics.prerequisite_disclosed is expectation.requires_affection_disclosed
         ),
-        "requiredBlockersPresent": (
-            expectation.required_terminal_blockers <= actual_blockers
-        ),
-        "forbiddenBlockersAbsent": not (
-            expectation.forbidden_terminal_blockers & actual_blockers
-        ),
+        "requiredBlockersPresent": (expectation.required_terminal_blockers <= actual_blockers),
+        "forbiddenBlockersAbsent": not (expectation.forbidden_terminal_blockers & actual_blockers),
         "settlementReasonsPresent": (
-            expectation.required_settlement_reason_codes
-            <= frozenset(settlement.reason_codes)
+            expectation.required_settlement_reason_codes <= frozenset(settlement.reason_codes)
         ),
     }
     return {
