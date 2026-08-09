@@ -13,23 +13,23 @@ from relationship_quest_chat.application.split_runtime import (
     SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    first_meeting_contract,
-)
-from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
+from relationship_quest_chat.domain.chapter.transcript import (
+    ChapterDialogueArchive,
+    build_successful_chapter_archive,
+    required_predecessor_chapter_ids,
+)
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
     RelationshipState,
-    Stage,
 )
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -37,6 +37,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
+from relationship_quest_chat.poc_api.chapters import chapter_spec
 
 CHAPTER_META: dict[str, dict[str, str]] = {
     "FIRST_MEETING_CAFE": {
@@ -67,8 +68,14 @@ class RunRecord:
     run_id: str
     character_id: str
     chapter_id: str
+    quest_session_id: str
     snapshot: SplitChapterSnapshot
     prev_axes: dict[str, int] = field(default_factory=dict)
+    # Lineage (계보): the PASS archives of chapters this run's quest session already
+    # completed, and — once this run itself completes with PASS — its own archive.
+    prior_archives: tuple[ChapterDialogueArchive, ...] = ()
+    pass_archive: ChapterDialogueArchive | None = None
+    carryover_from_run_id: str | None = None
 
 
 class PocRunStore:
@@ -83,33 +90,25 @@ class PocRunStore:
         character_id: str,
         chapter_id: str,
         meeting_context: str | None = None,
+        carryover_from_run_id: str | None = None,
     ) -> dict[str, Any]:
         if character_id != "han-seoyun":
             raise ValueError("unknown characterId")
-        # Ch3 has a runtime (`some_date_contract()`, SDD 08) but is not wired here yet:
-        # this store hardcodes each chapter's router and initial state below.
-        if chapter_id == "SOME_DATE_YAJANG":
-            raise ValueError("chapter not wired into the POC runtime yet")
-        if chapter_id == "FIRST_DATE_MUSICAL":
-            contract = first_date_contract()
-            initial = RelationshipState(
-                stage=Stage.ACQUAINTANCE,
-                familiarity=35,
-                trust=30,
-                comfort=35,
-                attraction=30,
+        spec = chapter_spec(chapter_id)
+
+        if carryover_from_run_id is not None:
+            quest_session_id, prior_archives = self._resolve_carryover(
+                chapter_id, carryover_from_run_id
             )
-        elif chapter_id == "FIRST_MEETING_CAFE":
-            contract = first_meeting_contract()
-            initial = RelationshipState()
         else:
-            raise ValueError("unknown chapterId")
+            quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
+            prior_archives = ()
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
-            contract=contract,
-            initial_state=initial,
+            contract=spec.contract_factory(),
+            initial_state=spec.initial_state,
         )
         # meeting_context reserved for prompt path; runtime start uses contract assets
         _ = meeting_context
@@ -117,11 +116,60 @@ class PocRunStore:
             run_id=run_id,
             character_id=character_id,
             chapter_id=chapter_id,
+            quest_session_id=quest_session_id,
             snapshot=snapshot,
             prev_axes=_axes(snapshot.state),
+            prior_archives=prior_archives,
+            carryover_from_run_id=carryover_from_run_id,
         )
         self._runs[run_id] = rec
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
+
+    def _resolve_carryover(
+        self, chapter_id: str, from_run_id: str
+    ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
+        required = required_predecessor_chapter_ids(chapter_id)
+        if not required:
+            raise ValueError("this chapter does not accept carryover")
+        rec = self._runs.get(from_run_id)
+        if rec is None:
+            raise ValueError("carryover run not found")
+        if rec.pass_archive is None:
+            raise ValueError("carryover run is not a PASS run")
+        chain = (*rec.prior_archives, rec.pass_archive)
+        if tuple(a.chapter_id for a in chain) != required:
+            raise ValueError(
+                "carryover chain does not satisfy required predecessors: "
+                f"expected={required}, actual={tuple(a.chapter_id for a in chain)}"
+            )
+        return rec.quest_session_id, chain
+
+    def carryover_options(self, chapter_id: str) -> dict[str, Any]:
+        """List which existing runs' quest sessions could carry over into ``chapter_id``.
+
+        Reuses `_resolve_carryover`'s validation per run rather than duplicating the
+        eligibility checks — a run lands in `options` iff that call succeeds.
+        """
+        options: list[dict[str, Any]] = []
+        ineligible: list[dict[str, Any]] = []
+        for run_id, rec in self._runs.items():
+            try:
+                self._resolve_carryover(chapter_id, run_id)
+            except ValueError as exc:
+                ineligible.append({"runId": run_id, "reason": str(exc)})
+                continue
+            assert rec.pass_archive is not None
+            options.append(
+                {
+                    "runId": run_id,
+                    "questSessionId": rec.quest_session_id,
+                    "chapterId": rec.chapter_id,
+                    "resultingStage": rec.pass_archive.resulting_stage.value,
+                    "turnCount": len(rec.pass_archive.messages) // 2,
+                    "eligible": True,
+                }
+            )
+        return {"chapterId": chapter_id, "options": options, "ineligible": ineligible}
 
     def get(self, run_id: str) -> dict[str, Any]:
         rec = self._require(run_id)
@@ -225,6 +273,13 @@ class PocRunStore:
                 )
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
+
+        if (
+            snap.status is ChapterStatus.COMPLETED
+            and snap.settlement is not None
+            and snap.settlement.outcome is ChapterOutcome.PASS
+        ):
+            rec.pass_archive = build_successful_chapter_archive(snap, rec.quest_session_id)
 
         rec.snapshot = snap
         dto = self._dto(
@@ -428,11 +483,19 @@ class PocRunStore:
             body["characterDialogue"] = character_dialogue
         if reaction is not None:
             body["reaction"] = reaction
+        carryover_debug = None
+        if rec.carryover_from_run_id is not None:
+            carryover_debug = {
+                "fromRunId": rec.carryover_from_run_id,
+                "priorChapterIds": [archive.chapter_id for archive in rec.prior_archives],
+            }
         body["debug"] = {
             "route": route,
             "assessedThroughTurn": snap.assessed_through_turn,
             "pendingAssessmentTurns": list(snap.pending_assessment_turns),
             "contractChapterId": snap.contract.chapter_id,
+            "questSessionId": rec.quest_session_id,
+            "carryover": carryover_debug,
         }
         return body
 

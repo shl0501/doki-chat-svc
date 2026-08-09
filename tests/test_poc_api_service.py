@@ -9,8 +9,6 @@ These tests pin the two seams that broke.
 
 from __future__ import annotations
 
-import pytest
-
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
@@ -38,17 +36,24 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
 
 
 def test_chapter_ids_match_the_live_contracts() -> None:
-    """CHAPTER_META and the ch3 guard name chapters by id; a contract rename that
-    misses them leaves the API describing a chapter that no longer exists."""
+    """CHAPTER_META names chapters by id; a contract rename that misses it leaves
+    the API describing a chapter that no longer exists."""
     assert first_date_contract().chapter_id in CHAPTER_META
     assert some_date_contract().chapter_id in CHAPTER_META
 
 
-def test_chapter_three_is_rejected_until_it_is_wired() -> None:
+def test_chapter_three_create_and_normal_turn_work_synthetically() -> None:
+    """`create` now resolves every chapter through `chapter_spec`, so ch3 is no
+    longer hardcoded-rejected. A synthetic ch3 PASS stays unreachable (the
+    vulnerability prerequisite is never produced by the synthetic assessor), but
+    create and a normal turn must work."""
     store = PocRunStore()
+    run = store.create(
+        character_id="han-seoyun",
+        chapter_id=some_date_contract().chapter_id,
+    )
 
-    with pytest.raises(ValueError, match="not wired"):
-        store.create(
-            character_id="han-seoyun",
-            chapter_id=some_date_contract().chapter_id,
-        )
+    dto = store.send_message(run["runId"], "오늘 여기 분위기 좋네요.")
+
+    assert dto["chapterId"] == some_date_contract().chapter_id
+    assert dto["chapter"]["status"] == "ACTIVE"
