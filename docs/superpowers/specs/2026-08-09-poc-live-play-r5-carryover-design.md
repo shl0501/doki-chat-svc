@@ -99,6 +99,16 @@ Phase 4에서 다룬다.
     반환하되, 그 턴의 assessment가 pending으로 남아 다음 `send_message` 진입 시(및 final
     barrier 전) 먼저 재시도한다. 대사 재생성은 하지 않는다.
 
+  > **정정 (2026-08-10 최종 리뷰 정정)**: 이 절은 원래 `SplitOutputInvalidAfterRepair`만
+  > 이름을 댔다 — provider 전송 오류(`AuthorClientError` 계열: 429/timeout/connection/5xx,
+  > `ports/author.py`·`adapters/llm/gemini_openai_compatible.py`)는 고려하지 않은
+  > 명세 결함이었다. 최종 전체 브랜치 리뷰(C1)에서 이 결함이 실제로 재현됐다 — 세 생성
+  > 호출부가 `SplitOutputInvalidAfterRepair`만 잡아, 전송 오류가 raw 예외로 전파되며 위
+  > 보상 경로(dialogue 미커밋/assessment pending/final pending) 중 어느 것도 실행되지
+  > 않아 run이 복구 불가능하게 망가졌다. 실패 처리는 repair 실패
+  > (`SplitOutputInvalidAfterRepair`)와 provider 전송 오류(`AuthorClientError` 계열)를
+  > 동일한 보상 경로로 처리한다.
+
 ### 4.3 API 계약
 
 - `POST /runs` body에 `carryoverFromRunId?: string` 추가.
