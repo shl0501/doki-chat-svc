@@ -1,7 +1,11 @@
 """FastAPI entry for Frontend Pipeline POC.
 
 Run:
-  uv run uvicorn relationship_quest_chat.poc_api.app:app --reload --port 8010
+  uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
+
+Do NOT pass `--reload`: `_store` is an in-memory `PocRunStore` module singleton,
+so a reload restarts the process and silently wipes every in-flight run/session
+and carryover lineage.
 """
 
 from __future__ import annotations
@@ -35,8 +39,9 @@ class _LazyPipelineFactory:
     `import relationship_quest_chat.poc_api.app` must not touch the environment
     (global POC constraint); a plain `PocRunStore(pipeline_factory=
     PocPipelineFactory(default_role_clients()))` at module scope would build the
-    real factory eagerly at import time, which is what this class avoids. Task 5
-    will formalize app assembly; this is a minimal stand-in until then.
+    real factory eagerly at import time, which is what this class avoids. This
+    module (`app.py`) is the app assembly; `_LazyPipelineFactory` is its
+    permanent lazy-construction seam, not a placeholder for a later task.
     """
 
     def __init__(self) -> None:
@@ -100,6 +105,18 @@ def create_run(body: CreateRunBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail={
             "error": {
                 "code": "BAD_REQUEST",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
+    except RuntimeError as exc:
+        # `_LazyPipelineFactory._ensure()` -> `default_role_clients()` raises this
+        # helpful `RuntimeError` when `GEMINI_API_KEY` is unset — without this
+        # catch it falls through to FastAPI's unhandled-exception 500, which
+        # hides the actionable message from the client.
+        raise HTTPException(status_code=503, detail={
+            "error": {
+                "code": "PROVIDER_UNCONFIGURED",
                 "message": str(exc),
                 "retryable": False,
             }

@@ -13,7 +13,8 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
 )
-from relationship_quest_chat.poc_api.service import CHAPTER_META, PocRunStore
+from relationship_quest_chat.poc_api.chapters import chapter_spec
+from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -48,10 +49,32 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
 
 
 def test_chapter_ids_match_the_live_contracts() -> None:
-    """CHAPTER_META names chapters by id; a contract rename that misses it leaves
-    the API describing a chapter that no longer exists."""
-    assert first_date_contract().chapter_id in CHAPTER_META
-    assert some_date_contract().chapter_id in CHAPTER_META
+    """`_dto` now reads title/goalSummary from `chapters.py`'s catalog by
+    chapter_id (the CHAPTER_META duplicate was deleted) — a contract rename that
+    misses a catalog entry must raise here (`chapter_spec` raises `ValueError`
+    for an unknown id) instead of silently describing a chapter that no longer
+    exists."""
+    assert chapter_spec(first_date_contract().chapter_id).chapter_id == (
+        first_date_contract().chapter_id
+    )
+    assert chapter_spec(some_date_contract().chapter_id).chapter_id == (
+        some_date_contract().chapter_id
+    )
+
+
+def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
+    """The DTO's `chapter.title`/`chapter.goalSummary` must be byte-identical to
+    `chapters.py`'s catalog entry — pins the I2 fix that removed the duplicated,
+    drifted `CHAPTER_META` dict (ch3's goalSummary there still carried the stale
+    "(POC 미배선)" suffix) in favor of a single catalog source."""
+    pipeline = ScriptedPipeline()
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+
+    spec = chapter_spec("SOME_DATE_YAJANG")
+    assert run["chapter"]["title"] == spec.title
+    assert run["chapter"]["goalSummary"] == spec.goal_summary
+    assert "POC 미배선" not in run["chapter"]["goalSummary"]
 
 
 def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:

@@ -43,21 +43,7 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
-
-CHAPTER_META: dict[str, dict[str, str]] = {
-    "FIRST_MEETING_CAFE": {
-        "title": "카페 첫 만남",
-        "goalSummary": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
-    },
-    "FIRST_DATE_MUSICAL": {
-        "title": "뮤지컬 첫 데이트",
-        "goalSummary": "상호 호감을 확인하고 썸 단계로 진입한다",
-    },
-    "SOME_DATE_YAJANG": {
-        "title": "야장 술자리",
-        "goalSummary": "고백으로 연인 관계를 확정한다 (POC 미배선)",
-    },
-}
+from relationship_quest_chat.ports.author import AuthorClientError
 
 
 class PocGenerationFailure(RuntimeError):
@@ -289,7 +275,7 @@ class PocRunStore:
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
             )
-        except SplitOutputInvalidAfterRepair as exc:
+        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             raise PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True) from exc
         dialogue = generated_dialogue.dialogue
 
@@ -319,7 +305,7 @@ class PocRunStore:
                 persona=self._pipeline_factory.persona,
                 prompt_input=assessment_input,
             )
-        except SplitOutputInvalidAfterRepair as exc:
+        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             rec.pending_assessment = PendingAssessment(
                 turn_no=turn_no, user_message=message, character_dialogue=dialogue
             )
@@ -458,7 +444,7 @@ class PocRunStore:
                     persona=self._pipeline_factory.persona,
                     prompt_input=final_input,
                 )
-            except SplitOutputInvalidAfterRepair as exc:
+            except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
                 rec.pending_final = True
                 raise PocGenerationFailure(
                     stage="FINAL_DIALOGUE", turn_unchanged=False
@@ -530,7 +516,7 @@ class PocRunStore:
         axes = _axes(snap.state)
         baseline = prev_axes if prev_axes is not None else rec.prev_axes
         deltas = {k: axes[k] - baseline.get(k, axes[k]) for k in axes}
-        meta = CHAPTER_META.get(rec.chapter_id, {})
+        spec = chapter_spec(rec.chapter_id)
         settlement = None
         evaluation: dict[str, Any]
         unlocked = None
@@ -596,8 +582,8 @@ class PocRunStore:
             "chapterId": rec.chapter_id,
             "chapter": {
                 "status": snap.status.value,
-                "title": meta.get("title", rec.chapter_id),
-                "goalSummary": meta.get("goalSummary", ""),
+                "title": spec.title,
+                "goalSummary": spec.goal_summary,
                 "entryStage": snap.contract.entry_stage.value,
                 "turnLimit": maximum,
             },

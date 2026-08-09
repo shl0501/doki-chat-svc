@@ -43,6 +43,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.ports.author import AuthorClientError
 from tests.test_poc_generation import make_pass_archive
 
 
@@ -209,6 +210,27 @@ def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
     )
 
 
+# C1 fix-wave regression: the Gemini adapter raises `AuthorClientError` subclasses
+# (429/timeout/connection/5xx — see `adapters/llm/gemini_openai_compatible.py`) for
+# transport failures, distinct from `SplitOutputInvalidAfterRepair` (a validated-but-
+# invalid payload after one repair attempt). Before this fix, `PocRunStore` caught
+# only `SplitOutputInvalidAfterRepair` at all three generation call sites, so a
+# transport error propagated as a raw exception instead of the same
+# `PocGenerationFailure` compensation path. `ScriptedPipeline._consume` raises
+# whatever `BaseException` instance is scripted, so these stand in for the client
+# call the real `SplitModelPipeline` would have made.
+def dialogue_transport_failure() -> AuthorClientError:
+    return AuthorClientError("gemini request timed out")
+
+
+def assessment_transport_failure() -> AuthorClientError:
+    return AuthorClientError("gemini request timed out")
+
+
+def final_dialogue_transport_failure() -> AuthorClientError:
+    return AuthorClientError("gemini request timed out")
+
+
 def test_normal_turn_commits_generated_dialogue() -> None:
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("저도 그 생각 자주 해요.")],
@@ -259,6 +281,34 @@ def test_dialogue_failure_leaves_state_unchanged() -> None:
     assert dto["turn"]["used"] == 1
 
 
+def test_dialogue_transport_error_leaves_state_unchanged_and_recovers_on_retry() -> None:
+    """C1: a provider transport error (`AuthorClientError`) at the dialogue call
+    site must get the exact same compensation as a repair-exhaustion failure —
+    nothing committed, `PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True)`
+    — and a resend must fully recover."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[dialogue_transport_failure(), StubDialogue("다시 말씀해 주실래요?")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, "안녕하세요.")
+    assert excinfo.value.stage == "DIALOGUE"
+    assert excinfo.value.turn_unchanged is True
+    assert isinstance(excinfo.value.__cause__, AuthorClientError)
+
+    unchanged = store.get(run_id)
+    assert unchanged["messages"] == []
+    assert unchanged["turn"]["used"] == 0
+
+    dto = store.send_message(run_id, "안녕하세요.")
+    assert dto["characterDialogue"] == "다시 말씀해 주실래요?"
+    assert dto["turn"]["used"] == 1
+
+
 def test_assessment_failure_then_retry_on_next_send() -> None:
     pipeline = ScriptedPipeline(
         dialogue_script=[
@@ -279,6 +329,47 @@ def test_assessment_failure_then_retry_on_next_send() -> None:
         store.send_message(run_id, "첫 메시지입니다.")
     assert excinfo.value.stage == "ASSESSMENT"
     assert excinfo.value.turn_unchanged is False
+
+    # dialogue turn 1 is already committed even though assessment failed
+    mid = store.get(run_id)
+    assert mid["turn"]["used"] == 1
+    assert mid["debug"]["assessedThroughTurn"] == 0
+    assert mid["debug"]["pendingAssessmentTurns"] == [1]
+
+    dto = store.send_message(run_id, "두 번째 메시지입니다.")
+
+    assert dto["turn"]["used"] == 2
+    assert dto["debug"]["assessedThroughTurn"] == 2
+    assert dto["debug"]["pendingAssessmentTurns"] == []
+    assert dto["messages"][1] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
+    assert dto["messages"][3] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
+
+
+def test_assessment_transport_error_then_retry_on_next_send() -> None:
+    """C1: a provider transport error at the assessment call site must record a
+    `PendingAssessment` (the dialogue turn is already committed and must not be
+    rolled back) and recover fully once retried — `assessedThroughTurn` catches
+    up exactly like the repair-exhaustion case."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("첫 번째 대사입니다."),
+            StubDialogue("두 번째 대사입니다."),
+        ],
+        assess_script=[
+            assessment_transport_failure(),
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+        ],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, "첫 메시지입니다.")
+    assert excinfo.value.stage == "ASSESSMENT"
+    assert excinfo.value.turn_unchanged is False
+    assert isinstance(excinfo.value.__cause__, AuthorClientError)
 
     # dialogue turn 1 is already committed even though assessment failed
     mid = store.get(run_id)
@@ -334,6 +425,57 @@ def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
         # The retry (for turn `turn_limit`'s assessment) settles the chapter as part
         # of this call; this call's own new message is then rejected since the
         # chapter is no longer ACTIVE.
+        store.send_message(run_id, "아무 메시지.")
+
+    settled = store.get(run_id)
+    assert settled["chapter"]["status"] == "COMPLETED"
+    assert settled["settlement"] is not None
+
+
+def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
+    """C1: same last-turn regression as
+    `test_assessment_failure_on_last_turn_settles_on_retry`, but the failure on
+    the exhausted turn is a provider transport error, not a repair-exhaustion
+    validation failure. Turn-limit exhaustion sets the chapter RESOLVING at
+    commit time (before assessment runs); if the assessment for that exact last
+    turn fails with `AuthorClientError` and only catches up on a later retry,
+    the retry itself must still settle the no-proposal exhausted chapter — the
+    `settle()` call at the turn-limit HOLD path (reached only after a
+    *successful* assess_turn + submit_assessment) is otherwise never reached
+    and the run would be stuck in RESOLVING forever."""
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+
+    turn_limit = first_meeting_contract().turn_limit
+    dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
+    assess_script: list[object] = [
+        StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
+        for _ in range(turn_limit - 1)
+    ]
+    assess_script.append(assessment_transport_failure())
+    assess_script.append(
+        StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST))
+    )
+    pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+
+    for n in range(1, turn_limit):
+        store.send_message(run_id, f"메시지 {n}.")
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, f"메시지 {turn_limit}.")
+    assert excinfo.value.stage == "ASSESSMENT"
+    assert isinstance(excinfo.value.__cause__, AuthorClientError)
+
+    mid = store.get(run_id)
+    assert mid["chapter"]["status"] == "RESOLVING"
+    assert mid["settlement"] is None
+
+    with pytest.raises(PermissionError):
+        # The retry (for turn `turn_limit`'s assessment) settles the chapter as
+        # part of this call; this call's own new message is then rejected since
+        # the chapter is no longer ACTIVE.
         store.send_message(run_id, "아무 메시지.")
 
     settled = store.get(run_id)
@@ -618,6 +760,52 @@ def test_final_dialogue_failure_is_retryable() -> None:
     assert rec.pending_final is False
     assert rec.pass_archive is not None
     # the retried call used the ORIGINAL proposal message, not the retry message
+    assert pipeline.final_prompt_inputs[-1].user_proposal == _CH1_PASS_PROPOSAL
+    assert len(pipeline.final_prompt_inputs) == 2
+
+
+def test_final_dialogue_transport_error_is_retryable() -> None:
+    """C1: a provider transport error at the final-dialogue call site must get
+    the same compensation as repair exhaustion — `rec.pending_final = True`
+    before raising, settlement (PASS) already committed — and a retry with ANY
+    message must complete the run AND build `pass_archive`. Reproduces the
+    reviewer's case (B): before this fix, the settlement was PASS but
+    `pending_final` was never set, so status stayed RESOLVING forever
+    (`CHAPTER_NOT_ACTIVE` 409 on every subsequent call, no `pass_archive`)."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[
+            final_dialogue_transport_failure(),
+            StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요."),
+        ],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, _CH1_PASS_PROPOSAL)
+    assert excinfo.value.stage == "FINAL_DIALOGUE"
+    assert excinfo.value.turn_unchanged is False
+    assert isinstance(excinfo.value.__cause__, AuthorClientError)
+
+    rec = store._runs[run_id]
+    assert rec.pending_final is True
+    assert rec.snapshot.status.value == "RESOLVING"
+    assert rec.snapshot.final_proposal is not None
+    assert rec.snapshot.final_proposal.user_message == _CH1_PASS_PROPOSAL
+
+    # Re-sending ANY message retries only the final generation — no new proposal
+    # routing, no double `begin_final_proposal`, no `CHAPTER_NOT_ACTIVE` 409.
+    dto = store.send_message(run_id, "아무 말이나 보내도 재시도만 일어난다")
+
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
+    assert rec.pending_final is False
+    assert rec.pass_archive is not None
     assert pipeline.final_prompt_inputs[-1].user_proposal == _CH1_PASS_PROPOSAL
     assert len(pipeline.final_prompt_inputs) == 2
 

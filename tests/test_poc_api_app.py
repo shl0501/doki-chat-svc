@@ -25,6 +25,7 @@ class _StubStore:
         self.carryover_calls: list[str] = []
         self.send_message_calls: list[tuple[str, str]] = []
         self.generation_failure: PocGenerationFailure | None = None
+        self.provider_unconfigured: RuntimeError | None = None
 
     def create(
         self,
@@ -42,6 +43,8 @@ class _StubStore:
                 "carryover_from_run_id": carryover_from_run_id,
             }
         )
+        if self.provider_unconfigured is not None:
+            raise self.provider_unconfigured
         return {"runId": "run_stub"}
 
     def get(self, run_id: str) -> dict[str, Any]:
@@ -115,6 +118,31 @@ def test_carryover_options_returns_store_payload(monkeypatch) -> None:
         "ineligible": [],
     }
     assert store.carryover_calls == ["FIRST_DATE_MUSICAL"]
+
+
+def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
+    """`_LazyPipelineFactory._ensure()` -> `default_role_clients()` raises a bare
+    `RuntimeError` ("GEMINI_API_KEY is required...") when the key is unset.
+    `create_run` previously caught only `ValueError`, so that RuntimeError fell
+    through to FastAPI's unhandled-exception path (a bare 500 with no error
+    body). This pins the same `RuntimeError` -> 503 `PROVIDER_UNCONFIGURED`
+    mapping, offline, via a stub store whose `create()` raises it directly."""
+    client, store = _client_with_stub_store(monkeypatch)
+    store.provider_unconfigured = RuntimeError(
+        "GEMINI_API_KEY is required; copy .env.example to .env and set the key"
+    )
+
+    response = client.post(
+        "/v1/runs",
+        json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "PROVIDER_UNCONFIGURED",
+        "message": "GEMINI_API_KEY is required; copy .env.example to .env and set the key",
+        "retryable": False,
+    }
 
 
 def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
