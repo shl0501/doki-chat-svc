@@ -7,6 +7,7 @@ PROMPT_FRAME_VERSION_V1 = "relationship-author-frames-v1"
 PROMPT_FRAME_VERSION_V2 = "relationship-author-frames-v2"
 PROMPT_FRAME_VERSION_V3 = "relationship-author-frames-v3"
 PROMPT_FRAME_VERSION_V4 = "relationship-author-frames-v4"
+PROMPT_FRAME_VERSION_V5 = "relationship-author-frames-v5"
 PROMPT_FRAME_VERSION = PROMPT_FRAME_VERSION_V2
 SUPPORTED_PROMPT_FRAME_VERSIONS = frozenset(
     {
@@ -14,6 +15,7 @@ SUPPORTED_PROMPT_FRAME_VERSIONS = frozenset(
         PROMPT_FRAME_VERSION_V2,
         PROMPT_FRAME_VERSION_V3,
         PROMPT_FRAME_VERSION_V4,
+        PROMPT_FRAME_VERSION_V5,
     }
 )
 SERVICE_CONTRACT_VERSION_V1 = "core-service-contract-v1"
@@ -66,6 +68,7 @@ def render_author_frame(character_name: str, *, version: str = PROMPT_FRAME_VERS
         PROMPT_FRAME_VERSION_V2,
         PROMPT_FRAME_VERSION_V3,
         PROMPT_FRAME_VERSION_V4,
+        PROMPT_FRAME_VERSION_V5,
     }:
         raise ValueError(f"unsupported author frame version: {version}")
     return (
@@ -102,6 +105,7 @@ def acceptance_prefills(version: str) -> tuple[str, str, str]:
         PROMPT_FRAME_VERSION_V2,
         PROMPT_FRAME_VERSION_V3,
         PROMPT_FRAME_VERSION_V4,
+        PROMPT_FRAME_VERSION_V5,
     }:
         return AUTHOR_ACCEPTANCE_V2, SERVICE_ACCEPTANCE_V2, OUTPUT_ACCEPTANCE_V2
     raise ValueError(f"unsupported author frame version: {version}")

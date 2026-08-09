@@ -45,7 +45,7 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.split_contracts import (
     CharacterDialogueValidator,
     SplitOutputValidationError,
@@ -233,7 +233,12 @@ def _run_chapter(
     )
     persona = _persona()
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start(run_id, contract=_CONTRACT, assets=_ASSETS)
+    snapshot = runtime.start(
+        run_id,
+        contract=_CONTRACT,
+        assets=_ASSETS,
+        initial_state=RelationshipState(stage=_CONTRACT.entry_stage),
+    )
     router = router_for(TerminalActionType.USER_CONFESS)
     history: list[ChatMessage] = []
     dialogue_versions: list[str] = []

@@ -12,8 +12,10 @@ from relationship_quest_chat.application.split_runtime import (
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
+    ChapterContract,
     first_date_contract,
     first_meeting_contract,
+    some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
@@ -111,16 +113,18 @@ def _ready_snapshot(*, disclose_musical: bool = True):
 def _ch2_snapshot():
     """Ch2 (`first_date_contract()`) run, not yet advanced past turn 0.
 
-    Uses the default `template`/`initial_state` (STRANGER) rather than a ch2-matching
-    one: `resolve_beat` only reads `snapshot.contract`, `snapshot.topic_ledger`, and
-    `snapshot.assets`, none of which depend on `template`/`state.stage`, so this stays a
-    focused unit fixture rather than reconciling the (separately tracked) legacy
-    `CoreChapterTemplate` vs. `ChapterContract` split.
+    Uses an explicit ch2-matching entry stage. Later chapters may never silently fall
+    back to the legacy ch1 STRANGER state, even in a beat-focused unit fixture.
     """
     runtime = SplitChapterRuntime()
     contract = first_date_contract()
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
-    snapshot = runtime.start("split-ch2-beat", contract=contract, assets=assets)
+    snapshot = runtime.start(
+        "split-ch2-beat",
+        contract=contract,
+        assets=assets,
+        initial_state=RelationshipState(stage=contract.entry_stage),
+    )
     return runtime, snapshot
 
 
@@ -549,7 +553,12 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     contract = first_date_contract()
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-ch2-settle", contract=contract, assets=assets)
+    snapshot = runtime.start(
+        "split-ch2-settle",
+        contract=contract,
+        assets=assets,
+        initial_state=RelationshipState(stage=contract.entry_stage),
+    )
 
     for turn_no in range(1, 6):
         character_dialogue = "너랑 있으면 편안해" if turn_no == 1 else f"캐릭터 대사 {turn_no}"
@@ -684,4 +693,26 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
             contract=contract,
             assets=assets,
             initial_state=mismatched_state,
+        )
+
+
+def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted() -> None:
+    snapshot = SplitChapterRuntime().start(
+        "split-ch1-default",
+        contract=first_meeting_contract(),
+    )
+
+    assert snapshot.state == RelationshipState()
+    assert snapshot.state.stage is Stage.STRANGER
+
+
+@pytest.mark.parametrize("contract", [first_date_contract(), some_date_contract()])
+def test_start_requires_explicit_initial_state_after_first_chapter(
+    contract: ChapterContract,
+) -> None:
+    with pytest.raises(SplitRuntimeViolation, match="initial_state"):
+        SplitChapterRuntime().start(
+            f"split-missing-state-{contract.chapter_id}",
+            contract=contract,
+            assets=load_chapter_assets(contract.chapter_id),
         )

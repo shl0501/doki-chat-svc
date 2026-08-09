@@ -53,7 +53,7 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     load_chapter_assets,
 )
-from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.split_contracts import BeatDialogueGuard
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -510,7 +510,12 @@ def test_beat_boundary_turn_four_option_selected_is_included_in_selection_window
     a turn outside the window (5, ignored) — this closes the boundary gap by projecting
     `OPTION_SELECTED` exactly at turn 4 and proving it still resolves WITH_SELECTION."""
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("replay-beat-boundary", contract=_CONTRACT, assets=_ASSETS)
+    snapshot = runtime.start(
+        "replay-beat-boundary",
+        contract=_CONTRACT,
+        assets=_ASSETS,
+        initial_state=RelationshipState(stage=_CONTRACT.entry_stage),
+    )
     for turn_no in range(1, 5):
         if turn_no == 4:
             user_message = "저는 유리 도시가 더 끌려요"
@@ -552,7 +557,12 @@ def test_beat_resolution_ignores_new_option_selected_for_a_different_candidate()
     `resolve_beat` unchanged (C2's own idempotency assertion), but the ledger itself
     gaining a later, contradicting record."""
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("replay-beat-retro", contract=_CONTRACT, assets=_ASSETS)
+    snapshot = runtime.start(
+        "replay-beat-retro",
+        contract=_CONTRACT,
+        assets=_ASSETS,
+        initial_state=RelationshipState(stage=_CONTRACT.entry_stage),
+    )
     for turn_no in range(1, 5):
         if turn_no == 2:
             user_message = "달빛 도서관이 좋아요"

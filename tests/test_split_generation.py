@@ -1,23 +1,44 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.domain.chapter.contract import first_date_contract
+from relationship_quest_chat.application.split_generation import (
+    R5SplitGenerationContext,
+    SplitModelPipeline,
+    SplitOutputInvalidAfterRepair,
+)
+from relationship_quest_chat.domain.chapter.contract import (
+    first_date_contract,
+    first_meeting_contract,
+    some_date_contract,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     load_chapter_assets,
 )
+from relationship_quest_chat.domain.chapter.transcript import (
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ChapterDialogueArchive,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
+from relationship_quest_chat.domain.relationship.models import Stage
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,6 +52,69 @@ def _persona():
     return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
     )
+
+
+def _r5_persona() -> PersonaSpecV5:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r5"
+    )
+    assert isinstance(persona, PersonaSpecV5)
+    return persona
+
+
+def _relationship_profile(revision: str) -> ChapterRelationshipProfileSpec:
+    return LocalRelationshipProfileRegistry(
+        PROJECT_ROOT / "data" / "relationship_profiles"
+    ).resolve(revision)
+
+
+def _ch1_archive() -> ChapterDialogueArchive:
+    return ChapterDialogueArchive(
+        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        quest_session_id="quest-r5",
+        run_id="run-ch1",
+        chapter_id="FIRST_MEETING_CAFE",
+        resulting_stage=Stage.ACQUAINTANCE,
+        messages=(
+            ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
+            ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch1"),
+        ),
+    )
+
+
+def _ch2_archive() -> ChapterDialogueArchive:
+    return ChapterDialogueArchive(
+        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        quest_session_id="quest-r5",
+        run_id="run-ch2",
+        chapter_id="FIRST_DATE_MUSICAL",
+        resulting_stage=Stage.FLIRTING,
+        messages=(
+            ChatMessage(ChatRole.USER, "과거 사용자 ch2"),
+            ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch2"),
+        ),
+    )
+
+
+def _r5_context(
+    *,
+    profile_revision: str,
+    prior: tuple[ChapterDialogueArchive, ...] = (),
+) -> R5SplitGenerationContext:
+    return R5SplitGenerationContext(
+        persona=_r5_persona(),
+        relationship_profile=_relationship_profile(profile_revision),
+        prior_chapter_transcripts=prior,
+    )
+
+
+class NeverCompilePromptCompiler:
+    def __init__(self) -> None:
+        self.called = False
+
+    def compile_dialogue(self, **_kwargs) -> None:
+        self.called = True
+        raise AssertionError("r5 preflight must run before prompt compilation")
 
 
 def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
@@ -303,3 +387,481 @@ def test_assessment_repair_request_includes_violation_details() -> None:
     assert "REASON_AXIS_NOT_ALLOWED" in repair_text
     assert "$.impacts[0].axis" in repair_text
     assert "THOUGHTFUL_SELF_DISCLOSURE" in repair_text
+
+
+def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
+    archive = _ch1_archive()
+    prior = (archive,)
+    contract = first_date_contract()
+    profile = _relationship_profile("han-seoyun-first-date-r1")
+    history = (
+        ChatMessage(ChatRole.USER, "오늘 공연 기대돼요."),
+        ChatMessage(ChatRole.ASSISTANT, "저도 기대돼요."),
+    )
+    dialogue_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "저도 오늘 공연이 기대돼요.",
+            }
+        ]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [],
+                "meaningful": False,
+            }
+        ]
+    )
+    final_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "ACCEPT",
+                "dialogue": "네, 저도 같은 마음이에요.",
+            }
+        ]
+    )
+    context = R5SplitGenerationContext(
+        persona=_r5_persona(),
+        relationship_profile=profile,
+        prior_chapter_transcripts=prior,
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=assessor_client,
+        final_dialogue_client=final_client,
+        contract=contract,
+        assets=load_chapter_assets(contract.chapter_id),
+        r5_context=context,
+    )
+    persona = context.persona
+    assert pipeline.r5_context is context
+
+    dialogue = pipeline.generate_dialogue(
+        persona=persona,
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=history,
+            current_user_message="어떤 장면이 기대되세요?",
+            prior_chapter_transcripts=prior,
+        ),
+    )
+    assessment = pipeline.assess_turn(
+        persona=persona,
+        prompt_input=AssessmentPromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=history,
+            current_user_message="어떤 장면이 기대되세요?",
+            character_dialogue=dialogue.dialogue,
+            prior_chapter_transcripts=prior,
+        ),
+    )
+    final = pipeline.generate_final_dialogue(
+        persona=persona,
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=history,
+            user_proposal="저도 좋아하는 마음이 있어요. 서윤 씨도 그런가요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT,
+            response_context="서로의 호감을 확인한다.",
+            prior_chapter_transcripts=prior,
+        ),
+    )
+
+    compiled_prompts = (
+        dialogue.compiled_prompt,
+        assessment.compiled_prompt,
+        final.compiled_prompt,
+    )
+    context_metadata = {
+        (
+            compiled.persona_revision,
+            compiled.persona_digest,
+            compiled.relationship_profile_revision,
+            compiled.relationship_profile_digest,
+            compiled.transcript_policy_version,
+            compiled.prior_chapter_ids,
+            compiled.prior_archive_digests,
+            compiled.prior_transcript_message_count,
+            compiled.current_history_message_count,
+        )
+        for compiled in compiled_prompts
+    }
+    assert context_metadata == {
+        (
+            persona.revision,
+            persona.source_digest,
+            profile.revision,
+            profile.source_digest,
+            SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+            ("FIRST_MEETING_CAFE",),
+            (archive.digest,),
+            2,
+            2,
+        )
+    }
+
+    request_metadata = {
+        tuple(
+            (key, value)
+            for key, value in request.metadata
+            if key not in {"promptVersion", "promptHash"}
+        )
+        for request in (
+            dialogue_client.requests[0],
+            assessor_client.requests[0],
+            final_client.requests[0],
+        )
+    }
+    assert request_metadata == {
+        (
+            ("personaRevision", persona.revision),
+            ("personaDigest", persona.source_digest),
+            ("relationshipProfileRevision", profile.revision),
+            ("relationshipProfileDigest", profile.source_digest),
+            (
+                "transcriptPolicyVersion",
+                SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+            ),
+            ("priorChapterIds", '["FIRST_MEETING_CAFE"]'),
+            ("priorArchiveDigests", f'["{archive.digest}"]'),
+            ("priorTranscriptMessageCount", "2"),
+            ("currentHistoryMessageCount", "2"),
+        )
+    }
+
+
+def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
+    contract = first_meeting_contract()
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "나는 극장 불이 꺼질 때가 좋던데.",
+            },
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "저는 극장 불이 꺼질 때가 좋더라고요.",
+            },
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        r5_context=_r5_context(
+            profile_revision="han-seoyun-first-meeting-r1"
+        ),
+    )
+
+    generated = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="공연을 볼 때 어떤 순간이 좋아요?",
+        ),
+    )
+
+    assert generated.dialogue.startswith("저는")
+    assert generated.attempt_validation_codes == (("SPEECH_LEVEL_MISMATCH",), ())
+
+
+@pytest.mark.parametrize(
+    "profile",
+    (
+        replace(
+            _relationship_profile("han-seoyun-first-meeting-r1"),
+            speech_level=None,  # type: ignore[arg-type]
+        ),
+        replace(
+            _relationship_profile("han-seoyun-first-meeting-r1"),
+            chapter_id="FIRST_DATE_MUSICAL",
+        ),
+    ),
+)
+def test_r5_invalid_profile_fails_before_compile_or_author_call(
+    profile: ChapterRelationshipProfileSpec,
+) -> None:
+    contract = first_meeting_contract()
+    compiler = NeverCompilePromptCompiler()
+    client = StubStructuredAuthorClient([])
+
+    with pytest.raises(ValueError):
+        SplitModelPipeline(
+            dialogue_client=client,
+            assessor_client=StubStructuredAuthorClient([]),
+            final_dialogue_client=StubStructuredAuthorClient([]),
+            contract=contract,
+            r5_context=R5SplitGenerationContext(
+                persona=_r5_persona(),
+                relationship_profile=profile,
+                prior_chapter_transcripts=(),
+            ),
+            prompt_compiler=compiler,  # type: ignore[arg-type]
+        )
+
+    assert compiler.called is False
+    assert client.requests == []
+
+
+def test_r5_call_requires_constructor_context_before_compile_or_author_call() -> None:
+    compiler = NeverCompilePromptCompiler()
+    client = StubStructuredAuthorClient([])
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        prompt_compiler=compiler,  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ValueError, match="r5 generation context"):
+        pipeline.generate_dialogue(
+            persona=_r5_persona(),
+            prompt_input=DialoguePromptInput(
+                chapter_id="FIRST_MEETING_CAFE",
+                scene_key="CAFE_FIRST_MEETING",
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+                history=(),
+                current_user_message="공연도 자주 보세요?",
+            ),
+        )
+
+    assert compiler.called is False
+    assert client.requests == []
+
+
+@pytest.mark.parametrize(
+    "persona_change",
+    (
+        {"persona_id": "different-persona"},
+        {"revision": "han-seoyun-musical-r5-other"},
+        {"source_digest": "f" * 64},
+    ),
+)
+def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_call(
+    persona_change: dict[str, str],
+) -> None:
+    contract = first_date_contract()
+    archive = _ch1_archive()
+    context = _r5_context(
+        profile_revision="han-seoyun-first-date-r1",
+        prior=(archive,),
+    )
+    compiler = NeverCompilePromptCompiler()
+    client = StubStructuredAuthorClient([])
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        r5_context=context,
+        prompt_compiler=compiler,  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ValueError, match="persona"):
+        pipeline.generate_dialogue(
+            persona=replace(context.persona, **persona_change),
+            prompt_input=DialoguePromptInput(
+                chapter_id=contract.chapter_id,
+                scene_key=contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="공연이 기대돼요.",
+                prior_chapter_transcripts=(archive,),
+            ),
+        )
+
+    assert compiler.called is False
+    assert client.requests == []
+
+
+@pytest.mark.parametrize(
+    "archive_change",
+    (
+        {"chapter_id": "SOME_DATE_YAJANG"},
+        {"run_id": "different-run"},
+        {"quest_session_id": "different-quest"},
+        {
+            "messages": (
+                ChatMessage(ChatRole.USER, "내용이 다른 과거 사용자 발화"),
+                ChatMessage(ChatRole.ASSISTANT, "내용이 다른 과거 캐릭터 발화"),
+            )
+        },
+    ),
+)
+def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
+    archive_change: dict[str, object],
+) -> None:
+    contract = first_date_contract()
+    archive = _ch1_archive()
+    context = _r5_context(
+        profile_revision="han-seoyun-first-date-r1",
+        prior=(archive,),
+    )
+    compiler = NeverCompilePromptCompiler()
+    client = StubStructuredAuthorClient([])
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        r5_context=context,
+        prompt_compiler=compiler,  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ValueError, match="prior archive"):
+        pipeline.generate_dialogue(
+            persona=context.persona,
+            prompt_input=DialoguePromptInput(
+                chapter_id=contract.chapter_id,
+                scene_key=contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="공연이 기대돼요.",
+                prior_chapter_transcripts=(replace(archive, **archive_change),),
+            ),
+        )
+
+    assert compiler.called is False
+    assert client.requests == []
+
+
+def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call() -> None:
+    contract = some_date_contract()
+    compiler = NeverCompilePromptCompiler()
+    client = StubStructuredAuthorClient([])
+
+    with pytest.raises(ValueError, match="archive"):
+        SplitModelPipeline(
+            dialogue_client=client,
+            assessor_client=StubStructuredAuthorClient([]),
+            final_dialogue_client=StubStructuredAuthorClient([]),
+            contract=contract,
+            r5_context=_r5_context(
+                profile_revision="han-seoyun-some-date-r1",
+                prior=(_ch2_archive(), _ch1_archive()),
+            ),
+            prompt_compiler=compiler,  # type: ignore[arg-type]
+        )
+
+    assert compiler.called is False
+    assert client.requests == []
+
+
+def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
+    contract = first_date_contract()
+    past_only_assessment = {
+        "schemaVersion": "turn-assessment-v1",
+        "impacts": [
+            {
+                "axis": "FAMILIARITY",
+                "direction": "UP",
+                "magnitude": "SMALL",
+                "reasonCode": "RESPECTFUL_CURIOSITY",
+                "evidence": "과거 사용자 ch1",
+            }
+        ],
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": [],
+        "meaningful": True,
+    }
+    client = StubStructuredAuthorClient(
+        [past_only_assessment, past_only_assessment]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient([]),
+        assessor_client=client,
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        r5_context=_r5_context(
+            profile_revision="han-seoyun-first-date-r1",
+            prior=(_ch1_archive(),),
+        ),
+    )
+
+    with pytest.raises(SplitOutputInvalidAfterRepair) as captured:
+        pipeline.assess_turn(
+            persona=_r5_persona(),
+            prompt_input=AssessmentPromptInput(
+                chapter_id=contract.chapter_id,
+                scene_key=contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="오늘 공연은 어떤 부분이 기대돼요?",
+                character_dialogue="저는 군무 장면이 가장 기대돼요.",
+                prior_chapter_transcripts=(_ch1_archive(),),
+            ),
+        )
+
+    assert captured.value.first_codes == ("IMPACT_EVIDENCE_NOT_GROUNDED",)
+    assert captured.value.second_codes == ("IMPACT_EVIDENCE_NOT_GROUNDED",)
+    assert len(client.requests) == 2
+
+
+def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
+    contract = first_date_contract()
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "ACCEPT",
+                "dialogue": "아직은 조금 더 생각해 봐요.",
+            },
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "ACCEPT",
+                "dialogue": "네, 저도 같은 마음이에요.",
+            },
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=StubStructuredAuthorClient([]),
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=client,
+        contract=contract,
+        r5_context=_r5_context(
+            profile_revision="han-seoyun-first-date-r1",
+            prior=(_ch1_archive(),),
+        ),
+    )
+
+    generated = pipeline.generate_final_dialogue(
+        persona=_r5_persona(),
+        prompt_input=FinalDialoguePromptInput(
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=(),
+            user_proposal="저도 좋아하는 마음이 있어요. 서윤 씨도 그런가요?",
+            outcome=ChapterOutcome.PASS,
+            required_character_act=ObjectiveAct.ACCEPT,
+            response_context=(
+                "보호적 거리 조절 loop가 있어도 확정된 ACCEPT 행동을 뒤집지 않는다."
+            ),
+            prior_chapter_transcripts=(_ch1_archive(),),
+        ),
+    )
+
+    assert generated.dialogue == "네, 저도 같은 마음이에요."
+    assert generated.attempt_validation_codes == (
+        ("FINAL_DIALOGUE_ACT_CONTRADICTION",),
+        (),
+    )

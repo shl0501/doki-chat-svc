@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -63,6 +64,83 @@ def _history() -> tuple[ChatMessage, ...]:
 
 def _first_date_assets() -> ChapterPromptAssets:
     return load_chapter_assets("FIRST_DATE_MUSICAL")
+
+
+def _legacy_r4_prompt_hash_fixture() -> dict[str, object]:
+    path = PROJECT_ROOT / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
+    return json.loads(path.read_text())
+
+
+def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
+    fixture = _legacy_r4_prompt_hash_fixture()
+    compiler = SplitPromptCompiler()
+    chapters = (
+        (
+            first_meeting_contract(),
+            MeetingContext.ARRANGED_INTRODUCTION,
+            "다음에 같이 뮤지컬 보러 가실래요?",
+            ObjectiveAct.ACCEPT_WITH_CONDITION,
+        ),
+        (
+            first_date_contract(),
+            None,
+            "저도 서윤 씨가 좋아졌어요. 앞으로도 계속 만나고 싶어요.",
+            ObjectiveAct.ACCEPT,
+        ),
+        (
+            some_date_contract(),
+            None,
+            "저는 서윤 씨를 좋아해요. 우리 사귈래요?",
+            ObjectiveAct.ACCEPT,
+        ),
+    )
+
+    for contract, meeting_context, proposal, required_act in chapters:
+        assets = load_chapter_assets(contract.chapter_id)
+        prompts = {
+            "dialogue": compiler.compile_dialogue(
+                persona=_persona(),
+                prompt_input=DialoguePromptInput(
+                    chapter_id=contract.chapter_id,
+                    scene_key=contract.scene_key,
+                    meeting_context=meeting_context,
+                    history=(),
+                    current_user_message="오늘 만나서 반가워요.",
+                ),
+                contract=contract,
+                assets=assets,
+            ),
+            "assessment": compiler.compile_assessment(
+                persona=_persona(),
+                prompt_input=AssessmentPromptInput(
+                    chapter_id=contract.chapter_id,
+                    scene_key=contract.scene_key,
+                    meeting_context=meeting_context,
+                    history=(),
+                    current_user_message="오늘 만나서 반가워요.",
+                    character_dialogue="저도 반가워요.",
+                ),
+                contract=contract,
+                assets=assets,
+            ),
+            "final": compiler.compile_final_dialogue(
+                persona=_persona(),
+                prompt_input=FinalDialoguePromptInput(
+                    chapter_id=contract.chapter_id,
+                    scene_key=contract.scene_key,
+                    meeting_context=meeting_context,
+                    history=(),
+                    user_proposal=proposal,
+                    outcome=ChapterOutcome.PASS,
+                    required_character_act=required_act,
+                    response_context="엔진이 확정한 수락 행동을 자연스럽게 표현한다.",
+                ),
+                contract=contract,
+                assets=assets,
+            ),
+        }
+        expected = fixture["promptHashes"][contract.chapter_id]
+        assert {name: prompt.prompt_hash for name, prompt in prompts.items()} == expected
 
 
 def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:

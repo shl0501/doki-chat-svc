@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.relationship.models import Stage
+
+if TYPE_CHECKING:
+    from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+
+
+SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION = "successful-chapter-transcript-v1"
+
+# Evaluation-only carryover policy. It does not loosen the product contract: it
+# swaps one hard requirement for another, demanding that memory be *absent* so a
+# controlled per-chapter arm cannot silently receive a prior transcript.
+NO_CARRYOVER_EVALUATION_POLICY = "no-carryover-evaluation-v1"
+CARRYOVER_POLICIES = (
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    NO_CARRYOVER_EVALUATION_POLICY,
+)
+
+_REQUIRED_PREDECESSOR_CHAPTER_IDS: dict[str, tuple[str, ...]] = {
+    "FIRST_MEETING_CAFE": (),
+    "FIRST_DATE_MUSICAL": ("FIRST_MEETING_CAFE",),
+    "SOME_DATE_YAJANG": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
+}
+
+
+class ChapterTranscriptViolation(ValueError):
+    """Raised when a runtime snapshot cannot become canonical chapter memory."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChapterDialogueArchive:
+    """Immutable, user-visible dialogue from one successfully completed chapter.
+
+    The archive deliberately has no assessment, score, prompt, prefill, or ledger
+    fields. Its messages preserve only committed user/character speech, in their
+    original roles and order.
+    """
+
+    schema_version: str
+    quest_session_id: str
+    run_id: str
+    chapter_id: str
+    resulting_stage: Stage
+    messages: tuple[ChatMessage, ...]
+
+    def __post_init__(self) -> None:
+        if self.schema_version != SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION:
+            raise ChapterTranscriptViolation("unsupported chapter transcript schema")
+        if any(
+            not value.strip()
+            for value in (self.quest_session_id, self.run_id, self.chapter_id)
+        ):
+            raise ChapterTranscriptViolation("archive identity fields must not be empty")
+        if not isinstance(self.resulting_stage, Stage):
+            raise ChapterTranscriptViolation("archive resulting stage must be a Stage")
+        if len(self.messages) < 2 or len(self.messages) % 2:
+            raise ChapterTranscriptViolation(
+                "archive messages must contain complete user/assistant pairs"
+            )
+        for index, message in enumerate(self.messages):
+            if not isinstance(message, ChatMessage):
+                raise ChapterTranscriptViolation("archive messages must be ChatMessage values")
+            if message.role not in {ChatRole.USER, ChatRole.ASSISTANT}:
+                raise ChapterTranscriptViolation(
+                    "archive messages may contain only user/assistant roles"
+                )
+            expected_role = ChatRole.USER if index % 2 == 0 else ChatRole.ASSISTANT
+            if message.role is not expected_role:
+                raise ChapterTranscriptViolation(
+                    "archive messages must alternate user then assistant"
+                )
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "schemaVersion": self.schema_version,
+            "questSessionId": self.quest_session_id,
+            "runId": self.run_id,
+            "chapterId": self.chapter_id,
+            "resultingStage": self.resulting_stage.value,
+            "messages": [message.as_dict() for message in self.messages],
+        }
+
+    @property
+    def digest(self) -> str:
+        encoded = json.dumps(
+            self.as_dict(),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def required_predecessor_chapter_ids(chapter_id: str) -> tuple[str, ...]:
+    """Return the canonical completed chapters required before ``chapter_id``."""
+
+    try:
+        return _REQUIRED_PREDECESSOR_CHAPTER_IDS[chapter_id]
+    except KeyError as exc:
+        raise ChapterTranscriptViolation(
+            f"unsupported chapter transcript progression target: {chapter_id}"
+        ) from exc
+
+
+def build_successful_chapter_archive(
+    snapshot: SplitChapterSnapshot,
+    quest_session_id: str,
+) -> ChapterDialogueArchive:
+    """Build canonical raw dialogue from a completed PASS snapshot.
+
+    This is a pure projection. Persisting the returned archive belongs to the
+    application-level progression store, not to settlement or runtime completion.
+    """
+
+    if snapshot.status is not ChapterStatus.COMPLETED:
+        raise ChapterTranscriptViolation("archive requires a COMPLETED chapter")
+    settlement = snapshot.settlement
+    if settlement is None or settlement.outcome is not ChapterOutcome.PASS:
+        raise ChapterTranscriptViolation("archive requires a PASS settlement")
+    proposal = snapshot.final_proposal
+    final_dialogue = snapshot.final_character_dialogue
+    if proposal is None or final_dialogue is None or not final_dialogue.strip():
+        raise ChapterTranscriptViolation(
+            "archive requires a complete terminal proposal/dialogue pair"
+        )
+    target_stage = snapshot.contract.target_stage
+    if target_stage is None or settlement.target_stage is not target_stage:
+        raise ChapterTranscriptViolation(
+            "settlement target stage must match the chapter contract"
+        )
+
+    expected_turn_numbers = tuple(range(1, len(snapshot.dialogue_turns) + 1))
+    actual_turn_numbers = tuple(turn.turn_no for turn in snapshot.dialogue_turns)
+    if actual_turn_numbers != expected_turn_numbers:
+        raise ChapterTranscriptViolation("committed dialogue turns are not contiguous")
+    if proposal.turn_no != len(snapshot.dialogue_turns) + 1:
+        raise ChapterTranscriptViolation(
+            "terminal proposal must follow the committed dialogue turns"
+        )
+
+    messages: list[ChatMessage] = []
+    for turn in snapshot.dialogue_turns:
+        messages.extend(
+            (
+                ChatMessage(role=ChatRole.USER, content=turn.user_message),
+                ChatMessage(role=ChatRole.ASSISTANT, content=turn.character_dialogue),
+            )
+        )
+    messages.extend(
+        (
+            ChatMessage(role=ChatRole.USER, content=proposal.user_message),
+            ChatMessage(role=ChatRole.ASSISTANT, content=final_dialogue),
+        )
+    )
+    return ChapterDialogueArchive(
+        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        quest_session_id=quest_session_id,
+        run_id=snapshot.run_id,
+        chapter_id=snapshot.contract.chapter_id,
+        resulting_stage=target_stage,
+        messages=tuple(messages),
+    )
+
+
+__all__ = [
+    "SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION",
+    "ChapterDialogueArchive",
+    "ChapterTranscriptViolation",
+    "build_successful_chapter_archive",
+    "CARRYOVER_POLICIES",
+    "NO_CARRYOVER_EVALUATION_POLICY",
+    "required_predecessor_chapter_ids",
+]

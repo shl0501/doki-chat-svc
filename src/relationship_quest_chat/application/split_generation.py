@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeVar
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -15,11 +15,26 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     load_chapter_assets,
 )
+from relationship_quest_chat.domain.chapter.transcript import (
+    CARRYOVER_POLICIES,
+    NO_CARRYOVER_EVALUATION_POLICY,
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ChapterDialogueArchive,
+)
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
     ChatRole,
     PersonaSpec,
+    SpeechLevel,
+)
+from relationship_quest_chat.domain.prompting.modular_frames import (
+    ResolvedCharacterContext,
+    resolve_character_context,
+)
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
@@ -45,6 +60,40 @@ from relationship_quest_chat.ports.split_managed_prompt import (
     DialogueManagedPromptVerifier,
     FinalDialogueManagedPromptVerifier,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class R5SplitGenerationContext:
+    """Immutable persona, relationship, and successful-memory inputs for one r5 run."""
+
+    persona: PersonaSpecV5
+    relationship_profile: ChapterRelationshipProfileSpec
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
+    carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.persona, PersonaSpecV5):
+            raise ValueError("r5 generation context requires a PersonaSpecV5")
+        if not isinstance(
+            self.relationship_profile, ChapterRelationshipProfileSpec
+        ):
+            raise ValueError("r5 generation context requires a relationship profile")
+        if not isinstance(self.prior_chapter_transcripts, tuple) or any(
+            not isinstance(archive, ChapterDialogueArchive)
+            for archive in self.prior_chapter_transcripts
+        ):
+            raise ValueError("r5 generation context requires an archive tuple")
+        if self.carryover_policy not in CARRYOVER_POLICIES:
+            raise ValueError(
+                f"unsupported carryover policy: {self.carryover_policy}"
+            )
+        if (
+            self.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
+            and self.prior_chapter_transcripts
+        ):
+            raise ValueError(
+                "no-carryover evaluation policy forbids prior archives"
+            )
 
 
 class SplitOutputInvalidAfterRepair(RuntimeError):
@@ -124,6 +173,7 @@ class SplitModelPipeline:
         final_dialogue_client: StructuredAuthorClient,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
+        r5_context: R5SplitGenerationContext | None = None,
         prompt_compiler: SplitPromptCompiler | None = None,
         dialogue_validator: CharacterDialogueValidator | None = None,
         assessment_validator: TurnAssessmentValidator | None = None,
@@ -138,6 +188,19 @@ class SplitModelPipeline:
         self._final_dialogue_client = final_dialogue_client
         self._contract = contract
         self._assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        self._r5_context = r5_context
+        self._resolved_r5_context: ResolvedCharacterContext | None = None
+        if r5_context is not None:
+            if not isinstance(r5_context.relationship_profile.speech_level, SpeechLevel):
+                raise ValueError("r5 relationship profile requires a valid speech level")
+            self._resolved_r5_context = resolve_character_context(
+                persona=r5_context.persona,
+                relationship_profile=r5_context.relationship_profile,
+                contract=self._contract,
+                assets=self._assets,
+                prior_chapter_transcripts=r5_context.prior_chapter_transcripts,
+                carryover_policy=r5_context.carryover_policy,
+            )
         self._prompt_compiler = prompt_compiler or SplitPromptCompiler()
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
         self._assessment_validator = assessment_validator or TurnAssessmentValidator()
@@ -149,28 +212,64 @@ class SplitModelPipeline:
         self._assessment_prompt_verifier = assessment_prompt_verifier
         self._final_dialogue_prompt_verifier = final_dialogue_prompt_verifier
 
+    def _carryover_policy(self) -> str:
+        if self._r5_context is None:
+            return SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+        return self._r5_context.carryover_policy
+
+    @property
+    def r5_context(self) -> R5SplitGenerationContext | None:
+        return self._r5_context
+
+    @property
+    def contract(self) -> ChapterContract:
+        """Expose the immutable chapter contract used by every compiled role."""
+
+        return self._contract
+
+    @property
+    def assets(self) -> ChapterPromptAssets:
+        """Expose the immutable chapter prompt assets used by every compiled role."""
+
+        return self._assets
+
     def generate_dialogue(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
         beat_variant: str | None = None,
         todays_activity: ActivityCandidate | None = None,
     ) -> GeneratedDialogue:
-        compiled = self._prompt_compiler.compile_dialogue(
+        (
+            resolved_persona,
+            relationship_profile,
+            authoritative_prior,
+            speech_level,
+        ) = self._resolve_call_context(
             persona=persona,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
+        if relationship_profile is not None:
+            prompt_input = replace(
+                prompt_input,
+                prior_chapter_transcripts=authoritative_prior,
+            )
+        compiled = self._prompt_compiler.compile_dialogue(
+            persona=resolved_persona,
             prompt_input=prompt_input,
+            relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
             beat_variant=beat_variant,
             todays_activity=todays_activity,
+            carryover_policy=self._carryover_policy(),
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
-        speech_level = persona.speech_level_for(self._contract.entry_stage.value)
 
         def _validate(payload: object) -> str:
             dialogue = self._dialogue_validator.validate(
@@ -217,14 +316,30 @@ class SplitModelPipeline:
     def assess_turn(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
     ) -> GeneratedAssessment:
-        compiled = self._prompt_compiler.compile_assessment(
+        (
+            resolved_persona,
+            relationship_profile,
+            authoritative_prior,
+            _,
+        ) = self._resolve_call_context(
             persona=persona,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
+        if relationship_profile is not None:
+            prompt_input = replace(
+                prompt_input,
+                prior_chapter_transcripts=authoritative_prior,
+            )
+        compiled = self._prompt_compiler.compile_assessment(
+            persona=resolved_persona,
             prompt_input=prompt_input,
+            relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
+            carryover_policy=self._carryover_policy(),
         )
         if self._assessment_prompt_verifier is not None:
             self._assessment_prompt_verifier.verify_assessment(
@@ -254,21 +369,36 @@ class SplitModelPipeline:
     def generate_final_dialogue(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
     ) -> GeneratedFinalDialogue:
-        compiled = self._prompt_compiler.compile_final_dialogue(
+        (
+            resolved_persona,
+            relationship_profile,
+            authoritative_prior,
+            speech_level,
+        ) = self._resolve_call_context(
             persona=persona,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
+        if relationship_profile is not None:
+            prompt_input = replace(
+                prompt_input,
+                prior_chapter_transcripts=authoritative_prior,
+            )
+        compiled = self._prompt_compiler.compile_final_dialogue(
+            persona=resolved_persona,
             prompt_input=prompt_input,
+            relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
+            carryover_policy=self._carryover_policy(),
         )
         if self._final_dialogue_prompt_verifier is not None:
             self._final_dialogue_prompt_verifier.verify_final_dialogue(
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
-        speech_level = persona.speech_level_for(self._contract.entry_stage.value)
         result = self._complete_with_repair(
             client=self._final_dialogue_client,
             compiled=compiled,
@@ -287,6 +417,53 @@ class SplitModelPipeline:
             repaired=result.repaired,
             attempt_prompt_hashes=result.attempt_prompt_hashes,
             attempt_validation_codes=result.attempt_validation_codes,
+        )
+
+    def _resolve_call_context(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+    ) -> tuple[
+        PersonaSpec | PersonaSpecV5,
+        ChapterRelationshipProfileSpec | None,
+        tuple[ChapterDialogueArchive, ...],
+        SpeechLevel | None,
+    ]:
+        if isinstance(persona, PersonaSpecV5):
+            context = self._resolved_r5_context
+            if context is None:
+                raise ValueError("r5 persona requires an r5 generation context")
+            expected_persona = context.persona
+            actual_signature = (
+                persona.persona_id,
+                persona.revision,
+                persona.source_digest,
+            )
+            expected_signature = (
+                expected_persona.persona_id,
+                expected_persona.revision,
+                expected_persona.source_digest,
+            )
+            if actual_signature != expected_signature:
+                raise ValueError("r5 call persona differs from the generation context")
+            if prior_chapter_transcripts != context.prior_chapter_transcripts:
+                raise ValueError(
+                    "r5 call prior archives differ from the generation context"
+                )
+            return (
+                expected_persona,
+                context.relationship_profile,
+                context.prior_chapter_transcripts,
+                context.relationship_profile.speech_level,
+            )
+        if self._r5_context is not None:
+            raise ValueError("legacy persona cannot use an r5 generation context")
+        return (
+            persona,
+            None,
+            prior_chapter_transcripts,
+            persona.speech_level_for(self._contract.entry_stage.value),
         )
 
     @staticmethod
@@ -371,16 +548,65 @@ def _request(
     messages: tuple[ChatMessage, ...],
     operation_name: str,
 ) -> StructuredAuthorRequest:
+    metadata = [
+        ("promptVersion", compiled.prompt_version),
+        ("promptHash", compiled.prompt_hash),
+    ]
+    if compiled.persona_revision is not None:
+        required_text = (
+            compiled.persona_digest,
+            compiled.relationship_profile_revision,
+            compiled.relationship_profile_digest,
+            compiled.transcript_policy_version,
+        )
+        if any(value is None for value in required_text):
+            raise ValueError("modular compiled prompt metadata is incomplete")
+        metadata.extend(
+            (
+                ("personaRevision", compiled.persona_revision),
+                ("personaDigest", compiled.persona_digest or ""),
+                (
+                    "relationshipProfileRevision",
+                    compiled.relationship_profile_revision or "",
+                ),
+                (
+                    "relationshipProfileDigest",
+                    compiled.relationship_profile_digest or "",
+                ),
+                ("transcriptPolicyVersion", compiled.transcript_policy_version or ""),
+                (
+                    "priorChapterIds",
+                    json.dumps(
+                        compiled.prior_chapter_ids,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+                (
+                    "priorArchiveDigests",
+                    json.dumps(
+                        compiled.prior_archive_digests,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+                (
+                    "priorTranscriptMessageCount",
+                    str(compiled.prior_transcript_message_count),
+                ),
+                (
+                    "currentHistoryMessageCount",
+                    str(compiled.current_history_message_count),
+                ),
+            )
+        )
     return StructuredAuthorRequest(
         messages=messages,
         response_schema_version=compiled.response_schema_version,
         response_schema=compiled.response_schema,
         model_config_version=compiled.model_config_version,
         operation_name=operation_name,
-        metadata=(
-            ("promptVersion", compiled.prompt_version),
-            ("promptHash", compiled.prompt_hash),
-        ),
+        metadata=tuple(metadata),
     )
 
 
@@ -388,6 +614,7 @@ __all__ = [
     "GeneratedAssessment",
     "GeneratedDialogue",
     "GeneratedFinalDialogue",
+    "R5SplitGenerationContext",
     "SplitModelPipeline",
     "SplitOutputInvalidAfterRepair",
 ]

@@ -17,10 +17,15 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     load_chapter_assets,
 )
+from relationship_quest_chat.domain.chapter.transcript import (
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ChapterDialogueArchive,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
+    PROMPT_FRAME_VERSION_V5,
     acceptance_prefills,
     render_author_frame,
     render_persona,
@@ -30,7 +35,21 @@ from relationship_quest_chat.domain.prompting.models import (
     ChatRole,
     PersonaSpec,
 )
+from relationship_quest_chat.domain.prompting.modular_frames import (
+    ResolvedCharacterContext,
+    render_assessment_archive_boundary,
+    render_current_relationship_context,
+    render_final_loop_priority,
+    render_fixed_persona_v5,
+    render_loop_application_rules,
+    render_prior_chapter_messages,
+    resolve_character_context,
+)
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
+)
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import (
     ReasonPolarity,
@@ -63,6 +82,16 @@ SOME_DATE_DIALOGUE_PROMPT_VERSION = "some-date-dialogue-writer-v1"
 SOME_DATE_ASSESSOR_PROMPT_VERSION = "some-date-turn-assessor-v1"
 SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION = "some-date-final-dialogue-writer-v1"
 
+R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION = "first-meeting-dialogue-writer-r5-v1"
+R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION = "first-meeting-turn-assessor-r5-v1"
+R5_FIRST_MEETING_FINAL_PROMPT_VERSION = "first-meeting-final-dialogue-writer-r5-v1"
+R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION = "first-date-dialogue-writer-r5-v1"
+R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION = "first-date-turn-assessor-r5-v1"
+R5_FIRST_DATE_FINAL_PROMPT_VERSION = "first-date-final-dialogue-writer-r5-v1"
+R5_SOME_DATE_DIALOGUE_PROMPT_VERSION = "some-date-dialogue-writer-r5-v1"
+R5_SOME_DATE_ASSESSOR_PROMPT_VERSION = "some-date-turn-assessor-r5-v1"
+R5_SOME_DATE_FINAL_PROMPT_VERSION = "some-date-final-dialogue-writer-r5-v1"
+
 # 2026-08-06 승격: 챕터 교차 전체 검증(docs/evaluations/assessor-v2-cross-chapter-20260806.md)
 # 이후 두 챕터 모두 assessor v2가 기본값이다. v1 상수는 역사 자료(v5.0~v5.2 스윕 재현,
 # candidate A/B의 legacy arm)용으로만 명시 전달한다.
@@ -86,6 +115,7 @@ class DialoguePromptInput:
     meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
     current_user_message: str
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -93,6 +123,7 @@ class DialoguePromptInput:
             scene_key=self.scene_key,
             history=self.history,
         )
+        _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.current_user_message.strip():
             raise ValueError("current user message must not be empty")
 
@@ -105,6 +136,7 @@ class AssessmentPromptInput:
     history: tuple[ChatMessage, ...]
     current_user_message: str
     character_dialogue: str
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -112,6 +144,7 @@ class AssessmentPromptInput:
             scene_key=self.scene_key,
             history=self.history,
         )
+        _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.current_user_message.strip() or not self.character_dialogue.strip():
             raise ValueError("assessment source messages must not be empty")
 
@@ -126,6 +159,7 @@ class FinalDialoguePromptInput:
     outcome: ChapterOutcome
     required_character_act: ObjectiveAct
     response_context: str
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -133,6 +167,7 @@ class FinalDialoguePromptInput:
             scene_key=self.scene_key,
             history=self.history,
         )
+        _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.user_proposal.strip() or not self.response_context.strip():
             raise ValueError("final proposal and response context must not be empty")
         allowed = {
@@ -152,6 +187,15 @@ class SplitCompiledPrompt:
     response_schema: dict[str, Any]
     model_config_version: str
     prompt_hash: str
+    persona_revision: str | None = None
+    persona_digest: str | None = None
+    relationship_profile_revision: str | None = None
+    relationship_profile_digest: str | None = None
+    transcript_policy_version: str | None = None
+    prior_chapter_ids: tuple[str, ...] = ()
+    prior_archive_digests: tuple[str, ...] = ()
+    prior_transcript_message_count: int = 0
+    current_history_message_count: int = 0
 
 
 class SplitPromptCompiler:
@@ -191,15 +235,35 @@ class SplitPromptCompiler:
     def compile_dialogue(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str = DIALOGUE_MODEL_CONFIG_VERSION,
         beat_variant: str | None = None,
         todays_activity: ActivityCandidate | None = None,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if isinstance(persona, PersonaSpecV5):
+            if relationship_profile is None:
+                raise ValueError("r5 persona requires a relationship profile")
+            return self._compile_modular_dialogue(
+                persona=persona,
+                relationship_profile=relationship_profile,
+                prompt_input=prompt_input,
+                contract=contract,
+                assets=chapter_assets,
+                model_config_version=model_config_version,
+                beat_variant=beat_variant,
+                todays_activity=todays_activity,
+                carryover_policy=carryover_policy,
+            )
+        _validate_legacy_context(
+            relationship_profile=relationship_profile,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
         author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
             PROMPT_FRAME_VERSION_V3
         )
@@ -250,13 +314,31 @@ class SplitPromptCompiler:
     def compile_assessment(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str = ASSESSOR_MODEL_CONFIG_VERSION,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if isinstance(persona, PersonaSpecV5):
+            if relationship_profile is None:
+                raise ValueError("r5 persona requires a relationship profile")
+            return self._compile_modular_assessment(
+                persona=persona,
+                relationship_profile=relationship_profile,
+                prompt_input=prompt_input,
+                contract=contract,
+                assets=chapter_assets,
+                model_config_version=model_config_version,
+                carryover_policy=carryover_policy,
+            )
+        _validate_legacy_context(
+            relationship_profile=relationship_profile,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
         if contract.dialogue_policy_id == "first-meeting-v1":
             assessor_contract_text = _assessor_contract()
             assessor_prompt_version = self._assessor_prompt_version
@@ -324,13 +406,31 @@ class SplitPromptCompiler:
     def compile_final_dialogue(
         self,
         *,
-        persona: PersonaSpec,
+        persona: PersonaSpec | PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str = FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if isinstance(persona, PersonaSpecV5):
+            if relationship_profile is None:
+                raise ValueError("r5 persona requires a relationship profile")
+            return self._compile_modular_final_dialogue(
+                persona=persona,
+                relationship_profile=relationship_profile,
+                prompt_input=prompt_input,
+                contract=contract,
+                assets=chapter_assets,
+                model_config_version=model_config_version,
+                carryover_policy=carryover_policy,
+            )
+        _validate_legacy_context(
+            relationship_profile=relationship_profile,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
         author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
             PROMPT_FRAME_VERSION_V3
         )
@@ -386,6 +486,238 @@ class SplitPromptCompiler:
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=response_schema,
             model_config_version=model_config_version,
+        )
+
+    def _compile_modular_dialogue(
+        self,
+        *,
+        persona: PersonaSpecV5,
+        relationship_profile: ChapterRelationshipProfileSpec,
+        prompt_input: DialoguePromptInput,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
+        model_config_version: str,
+        beat_variant: str | None,
+        todays_activity: ActivityCandidate | None,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ) -> SplitCompiledPrompt:
+        context = _resolve_modular_context(
+            persona=persona,
+            relationship_profile=relationship_profile,
+            contract=contract,
+            assets=assets,
+            prompt_input=prompt_input,
+            carryover_policy=carryover_policy,
+        )
+        author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
+            PROMPT_FRAME_VERSION_V5
+        )
+        messages = (
+            ChatMessage(
+                ChatRole.USER,
+                render_author_frame(
+                    persona.display_name,
+                    version=PROMPT_FRAME_VERSION_V5,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, author_acceptance),
+            ChatMessage(ChatRole.SYSTEM, render_fixed_persona_v5(persona)),
+            *render_prior_chapter_messages(context.prior_chapter_transcripts),
+            ChatMessage(
+                ChatRole.SYSTEM,
+                render_current_relationship_context(
+                    context,
+                    meeting_context=prompt_input.meeting_context,
+                ),
+            ),
+            ChatMessage(
+                ChatRole.USER,
+                _service_contract_for(contract.dialogue_policy_id)
+                + "\n\n"
+                + render_loop_application_rules(),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, service_acceptance),
+            ChatMessage(ChatRole.USER, _dialogue_output_contract()),
+            ChatMessage(ChatRole.ASSISTANT, output_acceptance),
+            *prompt_input.history,
+            ChatMessage(
+                ChatRole.SYSTEM,
+                "[CURRENT_BEAT / WRITE_CURRENT_TURN]\n"
+                + _dialogue_turn_block(
+                    persona=persona,
+                    beat_variant=beat_variant,
+                    todays_activity=todays_activity,
+                ),
+            ),
+            ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
+        )
+        return _compiled(
+            messages=messages,
+            prompt_version=_r5_prompt_version_for(
+                contract.dialogue_policy_id,
+                kind="dialogue",
+            ),
+            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+            response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
+            model_config_version=model_config_version,
+            **_modular_metadata(context, history=prompt_input.history),
+        )
+
+    def _compile_modular_assessment(
+        self,
+        *,
+        persona: PersonaSpecV5,
+        relationship_profile: ChapterRelationshipProfileSpec,
+        prompt_input: AssessmentPromptInput,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
+        model_config_version: str,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ) -> SplitCompiledPrompt:
+        context = _resolve_modular_context(
+            persona=persona,
+            relationship_profile=relationship_profile,
+            contract=contract,
+            assets=assets,
+            prompt_input=prompt_input,
+            carryover_policy=carryover_policy,
+        )
+        assessor_contract_text, response_schema = _r5_assessor_contract(
+            contract.dialogue_policy_id,
+            assets,
+        )
+        prompt_version = _r5_prompt_version_for(
+            contract.dialogue_policy_id,
+            kind="assessment",
+        )
+        current_pair = json.dumps(
+            {
+                "characterDialogue": prompt_input.character_dialogue.strip(),
+                "userMessage": prompt_input.current_user_message.strip(),
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        messages = (
+            ChatMessage(ChatRole.SYSTEM, render_fixed_persona_v5(persona)),
+            *render_prior_chapter_messages(context.prior_chapter_transcripts),
+            ChatMessage(
+                ChatRole.SYSTEM,
+                render_current_relationship_context(
+                    context,
+                    meeting_context=prompt_input.meeting_context,
+                ),
+            ),
+            ChatMessage(
+                ChatRole.SYSTEM,
+                assessor_contract_text
+                + "\n\n"
+                + render_assessment_archive_boundary(),
+            ),
+            *prompt_input.history,
+            ChatMessage(
+                ChatRole.USER,
+                assessment_current_turn_text(
+                    current_pair,
+                    prompt_version=prompt_version,
+                ),
+            ),
+        )
+        return _compiled(
+            messages=messages,
+            prompt_version=prompt_version,
+            response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
+            response_schema=response_schema,
+            model_config_version=model_config_version,
+            **_modular_metadata(context, history=prompt_input.history),
+        )
+
+    def _compile_modular_final_dialogue(
+        self,
+        *,
+        persona: PersonaSpecV5,
+        relationship_profile: ChapterRelationshipProfileSpec,
+        prompt_input: FinalDialoguePromptInput,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
+        model_config_version: str,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ) -> SplitCompiledPrompt:
+        context = _resolve_modular_context(
+            persona=persona,
+            relationship_profile=relationship_profile,
+            contract=contract,
+            assets=assets,
+            prompt_input=prompt_input,
+            carryover_policy=carryover_policy,
+        )
+        author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
+            PROMPT_FRAME_VERSION_V5
+        )
+        final_contract = (
+            _final_settlement_contract(
+                prompt_input,
+                policy_id=contract.dialogue_policy_id,
+            )
+            + "\n\n"
+            + render_final_loop_priority()
+        )
+        output_contract = (
+            f"[STRUCTURED_OUTPUT_CONTRACT: {FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION}]\n"
+            "schemaVersion, requiredCharacterAct, dialogue만 반환한다. requiredCharacterAct는 "
+            f"반드시 {prompt_input.required_character_act.value}다. dialogue는 엔진의 확정된 "
+            f"행동을 {persona.display_name}의 말로 표현하되 "
+            "CURRENT_CHAPTER_RELATIONSHIP_PROFILE의 speech_level을 지킨다."
+        )
+        messages = (
+            ChatMessage(
+                ChatRole.USER,
+                render_author_frame(
+                    persona.display_name,
+                    version=PROMPT_FRAME_VERSION_V5,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, author_acceptance),
+            ChatMessage(ChatRole.SYSTEM, render_fixed_persona_v5(persona)),
+            *render_prior_chapter_messages(context.prior_chapter_transcripts),
+            ChatMessage(
+                ChatRole.SYSTEM,
+                render_current_relationship_context(
+                    context,
+                    meeting_context=prompt_input.meeting_context,
+                ),
+            ),
+            ChatMessage(ChatRole.USER, final_contract),
+            ChatMessage(ChatRole.ASSISTANT, service_acceptance),
+            ChatMessage(ChatRole.USER, output_contract),
+            ChatMessage(ChatRole.ASSISTANT, output_acceptance),
+            *prompt_input.history,
+            ChatMessage(
+                ChatRole.SYSTEM,
+                "[WRITE_FINAL_TURN]\n"
+                "확정된 requiredCharacterAct를 현재 관계 범위 안의 한 턴 대사로 쓴다.",
+            ),
+            ChatMessage(ChatRole.USER, prompt_input.user_proposal.strip()),
+        )
+        response_schema = {
+            **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
+            "properties": {
+                **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA["properties"],
+                "requiredCharacterAct": {
+                    "const": prompt_input.required_character_act.value
+                },
+            },
+        }
+        return _compiled(
+            messages=messages,
+            prompt_version=_r5_prompt_version_for(
+                contract.dialogue_policy_id,
+                kind="final",
+            ),
+            response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+            response_schema=response_schema,
+            model_config_version=model_config_version,
+            **_modular_metadata(context, history=prompt_input.history),
         )
 
 
@@ -462,6 +794,24 @@ _FINAL_DIALOGUE_PROMPT_VERSIONS: dict[str, str] = {
     "some-date-v1": SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
 }
 
+_R5_PROMPT_VERSIONS: dict[str, dict[str, str]] = {
+    "first-meeting-v1": {
+        "dialogue": R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+        "assessment": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+        "final": R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    },
+    "first-date-v1": {
+        "dialogue": R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+        "assessment": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        "final": R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    },
+    "some-date-v1": {
+        "dialogue": R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+        "assessment": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        "final": R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    },
+}
+
 # Only chapters beyond ch1 get a response-focus sentence — ch1's final_contract wording is frozen
 # (existing wire tests assert its exact text), so this dict only ever gains new, non-ch1 entries.
 _FINAL_RESPONSE_FOCUS: dict[str, str] = {
@@ -504,9 +854,18 @@ def _final_dialogue_prompt_version_for(policy_id: str) -> str:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
 
 
+def _r5_prompt_version_for(policy_id: str, *, kind: str) -> str:
+    try:
+        return _R5_PROMPT_VERSIONS[policy_id][kind]
+    except KeyError as error:
+        raise ValueError(
+            f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
+        ) from error
+
+
 def _dialogue_turn_block(
     *,
-    persona: PersonaSpec,
+    persona: PersonaSpec | PersonaSpecV5,
     beat_variant: str | None,
     todays_activity: ActivityCandidate | None,
 ) -> str:
@@ -723,8 +1082,91 @@ def _some_date_assessor_contract() -> str:
     )
 
 
+def _r5_assessor_contract(
+    policy_id: str,
+    assets: ChapterPromptAssets,
+) -> tuple[str, dict[str, Any]]:
+    if policy_id == "first-meeting-v1":
+        legacy_contract = _assessor_contract()
+        response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+    elif policy_id == "first-date-v1":
+        legacy_contract = _first_date_assessor_contract(
+            assets,
+            version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        )
+        response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+    elif policy_id == "some-date-v1":
+        legacy_contract = _some_date_assessor_contract()
+        response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+    else:
+        raise ValueError(f"unsupported dialogue policy id: {policy_id}")
+    _, separator, body = legacy_contract.partition("\n")
+    if not separator:
+        raise ValueError("assessor contract must have a versioned header")
+    prompt_version = _r5_prompt_version_for(policy_id, kind="assessment")
+    return f"[TURN_ASSESSOR: {prompt_version}]\n{body}", response_schema
+
+
 def _format_activity_candidates(candidates: tuple[ActivityCandidate, ...]) -> str:
     return ", ".join(f"{candidate.title}({candidate.candidate_id})" for candidate in candidates)
+
+
+def _resolve_modular_context(
+    *,
+    persona: PersonaSpecV5,
+    relationship_profile: ChapterRelationshipProfileSpec,
+    contract: ChapterContract,
+    assets: ChapterPromptAssets,
+    prompt_input: DialoguePromptInput | AssessmentPromptInput | FinalDialoguePromptInput,
+    carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+) -> ResolvedCharacterContext:
+    if prompt_input.chapter_id != contract.chapter_id:
+        raise ValueError("prompt input chapter differs from the chapter contract")
+    if prompt_input.scene_key != contract.scene_key:
+        raise ValueError("prompt input scene differs from the chapter contract")
+    return resolve_character_context(
+        persona=persona,
+        relationship_profile=relationship_profile,
+        contract=contract,
+        assets=assets,
+        prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        carryover_policy=carryover_policy,
+    )
+
+
+def _validate_legacy_context(
+    *,
+    relationship_profile: ChapterRelationshipProfileSpec | None,
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+) -> None:
+    if relationship_profile is not None or prior_chapter_transcripts:
+        raise ValueError(
+            "legacy persona cannot receive an r5 relationship profile or prior archives"
+        )
+
+
+def _modular_metadata(
+    context: ResolvedCharacterContext,
+    *,
+    history: tuple[ChatMessage, ...],
+) -> dict[str, Any]:
+    return {
+        "persona_revision": context.persona.revision,
+        "persona_digest": context.persona.source_digest,
+        "relationship_profile_revision": context.relationship_profile.revision,
+        "relationship_profile_digest": context.relationship_profile.source_digest,
+        "transcript_policy_version": context.carryover_policy,
+        "prior_chapter_ids": tuple(
+            archive.chapter_id for archive in context.prior_chapter_transcripts
+        ),
+        "prior_archive_digests": tuple(
+            archive.digest for archive in context.prior_chapter_transcripts
+        ),
+        "prior_transcript_message_count": sum(
+            len(archive.messages) for archive in context.prior_chapter_transcripts
+        ),
+        "current_history_message_count": len(history),
+    }
 
 
 def _scene_contract(
@@ -774,6 +1216,15 @@ def _compiled(
     response_schema_version: str,
     response_schema: dict[str, Any],
     model_config_version: str,
+    persona_revision: str | None = None,
+    persona_digest: str | None = None,
+    relationship_profile_revision: str | None = None,
+    relationship_profile_digest: str | None = None,
+    transcript_policy_version: str | None = None,
+    prior_chapter_ids: tuple[str, ...] = (),
+    prior_archive_digests: tuple[str, ...] = (),
+    prior_transcript_message_count: int = 0,
+    current_history_message_count: int = 0,
 ) -> SplitCompiledPrompt:
     return SplitCompiledPrompt(
         messages=messages,
@@ -782,6 +1233,15 @@ def _compiled(
         response_schema=response_schema,
         model_config_version=model_config_version,
         prompt_hash=hash_messages(messages),
+        persona_revision=persona_revision,
+        persona_digest=persona_digest,
+        relationship_profile_revision=relationship_profile_revision,
+        relationship_profile_digest=relationship_profile_digest,
+        transcript_policy_version=transcript_policy_version,
+        prior_chapter_ids=prior_chapter_ids,
+        prior_archive_digests=prior_archive_digests,
+        prior_transcript_message_count=prior_transcript_message_count,
+        current_history_message_count=current_history_message_count,
     )
 
 
@@ -792,6 +1252,15 @@ def _validate_common_input(
         raise ValueError("chapter_id and scene_key must not be empty")
     if any(message.role is ChatRole.SYSTEM for message in history):
         raise ValueError("chapter history cannot contain system messages")
+
+
+def _validate_prior_chapter_transcripts(
+    archives: tuple[ChapterDialogueArchive, ...],
+) -> None:
+    if not isinstance(archives, tuple) or any(
+        not isinstance(archive, ChapterDialogueArchive) for archive in archives
+    ):
+        raise ValueError("prior_chapter_transcripts must be an archive tuple")
 
 
 __all__ = [

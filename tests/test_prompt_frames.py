@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,27 @@ from relationship_quest_chat.domain.prompting.frames import (
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 
 PROJECT_ROOT = Path(__file__).parents[1]
+
+
+def _legacy_r4_hash_fixture() -> dict[str, object]:
+    path = PROJECT_ROOT / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
+    return json.loads(path.read_text())
+
+
+def test_legacy_r4_persona_source_and_stage_renderer_hashes_are_frozen() -> None:
+    fixture = _legacy_r4_hash_fixture()
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r4"
+    )
+
+    assert persona.source_digest == fixture["personaSourceDigest"]
+    for stage, expected_hash in fixture["rendererHashes"].items():
+        rendered = render_persona(
+            persona,
+            stage=stage,
+            frame_version="relationship-author-frames-v3",
+        )
+        assert hashlib.sha256(rendered.encode()).hexdigest() == expected_hash
 
 
 def test_service_contract_v2_keeps_meta_probe_out_of_relationship_assessment() -> None:
