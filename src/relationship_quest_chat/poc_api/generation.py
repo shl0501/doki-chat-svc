@@ -1,0 +1,149 @@
+"""POC generation assembly — r5 persona/profile/contract/assets → SplitModelPipeline.
+
+Mirrors the r5 chapter-arm context assembly in
+`relationship_quest_chat.evaluation.cli._r5_chapter_arm_context` (constants
+copied, not imported — runtime code under `poc_api` must not depend on
+`relationship_quest_chat.evaluation.*`). `tests/test_poc_generation.py` pins
+the profile-revision map against the CLI's copy.
+
+`default_role_clients()` reads `.env`/`GEMINI_API_KEY` only when called, never
+at import time, so importing this module never touches the environment.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from relationship_quest_chat.adapters.llm.factory import build_author_client
+from relationship_quest_chat.application.split_generation import (
+    R5SplitGenerationContext,
+    SplitModelPipeline,
+)
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
+)
+from relationship_quest_chat.domain.chapter.transcript import (
+    NO_CARRYOVER_EVALUATION_POLICY,
+    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    ChapterDialogueArchive,
+)
+from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
+    LocalRelationshipProfileRegistry,
+)
+from relationship_quest_chat.poc_api.chapters import chapter_spec
+from relationship_quest_chat.ports.author import StructuredAuthorClient
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Fixed r5 wire — same values as the r5 evaluation arm in evaluation/cli.py.
+R5_PERSONA_REVISION = "han-seoyun-musical-r5"
+R5_CHAPTER_PROFILE_REVISIONS: dict[str, str] = {
+    "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
+    "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r1",
+    "SOME_DATE_YAJANG": "han-seoyun-some-date-r1",
+}
+DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
+ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
+FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
+
+
+@dataclass(frozen=True, slots=True)
+class PocRoleClients:
+    """The three independent split-role provider clients for one POC run."""
+
+    dialogue: StructuredAuthorClient
+    assessor: StructuredAuthorClient
+    final: StructuredAuthorClient
+
+
+def build_role_clients(api_key: str) -> PocRoleClients:
+    """Build the three role clients from the fixed POC model configs."""
+
+    registry = LocalModelConfigRegistry(_REPO_ROOT / "data" / "models")
+    dialogue_config = registry.resolve(DIALOGUE_MODEL_CONFIG_VERSION)
+    assessor_config = registry.resolve(ASSESSOR_MODEL_CONFIG_VERSION)
+    final_config = registry.resolve(FINAL_DIALOGUE_MODEL_CONFIG_VERSION)
+    return PocRoleClients(
+        dialogue=build_author_client(
+            config=dialogue_config, api_key=api_key, langfuse_tracing=False
+        ),
+        assessor=build_author_client(
+            config=assessor_config, api_key=api_key, langfuse_tracing=False
+        ),
+        final=build_author_client(
+            config=final_config, api_key=api_key, langfuse_tracing=False
+        ),
+    )
+
+
+def default_role_clients() -> PocRoleClients:
+    """Build role clients from `.env`/environment, read lazily at call time."""
+
+    load_dotenv(_REPO_ROOT / ".env")
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "GEMINI_API_KEY is required; copy .env.example to .env and set the key"
+        )
+    return build_role_clients(api_key)
+
+
+class PocPipelineFactory:
+    """Loads/caches the r5 persona, chapter profiles, contracts, and assets once,
+    then assembles a per-run `SplitModelPipeline` for a chapter and its carried-over
+    archives.
+    """
+
+    def __init__(self, clients: PocRoleClients) -> None:
+        self._clients = clients
+        self._persona: PersonaSpecV5 = LocalPersonaRegistry(
+            _REPO_ROOT / "data" / "personas"
+        ).resolve(R5_PERSONA_REVISION)
+        profile_registry = LocalRelationshipProfileRegistry(
+            _REPO_ROOT / "data" / "relationship_profiles"
+        )
+        self._profiles: dict[str, ChapterRelationshipProfileSpec] = {
+            chapter_id: profile_registry.resolve(revision)
+            for chapter_id, revision in R5_CHAPTER_PROFILE_REVISIONS.items()
+        }
+        self._assets: dict[str, ChapterPromptAssets] = {
+            chapter_id: load_chapter_assets(chapter_id)
+            for chapter_id in R5_CHAPTER_PROFILE_REVISIONS
+        }
+
+    @property
+    def persona(self) -> PersonaSpecV5:
+        return self._persona
+
+    def make(
+        self,
+        chapter_id: str,
+        prior_archives: tuple[ChapterDialogueArchive, ...],
+    ) -> SplitModelPipeline:
+        carryover_policy = (
+            NO_CARRYOVER_EVALUATION_POLICY
+            if not prior_archives
+            else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+        )
+        return SplitModelPipeline(
+            dialogue_client=self._clients.dialogue,
+            assessor_client=self._clients.assessor,
+            final_dialogue_client=self._clients.final,
+            contract=chapter_spec(chapter_id).contract_factory(),
+            assets=self._assets[chapter_id],
+            r5_context=R5SplitGenerationContext(
+                persona=self._persona,
+                relationship_profile=self._profiles[chapter_id],
+                prior_chapter_transcripts=prior_archives,
+                carryover_policy=carryover_policy,
+            ),
+        )
