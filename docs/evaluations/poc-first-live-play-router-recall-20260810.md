@@ -137,3 +137,32 @@ ch1 PASS → ch2 PASS 계보를 이어받아(archive 2개, `priorChapterIds` 완
 "너무 쉽다"는 **Ch1 국소 현상**이다. ch2·ch3는 assessor v2 무변화 규칙과 높은 요구치가
 이미 작동한다. 난이도 조정의 1차 레버는 전 챕터 일괄 인상이 아니라 **Ch1 문턱 인상 +
 attraction 축 요건 검토 + R4 호칭 규범**으로 좁혀진다(task 추적 중).
+
+## 8. Ch2 추가 2판 — 라우터 recall 결함 클래스 2호 (attraction 실험 겸)
+
+기억 없는 Ch2 2판(`run_943a3d30d771`, `run_2aa6b9e9308c`). 둘 다 15턴 소진 →
+`HOLD_NO_USER_PROPOSAL`. 15턴째 확언 시도가 전부 `NORMAL_CHAT`으로 라우팅됐다
+(오프라인 재현 확인). 실발화(향후 fixture):
+
+4. `다음에 술이나 한잔 하실래요? 전 서윤 씨가 좋아서 더 보고 싶거든요`
+5. `전 서윤 씨가 너무 마음에 들거든요. 술이나 한잔 어때요 담엔`
+
+원인은 Ch1의 `$` 앵커와 **다른 클래스** — `first-date-confirm-router-v1`의 어휘 사전 갭:
+
+- `_AFFECTION`에 호감 표현 변형이 없다: "좋아서", "마음에 **들**거든요", "보고 싶거든요"
+  전부 미포함(사전은 좋았어요/좋아요/마음이 가요·커요·생겼/설레/확실해졌).
+- `_PROGRESS`에 활동 제안형 진전이 없다: "술 한잔 하실래요/어때요" — 사전이
+  만나다/보다 동사에 갇혀 있다(더 자주/또 만나요/둘이 봐요/볼래요).
+
+주의: `run_943a3d30d771`은 라우팅됐어도 **FAIL이었을 판**이다 — prerequisite
+(서윤의 호감 공개) 미충족. 반면 `run_2aa6b9e9308c`는 7/4·4종/2·prerequisite 충족으로
+**라우팅만 됐으면 PASS**였다. 자유 플레이 누적 8판 완주 중 라우터 미스로 죽은 판이
+5판(ch1 3 + ch2 2) — 라우터 recall이 현재 실플레이 최대 병목임이 확정적이다.
+
+### attraction 옵션 실증 (부수 수확)
+
+두 판은 attraction 중심 플레이 실험이기도 했다: banter+칭찬+공통 관심 조합으로
+attraction **44·49** 도달(정산 사유에 `PLAYFUL_BANTER`/`GENERIC_COMPLIMENT`/
+`SHARED_INTEREST`/`THOUGHTFUL_PROPOSAL` 실기록). 현행 어휘로도 40대 후반까지는
+올라가나 50 언저리가 사실상 천장(칭찬 SMALL + novelty 감쇠) — attraction OR 경로
+문턱 설계 시 참고 기준값.
