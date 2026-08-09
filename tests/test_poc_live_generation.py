@@ -19,6 +19,7 @@ from relationship_quest_chat.application.split_generation import (
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -340,3 +341,85 @@ def test_prior_archives_flow_into_prompt_input() -> None:
         pipeline_ch2.dialogue_prompt_inputs[0].prior_chapter_transcripts
         is ch2_rec.prior_archives
     )
+
+
+def test_meeting_context_unspecified_defaults_to_chance_encounter() -> None:
+    """Behavior contract item #4: ch1 with no `meetingContext` must default to
+    the old synthetic-era default (chance encounter) — and that default must
+    actually reach the dialogue prompt input, not just `create`'s response."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("반가워요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    store.send_message(run["runId"], "안녕하세요.")
+
+    assert (
+        pipeline.dialogue_prompt_inputs[0].meeting_context is MeetingContext.CHANCE_ENCOUNTER
+    )
+
+
+def test_meeting_context_explicit_value_maps_one_to_one() -> None:
+    """Behavior contract item #4: an explicit ch1 `meetingContext` string maps
+    1:1 onto the matching `MeetingContext` member and reaches the prompt input."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("반가워요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        meeting_context="ARRANGED_INTRODUCTION",
+    )
+
+    store.send_message(run["runId"], "안녕하세요.")
+
+    assert (
+        pipeline.dialogue_prompt_inputs[0].meeting_context
+        is MeetingContext.ARRANGED_INTRODUCTION
+    )
+
+
+def test_meeting_context_invalid_string_raises_at_create() -> None:
+    """Behavior contract item #4: an unrecognized ch1 `meetingContext` string is
+    rejected at `create` — before any pipeline call is made."""
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+
+    with pytest.raises(ValueError):
+        store.create(
+            character_id="han-seoyun",
+            chapter_id="FIRST_MEETING_CAFE",
+            meeting_context="NOT_A_REAL_CONTEXT",
+        )
+
+
+def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
+    """Behavior contract item #4: ch2/ch3 always get `meeting_context=None` in the
+    prompt input, regardless of what (if anything) the caller passed to `create`."""
+    pipeline_ch2 = ScriptedPipeline(
+        dialogue_script=[StubDialogue("좋은 공연이었어요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    pipeline_ch3 = ScriptedPipeline(
+        dialogue_script=[StubDialogue("여기 분위기 좋네요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    factory = ScriptedPipelineFactory(
+        by_chapter={
+            "FIRST_DATE_MUSICAL": pipeline_ch2,
+            "SOME_DATE_YAJANG": pipeline_ch3,
+        }
+    )
+    store = PocRunStore(pipeline_factory=factory)
+
+    ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    ch3 = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+
+    store.send_message(ch2["runId"], "오늘 즐거웠어요.")
+    store.send_message(ch3["runId"], "여기 분위기 좋네요.")
+
+    assert pipeline_ch2.dialogue_prompt_inputs[0].meeting_context is None
+    assert pipeline_ch3.dialogue_prompt_inputs[0].meeting_context is None

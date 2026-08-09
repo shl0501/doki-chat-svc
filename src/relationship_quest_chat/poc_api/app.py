@@ -12,6 +12,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 
@@ -24,10 +26,38 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# `default_role_clients()` reads GEMINI_API_KEY lazily (not at module import), but
-# constructing the store still needs a real pipeline factory now that the
-# synthetic dialogue/assessment path is gone — this is the one live wiring point.
-_store = PocRunStore(pipeline_factory=PocPipelineFactory(default_role_clients()))
+
+class _LazyPipelineFactory:
+    """`PocPipelineFactory`-shaped proxy that defers the real factory's
+    construction — and therefore its `GEMINI_API_KEY`/`.env` access via
+    `default_role_clients()` — until the store's first actual use.
+
+    `import relationship_quest_chat.poc_api.app` must not touch the environment
+    (global POC constraint); a plain `PocRunStore(pipeline_factory=
+    PocPipelineFactory(default_role_clients()))` at module scope would build the
+    real factory eagerly at import time, which is what this class avoids. Task 5
+    will formalize app assembly; this is a minimal stand-in until then.
+    """
+
+    def __init__(self) -> None:
+        self._factory: PocPipelineFactory | None = None
+
+    def _ensure(self) -> PocPipelineFactory:
+        if self._factory is None:
+            self._factory = PocPipelineFactory(default_role_clients())
+        return self._factory
+
+    @property
+    def persona(self):
+        return self._ensure().persona
+
+    def make(
+        self, chapter_id: str, prior_archives: tuple[ChapterDialogueArchive, ...]
+    ) -> SplitModelPipeline:
+        return self._ensure().make(chapter_id, prior_archives)
+
+
+_store = PocRunStore(pipeline_factory=_LazyPipelineFactory())
 
 
 class CreateRunBody(BaseModel):
