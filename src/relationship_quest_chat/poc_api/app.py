@@ -57,13 +57,24 @@ class _LazyPipelineFactory:
         return self._ensure().make(chapter_id, prior_archives)
 
 
-_store = PocRunStore(pipeline_factory=_LazyPipelineFactory())
+def _build_default_store() -> PocRunStore:
+    """The module-global store's factory. Deliberately a function (not an inline
+    module-level statement) so the *construction* of the default store — and the
+    lazy factory it's wired with — is a named, re-callable unit. `_LazyPipelineFactory`
+    still defers `GEMINI_API_KEY`/`.env` access to the store's first actual `create`
+    call, not to import time."""
+
+    return PocRunStore(pipeline_factory=_LazyPipelineFactory())
+
+
+_store = _build_default_store()
 
 
 class CreateRunBody(BaseModel):
     characterId: str
     chapterId: str
     meetingContext: str | None = None
+    carryoverFromRunId: str | None = None
 
 
 class SendMessageBody(BaseModel):
@@ -83,7 +94,22 @@ def create_run(body: CreateRunBody) -> dict[str, Any]:
             character_id=body.characterId,
             chapter_id=body.chapterId,
             meeting_context=body.meetingContext,
+            carryover_from_run_id=body.carryoverFromRunId,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": "BAD_REQUEST",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
+
+
+@app.get("/v1/carryover-options")
+def carryover_options(chapterId: str) -> dict[str, Any]:
+    try:
+        return _store.carryover_options(chapterId)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {
@@ -134,12 +160,11 @@ def send_message(run_id: str, body: SendMessageBody) -> dict[str, Any]:
             }
         }) from exc
     except PocGenerationFailure as exc:
-        raise HTTPException(status_code=400, detail={
+        raise HTTPException(status_code=502, detail={
             "error": {
-                "code": f"GENERATION_FAILED_{exc.stage}",
-                "message": str(exc),
+                "code": "GENERATION_FAILED",
+                "stage": exc.stage,
                 "retryable": True,
-                "runId": run_id,
                 "turnUnchanged": exc.turn_unchanged,
             }
         }) from exc

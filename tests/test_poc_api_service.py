@@ -27,6 +27,7 @@ def _settled_run() -> dict:
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("저도 뮤지컬을 자주 보러 가요.")],
         assess_script=[StubAssessment(simple_assessment())],
+        final_script=[StubDialogue("아직은 잘 모르겠어요. 조금만 더 이야기해 봐요.")],
     )
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(

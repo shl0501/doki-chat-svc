@@ -59,6 +59,7 @@ def _ch1_pass_pipeline() -> ScriptedPipeline:
             ),
             StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
         ],
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
 
 

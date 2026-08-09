@@ -19,7 +19,16 @@ from relationship_quest_chat.application.split_generation import (
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.domain.chapter.models import (
+    ChapterCompletionAction,
+    ChapterOutcome,
+    MeetingContext,
+)
+from relationship_quest_chat.domain.chapter.settlement import (
+    FinalSettlementDecision,
+    FinalSettlementMetrics,
+)
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -67,11 +76,13 @@ class ScriptedPipeline:
         self._assess_script = list(assess_script or [])
         self._final_script = list(final_script or [])
         self.dialogue_prompt_inputs: list[object] = []
+        self.dialogue_kwargs: list[dict[str, object]] = []
         self.assess_prompt_inputs: list[object] = []
         self.final_prompt_inputs: list[object] = []
 
     def generate_dialogue(self, *, persona, prompt_input, **kwargs):
         self.dialogue_prompt_inputs.append(prompt_input)
+        self.dialogue_kwargs.append(kwargs)
         return self._consume(self._dialogue_script)
 
     def assess_turn(self, *, persona, prompt_input, **kwargs):
@@ -159,6 +170,21 @@ def musical_preference_disclosed(evidence: str) -> TopicEventCandidate:
     )
 
 
+def option_selected(candidate_id: str, evidence: str) -> TopicEventCandidate:
+    """An `OPTION_SELECTED` topic event candidate — the user (not the character)
+    picks one of the chapter's offered activity candidates. `evidence` must be an
+    exact substring of that turn's *user* message (the topic engine enforces this
+    for `OPTION_SELECTED` specifically, unlike every other kind)."""
+
+    return TopicEventCandidate(
+        activity=TopicActivity.MUSICAL,
+        kind=TopicEventKind.OPTION_SELECTED,
+        actor=TopicActor.USER,
+        evidence=evidence,
+        candidate_id=candidate_id,
+    )
+
+
 def dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
     return SplitOutputInvalidAfterRepair(
         operation_name="generate-character-dialogue",
@@ -170,6 +196,14 @@ def dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
 def assessment_stage_failure() -> SplitOutputInvalidAfterRepair:
     return SplitOutputInvalidAfterRepair(
         operation_name="assess-character-turn",
+        first_codes=("SOME_CODE",),
+        second_codes=("SOME_CODE",),
+    )
+
+
+def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
+    return SplitOutputInvalidAfterRepair(
+        operation_name="generate-final-dialogue",
         first_codes=("SOME_CODE",),
         second_codes=("SOME_CODE",),
     )
@@ -423,3 +457,215 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
 
     assert pipeline_ch2.dialogue_prompt_inputs[0].meeting_context is None
     assert pipeline_ch3.dialogue_prompt_inputs[0].meeting_context is None
+
+
+# ---------------------------------------------------------------------------
+# Task 5 — ch2 beat resolution + real final dialogue wiring
+# ---------------------------------------------------------------------------
+
+_CH2_BEAT_DIALOGUE_SCRIPT = [StubDialogue(f"대사 {n}입니다.") for n in range(1, 6)]
+
+
+def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
+    """A projected `OPTION_SELECTED` within the beat's selection window (turns
+    1-4) pins `WITH_SELECTION` and the selected candidate for turn 5's dialogue
+    call — `first_date_contract()`'s `SHOW_BEGINS` beat triggers at response 5."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH2_BEAT_DIALOGUE_SCRIPT),
+        assess_script=[
+            StubAssessment(simple_assessment()),
+            StubAssessment(simple_assessment()),
+            StubAssessment(simple_assessment()),
+            StubAssessment(
+                simple_assessment(topics=(option_selected("glass-city", "유리 도시"),))
+            ),
+            StubAssessment(simple_assessment()),
+        ],
+    )
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    run_id = run["runId"]
+
+    store.send_message(run_id, "메시지 1입니다.")
+    store.send_message(run_id, "메시지 2입니다.")
+    store.send_message(run_id, "메시지 3입니다.")
+    store.send_message(run_id, "저는 유리 도시가 더 끌려요.")
+
+    store.send_message(run_id, "메시지 5입니다.")
+
+    assert len(pipeline.dialogue_kwargs) == 5
+    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
+    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
+    # non-beat turns pass no variant/activity
+    for kwargs in pipeline.dialogue_kwargs[:4]:
+        assert kwargs["beat_variant"] is None
+        assert kwargs["todays_activity"] is None
+
+
+def test_ch2_beat_turn_without_selection_defaults_to_default_pick() -> None:
+    """No `OPTION_SELECTED` projected by the selection window's end pins
+    `DEFAULT_PICK` and the chapter's default activity candidate."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH2_BEAT_DIALOGUE_SCRIPT),
+        assess_script=[StubAssessment(simple_assessment()) for _ in range(5)],
+    )
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    run_id = run["runId"]
+
+    for message in ("메시지 1입니다.", "메시지 2입니다.", "메시지 3입니다.", "메시지 4입니다."):
+        store.send_message(run_id, message)
+
+    store.send_message(run_id, "메시지 5입니다.")
+
+    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "DEFAULT_PICK"
+    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "moonlight-library"
+
+
+_CH1_PASS_DIALOGUE_SCRIPT = [
+    StubDialogue("아, 그런 생각 자주 해요."),
+    StubDialogue("조금 더 이야기해 볼래요?"),
+    StubDialogue("저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."),
+    StubDialogue("계속해 주실래요?"),
+]
+_CH1_PASS_ASSESS_SCRIPT = [
+    StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+    StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+    StubAssessment(
+        simple_assessment(
+            "RESPECTFUL_CURIOSITY",
+            RelationshipAxis.FAMILIARITY,
+            topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
+        )
+    ),
+    StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+]
+_CH1_PASS_MESSAGES = (
+    "안녕하세요, 만나서 반가워요.",
+    "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
+    "이 동네에는 자주 오시는 편인가요?",
+    "저는 주말마다 이 근처를 산책하곤 해요.",
+)
+_CH1_PASS_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
+
+
+def test_final_pass_uses_engine_pinned_act() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    dto = store.send_message(run_id, _CH1_PASS_PROPOSAL)
+
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT_WITH_CONDITION"
+    assert dto["unlockedChapterId"] == "FIRST_DATE_MUSICAL"
+    assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
+
+    assert len(pipeline.final_prompt_inputs) == 1
+    final_input = pipeline.final_prompt_inputs[0]
+    assert final_input.required_character_act.value == "ACCEPT_WITH_CONDITION"
+    assert final_input.outcome.value == "PASS"
+    assert final_input.user_proposal == _CH1_PASS_PROPOSAL
+
+    rec = store._runs[run_id]
+    assert rec.pass_archive is not None
+    assert rec.pass_archive.messages[-1].content == "좋아요. 작품이랑 일정은 맞춰 봐요."
+
+
+def test_final_dialogue_failure_is_retryable() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[
+            final_dialogue_stage_failure(),
+            StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요."),
+        ],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, _CH1_PASS_PROPOSAL)
+    assert excinfo.value.stage == "FINAL_DIALOGUE"
+    assert excinfo.value.turn_unchanged is False
+
+    rec = store._runs[run_id]
+    assert rec.pending_final is True
+    assert rec.snapshot.status.value == "RESOLVING"
+    assert rec.snapshot.final_proposal is not None
+    assert rec.snapshot.final_proposal.user_message == _CH1_PASS_PROPOSAL
+
+    # Re-sending ANY message retries only the final generation — no new proposal
+    # routing, no double `begin_final_proposal`.
+    dto = store.send_message(run_id, "아무 말이나 보내도 재시도만 일어난다")
+
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
+    assert rec.pending_final is False
+    assert rec.pass_archive is not None
+    # the retried call used the ORIGINAL proposal message, not the retry message
+    assert pipeline.final_prompt_inputs[-1].user_proposal == _CH1_PASS_PROPOSAL
+    assert len(pipeline.final_prompt_inputs) == 2
+
+
+def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDecision:
+    outcome = {
+        ObjectiveAct.ACCEPT_WITH_CONDITION: ChapterOutcome.PASS,
+        ObjectiveAct.DEFER: ChapterOutcome.HOLD,
+        ObjectiveAct.DECLINE: ChapterOutcome.FAIL,
+    }[required_character_act]
+    metrics = FinalSettlementMetrics(
+        positive_meaningful_turns=4,
+        distinct_positive_reasons=("RESPECTFUL_CURIOSITY", "THOUGHTFUL_SELF_DISCLOSURE"),
+        prerequisite_disclosed=True,
+        terminal_blockers=(),
+        proposal_present=True,
+        assessed_through_turn=4,
+        settlement_cutoff_turn=4,
+        evidence_ledger_digest="digest",
+        topic_ledger_digest="digest",
+    )
+    return FinalSettlementDecision(
+        outcome=outcome,
+        required_character_act=required_character_act,
+        reason_codes=("SOME_REASON_CODE",),
+        metrics=metrics,
+        completion_action=ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER,
+        target_stage=None,
+        next_chapter_id=None,
+        rule_set_version="test-rule-set",
+        metric_catalog_version="test-metric-catalog",
+        digest="digest",
+    )
+
+
+@pytest.mark.parametrize(
+    "act",
+    [ObjectiveAct.ACCEPT_WITH_CONDITION, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+)
+def test_response_context_matches_evaluation_source(act: ObjectiveAct) -> None:
+    """`_poc_response_context` must be a byte-identical copy of
+    `evaluation.split_chapter_live._response_context` — the evaluation module is
+    imported here, in a test, only; `poc_api` runtime code must never import it."""
+    from relationship_quest_chat.evaluation.split_chapter_live import (
+        _response_context as evaluation_response_context,
+    )
+    from relationship_quest_chat.poc_api.service import _poc_response_context
+
+    settlement = _fake_settlement(act)
+
+    assert _poc_response_context(settlement) == evaluation_response_context(settlement)

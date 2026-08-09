@@ -1,0 +1,146 @@
+"""FastAPI route-contract tests for `poc_api.app` — Task 5's app-layer wiring:
+`carryoverFromRunId` passthrough on `POST /v1/runs`, the new `GET
+/v1/carryover-options`, and the `PocGenerationFailure -> 502 GENERATION_FAILED`
+mapping (replacing the interim 400 mapping from Task 4).
+
+Uses a stub store (not `PocRunStore`) so these tests exercise only the HTTP
+contract — pipeline wiring itself is covered by `tests/test_poc_live_generation.py`.
+`tests/test_poc_app.py` separately pins the import-without-`GEMINI_API_KEY`
+constraint; this file does not repeat it.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.service import PocGenerationFailure
+
+
+class _StubStore:
+    def __init__(self) -> None:
+        self.create_calls: list[dict[str, Any]] = []
+        self.carryover_calls: list[str] = []
+        self.send_message_calls: list[tuple[str, str]] = []
+        self.generation_failure: PocGenerationFailure | None = None
+
+    def create(
+        self,
+        *,
+        character_id: str,
+        chapter_id: str,
+        meeting_context: str | None = None,
+        carryover_from_run_id: str | None = None,
+    ) -> dict[str, Any]:
+        self.create_calls.append(
+            {
+                "character_id": character_id,
+                "chapter_id": chapter_id,
+                "meeting_context": meeting_context,
+                "carryover_from_run_id": carryover_from_run_id,
+            }
+        )
+        return {"runId": "run_stub"}
+
+    def get(self, run_id: str) -> dict[str, Any]:
+        return {"runId": run_id}
+
+    def carryover_options(self, chapter_id: str) -> dict[str, Any]:
+        self.carryover_calls.append(chapter_id)
+        if chapter_id == "NOT_A_CHAPTER":
+            raise ValueError(f"unknown chapterId: {chapter_id}")
+        return {"chapterId": chapter_id, "options": [], "ineligible": []}
+
+    def send_message(self, run_id: str, user_message: str) -> dict[str, Any]:
+        self.send_message_calls.append((run_id, user_message))
+        if self.generation_failure is not None:
+            raise self.generation_failure
+        return {"runId": run_id}
+
+
+def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
+    store = _StubStore()
+    monkeypatch.setattr(app_module, "_store", store)
+    return TestClient(app_module.app), store
+
+
+def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        "/v1/runs",
+        json={
+            "characterId": "han-seoyun",
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "carryoverFromRunId": "run_ch1_pass",
+        },
+    )
+
+    assert response.status_code == 200
+    assert store.create_calls == [
+        {
+            "character_id": "han-seoyun",
+            "chapter_id": "FIRST_DATE_MUSICAL",
+            "meeting_context": None,
+            "carryover_from_run_id": "run_ch1_pass",
+        }
+    ]
+
+
+def test_create_run_without_carryover_field_defaults_to_none(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        "/v1/runs",
+        json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"},
+    )
+
+    assert response.status_code == 200
+    assert store.create_calls[0]["carryover_from_run_id"] is None
+
+
+def test_carryover_options_returns_store_payload(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "chapterId": "FIRST_DATE_MUSICAL",
+        "options": [],
+        "ineligible": [],
+    }
+    assert store.carryover_calls == ["FIRST_DATE_MUSICAL"]
+
+
+def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/carryover-options", params={"chapterId": "NOT_A_CHAPTER"}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_generation_failure_maps_to_502(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    store.generation_failure = PocGenerationFailure(
+        stage="FINAL_DIALOGUE", turn_unchanged=False
+    )
+
+    response = client.post("/v1/runs/run_x/messages", json={"userMessage": "안녕하세요"})
+
+    assert response.status_code == 502
+    body = response.json()
+    assert body["detail"]["error"] == {
+        "code": "GENERATION_FAILED",
+        "stage": "FINAL_DIALOGUE",
+        "retryable": True,
+        "turnUnchanged": False,
+    }

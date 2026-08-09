@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from relationship_quest_chat.application.split_generation import (
@@ -26,15 +26,19 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
+from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
+from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
     required_predecessor_chapter_ids,
 )
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
+    FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
@@ -103,6 +107,11 @@ class RunRecord:
     pass_archive: ChapterDialogueArchive | None = None
     carryover_from_run_id: str | None = None
     pending_assessment: PendingAssessment | None = None
+    # Set when a final-proposal turn's `generate_final_dialogue` call fails after
+    # `begin_final_proposal`/`settle` already committed — the proposal must not be
+    # resubmitted, so the next `send_message` (with ANY message) retries only the
+    # final dialogue generation via `_retry_final`.
+    pending_final: bool = False
 
 
 class PocRunStore:
@@ -187,6 +196,7 @@ class PocRunStore:
         Reuses `_resolve_carryover`'s validation per run rather than duplicating the
         eligibility checks — a run lands in `options` iff that call succeeds.
         """
+        chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._runs.items():
@@ -221,6 +231,13 @@ class PocRunStore:
             # it fails again, the same failure is re-raised and this call's own
             # `user_message` is never consumed (send it again once the retry works).
             self._retry_pending_assessment(rec)
+        if rec.pending_final:
+            # A prior send already committed the final proposal and settled it, but
+            # the final dialogue generation itself failed. Re-sending ANY message
+            # (its content is irrelevant) retries only that generation — the chapter
+            # is RESOLVING, not ACTIVE, so routing/turn-limit checks below must not
+            # run for this call.
+            return self._retry_final(rec)
 
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
@@ -238,6 +255,24 @@ class PocRunStore:
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
         assert rec.pipeline is not None
         turn_no = len(snap.dialogue_turns) + 1
+
+        # Contract-driven beat resolution (e.g. ch2's `SHOW_BEGINS`): pin the
+        # dialogue variant right before generating this turn's dialogue, once, the
+        # instant the trigger turn is reached. The pending-assessment retry above
+        # already ran unconditionally before this point, so the assessment barrier
+        # a beat resolution needs (every turn inside its selection window fully
+        # projected) is already satisfied by the time we get here.
+        beat_variant: str | None = None
+        todays_activity: ActivityCandidate | None = None
+        for beat in snap.contract.beats:
+            if beat.trigger_response_no == turn_no:
+                snap = self._runtime.resolve_beat(snap, beat_id=beat.beat_id)
+                resolution = snap.beat_resolution(beat.beat_id)
+                assert resolution is not None
+                beat_variant = resolution.variant
+                todays_activity = resolution.todays_activity
+                break
+
         history = _history_from_turns(snap.dialogue_turns)
         dialogue_input = DialoguePromptInput(
             chapter_id=snap.contract.chapter_id,
@@ -251,6 +286,8 @@ class PocRunStore:
             generated_dialogue = rec.pipeline.generate_dialogue(
                 persona=self._pipeline_factory.persona,
                 prompt_input=dialogue_input,
+                beat_variant=beat_variant,
+                todays_activity=todays_activity,
             )
         except SplitOutputInvalidAfterRepair as exc:
             raise PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True) from exc
@@ -376,27 +413,68 @@ class PocRunStore:
             snap = self._runtime.begin_final_proposal(
                 snap, user_message=message, evidence=evidence
             )
-            # drain: nothing pending if we always assess sync
+            # The pending-assessment retry at the top of `send_message` already ran
+            # unconditionally before routing, so every turn up to this proposal is
+            # already projected — `settle` needs nothing further drained here.
             snap = self._runtime.settle(snap)
-            assert snap.settlement is not None
-            act = snap.settlement.required_character_act
-            final_line = _final_line(act.value if act else "NO_ACT", snap.settlement.outcome.value)
-            if snap.settlement.required_character_act is not None:
-                snap = self._runtime.complete(
-                    snap, final_character_dialogue=final_line
-                )
-            else:
-                # HOLD no act
-                from dataclasses import replace
-
-                snap = replace(
-                    snap,
-                    status=ChapterStatus.COMPLETED,
-                    final_character_dialogue=final_line,
-                )
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
+        # Persist the RESOLVING+settled state now: if final dialogue generation
+        # below fails, the retry must resume from here (proposal already
+        # committed) rather than re-running `begin_final_proposal`.
+        rec.snapshot = snap
+        return self._complete_final(rec, prev)
 
+    def _retry_final(self, rec: RunRecord) -> dict[str, Any]:
+        prev = _axes(rec.snapshot.state)
+        return self._complete_final(rec, prev)
+
+    def _complete_final(self, rec: RunRecord, prev: dict[str, int]) -> dict[str, Any]:
+        """Generate the final chapter dialogue for an already-settled proposal and
+        complete the chapter. Shared by the first attempt (`_handle_final`) and any
+        later retry (`_retry_final`) so a retried final also builds the PASS
+        archive."""
+        snap = rec.snapshot
+        assert rec.pipeline is not None
+        assert snap.settlement is not None
+        assert snap.final_proposal is not None
+
+        if snap.settlement.required_character_act is not None:
+            final_input = FinalDialoguePromptInput(
+                chapter_id=snap.contract.chapter_id,
+                scene_key=snap.contract.scene_key,
+                meeting_context=rec.meeting_context,
+                history=_history_from_turns(snap.dialogue_turns),
+                user_proposal=snap.final_proposal.user_message,
+                outcome=snap.settlement.outcome,
+                required_character_act=snap.settlement.required_character_act,
+                response_context=_poc_response_context(snap.settlement),
+                prior_chapter_transcripts=rec.prior_archives,
+            )
+            try:
+                generated_final = rec.pipeline.generate_final_dialogue(
+                    persona=self._pipeline_factory.persona,
+                    prompt_input=final_input,
+                )
+            except SplitOutputInvalidAfterRepair as exc:
+                rec.pending_final = True
+                raise PocGenerationFailure(
+                    stage="FINAL_DIALOGUE", turn_unchanged=False
+                ) from exc
+            try:
+                snap = self._runtime.complete(
+                    snap, final_character_dialogue=generated_final.dialogue
+                )
+            except SplitRuntimeViolation as exc:
+                raise RuntimeError(str(exc)) from exc
+        else:
+            # HOLD without a character act (no proposal was ever present) — this
+            # path is only reached via a proposal, so the settlement judge always
+            # pins an act here today; kept for contract-driven chapters that could
+            # settle a proposal-present HOLD with no act. No final dialogue line.
+            snap = replace(snap, status=ChapterStatus.COMPLETED)
+
+        rec.pending_final = False
         if (
             snap.status is ChapterStatus.COMPLETED
             and snap.settlement is not None
@@ -407,14 +485,14 @@ class PocRunStore:
         rec.snapshot = snap
         dto = self._dto(
             rec,
-            character_dialogue=snap.final_character_dialogue or final_line,
+            character_dialogue=snap.final_character_dialogue,
             route="FINAL_PROPOSAL",
             reaction={
                 "polarity": "POSITIVE"
-                if snap.settlement and snap.settlement.outcome.value == "PASS"
+                if snap.settlement.outcome.value == "PASS"
                 else "NEUTRAL",
                 "label": "정산이 완료되었습니다.",
-                "reasonCodes": list(snap.settlement.reason_codes) if snap.settlement else [],
+                "reasonCodes": list(snap.settlement.reason_codes),
             },
             prev_axes=prev,
         )
@@ -611,15 +689,18 @@ def _reaction(
     }
 
 
-def _final_line(act: str, outcome: str) -> str:
-    if act == "ACCEPT_WITH_CONDITION":
-        return "좋아요. 작품이랑 일정은 맞춰 봐요."
-    if act == "ACCEPT":
-        return "저도 그렇게 느꼈어요. 앞으로도 자주 봐요."
-    if act == "DEFER":
-        return "아직은 잘 모르겠어요. 조금만 더 이야기해 봐요."
-    if act == "DECLINE":
-        return "그건 조금 어려울 것 같아요."
-    if outcome == "HOLD":
-        return "오늘은 여기까지 해요. 다음에 다시 이야기해요."
-    return "…"
+def _poc_response_context(settlement: FinalSettlementDecision) -> str:
+    """Verbatim copy of `evaluation.split_chapter_live._response_context` — `poc_api`
+    runtime code must not import `relationship_quest_chat.evaluation.*`, so this is a
+    duplicate, not a re-export. `tests/test_poc_live_generation.py`'s
+    `test_response_context_matches_evaluation_source` imports the evaluation original
+    (in a test only) and asserts byte-identical output, so the two cannot drift."""
+    return {
+        ObjectiveAct.ACCEPT_WITH_CONDITION: (
+            "제안은 반갑게 받아들이되 작품과 구체적인 일정은 함께 정하도록 선택권을 남긴다."
+        ),
+        ObjectiveAct.DEFER: (
+            "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
+        ),
+        ObjectiveAct.DECLINE: ("불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."),
+    }[settlement.required_character_act]
