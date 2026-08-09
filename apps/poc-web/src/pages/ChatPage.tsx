@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createRun, sendMessage } from "../api/runs";
 import { ApiError } from "../api/client";
 import { CHAPTERS, CHARACTERS } from "../config/catalog";
@@ -19,9 +19,14 @@ import type {
 export function ChatPage() {
   const { characterId, chapterId } = useParams();
   const nav = useNavigate();
+  const location = useLocation();
   const { markCleared, setActiveRun } = useProgress();
   const ch = CHAPTERS.find((c) => c.id === chapterId);
   const character = CHARACTERS.find((c) => c.id === characterId);
+  // Passed from ChapterSelectPage's radio selection via nav state — undefined
+  // means "기억 없이 시작" (no carryover), same as the ChapterSelectPage default.
+  const carryoverFromRunId = (location.state as { carryoverFromRunId?: string } | null)
+    ?.carryoverFromRunId;
 
   const [runId, setRunId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
@@ -55,6 +60,7 @@ export function ChatPage() {
         characterId: characterId as "han-seoyun",
         chapterId: chapterId as ChapterId,
         meetingContext: "CHANCE_ENCOUNTER",
+        carryoverFromRunId,
       });
       applyCreate(res);
       setActiveRun(chapterId as ChapterId, res.runId);
@@ -63,7 +69,7 @@ export function ChatPage() {
     } finally {
       bootingRef.current = false;
     }
-  }, [characterId, chapterId, setActiveRun]);
+  }, [characterId, chapterId, setActiveRun, carryoverFromRunId]);
 
   // Only re-create run when route chapter changes — not when progress context updates.
   useEffect(() => {
@@ -113,10 +119,17 @@ export function ChatPage() {
       }
     } catch (e) {
       setLatency(Math.round(performance.now() - t0));
-      const msg = e instanceof ApiError ? e.message : String(e);
-      setError(msg);
       setMessages((m) => m.slice(0, -1));
-      setLastRes(e instanceof ApiError ? e.body : { error: msg });
+      if (e instanceof ApiError && e.code === "GENERATION_FAILED") {
+        // Resending is the retry — for any stage (DIALOGUE/ASSESSMENT/FINAL_DIALOGUE),
+        // regardless of turnUnchanged — so restore the user's text instead of
+        // discarding it.
+        setInput(text);
+        setError("생성에 실패했어요. 다시 보내주세요.");
+      } else {
+        setError(e instanceof ApiError ? e.message : String(e));
+      }
+      setLastRes(e instanceof ApiError ? e.body : { error: String(e) });
     } finally {
       setSending(false);
     }

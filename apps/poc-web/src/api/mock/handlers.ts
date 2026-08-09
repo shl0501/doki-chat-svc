@@ -1,4 +1,5 @@
 import type {
+  CarryoverOptionsResponse,
   ChapterId,
   CreateRunRequest,
   CreateRunResponse,
@@ -51,7 +52,7 @@ export async function createRun(body: CreateRunRequest): Promise<CreateRunRespon
     },
     settlement: null,
     unlockedChapterId: null,
-    debug: { route: null },
+    debug: { route: null, carryoverFromRunId: body.carryoverFromRunId ?? null },
     _seed: 0,
   };
   runs.set(runId, snap);
@@ -93,7 +94,7 @@ export async function sendMessage(
     unlocked =
       s.chapterId === "FIRST_MEETING_CAFE"
         ? "FIRST_DATE_MUSICAL"
-        : "SOME_DATE_EVENING_WALK";
+        : "SOME_DATE_YAJANG";
   } else if (msg.includes("/hold")) {
     route = "FINAL_PROPOSAL";
     outcome = "HOLD";
@@ -168,5 +169,43 @@ export async function sendMessage(
       reasonCodes: [],
     },
     debug: { route },
+  };
+}
+
+// Chapter → the predecessor chapter a carried-over run would have come from.
+// Mirrors the backend's required-predecessor chain (transcript.py) closely enough
+// for a fixed illustrative example — real eligibility is computed server-side.
+const CARRYOVER_SOURCE_BY_CHAPTER: Partial<
+  Record<ChapterId, { chapterId: ChapterId; resultingStage: string }>
+> = {
+  FIRST_DATE_MUSICAL: { chapterId: "FIRST_MEETING_CAFE", resultingStage: "ACQUAINTANCE" },
+  SOME_DATE_YAJANG: { chapterId: "FIRST_DATE_MUSICAL", resultingStage: "FLIRTING" },
+};
+
+export async function fetchCarryoverOptions(
+  chapterId: string,
+): Promise<CarryoverOptionsResponse> {
+  const source = CARRYOVER_SOURCE_BY_CHAPTER[chapterId as ChapterId];
+  if (!source) {
+    return { chapterId: chapterId as ChapterId, options: [], ineligible: [] };
+  }
+  return {
+    chapterId: chapterId as ChapterId,
+    options: [
+      {
+        runId: `mock_${source.chapterId.toLowerCase()}_pass`,
+        questSessionId: "quest_mock0001",
+        chapterId: source.chapterId,
+        resultingStage: source.resultingStage,
+        turnCount: 9,
+        eligible: true,
+      },
+    ],
+    ineligible: [
+      {
+        runId: `mock_${source.chapterId.toLowerCase()}_hold`,
+        reason: "carryover run is not a PASS run",
+      },
+    ],
   };
 }

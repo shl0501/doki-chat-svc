@@ -56,6 +56,20 @@ a { color: inherit; text-decoration: none; }
 .badge.warn { background: #fde68a; }
 .locked { opacity: 0.65; }
 
+.carryover-panel {
+  margin-top: 12px; padding: 12px; border: 1px solid #e8e2da; border-radius: 10px;
+  background: #faf8f6; text-align: left;
+}
+.carryover-fieldset { border: 0; margin: 0; padding: 0; }
+.carryover-fieldset legend { padding: 0 0 6px; }
+.carryover-option {
+  display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; font-size: 13px;
+  cursor: pointer;
+}
+.carryover-option input { margin-top: 3px; }
+.carryover-option.disabled { opacity: 0.55; cursor: not-allowed; }
+.carryover-reason { display: block; color: #991b1b; font-size: 11px; }
+
 .chat-layout {
   max-width: 720px; margin: 0 auto; min-height: 100vh;
   display: flex; flex-direction: column; background: #faf8f6;

@@ -2,6 +2,7 @@ import { env } from "../config/env";
 import { apiFetch, ApiError } from "./client";
 import * as mock from "./mock/handlers";
 import type {
+  CarryoverOptionsResponse,
   CreateRunRequest,
   CreateRunResponse,
   SendMessageRequest,
@@ -36,4 +37,13 @@ export async function sendMessage(
 export async function getRun(runId: string): Promise<CreateRunResponse> {
   if (env.apiMode === "mock") return mock.getRun(runId);
   return apiFetch<CreateRunResponse>(`/v1/runs/${runId}`);
+}
+
+export async function fetchCarryoverOptions(
+  chapterId: string,
+): Promise<CarryoverOptionsResponse> {
+  if (env.apiMode === "mock") return mock.fetchCarryoverOptions(chapterId);
+  return apiFetch<CarryoverOptionsResponse>(
+    `/v1/carryover-options?chapterId=${encodeURIComponent(chapterId)}`,
+  );
 }

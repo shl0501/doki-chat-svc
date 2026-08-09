@@ -2,7 +2,7 @@ export type CharacterId = "han-seoyun";
 export type ChapterId =
   | "FIRST_MEETING_CAFE"
   | "FIRST_DATE_MUSICAL"
-  | "SOME_DATE_EVENING_WALK";
+  | "SOME_DATE_YAJANG";
 
 export type ChapterRuntimeStatus =
   | "ACTIVE"
@@ -68,6 +68,7 @@ export interface CreateRunRequest {
   characterId: CharacterId;
   chapterId: ChapterId;
   meetingContext?: string;
+  carryoverFromRunId?: string;
 }
 
 export interface CreateRunResponse {
@@ -119,6 +120,7 @@ export interface ApiErrorBody {
     retryable?: boolean;
     runId?: string;
     turnUnchanged?: boolean;
+    stage?: string;
   };
   detail?: {
     error?: {
@@ -126,6 +128,27 @@ export interface ApiErrorBody {
       message: string;
       retryable?: boolean;
       turnUnchanged?: boolean;
+      stage?: string;
     };
   };
+}
+
+export interface CarryoverOption {
+  runId: string;
+  questSessionId: string;
+  chapterId: ChapterId;
+  resultingStage: string;
+  turnCount: number;
+  eligible: true;
+}
+
+export interface IneligibleCarryoverOption {
+  runId: string;
+  reason: string;
+}
+
+export interface CarryoverOptionsResponse {
+  chapterId: ChapterId;
+  options: CarryoverOption[];
+  ineligible: IneligibleCarryoverOption[];
 }

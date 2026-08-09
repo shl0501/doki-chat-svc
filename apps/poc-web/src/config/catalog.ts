@@ -11,7 +11,7 @@ export const CHARACTERS = [
 export const CHAPTER_ORDER: ChapterId[] = [
   "FIRST_MEETING_CAFE",
   "FIRST_DATE_MUSICAL",
-  "SOME_DATE_EVENING_WALK",
+  "SOME_DATE_YAJANG",
 ];
 
 export const CHAPTERS = [
@@ -34,12 +34,12 @@ export const CHAPTERS = [
     kernelReady: true,
   },
   {
-    id: "SOME_DATE_EVENING_WALK" as ChapterId,
+    id: "SOME_DATE_YAJANG" as ChapterId,
     number: 3,
-    title: "저녁 산책",
-    goal: "고백으로 연인 확정",
+    title: "야장 술자리",
+    goal: "고백으로 연인 관계를 확정",
     turnLimit: 15,
     entryStage: "FLIRTING",
-    kernelReady: false,
+    kernelReady: true,
   },
 ];
