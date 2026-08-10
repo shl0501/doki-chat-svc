@@ -32,6 +32,7 @@ from relationship_quest_chat.domain.objective.models import (
 from relationship_quest_chat.domain.relationship.engine import RelationshipEngine
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 from relationship_quest_chat.domain.topic.models import TopicEventKind, TopicEventLedger
 
@@ -141,8 +142,8 @@ class SplitChapterSnapshot:
 class SplitChapterRuntime:
     """Pure application service modeling dialogue-first, async-assessment chapter flow."""
 
-    def __init__(self) -> None:
-        self._relationship_engine = RelationshipEngine()
+    def __init__(self, *, relationship_rules: RelationshipRuleSet | None = None) -> None:
+        self._relationship_engine = RelationshipEngine(relationship_rules)
         self._topic_engine = TopicEventEngine()
         self._objective_engine = ObjectiveEventEngine()
         self._settlement_judge = ChapterSettlementJudge()
