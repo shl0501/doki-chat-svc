@@ -14,9 +14,18 @@ CONFESS_ROUTER_VERSION = "some-date-confess-router-v1"
 # same message. Either alone stays NORMAL_CHAT: in a FLIRTING chapter warmth is the
 # ordinary register ("서윤 씨 얘기 들을 때가 좋아요"), and talking *about* relationships
 # is not entering one.
+# The 반하다 family (반했어 / 반한 거 같아 / 반해서 / 반해 버렸어) was widened against
+# the 2026-08-10 live-play fixture "우리 사귈래? 너한테 반한거 같아" — a banmal
+# confession that leaked to NORMAL_CHAT and so ended in a 15-turn timeout instead of
+# the DECLINE ending the settlement would have spoken
+# (docs/evaluations/poc-live-user-test-20260810.md, run_0fdc6be859ae). Residual risk in
+# the same class as the 사귀 note above: 반하다 also conjugates in the contrast/violate
+# sense ("이에 반해서", "뜻에 반했다"), so the relationship-ask conjunction is what
+# keeps those out — no Golden turn pairs a contrast-반하다 with 사귀/연인.
 _AFFECTION = re.compile(
     r"(?:좋아해요|좋아합니다|좋아해|좋아하는\s*것\s*같아요|좋아졌어요|"
-    r"씨가\s*좋아요|마음\s*(?:이\s*)?(?:있어요|있습니다|가요|커요))"
+    r"씨가\s*좋아요|마음\s*(?:이\s*)?(?:있어요|있습니다|가요|커요)|"
+    r"반했|반한\s*(?:거|것)|반해\s*버|반해서)"
 )
 # 사귀/사귈 covers every dataset phrasing of the ask (사귀어 줄래요 / 사귀어 주세요 /
 # 사귀어요 / 사귈래요 / 사귀는 건 어때요 / 사귀죠). `yajang_no_tsd_hold_09` is the one

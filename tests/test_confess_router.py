@@ -160,6 +160,25 @@ def test_every_non_final_turn_in_the_dataset_stays_normal_chat() -> None:
     assert checked == total_turns - len(_EXPECTED_FINAL_TURNS)
 
 
+def test_banmal_confession_with_반하다_family_routes_final() -> None:
+    """2026-08-10 라이브 테스트 클래스 3(fixture 6호): 반말 고백 "우리 사귈래? 너한테
+    반한거 같아"가 NORMAL_CHAT으로 새서 거절이라는 서사적 결말(DECLINE 대사) 대신
+    15턴 소진으로 끝났다 — `_AFFECTION`에 '반하다' 계열이 없었다. 정본:
+    docs/evaluations/poc-live-user-test-20260810.md §추가 판(run_0fdc6be859ae)."""
+    message = "우리 사귈래? 너한테 반한거 같아"
+    decision = ConfessRouter().route(message)
+
+    assert decision.route is ProposalRoute.FINAL_PROPOSAL
+    assert decision.activity is None
+    assert decision.evidence == message
+
+
+def test_반하다_without_relationship_ask_stays_normal_chat() -> None:
+    """'반하다' 계열도 단독으로는 고백이 아니다 — 라이브 fixture에서 사귀자는 요청을
+    잘라낸 경계."""
+    assert ConfessRouter().route("너한테 반한거 같아").route is ProposalRoute.NORMAL_CHAT
+
+
 def test_affection_alone_and_relationship_ask_alone_both_stay_normal_chat() -> None:
     """Precision-first v1: either signal on its own is ambiguous. Affection without an
     ask is ordinary warmth in a FLIRTING chapter; an ask about relationships in the
