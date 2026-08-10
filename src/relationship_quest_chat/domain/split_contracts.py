@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -102,6 +103,35 @@ FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+
+def turn_assessment_json_schema_for(
+    rules: RelationshipRuleSet, *, include_candidate_id: bool = False
+) -> dict[str, Any]:
+    """Assessment response schema whose reasonCode enum is derived from `rules`.
+
+    The v1 constants above stay byte-frozen for the legacy vocabulary; every new
+    vocabulary generation builds its schema here so prompt version, rule set, and
+    schema can only move together.
+    """
+    base = (
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+        if include_candidate_id
+        else TURN_ASSESSMENT_JSON_SCHEMA
+    )
+    schema = copy.deepcopy(base)
+    schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"] = [
+        rule.code for rule in rules.reason_rules
+    ]
+    return schema
+
+
+TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = turn_assessment_json_schema_for(
+    RelationshipRuleSet.v2()
+)
+FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = (
+    turn_assessment_json_schema_for(RelationshipRuleSet.v2(), include_candidate_id=True)
+)
 
 FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -586,11 +616,14 @@ __all__ = [
     "FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA",
     "FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION",
     "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA",
+    "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
     "TURN_ASSESSMENT_JSON_SCHEMA",
+    "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
     "BeatDialogueGuard",
     "CharacterDialogueValidator",
     "FinalChapterDialogueValidator",
     "SplitOutputValidationError",
     "SplitOutputValidationIssue",
     "TurnAssessmentValidator",
+    "turn_assessment_json_schema_for",
 ]
