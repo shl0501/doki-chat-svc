@@ -154,9 +154,13 @@ class EvaluationArmRuntimeContext:
     model_config_versions: tuple[tuple[str, str], ...]
     r5_generation_context: R5SplitGenerationContext | None = None
     # r5-lineage-only knob (2026-08-10 vocabulary rebalance): which reason vocabulary
-    # this arm's assessor was compiled against. "v2" is a no-op (existing behavior);
-    # "v3" is what tells `run()` below to pair the engine with `RelationshipRuleSet.v2()`
-    # so the runtime recognizes the reason codes a v3-vocabulary assessor can emit.
+    # this arm's assessor was compiled against ("v2" or "v3"). Arm metadata only —
+    # validated in __post_init__ below, but `run()` does not read it. Engine/validator
+    # pairing with `RelationshipRuleSet.v2()` is injected independently via
+    # `SplitChapterLiveEvaluationRunner`'s `relationship_rules` constructor parameter
+    # (cli.py's `_resolve_assessor_vocabulary` resolves both from the same vocabulary
+    # value, arm-independently — this field alone cannot drive that pairing because the
+    # baseline arm never carries an `EvaluationArmRuntimeContext` at all).
     assessor_vocabulary: str = "v2"
 
     def __post_init__(self) -> None:

@@ -975,10 +975,14 @@ def _resolve_assessor_vocabulary(
     What *does* differ by arm is how the v3 body itself gets selected: the candidate's
     `SplitPromptCompiler(assessor_vocabulary=...)` knob routes through the modular
     path (active because `r5_context` is set, so the legacy per-chapter kwargs below
-    are simply never read); the baseline's legacy path reads this chapter's own
-    per-chapter ctor knob instead (Tasks 3-4), so this function resolves that kwarg
-    here and rejects a conflicting explicit --assessor-prompt-version rather than
-    silently overriding or silently ignoring it.
+    are simply never read — an explicit --assessor-prompt-version therefore has no
+    effect there and is rejected rather than silently dropped); the baseline's legacy
+    path reads this chapter's own per-chapter ctor knob instead (Tasks 3-4), so this
+    function resolves that kwarg here and rejects a conflicting explicit
+    --assessor-prompt-version in *either* direction — vocabulary=v3 paired with an
+    explicit non-v3 value, or vocabulary=v2 (the default) paired with an explicit
+    v3-family value — rather than silently overriding or silently pairing a
+    13-code v3 assessor body with the 8-code default validator/rules.
     """
 
     vocabulary = getattr(args, "assessor_vocabulary", "v2")
@@ -986,7 +990,24 @@ def _resolve_assessor_vocabulary(
     assessment_validator = (
         TurnAssessmentValidator(relationship_rules) if relationship_rules is not None else None
     )
+    kwarg_name, default_value, v3_value, args_attr = _BASELINE_ASSESSOR_VERSION_PLAN[
+        chapter_id
+    ]
     if arm_context is not None:
+        # Finding B (2026-08-11 review): the candidate's assessor version comes from
+        # --assessor-vocabulary alone (the modular compile path never reads this
+        # per-chapter kwarg at all), so an explicit --assessor-prompt-version can only
+        # ever be a no-op there. Reject it instead of silently discarding an operator's
+        # explicit choice.
+        if args_attr is not None:
+            explicit_value = getattr(args, args_attr, default_value)
+            if explicit_value != default_value:
+                raise ValueError(
+                    f"--assessor-prompt-version={explicit_value!r} has no effect on "
+                    f"the candidate arm for {chapter_id} — the candidate's assessor "
+                    "body is selected by --assessor-vocabulary alone; drop "
+                    "--assessor-prompt-version or switch to --arm baseline"
+                )
         return _AssessorVocabularyPlan(
             vocabulary=vocabulary,
             display_assessor_version=dict(arm_context.prompt_versions)["ASSESSOR"],
@@ -994,9 +1015,6 @@ def _resolve_assessor_vocabulary(
             assessment_validator=assessment_validator,
             relationship_rules=relationship_rules,
         )
-    kwarg_name, default_value, v3_value, args_attr = _BASELINE_ASSESSOR_VERSION_PLAN[
-        chapter_id
-    ]
     explicit_value = getattr(args, args_attr, default_value) if args_attr else default_value
     if vocabulary == "v3":
         if explicit_value not in (default_value, v3_value):
@@ -1007,6 +1025,20 @@ def _resolve_assessor_vocabulary(
                 "--assessor-prompt-version or drop --assessor-vocabulary v3)"
             )
         resolved_value = v3_value
+    elif explicit_value == v3_value:
+        # Finding A (2026-08-11 review), the reverse-direction hole: an explicit
+        # v3-family --assessor-prompt-version with --assessor-vocabulary left at the
+        # v2 default would compile the 13-code VOCAB_V2 schema/body while pairing it
+        # with the 8-code default validator/rules — any new-code assessment gets
+        # rejected, repaired, and can abort. Only reachable on this branch, because the
+        # compiler ctor now accepts v3-family strings at all (Tasks 3-4).
+        raise ValueError(
+            f"--assessor-prompt-version={explicit_value!r} conflicts with "
+            f"--assessor-vocabulary {vocabulary!r} for {chapter_id} (that prompt "
+            "version is the v3-vocabulary assessor body — pass --assessor-vocabulary "
+            "v3 so the validator and relationship engine pair with it, or choose a "
+            "v2-vocabulary --assessor-prompt-version)"
+        )
     else:
         resolved_value = explicit_value
     return _AssessorVocabularyPlan(

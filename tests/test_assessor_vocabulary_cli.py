@@ -347,6 +347,34 @@ def test_baseline_v3_explicit_and_matching_assessor_prompt_version_is_accepted()
     assert plan.compiler_kwargs["assessor_prompt_version"] == ASSESSOR_PROMPT_VERSION_V3
 
 
+@pytest.mark.parametrize("chapter_id", ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"])
+def test_baseline_v2_explicit_v3_family_assessor_prompt_version_is_rejected(
+    chapter_id: str,
+) -> None:
+    """Finding A (2026-08-11 review), the reverse-direction pairing hole.
+
+    An explicit v3-family --assessor-prompt-version with --assessor-vocabulary left at
+    the "v2" default used to be accepted silently: compiler_kwargs would carry the
+    13-code v3-vocabulary version while assessment_validator/relationship_rules stayed
+    None (8-code default) — any new-code assessment gets rejected by the validator,
+    triggers a repair attempt, and can abort. Only constructible on this branch, since
+    the compiler ctor now accepts v3-family strings at all (Tasks 3-4). ch3 is not
+    parametrized here — `run-some-date-live` has no --assessor-prompt-version flag at
+    all, so this direction is not constructible for it.
+    """
+
+    _, _, _, v3_value, _, _ = _CHAPTER_FIXTURES[chapter_id]
+    args = _args("baseline", "v2")
+    args.assessor_prompt_version = v3_value
+
+    with pytest.raises(ValueError) as error:
+        _resolve_assessor_vocabulary(args, chapter_id=chapter_id, arm_context=None)
+
+    message = str(error.value)
+    assert "--assessor-prompt-version" in message
+    assert "--assessor-vocabulary" in message
+
+
 def test_cli_rejects_a_conflicting_assessor_prompt_version_with_vocabulary_v3(capsys) -> None:
     """The guard fires even in dry-run, because _chapter_arm_summary resolves the plan
     unconditionally — an operator gets told about the conflict before spending a
@@ -370,6 +398,31 @@ def test_cli_rejects_a_conflicting_assessor_prompt_version_with_vocabulary_v3(ca
     assert exit_code == 2
     assert "--assessor-prompt-version" in output["error"]
     assert "--assessor-vocabulary" in output["error"]
+
+
+def test_candidate_arm_rejects_an_explicit_assessor_prompt_version() -> None:
+    """Finding B (2026-08-11 review, minor): the candidate's assessor version comes
+    from --assessor-vocabulary alone — the modular/r5 compile path never reads the
+    per-chapter --assessor-prompt-version kwarg at all, so an explicit value there was
+    silently dropped (the ctor allow-list at least caught garbage strings; a
+    well-formed-but-irrelevant one sailed through unnoticed). Reject it instead.
+    """
+
+    args = _args("candidate", "v2")
+    args.assessor_prompt_version = ASSESSOR_PROMPT_VERSION_V3
+
+    with pytest.raises(ValueError) as error:
+        _chapter_arm_summary(
+            args,
+            chapter_id="FIRST_MEETING_CAFE",
+            baseline_persona_revision="han-seoyun-musical-r4",
+            baseline_prompt_versions={"ASSESSOR": "placeholder-v2"},
+            baseline_label="split-runtime-v2",
+        )
+
+    message = str(error.value)
+    assert "--assessor-prompt-version" in message
+    assert "candidate" in message
 
 
 @pytest.mark.parametrize("arm", ["baseline", "candidate"])
