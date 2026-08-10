@@ -37,6 +37,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -215,14 +216,28 @@ for _chapter_id, _slug in (
 
 def build_missing_local_prompt_blueprints(
     project_root: Path,
+    *,
+    some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    vocabulary: str = "v2",
 ) -> tuple[LocalChatPromptBlueprint, ...]:
-    """Build Task-1 template preimages without importing a Langfuse SDK client."""
+    """Build Task-1 template preimages without importing a Langfuse SDK client.
+
+    The two keyword-only knobs are read by disjoint compile paths, so one shared
+    `SplitPromptCompiler` instance can carry both without cross-contamination:
+    `some_date_assessor_prompt_version` only affects the ch3 **baseline** (r4,
+    legacy `compile_assessment` branch) blueprint below, while `vocabulary` only
+    affects the r5 **candidate** blueprints (`_compile_modular_assessment`). Both
+    default to the current wire, so a no-argument call stays byte-identical.
+    """
 
     personas = LocalPersonaRegistry(project_root / "data" / "personas")
     profiles = LocalRelationshipProfileRegistry(
         project_root / "data" / "relationship_profiles"
     )
-    compiler = SplitPromptCompiler()
+    compiler = SplitPromptCompiler(
+        some_date_assessor_prompt_version=some_date_assessor_prompt_version,
+        assessor_vocabulary=vocabulary,
+    )
     blueprints: list[LocalChatPromptBlueprint] = []
 
     baseline_persona = personas.resolve("han-seoyun-musical-r4")

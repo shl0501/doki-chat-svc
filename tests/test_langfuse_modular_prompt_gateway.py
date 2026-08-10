@@ -275,6 +275,80 @@ def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | 
     ].verify_dialogue(prompt_input=prompt_input, compiled_prompt=compiled)
 
 
+@pytest.mark.parametrize("chapter_id", sorted(CONTRACTS))
+def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -> None:
+    """r5-v2 (assessor-v3-reason-axis-rebalance) must byte-match the local compiler.
+
+    Same rules= threading trap as the legacy ch1/ch2/ch3 mirrors: `_r5_assessor_contract`
+    is vocabulary-aware, but the near-output turn text also needs
+    `rules=RelationshipRuleSet.v2()`, sourced from `SplitPromptCompiler`'s own
+    `_assessor_vocabulary` — not the ctor's unrelated per-chapter legacy knobs. Only the
+    ASSESSOR role varies with vocabulary (dialogue/final have no v3 variant yet), so this
+    parametrizes chapters, not roles.
+    """
+
+    definitions = build_repository_modular_prompt_definitions(
+        project_root=PROJECT_ROOT,
+        primary_label="persona-r5-assessor-v2-candidate",
+        vocabulary="v3",
+    )
+    assessor_definition = next(
+        definition
+        for definition in definitions
+        if definition.kind is SplitPromptKind.ASSESSOR
+        and definition.config["chapterId"] == chapter_id
+    )
+    assessor_text = "\n".join(
+        part.get("content", "") for part in assessor_definition.prompt
+    )
+    assert "FLIRTATIOUS_TENSION" in assessor_text
+    assert assessor_definition.prompt_version.endswith("-r5-v2")
+
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseModularPromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="persona-r5-assessor-v2-candidate",
+        vocabulary="v3",
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="persona-r5-assessor-v2-candidate",
+        vocabulary="v3",
+    )
+    contract = CONTRACTS[chapter_id]
+    assets = load_chapter_assets(chapter_id)
+    profile = _profile(chapter_id)
+    common = {
+        "chapter_id": chapter_id,
+        "scene_key": contract.scene_key,
+        "meeting_context": (
+            MeetingContext.ARRANGED_INTRODUCTION if chapter_id == "FIRST_MEETING_CAFE" else None
+        ),
+        "history": _history(),
+        "prior_chapter_transcripts": _prior(chapter_id),
+    }
+    assessment_input = AssessmentPromptInput(
+        current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
+        character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
+        **common,
+    )
+    compiled = SplitPromptCompiler(assessor_vocabulary="v3").compile_assessment(
+        persona=_persona(),
+        relationship_profile=profile,
+        prompt_input=assessment_input,
+        contract=contract,
+        assets=assets,
+    )
+
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in compiled.messages[-1].content
+
+    key = ArmPromptKey("candidate", chapter_id, SplitPromptKind.ASSESSOR)
+    assert bindings[key].prompt_version == compiled.prompt_version
+    bindings[key].verify_assessment(prompt_input=assessment_input, compiled_prompt=compiled)
+
+
 def test_modular_binding_rejects_profile_persona_transcript_or_wire_drift() -> None:
     _, bindings = _bindings()
     contract = CONTRACTS["SOME_DATE_YAJANG"]

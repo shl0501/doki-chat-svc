@@ -14,6 +14,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
+    ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -179,3 +180,61 @@ def test_split_sync_is_idempotent_and_all_remote_compilations_match_local_wire()
     assert [result.status for result in unchanged] == ["UNCHANGED"] * 3
     assert len(client.create_calls) == 3
     assert client.flush_count == 2
+
+
+def test_split_assessor_v3_candidate_binding_round_trips() -> None:
+    """v3 (assessor-v3-reason-axis-rebalance) must byte-match the local compiler.
+
+    Guards the known trap: the mirror's assessor system message swaps to
+    `_assessor_contract_v3()`, but the near-output turn text also has to receive
+    `rules=RelationshipRuleSet.v2()` — a mirror that forgets `rules=` renders the
+    bootstrap() matrix at the end while the local compiler renders v2(), so this
+    round trip would fail on the last message alone even though the header prose
+    already contains the new vocabulary.
+    """
+
+    definitions = build_repository_split_prompt_definitions(
+        project_root=PROJECT_ROOT,
+        primary_label="split-assessor-v3-candidate",
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3,
+    )
+    assessor_definition = next(
+        definition for definition in definitions if definition.kind is SplitPromptKind.ASSESSOR
+    )
+    assessor_text = "\n".join(
+        message.get("content", "") for message in assessor_definition.prompt
+    )
+    assert "FLIRTATIOUS_TENSION" in assessor_text
+
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseSplitPromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="split-assessor-v3-candidate",
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3,
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="split-assessor-v3-candidate",
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3,
+    )
+    prompt_input = AssessmentPromptInput(
+        chapter_id="FIRST_MEETING_CAFE",
+        scene_key="CAFE_FIRST_MEETING",
+        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        history=_history(),
+        current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
+        character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
+    )
+    compiled = SplitPromptCompiler(
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+
+    # Discriminating for the rules= threading trap: the near-output matrix (last
+    # message), not just the static contract prose, must carry the rebalanced set.
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in compiled.messages[-1].content
+
+    binding = bindings[SplitPromptKind.ASSESSOR]
+    assert binding.prompt_version == ASSESSOR_PROMPT_VERSION_V3
+    binding.verify_assessment(prompt_input=prompt_input, compiled_prompt=compiled)

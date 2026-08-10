@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -132,6 +133,67 @@ def test_some_date_fake_sync_is_idempotent_and_all_roles_match_local_wire() -> N
     assert [result.status for result in created] == ["CREATED"] * 3
     assert [result.status for result in unchanged] == ["UNCHANGED"] * 3
     assert len(client.create_calls) == 3
+
+
+def test_some_date_assessor_v2_candidate_binding_round_trips() -> None:
+    """Ch3's rebalance keeps the historical "v2" name (no v1/v2 meaningfulness split
+    existed to react against, see split.py's SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    docstring) — it is the same assessor-v3-reason-axis-rebalance wire as ch1/ch2's v3.
+
+    `build_repository_some_date_prompt_definitions` had no assessor-version parameter
+    before this test; this also proves the new parameter threads all the way through
+    `build_missing_local_prompt_blueprints` to `SplitPromptCompiler` without disturbing
+    the baseline (r4) blueprint's unrelated arm/chapter identity.
+    """
+
+    definitions = build_repository_some_date_prompt_definitions(
+        project_root=PROJECT_ROOT,
+        primary_label="some-date-assessor-v2-candidate",
+        assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    )
+    assessor_definition = next(
+        definition for definition in definitions if definition.kind is SplitPromptKind.ASSESSOR
+    )
+    assessor_text = "\n".join(
+        message.get("content", "") for message in assessor_definition.prompt
+    )
+    assert "FLIRTATIOUS_TENSION" in assessor_text
+
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseSomeDatePromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="some-date-assessor-v2-candidate",
+        assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="some-date-assessor-v2-candidate",
+        assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    )
+    prompt_input = AssessmentPromptInput(
+        chapter_id=CONTRACT.chapter_id,
+        scene_key=CONTRACT.scene_key,
+        meeting_context=None,
+        history=_history(),
+        current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
+        character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
+    )
+    compiled = SplitPromptCompiler(
+        some_date_assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=prompt_input,
+        contract=CONTRACT,
+        assets=ASSETS,
+    )
+
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in compiled.messages[-1].content
+
+    binding = bindings[SplitPromptKind.ASSESSOR]
+    assert binding.prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    binding.verify_assessment(prompt_input=prompt_input, compiled_prompt=compiled)
 
 
 def test_some_date_remote_template_or_config_drift_is_rejected() -> None:

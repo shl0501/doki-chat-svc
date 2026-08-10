@@ -20,6 +20,7 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -159,6 +160,64 @@ def test_first_date_assessor_v2_candidate_binding_round_trips() -> None:
 
     binding = bindings[SplitPromptKind.ASSESSOR]
     assert binding.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    binding.verify_assessment(prompt_input=prompt_input, compiled_prompt=compiled)
+
+
+def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
+    """v3 (assessor-v3-reason-axis-rebalance) must byte-match the local compiler.
+
+    Same rules= threading trap as ch1 (see the ch1 mirror's v3 test docstring):
+    `_first_date_assessor_contract(..., version=...)` is already version-aware, but
+    the near-output turn text also needs `rules=RelationshipRuleSet.v2()`.
+    """
+
+    definitions = build_repository_first_date_prompt_definitions(
+        project_root=PROJECT_ROOT,
+        primary_label="first-date-assessor-v3-candidate",
+        assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    )
+    assessor_definition = next(
+        definition for definition in definitions if definition.kind is SplitPromptKind.ASSESSOR
+    )
+    assessor_text = "\n".join(
+        message.get("content", "") for message in assessor_definition.prompt
+    )
+    assert "FLIRTATIOUS_TENSION" in assessor_text
+
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseFirstDatePromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="first-date-assessor-v3-candidate",
+        assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="first-date-assessor-v3-candidate",
+        assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    )
+    prompt_input = AssessmentPromptInput(
+        chapter_id=_CONTRACT.chapter_id,
+        scene_key=_CONTRACT.scene_key,
+        meeting_context=None,
+        history=_history(),
+        current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
+        character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
+    )
+    compiled = SplitPromptCompiler(
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=prompt_input,
+        contract=_CONTRACT,
+        assets=_ASSETS,
+    )
+
+    assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in compiled.messages[-1].content
+
+    binding = bindings[SplitPromptKind.ASSESSOR]
+    assert binding.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
     binding.verify_assessment(prompt_input=prompt_input, compiled_prompt=compiled)
 
 

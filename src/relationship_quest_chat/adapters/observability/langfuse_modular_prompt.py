@@ -302,10 +302,12 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_MODULAR_PROMPT_LABEL,
+        vocabulary: str = "v2",
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         definitions = build_repository_modular_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            vocabulary=vocabulary,
         )
         return self._sync_definitions(definitions, label=label)
 
@@ -315,6 +317,7 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         project_root: Path,
         label: str = DEFAULT_MODULAR_PROMPT_LABEL,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        vocabulary: str = "v2",
     ) -> dict[ArmPromptKey, ModularPromptBinding]:
         """Resolve the nine candidate bindings for the policy this run will use.
 
@@ -322,6 +325,11 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         placeholder simply expands to nothing when there is no memory — so a
         controlled memory-free arm verifies against the same managed prompt. Prompt
         content stays pinned by the prior-archive id/digest/count comparison.
+
+        `vocabulary` must match whatever `sync_all` synced for this label — it
+        re-derives the same candidate blueprint index (Task 5's
+        `_r5_assessor_contract(vocabulary=...)` knob) so `_key_for_definition` below
+        matches definitions against blueprints built with the identical assessor body.
         """
 
         if carryover_policy not in CARRYOVER_POLICIES:
@@ -331,8 +339,9 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         definitions = build_repository_modular_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            vocabulary=vocabulary,
         )
-        blueprints = _candidate_blueprint_index(project_root)
+        blueprints = _candidate_blueprint_index(project_root, vocabulary=vocabulary)
         personas = LocalPersonaRegistry(project_root / "data" / "personas")
         profiles = LocalRelationshipProfileRegistry(project_root / "data" / "relationship_profiles")
         persona = personas.resolve("han-seoyun-musical-r5")
@@ -384,7 +393,16 @@ def build_repository_modular_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_MODULAR_PROMPT_LABEL,
+    vocabulary: str = "v2",
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
+    """Build the nine r5 candidate definitions.
+
+    `vocabulary="v2"` (default) is the current r5-v1 wire, byte-unchanged from before
+    this parameter existed. `vocabulary="v3"` swaps in the rebalanced (r5-v2) ASSESSOR
+    body via `_r5_assessor_contract(vocabulary=...)` (Task 5) — dialogue and final have
+    no vocabulary variant, so only the three ASSESSOR definitions actually change.
+    """
+
     if not primary_label.strip() or primary_label.strip() == "production":
         raise LangfuseSplitPromptError("modular prompts require a non-production candidate label")
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
@@ -393,7 +411,7 @@ def build_repository_modular_prompt_definitions(
     profiles = LocalRelationshipProfileRegistry(project_root / "data" / "relationship_profiles")
     models = LocalModelConfigRegistry(project_root / "data" / "models")
     definitions: list[RepositorySplitPromptDefinition] = []
-    for key, blueprint in _candidate_blueprint_index(project_root).items():
+    for key, blueprint in _candidate_blueprint_index(project_root, vocabulary=vocabulary).items():
         contract = _CHAPTER_CONTRACTS[key.chapter_id]
         profile = profiles.resolve(_PROFILE_REVISIONS[key.chapter_id])
         model = models.resolve(blueprint.model_config_version)
@@ -483,10 +501,14 @@ def build_arm_prompt_binding_index(
 
 def _candidate_blueprint_index(
     project_root: Path,
+    *,
+    vocabulary: str = "v2",
 ) -> dict[ArmPromptKey, LocalChatPromptBlueprint]:
     candidates = tuple(
         blueprint
-        for blueprint in build_missing_local_prompt_blueprints(project_root)
+        for blueprint in build_missing_local_prompt_blueprints(
+            project_root, vocabulary=vocabulary
+        )
         if blueprint.key.arm == "candidate"
     )
     if len(candidates) != 9:
