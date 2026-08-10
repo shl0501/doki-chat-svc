@@ -11,7 +11,10 @@ from relationship_quest_chat.domain.split_contracts import (
     turn_assessment_json_schema_for,
 )
 
+# Capture legacyv1 constants' state after imports complete but before tests run.
+# These snapshots prove that schema-generation (deepcopy) didn't corrupt the originals.
 _V1_SNAPSHOT = copy.deepcopy(TURN_ASSESSMENT_JSON_SCHEMA)
+_FIRST_DATE_V1_SNAPSHOT = copy.deepcopy(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA)
 
 
 def _reason_enum(schema: dict) -> list[str]:
@@ -31,10 +34,53 @@ def test_vocab_v2_schema_lists_all_thirteen_codes() -> None:
         assert new in codes
 
 
-def test_legacy_schema_object_is_untouched() -> None:
-    # 확장 스키마 생성이 v1 상수를 변형(shared-reference mutation)하지 않는다.
+def test_legacy_ch1_schema_object_is_untouched() -> None:
+    """Proves TURN_ASSESSMENT_JSON_SCHEMA (ch1 v1 legacy) stays byte-frozen.
+
+    The snapshot alone would be insufficient: if deepcopy were ever removed from
+    turn_assessment_json_schema_for(), the snapshot would capture the already-
+    corrupted state and == would pass trivially. Only a hardcoded assertion against
+    the immutable v1 vocabulary can discriminate — if mutation occurred, the enum
+    would have 13 codes instead of 8, and this assertion would fail.
+    """
+    # Snapshot sanity check (shared-reference mutation detector)
     assert TURN_ASSESSMENT_JSON_SCHEMA == _V1_SNAPSHOT
-    assert len(_reason_enum(TURN_ASSESSMENT_JSON_SCHEMA)) == 8
+
+    # Hardcoded v1 vocabulary — the actual discriminating proof
+    v1_codes = [
+        "SHARED_INTEREST",
+        "RESPECTFUL_CURIOSITY",
+        "EMPATHETIC_RESPONSE",
+        "THOUGHTFUL_SELF_DISCLOSURE",
+        "THOUGHTFUL_PROPOSAL",
+        "PLAYFUL_BANTER",
+        "GENERIC_COMPLIMENT",
+        "PRESSURE_OR_HOSTILITY",
+    ]
+    assert _reason_enum(TURN_ASSESSMENT_JSON_SCHEMA) == v1_codes
+
+
+def test_legacy_ch2_schema_object_is_untouched() -> None:
+    """Proves FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA (ch2 v1 legacy) stays byte-frozen.
+
+    Like test_legacy_ch1_schema_object_is_untouched, this uses hardcoded v1 vocabulary
+    as the discriminating proof. A snapshot alone would not catch deepcopy omission.
+    """
+    # Snapshot sanity check (shared-reference mutation detector)
+    assert FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA == _FIRST_DATE_V1_SNAPSHOT
+
+    # Hardcoded v1 vocabulary — the actual discriminating proof (same 8 codes as ch1)
+    v1_codes = [
+        "SHARED_INTEREST",
+        "RESPECTFUL_CURIOSITY",
+        "EMPATHETIC_RESPONSE",
+        "THOUGHTFUL_SELF_DISCLOSURE",
+        "THOUGHTFUL_PROPOSAL",
+        "PLAYFUL_BANTER",
+        "GENERIC_COMPLIMENT",
+        "PRESSURE_OR_HOSTILITY",
+    ]
+    assert _reason_enum(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA) == v1_codes
 
 
 def test_first_date_vocab_v2_keeps_candidate_id_extension() -> None:
