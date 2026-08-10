@@ -31,6 +31,16 @@ def test_matrix_renders_v2_rule_set_with_new_codes() -> None:
 def test_v3_contract_carries_new_vocabulary_and_rules() -> None:
     text = _assessor_contract_v3()
     assert text.startswith("[TURN_ASSESSOR: first-meeting-turn-assessor-v3]")
+    # 파생 "이유 목록"(_reason_vocabulary_lines(RelationshipRuleSet.v2())) 자체가 실제로
+    # 본문에 포함됐는지 판별한다. 아래 신규 사유 5개·상호성·우선순위 규칙 assertion만으로는
+    # 이 파생 호출이 누락돼도 여전히 통과한다 — 신규 5개 코드와 "되받"/"직전 턴"/
+    # "TRUST 축을 우선"은 전부 _V3_NEW_REASON_RULES·_V3_AXIS_PRIORITY_RULES 산문에만 있어도
+    # 나온다. "이유와 최대 크기"는 _reason_vocabulary_lines()가 항상 붙이는 고정 라벨이고,
+    # THOUGHTFUL_PROPOSAL은 v1 전용 코드로 이 산문 블록 어디에도 등장하지 않아(직접 확인:
+    # SHARED_INTEREST는 산문의 "SHARED_INTEREST_DISCOVERED" flag 후보 문구에 부분문자열로도
+    # 걸리므로 판별력이 없다 — 대신 THOUGHTFUL_PROPOSAL을 쓴다) 파생 목록에서만 올 수 있다.
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
     # 신규 사유 5개가 이유 목록에 있다.
     for code in (
         "SINCERE_COMPLIMENT",
