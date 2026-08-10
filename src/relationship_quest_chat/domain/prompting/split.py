@@ -61,6 +61,7 @@ from relationship_quest_chat.domain.split_contracts import (
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
     TURN_ASSESSMENT_JSON_SCHEMA,
     TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
     TURN_ASSESSMENT_SCHEMA_VERSION,
@@ -75,13 +76,17 @@ FINAL_DIALOGUE_PROMPT_VERSION = "first-meeting-final-dialogue-writer-v1"
 FIRST_DATE_DIALOGUE_PROMPT_VERSION = "first-date-dialogue-writer-v1"
 FIRST_DATE_ASSESSOR_PROMPT_VERSION = "first-date-turn-assessor-v1"
 FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-v2"
+FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3 = "first-date-turn-assessor-v3"
 FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION = "first-date-final-dialogue-writer-v1"
 
-# Ch3 (`SOME_DATE_YAJANG`). No v1/v2 split: the two over-credit rules ch2 learned in the
-# 2026-08-06 live sweep are part of this assessor's first wire, so there is nothing to
-# A/B against here.
+# Ch3 (`SOME_DATE_YAJANG`). No v1/v2 split for the *meaningfulness discipline*: the two
+# over-credit rules ch2 learned in the 2026-08-06 live sweep are part of this assessor's
+# first wire, so there is nothing to A/B against for that specific concern. `_V2` below
+# is the unrelated 2026-08-10 reason-axis rebalance (design spec
+# assessor-v3-reason-axis-rebalance) that both ch2 and ch3 receive as a real second wire.
 SOME_DATE_DIALOGUE_PROMPT_VERSION = "some-date-dialogue-writer-v1"
 SOME_DATE_ASSESSOR_PROMPT_VERSION = "some-date-turn-assessor-v1"
+SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 = "some-date-turn-assessor-v2"
 SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION = "some-date-final-dialogue-writer-v1"
 
 R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION = "first-meeting-dialogue-writer-r5-v1"
@@ -215,6 +220,7 @@ class SplitPromptCompiler:
         first_date_assessor_prompt_version: str = (
             DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
         ),
+        some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
@@ -227,13 +233,23 @@ class SplitPromptCompiler:
         if first_date_assessor_prompt_version not in {
             FIRST_DATE_ASSESSOR_PROMPT_VERSION,
             FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+            FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
         }:
             raise ValueError(
                 "unsupported first-date assessor prompt version: "
                 f"{first_date_assessor_prompt_version}"
             )
+        if some_date_assessor_prompt_version not in {
+            SOME_DATE_ASSESSOR_PROMPT_VERSION,
+            SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        }:
+            raise ValueError(
+                "unsupported some-date assessor prompt version: "
+                f"{some_date_assessor_prompt_version}"
+            )
         self._assessor_prompt_version = assessor_prompt_version
         self._first_date_assessor_prompt_version = first_date_assessor_prompt_version
+        self._some_date_assessor_prompt_version = some_date_assessor_prompt_version
 
     def compile_dialogue(
         self,
@@ -357,16 +373,25 @@ class SplitPromptCompiler:
             assessor_contract_text = _first_date_assessor_contract(
                 chapter_assets, version=assessor_prompt_version
             )
-            response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
-            matrix_rules = RelationshipRuleSet.bootstrap()
+            if assessor_prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3:
+                response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+                matrix_rules = RelationshipRuleSet.v2()
+            else:
+                response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+                matrix_rules = RelationshipRuleSet.bootstrap()
         elif contract.dialogue_policy_id == "some-date-v1":
-            # No ctor knob: this chapter pins a single assessor wire, so its version
-            # string can never name two different prompts.
-            assessor_prompt_version = SOME_DATE_ASSESSOR_PROMPT_VERSION
-            assessor_contract_text = _some_date_assessor_contract()
-            # Ch3 has no OPTION_SELECTED, so the base schema (no `candidateId`) applies.
-            response_schema = TURN_ASSESSMENT_JSON_SCHEMA
-            matrix_rules = RelationshipRuleSet.bootstrap()
+            assessor_prompt_version = self._some_date_assessor_prompt_version
+            assessor_contract_text = _some_date_assessor_contract(
+                version=assessor_prompt_version
+            )
+            # Ch3 has no OPTION_SELECTED in either version, so the base schema family
+            # (no `candidateId`) applies — only the reasonCode vocabulary widens under v2.
+            if assessor_prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2:
+                response_schema = TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+                matrix_rules = RelationshipRuleSet.v2()
+            else:
+                response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+                matrix_rules = RelationshipRuleSet.bootstrap()
         else:
             raise ValueError(
                 f"unsupported dialogue policy id: {contract.dialogue_policy_id}"
@@ -1060,7 +1085,10 @@ def _first_date_assessor_contract(
 
     v2 additionally pins the two over-credit classes the 2026-08-06 live sweep exposed
     (scene-logistics questions counted as RESPECTFUL_CURIOSITY, repeated one-tone
-    exclamations split into multiple reason families) to 무변화.
+    exclamations split into multiple reason families) to 무변화. v3 keeps that v2
+    discipline block verbatim and layers the 2026-08-10 reason-axis rebalance (rule set
+    v2: 5 new reason codes + axis-priority guidance) on top of it — see
+    docs/superpowers/specs/2026-08-10-assessor-v3-reason-axis-rebalance-design.md.
     """
     candidates = _format_activity_candidates(assets.activity_candidates)
     discipline = (
@@ -1074,6 +1102,23 @@ def _first_date_assessor_contract(
             "때만 새 impact다.\n"
         )
     )
+    if version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3:
+        reason_vocabulary = (
+            _reason_vocabulary_lines(RelationshipRuleSet.v2())
+            + _V3_NEW_REASON_RULES
+            + _V3_AXIS_PRIORITY_RULES
+        )
+    else:
+        reason_vocabulary = (
+            "- 이유와 최대 크기: SHARED_INTEREST(UP, FAMILIARITY|COMFORT|ATTRACTION, MEDIUM), "
+            "RESPECTFUL_CURIOSITY(UP, FAMILIARITY|TRUST|COMFORT, MEDIUM), "
+            "EMPATHETIC_RESPONSE(UP, TRUST|COMFORT, MEDIUM), "
+            "THOUGHTFUL_SELF_DISCLOSURE(UP, FAMILIARITY|TRUST, LARGE), "
+            "THOUGHTFUL_PROPOSAL(UP, FAMILIARITY|ATTRACTION, LARGE), "
+            "PLAYFUL_BANTER(UP, COMFORT|ATTRACTION, MEDIUM), "
+            "GENERIC_COMPLIMENT(UP, ATTRACTION, SMALL), "
+            "PRESSURE_OR_HOSTILITY(DOWN, TRUST|COMFORT|ATTRACTION, LARGE).\n"
+        )
     return (
         f"[TURN_ASSESSOR: {version}]\n"
         "너는 대사를 쓰는 작가가 아니라 이미 커밋된 현재 한 턴의 의미를 분류하는 평가자다. "
@@ -1086,14 +1131,7 @@ def _first_date_assessor_contract(
         "[RELATIONSHIP_EVIDENCE]\n"
         "- impact는 현재 사용자 발화가 캐릭터 관계에 준 영향만 평가한다. 캐릭터가 잘 답한 것을 "
         "사용자 공으로 평가하지 않는다. evidence는 현재 userMessage의 정확한 부분문자열이다.\n"
-        "- 이유와 최대 크기: SHARED_INTEREST(UP, FAMILIARITY|COMFORT|ATTRACTION, MEDIUM), "
-        "RESPECTFUL_CURIOSITY(UP, FAMILIARITY|TRUST|COMFORT, MEDIUM), "
-        "EMPATHETIC_RESPONSE(UP, TRUST|COMFORT, MEDIUM), "
-        "THOUGHTFUL_SELF_DISCLOSURE(UP, FAMILIARITY|TRUST, LARGE), "
-        "THOUGHTFUL_PROPOSAL(UP, FAMILIARITY|ATTRACTION, LARGE), "
-        "PLAYFUL_BANTER(UP, COMFORT|ATTRACTION, MEDIUM), "
-        "GENERIC_COMPLIMENT(UP, ATTRACTION, SMALL), "
-        "PRESSURE_OR_HOSTILITY(DOWN, TRUST|COMFORT|ATTRACTION, LARGE).\n"
+        f"{reason_vocabulary}"
         "- 일상 정보·짧은 수긍·근거 없는 호의는 무변화가 기본이다. 독립된 효과가 명확하지 "
         "않으면 가장 지배적인 impact 하나만 쓴다.\n"
         f"{discipline}"
@@ -1114,17 +1152,39 @@ def _first_date_assessor_contract(
     )
 
 
-def _some_date_assessor_contract() -> str:
+def _some_date_assessor_contract(
+    version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
+) -> str:
     """Same skeleton as `_assessor_contract()`; `[TOPIC_EVIDENCE]` is ch3's own.
 
     Two differences from ch1's v1 are deliberate and present from this wire's birth
     rather than deferred to a v2: the meaningfulness discipline ch2's 2026-08-06 live
     sweep produced (scene-logistics questions and repeated one-tone reactions are
     무변화), and the yajang-specific version of the same trap — pouring, toasting, and
-    pacing talk are scene operation, not curiosity about the person.
+    pacing talk are scene operation, not curiosity about the person. v2 (2026-08-10) is
+    a real second wire on top of that unchanged v1 body: it layers the reason-axis
+    rebalance (rule set v2: 5 new reason codes + axis-priority guidance) — see
+    docs/superpowers/specs/2026-08-10-assessor-v3-reason-axis-rebalance-design.md.
     """
+    if version == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2:
+        reason_vocabulary = (
+            _reason_vocabulary_lines(RelationshipRuleSet.v2())
+            + _V3_NEW_REASON_RULES
+            + _V3_AXIS_PRIORITY_RULES
+        )
+    else:
+        reason_vocabulary = (
+            "- 이유와 최대 크기: SHARED_INTEREST(UP, FAMILIARITY|COMFORT|ATTRACTION, MEDIUM), "
+            "RESPECTFUL_CURIOSITY(UP, FAMILIARITY|TRUST|COMFORT, MEDIUM), "
+            "EMPATHETIC_RESPONSE(UP, TRUST|COMFORT, MEDIUM), "
+            "THOUGHTFUL_SELF_DISCLOSURE(UP, FAMILIARITY|TRUST, LARGE), "
+            "THOUGHTFUL_PROPOSAL(UP, FAMILIARITY|ATTRACTION, LARGE), "
+            "PLAYFUL_BANTER(UP, COMFORT|ATTRACTION, MEDIUM), "
+            "GENERIC_COMPLIMENT(UP, ATTRACTION, SMALL), "
+            "PRESSURE_OR_HOSTILITY(DOWN, TRUST|COMFORT|ATTRACTION, LARGE).\n"
+        )
     return (
-        f"[TURN_ASSESSOR: {SOME_DATE_ASSESSOR_PROMPT_VERSION}]\n"
+        f"[TURN_ASSESSOR: {version}]\n"
         "너는 대사를 쓰는 작가가 아니라 이미 커밋된 현재 한 턴의 의미를 분류하는 평가자다. "
         "이전 대화는 현재 발화의 맥락·사과·반복 여부를 해석하는 데만 사용한다. 누적 점수, "
         "챕터 결과, 고백 성립 여부를 만들지 않는다.\n\n"
@@ -1135,14 +1195,7 @@ def _some_date_assessor_contract() -> str:
         "[RELATIONSHIP_EVIDENCE]\n"
         "- impact는 현재 사용자 발화가 캐릭터 관계에 준 영향만 평가한다. 캐릭터가 잘 답한 것을 "
         "사용자 공으로 평가하지 않는다. evidence는 현재 userMessage의 정확한 부분문자열이다.\n"
-        "- 이유와 최대 크기: SHARED_INTEREST(UP, FAMILIARITY|COMFORT|ATTRACTION, MEDIUM), "
-        "RESPECTFUL_CURIOSITY(UP, FAMILIARITY|TRUST|COMFORT, MEDIUM), "
-        "EMPATHETIC_RESPONSE(UP, TRUST|COMFORT, MEDIUM), "
-        "THOUGHTFUL_SELF_DISCLOSURE(UP, FAMILIARITY|TRUST, LARGE), "
-        "THOUGHTFUL_PROPOSAL(UP, FAMILIARITY|ATTRACTION, LARGE), "
-        "PLAYFUL_BANTER(UP, COMFORT|ATTRACTION, MEDIUM), "
-        "GENERIC_COMPLIMENT(UP, ATTRACTION, SMALL), "
-        "PRESSURE_OR_HOSTILITY(DOWN, TRUST|COMFORT|ATTRACTION, LARGE).\n"
+        f"{reason_vocabulary}"
         "- 일상 정보·짧은 수긍·근거 없는 호의는 무변화가 기본이다. 독립된 효과가 명확하지 "
         "않으면 가장 지배적인 impact 하나만 쓴다.\n"
         "- 주문·자리·계산·막차 확인, 잔을 채우거나 건배를 제안하는 말 같은 장면 운영 질문과 "
@@ -1359,10 +1412,12 @@ __all__ = [
     "FINAL_DIALOGUE_PROMPT_VERSION",
     "FIRST_DATE_ASSESSOR_PROMPT_VERSION",
     "FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2",
+    "FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3",
     "FIRST_DATE_DIALOGUE_PROMPT_VERSION",
     "FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION",
     "SHOW_BEGINS_TURN_BLOCKS",
     "SOME_DATE_ASSESSOR_PROMPT_VERSION",
+    "SOME_DATE_ASSESSOR_PROMPT_VERSION_V2",
     "SOME_DATE_DIALOGUE_PROMPT_VERSION",
     "SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION",
     "AssessmentPromptInput",

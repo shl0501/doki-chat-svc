@@ -62,3 +62,53 @@ def test_v2_contract_text_is_unchanged() -> None:
     text = _assessor_contract()
     assert "FLIRTATIOUS_TENSION" not in text
     assert ASSESSOR_PROMPT_VERSION_V2 != ASSESSOR_PROMPT_VERSION_V3
+
+
+def test_first_date_v3_keeps_v2_discipline_and_adds_new_vocabulary() -> None:
+    from relationship_quest_chat.domain.chapter.contract import first_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import (
+        FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+        _first_date_assessor_contract,
+    )
+
+    assets = load_chapter_assets(first_date_contract().chapter_id)
+    text = _first_date_assessor_contract(assets, version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3)
+    assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-v3]")
+    # v2의 과대 credit 무변화 규칙 2종은 문구 그대로 유지된다.
+    assert "장면 운영 질문" in text
+    assert "들뜬 감탄이 반복되면" in text
+    # 신규 어휘·규칙. FLIRTATIOUS_TENSION/"TRUST 축을 우선"만으로는 판별력이 없다 — 둘 다
+    # _V3_NEW_REASON_RULES/_V3_AXIS_PRIORITY_RULES 산문에만 있어도 나온다(Task 3 리뷰에서
+    # 발견된 함정과 동일 클래스). "이유와 최대 크기"(파생 헬퍼의 고정 라벨)와
+    # THOUGHTFUL_PROPOSAL(v1 전용 코드로 산문 어디에도 없음 — SHARED_INTEREST는
+    # "SHARED_INTEREST_DISCOVERED" flag 후보 문구와 겹쳐 판별력이 없다)로
+    # `_reason_vocabulary_lines(RelationshipRuleSet.v2())` 호출 자체가 실제로 일어났는지
+    # 판별한다.
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
+    assert "FLIRTATIOUS_TENSION" in text
+    assert "TRUST 축을 우선" in text
+
+
+def test_some_date_v2_adds_new_vocabulary() -> None:
+    from relationship_quest_chat.domain.prompting.split import (
+        SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        _some_date_assessor_contract,
+    )
+
+    text = _some_date_assessor_contract(version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2)
+    assert text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-v2]")
+    # 파생 이유 목록 호출 자체의 판별자(근거는 ch2 v3 테스트와 동일).
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
+    assert "BOUNDARY_RESPECT" in text
+    assert "되받" in text
+
+
+def test_some_date_v1_contract_is_unchanged() -> None:
+    from relationship_quest_chat.domain.prompting.split import _some_date_assessor_contract
+
+    text = _some_date_assessor_contract()
+    assert text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-v1]")
+    assert "FLIRTATIOUS_TENSION" not in text
