@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V2,
     ASSESSOR_PROMPT_VERSION_V3,
@@ -7,6 +11,8 @@ from relationship_quest_chat.domain.prompting.split import (
     _reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 # v2 프롬프트가 렌더하는 매트릭스의 첫 줄(직접 스냅샷) — 파라미터화 후에도 v1 rule set
 # 렌더 결과가 byte-불변임을 고정한다.
@@ -112,3 +118,192 @@ def test_some_date_v1_contract_is_unchanged() -> None:
     text = _some_date_assessor_contract()
     assert text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-v1]")
     assert "FLIRTATIOUS_TENSION" not in text
+
+
+# ---------------------------------------------------------------------------
+# Task 5 — r5 lineage: `_r5_assessor_contract(policy_id, assets, *, vocabulary=...)`
+#
+# `vocabulary="v2"` (default) is the CURRENT wire: rule-set v1 reason vocabulary, the
+# v2-era prompt bodies, r5-v1 names — byte-unchanged from before this knob existed.
+# `vocabulary="v3"` is the REBALANCED wire: rule-set v2, v3-family bodies, r5-v2 names.
+# The vocabulary label and the prompt-version/rule-set numbers deliberately do not line
+# up (see `_r5_assessor_contract` docstring) — tests below spell out the actual string
+# each time rather than relying on the label to "look right".
+# ---------------------------------------------------------------------------
+
+
+def test_r5_assessor_v3_vocabulary_gets_r5_v2_version_string() -> None:
+    from relationship_quest_chat.domain.chapter.contract import first_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
+
+    assets = load_chapter_assets(first_date_contract().chapter_id)
+    text, schema = _r5_assessor_contract("first-date-v1", assets, vocabulary="v3")
+    assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-r5-v2]")
+    assert "FLIRTATIOUS_TENSION" in text
+    # Discriminating (Task 3/4 review lesson): "FLIRTATIOUS_TENSION"/"TRUST 축을 우선"
+    # alone can pass even if `_reason_vocabulary_lines(RelationshipRuleSet.v2())` never
+    # ran, because _V3_NEW_REASON_RULES/_V3_AXIS_PRIORITY_RULES prose also contains them.
+    # "이유와 최대 크기" is the derived helper's fixed label and THOUGHTFUL_PROPOSAL is a
+    # v1-only code absent from that prose, so both only appear if the derived call fired.
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
+    codes = schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"]
+    assert "FLIRTATIOUS_TENSION" in codes
+
+
+def test_r5_assessor_default_vocabulary_is_unchanged() -> None:
+    from relationship_quest_chat.domain.chapter.contract import first_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
+
+    assets = load_chapter_assets(first_date_contract().chapter_id)
+    text, schema = _r5_assessor_contract("first-date-v1", assets)
+    assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-r5-v1]")
+    assert "FLIRTATIOUS_TENSION" not in text
+    codes = schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"]
+    assert "FLIRTATIOUS_TENSION" not in codes
+
+
+def test_r5_assessor_v3_vocabulary_first_meeting_gets_r5_v2_version_string() -> None:
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
+
+    assets = load_chapter_assets(first_meeting_contract().chapter_id)
+    text, schema = _r5_assessor_contract("first-meeting-v1", assets, vocabulary="v3")
+    assert text.startswith("[TURN_ASSESSOR: first-meeting-turn-assessor-r5-v2]")
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
+    assert "FLIRTATIOUS_TENSION" in text
+    codes = schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"]
+    assert "FLIRTATIOUS_TENSION" in codes
+
+    default_text, default_schema = _r5_assessor_contract("first-meeting-v1", assets)
+    assert default_text.startswith("[TURN_ASSESSOR: first-meeting-turn-assessor-r5-v1]")
+    assert "FLIRTATIOUS_TENSION" not in default_text
+    default_codes = default_schema["properties"]["impacts"]["items"]["properties"][
+        "reasonCode"
+    ]["enum"]
+    assert "FLIRTATIOUS_TENSION" not in default_codes
+
+
+def test_r5_assessor_v3_vocabulary_some_date_gets_r5_v2_version_string() -> None:
+    from relationship_quest_chat.domain.chapter.contract import some_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
+
+    assets = load_chapter_assets(some_date_contract().chapter_id)
+    text, schema = _r5_assessor_contract("some-date-v1", assets, vocabulary="v3")
+    assert text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-r5-v2]")
+    assert "이유와 최대 크기" in text
+    assert "THOUGHTFUL_PROPOSAL" in text
+    assert "BOUNDARY_RESPECT" in text
+    codes = schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"]
+    assert "BOUNDARY_RESPECT" in codes
+
+    default_text, default_schema = _r5_assessor_contract("some-date-v1", assets)
+    assert default_text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-r5-v1]")
+    assert "BOUNDARY_RESPECT" not in default_text
+    default_codes = default_schema["properties"]["impacts"]["items"]["properties"][
+        "reasonCode"
+    ]["enum"]
+    assert "BOUNDARY_RESPECT" not in default_codes
+
+
+def test_r5_assessor_contract_rejects_unknown_vocabulary() -> None:
+    from relationship_quest_chat.domain.chapter.contract import first_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
+
+    assets = load_chapter_assets(first_date_contract().chapter_id)
+    with pytest.raises(ValueError, match="unsupported assessor vocabulary"):
+        _r5_assessor_contract("first-date-v1", assets, vocabulary="bogus")
+
+
+def test_split_prompt_compiler_rejects_unknown_assessor_vocabulary() -> None:
+    from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
+
+    with pytest.raises(ValueError, match="unsupported assessor vocabulary"):
+        SplitPromptCompiler(assessor_vocabulary="bogus")
+
+
+def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_together() -> None:
+    """Compiler-level wiring, not just the leaf `_r5_assessor_contract` helper.
+
+    This closes a coupling gap this task's own change could silently reintroduce: the
+    r5 compile path derives `prompt_version` for the compiled-prompt metadata via a
+    *separate* call to `_r5_prompt_version_for`, not from `_r5_assessor_contract`'s
+    return value. If that second call site didn't also receive `vocabulary`,
+    `compiled.prompt_version` would keep reporting r5-v1 while the actual body/schema
+    were already the v3-vocabulary ones — exactly the "one version string must name
+    exactly one wire" break the design explicitly warns against.
+    """
+    from relationship_quest_chat.domain.chapter.contract import first_date_contract
+    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.domain.chapter.transcript import (
+        NO_CARRYOVER_EVALUATION_POLICY,
+    )
+    from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+    from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+    from relationship_quest_chat.domain.prompting.relationship_profiles import (
+        LocalRelationshipProfileRegistry,
+    )
+    from relationship_quest_chat.domain.prompting.split import (
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        AssessmentPromptInput,
+        SplitPromptCompiler,
+    )
+
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r5"
+    )
+    assert isinstance(persona, PersonaSpecV5)
+    profile = LocalRelationshipProfileRegistry(
+        PROJECT_ROOT / "data" / "relationship_profiles"
+    ).resolve("han-seoyun-first-date-r1")
+    contract = first_date_contract()
+    assets = load_chapter_assets(contract.chapter_id)
+    prompt_input = AssessmentPromptInput(
+        chapter_id=contract.chapter_id,
+        scene_key=contract.scene_key,
+        meeting_context=None,
+        history=(),
+        current_user_message="그렇게 눈이 마주치니까 갑자기 심장이 두근거려요.",
+        character_dialogue="그런 말을 들으니 저도 괜히 두근거리네요.",
+    )
+    common = {
+        "persona": persona,
+        "relationship_profile": profile,
+        "contract": contract,
+        "assets": assets,
+        "prompt_input": prompt_input,
+        # No prior chapter transcript needed for this compile-path wiring check.
+        "carryover_policy": NO_CARRYOVER_EVALUATION_POLICY,
+    }
+
+    default_compiled = SplitPromptCompiler().compile_assessment(**common)
+    v3_compiled = SplitPromptCompiler(assessor_vocabulary="v3").compile_assessment(
+        **common
+    )
+
+    default_wire = "\n".join(message.content for message in default_compiled.messages)
+    v3_wire = "\n".join(message.content for message in v3_compiled.messages)
+
+    assert default_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert "FLIRTATIOUS_TENSION" not in default_wire
+    assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+
+    assert v3_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    assert "FLIRTATIOUS_TENSION" in v3_wire
+    assert v3_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+    # The near-output matrix (not just the static contract prose) must also carry the
+    # rebalanced rule set: `assessment_current_turn_text` must receive
+    # `RelationshipRuleSet.v2()` when vocabulary="v3", not the bootstrap() default.
+    assert "[REASON_AXIS_MATRIX]" in v3_compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in v3_compiled.messages[-1].content
+
+    assert default_compiled.prompt_hash != v3_compiled.prompt_hash

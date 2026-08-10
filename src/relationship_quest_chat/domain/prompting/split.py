@@ -99,6 +99,15 @@ R5_SOME_DATE_DIALOGUE_PROMPT_VERSION = "some-date-dialogue-writer-r5-v1"
 R5_SOME_DATE_ASSESSOR_PROMPT_VERSION = "some-date-turn-assessor-r5-v1"
 R5_SOME_DATE_FINAL_PROMPT_VERSION = "some-date-final-dialogue-writer-r5-v1"
 
+# 2026-08-10 vocabulary knob (assessor-v3-reason-axis-rebalance design spec): the
+# rebalanced r5 assessor body is a different wire, so it mints its own version name —
+# the same string can never point at two different bodies. See `_r5_assessor_contract`
+# for the full vocabulary contract (naming deliberately does not line up with rule-set
+# or legacy prompt-version numbers).
+R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2 = "first-meeting-turn-assessor-r5-v2"
+R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-r5-v2"
+R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 = "some-date-turn-assessor-r5-v2"
+
 # 2026-08-06 승격: 챕터 교차 전체 검증(docs/evaluations/assessor-v2-cross-chapter-20260806.md)
 # 이후 두 챕터 모두 assessor v2가 기본값이다. v1 상수는 역사 자료(v5.0~v5.2 스윕 재현,
 # candidate A/B의 legacy arm)용으로만 명시 전달한다.
@@ -221,6 +230,7 @@ class SplitPromptCompiler:
             DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
         ),
         some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        assessor_vocabulary: str = "v2",
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
@@ -247,9 +257,16 @@ class SplitPromptCompiler:
                 "unsupported some-date assessor prompt version: "
                 f"{some_date_assessor_prompt_version}"
             )
+        if assessor_vocabulary not in {"v2", "v3"}:
+            raise ValueError(f"unsupported assessor vocabulary: {assessor_vocabulary}")
         self._assessor_prompt_version = assessor_prompt_version
         self._first_date_assessor_prompt_version = first_date_assessor_prompt_version
         self._some_date_assessor_prompt_version = some_date_assessor_prompt_version
+        # r5-lineage-only knob: selects which reason vocabulary `_r5_assessor_contract`
+        # renders for the modular (`PersonaSpecV5`) assessment compile path. The legacy
+        # (r3/r4) `compile_assessment` branch keeps its own per-chapter ctor knobs above
+        # and never reads this one.
+        self._assessor_vocabulary = assessor_vocabulary
 
     def compile_dialogue(
         self,
@@ -622,10 +639,17 @@ class SplitPromptCompiler:
         assessor_contract_text, response_schema = _r5_assessor_contract(
             contract.dialogue_policy_id,
             assets,
+            vocabulary=self._assessor_vocabulary,
         )
         prompt_version = _r5_prompt_version_for(
             contract.dialogue_policy_id,
             kind="assessment",
+            vocabulary=self._assessor_vocabulary,
+        )
+        matrix_rules = (
+            RelationshipRuleSet.v2()
+            if self._assessor_vocabulary == "v3"
+            else RelationshipRuleSet.bootstrap()
         )
         current_pair = json.dumps(
             {
@@ -657,9 +681,10 @@ class SplitPromptCompiler:
                 assessment_current_turn_text(
                     current_pair,
                     prompt_version=prompt_version,
-                    # r5 vocabulary switching is a later task; this compile path stays
-                    # on the v1 rule set until then.
-                    rules=RelationshipRuleSet.bootstrap(),
+                    # Must track `_assessor_vocabulary`: the near-output matrix has to
+                    # match whichever body `_r5_assessor_contract` rendered above, or
+                    # the prompt would show two different rule sets to the model.
+                    rules=matrix_rules,
                 ),
             ),
         )
@@ -852,6 +877,15 @@ _R5_PROMPT_VERSIONS: dict[str, dict[str, str]] = {
     },
 }
 
+# `vocabulary="v3"` assessment-only override for `_r5_prompt_version_for`. There is no
+# dialogue/final counterpart (yet) — those kinds still resolve solely through
+# `_R5_PROMPT_VERSIONS` regardless of vocabulary.
+_R5_ASSESSOR_PROMPT_VERSIONS_V2: dict[str, str] = {
+    "first-meeting-v1": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
+    "first-date-v1": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    "some-date-v1": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+}
+
 # Only chapters beyond ch1 get a response-focus sentence — ch1's final_contract wording is frozen
 # (existing wire tests assert its exact text), so this dict only ever gains new, non-ch1 entries.
 _FINAL_RESPONSE_FOCUS: dict[str, str] = {
@@ -894,7 +928,30 @@ def _final_dialogue_prompt_version_for(policy_id: str) -> str:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
 
 
-def _r5_prompt_version_for(policy_id: str, *, kind: str) -> str:
+def _r5_prompt_version_for(
+    policy_id: str, *, kind: str, vocabulary: str = "v2"
+) -> str:
+    """Look up the r5 prompt-version name for a compile responsibility.
+
+    `vocabulary` only changes anything for `kind="assessment"` — the rebalanced (v3)
+    body mints its own r5-v2 name (see `_r5_assessor_contract`). Dialogue and final
+    have no vocabulary variant yet, so any `vocabulary="v3"` request for them is
+    rejected rather than silently answered with the unrelated v1 name.
+    """
+    if vocabulary not in {"v2", "v3"}:
+        raise ValueError(f"unsupported assessor vocabulary: {vocabulary}")
+    if vocabulary == "v3":
+        if kind != "assessment":
+            raise ValueError(
+                "unsupported r5 prompt binding: "
+                f"policy_id={policy_id}, kind={kind}, vocabulary={vocabulary}"
+            )
+        try:
+            return _R5_ASSESSOR_PROMPT_VERSIONS_V2[policy_id]
+        except KeyError as error:
+            raise ValueError(
+                f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
+            ) from error
     try:
         return _R5_PROMPT_VERSIONS[policy_id][kind]
     except KeyError as error:
@@ -1221,25 +1278,66 @@ def _some_date_assessor_contract(
 def _r5_assessor_contract(
     policy_id: str,
     assets: ChapterPromptAssets,
+    *,
+    vocabulary: str = "v2",
 ) -> tuple[str, dict[str, Any]]:
+    """r5 header over the shared assessor body.
+
+    `vocabulary="v2"` (default) keeps the CURRENT wire: rule-set v1 reason vocabulary,
+    the v2-era prompt bodies (`_assessor_contract()` /
+    `_first_date_assessor_contract(..., version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2)` /
+    `_some_date_assessor_contract()`), and the r5-v1 prompt-version names — byte-
+    unchanged from before this knob existed.
+
+    `vocabulary="v3"` swaps in the 2026-08-10 reason-axis rebalance (rule-set v2: 5 new
+    reason codes + axis-priority guidance) and MUST mint the r5-v2 name — one prompt
+    version string always names exactly one wire, so changing a body without changing
+    its version string would be a silent contract break.
+
+    Naming caution: the vocabulary label and the prompt-version/rule-set numbers do NOT
+    line up. `vocabulary="v2"` means rule-set v1 + r5-v1 names. `vocabulary="v3"` means
+    rule-set v2 + r5-v2 names. Do not assume the trailing digits match across the three.
+    """
+    if vocabulary not in {"v2", "v3"}:
+        raise ValueError(f"unsupported assessor vocabulary: {vocabulary}")
     if policy_id == "first-meeting-v1":
-        legacy_contract = _assessor_contract()
-        response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+        if vocabulary == "v3":
+            source_contract = _assessor_contract_v3()
+            response_schema = TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+        else:
+            source_contract = _assessor_contract()
+            response_schema = TURN_ASSESSMENT_JSON_SCHEMA
     elif policy_id == "first-date-v1":
-        legacy_contract = _first_date_assessor_contract(
+        source_contract = _first_date_assessor_contract(
             assets,
-            version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+            version=(
+                FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
+                if vocabulary == "v3"
+                else FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+            ),
         )
-        response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+        response_schema = (
+            FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+            if vocabulary == "v3"
+            else FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+        )
     elif policy_id == "some-date-v1":
-        legacy_contract = _some_date_assessor_contract()
-        response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+        if vocabulary == "v3":
+            source_contract = _some_date_assessor_contract(
+                version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+            )
+            response_schema = TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+        else:
+            source_contract = _some_date_assessor_contract()
+            response_schema = TURN_ASSESSMENT_JSON_SCHEMA
     else:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}")
-    _, separator, body = legacy_contract.partition("\n")
+    _, separator, body = source_contract.partition("\n")
     if not separator:
         raise ValueError("assessor contract must have a versioned header")
-    prompt_version = _r5_prompt_version_for(policy_id, kind="assessment")
+    prompt_version = _r5_prompt_version_for(
+        policy_id, kind="assessment", vocabulary=vocabulary
+    )
     return f"[TURN_ASSESSOR: {prompt_version}]\n{body}", response_schema
 
 
