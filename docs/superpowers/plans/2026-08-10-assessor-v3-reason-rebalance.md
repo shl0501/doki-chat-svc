@@ -918,6 +918,12 @@ git commit  # feat(observability): v3 assessor mirror 정의 수용 — candidat
 
 ## 계획 밖 (A/B 실행 단계 — 별도 승인)
 
+0. **(최종 리뷰 park, A/B 첫 작업 — 필수 선행)** `--execute` + v3의 managed-prompt
+   binding 해석 배선: `_chapter_prompt_bindings`가 `plan.display_assessor_version`
+   (ch1/ch2/ch3 baseline)과 `vocabulary`(candidate `resolve_all`)를 받도록 스레딩하고,
+   run 기록의 assessor 버전 provenance를 resolved 값으로 교체, sync 커맨드에 신버전
+   플래그 추가. 현재는 원격 sync 부재로 도달 불가 경로라 병합은 막지 않으나 38판 A/B
+   전에 반드시 배선(2026-08-11 최종 리뷰 Important #1의 park ruling).
 1. candidate label(`split-assessor-v3-candidate` 계열)로 원격 prompt sync + 왕복 검증.
 2. baseline 보충 12판(r5 HOLD/FAIL) + 후보 38판 live — dry-run 예산 합산 후 실행 직전 승인(스펙 §5, ch1 baseline 선택 포함).
 3. 자유 플레이 표적 검증(기류 어휘 발화)과 사람 리뷰 캘리브레이션 — 승격 게이트.
