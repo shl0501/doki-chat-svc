@@ -63,21 +63,29 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 )
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
+    ASSESSOR_PROMPT_VERSION_V3,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     SplitPromptCompiler,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidator
 from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,
@@ -252,6 +260,9 @@ def _parser() -> argparse.ArgumentParser:
         "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    split_chapter_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
     split_chapter_live.add_argument(
@@ -272,6 +283,9 @@ def _parser() -> argparse.ArgumentParser:
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
     first_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    first_date_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -287,6 +301,9 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live.add_argument("--scenario-id", required=True)
     some_date_live.add_argument("--prompt-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
     some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    some_date_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
     some_date_live.add_argument("--run-id")
     some_date_live.add_argument("--output", type=Path)
     some_date_live.add_argument(
@@ -879,12 +896,29 @@ _R5_CHAPTER_PROMPT_VERSIONS = {
     },
 }
 
+# 2026-08-10 vocabulary knob (assessor-v3-reason-axis-rebalance): `--assessor-vocabulary
+# v3` swaps only the ASSESSOR entry, per chapter, of whichever arm was selected. Legacy
+# (non-r5) names come from `SplitPromptCompiler`'s existing v3 ctor knobs (Tasks 3-4);
+# r5-v2 names are the rebalanced r5 assessor bodies (Task 5). Dialogue and final have no
+# vocabulary variant, so neither dict below touches those two roles.
+_LEGACY_V3_ASSESSOR_PROMPT_VERSIONS = {
+    "FIRST_MEETING_CAFE": ASSESSOR_PROMPT_VERSION_V3,
+    "FIRST_DATE_MUSICAL": FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    "SOME_DATE_YAJANG": SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+}
+_R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2 = {
+    "FIRST_MEETING_CAFE": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
+    "FIRST_DATE_MUSICAL": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    "SOME_DATE_YAJANG": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+}
+
 
 def _r5_chapter_arm_context(
     *,
     project_root: Path,
     chapter_id: str,
     model_config_versions: tuple[tuple[str, str], ...],
+    assessor_vocabulary: str = "v2",
 ) -> EvaluationArmRuntimeContext:
     """Build the controlled per-chapter r5 arm with memory pinned off.
 
@@ -905,16 +939,23 @@ def _r5_chapter_arm_context(
         prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
+    prompt_versions = tuple(
+        (
+            role,
+            _R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2[chapter_id]
+            if role == "ASSESSOR" and assessor_vocabulary == "v3"
+            else _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role],
+        )
+        for role, _ in model_config_versions
+    )
     return EvaluationArmRuntimeContext(
         arm="candidate",
         chapter_id=chapter_id,
         persona=persona,
-        prompt_versions=tuple(
-            (role, _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role])
-            for role, _ in model_config_versions
-        ),
+        prompt_versions=prompt_versions,
         model_config_versions=model_config_versions,
         r5_generation_context=generation_context,
+        assessor_vocabulary=assessor_vocabulary,
     )
 
 
@@ -929,7 +970,14 @@ def _chapter_arm_summary(
     """Return the dry-run/report fields plus the runtime override for this arm."""
 
     arm = getattr(args, "arm", "baseline")
+    vocabulary = getattr(args, "assessor_vocabulary", "v2")
     if arm != "candidate":
+        prompt_versions = dict(baseline_prompt_versions)
+        if vocabulary == "v3":
+            # The legacy (non-r5) compiler already auto-switches its response schema
+            # for this version string (see `SplitPromptCompiler.compile_assessment`);
+            # this only makes the dry-run/report summary agree with that name.
+            prompt_versions["ASSESSOR"] = _LEGACY_V3_ASSESSOR_PROMPT_VERSIONS[chapter_id]
         return (
             {
                 "experimentArm": "baseline",
@@ -937,8 +985,9 @@ def _chapter_arm_summary(
                 "transcriptPolicyVersion": "legacy-relationship-canon-v1",
                 "relationshipProfileRevision": None,
                 "priorChapterTranscriptCount": 0,
-                "promptVersions": baseline_prompt_versions,
+                "promptVersions": prompt_versions,
                 "promptLabel": baseline_label,
+                "assessorVocabulary": vocabulary,
             },
             None,
         )
@@ -952,6 +1001,7 @@ def _chapter_arm_summary(
         project_root=Path(__file__).parents[3],
         chapter_id=chapter_id,
         model_config_versions=_CHAPTER_MODEL_CONFIG_VERSIONS[chapter_id],
+        assessor_vocabulary=vocabulary,
     )
     assert context.r5_generation_context is not None
     return (
@@ -965,6 +1015,7 @@ def _chapter_arm_summary(
             "priorChapterTranscriptCount": 0,
             "promptVersions": dict(context.prompt_versions),
             "promptLabel": label,
+            "assessorVocabulary": vocabulary,
         },
         context,
     )
@@ -1601,8 +1652,16 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
             contract=contract,
             assets=assets,
+            prompt_compiler=SplitPromptCompiler(
+                assessor_vocabulary=args.assessor_vocabulary
+            ),
             r5_context=(
                 arm_context.r5_generation_context if arm_context is not None else None
+            ),
+            assessment_validator=(
+                TurnAssessmentValidator(RelationshipRuleSet.v2())
+                if arm_context is not None and arm_context.assessor_vocabulary == "v3"
+                else None
             ),
             dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
             assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
@@ -1842,10 +1901,16 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         prompt_compiler=SplitPromptCompiler(
-            assessor_prompt_version=args.assessor_prompt_version
+            assessor_prompt_version=args.assessor_prompt_version,
+            assessor_vocabulary=args.assessor_vocabulary,
         ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
+        ),
+        assessment_validator=(
+            TurnAssessmentValidator(RelationshipRuleSet.v2())
+            if arm_context is not None and arm_context.assessor_vocabulary == "v3"
+            else None
         ),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
@@ -1979,10 +2044,16 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         contract=contract,
         assets=assets,
         prompt_compiler=SplitPromptCompiler(
-            first_date_assessor_prompt_version=args.assessor_prompt_version
+            first_date_assessor_prompt_version=args.assessor_prompt_version,
+            assessor_vocabulary=args.assessor_vocabulary,
         ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
+        ),
+        assessment_validator=(
+            TurnAssessmentValidator(RelationshipRuleSet.v2())
+            if arm_context is not None and arm_context.assessor_vocabulary == "v3"
+            else None
         ),
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],

@@ -51,6 +51,7 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
@@ -152,12 +153,19 @@ class EvaluationArmRuntimeContext:
     prompt_versions: tuple[tuple[str, str], ...]
     model_config_versions: tuple[tuple[str, str], ...]
     r5_generation_context: R5SplitGenerationContext | None = None
+    # r5-lineage-only knob (2026-08-10 vocabulary rebalance): which reason vocabulary
+    # this arm's assessor was compiled against. "v2" is a no-op (existing behavior);
+    # "v3" is what tells `run()` below to pair the engine with `RelationshipRuleSet.v2()`
+    # so the runtime recognizes the reason codes a v3-vocabulary assessor can emit.
+    assessor_vocabulary: str = "v2"
 
     def __post_init__(self) -> None:
         if self.arm not in {"baseline", "candidate"}:
             raise ValueError("evaluation arm must be baseline or candidate")
         if not self.chapter_id.strip():
             raise ValueError("evaluation arm chapter_id must not be empty")
+        if self.assessor_vocabulary not in {"v2", "v3"}:
+            raise ValueError("evaluation arm assessor vocabulary must be v2 or v3")
         expected_roles = ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
         if tuple(role for role, _ in self.prompt_versions) != expected_roles:
             raise ValueError("evaluation arm prompt version coverage differs")
@@ -269,7 +277,13 @@ class SplitChapterLiveEvaluationRunner:
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
-        runtime = SplitChapterRuntime()
+        relationship_rules = (
+            RelationshipRuleSet.v2()
+            if self._arm_runtime_context is not None
+            and self._arm_runtime_context.assessor_vocabulary == "v3"
+            else None
+        )
+        runtime = SplitChapterRuntime(relationship_rules=relationship_rules)
         chapter = self._start_chapter(runtime, request.run_id, scenario)
         router = self._router()
         meeting_context = self._meeting_context(scenario)
