@@ -234,6 +234,7 @@ class SplitChapterLiveEvaluationRunner:
         langfuse_gateway: LangfuseEvaluationGateway | None = None,
         managed_prompt_bindings: (dict[SplitPromptKind, LangfuseSplitPromptBinding] | None) = None,
         arm_runtime_context: EvaluationArmRuntimeContext | None = None,
+        relationship_rules: RelationshipRuleSet | None = None,
     ) -> None:
         self._project_root = project_root
         self._snapshot = snapshot
@@ -242,6 +243,13 @@ class SplitChapterLiveEvaluationRunner:
         self._langfuse_gateway = langfuse_gateway
         self._managed_prompt_bindings = managed_prompt_bindings or {}
         self._arm_runtime_context = arm_runtime_context
+        # Independent of `arm_runtime_context` on purpose: which relationship rules the
+        # engine should recognize depends on which assessor *vocabulary* produced the
+        # turn (v2 vs v3), not on which arm compiled it (candidate vs baseline) — the
+        # caller (cli.py's `_resolve_assessor_vocabulary`) resolves that once and passes
+        # the answer straight through, so this stays correct even for the baseline arm,
+        # which never carries an `arm_runtime_context` at all.
+        self._relationship_rules = relationship_rules
         if arm_runtime_context is None:
             if pipeline.r5_context is not None:
                 raise ValueError("r5 evaluation pipeline requires an explicit arm runtime context")
@@ -277,13 +285,7 @@ class SplitChapterLiveEvaluationRunner:
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
-        relationship_rules = (
-            RelationshipRuleSet.v2()
-            if self._arm_runtime_context is not None
-            and self._arm_runtime_context.assessor_vocabulary == "v3"
-            else None
-        )
-        runtime = SplitChapterRuntime(relationship_rules=relationship_rules)
+        runtime = SplitChapterRuntime(relationship_rules=self._relationship_rules)
         chapter = self._start_chapter(runtime, request.run_id, scenario)
         router = self._router()
         meeting_context = self._meeting_context(scenario)
