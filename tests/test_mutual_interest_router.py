@@ -143,6 +143,42 @@ def test_non_terminal_samples_stay_normal_chat() -> None:
         assert decision.route is ProposalRoute.NORMAL_CHAT, (scenario_id, message)
 
 
+def test_live_play_affection_variants_with_drink_invite_route_final() -> None:
+    """2026-08-10 라이브 테스트 클래스 2(어휘 사전 갭)의 실발화 2건 — 호감 변형
+    ("좋아서", "마음에 들거든요", "보고 싶거든요")과 활동 제안형 진전("술 한잔
+    하실래요/어때요")이 사전에 없어 15턴째 확언이 NORMAL_CHAT으로 샜다. 정본:
+    docs/evaluations/poc-first-live-play-router-recall-20260810.md §8."""
+    router = MutualInterestConfirmRouter()
+    for message in (
+        "다음에 술이나 한잔 하실래요? 전 서윤 씨가 좋아서 더 보고 싶거든요",
+        "전 서윤 씨가 너무 마음에 들거든요. 술이나 한잔 어때요 담엔",
+    ):
+        decision = router.route(message)
+        assert decision.route is ProposalRoute.FINAL_PROPOSAL, message
+        assert decision.evidence == message
+
+
+def test_drink_invite_alone_and_affection_alone_both_stay_normal_chat() -> None:
+    """확장된 어휘도 3신호 동시 요구를 깨지 않는다: 술자리 제안만(호감 없음)도, 호감
+    표현만(진전 없음)도 각각 NORMAL_CHAT — 라이브 fixture를 반쪽씩 자른 경계."""
+    router = MutualInterestConfirmRouter()
+    assert router.route("다음에 술이나 한잔 하실래요?").route is ProposalRoute.NORMAL_CHAT
+    assert (
+        router.route("전 서윤 씨가 너무 마음에 들거든요.").route
+        is ProposalRoute.NORMAL_CHAT
+    )
+
+
+def test_sentence_final_progress_ask_with_trailing_sentence_routes_final() -> None:
+    """ch1 클래스 1과 동일한 message-끝 `$` 앵커가 이 라우터의 `볼래요` 토큰에도
+    있었다. 문장 단위 매칭으로 통일: 진전 어미가 담긴 문장 뒤에 완충 문장이 와도
+    라우팅된다(앵커 클래스는 ch1 실발화 3건이 확립, 같은 문서 §2)."""
+    decision = MutualInterestConfirmRouter().route(
+        "우리 다음에 또 볼래요? 서윤 씨랑 같이 있으면 좋아요"
+    )
+    assert decision.route is ProposalRoute.FINAL_PROPOSAL
+
+
 def test_every_non_final_turn_in_the_dataset_stays_normal_chat() -> None:
     """Precision regression, exhaustive: every turn in all 12 scenarios that is *not*
     one of the 11 expected FINAL turns above — including all 15 ordinary turns of

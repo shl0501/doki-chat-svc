@@ -29,11 +29,37 @@ def test_router_detects_explicit_user_musical_proposal(message: str) -> None:
 @pytest.mark.parametrize(
     "message",
     [
+        "실례일 수 있지만, 혹시 다음에 시간 되시면 저랑 뮤지컬 보러 가실래요? "
+        "서윤 씨와 좀더 이야기 해보고 싶네요",
+        "다음에 저랑 뮤지컬 같이 보러 가실래요? "
+        "뉴비에게 새로운 지식도 알려 주시고 같이 한번 봐바요",
+        "혹시 다음에 시간 되시면 저와 뮤지컬 보러 가실래요? "
+        "서윤 씨와 같이 공유하며 얘기도 해보고 싶고 그래요",
+    ],
+)
+def test_router_detects_proposal_followed_by_softening_sentence(message: str) -> None:
+    """2026-08-10 첫 라이브 유저 테스트의 실발화 3건 — 제안 뒤에 예의상 완충 문장을
+    덧붙이는 존댓말 화법이 message-끝 `$` 앵커에 3/3 미스였다(15턴 소진 HOLD). 초대
+    어미는 메시지 끝이 아니라 제안이 담긴 문장의 끝에서 매칭해야 한다. 정본:
+    docs/evaluations/poc-first-live-play-router-recall-20260810.md §2."""
+    decision = FinalProposalRouter().route(message)
+
+    assert decision.route is ProposalRoute.FINAL_PROPOSAL
+    assert decision.activity is ObjectiveActivity.MUSICAL
+    assert decision.evidence == message
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
         "뮤지컬 좋아하세요?",
         "다음에 볼 만한 뮤지컬 추천해 주세요.",
         "언젠가 같이 보면 좋겠네요.",
         "친구가 다음에 같이 뮤지컬 보러 가자고 했어요.",
         "저는 뮤지컬보다 연극을 더 좋아해요.",
+        # 라이브 fixture와 같은 판 t14의 희망 표현 — 문장 단위 매칭으로 넓힌 뒤에도
+        # 제안이 아니므로 NORMAL_CHAT이어야 하는 경계 fixture(같은 문서 §4).
+        "와 저 진짜 그런거 좋아하는데.. 실제로 한번 보고 싶네요",
     ],
 )
 def test_router_keeps_questions_mentions_and_wishes_as_normal_chat(message: str) -> None:
