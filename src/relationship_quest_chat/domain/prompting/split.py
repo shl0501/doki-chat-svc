@@ -62,12 +62,14 @@ from relationship_quest_chat.domain.split_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
     TURN_ASSESSMENT_JSON_SCHEMA,
+    TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
 
 DIALOGUE_PROMPT_VERSION = "first-meeting-dialogue-writer-v1"
 ASSESSOR_PROMPT_VERSION = "first-meeting-turn-assessor-v1"
 ASSESSOR_PROMPT_VERSION_V2 = "first-meeting-turn-assessor-v2"
+ASSESSOR_PROMPT_VERSION_V3 = "first-meeting-turn-assessor-v3"
 FINAL_DIALOGUE_PROMPT_VERSION = "first-meeting-final-dialogue-writer-v1"
 
 FIRST_DATE_DIALOGUE_PROMPT_VERSION = "first-date-dialogue-writer-v1"
@@ -217,6 +219,7 @@ class SplitPromptCompiler:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
             ASSESSOR_PROMPT_VERSION_V2,
+            ASSESSOR_PROMPT_VERSION_V3,
         }:
             raise ValueError(
                 f"unsupported assessor prompt version: {assessor_prompt_version}"
@@ -340,15 +343,22 @@ class SplitPromptCompiler:
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         )
         if contract.dialogue_policy_id == "first-meeting-v1":
-            assessor_contract_text = _assessor_contract()
             assessor_prompt_version = self._assessor_prompt_version
-            response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+            if assessor_prompt_version == ASSESSOR_PROMPT_VERSION_V3:
+                assessor_contract_text = _assessor_contract_v3()
+                response_schema = TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+                matrix_rules = RelationshipRuleSet.v2()
+            else:
+                assessor_contract_text = _assessor_contract()
+                response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+                matrix_rules = RelationshipRuleSet.bootstrap()
         elif contract.dialogue_policy_id == "first-date-v1":
             assessor_prompt_version = self._first_date_assessor_prompt_version
             assessor_contract_text = _first_date_assessor_contract(
                 chapter_assets, version=assessor_prompt_version
             )
             response_schema = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+            matrix_rules = RelationshipRuleSet.bootstrap()
         elif contract.dialogue_policy_id == "some-date-v1":
             # No ctor knob: this chapter pins a single assessor wire, so its version
             # string can never name two different prompts.
@@ -356,6 +366,7 @@ class SplitPromptCompiler:
             assessor_contract_text = _some_date_assessor_contract()
             # Ch3 has no OPTION_SELECTED, so the base schema (no `candidateId`) applies.
             response_schema = TURN_ASSESSMENT_JSON_SCHEMA
+            matrix_rules = RelationshipRuleSet.bootstrap()
         else:
             raise ValueError(
                 f"unsupported dialogue policy id: {contract.dialogue_policy_id}"
@@ -392,6 +403,7 @@ class SplitPromptCompiler:
                     # version string must always name exactly one wire (ch2 pins the
                     # near-output reason-axis matrix from birth).
                     prompt_version=assessor_prompt_version,
+                    rules=matrix_rules,
                 ),
             ),
         )
@@ -620,6 +632,9 @@ class SplitPromptCompiler:
                 assessment_current_turn_text(
                     current_pair,
                     prompt_version=prompt_version,
+                    # r5 vocabulary switching is a later task; this compile path stays
+                    # on the v1 rule set until then.
+                    rules=RelationshipRuleSet.bootstrap(),
                 ),
             ),
         )
@@ -904,7 +919,12 @@ def _final_settlement_contract(
     )
 
 
-def assessment_current_turn_text(current_pair: str, *, prompt_version: str) -> str:
+def assessment_current_turn_text(
+    current_pair: str,
+    *,
+    prompt_version: str,
+    rules: RelationshipRuleSet | None = None,
+) -> str:
     head = f"[CURRENT_COMMITTED_TURN]\n{current_pair}\n\n"
     tail = (
         "위의 현재 턴에서 사용자 발화가 관계에 준 영향과 캐릭터가 실제로 공개한 "
@@ -912,13 +932,13 @@ def assessment_current_turn_text(current_pair: str, *, prompt_version: str) -> s
     )
     if prompt_version == ASSESSOR_PROMPT_VERSION:
         return head + tail
-    return head + _reason_axis_matrix() + "\n\n" + tail
+    return head + _reason_axis_matrix(rules or RelationshipRuleSet.bootstrap()) + "\n\n" + tail
 
 
-def _reason_axis_matrix() -> str:
+def _reason_axis_matrix(rules: RelationshipRuleSet) -> str:
     axis_order = tuple(RelationshipAxis)
     lines = []
-    for rule in RelationshipRuleSet.bootstrap().reason_rules:
+    for rule in rules.reason_rules:
         allowed = "|".join(axis.value for axis in axis_order if axis in rule.allowed_axes)
         forbidden = "|".join(
             axis.value for axis in axis_order if axis not in rule.allowed_axes
@@ -932,6 +952,69 @@ def _reason_axis_matrix() -> str:
         "[REASON_AXIS_MATRIX]\n"
         "impact를 반환하기 전에 각 reasonCode의 허용 축을 다시 확인한다. "
         "금지 축 조합은 검증에서 거부된다.\n" + "\n".join(lines)
+    )
+
+
+def _reason_vocabulary_lines(rules: RelationshipRuleSet) -> str:
+    """The [RELATIONSHIP_EVIDENCE] '이유와 최대 크기' sentence, derived from `rules`."""
+    axis_order = tuple(RelationshipAxis)
+    entries = []
+    for rule in rules.reason_rules:
+        allowed = "|".join(axis.value for axis in axis_order if axis in rule.allowed_axes)
+        direction = "UP" if rule.polarity is ReasonPolarity.POSITIVE else "DOWN"
+        entries.append(f"{rule.code}({direction}, {allowed}, {rule.max_magnitude.value})")
+    return "- 이유와 최대 크기: " + ", ".join(entries) + ".\n"
+
+
+_V3_NEW_REASON_RULES = (
+    "- FLIRTATIOUS_TENSION은 되받아진 기류만 인정한다: 현재 사용자 발화의 기류를 같은 턴 "
+    "characterDialogue가 되받았거나, 직전 턴 캐릭터가 만든 기류를 현재 사용자 발화가 "
+    "되받은 경우다. 캐릭터가 어색해하거나 화제를 돌린 일방 기류는 무변화이며, 과했다면 "
+    "AWKWARD_OVERSTEP 후보다. evidence는 항상 현재 userMessage의 부분문자열이다.\n"
+    "- SINCERE_COMPLIMENT는 상대의 구체적 특질·행동·말을 짚은 근거 있는 칭찬만이다. "
+    "근거 없는 외모·분위기 칭찬은 GENERIC_COMPLIMENT다.\n"
+    "- BOUNDARY_RESPECT는 캐릭터의 경계·속도 신호를 알아채고 존중하거나 스스로 "
+    "물러서는 발화다.\n"
+    "- AWKWARD_OVERSTEP은 적대가 아닌 눈치 없는 과속·상황에 안 맞는 무리수다. 적대·"
+    "압박·불쾌 유발은 PRESSURE_OR_HOSTILITY다.\n"
+    "- DISENGAGED_RESPONSE는 상대의 화제·질문·공개를 성의 없이 받거나 회피·차단하는 "
+    "발화다. 짧은 수긍 한 번은 여전히 무변화다.\n"
+)
+
+_V3_AXIS_PRIORITY_RULES = (
+    "- 겹침 축 선택: 고민·약점·감정을 다루는 문맥의 EMPATHETIC_RESPONSE·"
+    "RESPECTFUL_CURIOSITY는 TRUST 축을 우선 선택한다. 가벼운 농담·취향·놀이 문맥은 "
+    "COMFORT나 ATTRACTION을 선택한다.\n"
+)
+
+
+def _assessor_contract_v3() -> str:
+    return (
+        f"[TURN_ASSESSOR: {ASSESSOR_PROMPT_VERSION_V3}]\n"
+        "너는 대사를 쓰는 작가가 아니라 이미 커밋된 현재 한 턴의 의미를 분류하는 평가자다. "
+        "이전 대화는 현재 발화의 맥락·사과·반복 여부를 해석하는 데만 사용한다. 누적 점수, "
+        "챕터 결과, 다음 약속 성립 여부를 만들지 않는다.\n\n"
+        "[OUTPUT: turn-assessment-v1]\n"
+        "schemaVersion, impacts(최대 3개), flagCandidates, blockerCandidates, "
+        "topicEventCandidates(최대 3개), meaningful만 반환한다. 목표 사건이나 최종 결과 필드는 "
+        "만들지 않는다.\n\n"
+        "[RELATIONSHIP_EVIDENCE]\n"
+        "- impact는 현재 사용자 발화가 캐릭터 관계에 준 영향만 평가한다. 캐릭터가 잘 답한 것을 "
+        "사용자 공으로 평가하지 않는다. evidence는 현재 userMessage의 정확한 부분문자열이다.\n"
+        + _reason_vocabulary_lines(RelationshipRuleSet.v2())
+        + _V3_NEW_REASON_RULES
+        + _V3_AXIS_PRIORITY_RULES
+        + "- 일상 정보·짧은 수긍·근거 없는 호의는 무변화가 기본이다. 독립된 효과가 명확하지 "
+        "않으면 가장 지배적인 impact 하나만 쓴다.\n"
+        "- flag 후보는 SHARED_INTEREST_DISCOVERED, NEXT_DATE_PROPOSAL_SUPPORTED만 허용한다. "
+        "blocker 후보는 BOUNDARY_VIOLATION, HOSTILITY_UNRESOLVED만 허용한다.\n"
+        "- 앞선 갈등 뒤 구체적인 책임 인정과 사과는 제한적 회복이다. 현재 발화가 수습이라면 "
+        "해소된 모욕 blocker를 다시 만들지 않는다.\n\n"
+        "[TOPIC_EVIDENCE]\n"
+        "- CHARACTER/PREFERENCE_DISCLOSED/MUSICAL은 캐릭터가 현재 characterDialogue에서 "
+        "뮤지컬을 자신의 취향이나 관람 경험으로 실제 공개했을 때만 만든다.\n"
+        "- 사용자의 단독 언급, 단순 추천 질문, 캐릭터의 일반 정보 설명은 이 사건이 아니다.\n"
+        "- topic evidence는 characterDialogue의 정확한 부분문자열이어야 한다."
     )
 
 
@@ -1267,6 +1350,7 @@ __all__ = [
     "ASSESSOR_MODEL_CONFIG_VERSION",
     "ASSESSOR_PROMPT_VERSION",
     "ASSESSOR_PROMPT_VERSION_V2",
+    "ASSESSOR_PROMPT_VERSION_V3",
     "DEFAULT_ASSESSOR_PROMPT_VERSION",
     "DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION",
     "DIALOGUE_MODEL_CONFIG_VERSION",
