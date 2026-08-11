@@ -56,6 +56,10 @@ class _LazyPipelineFactory:
     def persona(self):
         return self._ensure().persona
 
+    @property
+    def user_display_name(self):
+        return self._ensure().user_display_name
+
     def make(
         self, chapter_id: str, prior_archives: tuple[ChapterDialogueArchive, ...]
     ) -> SplitModelPipeline:

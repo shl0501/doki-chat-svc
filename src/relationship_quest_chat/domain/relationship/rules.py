@@ -121,3 +121,52 @@ class RelationshipRuleSet:
                 ),
             )
         )
+
+    @classmethod
+    def v2(cls) -> RelationshipRuleSet:
+        """Reason vocabulary v2 — the 2026-08-10 rebalance (design spec §3).
+
+        Additive over bootstrap(): the eight v1 rules keep byte-identical
+        definitions and order; five new reasons open the paths free play showed
+        missing (attraction-only positives, a trust-only positive, the first
+        familiarity-lowering negative, and a small-cost mistake negative).
+        """
+        positive = ReasonPolarity.POSITIVE
+        negative = ReasonPolarity.NEGATIVE
+        axes = RelationshipAxis
+        return cls(
+            version="core-relationship-rules-v2",
+            reason_rules=(
+                *cls.bootstrap().reason_rules,
+                ReasonRule(
+                    "SINCERE_COMPLIMENT",
+                    positive,
+                    Magnitude.MEDIUM,
+                    frozenset({axes.ATTRACTION}),
+                ),
+                ReasonRule(
+                    "FLIRTATIOUS_TENSION",
+                    positive,
+                    Magnitude.MEDIUM,
+                    frozenset({axes.ATTRACTION}),
+                ),
+                ReasonRule(
+                    "BOUNDARY_RESPECT",
+                    positive,
+                    Magnitude.MEDIUM,
+                    frozenset({axes.TRUST}),
+                ),
+                ReasonRule(
+                    "AWKWARD_OVERSTEP",
+                    negative,
+                    Magnitude.SMALL,
+                    frozenset({axes.COMFORT, axes.ATTRACTION}),
+                ),
+                ReasonRule(
+                    "DISENGAGED_RESPONSE",
+                    negative,
+                    Magnitude.MEDIUM,
+                    frozenset({axes.FAMILIARITY, axes.COMFORT}),
+                ),
+            ),
+        )

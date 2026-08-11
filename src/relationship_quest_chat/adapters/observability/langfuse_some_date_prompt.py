@@ -22,6 +22,8 @@ from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -129,10 +131,12 @@ class LangfuseSomeDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SOME_DATE_PROMPT_LABEL,
+        assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         definitions = build_repository_some_date_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            assessor_prompt_version=assessor_prompt_version,
         )
         return self._sync_definitions(definitions, label=label)
 
@@ -141,10 +145,12 @@ class LangfuseSomeDatePromptGateway(LangfuseSplitPromptGateway):
         *,
         project_root: Path,
         label: str = DEFAULT_SOME_DATE_PROMPT_LABEL,
+        assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
     ) -> dict[SplitPromptKind, LangfuseSplitPromptBinding]:
         definitions = build_repository_some_date_prompt_definitions(
             project_root=project_root,
             primary_label=label,
+            assessor_prompt_version=assessor_prompt_version,
         )
         return self._resolve_definitions(
             definitions,
@@ -157,9 +163,17 @@ def build_repository_some_date_prompt_definitions(
     *,
     project_root: Path,
     primary_label: str = DEFAULT_SOME_DATE_PROMPT_LABEL,
+    assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
     if not primary_label.strip() or primary_label.strip() == "production":
         raise LangfuseSplitPromptError("some-date prompts require a non-production baseline label")
+    if assessor_prompt_version not in {
+        SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    }:
+        raise LangfuseSplitPromptError(
+            f"unsupported some-date assessor prompt version: {assessor_prompt_version}"
+        )
     contract = some_date_contract()
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
@@ -167,7 +181,10 @@ def build_repository_some_date_prompt_definitions(
     model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
     blueprints = tuple(
         blueprint
-        for blueprint in build_missing_local_prompt_blueprints(project_root)
+        for blueprint in build_missing_local_prompt_blueprints(
+            project_root,
+            some_date_assessor_prompt_version=assessor_prompt_version,
+        )
         if blueprint.key.arm == "baseline"
     )
     if len(blueprints) != 3:

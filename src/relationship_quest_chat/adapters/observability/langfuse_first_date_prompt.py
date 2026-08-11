@@ -45,6 +45,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
@@ -56,6 +57,7 @@ from relationship_quest_chat.domain.prompting.split import (
     _service_contract_for,
     assessment_current_turn_text,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.split_contracts import (
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
@@ -185,6 +187,7 @@ def build_repository_first_date_prompt_definitions(
     if assessor_prompt_version not in {
         FIRST_DATE_ASSESSOR_PROMPT_VERSION,
         FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     }:
         raise LangfuseSplitPromptError(
             f"unsupported first-date assessor prompt version: {assessor_prompt_version}"
@@ -224,6 +227,11 @@ def build_repository_first_date_prompt_definitions(
         {"role": "system", "content": "{{dialogue_turn_block}}"},
         {"role": "user", "content": "{{current_user_message}}"},
     )
+    matrix_rules = (
+        RelationshipRuleSet.v2()
+        if assessor_prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
+        else RelationshipRuleSet.bootstrap()
+    )
     assessor_prompt = (
         {
             "role": "system",
@@ -245,6 +253,7 @@ def build_repository_first_date_prompt_definitions(
             "content": assessment_current_turn_text(
                 "{{current_pair}}",
                 prompt_version=assessor_prompt_version,
+                rules=matrix_rules,
             ),
         },
     )

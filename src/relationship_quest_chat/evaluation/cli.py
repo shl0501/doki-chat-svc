@@ -6,6 +6,7 @@ import os
 import random
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -63,21 +64,36 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 )
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
+    ASSESSOR_PROMPT_VERSION_V3,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     SplitPromptCompiler,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidator
 from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,
@@ -141,6 +157,13 @@ from relationship_quest_chat.evaluation.langfuse_gateway import (
 from relationship_quest_chat.evaluation.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,
+)
+from relationship_quest_chat.evaluation.live_play_reference_gateway import (
+    DEFAULT_DATASET_NAME,
+    DEFAULT_SOURCE_DIR,
+    LangfuseLivePlayReferenceGateway,
+    build_reference_dry_run_plan,
+    build_reference_mirror,
 )
 from relationship_quest_chat.evaluation.loader import GoldenDatasetError, GoldenDatasetLoader
 from relationship_quest_chat.evaluation.local_prompt_blueprint import ArmPromptKey
@@ -252,6 +275,12 @@ def _parser() -> argparse.ArgumentParser:
         "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    split_chapter_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    split_chapter_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
     split_chapter_live.add_argument(
@@ -272,6 +301,12 @@ def _parser() -> argparse.ArgumentParser:
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
     first_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    first_date_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    first_date_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -287,6 +322,12 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live.add_argument("--scenario-id", required=True)
     some_date_live.add_argument("--prompt-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
     some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    some_date_live.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    some_date_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     some_date_live.add_argument("--run-id")
     some_date_live.add_argument("--output", type=Path)
     some_date_live.add_argument(
@@ -320,6 +361,26 @@ def _parser() -> argparse.ArgumentParser:
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
+    live_play_reference_sync = subparsers.add_parser(
+        "sync-langfuse-live-play-reference"
+    )
+    live_play_reference_sync.add_argument(
+        "--source-dir",
+        type=Path,
+        default=DEFAULT_SOURCE_DIR,
+    )
+    live_play_reference_sync.add_argument(
+        "--dataset-name",
+        default=DEFAULT_DATASET_NAME,
+    )
+    live_play_reference_sync.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize creating the hosted live-play REFERENCE dataset mirror. "
+            "Without this flag the command is a dry run."
+        ),
+    )
     subparsers.add_parser("sync-langfuse-score-configs")
     queue_sync = subparsers.add_parser("sync-langfuse-annotation-queue")
     queue_sync.add_argument("--queue-name", default=TRANSCRIPT_REVIEW_QUEUE_NAME)
@@ -345,6 +406,28 @@ def _parser() -> argparse.ArgumentParser:
     r5_prompt_sync = subparsers.add_parser("sync-r5-langfuse-prompts")
     r5_prompt_sync.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
     r5_prompt_sync.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
+    # A/B-stage binding-wiring prerequisite (final review Important #1, parked in
+    # docs/superpowers/plans/2026-08-10-assessor-v3-reason-rebalance.md "계획 밖" #0):
+    # --assessor-vocabulary selects the candidate (r5 modular) side's body — "v2" is
+    # the current r5-v1 wire, "v3" is the rebalanced r5-v2 wire (see
+    # `_r5_assessor_contract`'s vocabulary naming note). --assessor-prompt-version
+    # selects the baseline (ch3-only r4 mirror) side, mirroring the flag
+    # `sync-langfuse-split-prompts` / `sync-langfuse-first-date-prompts` already expose
+    # for their own chapters.
+    r5_prompt_sync.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    r5_prompt_sync.add_argument(
+        "--assessor-prompt-version", default=SOME_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    # Task W3 requirement 2, same shape as --assessor-vocabulary above: "v1" is the
+    # current r5-v1 DIALOGUE/FINAL_DIALOGUE wire, "v2" is the spoken-register writer
+    # wire (writer-spoken-register-username design, Task W1). Candidate (r5 modular)
+    # side only — the baseline (ch3-only r4 mirror) side has no writer_register
+    # parameter at all, mirroring how it has no vocabulary parameter either.
+    r5_prompt_sync.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     r5_prompt_sync.add_argument(
         "--execute",
         action="store_true",
@@ -598,6 +681,9 @@ def main(argv: list[str] | None = None) -> int:
             ).sync_dev_dataset(split_snapshot)
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
+
+        if args.command == "sync-langfuse-live-play-reference":
+            return _sync_live_play_reference_dataset(args, project_root)
 
         if args.command == "sync-langfuse-prompts":
             load_dotenv(project_root / ".env")
@@ -879,12 +965,246 @@ _R5_CHAPTER_PROMPT_VERSIONS = {
     },
 }
 
+# 2026-08-10 vocabulary knob (assessor-v3-reason-axis-rebalance): `--assessor-vocabulary
+# v3` pairs a v3-vocabulary assessor body with `RelationshipRuleSet.v2()` end to end,
+# on either arm. r5-v2 names (candidate) are the rebalanced r5 assessor bodies (Task 5).
+# `_BASELINE_ASSESSOR_VERSION_PLAN` below covers the baseline (legacy, non-r5) side —
+# `SplitPromptCompiler`'s existing per-chapter v3 ctor knobs (Tasks 3-4). Dialogue and
+# final have no vocabulary variant, so neither table touches those two roles.
+_R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2 = {
+    "FIRST_MEETING_CAFE": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
+    "FIRST_DATE_MUSICAL": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    "SOME_DATE_YAJANG": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+}
+# writer-lineage counterpart (Task W3, 2026-08-12): `--writer-register v2` swaps in the
+# spoken-register writer body (writer-spoken-register-username design, Task W1) for the
+# candidate arm's DIALOGUE/FINAL_DIALOGUE roles only — ASSESSOR has no writer_register
+# variant, so this table (unlike the one above) never touches that role. Disjoint from
+# `_R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2`: a run can select v3 assessor vocabulary and
+# v2 writer register independently, or either alone.
+_R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2 = {
+    "FIRST_MEETING_CAFE": {
+        "DIALOGUE": R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+    },
+    "FIRST_DATE_MUSICAL": {
+        "DIALOGUE": R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+    "SOME_DATE_YAJANG": {
+        "DIALOGUE": R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+}
+# chapter_id -> (SplitPromptCompiler ctor kwarg that selects this chapter's legacy
+# assessor body, that kwarg's own vocabulary-independent default, the version string
+# --assessor-vocabulary v3 resolves to on the baseline arm, and the argparse attribute
+# carrying the operator's explicit choice for that kwarg — `None` where the live
+# command exposes no such flag at all, which is `run-some-date-live` today).
+_BASELINE_ASSESSOR_VERSION_PLAN: dict[str, tuple[str, str, str, str | None]] = {
+    "FIRST_MEETING_CAFE": (
+        "assessor_prompt_version",
+        DEFAULT_ASSESSOR_PROMPT_VERSION,
+        ASSESSOR_PROMPT_VERSION_V3,
+        "assessor_prompt_version",
+    ),
+    "FIRST_DATE_MUSICAL": (
+        "first_date_assessor_prompt_version",
+        DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+        "assessor_prompt_version",
+    ),
+    "SOME_DATE_YAJANG": (
+        "some_date_assessor_prompt_version",
+        SOME_DATE_ASSESSOR_PROMPT_VERSION,
+        SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        None,
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _AssessorVocabularyPlan:
+    """One resolution of --assessor-vocabulary, shared by display and execution.
+
+    `_resolve_assessor_vocabulary` is the single place that turns
+    `(args, chapter_id, arm_context)` into "what does the compiler get / what
+    validates the assessor's output / what does the relationship engine use / what
+    should the dry-run summary show" for one live-command invocation. Every consumer
+    reads its answer from here instead of re-deriving it, so the four cannot drift
+    apart — the bug this type exists to make structurally impossible was exactly that:
+    dry-run display and the --execute pipeline computed the baseline+v3 assessor
+    version independently and disagreed.
+    """
+
+    vocabulary: str
+    display_assessor_version: str
+    compiler_kwargs: dict[str, str]
+    assessment_validator: TurnAssessmentValidator | None
+    relationship_rules: RelationshipRuleSet | None
+
+
+def _resolve_assessor_vocabulary(
+    args: argparse.Namespace,
+    *,
+    chapter_id: str,
+    arm_context: EvaluationArmRuntimeContext | None,
+) -> _AssessorVocabularyPlan:
+    """Resolve --assessor-vocabulary once for this arm.
+
+    v3 always pairs `RelationshipRuleSet.v2()` into both the assessment validator and
+    the relationship engine — arm-independently, gated on `vocabulary == "v3"` alone.
+    Which reason codes an assessor can emit depends on which assessor body it was
+    compiled against, not on whether that body came from the r5/modular compile path
+    (candidate) or the legacy one (baseline), so the engine/validator pairing must not
+    be conditioned on `arm_context is not None`.
+
+    What *does* differ by arm is how the v3 body itself gets selected: the candidate's
+    `SplitPromptCompiler(assessor_vocabulary=...)` knob routes through the modular
+    path (active because `r5_context` is set, so the legacy per-chapter kwargs below
+    are simply never read — an explicit --assessor-prompt-version therefore has no
+    effect there and is rejected rather than silently dropped); the baseline's legacy
+    path reads this chapter's own per-chapter ctor knob instead (Tasks 3-4), so this
+    function resolves that kwarg here and rejects a conflicting explicit
+    --assessor-prompt-version in *either* direction — vocabulary=v3 paired with an
+    explicit non-v3 value, or vocabulary=v2 (the default) paired with an explicit
+    v3-family value — rather than silently overriding or silently pairing a
+    13-code v3 assessor body with the 8-code default validator/rules.
+    """
+
+    vocabulary = getattr(args, "assessor_vocabulary", "v2")
+    relationship_rules = RelationshipRuleSet.v2() if vocabulary == "v3" else None
+    assessment_validator = (
+        TurnAssessmentValidator(relationship_rules) if relationship_rules is not None else None
+    )
+    kwarg_name, default_value, v3_value, args_attr = _BASELINE_ASSESSOR_VERSION_PLAN[
+        chapter_id
+    ]
+    if arm_context is not None:
+        # Finding B (2026-08-11 review): the candidate's assessor version comes from
+        # --assessor-vocabulary alone (the modular compile path never reads this
+        # per-chapter kwarg at all), so an explicit --assessor-prompt-version can only
+        # ever be a no-op there. Reject it instead of silently discarding an operator's
+        # explicit choice.
+        if args_attr is not None:
+            explicit_value = getattr(args, args_attr, default_value)
+            if explicit_value != default_value:
+                raise ValueError(
+                    f"--assessor-prompt-version={explicit_value!r} has no effect on "
+                    f"the candidate arm for {chapter_id} — the candidate's assessor "
+                    "body is selected by --assessor-vocabulary alone; drop "
+                    "--assessor-prompt-version or switch to --arm baseline"
+                )
+        return _AssessorVocabularyPlan(
+            vocabulary=vocabulary,
+            display_assessor_version=dict(arm_context.prompt_versions)["ASSESSOR"],
+            compiler_kwargs={"assessor_vocabulary": vocabulary},
+            assessment_validator=assessment_validator,
+            relationship_rules=relationship_rules,
+        )
+    explicit_value = getattr(args, args_attr, default_value) if args_attr else default_value
+    if vocabulary == "v3":
+        if explicit_value not in (default_value, v3_value):
+            raise ValueError(
+                f"--assessor-prompt-version={explicit_value!r} conflicts with "
+                f"--assessor-vocabulary v3 for {chapter_id} (expected {v3_value!r} or "
+                f"the default {default_value!r} — pass a matching "
+                "--assessor-prompt-version or drop --assessor-vocabulary v3)"
+            )
+        resolved_value = v3_value
+    elif explicit_value == v3_value:
+        # Finding A (2026-08-11 review), the reverse-direction hole: an explicit
+        # v3-family --assessor-prompt-version with --assessor-vocabulary left at the
+        # v2 default would compile the 13-code VOCAB_V2 schema/body while pairing it
+        # with the 8-code default validator/rules — any new-code assessment gets
+        # rejected, repaired, and can abort. Only reachable on this branch, because the
+        # compiler ctor now accepts v3-family strings at all (Tasks 3-4).
+        raise ValueError(
+            f"--assessor-prompt-version={explicit_value!r} conflicts with "
+            f"--assessor-vocabulary {vocabulary!r} for {chapter_id} (that prompt "
+            "version is the v3-vocabulary assessor body — pass --assessor-vocabulary "
+            "v3 so the validator and relationship engine pair with it, or choose a "
+            "v2-vocabulary --assessor-prompt-version)"
+        )
+    else:
+        resolved_value = explicit_value
+    return _AssessorVocabularyPlan(
+        vocabulary=vocabulary,
+        display_assessor_version=resolved_value,
+        compiler_kwargs={"assessor_vocabulary": vocabulary, kwarg_name: resolved_value},
+        assessment_validator=assessment_validator,
+        relationship_rules=relationship_rules,
+    )
+
+
+def _resolve_writer_register(args: argparse.Namespace) -> str:
+    """Resolve --writer-register once — the writer-lineage counterpart to
+    `_resolve_assessor_vocabulary`, kept as its own minimal function rather than a
+    field folded into `_AssessorVocabularyPlan` because the two knobs are genuinely
+    independent axes (writer-spoken-register-username design spec vs
+    assessor-v3-reason-axis-rebalance design spec) with no shared branching: only the
+    r5/modular compile path (`_compile_modular_dialogue`/`_compile_modular_final_dialogue`
+    in domain/prompting/split.py) ever reads `SplitPromptCompiler`'s `writer_register`
+    ctor kwarg.
+
+    Unlike assessor vocabulary, writer register has no baseline-arm legacy body at
+    all — Task W1 deliberately left the legacy (non-r5) dialogue/final compile
+    branches and `render_author_frame` untouched, so `writer_register="v2"` would be
+    a *silent* no-op on the baseline arm (always the legacy r4 persona), not a
+    harmless one: dry-run/provenance would claim "v2" while the compiled wire stayed
+    v1 byte-for-byte. Task W3 requirement 4 closes that the same way
+    `_resolve_assessor_vocabulary`'s own reverse-direction guard (Finding A,
+    2026-08-11 review) closed its class of bug — reject the combination outright,
+    naming both flags, rather than silently keeping the v1 body under a v2 label.
+
+    A single named function — not an inline `getattr` repeated at each call site —
+    is what keeps dry-run display (`_chapter_arm_summary`) and `--execute`
+    construction (every `_run_*_live`) reading the same value (and the same reject
+    decision): the exact display/execution drift `_resolve_assessor_vocabulary`'s own
+    docstring warns against re-introducing.
+    """
+
+    register = getattr(args, "writer_register", "v1")
+    arm = getattr(args, "arm", "baseline")
+    if register == "v2" and arm != "candidate":
+        raise ValueError(
+            f"--writer-register=v2 has no legacy body to pair with --arm {arm!r} — "
+            "the non-r5 dialogue/final compile path never reads the writer register "
+            "knob at all, so this combination would silently keep compiling the v1 "
+            "wire while claiming v2; drop --writer-register or switch to --arm "
+            "candidate"
+        )
+    return register
+
+
+def _baseline_binding_resolve_kwargs(plan: _AssessorVocabularyPlan) -> dict[str, str]:
+    """The kwargs `_chapter_prompt_bindings`'s baseline branch passes to
+    `gateway.resolve_all(...)` / `gateway.sync_all(...)`.
+
+    A/B-stage binding-wiring prerequisite (final review Important #1, parked in
+    docs/superpowers/plans/2026-08-10-assessor-v3-reason-rebalance.md "계획 밖" #0):
+    every baseline gateway (`LangfuseSplitPromptGateway`, `LangfuseFirstDatePromptGateway`,
+    `LangfuseSomeDatePromptGateway`) accepts the same `assessor_prompt_version`
+    keyword, so one plan-derived dict covers all three chapters uniformly — including
+    ch3, whose `run-some-date-live` exposes no `--assessor-prompt-version` flag at all
+    and previously passed `{}` unconditionally. Always deriving this from
+    `plan.display_assessor_version` (never from raw `args.assessor_prompt_version`)
+    means the managed-prompt binding `_chapter_prompt_bindings` fetches can only ever
+    be the same version `SplitPromptCompiler` just compiled locally — otherwise
+    `verify_assessment` rejects the mismatch with "managed and local prompt versions
+    differ" before a single provider call is made.
+    """
+
+    return {"assessor_prompt_version": plan.display_assessor_version}
+
 
 def _r5_chapter_arm_context(
     *,
     project_root: Path,
     chapter_id: str,
     model_config_versions: tuple[tuple[str, str], ...],
+    assessor_vocabulary: str = "v2",
+    writer_register: str = "v1",
 ) -> EvaluationArmRuntimeContext:
     """Build the controlled per-chapter r5 arm with memory pinned off.
 
@@ -905,16 +1225,26 @@ def _r5_chapter_arm_context(
         prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
+    prompt_versions = tuple(
+        (
+            role,
+            _R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2[chapter_id]
+            if role == "ASSESSOR" and assessor_vocabulary == "v3"
+            else _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2[chapter_id][role]
+            if role in ("DIALOGUE", "FINAL_DIALOGUE") and writer_register == "v2"
+            else _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role],
+        )
+        for role, _ in model_config_versions
+    )
     return EvaluationArmRuntimeContext(
         arm="candidate",
         chapter_id=chapter_id,
         persona=persona,
-        prompt_versions=tuple(
-            (role, _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role])
-            for role, _ in model_config_versions
-        ),
+        prompt_versions=prompt_versions,
         model_config_versions=model_config_versions,
         r5_generation_context=generation_context,
+        assessor_vocabulary=assessor_vocabulary,
+        writer_register=writer_register,
     )
 
 
@@ -926,10 +1256,22 @@ def _chapter_arm_summary(
     baseline_prompt_versions: dict[str, str],
     baseline_label: str,
 ) -> tuple[dict[str, object], EvaluationArmRuntimeContext | None]:
-    """Return the dry-run/report fields plus the runtime override for this arm."""
+    """Return the dry-run/report fields plus the runtime override for this arm.
+
+    Both branches delegate the vocabulary question to `_resolve_assessor_vocabulary` —
+    the same function each `_run_*_live` calls again for its --execute pipeline — so
+    this summary can never show a different assessor version than the one that
+    actually gets compiled against. `writerRegister` mirrors that same discipline for
+    `--writer-register` via `_resolve_writer_register`.
+    """
 
     arm = getattr(args, "arm", "baseline")
+    writer_register = _resolve_writer_register(args)
     if arm != "candidate":
+        plan = _resolve_assessor_vocabulary(args, chapter_id=chapter_id, arm_context=None)
+        prompt_versions = dict(baseline_prompt_versions)
+        if plan.vocabulary == "v3":
+            prompt_versions["ASSESSOR"] = plan.display_assessor_version
         return (
             {
                 "experimentArm": "baseline",
@@ -937,8 +1279,10 @@ def _chapter_arm_summary(
                 "transcriptPolicyVersion": "legacy-relationship-canon-v1",
                 "relationshipProfileRevision": None,
                 "priorChapterTranscriptCount": 0,
-                "promptVersions": baseline_prompt_versions,
+                "promptVersions": prompt_versions,
                 "promptLabel": baseline_label,
+                "assessorVocabulary": plan.vocabulary,
+                "writerRegister": writer_register,
             },
             None,
         )
@@ -952,8 +1296,11 @@ def _chapter_arm_summary(
         project_root=Path(__file__).parents[3],
         chapter_id=chapter_id,
         model_config_versions=_CHAPTER_MODEL_CONFIG_VERSIONS[chapter_id],
+        assessor_vocabulary=getattr(args, "assessor_vocabulary", "v2"),
+        writer_register=writer_register,
     )
     assert context.r5_generation_context is not None
+    plan = _resolve_assessor_vocabulary(args, chapter_id=chapter_id, arm_context=context)
     return (
         {
             "experimentArm": "candidate",
@@ -965,6 +1312,8 @@ def _chapter_arm_summary(
             "priorChapterTranscriptCount": 0,
             "promptVersions": dict(context.prompt_versions),
             "promptLabel": label,
+            "assessorVocabulary": plan.vocabulary,
+            "writerRegister": writer_register,
         },
         context,
     )
@@ -985,15 +1334,27 @@ def _r5_prompt_definitions(
     args: argparse.Namespace,
     project_root: Path,
 ) -> tuple[dict[str, object], ...]:
-    """Build the 12 new local definitions, rejecting bad labels before any client."""
+    """Build the 12 new local definitions, rejecting bad labels before any client.
+
+    `getattr(..., default)` for the vocabulary/writer-register flags below (req 4,
+    A/B-stage binding-wiring park item; Task W3 requirement 2 for writer_register):
+    `plan-r5-langfuse-evaluation` shares this function for its dry-run preview but
+    exposes none of these three flags on its own subparser, so it must keep resolving
+    every builder's byte-identical default rather than raising AttributeError.
+    """
 
     baseline = build_repository_some_date_prompt_definitions(
         project_root=project_root,
         primary_label=args.baseline_label,
+        assessor_prompt_version=getattr(
+            args, "assessor_prompt_version", SOME_DATE_ASSESSOR_PROMPT_VERSION
+        ),
     )
     candidate = build_repository_modular_prompt_definitions(
         project_root=project_root,
         primary_label=args.candidate_label,
+        vocabulary=getattr(args, "assessor_vocabulary", "v2"),
+        writer_register=getattr(args, "writer_register", "v1"),
     )
     return (
         *(
@@ -1153,10 +1514,13 @@ def _sync_r5_langfuse_prompts(args: argparse.Namespace, project_root: Path) -> i
         *LangfuseSomeDatePromptGateway(client).sync_all(
             project_root=project_root,
             label=args.baseline_label,
+            assessor_prompt_version=args.assessor_prompt_version,
         ),
         *LangfuseModularPromptGateway(client).sync_all(
             project_root=project_root,
             label=args.candidate_label,
+            vocabulary=args.assessor_vocabulary,
+            writer_register=args.writer_register,
         ),
     )
     print(
@@ -1201,6 +1565,32 @@ def _sync_r5_journey_dataset(args: argparse.Namespace, project_root: Path) -> in
 
     gateway = _r5_langfuse_gateway(project_root)
     result = R5JourneyDatasetGateway(gateway.client).sync(mirror)
+    print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _sync_live_play_reference_dataset(args: argparse.Namespace, project_root: Path) -> int:
+    """Preserved live-play run dumps -> a Langfuse REFERENCE dataset (never Golden).
+
+    Building the mirror is local file I/O only (`build_reference_mirror` reads
+    `--source-dir`/run_*.json); a dry run stops there and never loads dotenv or
+    constructs a client. `--execute` is the only branch that touches the network.
+    """
+
+    mirror = build_reference_mirror(args.source_dir, args.dataset_name)
+    if not args.execute:
+        print(
+            json.dumps(
+                build_reference_dry_run_plan(mirror),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    load_dotenv(project_root / ".env")
+    langfuse = LangfuseEvaluationGateway.from_environment()
+    result = LangfuseLivePlayReferenceGateway(langfuse.client).sync(mirror)
     print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -1496,6 +1886,19 @@ def _chapter_prompt_bindings(
         carryover_policy=arm_context.r5_generation_context.carryover_policy
         if arm_context.r5_generation_context is not None
         else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        # Req 2 (A/B-stage binding-wiring park item): Task 8 added this parameter so
+        # candidate+v3 resolves the r5-v2 mirror bindings — without it, this call
+        # always resolved vocabulary="v2" (the parameter's own default), silently
+        # keeping candidate+v3 on the r5-v1 mirror regardless of --assessor-vocabulary.
+        vocabulary=arm_context.assessor_vocabulary,
+        # Task W3 requirement 1, same class of gap as the vocabulary parameter right
+        # above: `LangfuseModularPromptGateway.resolve_all` has accepted
+        # `writer_register` since Task W1's mirror commit, but nothing here passed it,
+        # so candidate+`--writer-register v2` would silently resolve the r5-v1
+        # (writer_register="v1" default) mirror bindings while the compiler compiled
+        # the r5-v2 body locally — `verify_dialogue`/`verify_final_dialogue` would
+        # reject that mismatch against a real managed prompt.
+        writer_register=arm_context.writer_register,
     )
     return client, {
         kind: modular[ArmPromptKey("candidate", chapter_id, kind)]
@@ -1571,13 +1974,19 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for some-date live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="SOME_DATE_YAJANG", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="SOME_DATE_YAJANG",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseSomeDatePromptGateway.from_environment,
-        baseline_resolve_kwargs={},
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         kind: build_author_client(
@@ -1601,9 +2010,13 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
             contract=contract,
             assets=assets,
+            prompt_compiler=SplitPromptCompiler(
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+        ),
             r5_context=(
                 arm_context.r5_generation_context if arm_context is not None else None
             ),
+            assessment_validator=plan.assessment_validator,
             dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
             assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
             final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
@@ -1612,6 +2025,8 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
         langfuse_gateway=LangfuseEvaluationGateway(client),
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
+        relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
         contract=contract,
         assets=assets,
     ).run(
@@ -1807,15 +2222,19 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for split chapter live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="FIRST_MEETING_CAFE", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="FIRST_MEETING_CAFE",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseSplitPromptGateway.from_environment,
-        baseline_resolve_kwargs={
-            "assessor_prompt_version": args.assessor_prompt_version
-        },
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
@@ -1842,11 +2261,12 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         prompt_compiler=SplitPromptCompiler(
-            assessor_prompt_version=args.assessor_prompt_version
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
         ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
         ),
+        assessment_validator=plan.assessment_validator,
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
@@ -1859,6 +2279,8 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         langfuse_gateway=LangfuseEvaluationGateway(client),
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
+        relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
     ).run(
         SplitChapterLiveEvaluationRequest(
             run_id=run_id,
@@ -1949,15 +2371,19 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for first-date live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="FIRST_DATE_MUSICAL", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="FIRST_DATE_MUSICAL",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseFirstDatePromptGateway.from_environment,
-        baseline_resolve_kwargs={
-            "assessor_prompt_version": args.assessor_prompt_version
-        },
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         kind: build_author_client(
@@ -1979,11 +2405,12 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         contract=contract,
         assets=assets,
         prompt_compiler=SplitPromptCompiler(
-            first_date_assessor_prompt_version=args.assessor_prompt_version
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
         ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
         ),
+        assessment_validator=plan.assessment_validator,
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
@@ -1996,6 +2423,8 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         langfuse_gateway=LangfuseEvaluationGateway(client),
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
+        relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
         contract=contract,
         assets=assets,
     ).run(

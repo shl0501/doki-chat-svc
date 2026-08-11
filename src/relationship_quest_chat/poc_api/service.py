@@ -267,6 +267,7 @@ class PocRunStore:
             history=history,
             current_user_message=message,
             prior_chapter_transcripts=rec.prior_archives,
+            user_display_name=self._pipeline_factory.user_display_name,
         )
         try:
             generated_dialogue = rec.pipeline.generate_dialogue(
@@ -438,6 +439,7 @@ class PocRunStore:
                     snap.contract.chapter_id, snap.settlement
                 ),
                 prior_chapter_transcripts=rec.prior_archives,
+                user_display_name=self._pipeline_factory.user_display_name,
             )
             try:
                 generated_final = rec.pipeline.generate_final_dialogue(

@@ -51,6 +51,7 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
@@ -152,12 +153,40 @@ class EvaluationArmRuntimeContext:
     prompt_versions: tuple[tuple[str, str], ...]
     model_config_versions: tuple[tuple[str, str], ...]
     r5_generation_context: R5SplitGenerationContext | None = None
+    # r5-lineage-only knob (2026-08-10 vocabulary rebalance): which reason vocabulary
+    # this arm's assessor was compiled against ("v2" or "v3"). Arm metadata only —
+    # validated in __post_init__ below, but `run()` does not read it. Engine/validator
+    # pairing with `RelationshipRuleSet.v2()` is injected independently via
+    # `SplitChapterLiveEvaluationRunner`'s `relationship_rules` constructor parameter
+    # (cli.py's `_resolve_assessor_vocabulary` resolves both from the same vocabulary
+    # value, arm-independently — this field alone cannot drive that pairing because the
+    # baseline arm never carries an `EvaluationArmRuntimeContext` at all).
+    assessor_vocabulary: str = "v2"
+    # writer-lineage-only knob (Task W3, 2026-08-12): which writer register this arm's
+    # DIALOGUE/FINAL_DIALOGUE prompts were compiled against ("v1" or "v2"). Disjoint
+    # from `assessor_vocabulary` above — ASSESSOR never reads this field, and
+    # DIALOGUE/FINAL_DIALOGUE never read `assessor_vocabulary`. Consumed by cli.py's
+    # `_chapter_prompt_bindings` (threads it into `LangfuseModularPromptGateway.
+    # resolve_all` so the managed-prompt binding fetch matches whatever
+    # `SplitPromptCompiler(writer_register=...)` just compiled locally) and by
+    # `_r5_chapter_arm_context`'s `prompt_versions` construction (swaps in the r5-v2
+    # DIALOGUE/FINAL_DIALOGUE names for `_prompt_versions()` provenance when this is
+    # "v2" — see `_R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2`). Unlike `assessor_vocabulary`,
+    # there is no baseline-arm counterpart to keep in sync: the legacy (non-r5) compile
+    # path has no v2 writer body at all, so cli.py's `_resolve_writer_register` rejects
+    # `--writer-register v2` outright for `--arm baseline` instead of silently no-op'ing
+    # it the way an unread ctor kwarg normally would.
+    writer_register: str = "v1"
 
     def __post_init__(self) -> None:
         if self.arm not in {"baseline", "candidate"}:
             raise ValueError("evaluation arm must be baseline or candidate")
         if not self.chapter_id.strip():
             raise ValueError("evaluation arm chapter_id must not be empty")
+        if self.assessor_vocabulary not in {"v2", "v3"}:
+            raise ValueError("evaluation arm assessor vocabulary must be v2 or v3")
+        if self.writer_register not in {"v1", "v2"}:
+            raise ValueError("evaluation arm writer register must be v1 or v2")
         expected_roles = ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
         if tuple(role for role, _ in self.prompt_versions) != expected_roles:
             raise ValueError("evaluation arm prompt version coverage differs")
@@ -226,6 +255,8 @@ class SplitChapterLiveEvaluationRunner:
         langfuse_gateway: LangfuseEvaluationGateway | None = None,
         managed_prompt_bindings: (dict[SplitPromptKind, LangfuseSplitPromptBinding] | None) = None,
         arm_runtime_context: EvaluationArmRuntimeContext | None = None,
+        relationship_rules: RelationshipRuleSet | None = None,
+        resolved_assessor_prompt_version: str | None = None,
     ) -> None:
         self._project_root = project_root
         self._snapshot = snapshot
@@ -234,6 +265,23 @@ class SplitChapterLiveEvaluationRunner:
         self._langfuse_gateway = langfuse_gateway
         self._managed_prompt_bindings = managed_prompt_bindings or {}
         self._arm_runtime_context = arm_runtime_context
+        # Independent of `arm_runtime_context` on purpose: which relationship rules the
+        # engine should recognize depends on which assessor *vocabulary* produced the
+        # turn (v2 vs v3), not on which arm compiled it (candidate vs baseline) — the
+        # caller (cli.py's `_resolve_assessor_vocabulary`) resolves that once and passes
+        # the answer straight through, so this stays correct even for the baseline arm,
+        # which never carries an `arm_runtime_context` at all.
+        self._relationship_rules = relationship_rules
+        # Sibling of `relationship_rules` above, same reason: `_prompt_versions()`'s
+        # baseline branch (no `arm_runtime_context`) otherwise reports this chapter's
+        # static/manifest ASSESSOR pin unconditionally, so a baseline+v3 run's
+        # `run-config.json` would misstate which assessor body actually compiled (A/B
+        # binding-wiring park item, docs/superpowers/plans/2026-08-10-assessor-v3-
+        # reason-rebalance.md "계획 밖" #0). `None` (the default) leaves every existing
+        # caller's provenance byte-identical; only cli.py's resolved-plan callers pass a
+        # value. The candidate branch ignores this — its `arm_runtime_context.
+        # prompt_versions` is already correct.
+        self._resolved_assessor_prompt_version = resolved_assessor_prompt_version
         if arm_runtime_context is None:
             if pipeline.r5_context is not None:
                 raise ValueError("r5 evaluation pipeline requires an explicit arm runtime context")
@@ -269,7 +317,7 @@ class SplitChapterLiveEvaluationRunner:
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
-        runtime = SplitChapterRuntime()
+        runtime = SplitChapterRuntime(relationship_rules=self._relationship_rules)
         chapter = self._start_chapter(runtime, request.run_id, scenario)
         router = self._router()
         meeting_context = self._meeting_context(scenario)
@@ -617,7 +665,10 @@ class SplitChapterLiveEvaluationRunner:
     def _prompt_versions(self) -> dict[str, str]:
         if self._arm_runtime_context is not None:
             return dict(self._arm_runtime_context.prompt_versions)
-        return dict(self._snapshot.manifest.prompt_versions)
+        versions = dict(self._snapshot.manifest.prompt_versions)
+        if self._resolved_assessor_prompt_version is not None:
+            versions["ASSESSOR"] = self._resolved_assessor_prompt_version
+        return versions
 
     def _runtime_config(self) -> dict[str, Any]:
         return {

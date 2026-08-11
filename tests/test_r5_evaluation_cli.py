@@ -6,6 +6,28 @@ from types import SimpleNamespace
 
 import pytest
 
+from relationship_quest_chat.domain.prompting.split import (
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
+    R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
+    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
+    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
+    R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
+    R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+)
 from relationship_quest_chat.evaluation import cli
 from relationship_quest_chat.evaluation.cli import main
 from relationship_quest_chat.evaluation.cross_chapter_live import (
@@ -230,6 +252,245 @@ def test_r5_prompt_sync_execute_creates_twelve_prompts_with_an_injected_client(
     assert output["runStatus"] == "COMPLETED"
     assert len(client.create_calls) == 12
     assert {result["syncStatus"] for result in output["prompts"]} == {"CREATED"}
+
+
+# ---------------------------------------------------------------------------------
+# Req 4 (A/B-stage binding-wiring park item): `sync-r5-langfuse-prompts` must be able
+# to publish the new v3-vocabulary versions — an `--assessor-vocabulary {v2,v3}` flag
+# for the candidate (r5 modular) side, and an `--assessor-prompt-version` flag for the
+# baseline (ch3-only r4 mirror) side, both threaded through `_r5_prompt_definitions`
+# (the dry-path builder shared with `--execute`). Remote execution stays out of scope.
+# ---------------------------------------------------------------------------------
+
+
+def _assessor_prompt_versions_by_binding(output: dict) -> dict[tuple[str, str], str]:
+    return {
+        (prompt["bindingMode"], prompt["chapterId"]): prompt["repositoryPromptVersion"]
+        for prompt in output["prompts"]
+        if prompt["promptKind"] == "ASSESSOR"
+    }
+
+
+def test_r5_prompt_sync_dry_run_default_vocabulary_assessor_versions_are_unchanged(
+    capsys, forbid_external_calls
+) -> None:
+    """Invariance pin: no new flags -> byte-identical ASSESSOR version strings."""
+
+    exit_code = main(["sync-r5-langfuse-prompts"])
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    by_binding = _assessor_prompt_versions_by_binding(output)
+    assert by_binding[("managed-r4-ch3-mirror-v1", "SOME_DATE_YAJANG")] == (
+        SOME_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
+        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
+        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    assert forbid_external_calls.calls == []
+
+
+def test_r5_prompt_sync_dry_run_reaches_v3_vocabulary_and_ch3_v2_assessor(
+    capsys, forbid_external_calls
+) -> None:
+    """Req 4(b)/(c): both new flags reach `_r5_prompt_definitions` with no network."""
+
+    exit_code = main(
+        [
+            "sync-r5-langfuse-prompts",
+            "--assessor-vocabulary",
+            "v3",
+            "--assessor-prompt-version",
+            SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["newPromptDefinitionCount"] == 12
+    by_binding = _assessor_prompt_versions_by_binding(output)
+    assert by_binding[("managed-r4-ch3-mirror-v1", "SOME_DATE_YAJANG")] == (
+        SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
+        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
+        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    )
+    assert forbid_external_calls.calls == []
+
+
+def test_r5_prompt_sync_assessor_vocabulary_flag_rejects_an_unknown_choice(capsys) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["sync-r5-langfuse-prompts", "--assessor-vocabulary", "v9"])
+
+    assert error.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_r5_prompt_sync_execute_uses_v3_vocabulary_and_ch3_v2_assessor(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Req 4: the flags must also reach the actual `--execute` `sync_all(...)` calls,
+    not only the dry-run display — the exact display/execution gap this whole park
+    item exists to close, now guarded here for the sync command too."""
+
+    client = FakeLangfusePromptClient()
+    monkeypatch.setattr(
+        cli,
+        "_r5_langfuse_gateway",
+        lambda project_root: LangfuseEvaluationGateway(client),
+    )
+
+    exit_code = main(
+        [
+            "sync-r5-langfuse-prompts",
+            "--execute",
+            "--assessor-vocabulary",
+            "v3",
+            "--assessor-prompt-version",
+            SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert len(client.create_calls) == 12
+    versions = {result["repositoryPromptVersion"] for result in output["prompts"]}
+    assert R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2 in versions
+    assert R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
+    assert R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
+    assert SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
+
+
+# ---------------------------------------------------------------------------------
+# Task W3 requirement 2: `sync-r5-langfuse-prompts` gains `--writer-register {v1,v2}`
+# (default v1), threaded through `_r5_prompt_definitions` into
+# `build_repository_modular_prompt_definitions(...)`/`LangfuseModularPromptGateway.
+# sync_all(...)` — the writer-lineage counterpart of the `--assessor-vocabulary` block
+# directly above, following the exact same flag/dry-run/execute shape. Only the
+# candidate (r5 modular) side's DIALOGUE/FINAL_DIALOGUE definitions vary; the baseline
+# (ch3-only r4 mirror) side has no writer_register parameter at all (Task W1 left the
+# legacy compile path untouched), so its own DIALOGUE/FINAL_DIALOGUE versions are not
+# asserted here — they are exercised by the untouched, still-passing existing tests.
+# ---------------------------------------------------------------------------------
+
+
+def _writer_prompt_versions_by_binding(output: dict) -> dict[tuple[str, str, str], str]:
+    return {
+        (prompt["bindingMode"], prompt["chapterId"], prompt["promptKind"]): (
+            prompt["repositoryPromptVersion"]
+        )
+        for prompt in output["prompts"]
+        if prompt["promptKind"] in {"DIALOGUE", "FINAL_DIALOGUE"}
+    }
+
+
+def test_r5_prompt_sync_dry_run_default_writer_register_versions_are_unchanged(
+    capsys, forbid_external_calls
+) -> None:
+    """Invariance pin: no new flag -> byte-identical candidate DIALOGUE/FINAL_DIALOGUE
+    version strings (the r5-v1 writer wire)."""
+
+    exit_code = main(["sync-r5-langfuse-prompts"])
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    by_binding = _writer_prompt_versions_by_binding(output)
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "DIALOGUE")] == (
+        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "FINAL_DIALOGUE")] == (
+        R5_FIRST_MEETING_FINAL_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "DIALOGUE")] == (
+        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")] == (
+        R5_FIRST_DATE_FINAL_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "DIALOGUE")] == (
+        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "FINAL_DIALOGUE")] == (
+        R5_SOME_DATE_FINAL_PROMPT_VERSION
+    )
+    assert forbid_external_calls.calls == []
+
+
+def test_r5_prompt_sync_dry_run_reaches_writer_register_v2(capsys, forbid_external_calls) -> None:
+    """Req 2(b): the flag reaches `_r5_prompt_definitions` with no network."""
+
+    exit_code = main(["sync-r5-langfuse-prompts", "--writer-register", "v2"])
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["newPromptDefinitionCount"] == 12
+    by_binding = _writer_prompt_versions_by_binding(output)
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "DIALOGUE")] == (
+        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "FINAL_DIALOGUE")] == (
+        R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "DIALOGUE")] == (
+        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")] == (
+        R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "DIALOGUE")] == (
+        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2
+    )
+    assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "FINAL_DIALOGUE")] == (
+        R5_SOME_DATE_FINAL_PROMPT_VERSION_V2
+    )
+    assert forbid_external_calls.calls == []
+
+
+def test_r5_prompt_sync_writer_register_flag_rejects_an_unknown_choice(capsys) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["sync-r5-langfuse-prompts", "--writer-register", "v9"])
+
+    assert error.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_r5_prompt_sync_execute_uses_writer_register_v2(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Req 2: the flag must also reach the actual `--execute` `sync_all(...)` call,
+    not only the dry-run display."""
+
+    client = FakeLangfusePromptClient()
+    monkeypatch.setattr(
+        cli,
+        "_r5_langfuse_gateway",
+        lambda project_root: LangfuseEvaluationGateway(client),
+    )
+
+    exit_code = main(["sync-r5-langfuse-prompts", "--execute", "--writer-register", "v2"])
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert len(client.create_calls) == 12
+    versions = {result["repositoryPromptVersion"] for result in output["prompts"]}
+    assert R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2 in versions
+    assert R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2 in versions
+    assert R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2 in versions
+    assert R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2 in versions
+    assert R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2 in versions
+    assert R5_SOME_DATE_FINAL_PROMPT_VERSION_V2 in versions
 
 
 def test_r5_journey_dataset_sync_without_execute_reports_the_mirror_only(

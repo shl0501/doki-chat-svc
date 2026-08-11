@@ -523,3 +523,36 @@ def test_ch1_proposal_without_preference_disclosure_fails() -> None:
 
     rec = store._runs[run["runId"]]
     assert rec.pass_archive is None
+
+
+# ---------------------------------------------------------------------------
+# Task W2 — writer r5-v2 register + POC placeholder user profile name, proven
+# through the REAL `PocPipelineFactory`/`SplitPromptCompiler` wiring (not just the
+# compiler unit tests in test_writer_spoken_register_v2.py): every dialogue/final
+# call the POC pipeline actually sends to the provider carries the spoken-register
+# norm, the r5-v2 prompt version, and the "차성우" partner-name block.
+# ---------------------------------------------------------------------------
+
+
+def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_name() -> None:
+    factory, clients = _factory(
+        dialogue_payloads=_ch1_pass_dialogue_payloads(),
+        assess_payloads=_ch1_pass_assess_payloads(),
+        final_payloads=[_final("ACCEPT_WITH_CONDITION", "좋아요. 작품이랑 일정은 같이 정해요.")],
+    )
+    store = PocRunStore(pipeline_factory=factory)
+
+    dto = _run_ch1_pass(store)
+    assert dto["settlement"]["outcome"] == "PASS"
+
+    dialogue_request = clients.dialogue.requests[0]
+    dialogue_wire = "\n".join(_message_texts(dialogue_request))
+    assert "차성우" in dialogue_wire
+    assert "호명" in dialogue_wire
+    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v2")
+
+    final_request = clients.final.requests[0]
+    final_wire = "\n".join(_message_texts(final_request))
+    assert "차성우" in final_wire
+    assert "호명" in final_wire
+    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v2")

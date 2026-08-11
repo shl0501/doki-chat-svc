@@ -7,7 +7,9 @@ from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.domain.prompting.split import FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
 from relationship_quest_chat.evaluation.first_date_chapter_live import (
+    FIRST_DATE_PROMPT_VERSIONS,
     FirstDateChapterLiveEvaluationRunner,
     first_date_provider_call_budget,
 )
@@ -139,6 +141,61 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
     assert (
         json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["scenarioId"]
         == "first_date_before_show_hold_07"
+    )
+    # Req 3 invariance pin: omitting `resolved_assessor_prompt_version` (the
+    # pre-fix zero-argument shape) must keep reporting the ch2 static ASSESSOR pin,
+    # byte-identical to before the provenance fix existed.
+    assert outcome.run_config["prompts"]["versions"] == dict(FIRST_DATE_PROMPT_VERSIONS)
+
+
+def test_first_date_runner_records_the_resolved_baseline_v3_assessor_version(
+    tmp_path: Path,
+) -> None:
+    """Req 3, ch2: baseline+v3 provenance must name the assessor body that actually
+    compiled (`first-date-turn-assessor-v3`), not `FIRST_DATE_PROMPT_VERSIONS`'
+    unconditional v2 pin."""
+
+    pipeline = _pipeline(
+        dialogues=[
+            _dialogue("반가워요. 오늘 이 시간을 저도 기다렸어요."),
+            _dialogue("저도 이 극장 분위기를 좋아해요."),
+            _dialogue("그렇게 말해 주니 저도 기분이 좋네요."),
+        ],
+        assessments=[_assessment(), _assessment(), _assessment()],
+        finals=[
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DEFER",
+                "dialogue": (
+                    "마음은 정말 고마워요. 그런데 아직 공연도 시작 전이잖아요. "
+                    "조금 더 천천히 알아가고 싶어요."
+                ),
+            }
+        ],
+    )
+    runner = FirstDateChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=_SNAPSHOT,
+        pipeline=pipeline,
+        output_directory=tmp_path / "run-provenance-v3",
+        resolved_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="first-date-hold07-provenance-v3-test",
+            scenario_id="first_date_before_show_hold_07",
+        )
+    )
+
+    assert outcome.run_config["prompts"]["versions"]["ASSESSOR"] == (
+        FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
+    )
+    # DIALOGUE/FINAL_DIALOGUE are untouched — only ASSESSOR moves with the resolved
+    # baseline vocabulary plan.
+    assert (
+        outcome.run_config["prompts"]["versions"]["DIALOGUE"]
+        == FIRST_DATE_PROMPT_VERSIONS["DIALOGUE"]
     )
 
 

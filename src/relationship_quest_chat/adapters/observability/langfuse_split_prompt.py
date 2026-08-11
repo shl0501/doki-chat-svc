@@ -23,6 +23,7 @@ from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
+    ASSESSOR_PROMPT_VERSION_V3,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     DIALOGUE_PROMPT_VERSION,
@@ -33,10 +34,12 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
     _assessor_contract,
+    _assessor_contract_v3,
     _dialogue_output_contract,
     _dialogue_service_contract,
     assessment_current_turn_text,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.split_contracts import (
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
@@ -372,6 +375,7 @@ def build_repository_split_prompt_definitions(
     if assessor_prompt_version not in {
         ASSESSOR_PROMPT_VERSION,
         ASSESSOR_PROMPT_VERSION_V2,
+        ASSESSOR_PROMPT_VERSION_V3,
     }:
         raise LangfuseSplitPromptError(
             f"unsupported assessor prompt version: {assessor_prompt_version}"
@@ -413,12 +417,18 @@ def build_repository_split_prompt_definitions(
         },
         {"role": "user", "content": "{{current_user_message}}"},
     )
+    if assessor_prompt_version == ASSESSOR_PROMPT_VERSION_V3:
+        assessor_contract_text = _assessor_contract_v3()
+        matrix_rules = RelationshipRuleSet.v2()
+    else:
+        assessor_contract_text = _assessor_contract()
+        matrix_rules = RelationshipRuleSet.bootstrap()
     assessor_prompt = (
         {
             "role": "system",
             "content": "\n\n".join(
                 (
-                    _assessor_contract(),
+                    assessor_contract_text,
                     render_persona(
                         persona, stage="STRANGER", frame_version=PROMPT_FRAME_VERSION_V3
                     ),
@@ -432,6 +442,7 @@ def build_repository_split_prompt_definitions(
             "content": assessment_current_turn_text(
                 "{{current_pair}}",
                 prompt_version=assessor_prompt_version,
+                rules=matrix_rules,
             ),
         },
     )
