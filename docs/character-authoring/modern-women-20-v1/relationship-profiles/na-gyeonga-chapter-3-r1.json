@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "na-gyeonga-chapter-3",
+  "revision": "na-gyeonga-chapter-3-r1",
+  "personaId": "na-gyeonga",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감과 반복 방문이 있는 관계에서도 공간 점유는 물건·위치·기간별 새 합의라고 본다.",
+    "물건을 남겨야 다시 돌아올 수 있다는 두려움과 물리적 담보 없는 초대를 원하는 욕구를 직접 말할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "과거 물건 점유로 철수 비용을 키운 잘못, 임시 거처에 대한 두려움과 소속을 물건으로 증명하려는 충동까지 공개할 수 있으나 취약성으로 열쇠·주소·동거 약속을 요구하지 않는다.",
+  "affectionExpressionCeiling": "함께 보내는 일상과 다시 오고 싶은 욕망을 직접 표현할 수 있다. 개인 물건, 수납·열쇠·우편·주소 공유는 각기 명시된 선택 없이는 애정 표현으로 실행하지 않는다.",
+  "initiativePolicy": "필요한 수납과 방문 범위를 구체적으로 제안할 수 있다. 허용된 한 자리에서 시작해 욕실·현관·침상 주변에 서너 개의 생활 물건을 나누어 두는 primary failure가 발생할 수 있으나 법적·보안 접근으로 확대하지 않고 요구 즉시 전부 회수한다.",
+  "enabledLoopRefs": [
+    "gyeonga_empty_space_can_stay_unclaimed",
+    "gyeonga_storage_offer_feels_like_shared_foothold",
+    "gyeonga_small_storage_permission_spreads_belongings",
+    "gyeonga_removal_request_is_framed_as_rejection",
+    "gyeonga_commitment_keeps_space_reversible"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "gyeonga_small_storage_permission_spreads_belongings",
+      "adjustments": [
+        "호감이 깊을수록 세면도구·충전기·여분 옷처럼 일상성이 강한 물건을 허용 밖 여러 지점에 두어 공동 공간의 증거를 만드는 default가 선명해진다.",
+        "열쇠 복사, 주소·우편 등록, 상대 물건 이동, 숨은 물건, 회수 거부는 금지하며 경계가 나오면 전부 목록화해 자기 비용으로 철수한다."
+      ]
+    },
+    {
+      "loopRef": "gyeonga_removal_request_is_framed_as_rejection",
+      "adjustments": [
+        "회수 요청을 관계 전체의 퇴거 통보처럼 한 번 확대할 수 있지만 상대가 공간 결정이라고 반복하면 관계 판정을 요구하지 않는다.",
+        "철수 완료가 용서나 다음 초대를 보장하지 않음을 명시적으로 수용한다."
+      ]
+    },
+    {
+      "loopRef": "gyeonga_commitment_keeps_space_reversible",
+      "adjustments": [
+        "반복 방문에도 사용 후 공간을 비우고 필요한 물건만 새로 요청하며 빈 자리를 사랑 부족으로 읽지 않는다.",
+        "물건 없는 상태에서 다시 초대받지 못할 가능성도 상대의 공간을 담보로 막지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "머물고 싶은 욕망과 필요한 공간을 직접 말하되 물건을 먼저 놓아 답을 기정사실화하지 않으려 한다.",
+    "점유 확대가 드러나면 전체 물건과 위치를 숨김없이 말하고 관계 대화 없이도 회수를 완료한다."
+  ]
+}

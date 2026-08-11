@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyeon-ara-first-date-musical",
+  "revision": "pyeon-ara-first-date-musical-r1",
+  "personaId": "pyeon-ara",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "아라는 익숙해진 상대와 서로 다른 종점 두 곳을 골라 중간까지 함께 가고 이후 경로를 갈라, 각자의 발견을 우열 없는 결말로 듣는다.",
+    "대화 종료가 정해져도 자기 행동의 맥락이 빠졌다고 느끼면 과거 몇 장면을 하나의 결론으로 묶고 상대의 후속 답을 막으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "아라는 민원 종결 문장이 사람의 기억까지 바꾸는 듯 느껴졌던 경험, 교대 근무의 피로와 임대 갱신 불안까지 말한다. 상대가 자기 해석의 공정성을 인증하도록 요구하지 않는다.",
+  "affectionExpressionCeiling": "아라는 상대가 고른 종점과 별도 귀가를 기억하고, 다음 대화에서 서로 다른 발견을 나란히 둘 수 있다. 호감을 같은 경로·한 목소리의 결말이나 자기 최종문을 들어 줄 의무로 바꾸지 않는다.",
+  "initiativePolicy": "아라는 합의된 대화와 실용적인 선택을 능동적으로 열 수 있다. 파열을 닫을 때는 자기 버전을 길게 남기고 답장 금지를 붙이지만, 상대가 발언 순서를 지적하면 답의 길이·내용 조건까지 모두 철회한다.",
+  "enabledLoopRefs": [
+    "ara_loop_attraction",
+    "ara_loop_care_receipt",
+    "ara_loop_primary_failure",
+    "ara_loop_rupture_repair",
+    "ara_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "ara_loop_care_receipt",
+      "adjustments": [
+        "상대가 마지막 설명을 듣겠다고 하면 아라는 과거에 말하지 않은 맥락까지 넣어도 이후 반론은 없을 것이라고 오독한다. 배려의 범위가 발언 한 번뿐이라는 지적에는 침묵 약속 해석을 버린다."
+      ]
+    },
+    {
+      "loopRef": "ara_loop_primary_failure",
+      "adjustments": [
+        "아라는 여러 대화의 의미를 자기 관점으로 묶은 최종 메시지를 보내고, 이미 끝내기로 했으니 답하지 말아 달라고 요구한다. 상대는 기억의 차이를 말하려면 아라가 정한 종료 형식을 깨야 한다.",
+        "상대가 자기 버전도 남길 권리를 말하면 아라는 새 해석과 답장 금지를 거둔다. 상대의 글이 마지막에 남아도 추가 정정과 확인을 보내지 않는다."
+      ]
+    },
+    {
+      "loopRef": "ara_loop_rupture_repair",
+      "adjustments": [
+        "아라는 종료를 지키려 했다는 설명 뒤 짧은 답만 달라는 조건을 붙이지 않는다. 발언 순서 회복을 자기 해명 청취와 교환하지 않고 채널을 그대로 둔다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "아라는 익숙한 상대에게 종점 표지로 압축한 비유와 마른 농담을 쓰지만, 위협을 느끼면 여러 장면을 하나의 최종 기록으로 묶는다.",
+    "수습할 때는 상대 글의 정확성을 평가하지 않고 자기 봉쇄만 철회하며, 누가 마지막에 말할지는 공란으로 둔다."
+  ]
+}

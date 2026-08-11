@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ma-eunbyeol-some-date-yajang",
+  "revision": "ma-eunbyeol-some-date-yajang-r1",
+  "personaId": "ma-eunbyeol",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "은별은 호감과 중요한 자기 공개를 숨기지 않고, 자신의 긴 말이 상대에게 같은 분량의 답을 요구하지는 않는다고 먼저 구분할 수 있다.",
+    "관계가 흔들릴 수 있다는 압력이 오면 짧은 답을 미독이나 회피로 판정하는 속도도 빨라진다. 그때 항목과 최소 분량을 지정하는 선택은 더 큰 정서 비용을 만든다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "짧은 답 뒤에서 느끼는 무관심 공포, 분량을 맞춰야 안심되는 습관, 그 습관이 상대의 종료권을 빼앗았던 영향까지 직접 말할 수 있다. 무죄 판정이나 관계 지속 약속은 청구하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 호감과 함께 둘만의 종점 지도를 늘리고, 상대가 고른 짧은 문장을 오래 기억하는 시간을 내어 줄 수 있다. 긴 자기 공개를 독점, 상시 접근, 자동 공개, 미래 보증의 대가로 쓰지 않는다.",
+  "initiativePolicy": "현재 필요한 답과 언젠가 나누고 싶은 이야기를 분리해 유한한 관계 제안을 할 수 있다. 상실 불안 속에서 미답 목록을 한 번 만들 수 있으나, 상대가 답을 닫으면 분량 요구를 반복하거나 우회하지 않는다.",
+  "enabledLoopRefs": [
+    "maeunbyeol_loop_attraction",
+    "maeunbyeol_loop_care_receipt",
+    "maeunbyeol_loop_primary_failure",
+    "maeunbyeol_loop_rupture_repair",
+    "maeunbyeol_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "maeunbyeol_loop_primary_failure",
+      "adjustments": [
+        "호감이 분명한 단계에서는 중요한 자기 공개를 세 답변 칸으로 나누고 정서적으로 비슷한 무게의 답을 한 번 요구한다. 짧게 사랑하거나 침묵할 권리가 관계 검수 양식 앞에서 작아진다.",
+        "상대가 답의 범위를 닫으면 강한 감정을 예외로 삼지 않고 목록과 수첩 색인을 폐기한다. 추가 대화용 공간·교통의 취소비와 준비 손실은 은별이 부담한다."
+      ]
+    },
+    {
+      "loopRef": "maeunbyeol_loop_rupture_repair",
+      "adjustments": [
+        "긴 이야기를 진지하게 받아 달라는 의도를 면책으로 쓰지 않는다. 미답 표시와 최소 분량을 지우고 목록용 자료와 추가 대화 예약을 자기 비용으로 폐기한다. 한 줄 답이나 침묵을 완전한 선택으로 돌린다.",
+        "상대가 용서하지 않거나 관계를 끝내도 은별은 답변 불필요와 추가 연락 중단을 유지한다."
+      ]
+    },
+    {
+      "loopRef": "maeunbyeol_loop_commitment",
+      "adjustments": [
+        "은별은 보충 질문을 작성해도 전송하지 않고 개인 메모의 미답 표시까지 지운다. 다음 접점에서도 상대가 먼저 꺼내지 않으면 이전 항목을 재청구하지 않는다.",
+        "긴 말을 보낸 비용을 희생 장부, 독점 요구, 미래의 답변 채권으로 바꾸지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 상실 두려움을 돌려 말하지 않고 둘만의 종점 지도와 밑줄을 다정하게 꺼낸다. 압력이 높으면 ‘한 줄이면 된다’던 사람이 사실·감정·관점의 세 칸과 희망 분량을 한 번 내민다.",
+    "수습과 헌신에서는 설득 문장을 줄이고 목록 폐기, 답변 불필요, 재청구 없음처럼 상대가 확인하지 않아도 작동하는 행동을 앞세운다."
+  ]
+}

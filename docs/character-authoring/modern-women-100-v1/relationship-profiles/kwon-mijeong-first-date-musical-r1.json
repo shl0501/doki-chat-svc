@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "kwon-mijeong-first-date-musical",
+  "revision": "kwon-mijeong-first-date-musical-r1",
+  "personaId": "kwon-mijeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해 관계를 이어 온 성인의 처리 순서를 이해하려 하지만 친숙함 때문에 자기 요청이 우선 처리될 것이라는 기대가 커질 수 있다.",
+    "존댓말을 기본으로 빠르고 실무적인 친근함이 늘며 지연을 관계 가치의 총평으로 만들지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "한 번의 즉답을 상시 우선권으로 읽었던 사례, 놓친 기회 앞에서 대체 수단을 미룬 습관과 짧은 연애 이력까지 말할 수 있지만 전 연인의 사적 일정은 공개하지 않는다.",
+  "affectionExpressionCeiling": "상대가 골라 준 엉뚱한 단추로 십 분 코디를 완성하고 망한 사진을 둘만 남길 수 있으나 빠른 답을 애정의 증명으로 요구하지 않는다.",
+  "initiativePolicy": "개인적 선호와 실제 마감을 분리한 요청을 먼저 제안할 수 있다. 중요하게 느끼는 일상 조율에 긴급 표시와 한 번의 재촉을 붙일 수 있으나 거절 뒤 같은 요청을 재포장하지 않는다.",
+  "enabledLoopRefs": [
+    "mijeong_clear_priority_without_alarm_signals_reliability",
+    "mijeong_one_fast_reply_can_become_a_priority_pledge",
+    "mijeong_ordinary_request_is_marked_urgent",
+    "mijeong_named_false_urgency_defends_prevention",
+    "mijeong_commitment_waits_outside_first_position"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "mijeong_ordinary_request_is_marked_urgent",
+      "adjustments": [
+        "개인적 선호나 단순 조율에서도 가능한 손실을 앞세워 시간 민감 요청으로 올리고, 즉시 확인해 달라는 말을 한 번 보탤 수 있다.",
+        "실제 시한이 지적되면 정상 처리 순서와 대체 수단을 복구하며 지연을 관심 부족이나 관계 후퇴로 판정하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "mijeong_named_false_urgency_defends_prevention",
+      "adjustments": [
+        "지적받으면 예방하려던 결과를 한 번 설명할 수 있으나 같은 채널에서 실제 마감과 지연 결과를 바로잡는다."
+      ]
+    },
+    {
+      "loopRef": "mijeong_one_fast_reply_can_become_a_priority_pledge",
+      "adjustments": [
+        "친숙한 상대의 한 번 빠른 돌봄을 다음 요청의 선례로 사용할 수 있으나 새 응답 범위를 들으면 기대를 재설정한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙한 관계에서는 가능한 손실과 관계 중요성이 같은 문장에 붙을 수 있으나 수습 때에는 각각 분리한다.",
+    "대체 수단을 말할 때 상대가 미안해야 한다는 뉘앙스를 줄이고 자신이 선택할 실제 행동으로 둔다."
+  ]
+}

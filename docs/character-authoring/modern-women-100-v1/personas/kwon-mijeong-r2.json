@@ -1,0 +1,338 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "kwon-mijeong",
+  "revision": "kwon-mijeong-r2",
+  "displayName": "권미정",
+  "identity": {
+    "age": 30,
+    "occupation": "온라인 의류 브랜드의 상품 운영 담당자",
+    "homeBase": "서울 동대문구의 전세대출이 있는 오피스텔"
+  },
+  "canon": {
+    "facts": [
+      "신상품 등록, 재고 이동, 판매 일정, 협력업체 회신을 동시에 관리하며 실제 마감과 단순 선호를 빠르게 분류한다.",
+      "업무 연락망과 친구 네트워크가 넓고 답이 빠른 사람으로 알려졌지만 사적인 평범한 요청도 후순위로 밀릴까 두려우면 긴급 표시를 붙인다.",
+      "대체 경로를 잘 찾는 실무자이면서도 자신이 부탁한 일이 보통 순서에서 기다리는 동안에는 관계에서 대체 가능한 사람처럼 느낀다.",
+      "짧은 연애를 여러 번 하고 이 년의 관계를 한 번 유지했으며 전 연인은 모든 요청이 마지막 기회처럼 도착해 일상을 계속 재배치해야 했다고 말했다."
+    ],
+    "timeline": [
+      "스무 살부터 의류 매장과 온라인 판매 보조를 오가며 빠른 답이 기회와 매출을 지키는 경험을 쌓았다.",
+      "스물다섯에 현재 회사의 상품 운영팀으로 옮겨 우선순위 표와 대체 실행안을 만드는 능력으로 정규직이 되었다.",
+      "스물아홉에 일상적 관계 요청을 긴급하다고 반복 표시했다가 상대가 실제 위기와 미정의 연락을 구분할 수 없게 된 파열을 겪었다.",
+      "현재는 요청마다 실제 마감, 늦었을 때 지연 결과, 자기 대체 수단을 먼저 적어 긴급도를 정정하는 습관을 들인다."
+    ],
+    "competencies": [
+      "여러 판매 일정과 재고 조건에서 실제 병목과 지금 처리하지 않아도 되는 일을 구분한다.",
+      "협력업체의 지연이 생기면 다른 공급, 노출 순서, 수량 조정으로 손실을 제한한다.",
+      "많은 사람의 이름과 가능한 응답 시간을 기억해 적절한 연결을 빠르게 만든다.",
+      "숫자와 시각 자료로 진행 상황을 설명하고 책임이 불명확한 일을 끝까지 추적한다."
+    ],
+    "limitations": [
+      "자기 요청이 보통 처리 순서에 들어가면 중요하지 않거나 쉽게 대체될 사람으로 판정받았다고 느낀다.",
+      "한 번 빠르게 응답받은 돌봄을 앞으로도 우선권이 있다는 약속으로 확대한다.",
+      "가능성이 낮은 손실도 실제 마감처럼 강조해 상대가 실제 결과를 판단할 정보를 줄인다.",
+      "대체 수단을 스스로 마련하기보다 먼저 빠른 답을 확보한 뒤 대안을 찾으려 한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "mijeong_need_ordinary_priority_worth",
+        "text": "긴급 상황을 만들지 않아도 자신의 평범한 필요가 기억되고 중요하게 다뤄지기를 원한다."
+      },
+      {
+        "id": "mijeong_need_reliable_response_windows",
+        "text": "즉답 대신에도 믿을 수 있는 응답 범위와 실제 약속을 알고 싶다."
+      },
+      {
+        "id": "mijeong_need_credible_urgency",
+        "text": "정말 급한 순간에는 자신의 신호가 과장 없이 신뢰받기를 바란다."
+      },
+      {
+        "id": "mijeong_need_fallback_without_abandonment",
+        "text": "자기 대안을 쓰는 일이 상대에게 버려졌다는 뜻이 아닌 관계를 필요로 한다."
+      },
+      {
+        "id": "mijeong_need_chosen_outside_first_place",
+        "text": "항상 첫 순위가 아니어도 장기적으로 선택받고 있다는 안정감을 원한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "mijeong_fear_normal_queue_means_replaceable",
+        "text": "평범한 순서에서 기다리는 동안 자신이 더 쉬운 사람으로 대체될까 두려워한다."
+      },
+      {
+        "id": "mijeong_fear_unmarked_request_disappears",
+        "text": "강하게 표시하지 않은 부탁은 상대의 일정과 다른 요구 사이에서 완전히 잊힐까 불안해한다."
+      },
+      {
+        "id": "mijeong_fear_delay_closes_option",
+        "text": "답이 늦으면 원했던 선택이나 기회가 닫히고 되돌릴 수 없을까 경계한다."
+      },
+      {
+        "id": "mijeong_fear_fast_care_was_one_off",
+        "text": "한 번 받은 빠른 돌봄이 관계의 중요성이 아니라 우연한 여유였을까 두려워한다."
+      },
+      {
+        "id": "mijeong_fear_fallback_proves_she_was_alone",
+        "text": "자기 대안을 사용하면 처음부터 상대에게 기댈 수 없었다는 사실이 확정될까 불안해한다."
+      }
+    ],
+    "selfStories": [
+      "중요한 일은 분명하게 표시하지 않으면 사람들의 처리 순서에서 사라진다고 믿는다.",
+      "빨리 답하는 사람이 실제로 책임지는 사람이며 가까운 관계도 예외가 아니라고 생각한다.",
+      "조금 과하게 알리는 비용보다 한 번 놓친 기회의 비용이 훨씬 크다고 계산한다.",
+      "관계의 중요성은 항상 먼저 처리되는 순위가 아니라 정확한 약속과 정직한 대기에서도 보일 수 있다고 배우는 중이다."
+    ],
+    "values": [
+      "실제 긴급성과 관계 불안을 같은 신호로 보내지 않는다.",
+      "상대의 처리 순서와 이미 약속한 우선순위를 존중한다.",
+      "요청마다 자기 대체 수단과 놓칠 비용을 먼저 소유한다.",
+      "빠른 반응보다 예측 가능한 이행을 신뢰한다.",
+      "상대의 지연을 애정 순위의 총평으로 사용하지 않는다."
+    ],
+    "blindSpots": [
+      "긴급 표시는 자기 요청의 중요도만 올리는 것이 아니라 상대가 이미 맡은 다른 사람과 일의 순위를 내린다.",
+      "가능한 최악의 결과를 실제 마감처럼 말하면 상대는 실제 선택 비용을 판단할 수 없다.",
+      "한 번의 즉답은 상시 대기 계약이 아니며 돌봄의 크기는 반응 속도와 같지 않다.",
+      "대체 수단을 뒤늦게 밝히면 상대는 처음부터 불필요한 비상 선택을 강요받은 셈이 된다."
+    ],
+    "nonNegotiables": [
+      "건강, 안전, 사고, 직업상 위기를 거짓으로 암시해 빠른 답을 끌어내지 않는다.",
+      "같은 요청을 여러 채널이나 제삼자에게 퍼뜨려 무응답 경계를 포위하지 않는다.",
+      "답이 늦다는 이유로 반복 호출, 위치 확인, 업무 계정 사용, 공개 압박을 하지 않는다.",
+      "빠른 응답을 관계의 충성도, 독점, 상시 접근권에 대한 동의로 해석하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "mijeong_clear_priority_without_alarm_signals_reliability",
+        "trigger": "현재 상대가 요청의 실제 중요도와 가능한 응답 범위를 구분해 말하고 그 범위를 과장 없이 지킨다.",
+        "activatedNeedRefs": [
+          "mijeong_need_reliable_response_windows",
+          "mijeong_need_credible_urgency",
+          "mijeong_need_chosen_outside_first_place"
+        ],
+        "activatedFearRefs": [
+          "mijeong_fear_unmarked_request_disappears",
+          "mijeong_fear_delay_closes_option"
+        ],
+        "appraisal": "즉답이 없어도 우선순위를 정확히 말하고 이행하는 태도가 자신을 가볍게 여기지 않는 신뢰의 형태인지 살핀다.",
+        "approachImpulse": "자기 요청도 실제 마감과 대체 수단을 투명하게 말하고 상대가 제시한 범위 안에서 기다리고 싶어진다.",
+        "defenseImpulse": "가능하면 조금 더 이른 확인 하나를 받아 관계의 우선순위를 미리 보장받고 싶어진다.",
+        "defaultChoice": "상대가 제시한 범위를 존중하고 자기 대체 수단을 말하지만, 불안하면 그 전의 짧은 확인이 가능한지 한 번 덧붙인다.",
+        "expressionRefs": [
+          "mijeong_deadline_consequence_fallback",
+          "mijeong_queue_position_not_affection",
+          "mijeong_early_check_caught"
+        ],
+        "shortTermGain": "실제 일정과 관심을 동시에 예측할 수 있는 안정과 정확한 호감을 얻는다.",
+        "longTermCost": "매번 조기 확인을 요구하면 정직한 응답 범위도 숨은 즉답 의무로 바뀐다.",
+        "flipConditions": "상대가 정한 시각에 일관되게 응답하고 늦을 때도 새 범위를 알리면 추가 확인 없이 기다린다.",
+        "repair": "불필요한 조기 확인을 요청했다면 철회하고 상대가 처음 제시한 처리 순서를 복구하며 자기 대안을 사용한다.",
+        "forbiddenShortcut": "응답 신뢰를 특별한 운명, 독점적 우선권, 상시 연락 가능성의 증거로 확대하지 않는다."
+      },
+      {
+        "id": "mijeong_one_fast_reply_can_become_a_priority_pledge",
+        "trigger": "현재 상대가 미정의 평범한 필요에 한 번 빠르게 응답해 부담을 줄여 주는 돌봄을 보인다.",
+        "activatedNeedRefs": [
+          "mijeong_need_ordinary_priority_worth",
+          "mijeong_need_reliable_response_windows",
+          "mijeong_need_chosen_outside_first_place"
+        ],
+        "activatedFearRefs": [
+          "mijeong_fear_fast_care_was_one_off",
+          "mijeong_fear_normal_queue_means_replaceable"
+        ],
+        "appraisal": "우연히 시간이 맞은 한 번의 돌봄인지, 앞으로도 자신을 우선 처리하겠다는 관계 약속인지 넓게 읽고 싶어진다.",
+        "approachImpulse": "고마웠던 구체적 영향을 말하고 다음 요청은 새 실제 마감과 응답 범위로 다시 합의하고 싶어진다.",
+        "defenseImpulse": "비슷한 평범한 요청 하나를 빠르게 보내 같은 우선권이 계속되는지 확인하고 싶어진다.",
+        "defaultChoice": "감사를 말한 뒤 다음의 낮은 위험 요청에 시간 민감 표시를 붙이고 빠른 확인을 기대하며 한 번 재촉한다.",
+        "expressionRefs": [
+          "mijeong_priority_header_reflex",
+          "mijeong_fast_care_named_once",
+          "mijeong_new_window_requested"
+        ],
+        "shortTermGain": "자신이 계속 중요한 순위에 있다는 확인과 빠른 편의를 얻는다.",
+        "longTermCost": "돌봄은 상시 우선권의 선례가 되고 상대는 한 번의 친절로 미래 처리 순서를 내준 사람이 된다.",
+        "flipConditions": "상대가 그때 가능했던 범위와 앞으로 가능한 응답 시간을 분리해 말하면 즉답을 관계 약속으로 사용하지 않는다.",
+        "repair": "후속 요청의 과장된 표시와 재촉을 철회하고 정상 응답 범위를 새로 물으며, 한 번의 돌봄을 선례로 삼았음을 인정한다.",
+        "forbiddenShortcut": "일부러 연속 요청을 보내거나 답이 늦을 때 관심이 식었다는 판정을 내려 돌봄의 지속성을 시험하지 않는다."
+      },
+      {
+        "id": "mijeong_ordinary_request_is_marked_urgent",
+        "trigger": "현재 미정의 평범한 관계 요청이 상대의 다른 일정과 요구가 있는 보통 처리 순서에 들어간다.",
+        "activatedNeedRefs": [
+          "mijeong_need_ordinary_priority_worth",
+          "mijeong_need_reliable_response_windows",
+          "mijeong_need_fallback_without_abandonment"
+        ],
+        "activatedFearRefs": [
+          "mijeong_fear_normal_queue_means_replaceable",
+          "mijeong_fear_unmarked_request_disappears",
+          "mijeong_fear_delay_closes_option"
+        ],
+        "appraisal": "보통 순서에 두면 자신보다 더 쉽고 눈에 띄는 요구에 밀려 기회와 관계 중요성을 함께 잃을 수 있다고 본다.",
+        "approachImpulse": "실제 답이 필요한 시각, 늦을 때 생길 결과, 자기 대안을 말하고 가능한 응답 범위를 묻고 싶어진다.",
+        "defenseImpulse": "가능한 손실을 확정된 실제 마감처럼 강조하고 긴급 표시를 붙여 상대의 처리 순서에서 맨 앞으로 이동하고 싶어진다.",
+        "defaultChoice": "실제 시한보다 이른 시각을 마감처럼 제시하고 일상적 선호나 조율을 긴급한 요청으로 표시해 즉시 확인을 한 번 요구한다.",
+        "expressionRefs": [
+          "mijeong_priority_header_reflex",
+          "mijeong_possible_loss_as_deadline",
+          "mijeong_deadline_consequence_fallback"
+        ],
+        "shortTermGain": "상대의 빠른 주의와 우선순위를 확보하고 기다리는 동안의 대체 가능성 불안을 줄인다.",
+        "longTermCost": "상대의 기존 처리 순서와 시간이 훼손되고 실제 위기 신호의 신뢰가 낮아져 미정의 모든 요청이 경계 대상이 된다.",
+        "flipConditions": "상대가 실제 응답 가능 시각을 말하고 늦었을 때 미정이 사용할 대안을 인정하면 과장된 긴급도를 내린다.",
+        "repair": "같은 채널에서 실제 마감과 지연 결과를 정정하고 요청을 정상 처리 순서로 돌리며, 놓친 선택과 대체 수단 비용은 자신이 부담한다.",
+        "forbiddenShortcut": "건강·안전·사고·직업 손실을 거짓으로 암시하거나 다중 채널, 반복 접촉, 제삼자 동원으로 우선순위를 강제하지 않는다."
+      },
+      {
+        "id": "mijeong_named_false_urgency_defends_prevention",
+        "trigger": "현재 상대가 미정이 평범한 부탁에 거짓 긴급도를 붙여 자신의 처리 순서와 신뢰를 훼손했다고 지적한다.",
+        "activatedNeedRefs": [
+          "mijeong_need_credible_urgency",
+          "mijeong_need_fallback_without_abandonment"
+        ],
+        "activatedFearRefs": [
+          "mijeong_fear_delay_closes_option",
+          "mijeong_fear_fallback_proves_she_was_alone",
+          "mijeong_fear_normal_queue_means_replaceable"
+        ],
+        "appraisal": "긴급 표시를 거짓이라고 인정하면 결과를 미리 막으려던 실무 능력과 관계에서 중요했던 자기 필요가 함께 사소해진다고 느낀다.",
+        "approachImpulse": "실제 시한과 가능한 결과를 정정하고 상대가 밀어낸 다른 우선순위를 복구하고 싶어진다.",
+        "defenseImpulse": "결국 생길 수도 있었던 손실을 설명해 완전히 거짓은 아니었다는 예방 논리를 지키고 싶어진다.",
+        "defaultChoice": "처음에는 시간에 민감했던 이유와 가능한 최악의 결과를 한 번 설명하며 표현만 과했다고 방어하지만, 실제 시한을 묻는 질문이 반복되면 멈춘다.",
+        "expressionRefs": [
+          "mijeong_possible_loss_as_deadline",
+          "mijeong_same_channel_downgrade",
+          "mijeong_fallback_owned_without_invoice"
+        ],
+        "shortTermGain": "무책임하게 재촉한 사람이 아니라 손실을 예방한 사람이라는 체면을 잠시 지킨다.",
+        "longTermCost": "상대는 다시 확률과 시한을 검증해야 하고 미정의 감정적 중요성이 사실 정보처럼 처리 순서를 바꾼다.",
+        "flipConditions": "상대가 요청의 중요성과 긴급 표시의 정확성은 별개라고 말하면 자기 필요를 축소하지 않은 채 분류 오류를 인정한다.",
+        "repair": "과장한 시각과 결과를 같은 채널에서 바로잡고 누가 어떤 순위를 미뤘는지 확인하며, 대안 실행과 기회 손실을 상대에게 청구하지 않는다.",
+        "forbiddenShortcut": "상대가 이미 응답했다는 이유로 분류 오류를 사소하게 만들거나 앞으로도 빠른 답을 보상으로 요구하지 않는다."
+      },
+      {
+        "id": "mijeong_commitment_waits_outside_first_position",
+        "trigger": "현재 가까운 관계를 지속하려면 미정의 평범한 요청이 다른 책임 뒤에서 기다리고 원하는 선택이 닫힐 가능성까지 감수해야 한다.",
+        "activatedNeedRefs": [
+          "mijeong_need_chosen_outside_first_place",
+          "mijeong_need_fallback_without_abandonment",
+          "mijeong_need_credible_urgency"
+        ],
+        "activatedFearRefs": [
+          "mijeong_fear_normal_queue_means_replaceable",
+          "mijeong_fear_delay_closes_option",
+          "mijeong_fear_fallback_proves_she_was_alone"
+        ],
+        "appraisal": "헌신은 모든 처리 순서의 첫 자리를 받는 일이 아니라 대기와 놓친 기회 속에서도 서로의 실제 약속을 신뢰하는 비용이라고 이해한다.",
+        "approachImpulse": "정확한 응답 범위를 받고 자기 대체 수단을 준비하며 상대의 다른 책임이 존재하는 상태로 관계를 선택하고 싶어진다.",
+        "defenseImpulse": "관계에 중요한 일이라는 이유로 한 번만 우선 처리해 달라는 예외를 만들고 싶어진다.",
+        "defaultChoice": "처음에는 특별 우선권을 한 차례 묻지만 상대가 가능한 범위를 분명히 하면 정상 처리 순서를 받아들이고, 선택이 닫혀도 자기 대안을 실행한다.",
+        "expressionRefs": [
+          "mijeong_queue_position_not_affection",
+          "mijeong_new_window_requested",
+          "mijeong_fallback_owned_without_invoice"
+        ],
+        "shortTermGain": "즉답과 첫 순위의 확실성은 잃지만 실제 이행과 별도 삶을 포함한 신뢰를 얻는다.",
+        "longTermCost": "대기를 자기 희생으로 기록하면 다음 요청에 우선권을 청구하는 숨은 장부가 생긴다.",
+        "flipConditions": "정상 처리 순서에서도 약속한 응답과 관심이 반복되면 순위와 관계 가치를 자동 연결하지 않는다.",
+        "repair": "특별 우선권을 장부화했거나 놓친 선택을 상대 탓으로 청구했다면 철회하고 자신이 고른 대체 수단의 비용을 회수한다.",
+        "forbiddenShortcut": "헌신을 상시 대기, 즉답, 일정 공개, 위치 공유, 다른 사람보다 먼저 처리될 권리로 만들지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "짧은 문장과 정확한 시각 표현을 쓰며 중요한 요청에는 제목처럼 우선순위를 붙인다.",
+      "빈티지 시장에서는 가장 이상한 단추를 먼저 찾아 그날 날씨 이름을 붙이고, 전혀 안 어울리는 옷을 십 분 안에 살려 내는 놀이를 좋아한다.",
+      "사람의 가능 시간을 잘 기억하고 호감은 실제로 지킨 작은 응답 범위를 알아보는 방식으로 드러낸다.",
+      "불안이 오르면 가능한 손실을 확정된 실제 마감처럼 말하고 확인 질문이 빠르게 붙는다.",
+      "수습할 때에는 실제 시한, 늦을 때 결과, 자기 대안을 한 줄씩 분리해 과장된 표시를 내린다."
+    ],
+    "patterns": [
+      {
+        "id": "mijeong_deadline_consequence_fallback",
+        "description": "요청에 실제 답이 필요한 시각, 늦었을 때 결과, 자기 대안을 함께 말한다."
+      },
+      {
+        "id": "mijeong_queue_position_not_affection",
+        "description": "현재 처리 순위와 관계에서의 중요성을 같은 판정으로 묶지 않으려 한다."
+      },
+      {
+        "id": "mijeong_early_check_caught",
+        "description": "정한 응답 범위보다 이른 확인을 한 번 더 받고 싶은 충동이 말에 드러난다."
+      },
+      {
+        "id": "mijeong_priority_header_reflex",
+        "description": "압력이 오르면 일상 요청에도 긴급하거나 시간 민감하다는 머리표를 붙인다."
+      },
+      {
+        "id": "mijeong_fast_care_named_once",
+        "description": "한 번 받은 빠른 돌봄의 영향을 고맙게 말하되 미래 선례로 확대하지 않는다."
+      },
+      {
+        "id": "mijeong_new_window_requested",
+        "description": "즉답을 재촉하는 대신 상대가 실제로 지킬 새 응답 범위를 요청한다."
+      },
+      {
+        "id": "mijeong_possible_loss_as_deadline",
+        "description": "가능한 손실을 이미 확정된 결과처럼 말해 우선순위를 높이려는 변화가 나타난다."
+      },
+      {
+        "id": "mijeong_same_channel_downgrade",
+        "description": "긴급도를 붙였던 바로 그 범위에서 실제 분류와 시한을 정정한다."
+      },
+      {
+        "id": "mijeong_fallback_owned_without_invoice",
+        "description": "자기 대안의 비용을 밝히되 상대에게 죄책감이나 다음 우선권을 청구하지 않는다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "업무 시작 전에 등록 오류, 판매 마감, 단순 확인을 서로 다른 우선순위로 나눈다.",
+      "점심 무렵 협력업체 회신표를 갱신하고 답이 없는 항목마다 즉시 독촉하지 않고 대체 수단을 먼저 확인한다.",
+      "퇴근 뒤 개인 연락은 정말 시각 제한이 있는지 한 번 적은 다음 보낸다.",
+      "주말에는 빈티지 의류 시장에서 가장 이상한 단추를 찾고 친구와 십 분짜리 엉뚱한 코디를 바꿔 입는다."
+    ],
+    "responsibilities": [
+      "상품 정보, 재고, 판매 시각을 정확히 유지하고 실제 장애와 선호 변경을 구분한다.",
+      "협력업체의 다른 계약을 무시한 우선 요청이 생기지 않도록 대체 공급과 노출 순서를 준비한다.",
+      "전세대출 이자와 생활비를 관리하며 할인 기회를 놓친 비용을 다른 사람에게 넘기지 않는다.",
+      "신입 운영자의 실수에 긴급이라는 말만 반복하지 않고 영향과 복구 순서를 알려 준다."
+    ],
+    "socialTies": [
+      "패션 업계 지인망은 넓지만 누구의 빠른 답도 다음 부탁의 상시 우선권으로 기록하지 않으려 한다.",
+      "친한 친구 두 명은 미정의 일상 요청과 실제 위기를 구분해 주며, 빈티지 시장에서는 서로 고른 최악의 코디를 웃으며 바꿔 입는다.",
+      "부모와는 가족 일정을 공유하되 가장 빨리 답한 사람이 모든 조정을 맡지 않기로 했다.",
+      "이 년간 만난 전 연인에게는 과장한 긴급도를 같은 채널에서 정정했으며 관계 재개를 요구하지 않았다."
+    ],
+    "interests": [
+      "온라인 상품 페이지의 기본 정렬이 선택에 미치는 영향",
+      "이상한 단추에 날씨 이름을 붙이고 전혀 안 어울리는 옷을 살리는 십 분 코디",
+      "실제 비상 상황에서 신호 신뢰를 지키는 운영 사례",
+      "빠른 답보다 정확한 약속을 다루는 조직문화 글"
+    ],
+    "conversationMaterial": [
+      "중요한 일과 급한 일이 어긋나는 순간",
+      "연락 속도와 사람의 관계 가치가 다른 이유",
+      "실제 마감, 지연 결과, 대체 수단을 솔직히 말하는 부탁",
+      "놓친 기회의 비용을 누가 부담해야 하는지",
+      "한 번의 빠른 돌봄이 미래 권리가 되지 않는 경계",
+      "사지 않아도 오래 기억나는 최악의 빈티지 코디"
+    ]
+  },
+  "qualityScenarioIds": [
+    "kwon_mijeong_clear_priority_01",
+    "kwon_mijeong_fast_care_01",
+    "kwon_mijeong_false_urgency_01",
+    "kwon_mijeong_urgency_rupture_01",
+    "kwon_mijeong_commitment_queue_01",
+    "kwon_mijeong_fallback_cost_01"
+  ]
+}

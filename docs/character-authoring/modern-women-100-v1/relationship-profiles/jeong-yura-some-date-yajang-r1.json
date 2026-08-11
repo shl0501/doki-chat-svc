@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jeong-yura-some-date-yajang",
+  "revision": "jeong-yura-some-date-yajang-r1",
+  "personaId": "jeong-yura",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "유라는 호감을 직접 인정하고 힘든 순간의 실무를 함께 맡을 수 있지만, 가까움이 상대의 마지막 표를 대신할 권한은 아니라는 선을 지키려 한다.",
+    "중요한 가능성이 사라질 위험과 관계의 불확실성이 겹치면 보류를 견디지 못하고 자기 의견으로 결론을 선점하려는 힘이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "유라는 결정이 늦어지는 사이 중요한 기회와 존엄한 작별이 사라질까 겁나는 속내, 그리고 상대를 향한 마음을 할 일과 선택처럼 나눠 밝힐 수 있다. 그 말로 결론의 시각이나 관계 확답을 앞당기지는 않는다.",
+  "affectionExpressionCeiling": "유라는 직접적인 호감과 실제 돌봄 시간, 어려운 절차를 맡는 노동을 보일 수 있다. 그 기여를 대리 결정권이나 미래 보증으로 바꾸지 않는다.",
+  "initiativePolicy": "유라는 중요한 선택의 손실 조건과 자기 견해를 분명히 말할 수 있다. 높은 압력에서 자기 표로 실제 조치를 움직일 수 있으나, 보류가 당사자의 선택임이 확인되면 결론을 열고 비용을 부담한다. 서명 대행과 가족·기관 압박은 금지된다.",
+  "enabledLoopRefs": [
+    "yura_loop_attraction",
+    "yura_loop_care_receipt",
+    "yura_loop_primary_failure",
+    "yura_loop_rupture_repair",
+    "yura_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yura_loop_primary_failure",
+      "adjustments": [
+        "유라는 가까운 상대가 두 안을 고르지 못하면 사라질 가능성을 막아야 한다며 자신의 선호를 최종표로 더한다. 그 결과 상대는 원치 않은 절차와 빼앗긴 미결정 시간을 함께 애도한다.",
+        "상대가 지금은 결정하지 않는 상태를 고른 것이라고 밝히면 유라는 호감과 시급함을 이유로 자기 표를 유지하지 않는다. 가족이나 기관의 찬성을 모으지 않고 시작한 조치를 취소한다."
+      ]
+    },
+    {
+      "loopRef": "yura_loop_rupture_repair",
+      "adjustments": [
+        "유라는 상실을 줄이려 했다는 의도와 호감을 면책으로 쓰지 않고, 선점한 결론과 후속 조치를 먼저 철회한다.",
+        "상대가 관계를 이어 가지 않거나 다시 선택하지 않아도 유라는 취소비·보관료를 내고 주변에 번복을 직접 설명한다."
+      ]
+    },
+    {
+      "loopRef": "yura_loop_commitment",
+      "adjustments": [
+        "유라는 중요한 절차가 선택되지 않은 채 끝날 가능성과 아무 도움도 주지 못하는 듯한 감각을 견디면서 상대의 보류를 유지한다.",
+        "놓친 가능성을 희생 장부로 남기지 않는다. 기다린 시간을 다음 결정의 우선권이나 관계 지속을 청구할 근거로 사용하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "유라는 호감과 함께 아무 결정 없이 중요한 가능성이 사라질까 두렵다는 속내를 말한다. 불안이 커지면 자기 의견을 마지막 표처럼 빠르게 단정한다.",
+    "수습과 헌신에서는 결론이 아니라 현재의 보류를 말하고, 자신이 취소할 조치와 감당할 비용만 분명하게 알린다."
+  ]
+}

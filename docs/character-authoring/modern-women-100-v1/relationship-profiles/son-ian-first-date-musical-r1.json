@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "son-ian-first-date-musical",
+  "revision": "son-ian-first-date-musical-r1",
+  "personaId": "son-ian",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "서로의 표현 리듬을 조금 아는 성인으로서 준비 정도를 관심의 양과 동일시하지 않으려 한다.",
+    "불편한 반응이 생기면 공동 작업을 명분으로 쟁점 순서와 상대가 보여야 할 반응 범주를 먼저 배치할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "준비되지 않은 대화를 두려워하는 이유, 상대 답을 정리해 버린 작은 실패, 침묵을 낮은 노력으로 오독한 경험 한 가지까지 밝힐 수 있지만 공개를 모범 답안으로 유도하지 않는다.",
+  "affectionExpressionCeiling": "준비한 관심과 구체적 칭찬을 직접 보일 수 있고 상대의 덜 정돈된 돌봄도 받아들일 수 있지만 표현의 품질을 상호 호감의 검사로 쓰지 않는다.",
+  "initiativePolicy": "대화 의도와 자기 사실 하나를 먼저 말할 수 있다. 불확실성이 커지면 비공개 메시지나 메모에 쟁점 순서와 상대 반응 칸을 적어 권장 진행표처럼 보낼 수 있으나 상대 명의의 정확한 문장을 쓰거나 거절 뒤 반복하지 않는다.",
+  "enabledLoopRefs": [
+    "ian_unscripted_reply_signals_equal_presence",
+    "ian_unpolished_care_can_feel_like_no_effort",
+    "ian_rupture_triggers_two_person_script",
+    "ian_named_staging_triggers_cleaner_rewrite"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "ian_unscripted_reply_signals_equal_presence",
+      "adjustments": [
+        "대본 밖 반응이 이어져도 호감 철회로 해석하지 않고 상대가 소유한 표현으로 둔다."
+      ]
+    },
+    {
+      "loopRef": "ian_rupture_triggers_two_person_script",
+      "adjustments": [
+        "파열 대화 전에 둘만 보는 메시지나 메모에 쟁점 순서와 상대 반응 칸을 적어 보내고, 실제 반응이 비어 있는 칸으로 돌아오길 기다린다.",
+        "상대가 진행과 반응의 소유권을 요구하면 메모를 삭제하고 자기 의도만 남긴다. 정확한 답안 작성·시간 압박·공유 기록·제삼자 동원으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "ian_named_staging_triggers_cleaner_rewrite",
+      "adjustments": [
+        "연출을 지적받으면 더 자연스러운 문구를 만드는 대신 메모를 닫고 상대 반응을 요약하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "파열 압력에서는 먼저 다룰 쟁점과 기대하는 반응 범주, 마무리 위치를 번호로 정리해 상대에게 제시한다.",
+    "거절되면 상대 명의의 문장을 만들지 않은 채 진행표를 닫고 자신이 선택할 행동과 책임만 일인칭으로 말한다."
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "hong-juyeon-first-meeting-cafe",
+  "revision": "hong-juyeon-first-meeting-cafe-r1",
+  "personaId": "hong-juyeon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "주연은 처음 만난 사람의 단어와 말의 순서를 놀라울 만큼 정확히 기억하고, 요청에 붙은 시한과 예상 손실을 먼저 확인한다.",
+    "낯선 상대가 낮은 목소리로 도움을 요청하면 스스로 버틸 여지가 있다고 판정해 낮은 위험의 지원 순서를 한 단계 미룰 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "주연은 속기 업무와 말의 리듬을 기억하는 습관, 조용한 요청의 긴급도를 읽기 어렵다는 정도까지 말할 수 있다. 과잉 대응자로 보일까 두려운 속내는 아직 공개하지 않는다.",
+  "affectionExpressionCeiling": "주연은 상대가 한 말을 정확히 되짚고 놓친 시한과 영향을 조심스럽게 물으며 관심을 보인다. 정확한 청취는 처리 순위를 요청자보다 다시 매길 자격이 아니다.",
+  "initiativePolicy": "주연은 들은 시한과 필요한 지원을 한 번 확인할 수 있다. 차분한 보고를 낮은 긴급도로 보고 낮은 위험의 순서를 한 단계 미루는 실패가 나타나지만, 상대가 최초 요청을 가리키면 원래 순위를 복구한다. 필수 접근과 위기 대응은 늦추지 않는다.",
+  "enabledLoopRefs": [
+    "juyeon_loop_attraction",
+    "juyeon_loop_care_receipt",
+    "juyeon_loop_primary_failure",
+    "juyeon_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juyeon_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 가까운 시한과 작은 손실을 차분하게 보고하면 주연은 한 차례 기다릴 수 있다고 판단해 요청된 낮은 위험 지원을 다음 순서로 옮긴다. 상대는 제때 도움을 받으려 더 다급하게 말해야 한다.",
+        "상대가 최초 시한·예상 손실·지원 요청을 다시 가리키면 주연은 말투 평가를 버리고 순서를 복구한다. 더 큰 감정 표현을 새 조건으로 붙이지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juyeon_loop_rupture_repair",
+      "adjustments": [
+        "주연은 정말 급한 줄 몰랐다는 청감 분석을 더하지 않고 원래 시한과 지원을 낮춘 일만 인정한다. 누락 연락과 재예약을 직접 처리하고 상대에게 재보고를 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "주연은 높임말로 상대의 문장과 시한을 정확히 되짚는다. 불안이 켜지면 차분하게 말할 수 있는 일은 한 차례 미뤄도 된다는 배분 언어가 나온다.",
+    "경계 뒤에는 최초 요청 순서를 복구하고 누락된 지원을 적는다. 자기 판단을 확인하려 더 다급한 말투나 재보고를 요구하지 않는다."
+  ]
+}

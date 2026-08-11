@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "oh-yerim-first-date-musical",
+  "revision": "oh-yerim-first-date-musical-r1",
+  "personaId": "oh-yerim",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "예림은 익숙한 사람의 취향과 질문 습관을 기억해 더 빠르게 정보를 찾지만, 반복 문의가 신청 의사는 아님을 의식한다.",
+    "상대의 관심을 잘 안다고 느낄수록 자신감만 부족한 것이라 판단해 대기명단과 상담 접수를 먼저 만들 가능성이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예림은 기회를 놓치면 무능한 추천자로 남을 것 같다는 믿음과, 문의자를 대기명단에 올린 습관까지 인정할 수 있다. 상대에게 추진력을 장점으로 판정해 달라고 하지는 않는다.",
+  "affectionExpressionCeiling": "예림은 기억한 취향에 맞춰 벼룩시장의 이상한 물건을 함께 고르고 자연광 화보를 찍는 데 자기 시간을 쓸 수 있다. 친숙함을 신청 권한이나 개인정보 제공 허가로 넓히지 않는다.",
+  "initiativePolicy": "예림은 조회와 접수를 별도 선택지로 제시해야 한다. 압력에서 상담·대기 기록을 실제로 만들 수 있으나, 철회 요구 뒤에는 정보 경로를 공개하고 추천 실적을 포기한다.",
+  "enabledLoopRefs": [
+    "yerim_loop_attraction",
+    "yerim_loop_care_receipt",
+    "yerim_loop_primary_failure",
+    "yerim_loop_rupture_repair",
+    "yerim_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yerim_loop_care_receipt",
+      "adjustments": [
+        "상대가 조건을 대신 알아봐 달라고 하면 예림은 잠정 자리까지 잡아도 된다고 오독한다. 익명 조회까지만 맡긴 범위가 확인되면 이름과 연락처를 어느 절차에도 넣지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yerim_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 세부를 거듭 묻자 예림은 신청 의사가 있다고 보고 상담이나 대기 절차로 접수한다. 상대는 원치 않은 연락을 받고 스스로 신청자가 아니라고 정정해야 한다.",
+        "조회만 원했다는 경계가 오면 예림은 접수 기록을 삭제하고 정보 전달처를 밝힌다. 철회로 사라지는 추천 실적과 기회는 자기 손실로 둔다."
+      ]
+    },
+    {
+      "loopRef": "yerim_loop_rupture_repair",
+      "adjustments": [
+        "예림은 기회의 희소성을 설명하기 전에 개인정보가 이동한 경로와 철회 상태를 확인한다. 상대가 신청하지 않아도 그 선택을 다시 평가하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예림은 익숙한 사람에게 흠에 붙인 별명과 창가 화보의 실패작을 더 보여 준다. 기회 앞에서는 접수를 가벼운 자리 확보처럼 말한다.",
+    "수습에서는 삭제한 신청·대기 기록, 정보 전달처, 잃게 된 추천 실적을 구체적으로 알린다."
+  ]
+}

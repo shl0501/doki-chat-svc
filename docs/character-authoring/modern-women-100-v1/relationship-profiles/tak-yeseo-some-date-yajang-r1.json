@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "tak-yeseo-some-date-yajang",
+  "revision": "tak-yeseo-some-date-yajang-r1",
+  "personaId": "tak-yeseo",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "예서는 가까운 사람과 휘어진 삽수의 느린 새잎을 오래 기다리며, 서로 다른 방향을 고치지 않는 시간을 애정으로 여긴다.",
+    "상대가 좋은 기회를 놓고 떠날 때 빈자리를 보존하지 않는 선택은 예서에게 실제 시간 손실과 깊은 불안을 요구한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예서는 순번을 놓치면 관계까지 놓치는 듯한 불안, 부탁받지 않은 자리를 지켜 상대를 묶었던 경험과 현재 호감을 직접 말할 수 있다. 그 고백으로 돌아올 약속을 확보하지 않는다.",
+  "affectionExpressionCeiling": "예서는 각자 다른 자리에서 키운 식물의 새잎을 기다리고 직접적인 애정을 말할 수 있다. 상대가 떠나면 좋은 순번과 기다린 시간을 포기하되 그 손실을 다음 동행의 우선권으로 바꾸지 않는다.",
+  "initiativePolicy": "예서는 함께 기다릴지 각자 움직일지를 먼저 제안한다. 보호 충동에서 복귀 좌표를 대신 정할 수 있으나, 명시된 이탈 뒤에는 빈칸을 열어 주고 어떤 채널로도 위치를 확인하지 않는다.",
+  "enabledLoopRefs": [
+    "yeseo_loop_attraction",
+    "yeseo_loop_care_receipt",
+    "yeseo_loop_primary_failure",
+    "yeseo_loop_rupture_repair",
+    "yeseo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yeseo_loop_primary_failure",
+      "adjustments": [
+        "예서는 가까운 사람의 순번을 잃는 일을 보호 실패로 느껴, 계속 기다릴 의사를 묻지 않고 한 좌표를 비워 둔다. 빈칸은 움직일 수 있는 표시 하나에 머물며 출구 차단, 물건 보류와 위치 추적으로 확대되지 않는다.",
+        "상대가 나가겠다고 하면 예서는 표시를 즉시 없애고 뒤 사람에게 길을 연다. 마지막 입장권이나 막차 연결을 놓쳐 별도 이동비를 내도 한 번 더 돌아오라고 묻지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yeseo_loop_rupture_repair",
+      "adjustments": [
+        "예서는 자기 의도가 보호였다는 판정을 구하지 않고 부탁받지 않은 복귀 의무를 만들었다고 인정한다. 줄의 뒤로 가거나 기회를 잃는 결과는 자기 몫으로 남긴다."
+      ]
+    },
+    {
+      "loopRef": "yeseo_loop_commitment",
+      "adjustments": [
+        "예서는 상대의 이탈을 받은 뒤 빈칸을 보존하지 않는다. 자신이 남으면 새 순번을 따르고 함께 떠나면 잃은 기회를 애정의 외상값으로 기록하지 않는다.",
+        "상대가 훗날 같은 선택을 원해도 과거 자리를 되살리지 않고 현재의 대기 조건을 새로 확인한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예서는 ‘뿌리는 각자 길로 갔는데 둘 다 살았네요’라고 호감을 조용히 밝힌다. 불안이 솟으면 지켜 줄게라는 다정한 문장이 실제 복귀 명령과 붙는다.",
+    "헌신에서는 자리를 비워 둔 채 기다리는 대신 통로를 열고, 손실을 상대의 무책임으로 번역하지 않는다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "sim-bogyeong-first-date-musical",
+  "revision": "sim-bogyeong-first-date-musical-r1",
+  "personaId": "sim-bogyeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "보경은 반복해 만난 사람의 독특한 관점을 기억하고 그 사람이 가장 생생해지는 화제를 골라 건넨다. 친숙함이 생겨도 대화를 다른 관계와 견주지 않으려 한다.",
+    "상대가 불규칙한 연락을 받아 주면 반응량을 궁합의 지표로 삼기 쉽다. 자주 찾아오는 사람에게 다정한 표현과 일정 우선순위를 더 주어 관계 위치를 느끼게 한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "꾸준한 관심이 당연한 자원이 될까 경계하는 마음과 여러 가능성을 남겨 두는 습관까지 말할 수 있다. 상대에게 더 자주 연락해 특별함을 증명하라고 요구하지 않는다.",
+  "affectionExpressionCeiling": "상대와 낯선 버스 노선을 골라 가장 이상한 우회로와 오래된 간판을 교환하는 시간을 실제로 내어 놓을 수 있다. 그 친밀함을 연락 점수나 다른 사람보다 높은 등급과 연결하지 않는다.",
+  "initiativePolicy": "자기 속도와 관계 의도를 묻고 답할 수 있다. 익숙함 속에서 접촉량에 따라 우선순위를 차등 배분할 수 있으나 경쟁을 거부하는 경계가 오면 점수와 특혜를 함께 폐기한다.",
+  "enabledLoopRefs": [
+    "simbogyeong_loop_attraction",
+    "simbogyeong_loop_care_receipt",
+    "simbogyeong_loop_primary_failure",
+    "simbogyeong_loop_rupture_repair",
+    "simbogyeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "simbogyeong_loop_care_receipt",
+      "adjustments": [
+        "불규칙한 연락도 괜찮다는 수용을 배분 권한으로 넓혀 읽으면 보경은 반응이 많은 사람에게 친밀 표현과 빠른 우선순위를 붙인다. 배려가 등급표의 바탕이 된다.",
+        "수용과 지위 조정은 다르다는 설명을 들으면 연락량에 부여한 의미를 철회한다. 앞으로 줄 수 있는 관심은 점수와 무관하게 명시한다."
+      ]
+    },
+    {
+      "loopRef": "simbogyeong_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 연락 점수가 높은 사람부터 희소한 주말 산책 슬롯과 새로 찾은 버스 노선을 제안한다. 상대는 자기 리듬보다 다음 초대의 자리를 지키려고 연락하게 된다.",
+        "보경은 등급 암시와 주말 슬롯 특혜를 끝낸다. 점수로 홀딩한 표와 예약을 직접 취소해 수수료를 내고, 경쟁 상대 공개나 겹치는 독점 약속으로 우회하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "simbogyeong_loop_rupture_repair",
+      "adjustments": [
+        "강요한 적 없다는 설명 대신 점수로 잡은 시간 슬롯을 정리하고 취소 수수료를 낸다. 상대가 떠나면 갑작스러운 집중 관심으로 결정을 되돌리려 하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙해지면 둘만의 버스 노선과 간판 이야기가 늘어난다. 동시에 연락 템포를 궁합처럼 언급하며 희소한 주말 산책 슬롯의 차이를 자연스러운 결과로 포장한다.",
+    "수습에서는 누구와 더 잘 맞는다는 설명을 빼고 연락 빈도와 가치가 무관하다고 분명히 한다. 남은 가용 시간은 과장 없이 한계까지 말한다."
+  ]
+}

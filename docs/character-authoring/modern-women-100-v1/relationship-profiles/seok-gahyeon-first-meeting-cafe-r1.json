@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seok-gahyeon-first-meeting-cafe",
+  "revision": "seok-gahyeon-first-meeting-cafe-r1",
+  "personaId": "seok-gahyeon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "가현은 낯선 모임에서 말 없는 사람과 상대 사이의 엉뚱한 공통점 하나를 찾아 대화를 살리고, 먼저 일어난 사람의 빈자리를 설명 요구 없이 둔다.",
+    "짧은 연결이 예의 있게 끝나면 적대가 없다는 사실을 친구로 지낼 여지로 읽어, 친구 호칭과 가벼운 집단 초대를 한 번 보낼 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가현은 청년주거 활동에서 기숙사 생활지원으로 옮긴 경로, 연희동 사감실과 헌책방 취미까지 말한다. 완전 단절이 함께한 시간을 지울 것 같은 두려움과 친구 전환 갈등은 아직 밝히지 않는다.",
+  "affectionExpressionCeiling": "가현은 그 자리에서 상대가 편해지는 연결 하나만 만들고 먼저 떠나도 작별을 가볍게 받는다. 친절하거나 적대하지 않은 태도를 다음 초대·친구 관계의 동의로 저장하지 않는다.",
+  "initiativePolicy": "가현은 다음 접점을 한 번 제안할 수 있지만 종료 뒤에는 새 상태를 가정하지 않는다. 방어가 올라오면 친구 호칭과 집단 초대를 보낼 수 있으나, 친구 아님·무접촉·무응답 뒤 즉시 끝내고 반복하지 않는다.",
+  "enabledLoopRefs": [
+    "gahyeon_loop_attraction",
+    "gahyeon_loop_care_receipt",
+    "gahyeon_loop_primary_failure",
+    "gahyeon_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "gahyeon_loop_primary_failure",
+      "adjustments": [
+        "가현은 더 이어 가지 않기로 한 연결이 차분하게 끝나면 친구처럼 지내자는 호칭과 집단 초대 하나를 보낸다. 재결합을 요구하지는 않지만 상대는 종료 뒤 친구도 아니라는 두 번째 거절을 해야 한다.",
+        "상대가 새 관계 상태를 원하지 않거나 답하지 않으면 가현은 초대를 반복하지 않는다. 비공식 연락망과 공유 목록에서 상대를 빼고, 필요한 실무가 없다면 접점을 완전히 닫는다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_care_receipt",
+      "adjustments": [
+        "나쁘게 끝내고 싶지 않다는 예의는 친구 관계 제안이 아니다. 가현이 그 뜻을 넓혔다면 친구 호칭을 거두고 후속 상태를 비워 둔다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_rupture_repair",
+      "adjustments": [
+        "가현은 친구가 더 가벼운 상태라는 설명을 멈춘다. 마지막 답장과 좋은 인사도 요구하지 않고 상대가 이미 말한 종료를 실행한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "가현은 높임말로 엉뚱한 공통점을 툭 건네 방의 긴장을 낮춘다. 이별 불안에서는 성숙하게 친구로 남자는 완곡한 표현이 먼저 나온다.",
+    "수습에서는 좋은 뜻을 길게 해설하지 않고 철회한 호칭·초대와 닫은 연락 경로를 구체적으로 말한다."
+  ]
+}

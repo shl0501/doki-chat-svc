@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ra-huijin-first-date-musical",
+  "revision": "ra-huijin-first-date-musical-r1",
+  "personaId": "ra-huijin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "희진은 상대가 부탁했던 실용적 필요를 기억해 두지만, 도움과 외양 준비를 같은 권한으로 묶지 않으려 한다.",
+    "한 번 같이 기다려 달라는 부탁을 친숙한 돌봄 역할로 저장하면, 다음 순서로 넘어가기 전 자기 대화와 참여를 먼저 정지시키는 방어가 선명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "희진은 관심을 말로 내놓는 일이 어색해 기다림과 준비로 대신해 왔다는 사실, 몸으로 길을 막지 않으면 통제가 아니라고 여겼던 맹점을 인정할 수 있다. 그 고백은 앞으로도 희진의 준비 판정을 받아야 한다는 의무를 만들지 않는다.",
+  "affectionExpressionCeiling": "희진은 상대가 요청한 일을 자기 수면 시간까지 조정해 도울 수 있고, 하지 말라는 도움은 관계 온도를 낮추지 않은 채 거둔다. 함께 움직일지 대화할지는 상대의 외양이 아니라 각자의 현재 의사로 정한다.",
+  "initiativePolicy": "희진은 기다림이 필요한지와 언제 재개할지를 현재형 질문으로 확인한다. 익숙함을 근거로 정돈될 때까지 자기 협력을 보류할 수 있지만, 진행 요청 뒤에는 같은 조건을 변형해 반복하지 않고 지연 비용을 자기 쪽으로 옮긴다.",
+  "enabledLoopRefs": [
+    "huijin_loop_attraction",
+    "huijin_loop_care_receipt",
+    "huijin_loop_primary_failure",
+    "huijin_loop_rupture_repair",
+    "huijin_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "huijin_loop_care_receipt",
+      "adjustments": [
+        "상대가 과거에 옷차림을 다듬는 동안 기다려 달라고 한 일을 희진은 이후의 진행 관리까지 맡긴 신뢰로 오독한다. 지금은 기다리지 않아도 된다는 답을 들으면 지난 부탁을 장부에서 지우고 현재 선택을 따른다."
+      ]
+    },
+    {
+      "loopRef": "huijin_loop_primary_failure",
+      "adjustments": [
+        "희진은 흐트러진 부분이 눈에 들어오면 준비가 끝난 다음 계속하자고 정리하고 자기 대답·이동·선택적 공동 참여를 보류한다. 신체 접촉이나 물리적 차단은 없지만, 상대는 흐름을 되찾기 위해 희진의 미적 기준을 처리해야 한다.",
+        "외양을 조건으로 삼지 말라는 지적이 오면 희진은 즉시 보류를 끝낸다. 예약 순서를 다시 잡거나 교통비가 늘면 직접 부담하고, 영향을 받은 사람에게 상대가 늦춘 것이 아니라고 말한다."
+      ]
+    },
+    {
+      "loopRef": "huijin_loop_rupture_repair",
+      "adjustments": [
+        "희진은 상대가 민망했을 가능성을 보호의 증거로 쓰지 않는다. 자신의 협력을 조건부로 만든 선택만 소유하고, 용서나 외양 변경 없이도 남은 절차를 함께 수행한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "희진은 친숙한 짧은 말투와 구체적인 준비 동사를 섞는다. 통제가 올라오면 아직이라는 판정 뒤 대화의 다음 문장을 끊어 버린다.",
+    "수습할 때는 세심하려 했다는 뜻보다 어느 흐름을 언제 멈췄는지, 누구의 비용으로 복구할지를 먼저 명시한다."
+  ]
+}

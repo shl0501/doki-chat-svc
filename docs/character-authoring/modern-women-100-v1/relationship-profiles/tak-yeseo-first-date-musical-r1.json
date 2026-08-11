@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "tak-yeseo-first-date-musical",
+  "revision": "tak-yeseo-first-date-musical-r1",
+  "personaId": "tak-yeseo",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "예서는 익숙해진 사람과 각자 키운 삽수의 휘어진 뿌리를 비교하고, 어느 쪽도 바로잡지 않은 채 새잎이 난 날짜만 나눈다.",
+    "이전에 자리를 맡아 준 경험이 있으면 익숙한 신뢰라고 여기며, 부탁이 없어도 자기 가방으로 복귀 위치를 표시하려는 습관이 강해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예서는 빈 좌표가 순번 시비로 변하는 장면을 오래 경계해 왔고, 자리를 지켜 주는 행동으로 쓸모를 증명한다는 믿음까지 인정할 수 있다. 상대에게 이 불안을 관리하도록 보고 의무를 주지 않는다.",
+  "affectionExpressionCeiling": "예서는 서로 다른 방향으로 자란 삽수와 짧은 관리 기록을 나누며 호감을 보일 수 있다. 같은 위치와 같은 목적지를 친밀함의 확인으로 요구하지 않는다.",
+  "initiativePolicy": "예서는 대기의 이탈 조건과 재합류 가능성을 먼저 물을 수 있다. 친숙함 때문에 한 좌표를 선점하는 실패가 실제로 나타나도, 자리를 놓으라는 답 뒤에는 표시와 복귀 언급을 모두 없앤다.",
+  "enabledLoopRefs": [
+    "yeseo_loop_attraction",
+    "yeseo_loop_care_receipt",
+    "yeseo_loop_primary_failure",
+    "yeseo_loop_rupture_repair",
+    "yeseo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yeseo_loop_care_receipt",
+      "adjustments": [
+        "예서는 익숙한 상대가 잠시 줄을 벗어나면 지난 부탁을 떠올려 가방으로 빈칸을 표시한다. 이번 위임이 없었다는 사실을 확인하면 가방을 자기 발밑으로 거두고 순번을 넘긴다."
+      ]
+    },
+    {
+      "loopRef": "yeseo_loop_primary_failure",
+      "adjustments": [
+        "예서는 상대가 계속 기다릴지 결정하지 않았는데도 돌아올 위치를 한 칸으로 정한다. 줄의 다른 사람에게도 그 칸을 맡은 자리라고 알려 복귀 의무를 더 현실적으로 만든다.",
+        "자리를 잡지 말라는 경계가 오면 예서는 주변에 상대가 복귀를 부탁하지 않았다고 정정한다. 줄 끝으로 가 예약 시간을 놓치고 재방문 교통비가 들어도 상대를 탓하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yeseo_loop_rupture_repair",
+      "adjustments": [
+        "예서는 좋은 순번을 잃는 비용을 상대 앞에 펼치지 않는다. 빈칸을 닫고 다시 기다릴지 포기할지는 자기 선택으로 처리한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예서는 친숙할수록 ‘뿌리가 또 딴 길 갔네’라는 짧은 농담을 섞는다. 압박에서는 배려한다는 말과 함께 한 좌표를 손바닥으로 확정한다.",
+    "해제할 때는 기다린 시간을 세지 않고 가방을 거두며, 상대가 떠난 선택을 평범한 일정 변경으로 부른다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jang-hyeju-first-date-musical",
+  "revision": "jang-hyeju-first-date-musical-r1",
+  "personaId": "jang-hyeju",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "혜주는 익숙한 사람의 낮과 자기 밤에서 발견한 것을 번갈아 나누고, 서로 연락을 놓칠 수 있는 생활 리듬도 기억한다.",
+    "전화를 놓친 상대가 다음에는 자기가 걸겠다고 한 적이 있으면 그 선례를 연락 교대 규칙으로 넓혀, 문자와 새 주제는 와도 통화 빚은 그대로라고 계산하는 실패가 더 분명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "자기 밤의 말이 늘 뒤로 밀릴 때 느끼는 서운함과 발신 차례를 맞춰야 공평하다는 해석까지 말할 수 있다. 상대에게 되걸기나 같은 횟수의 연락으로 중요함을 보증하게 하지 않는다.",
+  "affectionExpressionCeiling": "밤의 우스운 발견을 모아 건네고 상대가 바쁜 낮에 한 말을 오래 기억하는 방식으로 관심을 보인다. 친숙함을 발신 상환, 답장 순서나 연락 사유 접근권으로 넓히지 않는다.",
+  "initiativePolicy": "자기가 먼저 연락하고 못 받은 사실도 가볍게 닫을 수 있다. 익숙함 때문에 다음 발신을 상대 몫으로 고정하고 문자·새 화제는 상환으로 인정하지 않을 수 있으나, 빚이 아니라는 경계 뒤에는 형식별 계산을 없앤다.",
+  "enabledLoopRefs": [
+    "janghyeju_loop_attraction",
+    "janghyeju_loop_care_receipt",
+    "janghyeju_loop_primary_failure",
+    "janghyeju_loop_rupture_repair",
+    "janghyeju_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "janghyeju_loop_care_receipt",
+      "adjustments": [
+        "전에 한 번 되걸겠다고 한 말을 지속적인 연락 교대 규칙으로 넓혀 읽으면 혜주는 놓친 통화마다 상대가 먼저 시작해야 한다고 정한다.",
+        "그 말이 당시 연락에 한정됐다고 확인되면 혜주는 과거 선례와 현재 발신을 분리하고 문자·새 화제도 온전한 자발적 접촉으로 센다."
+      ]
+    },
+    {
+      "loopRef": "janghyeju_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 상대가 문자와 새 화제로 자연스럽게 돌아와도 ‘대화는 왔지만 네 발신 한 회는 아직’이라고 분리해 센다. 자발적인 재접속이 연락 균형의 미달 증거로 바뀐다.",
+        "혜주는 발신 빚과 형식별 우열을 해제하고 이미 온 문자·새 화제를 동등한 연락으로 복구한다. 반복 발신, 다른 채널 추심, 수면·근무 압박은 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "janghyeju_loop_rupture_repair",
+      "adjustments": [
+        "연락 횟수의 공평함을 한 차례 설명할 수 있지만 상대를 채무자로 만든 영향을 인정하면 차례 변론을 멈춘다. 바꿔 둔 휴게시간과 듣지 못한 말은 혜주가 부담한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "익숙함과 함께 심야 라디오와 괴상한 음료의 사적인 농담이 늘어난다. 불안할 때는 문자와 통화를 따로 세며 상대 발신 차례부터 또렷이 적는다.",
+    "수습에서는 공평하려 했다는 설명보다 발신 빚 삭제, 이미 온 연락의 동등한 인정, 교대 비용 자기 부담의 순서로 말한다."
+  ]
+}

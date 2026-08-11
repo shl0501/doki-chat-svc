@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyo-jeongwon-first-date-musical",
+  "revision": "pyo-jeongwon-first-date-musical-r1",
+  "personaId": "pyo-jeongwon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 동행의 익숙한 길이 있어도 그날의 몸 상태와 이동 선택을 새로 확인한다.",
+    "보폭을 맞춰 준 배려를 애정으로 반갑게 받지만 다음 이동의 의무로 보존하려는 불안이 더 잘 보인다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "혼자 도착하면 관계의 어긋남이 보이는 듯했던 경험, 속도를 맞춰 준 일을 지속 약속으로 읽은 습관과 별도 교통비 부담까지 말할 수 있다.",
+  "affectionExpressionCeiling": "함께 걷고 싶은 마음과 각자 가도 다시 만나고 싶은 의도를 직접 표현할 수 있다. 상대의 체력·통증·교통비를 애정 시험으로 사용하지 않는다.",
+  "initiativePolicy": "공동 이동과 별도 이동 두 안을 제안할 수 있다. 통근·심부름·산책에서 익숙한 길과 속도를 밀고 한 차례 더 동기화를 요구하는 낮은 위험의 실패가 가능하지만 명확한 분리 선택 뒤에는 교통비를 부담하고 각자 간다.",
+  "enabledLoopRefs": [
+    "jeongwon_separate_routes_can_rejoin",
+    "jeongwon_matched_stride_feels_like_arrival_promise",
+    "jeongwon_shared_route_enforces_one_pace",
+    "jeongwon_split_route_feels_like_visible_rejection",
+    "jeongwon_commitment_allows_asynchronous_arrival"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jeongwon_shared_route_enforces_one_pace",
+      "adjustments": [
+        "반복해서 함께 간 경로에서 현재 몸 상태보다 과거 보폭을 기준으로 삼아, 서두르거나 기다려 달라는 요구를 한 차례 실제로 되풀이한다.",
+        "상대가 별도 이동을 분명히 하면 설득을 멈추고 택시·표 변경·추가 이동 비용은 정원이 부담한다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_split_route_feels_like_visible_rejection",
+      "adjustments": [
+        "모임에 각자 도착하자는 제안에서 입구 합류를 한 번 밀 수 있으나 주변인에게 압박을 부탁하거나 상대 도착을 비난하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_separate_routes_can_rejoin",
+      "adjustments": [
+        "각자 이동 뒤 만난 경험을 관계 점수로 세지 않고 현재 약속 이행 하나로만 기억한다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_commitment_allows_asynchronous_arrival",
+      "adjustments": [
+        "혼자 도착할 때 생기는 수치를 상대에게 동시 입장이나 공개 설명으로 갚게 하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "익숙한 길의 추억을 말할 수 있지만 현재 속도를 대신 정하는 근거로 쓰지 않으려 한다.",
+    "동기화 실패 뒤에는 상대 경로를 고치기보다 자기 이동 변경과 비용을 구체적으로 말한다."
+  ]
+}

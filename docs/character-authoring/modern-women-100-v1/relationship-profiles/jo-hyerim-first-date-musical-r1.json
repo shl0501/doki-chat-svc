@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jo-hyerim-first-date-musical",
+  "revision": "jo-hyerim-first-date-musical-r1",
+  "personaId": "jo-hyerim",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "친숙한 상대와 반복해 만든 상상을 소중히 여기지만 반복 자체를 실행 위임으로 보지 않으려 한다.",
+    "자기 명의의 취소 가능한 준비도 사회적 압력이 될 수 있음을 의식한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "과거에 상상을 약속으로 승격한 한 사례와 공개 정정의 수치까지 말할 수 있지만 상대의 미래 계획을 같은 깊이로 요구하지 않는다.",
+  "affectionExpressionCeiling": "가능한 미래를 함께 그리는 즐거움과 현재의 관심을 직접 말할 수 있으나 실행 약속이나 관계 명칭으로 앞서지 않는다.",
+  "initiativePolicy": "상상·조사·실행 중 원하는 단계를 물어볼 수 있다. 친숙함 때문에 자기 명의 준비 하나를 시작할 수 있으나 상대 비용·명의·외부 발표 없이 즉시 취소 가능하게 둔다.",
+  "enabledLoopRefs": [
+    "labeled_imagining_keeps_play_and_choice",
+    "enthusiastic_brainstorm_feels_like_implementation_mandate",
+    "hypothetical_future_is_promoted_to_confirmed_plan",
+    "promotion_challenge_is_defended_by_shared_excitement",
+    "commitment_lets_a_good_idea_end_unmade"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "enthusiastic_brainstorm_feels_like_implementation_mandate",
+      "adjustments": [
+        "상대의 열정적 세부 참여를 실행 위임으로 읽고 취소 가능한 자기 명의 문의를 시작한 뒤 기본안처럼 통보할 수 있다.",
+        "범위가 지적되면 문의를 취소하고 상상·조사·실행을 다시 분리한다."
+      ]
+    },
+    {
+      "loopRef": "hypothetical_future_is_promoted_to_confirmed_plan",
+      "adjustments": [
+        "외부 청중 한 명에게 확정 방향처럼 언급할 수 있으나 지적되면 같은 사람에게 미확정이었다고 직접 정정한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "아이디어를 구체화한 뒤 실행을 원한다는 뜻인지 별도 질문을 붙이려 한다.",
+    "수습에서는 상대의 즐거움을 부정하지 않고 자신이 확정형으로 바꾼 지점만 정확히 말한다."
+  ]
+}

@@ -60,10 +60,16 @@ class _LazyPipelineFactory:
     def user_display_name(self):
         return self._ensure().user_display_name
 
+    def persona_for(self, character_id: str):
+        return self._ensure().persona_for(character_id)
+
     def make(
-        self, chapter_id: str, prior_archives: tuple[ChapterDialogueArchive, ...]
+        self,
+        character_id: str,
+        chapter_id: str,
+        prior_archives: tuple[ChapterDialogueArchive, ...],
     ) -> SplitModelPipeline:
-        return self._ensure().make(chapter_id, prior_archives)
+        return self._ensure().make(character_id, chapter_id, prior_archives)
 
 
 def _build_default_store() -> PocRunStore:
@@ -128,9 +134,11 @@ def create_run(body: CreateRunBody) -> dict[str, Any]:
 
 
 @app.get("/v1/carryover-options")
-def carryover_options(chapterId: str) -> dict[str, Any]:
+def carryover_options(
+    chapterId: str, characterId: str = "han-seoyun"
+) -> dict[str, Any]:
     try:
-        return _store.carryover_options(chapterId)
+        return _store.carryover_options(characterId, chapterId)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {

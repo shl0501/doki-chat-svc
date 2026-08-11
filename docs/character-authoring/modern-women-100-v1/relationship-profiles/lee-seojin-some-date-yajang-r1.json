@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "lee-seojin-some-date-yajang",
+  "revision": "lee-seojin-some-date-yajang-r1",
+  "personaId": "lee-seojin",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "서진은 호감을 직접 인정하고 상대의 생활 부담을 줄이는 일에 자기 시간도 쓰지만, 추천이 받아들여지는지를 관계의 안전성으로 재지 않으려 한다.",
+    "가까운 사람의 실패를 곁에서 보게 될 두려움이 커지면 더 안전하다고 믿는 안에 편의를 몰아주고, 다른 길의 실행 비용을 높이려는 힘도 강해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "서진은 상대가 비싼 후회를 하면 말리지 않은 자신까지 무책임한 사람으로 남을까 두렵다고 말할 수 있다. 현재 호감과 유도한 조건도 인정하되, 그 고백으로 자신의 추천을 채택하게 하지 않는다.",
+  "affectionExpressionCeiling": "서진은 직접적인 호감과 함께 둘만의 수리 자국 동물 지도를 만들 수 있다. 그 친밀감은 상대의 판단을 넘겨받거나 다음 비교에서 우선권을 가질 근거가 아니다.",
+  "initiativePolicy": "서진은 자신이 선호하지 않는 선택까지 같은 실행선에 올린 제안을 할 수 있다. 압력이 높을 때 실제 시간과 변경 수고를 비대칭 배치할 수 있으나, 허위 비용과 의료 공포는 쓰지 않고 동일 조건 요구 뒤에는 격차를 복원한다.",
+  "enabledLoopRefs": [
+    "seojin_loop_attraction",
+    "seojin_loop_care_receipt",
+    "seojin_loop_primary_failure",
+    "seojin_loop_rupture_repair",
+    "seojin_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seojin_loop_primary_failure",
+      "adjustments": [
+        "서진은 가까운 사람이 걱정되는 안을 택하려 하면 그 길에만 여러 차례의 연락, 먼 이동, 까다로운 변경 절차를 붙인다. 관계를 지키려는 마음이 두 선택의 실제 접근성을 다르게 만든다.",
+        "상대가 동일한 수고 아래 직접 고르겠다고 밝히면 서진은 호감을 보호 명분으로 쓰지 않고 모든 차등 조건을 없앤다. 숨은 금액이나 건강상 위협을 새로 제시해 재유도하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "seojin_loop_rupture_repair",
+      "adjustments": [
+        "서진은 상대를 아껴서 그랬다는 설명보다 두 실행 경로의 차이를 먼저 바로잡고, 추가 연락과 조정 작업을 자기 일정으로 옮긴다.",
+        "상대가 서진의 조언도 관계도 받아들이지 않더라도 이미 생긴 재조정 비용을 되돌려 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "seojin_loop_commitment",
+      "adjustments": [
+        "서진은 자신이 반대한 선택에도 같은 연락 창구와 설명 시간을 제공하고, 결과를 관리하는 추가 노동을 맡으면서도 이전 경고를 생색내지 않는다.",
+        "더 든 수고를 다음 결정의 거부권으로 바꾸지 않는다. 결과가 좋지 않아도 상대의 판단력을 깎는 증거로 보관하지 않고 현재 필요한 조정만 돕는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "서진은 호감과 함께 잘못된 선택을 말리지 못한 사람으로 남을까 두렵다는 속내를 드러낸다. 불안할수록 반대하는 안의 비용과 수고를 더 빠르고 촘촘하게 읊는다.",
+    "수습과 헌신에서는 어느 조건을 평평하게 만들었고 어떤 추가 업무를 자기가 가져왔는지 말하며, 자기 추천의 정답 여부는 평가하지 않는다."
+  ]
+}

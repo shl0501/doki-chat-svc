@@ -35,6 +35,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
@@ -42,7 +43,7 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory, character_pins
 from relationship_quest_chat.ports.author import AuthorClientError
 
 
@@ -85,6 +86,7 @@ class RunRecord:
     # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
     # `pipeline=None` since they never reach `send_message`.
     pipeline: SplitModelPipeline | None
+    persona: PersonaSpecV5
     meeting_context: MeetingContext | None
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
@@ -121,20 +123,20 @@ class PocRunStore:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
     ) -> dict[str, Any]:
-        if character_id != "han-seoyun":
-            raise ValueError("unknown characterId")
+        character_pins(character_id)
         spec = chapter_spec(chapter_id)
 
         if carryover_from_run_id is not None:
             quest_session_id, prior_archives = self._resolve_carryover(
-                chapter_id, carryover_from_run_id
+                character_id, chapter_id, carryover_from_run_id
             )
         else:
             quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
             prior_archives = ()
 
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
-        pipeline = self._pipeline_factory.make(chapter_id, prior_archives)
+        persona = self._pipeline_factory.persona_for(character_id)
+        pipeline = self._pipeline_factory.make(character_id, chapter_id, prior_archives)
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
@@ -149,6 +151,7 @@ class PocRunStore:
             quest_session_id=quest_session_id,
             snapshot=snapshot,
             pipeline=pipeline,
+            persona=persona,
             meeting_context=resolved_meeting_context,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
@@ -158,7 +161,7 @@ class PocRunStore:
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
     def _resolve_carryover(
-        self, chapter_id: str, from_run_id: str
+        self, character_id: str, chapter_id: str, from_run_id: str
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
         required = required_predecessor_chapter_ids(chapter_id)
         if not required:
@@ -166,6 +169,8 @@ class PocRunStore:
         rec = self._runs.get(from_run_id)
         if rec is None:
             raise ValueError("carryover run not found")
+        if rec.character_id != character_id:
+            raise ValueError("carryover run belongs to a different characterId")
         if rec.pass_archive is None:
             raise ValueError("carryover run is not a PASS run")
         chain = (*rec.prior_archives, rec.pass_archive)
@@ -176,18 +181,21 @@ class PocRunStore:
             )
         return rec.quest_session_id, chain
 
-    def carryover_options(self, chapter_id: str) -> dict[str, Any]:
+    def carryover_options(self, character_id: str, chapter_id: str) -> dict[str, Any]:
         """List which existing runs' quest sessions could carry over into ``chapter_id``.
 
         Reuses `_resolve_carryover`'s validation per run rather than duplicating the
         eligibility checks — a run lands in `options` iff that call succeeds.
         """
+        character_pins(character_id)  # raises ValueError for an unknown characterId
         chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._runs.items():
+            if rec.character_id != character_id:
+                continue
             try:
-                self._resolve_carryover(chapter_id, run_id)
+                self._resolve_carryover(character_id, chapter_id, run_id)
             except ValueError as exc:
                 ineligible.append({"runId": run_id, "reason": str(exc)})
                 continue
@@ -271,7 +279,7 @@ class PocRunStore:
         )
         try:
             generated_dialogue = rec.pipeline.generate_dialogue(
-                persona=self._pipeline_factory.persona,
+                persona=rec.persona,
                 prompt_input=dialogue_input,
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
@@ -303,7 +311,7 @@ class PocRunStore:
         )
         try:
             generated_assessment = rec.pipeline.assess_turn(
-                persona=self._pipeline_factory.persona,
+                persona=rec.persona,
                 prompt_input=assessment_input,
             )
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
@@ -365,7 +373,7 @@ class PocRunStore:
         )
         try:
             generated_assessment = rec.pipeline.assess_turn(
-                persona=self._pipeline_factory.persona,
+                persona=rec.persona,
                 prompt_input=assessment_input,
             )
         except SplitOutputInvalidAfterRepair as exc:
@@ -443,7 +451,7 @@ class PocRunStore:
             )
             try:
                 generated_final = rec.pipeline.generate_final_dialogue(
-                    persona=self._pipeline_factory.persona,
+                    persona=rec.persona,
                     prompt_input=final_input,
                 )
             except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:

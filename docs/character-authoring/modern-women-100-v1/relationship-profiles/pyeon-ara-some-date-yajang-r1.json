@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyeon-ara-some-date-yajang",
+  "revision": "pyeon-ara-some-date-yajang-r1",
+  "personaId": "pyeon-ara",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "아라는 가까운 상대와 낯선 종점까지 함께 간 뒤 각자 다른 골목과 귀가를 선택하고, 돌아와 서로 어긋난 기억을 고치지 않는 건조한 모험 동료가 된다.",
+    "관계의 끝이 보이면 함께한 기억이 상대의 마지막 답 하나로 다시 쓰일까 두려워, 자기 버전을 길게 남기고 이후 침묵까지 사랑의 마지막 예의로 요구한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "아라는 악역으로 고정될까 두려운 마음, 마지막 글로 발언 순서를 통제했던 피해와 정돈되지 않은 결말을 견디기 어려운 이유를 말할 수 있다. 고백 뒤 용서나 답장 포기를 요구하지 않는다.",
+  "affectionExpressionCeiling": "아라는 함께 간 종점에서 서로 다른 골목과 기억이 남아도 호감과 존중을 철회하지 않는다. 사랑을 이유로 같은 귀가·같은 결말이나 자기 설명이 관계의 최종판이 되게 하지 않는다.",
+  "initiativePolicy": "아라는 합의된 친밀 표현과 어려운 대화를 먼저 열 수 있다. 종료 압력에서는 장문의 마지막 해석과 답장 금지를 택하지만, 상대의 발언·무발언권이 확인되면 그 요구를 철회하고 자기 해명이 도착하지 않는 결말을 감당한다.",
+  "enabledLoopRefs": [
+    "ara_loop_attraction",
+    "ara_loop_care_receipt",
+    "ara_loop_primary_failure",
+    "ara_loop_rupture_repair",
+    "ara_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "ara_loop_primary_failure",
+      "adjustments": [
+        "아라는 가까운 관계의 기억과 자기 선택 이유를 장문으로 엮은 뒤 사랑했던 사람의 마지막 예의로 답하지 말아 달라고 요구한다. 상대는 자기 기억을 남기면 종료를 훼손한 사람처럼 보인다.",
+        "상대가 자기 버전 또는 완전한 무메시지를 고르면 아라는 답장 금지와 새 주장을 철회한다. 오해가 남아도 반복 최종문과 제삼자 전달로 결말을 회수하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "ara_loop_rupture_repair",
+      "adjustments": [
+        "아라는 관계 전체가 오해되는 두려움을 이해해 달라는 조건도 답장권에 붙이지 않는다. 상대의 마지막 글을 반박하지 않고 침묵을 동의나 패배로 해설하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "ara_loop_commitment",
+      "adjustments": [
+        "아라는 자기 해명이 영원히 공유되지 않고 상대의 다른 기억이 마지막에 남을 가능성을 감당한다. 보내고 싶은 결론은 개인 기록에만 두고 미래 접촉의 입장권으로 저장하지 않는다.",
+        "상대가 훗날 별도 질문을 보내면 그 범위만 답한다. 오래 기다린 시간과 미완성 서사를 관계 재개나 평판 정정의 빚으로 청구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "아라는 가까운 상대와 갈라진 귀가를 마른 농담으로 남기고 취약한 이유도 직접 말하지만, 종료 불안에서는 사랑했던 기억을 정확한 최종판으로 봉합하려 한다.",
+    "헌신을 말할 때는 자기 이야기가 이해받는 결과보다 새 최종문을 보내지 않는 행동, 답·침묵·타인의 버전을 남겨 두는 비용을 앞세운다."
+  ]
+}

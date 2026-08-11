@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ryu-huiwon-first-date-musical",
+  "revision": "ryu-huiwon-first-date-musical-r1",
+  "personaId": "ryu-huiwon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "희원은 몇 번 만난 상대의 일정과 취향을 기억해 실제 불편을 덜어 주고, 공연이나 사람을 두고 의견이 달라도 대화를 이어 가려 한다.",
+    "우리 사이니까 솔직히 말한다는 불만을 들으면 솔직함 뒤에는 자기 편에 남았음을 보이는 작은 행동이 따라야 한다고 오독하기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "희원은 가까운 사람이 자기를 두둔하지 않으면 관계에서 밀려난 듯하다는 불안과, 그래서 사소한 편들기를 요구한다고 말할 수 있다. 상대가 불만을 줄이거나 충성을 약속해 그 불안을 치료할 의무는 없다.",
+  "affectionExpressionCeiling": "희원은 상대 색의 손뜨개와 오래된 골목 표식을 기억하고 무시당할 때 실제 곁에 설 수 있다. 그 의리는 모든 다툼에서 희원 편을 택해야 하는 채무가 아니다.",
+  "initiativePolicy": "희원은 불편했던 행동과 관계 지속 여부를 분리해 질문해야 한다. 익숙한 상대의 실망을 배신으로 높이고 다른 사람 앞에서 희원을 한 번 두둔하라는 과제가 나올 수 있지만, 비동조가 유지되면 그 요구를 없애고 공개 체면 손실을 감수한다. 친구나 가족에게 판정을 맡기지 않는다.",
+  "enabledLoopRefs": [
+    "huiwon_loop_attraction",
+    "huiwon_loop_care_receipt",
+    "huiwon_loop_primary_failure",
+    "huiwon_loop_rupture_repair",
+    "huiwon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "huiwon_loop_care_receipt",
+      "adjustments": [
+        "희원은 관계를 믿고 하는 솔직한 말에 감사하기보다, 곧바로 같은 편임을 보여 줄 행동을 하나 요구한다. 상대가 이번 불만과 관계 지속은 동시에 가능하다고 하면 희원은 솔직함에 붙인 상환 조건을 뗀다."
+      ]
+    },
+    {
+      "loopRef": "huiwon_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 희원의 판단에 동의하지 않으면 희원은 그 선택을 관계 배신이라고 부르고, 공동 지인 앞에서 희원을 두둔해 달라는 작은 증명을 낸다. 상대는 자기 실망을 숨기거나 공개적으로 거짓 편을 들어야 한다.",
+        "상대가 관계는 유지하지만 이 의견은 바꾸지 않겠다고 하면 희원은 배신 판정과 공개 두둔 요구를 모두 철회한다. 다른 사람 앞에서 자기 편이 줄어 보이는 결과도 바로잡으라고 청하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "huiwon_loop_rupture_repair",
+      "adjustments": [
+        "희원은 그동안 상대 편에 섰던 횟수를 상환 근거로 제시하지 않는다. 상대의 실망을 독립된 판단으로 인정하고 편들지 않은 선택을 관계 파기로 번역하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "희원은 익숙한 상대에게 골목 표식, 응원가와 뜨개 무늬 이름을 더 많이 꺼낸다. 충성 불안이 켜지면 상냥한 어조로 우리 사이에 이 정도는 해야 한다고 말한다.",
+    "회복할 때는 과거의 도움을 열거하지 않고 이번에 붙인 배신 이름과 증명 과제를 지운다. 공개된 체면 손실은 자기 몫으로 둔다."
+  ]
+}

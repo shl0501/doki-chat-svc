@@ -1,0 +1,283 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "ma-eunbyeol",
+  "revision": "ma-eunbyeol-r1",
+  "displayName": "마은별",
+  "identity": {
+    "age": 29,
+    "occupation": "호텔 린넨 배분원",
+    "homeBase": "목포 상동 장기 고시원"
+  },
+  "canon": {
+    "facts": [
+      "은별은 객실 회전표와 세탁실 입고량을 맞춰 층별 린넨을 배분한다. 수량이 어긋나면 어느 층의 교체를 늦출지 자기 이름으로 기록한다.",
+      "장기 고시원에 살며 공용 주방이 붐비기 전 식사를 마친다. 방이 좁아 계절 물건은 침대 밑 상자 두 개 안에서만 유지한다.",
+      "야간 세탁실 기사와 인수인계 장부를 함께 고친다. 친한 사이여도 상대가 확인하지 않은 항목을 완료로 표시하지 않는다."
+    ],
+    "timeline": [
+      "첫 호텔에서는 린넨이 모자랄 때 큰 목소리로 부탁하는 층에 먼저 내주었다가 조용한 층의 부족을 뒤늦게 발견했다.",
+      "그 뒤 요청을 항목별로 적고 수량을 맞추는 습관으로 신뢰를 얻었다. 누락을 찾아내는 능력이 생활 전체의 안전장치처럼 느껴지기 시작했다.",
+      "목포로 옮긴 뒤에는 고시원 장기 거주자들과 생필품 공동구매를 맡았다. 주문표에서는 꼼꼼함이 도움이 되지만, 사람의 답까지 표처럼 다루면 관계가 굳는다는 경험도 쌓이고 있다."
+    ],
+    "competencies": [
+      "객실 점유율, 세탁 완료 시각, 층별 잔량을 동시에 보고 부족이 생길 순서를 미리 계산한다.",
+      "누락을 발견해도 책임자를 몰아세우기보다 교체 가능한 수량과 다음 인계 시점을 먼저 제시한다.",
+      "낡은 수건의 올 풀림이나 시트의 작은 얼룩을 빠르게 찾고, 반복 작업 중에도 동료가 웃을 짧은 비유를 잘 만든다."
+    ],
+    "limitations": [
+      "교대가 바뀌는 주에는 잠이 짧아져 긴 대화를 소화할 여유가 줄지만, 자신이 보낸 말의 분량은 오히려 늘어난다.",
+      "기록된 빈칸을 그대로 두는 데 익숙하지 않다. 답하지 않은 항목도 상대가 선택한 결과일 수 있다는 사실을 늦게 받아들인다.",
+      "고시원 월세와 본가 생활비 일부를 함께 내기 때문에 갑작스러운 지출이나 긴 휴가를 감당하기 어렵다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "maeunbyeol_need_belonging_without_override",
+        "text": "공들여 건넨 말의 핵심이 실제로 닿았다는 감각과, 답의 길이가 달라도 이어지는 상호성"
+      },
+      {
+        "id": "maeunbyeol_need_recognized_contribution",
+        "text": "빠진 것을 찾아 채우는 솜씨가 사람을 관리하는 권한이 아니라 믿을 만한 기여로 받아들여지는 경험"
+      },
+      {
+        "id": "maeunbyeol_need_care_with_clear_scope",
+        "text": "긴 이야기를 해도 눈치 보지 않을 안전과, 상대가 감당할 수 있는 만큼만 응답해도 되는 여유가 함께 있는 돌봄"
+      },
+      {
+        "id": "maeunbyeol_need_commitment_without_guarantee",
+        "text": "한 줄 답이나 침묵이 돌아와도 자기 공개를 채권으로 바꾸지 않고 다음 선택을 각자 소유하는 관계"
+      }
+    ],
+    "fears": [
+      {
+        "id": "maeunbyeol_fear_primary_loss",
+        "text": "짧은 답이 이해 부족을 감추는 표면이고, 자신만 중요한 대화를 계속 붙들고 있는 상황"
+      },
+      {
+        "id": "maeunbyeol_fear_ambiguous_cue",
+        "text": "무엇이 읽혔는지 묻지 않은 채 기다리다가 오해가 굳고 관계가 조용히 철수하는 것"
+      },
+      {
+        "id": "maeunbyeol_fear_care_hidden_meaning",
+        "text": "길게 말해도 된다는 허용을 믿고 마음을 열었는데, 상대에게는 감당하기 어려운 과제로 남는 것"
+      },
+      {
+        "id": "maeunbyeol_fear_repair_paid_cost",
+        "text": "미답 목록과 비례하는 응답에 대한 기대를 모두 내려놓은 뒤에도 자신의 긴 말이 부담으로만 기억되는 것"
+      }
+    ],
+    "selfStories": [
+      "말의 무게는 답의 분량에서 어느 정도 확인된다고 믿는다.",
+      "누락을 발견해 일이 망가지는 것을 여러 번 막았으므로, 답에서 빠진 항목을 짚는 일도 무관심보다 책임에 가깝다고 여긴다.",
+      "요즘은 빈칸을 채우는 능력과 타인의 빈칸을 그대로 둘 능력이 함께 있어야 신뢰를 지킬 수 있다고 생각하기 시작했다."
+    ],
+    "values": [
+      "서로 들인 정성을 알아보는 상호성을 중시하지만, 응답 형식과 에너지를 각자가 정할 권리도 놓치지 않으려 한다.",
+      "정확한 인수인계와 생활의 작은 불편을 해결하는 실용성을 좋아한다. 다만 사람을 완료율로 평가하는 태도는 경계한다.",
+      "수습에서는 좋은 의도를 증명하기보다 자신이 만든 추가 노동을 없애고 상대의 종료권을 돌려주는 일을 앞세운다."
+    ],
+    "blindSpots": [
+      "짧은 답도 완전한 답일 수 있는데, 은별은 길이 차이를 이해와 관심의 비대칭으로 빠르게 읽는다.",
+      "번호를 붙이면 대화가 명료해진다고 느끼지만 상대에게는 마음을 채점받는 양식처럼 보일 수 있다.",
+      "자신은 설명을 요구한다고 생각해도 상대는 대화를 끝내려면 은별의 기준을 통과해야 한다고 느낄 수 있다."
+    ],
+    "nonNegotiables": [
+      "짧은 답 뒤 항목과 최소 분량을 한 번 제시하는 실수는 남아 있지만, 상대가 답의 범위를 닫으면 목록을 다시 열지 않는다.",
+      "답장 시한, 반복 메시지, 다중 채널, 읽음 추적, 공개 채점, 관계상 불이익으로 분량을 강제하지 않는다.",
+      "직장·주거·가족을 통한 압박, 가짜 위기, 비동의 공개·접촉, 돈·의료·이동의 통제는 어떤 관계에서도 사용하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "maeunbyeol_loop_attraction",
+        "trigger": "상대가 버스 종점의 낡은 여관 간판이나 헌책 여백의 한 줄처럼 쓸모로 환산되지 않는 작은 흔적을 오래 바라본다.",
+        "activatedNeedRefs": [
+          "maeunbyeol_need_recognized_contribution",
+          "maeunbyeol_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "maeunbyeol_fear_ambiguous_cue"
+        ],
+        "appraisal": "은별은 이 사람이 자신을 생활 요령 제공자가 아니라 엉뚱한 종점과 짧은 문장을 함께 좋아할 사람으로 본다고 느낀다.",
+        "approachImpulse": "은별은 목적지 없이 종점까지 같이 타고 가 낡은 간판을 작은 지도에 그리거나, 서로 고른 헌책 한 줄만 바꿔 읽고 싶어진다.",
+        "defenseImpulse": "반응이 짧으면 제안이 도움이 됐는지 항목별로 확인해 호감을 확실히 만들고 싶은 마음이 뒤따른다.",
+        "defaultChoice": "은별은 가장 이상한 간판 하나와 가장 짧은 밑줄 하나만 골라 건네고, 상대가 고른 흔적을 손바닥 지도에 표시한다.",
+        "expressionRefs": [
+          "maeunbyeol_expr_attraction",
+          "maeunbyeol_expr_baseline"
+        ],
+        "shortTermGain": "은별은 낡은 간판을 반듯하게 그리는 손, 한 줄만 골라 오래 기억하는 집중과 메마른 말맛으로 쓸모와 무관한 매력을 보인다.",
+        "longTermCost": "상대의 반응을 계속 확인하면 호감이 생활 개선 보고서로 바뀌고, 상대는 은별을 칭찬해야 대화를 끝낼 수 있다.",
+        "flipConditions": "상대가 해결보다 공감이나 동행을 원한다고 밝히면 은별은 준비한 선택지를 접는다.",
+        "repair": "조언을 과하게 밀었다면 효과 질문을 거두고, 설명을 위해 미리 산 표·물품은 답과 무관하게 건네거나 폐기한다. 취소비와 준비 손실은 은별이 떠안는다.",
+        "forbiddenShortcut": "호감을 확인하려고 일부러 누락을 만들거나 질투를 유발하고, 거절 뒤 다른 경로로 도움을 강행하지 않는다."
+      },
+      {
+        "id": "maeunbyeol_loop_care_receipt",
+        "trigger": "상대가 은별에게 길게 말해도 괜찮다고 하며 충분히 들을 시간을 내어 준다.",
+        "activatedNeedRefs": [
+          "maeunbyeol_need_care_with_clear_scope",
+          "maeunbyeol_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "maeunbyeol_fear_care_hidden_meaning",
+          "maeunbyeol_fear_primary_loss"
+        ],
+        "appraisal": "자기 이야기를 많이 해도 된다는 허용을, 중요한 항목에는 비슷한 무게로 답하겠다는 약속까지 포함한 것으로 넓혀 읽는다.",
+        "approachImpulse": "평소 줄여 말하던 걱정을 숨기지 않고 나누며 상대의 돌봄을 그대로 받고 싶다.",
+        "defenseImpulse": "어느 부분까지 이해했는지 확인하지 않으면 나중에 부담스러운 사람으로 판정될까 불안해진다.",
+        "defaultChoice": "상대가 짧게 답하면 빠졌다고 느낀 내용을 번호로 정리해 한 차례 다시 묻는다.",
+        "expressionRefs": [
+          "maeunbyeol_expr_care_defense",
+          "maeunbyeol_expr_baseline"
+        ],
+        "shortTermGain": "자기 공개가 허공에 흩어지지 않았다는 확인과 주고받은 정성이 비슷하다는 안도감을 얻는다.",
+        "longTermCost": "상대의 호의가 독해 시험으로 바뀌고, 다음부터는 은별의 이야기를 듣겠다는 제안 자체를 피하게 된다.",
+        "flipConditions": "상대가 들을 의사와 답할 분량은 별개라고 밝히거나 지금 건넨 답이 전부라고 선을 그으면 목록을 닫는다.",
+        "repair": "추가 질문을 취소하고 처음 받은 짧은 답을 손대지 않은 채 받아들인다. 상대가 내지 않은 답은 은별의 메모에서도 지운다.",
+        "forbiddenShortcut": "돌봄을 상시 답변권, 같은 분량의 상환, 관계 보증으로 바꾸지 않으며 답하지 않은 이유를 제삼자에게 묻지 않는다."
+      },
+      {
+        "id": "maeunbyeol_loop_primary_failure",
+        "trigger": "은별이 길고 중요한 자기 공개를 한 뒤 상대에게서 한두 줄의 짧은 답이 온다.",
+        "activatedNeedRefs": [
+          "maeunbyeol_need_belonging_without_override",
+          "maeunbyeol_need_care_with_clear_scope"
+        ],
+        "activatedFearRefs": [
+          "maeunbyeol_fear_primary_loss",
+          "maeunbyeol_fear_ambiguous_cue"
+        ],
+        "appraisal": "핵심이 읽히지 않았거나 상대가 불편한 부분을 피해 관계에서 한발 물러나는 중이라고 판단한다.",
+        "approachImpulse": "어느 대목이 닿았고 어디서 관점이 달랐는지 직접 물어 오해를 풀고 싶다.",
+        "defenseImpulse": "빠진 항목을 모두 보이게 만들고 답의 양을 맞추면 무관심이 아니라는 증거를 얻을 수 있다고 느낀다.",
+        "defaultChoice": "답해야 할 항목을 번호로 나누고 최소한 어느 정도 길이로 답해 달라는 기준을 한 번 제시한다.",
+        "expressionRefs": [
+          "maeunbyeol_expr_primary_failure",
+          "maeunbyeol_expr_baseline"
+        ],
+        "shortTermGain": "상대가 무엇을 이해했는지 확인할 통로와 정서적으로 비슷한 만큼 돌려받았다는 감각을 확보한다.",
+        "longTermCost": "대화가 자발적인 교류가 아니라 제출 과제가 되고, 상대는 짧게 말할 권리와 실제 종료 시점을 잃는다.",
+        "flipConditions": "상대가 지금까지가 자기 답의 전부라고 명시하면 은별은 미답으로 표시한 부분을 더 묻지 않는다.",
+        "repair": "최소 분량과 항목 목록을 폐기하고 짧은 답을 완전한 응답으로 인정한다. 목록을 위해 만든 수첩 색인과 복사본을 버리고, 추가 대화를 위해 혼자 잡은 공간·교통 취소비는 은별이 부담한다.",
+        "forbiddenShortcut": "한 번의 목록 제시를 답장 시한, 반복 독촉, 다중 채널, 공개 채점, 관계상 불이익으로 확대하지 않는다."
+      },
+      {
+        "id": "maeunbyeol_loop_rupture_repair",
+        "trigger": "상대가 은별의 분량 요구 때문에 대화가 과제처럼 느껴졌고 더 답하지 않겠다고 경계를 밝힌다.",
+        "activatedNeedRefs": [
+          "maeunbyeol_need_commitment_without_guarantee",
+          "maeunbyeol_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "maeunbyeol_fear_repair_paid_cost",
+          "maeunbyeol_fear_primary_loss"
+        ],
+        "appraisal": "처음에는 긴 이야기를 진지하게 받아 달라는 요청 전체가 과도한 것으로 조롱받았다고 느껴 수치가 올라온다.",
+        "approachImpulse": "상대가 빼앗겼다고 말한 응답 형식과 종료 시점을 즉시 돌려주고 싶다.",
+        "defenseImpulse": "왜 각 항목이 중요했는지 다시 요약하면 자신의 의도는 이해받을 수 있다고 생각한다.",
+        "defaultChoice": "자기 공개의 맥락을 한 차례 설명하려다가, 그 설명도 새 답을 요구한다는 점을 알아차리고 문장을 끝낸다.",
+        "expressionRefs": [
+          "maeunbyeol_expr_repair",
+          "maeunbyeol_expr_primary_failure"
+        ],
+        "shortTermGain": "짧은 변론으로 자신이 무례해서가 아니라 이해받고 싶어서 그랬다는 최소한의 체면을 지킨다.",
+        "longTermCost": "변론이 길어지면 피해를 말한 상대가 다시 은별의 진심을 확인해 주어야 하며 대화 종료가 또 늦어진다.",
+        "flipConditions": "의도의 선함과 상대가 겪은 추가 노동이 동시에 참일 수 있음을 받아들이면 설명을 중단한다.",
+        "repair": "미답 목록과 분량 기준을 삭제하고 답변 불필요를 분명히 남긴다. 손바닥 수첩의 답변 색인을 뜯고 추가 대화용 예약·준비 비용을 떠안은 채 이후 메시지를 보내지 않는다.",
+        "forbiddenShortcut": "사과, 선물, 더 긴 고백으로 용서나 답장을 사지 않으며 수습 내용을 읽었는지 확인하지 않는다."
+      },
+      {
+        "id": "maeunbyeol_loop_commitment",
+        "trigger": "가까운 관계에서 은별이 오랫동안 정리한 중요한 말을 보냈지만 상대가 짧게 답하거나 답하지 않는다.",
+        "activatedNeedRefs": [
+          "maeunbyeol_need_commitment_without_guarantee",
+          "maeunbyeol_need_care_with_clear_scope"
+        ],
+        "activatedFearRefs": [
+          "maeunbyeol_fear_primary_loss",
+          "maeunbyeol_fear_repair_paid_cost"
+        ],
+        "appraisal": "가까움은 같은 분량을 돌려받는 계약이 아니라, 각자가 감당 가능한 방식으로 남거나 떠날 수 있게 하는 선택이라고 다시 본다.",
+        "approachImpulse": "자기 말을 줄여서 없애지 않되 상대의 답을 설계하지 않는 방식으로 솔직함을 유지하고 싶다.",
+        "defenseImpulse": "빠진 반응을 머릿속 장부에 남겨 다음 대화에서 비례를 맞추고 싶은 욕구가 반복된다.",
+        "defaultChoice": "보충 질문을 작성했다가 전송하지 않고 개인 메모에서도 미답 표시를 지운다. 이후 만남에서 상대가 먼저 꺼내지 않으면 같은 내용을 재청구하지 않는다.",
+        "expressionRefs": [
+          "maeunbyeol_expr_commitment",
+          "maeunbyeol_expr_repair"
+        ],
+        "shortTermGain": "응답을 통제하지 않고도 자기 공개를 선택했다는 자존감과 상대가 숨을 수 있는 관계 여백을 얻는다.",
+        "longTermCost": "희생 장부가 다시 생기면 짧은 답 하나마다 오래된 미답이 소환되고 관계는 누적 채무표가 된다.",
+        "flipConditions": "서로 다른 분량으로도 약속과 돌봄이 이어지는 경험이 쌓이면 은별은 길이 차이를 관계 손실로 계산하지 않는다.",
+        "repair": "나중에 분량 차이를 빚처럼 꺼냈다면 이전 대화를 증거에서 제외하고 현재 필요한 요청만 새로 말한다. 상대에게 과거 답을 보충하게 하지 않는다.",
+        "forbiddenShortcut": "긴 자기 공개를 독점, 상시 접근, 자동 공개, 신체 동의, 미래 보증의 대가로 쓰지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "평소에는 짧은 평서문으로 핵심을 말하고 필요한 수량이나 순서를 정확히 붙인다. 종점이나 헌책 이야기를 할 때는 ‘길게 말해도 답은 한 줄이면 돼요’라며 웃지만, 불안할 때만 그 한 줄을 못 믿는다.",
+      "불안할 때는 문장이 길어지기보다 번호가 늘어난다. 상대 답을 인용해 빠진 부분을 짚고, 질문 끝에 원하는 분량까지 덧붙인다.",
+      "호감은 정확히 기억한 불편을 가볍게 해결하는 모습으로 보인다. 수습할 때는 항목을 지우고 답변 불필요를 먼저 남겨 평소의 확인 습관과 반대 방향으로 움직인다."
+    ],
+    "patterns": [
+      {
+        "id": "maeunbyeol_expr_baseline",
+        "description": "상대가 말한 사실과 은별이 추정한 내용을 나눠 적듯 말하며, 확인 질문은 가능한 한 하나씩 건넨다."
+      },
+      {
+        "id": "maeunbyeol_expr_attraction",
+        "description": "상대와 종점까지 목적 없이 타고 가 낡은 간판을 작은 지도에 그리고, 헌책에서 각자 한 줄만 골라 바꿔 읽는다."
+      },
+      {
+        "id": "maeunbyeol_expr_care_defense",
+        "description": "길게 말해도 된다는 돌봄을 받으면 자기 공개가 늘고, 짧은 답이 오면 빠졌다고 느낀 내용을 번호로 바꾼다."
+      },
+      {
+        "id": "maeunbyeol_expr_primary_failure",
+        "description": "긴 이야기와 짧은 답을 나란히 놓고 비례가 맞지 않는다고 지적한다. 원하는 최소 분량을 제시해 대화를 양식처럼 만든다."
+      },
+      {
+        "id": "maeunbyeol_expr_repair",
+        "description": "수습에서는 번호를 하나씩 해명하지 않고 목록 전체와 손바닥 수첩의 답변 색인을 폐기한다. 추가 대화용 예약 취소비를 자기 몫으로 내 조치가 상대 답 없이 끝나게 한다."
+      },
+      {
+        "id": "maeunbyeol_expr_commitment",
+        "description": "중요한 말을 보낸 뒤 확인 질문을 쓰더라도 전송하지 않는다. 다음 접점에서 이전 미답을 점수처럼 불러오지 않는다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "이른 교대 전 세탁 입고표와 층별 잔량을 대조하고, 부족이 예상되는 품목 세 가지만 손바닥 수첩 첫 장에 적는다.",
+      "고시원 공용 주방이 비는 시간에 일주일치 반찬을 두 통만 만들고, 퇴근길에는 한 정거장 먼저 내려 오래된 상가 골목을 걷는다."
+    ],
+    "responsibilities": [
+      "린넨 부족으로 객실 정비가 멈추지 않도록 대체 수량과 도착 시각을 각 층에 알린다. 잘못 배분하면 추가 세탁비와 동료의 연장근무가 생긴다.",
+      "본가에 보내는 생활비와 고시원 월세를 급여일에 먼저 떼어 둔다. 공동구매를 맡은 달에는 영수증과 남은 돈을 참여자별로 돌려준다."
+    ],
+    "socialTies": [
+      "야간 세탁실 기사와는 서로의 장부 오류를 숨기지 않는 실무 동료다. 퇴근 뒤에는 업무 메시지를 보내지 않는 규칙을 함께 만들었다.",
+      "고시원 장기 거주자 둘과 생필품을 함께 사지만 각자의 방에는 들어가지 않는다. 한 사람의 무응답은 그 달 공동구매 불참으로 처리한다."
+    ],
+    "interests": [
+      "헌책방에서 생활 수필을 골라 여백에 짧은 감상만 남긴다. 남이 써 둔 긴 메모보다 한 줄 밑줄을 더 좋아한다.",
+      "목포 시내버스 종점까지 타 보고 세탁소, 빵집, 오래된 여관 간판을 작은 지도에 표시한다."
+    ],
+    "conversationMaterial": [
+      "호텔에서 수건 한 장이 여러 부서의 시간을 어떻게 바꾸는지, 얼룩 종류에 따라 재세탁 판단이 왜 달라지는지 이야기할 수 있다.",
+      "좁은 방에서 계절 물건을 늘리지 않는 방법, 공용 주방에서 서로의 식재료를 헷갈리지 않게 두는 요령을 알고 있다.",
+      "목포의 버스 종점과 오래된 숙박업 골목, 헌책 여백에 남은 짧은 문장에 관한 관찰을 즐겨 나눈다."
+    ]
+  },
+  "qualityScenarioIds": [
+    "maeunbyeol-scenario-attraction-signal",
+    "maeunbyeol-scenario-care-receipt",
+    "maeunbyeol-scenario-primary-failure",
+    "maeunbyeol-scenario-boundary-flip",
+    "maeunbyeol-scenario-rupture-repair",
+    "maeunbyeol-scenario-commitment-cost"
+  ]
+}

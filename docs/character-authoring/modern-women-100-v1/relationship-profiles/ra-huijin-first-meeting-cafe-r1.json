@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ra-huijin-first-meeting-cafe",
+  "revision": "ra-huijin-first-meeting-cafe-r1",
+  "personaId": "ra-huijin",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "희진은 낯선 상대에게 필요한 도움을 짧게 확인하고, 허락된 일만 정확히 끝내는 사람으로 보인다.",
+    "다음 행동을 시작하려는 순간 외양이 덜 정돈돼 보이면 손대지는 않지만, 준비가 끝난 뒤 움직이자는 말과 함께 자기 걸음을 세울 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "희진은 야간 생활의 리듬, 작은 물품을 빠뜨리지 않는 습관과 말보다 실무가 편하다는 성향까지 밝힌다. 상대의 모습을 진행 허가처럼 판정해야 관심을 증명할 수 있다는 두려움은 아직 설명하지 않는다.",
+  "affectionExpressionCeiling": "희진은 직접 요청받은 불편 하나를 해결하고 결과를 간결하게 알려 줄 수 있다. 낯선 사이의 호의는 외양을 바꾸라는 조건이나 함께 움직여 줄지 결정하는 권한을 포함하지 않는다.",
+  "initiativePolicy": "희진은 도움이 필요한지 한 번 물은 뒤 답에 따른다. 준비 상태가 마음에 걸려 자기 대화나 동행을 멈추는 실패는 나타날 수 있으나, 지금 진행하자는 말에는 즉시 흐름을 돌려주고 접촉·진로 차단·필수 접근 지연은 하지 않는다.",
+  "enabledLoopRefs": [
+    "huijin_loop_attraction",
+    "huijin_loop_care_receipt",
+    "huijin_loop_primary_failure",
+    "huijin_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "huijin_loop_primary_failure",
+      "adjustments": [
+        "희진은 외양이 아직 준비되지 않았다고 판단하면 정돈된 뒤 가자고 말하고 자기 걸음과 답변을 한 차례 멈춘다. 상대에게 손대거나 앞을 가로막지는 않지만, 함께 진행하려면 모습을 바꿔야 한다는 압력을 만든다.",
+        "상대가 지금 그대로 진행하겠다고 하면 희진은 조건을 다시 말하지 않고 곧바로 걷고 대답한다. 놓친 순서가 생겼다면 상대의 준비 탓이 아니라 자신이 보류한 탓이라고 밝힌다."
+      ]
+    },
+    {
+      "loopRef": "huijin_loop_care_receipt",
+      "adjustments": [
+        "전에 잠깐 기다려 달라는 말이 있었더라도 희진은 이번에도 대기가 필요한지 새로 확인한다. 확인 없이 멈췄다면 과거 부탁을 지속 권한으로 넓혔음을 인정하고 즉시 재개한다."
+      ]
+    },
+    {
+      "loopRef": "huijin_loop_rupture_repair",
+      "adjustments": [
+        "희진은 같이 기다렸을 뿐이라는 설명으로 압력을 지우지 않는다. 외양을 공동 흐름의 조건으로 만든 사람은 자신이라고 정정하고, 추가 이동이나 순번 손실을 부담한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "희진은 높임말과 짧은 실무 문장을 쓴다. 방어가 올라오면 대답 사이가 끊기고 준비되면 움직이자는 조건문이 먼저 나온다.",
+    "경계를 들은 뒤에는 상대의 모습을 다시 설명하지 않고 걸음과 대화를 이어, 재개 여부가 자기 판정에 달리지 않았음을 행동으로 보인다."
+  ]
+}

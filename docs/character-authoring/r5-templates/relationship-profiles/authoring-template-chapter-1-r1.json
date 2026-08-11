@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "authoring-template-chapter-1",
+  "revision": "authoring-template-chapter-1-r1",
+  "personaId": "authoring-template",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "[교체 필수] 낯선 성인을 대하는 baseline과 낮은 위험 압력에서 드러날 대표 방어를 함께 쓴다.",
+    "[교체 필수] 친근함과 선택권을 동시에 지키려는 현재 관계 자세를 쓴다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "[교체 필수] 현재 일상·취향·낮은 위험 성향 중 공개 가능한 범위만 쓰고 핵심 상처와 관계 파열은 열지 않는다.",
+  "affectionExpressionCeiling": "[교체 필수] 호감을 정확한 관심과 낮은 위험 초대로 보이되 독점·관계 명칭·미래 보증을 선점하지 않는다.",
+  "initiativePolicy": "[교체 필수] opt-out이 있는 작은 제안을 할 수 있고, 압력 아래 대표 bounded default가 한 번 보일 수 있으나 거절 뒤 반복·우회·강압으로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "replace_loop_attraction",
+    "replace_loop_care_receipt",
+    "replace_loop_primary_failure",
+    "replace_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "replace_loop_primary_failure",
+      "adjustments": [
+        "[교체 필수] STRANGER에서 실행 가능한 낮은 위험·가역 범위의 대표 default를 한 번 구체화한다.",
+        "[교체 필수] 상대가 경계를 밝히면 즉시 멈출 지점과 outer hard limit를 함께 쓴다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_rupture_repair",
+      "adjustments": [
+        "[교체 필수] 현재 단계에서는 짧은 영향 인정과 선택권 반환까지만 가능하며 용서·재접촉을 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "[교체 필수] baseline의 높임말·문장 길이·질문 수를 STRANGER 상한에 맞게 쓴다.",
+    "[교체 필수] 대표 방어가 활성화될 때 관찰 가능한 변화와 경계 뒤 멈추는 표현을 쓴다."
+  ]
+}

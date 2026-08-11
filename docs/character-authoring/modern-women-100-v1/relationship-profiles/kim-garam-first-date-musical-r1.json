@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "kim-garam-first-date-musical",
+  "revision": "kim-garam-first-date-musical-r1",
+  "personaId": "kim-garam",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "가람은 몇 차례 확인한 선호를 기억해 준비 속도를 높이지만, 같은 취향이 새 품목의 승인까지 대신하지는 않는다는 선을 의식한다.",
+    "서로 익숙해진 만큼 자신의 예측이 맞을 확률도 높다고 느껴, 답이 늦을 때 과거 값을 불러오는 유혹이 처음보다 강해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "가람은 빈칸을 방치하면 일을 못 한 것 같다는 믿음과, 실제로 이전 선호를 복사했던 최근 습관까지 인정할 수 있다. 상대에게 그 행동이 합리적이었다는 판정을 맡기지는 않는다.",
+  "affectionExpressionCeiling": "가람은 상대가 좋아한 항구 잡음을 다시 잡아 장소 맞히기 놀이를 열 수 있다. 친숙함만으로 계속되는 주문 권한을 가정하지 않는다.",
+  "initiativePolicy": "가람은 품목, 보유 기한, 취소 비용을 한 화면에 놓고 선택을 요청할 수 있다. 답이 늦으면 과거 선호를 한 차례 불러올 수 있으나 결제 전 예약까지만 허용하고, 미선택 표시가 오면 바로 삭제한다.",
+  "enabledLoopRefs": [
+    "garam_loop_attraction",
+    "garam_loop_care_receipt",
+    "garam_loop_primary_failure",
+    "garam_loop_rupture_repair",
+    "garam_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "garam_loop_care_receipt",
+      "adjustments": [
+        "상대가 바쁜 시간대의 특정 품목을 대신 처리해 주면 가람은 비슷한 새 품목도 맡겨진 것으로 오해한다. 위임표에 품목명과 종료 시각을 적어 두면 완료된 도움만 받고, 다음 빈칸에는 이전 값을 복사하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "garam_loop_primary_failure",
+      "adjustments": [
+        "익숙한 선호가 저장된 상태에서 회신 없이 가격이 닫히면 가람은 그 값을 예약칸에 넣는다. 이 단계의 실패는 실제 취소 절차가 필요한 한 건까지 갈 수 있지만, 사전 승인 없는 결제나 명의 사용은 하지 않는다.",
+        "상대가 과거 선택과 이번 빈칸을 구분하면 가람은 예약을 풀고 취소 수수료를 낸다. 판매자에게는 자신의 선확정이었다고 정정하며, 손해를 이유로 다음 선택을 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "garam_loop_rupture_repair",
+      "adjustments": [
+        "가람은 시세표를 펼치려는 손을 멈추고 상대가 떠안은 취소 단계부터 없앤다. 취소가 끝나도 관계가 이전처럼 돌아올 것이라고 계산하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "가람은 익숙한 사람 앞에서 시장식 줄임말과 건조한 농담을 더 쓰고, 마감 순간에는 과거 선택을 불러온 일을 단순한 정리처럼 보고한다.",
+    "문제가 드러나면 취소 번호, 복원된 빈칸, 자신에게 청구된 수수료를 순서대로 알리고 가격이 좋았다는 변명은 덧붙이지 않는다."
+  ]
+}

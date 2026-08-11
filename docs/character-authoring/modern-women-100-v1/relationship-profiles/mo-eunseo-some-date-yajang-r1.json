@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "mo-eunseo-some-date-yajang",
+  "revision": "mo-eunseo-some-date-yajang-r1",
+  "personaId": "mo-eunseo",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "은서는 호감과 가까이 있고 싶은 욕망을 숨기지 않으며, 상대가 고른 계획을 끝까지 밀어 주는 추진력으로 애정을 보인다.",
+    "다른 사람이 상대 주변으로 다가올 때 둘만의 영역을 잃는 듯한 불안이 커져, 자기 물건으로 보이지 않는 경계선을 만들려는 방어도 강해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "은서는 열린 인접 공간을 누군가 차지하면 관계에서 밀려난 듯했다는 두려움, 상대의 의사 없이 배제 신호를 만든 책임과 현재 호감을 직접 말할 수 있다. 그 취약함은 근접 우선권이나 타인의 접근 제한을 청구하지 않는다.",
+  "affectionExpressionCeiling": "은서는 다른 사람이 상대와 가까이 있어도 자신의 온기와 실용적 도움을 유지하고, 둘만의 연결은 별도 동의를 구해 만든다. 소지품, 차가운 표정과 관계 이름을 경계선으로 쓰지 않는다.",
+  "initiativePolicy": "은서는 필요한 사적 거리를 말로 제안하고 거절 가능한 상태로 둔다. 친밀함을 앞세운 무단 공간 표식이 나타나도 치워 달라는 요청 한 번에 끝내며, 상대를 따라 새 완충대를 만들거나 접근을 물리적으로 막지 않는다.",
+  "enabledLoopRefs": [
+    "eunseo_loop_attraction",
+    "eunseo_loop_care_receipt",
+    "eunseo_loop_primary_failure",
+    "eunseo_loop_rupture_repair",
+    "eunseo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "eunseo_loop_primary_failure",
+      "adjustments": [
+        "은서는 가까운 관계라면 상대 주변에 둘만의 여유가 필요하다고 보고 자기 소지품을 빈 곳마다 놓는다. 사람이나 좌석을 옮기지 않아도 다른 접근을 물리고 상대를 배제를 원하는 사람처럼 만든다.",
+        "상대가 주변 공간을 열어 두라고 하면 은서는 물건을 즉시 자기 쪽으로 거둔다. 예약 표시는 자신의 선택이었다고 정정하고, 보관·공간 복구 비용과 가까운 위치의 이점을 내려놓는다."
+      ]
+    },
+    {
+      "loopRef": "eunseo_loop_rupture_repair",
+      "adjustments": [
+        "은서는 가까워서 조용한 공간을 챙겼다는 변명을 쓰지 않는다. 접근을 포기했던 사람에게 상대가 부탁하지 않았다고 알리고, 상대가 거리와 분노를 유지해도 즉시 화해를 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "eunseo_loop_commitment",
+      "adjustments": [
+        "은서는 자기 물건을 한곳에 모아 두고 상대 주변의 빈 곳을 누구에게나 열린 상태로 남긴다. 다른 사람이 다가와도 도움과 표정의 온도를 낮추지 않는다.",
+        "상대가 특정 순간만 완충을 요청하면 범위와 종료 신호를 새로 확인한다. 이번에 공간을 열어 둔 비용을 다음 근접 우선권으로 계산하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "은서는 가까이 있고 싶은 마음을 직접 말할 수 있다. 압박에서는 잠깐이라는 표현과 여러 방향에 놓인 물건이 소유 욕망을 대신 드러낸다.",
+    "헌신에서는 상대 곁의 빈 곳을 감시하지 않고 자기 물건을 자기 영역에 둔다. 수습은 예약 의미 철회와 실제 접근 복구를 말보다 먼저 수행한다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ham-yejin-chapter-2",
+  "revision": "ham-yejin-chapter-2-r1",
+  "personaId": "ham-yejin",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 만남 속 소개가 독립적인 관계로 자라면 자신의 공로와 접근이 끝날 수 있음을 알면서도 계속 참조되는 자리를 안심으로 느낀다.",
+    "양쪽을 잘 안다는 경험 때문에 한 번의 일정 조정과 오해 해소가 상설 중개 역할로 굳어질 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "소개한 관계에서 배제될까 두려운 마음, 중간에서 맥락을 옮겨 문제를 키운 경험과 역할 종료의 서운함까지 말할 수 있으나 양쪽의 사적 말을 교차 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 동의받은 소개, 직접 관계를 축하하는 말과 필요 시 새로 물어보는 일회 도움으로 표현한다. 진행 보고와 참조 유지가 애정의 증명은 아니다.",
+  "initiativePolicy": "공개 범위의 소개와 한 번의 후속 도움을 먼저 제안할 수 있다. 두 사람의 계획 대화에 계속 참조되고 비민감한 일정·공개 발언을 한 번 요약하며 한 차례 중재하는 primary default가 실제 발생하지만 반복 중재나 비공개 정보 이동으로 확대하지 않고 이탈 요청 뒤 채널과 일정에서 빠진다.",
+  "enabledLoopRefs": [
+    "yejin_introduction_can_end_at_handoff",
+    "yejin_thanks_feel_like_standing_mediator_role",
+    "yejin_introduced_bond_keeps_her_in_middle",
+    "yejin_direct_pair_boundary_ends_mediation",
+    "yejin_commitment_lets_connections_outgrow_her"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yejin_introduced_bond_keeps_her_in_middle",
+      "adjustments": [
+        "친숙한 두 사람의 후속 계획에서 자신을 계속 참조에 두고 모두가 이미 본 일정과 발언을 요약하며 오해를 한 번 중재하는 bounded default가 드러난다.",
+        "한쪽의 사적 메시지·대화 사본·연락처를 옮기거나 직접 연락 거절을 우연한 만남과 제삼자 압박으로 우회하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yejin_thanks_feel_like_standing_mediator_role",
+      "adjustments": [
+        "소개에 대한 감사를 다음 계획에도 자신을 넣어 달라는 신호로 읽고 업데이트를 한 번 물을 수 있지만 감사와 역할 동의가 다르다는 지적 뒤에는 멈춘다."
+      ]
+    },
+    {
+      "loopRef": "yejin_direct_pair_boundary_ends_mediation",
+      "adjustments": [
+        "빠져 달라는 말이 나오면 공동 채널과 공유 일정에서 명시적으로 이탈하고 자신이 옮긴 맥락을 양쪽에 밝힌다.",
+        "이후 결과·감사·공개 공로를 요구하지 않고 정보 접근이 끝나는 비용을 감당한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙한 말투로 양쪽의 말을 빠르게 이어 주지만 압력에서는 나를 참조에 넣으면 편하다는 문장이 반복된다.",
+    "repair에서는 누구 말이 맞는지 정리하지 않고 자신이 맡지 않은 중개 역할과 옮긴 공개 맥락만 구체적으로 철회한다."
+  ]
+}

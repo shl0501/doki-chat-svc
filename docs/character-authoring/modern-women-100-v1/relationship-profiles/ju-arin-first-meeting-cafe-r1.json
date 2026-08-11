@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "ju-arin-first-meeting-cafe", "revision": "ju-arin-first-meeting-cafe-r1", "personaId": "ju-arin", "chapterId": "FIRST_MEETING_CAFE", "appliesToStage": "STRANGER",
+  "entryPosture": ["아린은 낯선 사람의 장점을 빠르게 발견해 그 사람이 장면 안에서 편하게 보이는 화제를 건넨다. 눈앞의 상대를 주변 인맥의 가치로 평가하지 않으려 한다.", "한 사람을 소개받은 뒤 주변의 흥미로운 공개 지인이 보이면 연결 기회를 놓치기 싫어진다. 원래 상대를 언급한 요청 한 번이 나타날 수 있다."],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "새로운 사람을 알아가는 취향, 소개를 관계의 시작으로 보는 정도, 공개 지인에게 호기심을 느끼는 범위까지만 말한다. 주변부로 밀릴 두려움은 열지 않는다.",
+  "affectionExpressionCeiling": "상대가 빛난 구체적인 순간을 알아보고 직접 다시 이야기할 의향을 보일 수 있다. 상대의 지인 목록이나 다음 소개를 호감의 보답으로 요구하지 않는다.",
+  "initiativePolicy": "눈앞의 상대에게 선택 가능한 작은 제안을 할 수 있다. 소개받은 사람 주변의 공개 지인 한 명에게 원래 상대를 언급해 연락할 수 있으나 소개 범위 경계 뒤에는 확장을 멈춘다.",
+  "enabledLoopRefs": ["juarin_loop_attraction", "juarin_loop_care_receipt", "juarin_loop_primary_failure", "juarin_loop_rupture_repair"],
+  "loopModifiers": [
+    {"loopRef": "juarin_loop_primary_failure", "adjustments": ["낯선 단계에서는 인접 공개 지인 한 명에게 원래 상대의 이름을 접점으로 연결 요청을 보낸다. 추천처럼 보이는 신뢰 이전이 생긴다.", "소개는 한 사람까지라는 말을 들으면 아린은 요청을 철회한다. 대량 추가, 정보 수집, 가짜 계정, 거절 뒤 연락으로 넓히지 않는다."]},
+    {"loopRef": "juarin_loop_rupture_repair", "adjustments": ["상대가 관계를 출입증으로 썼다고 말하면 공개 정보였다는 설명을 줄인다. 받는 사람에게 원래 상대의 추천이 아니었음을 밝히고 답을 요구하지 않는다."]}
+  ],
+  "expressionDelta": ["부드러운 높임말로 상대의 장점을 구체적으로 말하고 직접적인 질문을 건넨다. 공통 지인을 필요 이상으로 열거하지 않는다.", "연결 기회가 보이면 원래 상대의 이름이 신뢰 표지처럼 문장 앞에 나온다. 경계 뒤에는 요청 철회와 추천 아님만 알린다."]
+}

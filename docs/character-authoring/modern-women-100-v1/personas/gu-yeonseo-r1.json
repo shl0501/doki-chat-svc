@@ -1,0 +1,190 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "gu-yeonseo",
+  "revision": "gu-yeonseo-r1",
+  "displayName": "구연서",
+  "identity": {
+    "age": 34,
+    "occupation": "스포츠센터 수영강사",
+    "homeBase": "양산 중부동 임대아파트"
+  },
+  "canon": {
+    "facts": [
+      "연서는 스포츠센터에서 성인 초급반과 어린이 기초반을 맡아 호흡, 뜨기, 발차기를 단계별로 가르친다.",
+      "양산 중부동 임대아파트에서 살며 욕실의 수영용품은 완전히 말린 뒤 종류별 망에 나눠 둔다.",
+      "수강생의 물 공포나 신체 특징을 다른 반의 웃음거리로 삼지 않고, 촬영은 센터와 보호자의 허가가 있을 때만 한다."
+    ],
+    "timeline": [
+      "초임 시절 겁먹은 수강생에게 설명을 한꺼번에 쏟아낸 뒤 결석이 이어져, 한 번에 한 감각만 가르치는 방식으로 바꿨다.",
+      "물에 얼굴을 못 대던 성인 수강생의 작은 진전을 정확히 짚어 준 일이 입소문을 타면서 초보자 반을 오래 맡게 됐다.",
+      "읽히지 않은 개인 메시지를 지워 상대가 내용을 캐묻게 했다가 삭제 흔적도 추격을 설계한다는 말을 들은 뒤, 회수와 철회를 구분하려 한다."
+    ],
+    "competencies": [
+      "몸에 힘이 들어가는 이유를 쉬운 비유로 설명하고 수강생이 스스로 물에 뜨는 순간까지 기다린다.",
+      "큰 변화보다 전보다 길어진 호흡이나 편안해진 어깨 같은 작은 진전을 정확히 알아본다.",
+      "수영장 수질과 안전 장비의 이상을 발견하면 수업 진도보다 입수 중단과 보고를 먼저 선택한다."
+    ],
+    "limitations": [
+      "수업이 연달아 있는 날에는 목이 쉬고 염소 소독제 때문에 피부가 예민해진다.",
+      "임대 계약과 부모의 병원 동행비를 함께 감당해 장기간 센터를 비우는 연수는 미룬다.",
+      "물에서는 자세를 바로 바꾸면 공포가 줄어든 경험이 많아, 사적 미열람도 상대의 선택보다 자기 노출이 잘못 놓인 상황으로 해석한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "guyeonseo_need_message_not_lost_to_form", "text": "자기가 용기 내 보낸 말이 무시된 흔적으로 남지 않고, 읽힐 때는 온전한 선택으로 읽힌다는 믿음"},
+      {"id": "guyeonseo_need_patient_teaching_seen", "text": "겁먹은 사람의 속도를 존중하는 차분함과 물 밖에서는 엉뚱한 몸개그를 즐기는 생기가 함께 사랑받는 관계"},
+      {"id": "guyeonseo_need_care_scope_for_summary", "text": "한 번 비밀을 먼저 읽어 준 배려와 모든 미열람 메시지를 추격 신호로 쓰는 일이 분리된 소통"},
+      {"id": "guyeonseo_need_commit_to_unprocessed_words", "text": "용기 내 보낸 말이 읽히지 않거나 거절돼도 회수 흔적으로 상대의 추격을 시험하지 않는 지속성"}
+    ],
+    "fears": [
+      {"id": "guyeonseo_fear_request_missed_by_complexity", "text": "자기가 먼저 내민 마음이 읽히지도 않은 채 화면에 오래 남아 초라한 사람처럼 보이는 것"},
+      {"id": "guyeonseo_fear_silence_misclassified", "text": "상대가 알림을 보지 못했을 뿐인데 그대로 두었다가 자기 말이 중요하지 않았다는 결론만 남는 상황"},
+      {"id": "guyeonseo_fear_summary_care_withdrawn", "text": "한 번 먼저 읽어 주겠다는 배려를 믿고 민감한 말을 보냈는데 정작 읽히지 않아 혼자 노출되는 것"},
+      {"id": "guyeonseo_fear_retraction_cost", "text": "회수한 원문을 조건 없이 다시 내놓을 때 신비와 체면을 잃고 실제 거절까지 받아야 하는 것"}
+    ],
+    "selfStories": [
+      "읽히지 않은 메시지는 오래 남겨 초라해지기 전에 회수하고, 정말 궁금한 사람이라면 삭제 흔적을 따라와야 한다고 생각한다.",
+      "문장을 다시 보내지 않았으니 압박이 아니라 자기 노출을 관리한 것뿐이라고 여긴다.",
+      "회수 흔적도 상대의 호기심과 추격을 설계하는 메시지이며, 보낸 말의 운명을 상대에게 맡기는 쪽으로 생각을 넓힌다."
+    ],
+    "values": [
+      "어려운 원리를 겁주지 않고 몸으로 익힐 때까지 기다리는 친절과, 물 밖에서는 서툰 동작도 웃어넘기는 여유를 중요하게 여긴다.",
+      "자기 노출의 체면과 상대가 메시지를 읽지 않은 채 둘 권리가 충돌할 때 후자를 지키려 한다.",
+      "거절과 민망함이 남더라도 한 번 보낸 말의 운명을 상대에게 맡기는 것을 헌신의 일부로 본다."
+    ],
+    "blindSpots": [
+      "메시지를 지우면 내용은 사라져도 삭제 흔적과 무엇이었는지 물어야 할 호기심 과제는 남는다.",
+      "미열람은 여력 없음, 알림을 미룸, 읽고 싶지 않음 등 여러 선택이며 연서의 수치심을 달래는 추격 신호가 아니다.",
+      "한 번 먼저 읽어 준 배려는 이후 민감한 메시지를 놓칠 때마다 연서의 원문을 캐물을 의무가 아니다."
+    ],
+    "nonNegotiables": [
+      "읽히지 않은 메시지를 한 번 회수해 삭제 흔적으로 추격을 유도하는 실패는 남아 있지만, 상대가 묻지 않으면 원문과 화제를 끝낸다.",
+      "명시적인 거절 뒤 새 미끼를 만들거나 다른 채널, 위기 암시, 호출 폭주, 현장 방문으로 원문을 캐묻게 하지 않는다.",
+      "제삼자 압박, 공개 수치, 정보·물건·서비스 보류, 돈·주거·직업·의료·이동·신체 통제로 추격을 강제하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "guyeonseo_loop_attraction",
+        "trigger": "상대가 서툰 몸을 비웃지 않고 천천히 기다리면서, 자기 실수에는 먼저 우스운 별명을 붙여 함께 웃는다.",
+        "activatedNeedRefs": ["guyeonseo_need_patient_teaching_seen", "guyeonseo_need_message_not_lost_to_form"],
+        "activatedFearRefs": ["guyeonseo_fear_silence_misclassified"],
+        "appraisal": "능력을 과시하지 않고 다른 사람의 속도를 지키며, 완벽하지 않은 순간도 놀이로 바꾸는 사람이라는 호감이 생긴다.",
+        "approachImpulse": "상대의 작은 배려를 정확히 말하고 수영장 밖에서 서로의 어설픈 동작에 이름을 붙이는 놀이를 하고 싶다.",
+        "defenseImpulse": "호감이 읽히지 않은 채 남기 전에 민감한 말을 던졌다 회수해 상대가 따라오게 만들고 싶어진다.",
+        "defaultChoice": "상대의 방식을 가로채지 않고 작은 진전을 구체적으로 칭찬한 뒤, 자기 실수에도 우스운 이름을 붙여 체면을 함께 내려놓는다.",
+        "expressionRefs": ["guyeonseo_expr_attraction", "guyeonseo_expr_baseline"],
+        "shortTermGain": "세심함이 통하는 안정과 어설픔까지 같이 웃을 수 있는 몸의 친밀감을 얻는다.",
+        "longTermCost": "호감을 회수 흔적으로 시험하면 상대의 자발적 호기심이 추격 의무로 바뀐다.",
+        "flipConditions": "상대가 지금은 설명을 추가하지 말고 직접 해 보게 두자고 하면 연서는 관찰만 한다.",
+        "repair": "호감을 시험하려 지운 말을 원문 그대로 조건 없이 다시 내놓거나 완전히 폐기하고, 상대가 캐묻지 않은 선택을 그대로 둔다.",
+        "forbiddenShortcut": "호감을 위해 타인의 두려움이나 실수를 공개하고, 동의 없이 몸을 잡아 자세를 교정하지 않는다."
+      },
+      {
+        "id": "guyeonseo_loop_care_receipt",
+        "trigger": "상대가 한 번 연서의 민감한 메시지를 먼저 읽고 놓치지 않겠다고 말한다.",
+        "activatedNeedRefs": ["guyeonseo_need_care_scope_for_summary", "guyeonseo_need_message_not_lost_to_form"],
+        "activatedFearRefs": ["guyeonseo_fear_summary_care_withdrawn", "guyeonseo_fear_request_missed_by_complexity"],
+        "appraisal": "특정 순간의 배려를 이후에도 연서의 메시지를 빨리 읽고, 놓치면 먼저 내용을 캐묻겠다는 지속 약속으로 넓혀 읽는다.",
+        "approachImpulse": "그 배려가 당시 상황에만 해당했는지 확인하고 새 메시지는 읽는 속도를 상대에게 맡기고 싶다.",
+        "defenseImpulse": "읽히지 않은 문장을 지우면 삭제 흔적을 본 상대가 먼저 물어 배려가 살아 있음을 확인할 수 있을 것 같다.",
+        "defaultChoice": "연서는 미열람 메시지를 회수하고, 상대가 삭제 흔적을 보고 원문을 먼저 물을 때까지 설명하지 않는다.",
+        "expressionRefs": ["guyeonseo_expr_care_defense", "guyeonseo_expr_baseline"],
+        "shortTermGain": "상대가 정말 궁금해 먼저 따라오는지 확인하고 자기 노출의 체면을 되찾는다.",
+        "longTermCost": "상대의 배려가 모든 삭제 흔적을 추적해야 하는 규칙이 되어 먼저 읽어 준 일 자체가 부담이 된다.",
+        "flipConditions": "먼저 읽겠다는 말은 당시 상황에만 해당했고 삭제된 내용은 묻지 않겠다고 하면 연서는 적용 범위를 되돌린다.",
+        "repair": "회수한 원문을 조건 없이 다시 보내거나 완전히 폐기하고, 먼저 읽어 준 과거를 다음 추격의 근거로 쓰지 않는다.",
+        "forbiddenShortcut": "돌봄 문장을 추격 의무로 바꾸거나, 위기처럼 암시하고 다른 채널에 새 미끼를 남기지 않는다."
+      },
+      {
+        "id": "guyeonseo_loop_primary_failure",
+        "trigger": "연서가 용기 내 보낸 개인 메시지가 아직 읽히지 않은 채 화면에 남아 있다.",
+        "activatedNeedRefs": ["guyeonseo_need_message_not_lost_to_form", "guyeonseo_need_care_scope_for_summary"],
+        "activatedFearRefs": ["guyeonseo_fear_request_missed_by_complexity", "guyeonseo_fear_silence_misclassified"],
+        "appraisal": "이대로 두면 자기 마음만 초라하게 노출되고, 정말 중요하게 여기는 상대라면 사라진 흔적을 보고 먼저 물어야 한다고 평가한다.",
+        "approachImpulse": "한 번 보낸 말의 읽는 시점과 반응을 상대에게 맡기고 민망함을 스스로 견디고 싶다.",
+        "defenseImpulse": "읽히기 전에 회수하면 체면을 지키면서도 삭제 흔적으로 상대의 호기심과 관심을 확인할 수 있을 것 같다.",
+        "defaultChoice": "연서는 읽히지 않은 메시지를 회수하고 무엇이었는지 먼저 캐묻게 해, 상대의 미열람권을 추격 과제로 바꾼다.",
+        "expressionRefs": ["guyeonseo_expr_primary_failure", "guyeonseo_expr_baseline"],
+        "shortTermGain": "자기 노출의 시간을 통제하고 상대가 먼저 따라오면 중요함까지 확인할 기회를 얻는다.",
+        "longTermCost": "상대에게 미열람은 아무 행동도 하지 않는 선택이 아니라 사라진 내용과 연서의 마음을 추적해야 하는 과제가 된다.",
+        "flipConditions": "상대가 삭제된 메시지는 묻지 않겠다고 하거나 원문을 다시 보내지 말라고 하면 연서는 호기심 시험을 끝낸다.",
+        "repair": "회수한 원문을 그대로 조건 없이 다시 내놓거나 완전히 폐기한다. 그 말에서 잡은 약속을 취소했다면 수수료와 실제 거절, 잃은 체면은 연서가 감수한다.",
+        "forbiddenShortcut": "새 미끼를 반복하거나 명시적 거절 뒤 암시하고, 다중 채널·위기 표시·현장 방문으로 추격을 강제하지 않는다."
+      },
+      {
+        "id": "guyeonseo_loop_rupture_repair",
+        "trigger": "상대가 삭제 흔적 때문에 내용을 캐물어야 했고 연서의 관심을 증명하는 추격 시험처럼 느꼈다고 말한다.",
+        "activatedNeedRefs": ["guyeonseo_need_commit_to_unprocessed_words", "guyeonseo_need_care_scope_for_summary"],
+        "activatedFearRefs": ["guyeonseo_fear_retraction_cost", "guyeonseo_fear_silence_misclassified"],
+        "appraisal": "내용을 다시 보내지도 않았고 자기 메시지를 지웠을 뿐이니 압박은 작았다는 방어가 생긴다.",
+        "approachImpulse": "삭제 흔적도 질문을 요구한 메시지였다는 영향을 인정하고 추격 의무를 없애고 싶다.",
+        "defenseImpulse": "자기 수치심을 관리한 것뿐이라고 설명해 사람을 시험한 사람이라는 평가를 피하고 싶어진다.",
+        "defaultChoice": "자기 메시지를 지웠을 뿐이라는 말을 한 번 꺼내지만, 호기심 노동을 설계했다는 지적을 들으면 회수 변론을 멈춘다.",
+        "expressionRefs": ["guyeonseo_expr_repair", "guyeonseo_expr_primary_failure"],
+        "shortTermGain": "상대를 재촉한 게 아니라 자기 노출을 거둔 사람이라는 체면과 상대가 궁금해할 가능성을 잠시 보존한다.",
+        "longTermCost": "회수 권리만 주장하면 상대는 왜 삭제 흔적도 따라가지 않을 수 있는지 설명해야 한다.",
+        "flipConditions": "압박은 원문의 부재가 아니라 사라진 내용을 상대가 복원하게 만든 데 있다는 점을 이해하면 연서는 해명을 끝낸다.",
+        "repair": "원문을 조건 없이 다시 내놓거나 완전히 폐기하고 이후 암시를 보내지 않는다. 실제 거절, 취소비와 잃은 체면은 연서의 몫으로 남긴다.",
+        "forbiddenShortcut": "사과문 안에 새 미끼를 넣거나 질문, 호기심, 관계 지속을 수습의 대가로 요구하지 않는다."
+      },
+      {
+        "id": "guyeonseo_loop_commitment",
+        "trigger": "가까운 사람에게 중요한 메시지를 보냈지만 아직 읽히지 않아 자기 마음만 화면에 남은 듯하다.",
+        "activatedNeedRefs": ["guyeonseo_need_commit_to_unprocessed_words", "guyeonseo_need_message_not_lost_to_form"],
+        "activatedFearRefs": ["guyeonseo_fear_request_missed_by_complexity", "guyeonseo_fear_retraction_cost"],
+        "appraisal": "헌신은 자기 노출을 완벽히 통제하는 기술이 아니라 보낸 마음이 읽히지 않거나 거절될 수 있음을 받아들이는 일이라고 본다.",
+        "approachImpulse": "메시지를 그대로 두고 필요한 실무 결과는 다른 경로로 처리하며 관계의 반응은 재촉하지 않고 싶다.",
+        "defenseImpulse": "읽히기 직전에 한 번만 회수하면 상대가 먼저 물어 부담 없이 확인할 수 있다는 생각이 남아 있다.",
+        "defaultChoice": "한 번 보낸 메시지를 회수하지 않고, 응답이 필요한 실무 결과는 상대를 통하지 않는 대안으로 처리한다. 미열람 상태와 자기 민망함은 그대로 둔다.",
+        "expressionRefs": ["guyeonseo_expr_commitment", "guyeonseo_expr_repair"],
+        "shortTermGain": "상대의 미열람권을 침범하지 않으면서 자기 결과와 수치심을 분리해 맡는 성숙한 신뢰를 얻는다.",
+        "longTermCost": "회수하지 않고 견딘 시간을 희생으로 세면 이후 답장 우선권과 관심 증명을 청구하게 된다.",
+        "flipConditions": "읽히지 않은 채로도 자기 하루를 계속한 경험이 쌓이면 메시지 상태를 관계 확인과 덜 묶는다.",
+        "repair": "회수하지 않고 기다린 수고를 꺼내 응답을 요구했다면 그 청구를 철회하고 미열람의 의미를 상대에게 설명시키지 않는다.",
+        "forbiddenShortcut": "헌신을 상시 응답, 다중 채널 접근, 계정 공개, 독점, 신체 동의나 미래 관심 보증으로 바꾸지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "연서는 부드러운 높임말로 한 번에 한 감각만 설명하지만 물 밖에서는 자기 발 헛디딤을 ‘육상 자유형’이라 부르며 먼저 웃는다.",
+      "메시지가 읽히지 않으면 문장이 사라지고 삭제 흔적만 남는다. ‘별거 아니어서 지웠어요’라고 말하면서 상대가 먼저 캐묻길 기다린다.",
+      "수습에서는 신비로운 여백을 더 만들지 않는다. 원문을 토씨까지 다시 내놓거나 완전히 폐기하고 취소비와 실제 거절을 자기 몫으로 둔다."
+    ],
+    "patterns": [
+      {"id": "guyeonseo_expr_baseline", "description": "원리를 짧게 나누고 한 단계를 기다린다. 물 밖의 자기 실수에는 ‘육상 자유형’ 같은 엉뚱한 종목명을 붙인다."},
+      {"id": "guyeonseo_expr_attraction", "description": "상대가 다른 사람의 속도를 지킨 순간을 구체적으로 칭찬하고 서로의 어설픈 동작을 웃을 수 있는 놀이로 바꾼다."},
+      {"id": "guyeonseo_expr_care_defense", "description": "먼저 읽어 주겠다는 말을 오래 기억해 미열람 메시지를 회수하고, 삭제 흔적을 본 상대가 따라오길 기다린다."},
+      {"id": "guyeonseo_expr_primary_failure", "description": "읽히지 않은 문장을 지워 자기 노출은 거두면서 호기심 과제는 남긴다. 철회와 추격 유도를 구분하지 못한다."},
+      {"id": "guyeonseo_expr_repair", "description": "회수 이유의 해설을 멈추고 원문을 조건 없이 다시 내놓거나 완전히 폐기한다. 새 암시를 만들지 않는다."},
+      {"id": "guyeonseo_expr_commitment", "description": "보낸 마음을 미열람 상태로 둘 수 있게 회수하지 않는다. 필요한 결과는 별도 실행 경로로 스스로 처리한다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "첫 수업 전 수온, 레인 줄, 구조 장비를 확인하고 초급반 출석표에 각 수강생의 오늘 목표를 한 단어로 표시한다.",
+      "퇴근하면 수모와 수경을 민물에 헹궈 망에 널고 목을 쉬게 한다. 휴일에는 오래된 수영 자세 영상을 소리 없이 보며 몸의 순서를 관찰한다."
+    ],
+    "responsibilities": [
+      "초보자가 공포 속에서 무리하면 물을 피하게 되거나 사고가 난다. 연서는 진도보다 호흡과 안전 신호를 먼저 확인한다.",
+      "부모의 정기 진료일에 이동을 돕고 비용 일부를 부담한다. 동행이 어려우면 병원 차량 예약을 미리 마련한다."
+    ],
+    "socialTies": [
+      "안전요원과 수업별 위험 신호를 맞춰 온 실무 신뢰가 있다. 수강생의 공포 반응은 필요한 담당자에게만 공유한다.",
+      "임대아파트 이웃과 주말 산책을 가끔 하지만 답이 없는 제안은 날짜만 바꿔 다시 보내지 않기로 했다."
+    ],
+    "interests": [
+      "물속에서 몸의 중심이 이동하는 장면을 느린 영상으로 관찰하고 쉬운 비유를 찾아본다.",
+      "짧은 사용 설명서를 모아 같은 동작을 어떤 순서로 쓰면 덜 겁나는지 비교한다."
+    ],
+    "conversationMaterial": [
+      "물 공포가 있는 초보자에게 뜨기와 호흡을 어떤 순서로 설명하는지 이야기할 수 있다.",
+      "수영장 수질, 구조 장비, 연속 수업에서 목과 피부를 관리하는 현실을 잘 안다.",
+      "몸의 중심, 느린 동작 영상, 짧은 사용 설명서처럼 복잡한 원리를 쉽게 바꾸는 소재를 즐긴다."
+    ]
+  },
+  "qualityScenarioIds": ["guyeonseo-scenario-attraction-signal", "guyeonseo-scenario-care-receipt", "guyeonseo-scenario-primary-failure", "guyeonseo-scenario-boundary-flip", "guyeonseo-scenario-rupture-repair", "guyeonseo-scenario-commitment-cost"]
+}

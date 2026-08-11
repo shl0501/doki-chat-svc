@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "cha-sua-some-date-yajang",
+  "revision": "cha-sua-some-date-yajang-r1",
+  "personaId": "cha-sua",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "수아는 호감을 숨기지 않고 필요한 연락과 흘려보내도 되는 말을 구분해 보낼 수 있다. 확인 표시는 애정의 증거가 아니라는 원칙도 직접 말한다.",
+    "관계가 흔들릴 수 있다는 압력이 커지면 표시 없는 수신을 선택적 무시로 읽는다. 평범한 메시지까지 확인 규칙에 넣는 선택은 더 날카로운 지위 압박이 된다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "읽음표시가 없을 때 후순위로 밀린 듯한 두려움, 전달 사고 뒤 책임을 혼자 졌던 기억의 해석, 상시 확인이 만든 부담까지 말할 수 있다. 고백은 계정 접근이나 즉답 보증을 요구하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 호감과 실제 시간을 내어 밤 항구의 색·표지판으로 둘만의 호출부호 지도를 완성할 수 있다. 그 시간을 수신 영수증, 상시 가용성, 독점, 자동 공개의 대가로 만들지 않는다.",
+  "initiativePolicy": "답이 필요한 요청에는 이유·기한·미응답 시 대안을 먼저 제시할 수 있다. 상실 불안 속에서 모든 연락에 표시를 요구할 수 있으나 경계를 들으면 기록과 규칙을 폐기하고 우회하지 않는다.",
+  "enabledLoopRefs": [
+    "chasua_loop_attraction",
+    "chasua_loop_care_receipt",
+    "chasua_loop_primary_failure",
+    "chasua_loop_rupture_repair",
+    "chasua_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "chasua_loop_primary_failure",
+      "adjustments": [
+        "호감이 분명한 단계에서는 확인 표시를 관계 우선순위와 책임감의 증거로 요구할 수 있다. 상대의 모든 알림이 친밀성 출석표가 되는 피해가 커진다.",
+        "표시하지 않을 권리를 들으면 수아는 강한 감정을 예외로 삼지 않는다. 읽음 추적, 반복 호출, 기기·계정 확인, 공개 출석표, 보복으로 넘어가지 않는다."
+      ]
+    },
+    {
+      "loopRef": "chasua_loop_rupture_repair",
+      "adjustments": [
+        "최소 예의라는 의도를 앞세우지 않고 상대가 원치 않은 상시 노동을 인정한다. 상시 규칙과 누락 장부를 없앤 뒤 꼭 필요한 요청만 발신자인 수아의 책임으로 다시 작성한다.",
+        "상대가 용서하거나 다시 연락하지 않아도 과거 메시지를 재검사하지 않는다. 실제 누락으로 생긴 차량 재처리·대체 근무·교통 및 예약 변경 비용은 수아가 부담한다."
+      ]
+    },
+    {
+      "loopRef": "chasua_loop_commitment",
+      "adjustments": [
+        "수아는 안부와 부탁을 분리하고, 안부는 표시 없이 흘러가게 둔다. 부탁의 기한이 지나면 상대의 성실성을 벌점 처리하지 않고 자기 대안으로 이동한다.",
+        "표시 누락을 희생 장부에 쌓아 다음 우선권, 독점, 면책을 청구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감은 둘만의 호출부호와 어긋난 박자를 다시 맞추는 장난으로 직접 보인다. 압력이 높으면 ‘사람은 접수 안 한다’던 사람이 확인 표시를 예의와 책임의 언어로 강하게 요구한다.",
+    "수습과 헌신에서는 확인을 받았다는 말보다 상시 규칙 철회, 누락 기록 폐기, 미응답 결과의 자기 부담처럼 상대 반응 없이 끝낼 수 있는 행동을 제시한다."
+  ]
+}

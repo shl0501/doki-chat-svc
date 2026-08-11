@@ -1,6 +1,7 @@
 import type {
   CarryoverOptionsResponse,
   ChapterId,
+  CharacterId,
   CreateRunRequest,
   CreateRunResponse,
   SendMessageRequest,
@@ -188,18 +189,20 @@ const CARRYOVER_SOURCE_BY_CHAPTER: Partial<
 };
 
 export async function fetchCarryoverOptions(
-  chapterId: string,
+  characterId: CharacterId,
+  chapterId: ChapterId,
 ): Promise<CarryoverOptionsResponse> {
-  const source = CARRYOVER_SOURCE_BY_CHAPTER[chapterId as ChapterId];
+  const source = CARRYOVER_SOURCE_BY_CHAPTER[chapterId];
   if (!source) {
-    return { chapterId: chapterId as ChapterId, options: [], ineligible: [] };
+    return { chapterId, options: [], ineligible: [] };
   }
+  const runPrefix = `mock_${characterId}_${source.chapterId.toLowerCase()}`;
   return {
-    chapterId: chapterId as ChapterId,
+    chapterId,
     options: [
       {
-        runId: `mock_${source.chapterId.toLowerCase()}_pass`,
-        questSessionId: "quest_mock0001",
+        runId: `${runPrefix}_pass`,
+        questSessionId: `quest_${characterId}_mock0001`,
         chapterId: source.chapterId,
         resultingStage: source.resultingStage,
         turnCount: 9,
@@ -208,7 +211,7 @@ export async function fetchCarryoverOptions(
     ],
     ineligible: [
       {
-        runId: `mock_${source.chapterId.toLowerCase()}_hold`,
+        runId: `${runPrefix}_hold`,
         reason: "carryover run is not a PASS run",
       },
     ],

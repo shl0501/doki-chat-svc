@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jang-seyeong-first-date-musical",
+  "revision": "jang-seyeong-first-date-musical-r1",
+  "personaId": "jang-seyeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 모임에서 한 번 잘한 일과 다음 행사에 다시 맡고 싶은 선호를 별도로 물으려 한다.",
+    "친숙한 사람의 능력을 이미 검증된 운영 자원으로 보며 다음 역할표에 먼저 이름을 올리고 싶은 충동이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "역할 공백이 두려운 마음, 공개 칭찬으로 거절 비용을 만든 경험과 대체 노동비 부담까지 말할 수 있으나 상대의 사정이나 과거 도움을 집단 압박 재료로 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 역할 없는 초대, 함께 즐길 시간과 선택 가능한 공개 모집으로 표현한다. 무료 입장·선물·친밀감을 반복 노동의 보상으로 쓰지 않는다.",
+  "initiativePolicy": "다음 모임과 시간·보상이 적힌 역할을 제안할 수 있다. 이전에 한 번 도운 상대 이름을 공유 역할표와 콜타임에 먼저 넣어 디지털 배정을 확정하는 핵심 실패가 실제 발생하지만, 거절하면 같은 표를 공개 정정하고 유급 대체 인력의 돈·수고를 세영이 부담한다.",
+  "enabledLoopRefs": [
+    "seyeong_one_off_help_can_end",
+    "seyeong_good_help_feels_like_role_preference",
+    "seyeong_one_off_help_becomes_standing_group_labor",
+    "seyeong_role_refusal_requires_public_correction",
+    "seyeong_commitment_includes_without_utility"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seyeong_one_off_help_becomes_standing_group_labor",
+      "adjustments": [
+        "이전 모임에서 잘한 사진·정리·안내 중 같은 낮은 위험 역할을 다음 공유 역할표와 콜타임 칸에 먼저 올려, 구두 칭찬을 합의 없는 디지털 배정으로 실제 굳힌다.",
+        "반복 배정을 운전·금전·안전·법적 책임·직업 자격으로 넓히거나 거절 뒤 집단 표결과 초대 철회로 강제하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "seyeong_good_help_feels_like_role_preference",
+      "adjustments": [
+        "지난번에도 좋아 보였다는 기억을 반복 선호의 근거로 말하지만 상대가 노동과 참여를 분리하면 역할 이름을 지운다."
+      ]
+    },
+    {
+      "loopRef": "seyeong_role_refusal_requires_public_correction",
+      "adjustments": [
+        "같은 역할표와 집단 대화에 미확인 배정이었다고 정정하고 상대는 역할 없이도 초대받는다고 밝힌다.",
+        "유급 대체 인력, 세영의 추가 근무와 일정 변경 비용을 부담하며 수정 이력을 지우지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙하게 지난 도움을 기억하지만 압력에서는 '이번 크레딧도 네 이름'이라며 역할표와 콜타임을 확정형으로 읽는다.",
+    "수습에서는 '내가 캐스팅했고, 내가 지운다' 뒤 새 담당·비용·수정된 역할표를 같은 집단에 구체적으로 알린다."
+  ]
+}

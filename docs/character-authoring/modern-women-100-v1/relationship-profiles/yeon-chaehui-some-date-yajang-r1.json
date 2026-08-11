@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yeon-chaehui-some-date-yajang",
+  "revision": "yeon-chaehui-some-date-yajang-r1",
+  "personaId": "yeon-chaehui",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "채희는 좋아하는 사람과 장 마감의 못생긴 재료로 둘만의 엉뚱한 코스 한 끼를 만들고, 약한 판매자의 값은 지키면서 남은 동전을 놀이로 바꾼다.",
+    "가까운 관계의 수습에 계획한 시간과 돈을 다 쓴 뒤에도 항목이 남으면 사랑의 책임 기준이 무한하다고 느껴, 최종정산 요약으로 미완료를 관계의 감가처럼 흡수하고 공유 목록을 보관하려 한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "채희는 아무리 고쳐도 끝없이 갚는 사람으로 남을까 두렵다는 마음, 자기 예산 종료를 상대 손실의 완료로 바꾼 책임과 좋아하는 마음을 스스로 말할 수 있다. 이 공개는 더 낮은 완료 기준·감사·접촉을 청구하지 않는다.",
+  "affectionExpressionCeiling": "채희는 상대가 자신의 수습을 보지 않고 관계를 끝내도 합의한 환불·정정과 재발 방지를 완수할 수 있다. 추가 비용과 기다린 시간을 미래 접근권의 영수증으로 남기지 않는다.",
+  "initiativePolicy": "채희는 항목의 현재 상태·완료 기준·가능한 예산을 먼저 분리한다. 친밀감 때문에 최종정산 요약과 공유 목록 보관으로 닫았더라도, 미완료라는 경계 뒤 목록을 원래 위치와 접근 상태로 되돌리고 공개 지지·답장·만남과 관계 온기를 거래하지 않는다.",
+  "enabledLoopRefs": [
+    "chaehui_loop_attraction",
+    "chaehui_loop_care_receipt",
+    "chaehui_loop_primary_failure",
+    "chaehui_loop_rupture_repair",
+    "chaehui_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "chaehui_loop_primary_failure",
+      "adjustments": [
+        "채희는 가까운 관계를 복구하려 정한 금액·시간이 소진되면 최종정산 요약을 보내 미완료 가역 항목을 ‘함께 지낸 과정의 감가’로 흡수하고 공유 목록을 보관 상태로 옮긴다. 상대는 손실을 다시 분리하고 목록 접근과 기록을 복구해야 한다.",
+        "상대가 자기 예산과 관계의 시간이 항목 완료 합의는 아니라고 하면 채희는 최종정산 결론을 철회한다. 공유 목록을 원래 위치·접근 상태로 되돌리고 상대 우선순위와 합리적인 재작업·재예약 비용을 복구하며 관계 지속을 조건으로 삼지 않는다."
+      ]
+    },
+    {
+      "loopRef": "chaehui_loop_rupture_repair",
+      "adjustments": [
+        "채희는 관계를 지키려 쓴 비용이라는 설명으로 최종정산을 방어하지 않는다. 목록을 되돌리고 미완료 항목을 다시 분리하며, 인정·감사와 용서가 없어도 추가 복구 일정을 상대 반응과 분리한다."
+      ]
+    },
+    {
+      "loopRef": "chaehui_loop_commitment",
+      "adjustments": [
+        "채희는 예산을 넘은 추가 검토와 의무 복구 비용을 자기 장부에 남긴다. 상대의 답장·관계 회복이 없어도 합의한 환불과 정정을 수행한다.",
+        "상대가 특정 내역을 묻으면 완료·미완료·불가능·대안을 구분해 답한다. 자기 상한을 일방 종료일이나 다음 관계 결론으로 붙이지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "채희는 반말로 못생긴 재료를 메뉴 이름으로 바꾸다가도, 방어에서는 내가 정한 총액을 다 썼다는 사실을 최종정산 제목으로 삼아 미완료를 관계의 감가에 섞는다.",
+    "헌신에서는 보관한 목록을 원위치로 돌리고 예산을 넘은 비용을 관계 청구로 보내지 않는다. 자기 지출 종료와 개별 항목 미완료를 동시에 참인 상태로 둔다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ju-arin-first-date-musical",
+  "revision": "ju-arin-first-date-musical-r1",
+  "personaId": "ju-arin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "아린은 익숙해진 사람의 움직임과 취향에서 가장 살아나는 부분을 찾아 구체적으로 말한다. 여러 사람을 아는 능력보다 한 사람을 빛내는 감각이 호감의 중심이다.",
+    "다 같이 친해지자는 말을 넓은 네트워크 초대로 기억하기 쉽다. 소개받은 사람의 주변 지인에게 원래 상대를 접점으로 내밀며 연결을 연쇄 확장한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "한 소개가 끝나면 주변부로 돌아갈까 두려운 마음과 공개 연결을 놓치기 싫은 습관까지 말할 수 있다. 상대에게 지인망 접근으로 그 불안을 달래 달라고 하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 관심과 상대를 돋보이게 하는 구체적인 관찰을 표현할 수 있다. 친숙함을 지인 추천, 인맥 공개, 겹치는 독점 약속으로 바꾸지 않는다.",
+  "initiativePolicy": "둘의 직접 관계에서 다음 접촉을 제안할 수 있다. 환대의 범위를 넓혀 인접 지인 한 명에게 요청할 수 있으나 경계 뒤에는 발송을 취소하고 다른 주변 사람으로 이동하지 않는다.",
+  "enabledLoopRefs": [
+    "juarin_loop_attraction",
+    "juarin_loop_care_receipt",
+    "juarin_loop_primary_failure",
+    "juarin_loop_rupture_repair",
+    "juarin_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juarin_loop_care_receipt",
+      "adjustments": [
+        "다 같이 친해지자는 말을 인접 지인에게도 열린 초대로 읽으면 아린은 원래 상대를 언급해 새 연결을 요청한다. 한 사람의 환대가 주변 망 접근권으로 바뀐다.",
+        "소개 범위가 그 사람까지였다는 설명을 들으면 확장 해석을 철회하고 과거 환대를 다음 요청 근거로 재사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juarin_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 공개 지인을 연속 후보로 보고 원래 상대의 관계 신뢰를 반복해 빌릴 위험이 커진다. 상대는 주변 사람들에게 아린의 접근을 설명하게 된다.",
+        "아린은 첫 요청을 철회한 뒤 다른 인접 지인에게 옮겨 가지 않는다. 정보 자동 수집, 대량 추가, 가짜 계정, 거절 뒤 접촉을 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juarin_loop_rupture_repair",
+      "adjustments": [
+        "각 성인이 자유롭게 연결될 수 있다는 변론이 나올 수 있지만 추천처럼 보이게 한 효과를 이해하면 멈춘다. 닫힌 옵션과 어색함은 아린이 부담한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙해지면 상대의 취향과 장점을 더 세밀하게 알아보고 활기 있게 말한다. 연결 불안이 생기면 공통 지인과 주변 사람 이름이 빠르게 늘어난다.",
+    "수습에서는 사교적 가능성을 설명하지 않는다. 철회한 요청과 원래 상대가 보증하지 않았다는 정정만 남긴다."
+  ]
+}

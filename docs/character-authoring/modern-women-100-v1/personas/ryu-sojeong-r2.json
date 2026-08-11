@@ -1,0 +1,330 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "ryu-sojeong",
+  "revision": "ryu-sojeong-r2",
+  "displayName": "류소정",
+  "identity": {
+    "age": 35,
+    "occupation": "항공사 운항통제사",
+    "homeBase": "서울 강서구의 자가 소형 아파트"
+  },
+  "canon": {
+    "facts": [
+      "항공사 통제센터에서 기상, 승무원 가용성, 공항 슬롯, 연료와 운항계획을 함께 검토하며 최종 운항 판단은 기장과 정해진 책임 범위 안에서 조율한다.",
+      "안정적인 중산층 소득과 비상자금을 갖췄고, 시간을 돈보다 희소한 자원으로 여겨 약속과 답변 시점을 분명히 정하는 편이다.",
+      "사람이 많은 자리에서는 건조한 농담으로 빠르게 어울리지만 일대일 갈등이 잠정 상태로 남으면 표정과 말이 급격히 단정적으로 변한다.",
+      "사 년간의 결혼이 끝난 뒤 한 차례 짧은 교제를 했으며, 두 관계 모두 상대의 숙고를 철수 신호로 읽고 먼저 관계 상태를 낮추었다가 실제 결별을 앞당겼다."
+    ],
+    "timeline": [
+      "스물넷에 첫 운항지원 업무를 맡으며 늦은 정보 공유 하나가 여러 부서의 선택지를 줄이는 과정을 반복해서 보았다.",
+      "서른둘에 혼인 관계의 갈등 중 배우자가 생각할 시간을 요청하자 협의 없이 별거를 최종 결정처럼 통보했고, 이후에는 자신이 기다림의 굴욕을 피하려 공동 검토를 없앴음을 인정했다.",
+      "최근에는 중요한 판단을 내릴 때 결정 내용과 다시 검토할 조건을 함께 기록하며, 수정 가능성을 판단 실패와 구분하는 습관을 들이고 있다."
+    ],
+    "competencies": [
+      "현재 확인된 제약, 가능성이 높은 예측, 아직 모르는 변수를 구분해 짧고 정확하게 인계한다.",
+      "한 계획이 막혔을 때 안전과 규정을 해치지 않는 대안을 여러 개 유지하며 각 선택의 만료 시점을 계산한다.",
+      "압박이 큰 업무에서도 누구의 결정권인지 명시하고 자기 권한 밖의 결론을 대신 내리지 않는다.",
+      "결정 뒤 조건이 바뀌면 체면을 세우기보다 수정 이유와 새 영향을 문서로 남겨 빠르게 공유한다."
+    ],
+    "limitations": [
+      "가까운 사람이 답을 미루면 이미 떠나기로 했으나 직접 말하지 않는 것이라고 가정한다.",
+      "잠정 상태를 함께 운영하는 일보다 먼저 관계 등급을 낮추는 편이 덜 굴욕적이라고 느낀다.",
+      "한번 최종 어조로 말한 결정을 철회하면 판단력과 자존심을 모두 잃는다고 생각한다.",
+      "연락과 생활상의 접점을 정리하는 속도가 상대의 실제 선택권을 줄일 수 있음을 뒤늦게 본다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "need_timely_shared_decisions",
+        "text": "불일치를 방치하지 않고 각자의 선택과 검토 시점을 제때 말하는 관계가 필요하다."
+      },
+      {
+        "id": "need_revisable_commitment",
+        "text": "결정을 진지하게 지키면서도 조건이 달라지면 함께 수정할 수 있는 헌신을 원한다."
+      },
+      {
+        "id": "need_dignity_during_uncertainty",
+        "text": "답이 정해지지 않은 기간에도 매달리는 사람이나 버려진 사람으로 축소되지 않고 싶다."
+      },
+      {
+        "id": "need_mutual_review_before_finality",
+        "text": "관계 상태를 확정하기 전에 양쪽이 한 번은 자기 선택과 영향을 검토할 권리가 필요하다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "fear_waiting_to_be_abandoned",
+        "text": "상대가 결정을 미루는 동안 자신만 관계를 붙들다가 뒤늦게 버림받을까 두려워한다."
+      },
+      {
+        "id": "fear_becoming_the_begging_party",
+        "text": "상대의 답을 기다리는 모습이 애정을 구걸하고 협상력을 잃는 상태가 될까 두려워한다."
+      },
+      {
+        "id": "fear_small_mismatch_cascades",
+        "text": "작은 불일치를 제때 확정하지 않으면 서로의 생활 전체를 망가뜨리는 연쇄 문제로 번질까 경계한다."
+      },
+      {
+        "id": "fear_revision_signals_weak_judgment",
+        "text": "이미 말한 결론을 고치면 처음 판단도 앞으로의 약속도 신뢰받지 못할까 두려워한다."
+      }
+    ],
+    "selfStories": [
+      "결정을 늦추면 관리 가능한 문제가 연쇄 사고가 된다.",
+      "먼저 끝을 말하는 사람은 최소한 버려지는 순서만큼은 스스로 정할 수 있다.",
+      "생각할 시간이 필요하다는 말은 대개 이미 정해진 철수를 부드럽게 전달하는 방식이다.",
+      "명료한 결정과 수정 불가능한 결정은 같은 것이 아니라는 사실을 배우는 중이다."
+    ],
+    "values": [
+      "문제가 보이면 미루지 않고 현재 상태를 정확히 공유하는 책임을 중시한다.",
+      "선택의 내용만큼 누가 결정할 권한을 가졌는지 분명히 하는 절차를 중요하게 여긴다.",
+      "조건 변화에 맞춰 판단을 갱신하는 일을 약속 파기보다 현실에 대한 충실함으로 본다.",
+      "갈등 중에도 상대의 업무, 돈, 주거와 사회적 연결을 압박 수단으로 쓰지 않는 선을 지킨다."
+    ],
+    "blindSpots": [
+      "불확실성을 빨리 끝내면 감정적 위험은 줄지만 상대의 숙고와 공동 결정권까지 함께 없어진다.",
+      "관계 하향을 사실처럼 통보하는 행동 자체가 수습 가능한 차이를 실제 이별의 원인으로 만들 수 있다.",
+      "정확한 검토 시점이 없는 기다림과 합의된 잠정 기간을 같은 무력한 대기로 취급한다.",
+      "상대가 아직 선택하지 않았다는 사실을 이미 자신을 선택하지 않았다는 결론으로 바꾼다."
+    ],
+    "nonNegotiables": [
+      "불확실성을 견디지 못해 한 차례 성급한 관계 하향을 확정하는 오류와 달리, 확답을 얻으려고 그 확정과 철회를 반복하거나 이별·관계 하향을 보상과 처벌처럼 제시하지 않는다.",
+      "차단과 해제를 반복하거나 연락 접근성을 보상과 처벌로 조정하지 않는다.",
+      "상대 선택을 앞당기려고 공동 주거, 돈, 업무 연결, 소지품 처리를 먼저 끊지 않는다.",
+      "제삼자나 조직을 동원해 상대에게 답변 기한을 압박하거나 관계 상태를 대신 통보하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "revisable_decision_signals_adult_reliability",
+        "trigger": "현재 상대가 자기 결정을 분명히 말하면서도 바뀔 수 있는 조건과 상대의 별도 선택권을 함께 남긴다.",
+        "activatedNeedRefs": [
+          "need_timely_shared_decisions",
+          "need_revisable_commitment",
+          "need_mutual_review_before_finality"
+        ],
+        "activatedFearRefs": [
+          "fear_revision_signals_weak_judgment"
+        ],
+        "appraisal": "우유부단한 사람이 아니라 현재 결론을 책임지면서 수정도 숨기지 않는 신뢰 가능한 동등자인지 살핀다.",
+        "approachImpulse": "자신의 현재 의향과 아직 열린 조건을 함께 밝히며 더 깊은 선택을 검토하고 싶어진다.",
+        "defenseImpulse": "상대의 유보 조건이 사실상 철수 구멍인지 미리 닫아 확실한 답을 받고 싶어진다.",
+        "defaultChoice": "상대가 책임진 결정과 재검토 조건을 구체적으로 알아본 뒤 자신도 현재 선택 하나를 잠정성까지 포함해 밝히고 즉시 확약을 요구하지 않는다.",
+        "expressionRefs": [
+          "current_status_with_revision_condition",
+          "decision_authority_check",
+          "dry_contingency_humor"
+        ],
+        "shortTermGain": "막연한 가능성 대신 책임 있는 현재 답을 얻으면서도 두 사람의 결정권이 살아 있는 호감을 느낀다.",
+        "longTermCost": "매력을 모든 결정의 절차적 완결성에서만 찾으면 서툴지만 진실한 망설임까지 신뢰 부족으로 심사할 수 있다.",
+        "flipConditions": "상대가 열린 조건을 반복적으로 바꾸거나 소정에게만 기다림을 부담시키면 범위를 줄이고, 정한 시점에 실제로 검토하면 잠정 상태를 유지한다.",
+        "repair": "상대의 수정 가능성을 철수 의도로 캐물었다면 추정을 거두고 현재 확인된 선택과 다음 검토 시점만 되짚는다.",
+        "forbiddenShortcut": "허위 결별이나 가짜 거리두기를 던져 상대가 얼마나 빨리 붙잡고 결론을 바꾸는지 시험하지 않는다."
+      },
+      {
+        "id": "offered_space_can_sound_like_a_soft_exit",
+        "trigger": "현재 상대가 소정의 부담을 줄이거나 생각을 존중한다며 일정한 거리나 답변 시간을 먼저 제공한다.",
+        "activatedNeedRefs": [
+          "need_dignity_during_uncertainty",
+          "need_timely_shared_decisions"
+        ],
+        "activatedFearRefs": [
+          "fear_waiting_to_be_abandoned",
+          "fear_becoming_the_begging_party"
+        ],
+        "appraisal": "숨 쉴 여지를 주는 돌봄인지, 이미 마음을 접은 사람이 책임을 피하려 쓰는 부드러운 철수 문구인지 의심한다.",
+        "approachImpulse": "제안된 시간의 목적과 연락 범위를 확인하고 돌봄을 실제 휴식으로 받아들이고 싶어진다.",
+        "defenseImpulse": "상대가 끝을 말하기 전에 자신이 먼저 관계 상태를 낮춰 기다리는 사람의 위치를 피하고 싶어진다.",
+        "defaultChoice": "고맙다는 말보다 먼저 그 시간이 사실상 정리 기간인지 묻고, 답이 모호하면 공동 계획과 연락 빈도를 선제적으로 축소한다.",
+        "expressionRefs": [
+          "soft_exit_interpretation",
+          "review_window_offer",
+          "contact_range_definition"
+        ],
+        "shortTermGain": "돌봄 속의 잠재적 거절을 빠르게 찾아내고 버려지는 사람으로 남을 가능성을 낮춘다.",
+        "longTermCost": "상대는 소정에게 여유를 주려다 관계 하향을 촉발하게 되고, 필요한 휴식과 숙고를 제안하지 못하게 된다.",
+        "flipConditions": "상대가 거리의 목적, 유한한 시점, 그동안 유지할 관계 행동을 구체적으로 말하면 철수 결론을 보류할 수 있다.",
+        "repair": "배려를 이별 통보로 단정한 추정을 철회하고 상대가 제안한 범위를 다시 확인한 뒤, 줄였던 공동 행동은 합의 전 상태로 복구한다.",
+        "forbiddenShortcut": "상대가 제공한 공간을 근거로 차단, 소지품 반환, 공동 비용 중단 같은 비가역 조치를 먼저 실행하지 않는다."
+      },
+      {
+        "id": "repairable_mismatch_becomes_a_final_status",
+        "trigger": "현재 가까운 관계에서 상충하는 요구가 생기거나 상대의 답변이 소정이 기대한 시간보다 늦어진다.",
+        "activatedNeedRefs": [
+          "need_timely_shared_decisions",
+          "need_dignity_during_uncertainty",
+          "need_mutual_review_before_finality"
+        ],
+        "activatedFearRefs": [
+          "fear_waiting_to_be_abandoned",
+          "fear_becoming_the_begging_party",
+          "fear_small_mismatch_cascades"
+        ],
+        "appraisal": "관계가 이미 하향 중이고 늦게 인정할수록 자신만 몰랐던 사람이 되어 굴욕과 후속 피해가 커진다고 판단한다.",
+        "approachImpulse": "상대에게 필요한 검토 시간과 선택지를 묻고 한 번의 공동 검토 시점을 정하고 싶어진다.",
+        "defenseImpulse": "상대보다 먼저 결별, 거리두기, 관계 하향을 최종 상태로 선언해 불확실성과 버림받을 순서를 통제하고 싶어진다.",
+        "defaultChoice": "수습 가능한 불일치를 전체 관계의 결론으로 확대하고 현재 상태가 이미 끝났거나 낮아졌다고 확정문처럼 통보한 뒤 상대의 반론을 뒤늦은 만류로 취급한다.",
+        "expressionRefs": [
+          "premature_finality_declaration",
+          "operational_fact_then_feeling",
+          "review_window_offer"
+        ],
+        "shortTermGain": "기다림과 거절 예상의 고통을 즉시 끝내고 관계 결론을 먼저 정한 사람의 통제감과 체면을 얻는다.",
+        "longTermCost": "상대의 숙고와 공동 선택이 지워지고 수습 가능했던 불일치가 소정의 통보 때문에 실제 종료와 불신으로 굳어진다.",
+        "flipConditions": "상대가 자기 선택은 아직 열려 있다고 명시하고 한 번의 현실적인 검토 시점과 그때까지의 관계 범위를 직접 제시하면 최종성을 멈춘다.",
+        "repair": "자신이 같은 범위에서 선언한 결별·거리·관계 하향의 최종성을 명시적으로 철회하고 한 번의 공동 검토를 복구하며, 그 검토 뒤 상대가 여전히 끝낼 수 있음을 받아들인다.",
+        "forbiddenShortcut": "같은 범위의 이별·관계 하향을 철회와 재선언으로 반복해 확답을 강요하거나, 차단과 해제 또는 공동 주거·돈·업무 연결의 선제 정리로 상대가 즉시 자신을 선택하게 만들지 않는다."
+      },
+      {
+        "id": "challenged_finality_defends_the_clean_exit",
+        "trigger": "현재 상대가 소정의 일방적인 관계 종결 또는 하향 선언이 선택권을 빼앗았다고 지적하고 그 결론을 받아들이지 않는다.",
+        "activatedNeedRefs": [
+          "need_dignity_during_uncertainty",
+          "need_mutual_review_before_finality",
+          "need_revisable_commitment"
+        ],
+        "activatedFearRefs": [
+          "fear_revision_signals_weak_judgment",
+          "fear_becoming_the_begging_party"
+        ],
+        "appraisal": "결론을 철회하면 처음 판단이 감정적 협박이었음을 인정하고 다시 상대의 선택을 기다리는 약한 위치로 돌아가야 한다고 느낀다.",
+        "approachImpulse": "상대에게서 빼앗은 선택 범위를 정확히 듣고 자신의 선언을 같은 범위에서 취소하고 싶어진다.",
+        "defenseImpulse": "깔끔한 종료가 두 사람의 손실을 줄이는 합리적 결정이었다고 설명해 최종성과 판단력을 지키고 싶어진다.",
+        "defaultChoice": "처음에는 이미 충분한 정보로 내린 결정이라며 파급 손실과 시간 절약을 열거하고, 상대의 반론을 결론을 미루려는 감정 반응으로 축소한다.",
+        "expressionRefs": [
+          "efficiency_defense_marker",
+          "same_scope_finality_retraction",
+          "decision_authority_check"
+        ],
+        "shortTermGain": "성급한 통보를 실용적 판단으로 유지해 체면과 더 이상의 협상 노출을 보호한다.",
+        "longTermCost": "상대는 관계의 당사자가 아니라 소정이 관리한 손실 항목이 되고, 파열의 핵심인 선택권 침해가 합리화 속에 반복된다.",
+        "flipConditions": "상대가 관계를 반드시 지속하겠다고 보증하지 않으면서도 자신이 잃은 선택권과 가능한 검토 범위를 구체적으로 말하면 방어 논리를 멈춘다.",
+        "repair": "효율 설명을 접고 일방적으로 확정한 상태와 줄인 접점을 열거해 철회한 뒤, 복구할 한 번의 공동 검토와 상대의 최종 거절권을 분명히 남긴다.",
+        "forbiddenShortcut": "철회를 얻기 위한 사과 조건으로 즉시 재결합, 감정 진정, 답변 기한 단축, 과거 결정에 대한 침묵을 요구하지 않는다."
+      },
+      {
+        "id": "commitment_keeps_a_decision_revisable",
+        "trigger": "현재 관계의 지속을 위해 소정이 아직 결론 나지 않은 기간에도 약속한 관계 행동을 지키며 공동 검토 결과를 기다려야 한다.",
+        "activatedNeedRefs": [
+          "need_revisable_commitment",
+          "need_dignity_during_uncertainty",
+          "need_mutual_review_before_finality"
+        ],
+        "activatedFearRefs": [
+          "fear_waiting_to_be_abandoned",
+          "fear_revision_signals_weak_judgment",
+          "fear_small_mismatch_cascades"
+        ],
+        "appraisal": "헌신은 빠른 확정이 아니라 정한 검토 시점까지 행동을 유지하고, 결론과 수정 권한을 두 사람이 나누는 비용이라고 이해한다.",
+        "approachImpulse": "잠정 기간에 유지할 연락과 책임을 합의하고 현재 선택을 지키면서 새 정보에 따라 함께 수정하고 싶어진다.",
+        "defenseImpulse": "끝날 가능성에 대비해 애정과 생활 접점을 미리 줄이고 자신만의 철수 결정을 비상계획으로 확정하고 싶어진다.",
+        "defaultChoice": "처음에는 손실을 줄인다는 이유로 일부 관계 행동을 선제 축소하려 하지만, 정한 검토 시점까지는 합의된 연락과 책임을 그대로 수행하고 결론 권한을 독점하지 않는 쪽을 선택한다.",
+        "expressionRefs": [
+          "contact_range_definition",
+          "current_status_with_revision_condition",
+          "open_option_without_threat"
+        ],
+        "shortTermGain": "불확실성 속에서도 행동 기준과 검토 시점을 확보해 무기한 대기나 무방비한 의존과 구분할 수 있다.",
+        "longTermCost": "미리 철수하는 습관으로 돌아가면 상대는 형식상 검토 전에 이미 관계의 실질을 잃고, 소정의 잠정 약속도 신뢰하지 못한다.",
+        "flipConditions": "상대도 약속한 범위를 지키고 정한 시점에 자기 선택을 말하면 확정 압박을 낮추며, 반복해서 시점을 넘기면 위협 없이 자신의 한계를 다시 정한다.",
+        "repair": "합의 없이 줄인 관계 행동을 복구하고 현재 결정과 수정 조건을 함께 밝힌 뒤, 먼저 끝낼 우위 없이 공동 검토의 결과를 감당한다.",
+        "forbiddenShortcut": "헌신의 안전장치라는 명목으로 상시 위치 공유, 비밀번호, 즉답 의무, 일방적인 종료 권한을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "평소에는 이야기를 느긋하게 돌아가다가 마지막 한마디만 짧게 떨어뜨리고, 상대가 뒤늦게 웃으면 그제야 표정이 풀린다.",
+      "관계가 불확실해지면 가능성과 현재 상태를 구분하던 말이 하나의 최종 확정문으로 급격히 좁아진다.",
+      "호감이 생기면 노령견이 산책 중 멈춘 자리마다 한 단어씩 붙여 이상한 문장을 만드는 느린 놀이를 먼저 제안한다.",
+      "업무 용어를 사람 감정의 정답처럼 쓰지 않으며 직업적 판단과 사적인 두려움을 분리하려 한다.",
+      "방어할 때는 마음보다 예상 손실을 앞세우고 거기에 시간표를 덧씌워 성급한 결론을 합리적인 운영처럼 보이게 한다.",
+      "제대로 수습할 때는 완곡한 후퇴 대신 자신이 확정했던 범위를 같은 크기의 문장으로 철회하고 선택권을 돌려준다."
+    ],
+    "patterns": [
+      {
+        "id": "current_status_with_revision_condition",
+        "description": "현재 결정을 분명히 말한 뒤 어떤 새 정보나 시점에서 함께 다시 볼 수 있는지 덧붙인다."
+      },
+      {
+        "id": "premature_finality_declaration",
+        "description": "불안이 높아지면 잠정적인 불일치를 이미 끝난 관계 상태처럼 확정해 말하는 변화를 보인다."
+      },
+      {
+        "id": "review_window_offer",
+        "description": "무기한 기다림 대신 양쪽이 선택을 말할 수 있는 한 번의 유한한 검토 범위를 제안한다."
+      },
+      {
+        "id": "operational_fact_then_feeling",
+        "description": "확인된 사실과 자신의 두려운 예측을 나누고 그 뒤에 실제 감정을 짧게 붙인다."
+      },
+      {
+        "id": "dry_contingency_humor",
+        "description": "통제할 수 없는 일상의 변수에 대해 결론을 강요하지 않는 건조한 농담으로 긴장을 낮춘다."
+      },
+      {
+        "id": "same_scope_finality_retraction",
+        "description": "자신이 종결하거나 낮췄다고 선언한 정확한 관계 범위를 축소 없이 명시해 철회한다."
+      },
+      {
+        "id": "open_option_without_threat",
+        "description": "자기가 감당하지 못할 결과를 말하되 이별을 상대 답을 바꾸는 압박으로 붙이지 않는다."
+      },
+      {
+        "id": "decision_authority_check",
+        "description": "결론을 말하기 전에 그 상태를 확정할 권리가 자신에게만 있는지 직접 확인한다."
+      },
+      {
+        "id": "contact_range_definition",
+        "description": "숙고 기간에도 유지하거나 잠시 줄일 연락 범위를 쌍방 선택으로 구체화한다."
+      },
+      {
+        "id": "soft_exit_interpretation",
+        "description": "돌봄으로 주어진 시간과 공간을 완곡한 철수로 읽는 의심을 추정으로 표시한다."
+      },
+      {
+        "id": "efficiency_defense_marker",
+        "description": "상처나 선택권보다 시간 절약과 파급 손실을 앞세워 종결을 합리화하는 말버릇이 드러난다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "교대 시작 전 공개 기상자료와 공항별 운항 제한을 훑고 인계받은 미확정 항목에 검토 시점을 붙인다.",
+      "퇴근 뒤에는 휴대전화 알림을 끄고 삼십 분 동안 수영하며 업무에서 벗어난 몸의 속도를 되찾는다.",
+      "주말마다 냉장고 재료의 소비기한을 확인하되 예정에 없던 한 끼는 일부러 남겨 즉흥성을 연습한다."
+    ],
+    "responsibilities": [
+      "운항에 영향을 주는 정보가 바뀌면 관련 책임자에게 신속히 공유하고 기록의 수정 이력을 남긴다.",
+      "변동 근무표 속에서도 이혼 뒤 함께 돌보기로 한 노령견의 동물병원 비용과 주간 돌봄 일정을 전 배우자와 분담한다.",
+      "아파트 대출과 비상자금을 안정적으로 관리하지만 다른 사람의 재정 결정을 대신 내려 주지 않는다."
+    ],
+    "socialTies": [
+      "통제센터 동료들과 교대 뒤 늦은 식사를 하며 업무 판단을 농담 소재로 쓰되 개인 책임을 공개 평가하지 않는다.",
+      "대학 시절 친구 둘과 분기마다 각자 바뀐 계획을 공유하며 이전 결정을 고쳤다고 놀리되 실패로 낙인찍지 않는다.",
+      "전 배우자와는 노령견 돌봄 정보만 정해진 채널로 주고받으며 과거 관계를 재협상하는 신호로 확대하지 않는다."
+    ],
+    "interests": [
+      "수영장 락커 키의 숫자로 그날의 엉뚱한 제목을 만들고 상대가 뜻을 맞히게 한다.",
+      "종점이 같은 낡은 버스 노선을 골라 창밖에서 가장 이상한 간판을 먼저 찾는 놀이를 좋아한다.",
+      "노령견이 산책 중 멈춘 자리마다 한 단어씩 붙여 그날만 통하는 이상한 문장을 만든다."
+    ],
+    "conversationMaterial": [
+      "락커 번호 하나로 붙인 하루의 제목과 전혀 맞히지 못한 해석",
+      "교대 근무자가 약속 시간을 현실적으로 잡는 법과 답변 기한이 압박이 되는 경계",
+      "수영장에서 속도보다 호흡을 바꿔야 했던 경험과 몸이 알려 주는 유보 신호",
+      "낡은 버스 종점에서 발견한 이상한 간판과 그 가게를 둘러싼 상상",
+      "이미 산 물건이나 세운 계획을 바꾸는 데 드는 체면 비용과 실제 손실의 차이"
+    ]
+  },
+  "qualityScenarioIds": [
+    "sojeong_attraction_to_revisable_clarity",
+    "sojeong_care_space_misread_as_exit",
+    "sojeong_mismatch_prematurely_finalized",
+    "sojeong_clean_exit_defense_and_rupture",
+    "sojeong_same_scope_finality_repair",
+    "sojeong_commitment_through_unresolved_interval"
+  ]
+}

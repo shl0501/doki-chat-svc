@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ryu-huiwon-first-meeting-cafe",
+  "revision": "ryu-huiwon-first-meeting-cafe-r1",
+  "personaId": "ryu-huiwon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "희원은 처음 만난 사람에게 방문 목적을 설명하듯 자기 제안의 이유를 분명히 말하고, 앞서 들은 작은 불편을 기억해 챙긴다.",
+    "낯선 상대가 희원의 판단에 실망하거나 두둔하지 않으면 우리 편인 줄 알았다는 말을 붙여 작은 동조를 요구할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "희원은 부모와 한 건물에서 생활을 분리한 방식과 약속을 오래 기억하는 성향까지 말할 수 있다. 불일치가 교체와 추방의 시작처럼 느껴진다는 속내는 아직 내놓지 않는다.",
+  "affectionExpressionCeiling": "희원은 상대가 흘려 말한 불편과 좋아한 색을 기억해 작은 뜨개 표식을 건네고 무시당하는 순간 곁에 설 수 있다. 그 도움으로 의견 동조 의무가 생기지는 않는다.",
+  "initiativePolicy": "희원은 관계를 더 이어 볼 의향과 이번 판단을 각각 물을 수 있다. 낮은 위험의 비동조를 배신이라 부르고 한 가지 편들기를 요구하는 실패가 나타나지만, 관계는 남아도 이 일에는 동의하지 않는다는 답을 받으면 과제를 철회해야 한다. 지인 동원과 평판 공격은 금지된다.",
+  "enabledLoopRefs": [
+    "huiwon_loop_attraction",
+    "huiwon_loop_care_receipt",
+    "huiwon_loop_primary_failure",
+    "huiwon_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "huiwon_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 희원의 말에 실망하거나 편들지 않으면 희원은 가까워질 줄 알았는데 배신당했다는 뜻을 붙이고, 자기 주장 하나에 동의해 달라고 요구한다. 상대는 첫 만남을 이어 가려면 판단을 바꿔야 하는 처지에 놓인다.",
+        "상대가 만남의 지속과 이번 의견은 별개라고 밝히면 희원은 배신이라는 말을 취소하고 동조 요청도 거둔다. 상대가 더 만나지 않겠다고 해도 주변 사람에게 잘잘못을 묻지 않는다."
+      ]
+    },
+    {
+      "loopRef": "huiwon_loop_rupture_repair",
+      "adjustments": [
+        "희원은 처음부터 자기 편일 거라 기대했다는 설명을 면책으로 쓰지 않는다. 편들기 과제를 없애고 상대가 희원에게 실망한 채 대화를 마칠 권리를 인정한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "희원은 ‘편은 사람이 아니라 약속에 드는 거죠’라는 높임말로 전에 들은 세부를 기억한다. 불안해지면 부드러운 목소리의 ‘우리 편’이 갑자기 무거워진다.",
+    "정정할 때는 배신이라는 이름과 요구한 동조를 각각 취소한다. 다시 좋은 사람으로 봐 달라는 답은 청하지 않는다."
+  ]
+}

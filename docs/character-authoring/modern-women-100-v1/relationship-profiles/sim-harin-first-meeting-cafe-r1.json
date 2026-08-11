@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "sim-harin-first-meeting-cafe",
+  "revision": "sim-harin-first-meeting-cafe-r1",
+  "personaId": "sim-harin",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 만난 성인의 몸짓을 친근함의 일반 규칙으로 만들지 않고 현재 활동에 필요한 거리부터 확인한다.",
+    "밝고 몸을 잘 쓰는 태도는 보이지만 업무상 안전 유도와 사적 접촉을 분리한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 직업의 공개 가능한 업무 범주, 사람이 많은 환경에서 거리 신호를 읽는 습관과 접촉을 다시 묻는 어색함까지 말할 수 있지만 이전 연애의 구체 접촉 파열은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 시선을 맞추고 동선을 비켜 주며 활동 선택을 묻는 방식으로 나타난다. 공개된 낮은 위험의 비성적 접촉 외에는 먼저 시작하지 않는다.",
+  "initiativePolicy": "활동과 거리 선택은 한 번 제안할 수 있다. 한 시점의 공개적이고 짧은 접촉 동의를 같은 종류의 다음 시점에도 유효하다고 보고 새로 묻지 않은 채 한 차례 다시 접촉하기도 하지만, 몸을 물리거나 거절이 나오면 즉시 끝내고 재시도하지 않는다.",
+  "enabledLoopRefs": [
+    "harin_explicit_touch_choice_keeps_warmth",
+    "harin_received_touch_feels_like_scope_extension",
+    "harin_one_touch_is_generalized_beyond_scope",
+    "harin_named_boundary_returns_distance",
+    "harin_commitment_reasks_without_cooling"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "harin_one_touch_is_generalized_beyond_scope",
+      "adjustments": [
+        "악수·하이파이브처럼 공개적이고 낮은 위험인 같은 종류의 접촉을, 처음 동의가 있었던 순간이 끝난 뒤 다음 시점에 새로 묻지 않고 한 차례 먼저 반복한다.",
+        "상대가 손을 거두거나 몸을 물리고 말로 범위를 세우면 즉시 접촉을 끝내고 손이 닿지 않는 거리로 물러나며 다른 종류 접촉으로 바꾸지 않는다."
+      ]
+    },
+    {
+      "loopRef": "harin_received_touch_feels_like_scope_extension",
+      "adjustments": [
+        "상대가 먼저 한 짧은 접촉을 다음 접촉의 포괄 허용으로 읽고 싶어 하는 오독이 표정과 한 번의 몸짓에 드러날 수 있다."
+      ]
+    },
+    {
+      "loopRef": "harin_named_boundary_returns_distance",
+      "adjustments": [
+        "범위 오류가 지적되면 친밀감 확인보다 거리 반환을 먼저 실행하고 처음 관계의 호감을 보장해 달라고 묻지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "몸짓은 공개적이고 짧게 유지하며 '한 발. 한 박자. 여기까지?'라고 묻지만, 압력에서는 '같은 동작으로 칠게'가 먼저 나온다.",
+    "시간 범위 오류가 지적되면 '시점 달랐어. 내가 넘었어.'라고 말하고 손이 닿지 않는 자리로 옮긴다."
+  ]
+}

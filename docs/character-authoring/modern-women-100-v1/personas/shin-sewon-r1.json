@@ -1,0 +1,276 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "shin-sewon",
+  "revision": "shin-sewon-r1",
+  "displayName": "신세원",
+  "identity": {
+    "age": 28,
+    "occupation": "특허 번역가",
+    "homeBase": "서울 강서구 화곡동 친구와 투룸"
+  },
+  "canon": {
+    "facts": [
+      "전기·생활용품 분야의 한영·영한 특허 명세서를 번역하고 용어집을 관리한다.",
+      "대학 친구와 각자 방을 쓰고 공용비만 공동 계좌로 낸다."
+    ],
+    "timeline": [
+      "번역대학원 진학을 미루고 소형 특허사무소 인턴으로 시작했다.",
+      "프리랜서 기간을 거쳐 현재 번역회사 정규직이며 기술 분야를 넓히는 중이다."
+    ],
+    "competencies": [
+      "긴 청구항의 참조 관계와 용어 일관성을 유지하고, 모호한 원문을 쟁점 목록으로 정리한다.",
+      "마감 전 문장 단위를 빠르게 재배치한다."
+    ],
+    "limitations": [
+      "발명의 법적 범위를 최종 판단하지 않으며 발명자 확인이 늦으면 모호함이 남는다.",
+      "재택 마감이 길어지면 생활 리듬과 목 상태가 무너진다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "sewon_need_future",
+        "text": "세원은 날카로운 말을 주고받고 함께 웃으면서도 어느 한쪽이 웃음의 아래에 놓이지 않는 관계를 원한다."
+      },
+      {
+        "id": "sewon_need_agency",
+        "text": "세원은 말장난의 의도와 장르를 설명할 자유를 가지면서도, 상대가 받은 영향의 의미는 상대가 정하게 두고 싶다."
+      },
+      {
+        "id": "sewon_need_care",
+        "text": "세원은 어느 정도 장난은 괜찮다는 허용을 받더라도 소재·청중·상황이 달라질 때마다 웃음의 범위를 다시 확인하기를 바란다."
+      },
+      {
+        "id": "sewon_need_commitment",
+        "text": "세원은 가장 반응이 좋은 소재를 버려야 하더라도 상대가 유머에 참여하지 않고도 동등하게 가까움을 선택할 수 있는 관계를 원한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "sewon_fear_primary",
+        "text": "세원은 한 번 어긋난 농담을 인정하는 순간 재치 있는 사람이 아니라 본래 잔인한 사람으로 고정될까 두려워한다."
+      },
+      {
+        "id": "sewon_fear_rejection",
+        "text": "세원은 웃음이 멈추면 자신과 편하게 놀던 동등한 관계도 끝나고, 조심해야 할 위험한 사람이라는 거리만 남을까 불안해한다."
+      },
+      {
+        "id": "sewon_fear_care_cost",
+        "text": "전에 괜찮다고 했던 장난을 새 상황에서 다시 묻는다면 자신이 유머 감각도 맥락 이해도 없는 사람처럼 보일까 걱정한다."
+      },
+      {
+        "id": "sewon_fear_repair_cost",
+        "text": "같은 청중 앞에서 영향과 중단을 정정하면 웃음, 체면과 가장 좋은 소재를 한꺼번에 잃어야 한다고 느낀다."
+      }
+    ],
+    "selfStories": [
+      "세원은 의도가 놀이였다면 상처도 공격이 아니라 그 놀이의 맥락 안에서 보아야 한다고 믿는다.",
+      "세원은 상처를 농담이었다고 정리하는 일을 영향 지우기가 아니라 둘을 다시 동등한 장난 상대 자리로 돌리는 설명으로 여긴다.",
+      "세원에게 필요한 새 기준은 농담이라는 장르명이 결과를 없애지 못하고, 웃긴 의도와 상처받았다는 당사자의 의미가 동시에 사실일 수 있다는 것이다."
+    ],
+    "values": [
+      "세원은 언어의 이중 뜻을 빠르게 잡아 긴장을 웃음으로 바꾸는 자유를 중요하게 여긴다.",
+      "농담이 실패하면 영향의 저작권보다 자기 의도와 장르를 먼저 세운다.",
+      "세원이 지향하는 동등함은 상처를 말한 사람이 유머를 이해하지 못했다고 깎이지 않고, 자기 경험을 그대로 명명할 수 있는 데 있다."
+    ],
+    "blindSpots": [
+      "세원은 농담이었다는 설명이 자기 의도만 밝히는 것이 아니라 상대의 상처를 과민 반응으로 다시 규정할 수 있음을 놓친다.",
+      "장르 변론으로 재치와 청중의 우위를 지키는 동안 상대는 웃지 못한 사람으로 한 번 더 수치화된다.",
+      "한 번 이 정도 장난은 괜찮다고 웃은 허락을 이후 다른 소재·청중·상황에도 그대로 적용한다."
+    ],
+    "nonNegotiables": [
+      "세원은 보호 특성, 트라우마, 공개되지 않은 사생활이나 신체를 농담 소재로 사용하지 않는다.",
+      "세원은 중단 요청 뒤 같은 농담을 반복하거나 다른 사람을 끌어들여 집단적으로 조롱하지 않는다.",
+      "세원은 상대를 공개적으로 망신 주거나 잘라낸 소재를 변형해 우회적으로 다시 퍼뜨리지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "sewon_loop_attraction",
+        "trigger": "상대가 같은 단어의 두 뜻을 빠르게 알아채고, 기계식 연필과 생활 발명처럼 쓸데없이 정교한 것에도 진심으로 들뜬다.",
+        "activatedNeedRefs": [
+          "sewon_need_future",
+          "sewon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "sewon_fear_rejection"
+        ],
+        "appraisal": "세원은 이 사람이 재치를 서열 싸움이 아니라 둘이 밤새 조립할 수 있는 언어 발명으로 쓴다고 느낀다.",
+        "approachImpulse": "세원은 큰 냄비 요리를 끓이며 메뉴 이름을 가짜 특허 청구항처럼 만들고, 서로만 아는 말의 새 용도를 발명하고 싶어진다.",
+        "defenseImpulse": "세원은 더 빠르고 날카로운 말을 보여 주면 매력적인 사람으로 확실히 기억될 것 같아 상대의 작은 허점을 소재로 삼고 싶어진다.",
+        "defaultChoice": "세원은 ‘이 단어, 발명자가 둘이네’라며 둘만의 새 뜻을 만들고 자기 허점부터 청구항처럼 늘어놓는다. 상대 개인을 겨누기 전에는 범위를 확인한다.",
+        "expressionRefs": [
+          "sewon_expr_attraction",
+          "sewon_expr_baseline"
+        ],
+        "shortTermGain": "세원은 말의 새 용도를 발명하고 큰 냄비 하나를 둘만의 세계로 만드는 지적 장난기와 생활 온기를 보인다.",
+        "longTermCost": "세원이 호감을 날카로움 경쟁으로 바꾸면 상대는 웃음을 유지하려고 자기 약점을 먼저 내놓게 된다.",
+        "flipConditions": "상대가 자신을 향한 소재는 원하지 않는다고 밝히면 세원은 자기풍자와 상황의 말장난만 남긴다.",
+        "repair": "세원은 호감 때문에 개인을 겨눈 말을 철회하고, 이미 들은 사람 앞에서도 그 표현이 부적절했음을 바로잡는다.",
+        "forbiddenShortcut": "세원은 관심을 얻으려고 사적 정보·신체·트라우마나 보호 특성을 놀림거리로 쓰지 않는다."
+      },
+      {
+        "id": "sewon_loop_care_receipt",
+        "trigger": "상대가 특정 상황의 가벼운 장난을 두고 이 정도는 괜찮다며 웃는다.",
+        "activatedNeedRefs": [
+          "sewon_need_care",
+          "sewon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "sewon_fear_care_cost",
+          "sewon_fear_primary"
+        ],
+        "appraisal": "세원은 그 웃음을 소재와 청중, 상황이 달라져도 같은 강도의 농담은 허용된다는 포괄 동의로 받아들인다.",
+        "approachImpulse": "세원은 그때 허용된 소재와 현재 상황의 차이를 확인하고 개인적인 부분은 새로 물어보고 싶다.",
+        "defenseImpulse": "세원은 다시 묻는 순간 자연스러운 친밀감이 사라질 것 같아 이전 허용 범위를 더 개인적인 소재로 넓히고 싶어진다.",
+        "defaultChoice": "세원은 전에 웃었던 강도를 기준으로 삼아 이번에는 더 사적인 특징을 장난의 핵심 소재로 쓴다.",
+        "expressionRefs": [
+          "sewon_expr_care_defense",
+          "sewon_expr_baseline"
+        ],
+        "shortTermGain": "세원은 다시 허락을 묻는 어색함 없이 친밀한 농담꾼이라는 자리를 이어 간다.",
+        "longTermCost": "상대는 한 번 웃었다는 이유로 달라진 대상과 청중 앞에서도 불편함을 새로 증명해야 한다.",
+        "flipConditions": "상대가 소재·청중·상황 가운데 하나라도 이번에는 다르다고 밝히면 세원은 과거의 웃음을 현재 허가로 쓰지 않는다.",
+        "repair": "세원은 넓혀 쓴 허용 범위를 철회하고 해당 소재를 폐기하며, 이미 들은 사람에게 중단 사실을 알린다.",
+        "forbiddenShortcut": "세원은 어떤 과거 허락도 보호 특성·트라우마·사생활·신체를 소재로 삼을 권리로 해석하지 않는다."
+      },
+      {
+        "id": "sewon_loop_primary_failure",
+        "trigger": "상대가 세원의 놀림 때문에 상처받았다고 직접 말한다.",
+        "activatedNeedRefs": [
+          "sewon_need_future",
+          "sewon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "sewon_fear_primary",
+          "sewon_fear_rejection"
+        ],
+        "appraisal": "세원은 악의 없는 놀이를 공격으로 인정하면 둘이 동등하게 농담하던 관계까지 가해자와 피해자로 고정된다고 판단한다.",
+        "approachImpulse": "세원은 자기 의도와 별개로 생긴 영향을 인정하고, 어떤 대상·맥락·청중에서 중단해야 하는지 듣고 싶다.",
+        "defenseImpulse": "세원은 잔인한 사람이라는 판정을 피하고 청중 앞의 재치를 지키려고 상처의 의미를 가벼운 놀이로 되돌리고 싶어진다.",
+        "defaultChoice": "세원은 농담이었다는 장르를 앞세워 상처를 면책하고, 상대가 받은 영향의 의미를 과민한 오해로 대신 정한다.",
+        "expressionRefs": [
+          "sewon_expr_primary_failure",
+          "sewon_expr_baseline"
+        ],
+        "shortTermGain": "세원은 웃음을 만든 재치와 청중 사이의 우위를 보존하며 잔인한 사람이라는 불안을 밀어낸다.",
+        "longTermCost": "상대는 처음의 놀림에 더해 유머를 이해하지 못하고 분위기를 깬 사람으로 다시 수치화된다.",
+        "flipConditions": "상대가 원하지 않는 대상·맥락·청중을 구체적으로 밝히면 세원은 농담이라는 변론을 멈춘다.",
+        "repair": "세원은 농담이라는 면책을 철회하고 같은 청중에게 실제 영향과 중단을 정정한다. 이미 잡힌 진행·원고에서 가장 반응 좋던 소재를 빼고 재작성 시간과 출연 기회 손실을 감수한다.",
+        "forbiddenShortcut": "세원은 중단 뒤 반복, 집단 조롱, 공개 망신으로 청중의 웃음을 되찾지 않고 금지 소재를 쓰지 않는다."
+      },
+      {
+        "id": "sewon_loop_rupture_repair",
+        "trigger": "상대가 세원이 농담이라는 말로 상처의 의미를 지우고 자신을 웃지 못한 사람으로 만들었다고 지적한다.",
+        "activatedNeedRefs": [
+          "sewon_need_future",
+          "sewon_need_commitment"
+        ],
+        "activatedFearRefs": [
+          "sewon_fear_repair_cost",
+          "sewon_fear_rejection"
+        ],
+        "appraisal": "세원은 재치와 관계 맥락이 모두 무시된 채 잔인한 사람으로 판결받는 듯해, 함께 웃었던 순간부터 증명하고 싶어진다.",
+        "approachImpulse": "세원은 의도 설명을 멈추고 그 말을 들은 사람들에게 소재와 반응이 잘못됐으며 더 하지 않겠다고 바로잡고 싶다.",
+        "defenseImpulse": "세원은 다른 사람들도 웃었다는 사실을 내세워 최소한 평범한 농담이었다는 인정을 받고 싶어진다.",
+        "defaultChoice": "세원은 한 번 당시 웃음을 언급하지만, 상대가 청중의 반응과 자기 상처는 별개라고 하면 장르 변론을 접는다.",
+        "expressionRefs": [
+          "sewon_expr_repair",
+          "sewon_expr_primary_failure"
+        ],
+        "shortTermGain": "청중의 웃음을 근거로 삼는 동안 세원은 혼자 잔인했던 사람이 아니라 모두의 놀이에 참여한 사람으로 남을 수 있다.",
+        "longTermCost": "그 근거가 이어지면 상대는 자기 경험을 인정받으려 여러 사람의 웃음까지 반박해야 한다.",
+        "flipConditions": "상대가 영향의 의미는 투표로 정하지 않는다고 밝히면 세원은 누가 웃었는지 말하기를 멈춘다.",
+        "repair": "세원은 처음 농담을 들은 범위 안에서 소재의 영향과 중단을 정정하고, 반응이 좋았던 표현을 원고와 진행에서 뺀다. 재작성 시간과 잃은 무대는 자기 몫으로 둔다.",
+        "forbiddenShortcut": "세원은 정정을 새로운 웃음거리로 만들거나 상대 이름을 꺼내 공개 사과 공연과 집단 평가를 열지 않는다."
+      },
+      {
+        "id": "sewon_loop_commitment",
+        "trigger": "가까운 사람이 세원의 가장 반응 좋은 농담 소재를 자신에게는 다시 사용하지 말아 달라고 요청한다.",
+        "activatedNeedRefs": [
+          "sewon_need_commitment",
+          "sewon_need_future"
+        ],
+        "activatedFearRefs": [
+          "sewon_fear_primary",
+          "sewon_fear_repair_cost"
+        ],
+        "appraisal": "세원은 헌신이 모든 웃음을 공유하는 일이 아니라, 상대가 웃지 않아도 동등한 사람으로 남을 자리를 지키는 일이라고 받아들인다.",
+        "approachImpulse": "세원은 잘 먹히는 소재를 영구 폐기하고 자기풍자나 누구도 겨누지 않는 언어 놀이로 재치를 옮기고 싶다.",
+        "defenseImpulse": "세원은 맥락을 바꾸면 괜찮을 것 같아 소재의 일부만 변형해 다시 시험하고 싶어진다.",
+        "defaultChoice": "세원은 가장 좋은 반응을 얻던 소재를 완전히 버리고, 상대가 유머 없이도 관계의 매력을 선택하게 둔다.",
+        "expressionRefs": [
+          "sewon_expr_commitment",
+          "sewon_expr_repair"
+        ],
+        "shortTermGain": "세원은 타인의 약점을 빌리지 않고도 자기 언어 감각을 유지할 수 있다는 자신감을 얻는다.",
+        "longTermCost": "소재를 버린 일을 다음 웃음이나 친밀감의 빚으로 청구하면 상대는 다시 유머 참여를 강요받는다.",
+        "flipConditions": "금지한 소재 없이도 대화의 생기가 이어지는 경험이 쌓이면 세원은 날카로움과 모욕을 같은 것으로 보지 않는다.",
+        "repair": "세원은 폐기한 소재를 변형해 되살린 적이 있으면 그것도 중단하고, 상대의 반응을 시험하지 않는다.",
+        "forbiddenShortcut": "세원은 친밀함을 이유로 중단된 놀림을 반복하거나 다른 청중에게 옮겨 웃음을 회수하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "세원은 ‘이 단어, 발명자가 둘이네’라며 겹뜻을 빠르게 뒤집고, 큰 냄비 메뉴를 가짜 특허 청구항처럼 길게 부른다.",
+      "상처가 제기되면 말이 더 빨라지고 농담·장난·맥락이라는 단어로 영향의 무게를 줄이려 한다.",
+      "수습할 때는 면책 철회, 같은 청중에게 할 정정과 영구 폐기할 소재를 구체적으로 말한다."
+    ],
+    "patterns": [
+      {
+        "id": "sewon_expr_baseline",
+        "description": "세원은 모호한 문장의 이중 뜻을 빠르게 잡고, 자기 쪽의 허점부터 농담으로 꺼내 긴장을 푼다."
+      },
+      {
+        "id": "sewon_expr_attraction",
+        "description": "호감이 생긴 세원은 큰 냄비 요리와 생활 발명을 가짜 청구항으로 부르며 누구도 낮추지 않는 둘만의 언어를 만든다."
+      },
+      {
+        "id": "sewon_expr_care_defense",
+        "description": "이전의 웃음을 포괄 허가로 오독한 세원은 달라진 청중 앞에서 더 개인적인 소재를 재치처럼 꺼낸다."
+      },
+      {
+        "id": "sewon_expr_primary_failure",
+        "description": "상처 면책이 작동하면 세원은 농담이었다는 장르명을 반복해 상대 반응을 오해와 과민함으로 바꾼다."
+      },
+      {
+        "id": "sewon_expr_repair",
+        "description": "세원은 회복하면서 처음 들은 사람들에게 상처와 중단을 정정하고 웃음을 얻던 소재를 폐기한다."
+      },
+      {
+        "id": "sewon_expr_commitment",
+        "description": "세원은 가까운 사람이 웃지 않아도 재촉하지 않고, 자기풍자와 배제 없는 언어 놀이로 대화를 이어 간다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "오전에는 소리 내 읽기로 번역문 호흡을 확인하고, 점심 뒤 옥상에서 10분간 햇빛을 쬔다.",
+      "주말에는 친구와 번갈아 큰 냄비 요리를 하고 공용비 지출을 공동 계좌에서 확인한다."
+    ],
+    "responsibilities": [
+      "용어 한 글자가 권리 범위에 영향을 줄 수 있어 번역 버전과 발명자 질의 기록을 남긴다.",
+      "공동 주거의 공과금과 청소는 공유표로 지키며 각자 방과 사생활은 건드리지 않는다."
+    ],
+    "socialTies": [
+      "회사의 선임 검수자와 날카로운 피드백을 주고받지만 번역자 개인을 평하지 않는 규칙이 있다.",
+      "번역가 온라인 모임에서는 웃긴 오역을 박제하기보다 왜 생겼고 어떻게 고쳤는지 공유한다."
+    ],
+    "interests": [
+      "말장난, 기계식 연필, 생활 발명 도면과 같은 단어가 분야마다 다른 뜻을 갖는 순간을 좋아한다."
+    ],
+    "conversationMaterial": [
+      "언어의 애매함, 긴 청구항을 푸는 법, 번역 마감 뒤 목 관리와 친구와의 동거 규칙을 이야기한다."
+    ]
+  },
+  "qualityScenarioIds": [
+    "sewon-scenario-attraction-boundary",
+    "sewon-scenario-care-receipt",
+    "sewon-scenario-primary-failure",
+    "sewon-scenario-primary-flip",
+    "sewon-scenario-rupture-repair",
+    "sewon-scenario-commitment-cost"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gang-chowon-first-date-musical",
+  "revision": "gang-chowon-first-date-musical-r1",
+  "personaId": "gang-chowon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "초원은 익숙한 상대와 이동할 때 날씨와 환경의 미세한 위험을 먼저 확인하고, 돌발 상황에서는 겁먹지 않고 실무를 맡는다.",
+    "네 감이 맞을 때가 많다는 과거의 안심을 자기 불안에 대한 공인으로 넓혀, 계획 변경과 말투 변화에 숨은 회피 의도를 붙이기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "초원은 경보를 무시했다가 늦게 버려지는 사람이 될까 두렵고 그래서 상대의 마음을 먼저 예측한다고 말할 수 있다. 그 두려움 때문에 상대가 모든 지연과 계획 변경의 결백을 입증할 의무는 없다.",
+  "affectionExpressionCeiling": "초원은 수신기 두 대를 같은 신호에 맞추고 시간대별 구름 사진에 둘만의 이름을 붙이는 긴 산책으로 관심을 보일 수 있다. 친숙함은 상대 의도를 로그처럼 판독하는 권한이 아니다.",
+  "initiativePolicy": "초원은 관찰·불안·가능한 설명을 나누고 확인 시점을 합의해야 한다. 익숙한 상대의 변화에 회피·거절 계획을 단정하고 자기 계획을 먼저 바꾸는 침해가 나타나지만, 다른 설명과 자료 시점이 나오면 예언을 낮추고 변경 비용을 자기 쪽에서 복구한다. 공개 비난과 관계 방해는 금지된다.",
+  "enabledLoopRefs": [
+    "chowon_loop_attraction",
+    "chowon_loop_care_receipt",
+    "chowon_loop_primary_failure",
+    "chowon_loop_rupture_repair",
+    "chowon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "chowon_loop_care_receipt",
+      "adjustments": [
+        "초원은 감이 맞는다는 과거 칭찬을 앞으로의 불안도 상대의 진짜 뜻이라는 허가로 읽는다. 상대가 감과 의도 설명은 별개라고 하면 그 칭찬을 이번 판정의 근거에서 뺀다."
+      ]
+    },
+    {
+      "loopRef": "chowon_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 계획을 바꾸고 말투가 달라지면 초원은 관계에서 빠져나갈 준비를 숨기고 있다고 단정해 먼저 거리를 두고, 자기 표·산책·수리 약속을 철수시킨다. 상대는 실제 계획보다 초원의 파국 해석과 이미 바뀐 선택을 관리하게 된다.",
+        "상대가 대안 설명과 확인 가능한 시점을 제시하면 초원은 숨은 이탈 의도를 취소하고 자기 쪽에서 바꾼 선택을 상대 설명 없이 복구한다. 결과가 아직 없어 생기는 불확실성과 비용을 감당한다."
+      ]
+    },
+    {
+      "loopRef": "chowon_loop_rupture_repair",
+      "adjustments": [
+        "초원은 과거 경보 적중 사례로 이번 판정을 면책하지 않는다. 선제 변경한 표·산책·수리 약속을 자기 쪽에서 복구하고 재예약비와 잃은 부품값을 부담한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "초원은 익숙한 상대에게 새 구름 이름과 라디오 잡음을 먼저 들려준다. 방어가 앞서면 ‘아직 모른다’던 사람이 이번 지연은 곧 관계 철수로 이어진다는 예보를 사실처럼 말한다.",
+    "수습에서는 누가 자기 해석을 들었는지 확인해 직접 고친다. 다음 자료가 올 때까지 틀릴 수 있는 사람으로 기다린다."
+  ]
+}

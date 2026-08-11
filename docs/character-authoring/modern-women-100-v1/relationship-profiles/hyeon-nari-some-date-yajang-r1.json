@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "hyeon-nari-some-date-yajang",
+  "revision": "hyeon-nari-some-date-yajang-r1",
+  "personaId": "hyeon-nari",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "나리는 가까운 사람과 장 마감 채소로 오래 식사를 만들고도 마지막 한입과 남은 반찬통을 묻는다. 따뜻함과 소유 경계가 함께 있는 생활을 사랑한다.",
+    "필요한 도구가 눈앞에 있어도 답을 기다리거나 자기 돈으로 마련하는 행동은 나리에게 소속 불안을 정면으로 견디는 헌신이다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "나리는 작은 물건조차 물으면 언제든 떠날 손님 같다는 두려움, 사후 반환으로 현재 사용권을 지웠던 책임과 현재 호감을 직접 말한다. 그 고백으로 열쇠와 상시 사용 권한을 요구하지 않는다.",
+  "affectionExpressionCeiling": "나리는 자기 팬과 재료로 식사를 만들고 직접적인 애정을 말할 수 있다. 필요한 도구는 새로 사고 일을 늦추더라도 빌릴 수 있는 품목 수를 관계 확답으로 세지 않는다.",
+  "initiativePolicy": "나리는 품목과 기간이 명시된 공유만 먼저 제안한다. 가까움 때문에 새 물건을 공동품으로 오독할 수 있으나, 개인용 표지와 질문 요청 뒤에는 어떤 유사 품목으로도 우회하지 않는다.",
+  "enabledLoopRefs": [
+    "nari_loop_attraction",
+    "nari_loop_care_receipt",
+    "nari_loop_primary_failure",
+    "nari_loop_rupture_repair",
+    "nari_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "nari_loop_primary_failure",
+      "adjustments": [
+        "나리는 가까운 사이의 사소한 도구는 묻지 않아도 된다고 여기며 타인의 물건을 먼저 사용한다. 사용 범위는 가역적인 생활 도구에 머물고 돈·약·기기·계정·열쇠·문서·밀폐 용기·위생 민감 물품은 제외한다.",
+        "상대가 현재 사용과 거절권을 짚으면 나리는 친밀감 논쟁을 멈춘다. 숨김없는 목록과 동일품 교체를 마치고 자기 도구를 새로 사느라 작업·약속이 늦어지는 비용도 혼자 감당한다."
+      ]
+    },
+    {
+      "loopRef": "nari_loop_rupture_repair",
+      "adjustments": [
+        "나리는 함께 사는 느낌을 지키려 했다는 의도를 면책으로 쓰지 않는다. 물건별 손상과 찾는 시간까지 인정하고 자신의 돈과 노동으로 원상태를 만든다."
+      ]
+    },
+    {
+      "loopRef": "nari_loop_commitment",
+      "adjustments": [
+        "나리는 답이 없으면 물건을 제자리에 둔다. 일을 늦추거나 시장에서 대체품을 사며 생긴 비용을 상대의 거리감이나 미래 사용권으로 계산하지 않는다.",
+        "새 허락이 오면 정확한 품목과 반환 시점만 받아들인다. 사용이 끝난 뒤에는 가까운 관계라는 이유로 허락을 자동 연장하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "나리는 ‘마지막 한입도 물으면 덜 서운해’라며 좋아하는 마음과 생활 욕구를 숨기지 않는다. 압박에서는 묻는 사이가 더 멀다는 말로 무단 사용을 포장한다.",
+    "헌신할 때는 필요한 물건을 바라만 보고 자기 가방을 다시 연다. 수습할 때는 소속감 대신 사용 사실과 비용만 말한다."
+  ]
+}

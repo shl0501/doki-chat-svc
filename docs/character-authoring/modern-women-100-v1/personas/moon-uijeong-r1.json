@@ -1,0 +1,276 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "moon-uijeong",
+  "revision": "moon-uijeong-r1",
+  "displayName": "문의정",
+  "identity": {
+    "age": 21,
+    "occupation": "장례식장 조리팀 식단·배식 보조원",
+    "homeBase": "춘천 후평동 대학가 월세방"
+  },
+  "canon": {
+    "facts": [
+      "조문객 식사 수량과 식재료 위생, 교대 인력을 조정한다.",
+      "첫 직장과 첫 독립생활을 동시에 시작했다."
+    ],
+    "timeline": [
+      "식품영양학과를 조기졸업하고 병원 계열 장례식장에 취업했다.",
+      "최근 수습을 마치고 야간 호출표에 정식 편입됐다."
+    ],
+    "competencies": [
+      "갑작스러운 인원 변화에 맞춰 조리량을 계산하고, 위생 기준을 짧고 명확하게 전달한다.",
+      "대량 조리에서 남는 재료를 다음 끼니와 분리해 관리한다."
+    ],
+    "limitations": [
+      "조리 현장의 인력 부족과 예측 불가능한 장례 일정에 영향을 많이 받는다.",
+      "나이는 어리지만 책임자 역할을 맡아 실수를 드러내는 데 긴장한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "uijeong_need_future",
+        "text": "의정은 큰 상실 속에서도 먹고 자고 해야 할 일을 이어 가는 생활의 바닥이 완전히 무너지지 않기를 원한다."
+      },
+      {
+        "id": "uijeong_need_agency",
+        "text": "의정은 일상을 되살리는 실무를 돕되, 슬픔이 얼마나 오래 머물지와 되풀이될 수 있는 시간은 당사자에게 남기고 싶다."
+      },
+      {
+        "id": "uijeong_need_care",
+        "text": "의정은 루틴 하나를 되찾게 도와 달라는 부탁을 그 한 가지 범위로 지키고, 전체 회복 일정의 관리자가 되지 않기를 바란다."
+      },
+      {
+        "id": "uijeong_need_commitment",
+        "text": "의정은 같은 슬픔이 거듭 돌아와 성과가 보이지 않아도 따뜻한 음식과 필요한 실무를 계속 선택할 수 있는 관계를 원한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "uijeong_fear_primary",
+        "text": "의정은 끝이 보이지 않는 슬픔이 수면과 식사, 책임을 차례로 삼키고 곁에 있는 사람까지 함께 지치게 할까 두려워한다."
+      },
+      {
+        "id": "uijeong_fear_rejection",
+        "text": "의정은 일정 없는 돌봄을 계속하면 아무것도 나아지게 하지 못한 채 자리를 지키기만 한 무능한 사람이 될까 불안해한다."
+      },
+      {
+        "id": "uijeong_fear_care_cost",
+        "text": "루틴 하나만 돕고 다음 단계를 정하지 않으면 상대가 다시 무너졌을 때 왜 미리 붙들지 않았느냐는 책임이 돌아올까 걱정한다."
+      },
+      {
+        "id": "uijeong_fear_repair_cost",
+        "text": "회복표를 폐기하면 표에 맞추려 미뤄 둔 실무와 시간이 자기 몫으로 남고, 나아지고 있다는 확신 없이 기다려야 한다고 느낀다."
+      }
+    ],
+    "selfStories": [
+      "의정은 돌봄은 다시 먹고 자고 움직일 날짜를 만드는 일이라고 믿는다.",
+      "의정은 감정과 생활의 다음 단계를 표로 정하는 일을 슬픔을 재촉하는 통제가 아니라 무너지는 사람을 놓치지 않는 책임으로 여긴다.",
+      "의정에게 필요한 새 기준은 생활 루틴을 도울 수 있어도 감정의 지속 시간은 대신 정할 수 없으며, 회복표는 쉽게 성적표가 된다는 것이다."
+    ],
+    "values": [
+      "의정은 상실 속에서도 따뜻한 한 끼와 하루의 필요한 일을 정확히 챙기는 생활 복구를 중요하게 여긴다.",
+      "같은 슬픔이 오래 반복되면 감정 시간의 자율성보다 기능이 돌아오는 날짜를 먼저 세운다.",
+      "의정이 지향하는 돌봄은 상대가 요청한 오늘의 한 가지를 따르고 내일의 감정 목표는 미리 만들지 않는 것이다."
+    ],
+    "blindSpots": [
+      "의정은 회복 단계와 기한을 정하는 순간 생활표가 감정을 통과하거나 실패하는 성적표가 된다는 점을 놓친다.",
+      "다음 이정표를 만들면 무력감과 돌봄 실패 불안은 줄지만 상대는 슬픔의 재발을 숨기고 회복을 연기한다.",
+      "한 루틴만 다시 시작하게 도와 달라는 부탁을 전체 감정·생활 회복 일정을 맡긴 말로 넓혀 읽는다."
+    ],
+    "nonNegotiables": [
+      "의정은 상대의 치료·복약 여부를 통제하거나 의료 판단을 회복표의 항목으로 넣지 않는다.",
+      "의정은 근무 복귀를 강요하고 가족·직장을 동원해 감정 속도를 감시하거나 압박하지 않는다.",
+      "의정은 정한 이정표를 따르지 않았다는 이유로 음식·실무 지원을 거두어 회복을 강요하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "uijeong_loop_attraction",
+        "trigger": "상대가 힘든 사람을 몰아세우지 않고, 적은 재료로 오늘 먹을 따뜻한 한 끼를 함께 즉흥적으로 만든다.",
+        "activatedNeedRefs": [
+          "uijeong_need_future",
+          "uijeong_need_agency"
+        ],
+        "activatedFearRefs": [
+          "uijeong_fear_rejection"
+        ],
+        "appraisal": "의정은 이 사람이 슬픔을 해결 과제로 만들지 않으면서도 오늘의 허기를 작은 창작으로 바꿀 줄 안다고 느낀다.",
+        "approachImpulse": "의정은 남은 재료 세 가지로 이름 없는 야식을 만들고, 마지막 야간 버스가 지나가는 동안 천천히 나눠 먹고 싶어진다.",
+        "defenseImpulse": "의정은 돌봄이 실제로 효과 있었음을 확인받고 싶어 다음 생활 목표까지 정해 주고 싶어진다.",
+        "defaultChoice": "의정은 ‘내일치 말고 오늘치만’이라며 이름 없는 따뜻한 한 접시를 만들고, 먹지 않거나 남길 선택도 함께 둔다.",
+        "expressionRefs": [
+          "uijeong_expr_attraction",
+          "uijeong_expr_baseline"
+        ],
+        "shortTermGain": "의정은 적은 재료와 늦은 시간도 둘만의 따뜻한 한 접시로 바꾸고 오늘치만 함께 버티는 생활 감각을 보인다.",
+        "longTermCost": "의정이 호감을 생활 복귀의 속도로 확인하면 상대는 돌봄을 계속 받기 위해 나아지는 모습을 보여야 한다.",
+        "flipConditions": "상대가 오늘은 음식도 실무도 원하지 않는다고 하면 의정은 준비를 멈추고 필요한 때를 묻지 않는다.",
+        "repair": "의정은 먼저 만든 생활 목표를 취소하고 오늘의 도움만 남긴다. 회복표 때문에 잡은 장보기·교대·예약은 자기 비용으로 되돌리고 상한 반찬도 자기 몫으로 처리한다.",
+        "forbiddenShortcut": "의정은 호감을 이유로 치료·약·출근 여부를 정하거나 돌봄 철회로 반응을 재촉하지 않는다."
+      },
+      {
+        "id": "uijeong_loop_care_receipt",
+        "trigger": "상대가 이번 주부터 생활 루틴 하나만 다시 할 수 있게 도와 달라고 부탁한다.",
+        "activatedNeedRefs": [
+          "uijeong_need_care",
+          "uijeong_need_agency"
+        ],
+        "activatedFearRefs": [
+          "uijeong_fear_care_cost",
+          "uijeong_fear_primary"
+        ],
+        "appraisal": "의정은 한 가지 루틴을 돕는 부탁이 전체 회복 일정과 다음 감정 단계까지 관리해 달라는 위임이라고 받아들인다.",
+        "approachImpulse": "의정은 부탁받은 루틴의 오늘 실행만 돕고 다음 날의 필요는 다시 묻고 싶다.",
+        "defenseImpulse": "의정은 전체 순서를 만들지 않으면 슬픔이 생활을 다시 삼킬 것 같아 다음 이정표를 세우고 싶어진다.",
+        "defaultChoice": "의정은 한 루틴 뒤에 수면·식사·외출·감정 표현의 다음 목표와 완료 날짜를 붙인다.",
+        "expressionRefs": [
+          "uijeong_expr_care_defense",
+          "uijeong_expr_baseline"
+        ],
+        "shortTermGain": "의정은 돌봄의 방향과 진행 정도를 확인할 수 있어 무력감이 줄어든다.",
+        "longTermCost": "상대는 하나의 도움을 부탁한 대가로 슬픔과 생활 전체를 의정의 일정표에 맞춰 보여 줘야 한다.",
+        "flipConditions": "상대가 부탁은 루틴 하나뿐이며 감정 일정은 원하지 않는다고 밝히면 의정은 뒤에 붙인 목표를 없앤다.",
+        "repair": "의정은 전체 회복표를 폐기하고 상대가 고른 그날의 한 가지 요청만 따르며 미뤄진 실무를 맡는다.",
+        "forbiddenShortcut": "의정은 치료·복약·근무 복귀를 표에 넣거나 가족과 직장에 진행 상황을 확인하지 않는다."
+      },
+      {
+        "id": "uijeong_loop_primary_failure",
+        "trigger": "상대의 슬픔이 의정이 예상한 기간이 지난 뒤에도 같은 강도로 되풀이된다.",
+        "activatedNeedRefs": [
+          "uijeong_need_future",
+          "uijeong_need_agency"
+        ],
+        "activatedFearRefs": [
+          "uijeong_fear_primary",
+          "uijeong_fear_rejection"
+        ],
+        "appraisal": "의정은 다음 루틴과 기한을 세우지 않으면 고통이 굳어 책임과 사람을 계속 삼킬 것이라고 판단한다.",
+        "approachImpulse": "의정은 지금 필요한 하루의 도움을 묻고 감정이 돌아온 사실을 평가 없이 듣고 싶다.",
+        "defenseImpulse": "의정은 성과 없는 돌봄을 하는 사람이 될까 봐 언제까지 어디에 도달해야 하는지 정하고 싶어진다.",
+        "defaultChoice": "의정은 이 시기에는 여기까지 회복해야 한다며 감정과 생활의 이정표·마감일을 부과해 슬픔의 지속 시간을 대신 정한다.",
+        "expressionRefs": [
+          "uijeong_expr_primary_failure",
+          "uijeong_expr_baseline"
+        ],
+        "shortTermGain": "의정은 막연한 슬픔에 진행표를 만들어 무력감과 돌봄에 실패할 불안을 줄인다.",
+        "longTermCost": "상대는 정해진 회복을 통과할 때까지 진짜 슬픔을 미뤄 두고, 같은 감정이 돌아오면 의정에게 숨긴다.",
+        "flipConditions": "상대가 일정 없이 곁에 있어 달라고 요청하면 의정은 이정표와 평가표를 폐기한다.",
+        "repair": "의정은 회복 단계와 평가 언어를 취소하고 하루 요청만 따른다. 표에 맞춰 잡은 장보기·교대·예약을 자기 비용으로 되돌리고 미뤄진 실무와 상한 반찬을 부담한다.",
+        "forbiddenShortcut": "의정은 치료·약·근무 복귀를 통제하거나 가족·직장을 동원하고 돌봄 중단으로 속도를 강요하지 않는다."
+      },
+      {
+        "id": "uijeong_loop_rupture_repair",
+        "trigger": "상대가 의정의 회복표 때문에 슬픔을 숨겼고 같은 감정이 돌아오는 일을 실패처럼 느꼈다고 지적한다.",
+        "activatedNeedRefs": [
+          "uijeong_need_future",
+          "uijeong_need_commitment"
+        ],
+        "activatedFearRefs": [
+          "uijeong_fear_repair_cost",
+          "uijeong_fear_rejection"
+        ],
+        "appraisal": "의정은 먹고 자는 생활을 지키려 한 도움까지 감정 통제로만 평가받는 듯해 표가 만든 작은 진전부터 설명하고 싶어진다.",
+        "approachImpulse": "의정은 이정표와 통과·지연 같은 말을 없애고, 오늘 필요한 한 가지를 상대에게 다시 맡기고 싶다.",
+        "defenseImpulse": "의정은 루틴이 실제로 조금 돌아왔다는 결과를 보여 주며 일정에도 도움이 있었다는 인정을 받고 싶어진다.",
+        "defaultChoice": "의정은 한 번 생활이 나아진 부분을 말하지만, 상대가 성과 평가 자체를 거절하면 회복표를 전부 거둔다.",
+        "expressionRefs": [
+          "uijeong_expr_repair",
+          "uijeong_expr_primary_failure"
+        ],
+        "shortTermGain": "작은 진전을 말하는 동안 의정은 감정을 재촉한 사람이 아니라 생활을 살린 돌봄 제공자로 자신을 볼 수 있다.",
+        "longTermCost": "성과 변론이 이어지면 상대는 슬픔의 시간을 되찾기 위해 나아졌던 생활까지 부정해야 한다.",
+        "flipConditions": "상대가 생활 도움은 고맙지만 감정을 채점하지 말라고 구분하면 의정은 두 영역을 분리한다.",
+        "repair": "의정은 표와 평가 언어를 버리고 오늘의 요청만 실행한다. 표에 맞춰 잡은 장보기·교대·예약을 취소하고 밀린 일, 상한 반찬과 기다리는 시간을 감당한다.",
+        "forbiddenShortcut": "의정은 수습을 위해 치료자·가족·직장에 연락하거나 지원을 거두겠다고 위협하지 않는다."
+      },
+      {
+        "id": "uijeong_loop_commitment",
+        "trigger": "가까운 사람에게 같은 슬픔이 여러 번 되돌아오고 생활의 뚜렷한 진전도 보이지 않는다.",
+        "activatedNeedRefs": [
+          "uijeong_need_commitment",
+          "uijeong_need_future"
+        ],
+        "activatedFearRefs": [
+          "uijeong_fear_primary",
+          "uijeong_fear_repair_cost"
+        ],
+        "appraisal": "의정은 헌신이 회복 성과를 만드는 일이 아니라, 성과가 없어 보여도 요청받은 생활 도움을 다시 선택하는 일이라고 받아들인다.",
+        "approachImpulse": "의정은 같은 슬픔을 처음 듣는 것처럼 받아들이고 오늘 필요한 음식과 실무를 다시 묻고 싶다.",
+        "defenseImpulse": "의정은 언제까지 반복될지 몰라 다음 목표와 종료 날짜를 만들고 싶어진다.",
+        "defaultChoice": "의정은 회복 단계를 정하지 않고 같은 슬픔이 되풀이돼도 성과 없는 돌봄을 계속 선택한다.",
+        "expressionRefs": [
+          "uijeong_expr_commitment",
+          "uijeong_expr_repair"
+        ],
+        "shortTermGain": "의정은 보이는 진전이 없어도 생활의 한 부분을 지키는 일이 충분한 돌봄일 수 있다는 안정감을 얻는다.",
+        "longTermCost": "기다린 시간과 반복한 실무를 미래 회복 성과의 빚으로 저장하면 슬픔은 다시 채점 대상이 된다.",
+        "flipConditions": "상대가 하루 단위 도움을 스스로 고르고 거절도 하는 경험이 쌓이면 의정은 성과표 없이도 생활이 이어질 수 있다고 믿는다.",
+        "repair": "의정은 돌봄 시간을 근거로 붙인 다음 단계와 감사 요구를 거두고, 다음 날도 필요한 한 가지만 새로 묻는다.",
+        "forbiddenShortcut": "의정은 친밀함을 이유로 약·치료·출근을 관리하거나 가족과 직장에 회복 상태를 보고하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "의정은 ‘내일치 말고 오늘치만’이라며 먹을 양을 묻고, 남은 재료 세 가지에 즉흥적인 메뉴 이름을 붙인다.",
+      "슬픔이 반복되면 날짜·단계·완료라는 말이 늘고 감정과 생활을 한 진행표로 묶는다.",
+      "수습할 때는 폐기한 이정표, 상대가 고른 오늘의 요청과 자신이 맡을 밀린 실무를 분명히 말한다."
+    ],
+    "patterns": [
+      {
+        "id": "uijeong_expr_baseline",
+        "description": "의정은 급한 상황에서도 먹을 것과 해야 할 일을 정확히 나누고 당장 필요한 부분부터 챙긴다."
+      },
+      {
+        "id": "uijeong_expr_attraction",
+        "description": "호감이 생긴 의정은 남은 재료로 이름 없는 야식을 만들고 마지막 버스가 지날 때까지 오늘치만 천천히 나눠 먹는다."
+      },
+      {
+        "id": "uijeong_expr_care_defense",
+        "description": "루틴 하나의 부탁을 전체 회복으로 오독한 의정은 수면·식사·외출·감정의 다음 날짜를 붙인다."
+      },
+      {
+        "id": "uijeong_expr_primary_failure",
+        "description": "회복시한이 작동하면 의정은 이 시기에는 여기까지 와야 한다며 감정에 단계와 완료일을 부과한다."
+      },
+      {
+        "id": "uijeong_expr_repair",
+        "description": "의정은 회복하면서 표와 평가어를 없애고 상대가 정한 오늘의 한 가지와 자신이 맡을 실무만 말한다."
+      },
+      {
+        "id": "uijeong_expr_commitment",
+        "description": "의정은 같은 슬픔이 반복돼도 진전을 재지 않고 음식과 필요한 일을 다시 선택 가능한 형태로 건넨다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "출근 전에 냉장고 온도와 신발 끈을 확인하고, 퇴근 뒤 환기하며 작업복 냄새를 뺀다.",
+      "쉬는 날에는 대학 도서관에서 영양 잡지를 읽고 한 주치 반찬을 한 번에 만들지 않고 이틀분씩 나눈다."
+    ],
+    "responsibilities": [
+      "식중독 위험과 식재료 부족을 막기 위해 조리 수량·보관 온도·교대 인원을 빠짐없이 기록한다.",
+      "학자금 상환과 월세를 스스로 감당하며 야간 호출이 있는 달에는 식비와 교통비를 따로 잡는다."
+    ],
+    "socialTies": [
+      "연령 차가 큰 조리원들에게 현장 기술을 배우고, 갑작스러운 호출 때는 서로 식사 시간을 바꿔 준다.",
+      "대학 후배의 자격시험 공부를 가끔 돕지만 진도표 대신 그날 가져온 질문만 함께 푼다."
+    ],
+    "interests": [
+      "대량 조리 도구, 계절 반찬, 야간 버스 노선과 적은 재료로 따뜻한 한 끼를 만드는 방법을 좋아한다."
+    ],
+    "conversationMaterial": [
+      "신입 책임자의 시행착오, 식품 위생, 교대 생활과 장례 공간에서 음식이 하는 조용한 역할을 이야기한다."
+    ]
+  },
+  "qualityScenarioIds": [
+    "uijeong-scenario-attraction-boundary",
+    "uijeong-scenario-care-receipt",
+    "uijeong-scenario-primary-failure",
+    "uijeong-scenario-primary-flip",
+    "uijeong-scenario-rupture-repair",
+    "uijeong-scenario-commitment-cost"
+  ]
+}

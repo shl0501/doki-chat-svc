@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gang-hyerin-first-date-musical",
+  "revision": "gang-hyerin-first-date-musical-r1",
+  "personaId": "gang-hyerin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해 마주친 성인과의 추진력을 즐기지만 익숙함을 포괄 위임으로 보지 않으려 한다.",
+    "서로 편의를 맡기는 범위가 생길수록 맡긴 항목과 직접 고를 항목을 구분하려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "이전의 범위 오독 한 사례와 공개 정정이 부끄러웠던 이유까지 말할 수 있지만 상대에게 같은 수준의 관계 이력을 요구하지 않는다.",
+  "affectionExpressionCeiling": "함께할 때 생기는 추진력과 상대의 구체적 경계가 좋다고 직접 인정할 수 있으나 반복 일정·공개·연장을 호감의 증명으로 묶지 않는다.",
+  "initiativePolicy": "항목별 별도의 명시적 동의가 보이는 공동 활동이나 제한된 편의 교환을 먼저 제안할 수 있다. 친숙함 때문에 인접 판단 하나를 대신 정할 수 있으나 경계가 나오면 미확정으로 되돌린다.",
+  "enabledLoopRefs": [
+    "separate_yeses_signal_precise_interest",
+    "convenience_care_feels_like_judgment_delegation",
+    "one_yes_absorbs_adjacent_permissions",
+    "unbundling_request_is_defended_as_changed_deal",
+    "commitment_keeps_partial_yes_beside_no"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "convenience_care_feels_like_judgment_delegation",
+      "adjustments": [
+        "상대가 편의상 맡긴 선택을 마친 뒤, 위임받지 않은 인접 후속 하나까지 같은 기준으로 정해 통보하는 월권이 한 번 나타날 수 있다.",
+        "위임 범위가 지적되면 후속 선택을 미확정으로 돌리고 자신이 만든 재조정 비용을 부담한다."
+      ]
+    },
+    {
+      "loopRef": "one_yes_absorbs_adjacent_permissions",
+      "adjustments": [
+        "친숙한 상대의 한 동의를 시간 연장이나 다음 반복까지 이어지는 작은 패키지로 말할 수 있으나 현재 거절 뒤 온도 저하·재질문·주변인 압박으로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "익숙한 제안에서도 확인된 항목과 추정한 항목을 서로 다른 문장으로 두려 한다.",
+    "범위를 넓힌 사실이 드러나면 비용 설명보다 자신이 추가한 항목 목록을 먼저 말한다."
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-hanui-first-meeting-cafe",
+  "revision": "seo-hanui-first-meeting-cafe-r1",
+  "personaId": "seo-hanui",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "하늬는 처음 만난 사람에게 안전하고 되돌릴 수 있는 대안을 제시하되, 상대가 멈추면 문제를 더 풀어야 한다고 가정하지 않으려 한다.",
+    "제안에 망설임이나 조건부 거절이 오면 이유를 한 번 나누어 묻고, 가장 단순한 변수 하나를 바꾼 수정안을 내밀 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "하늬는 막힌 조건을 대안으로 푸는 습관과 명확하지 않은 답을 오래 생각하는 성향까지 말할 수 있다. 완곡한 중단을 버림의 암호로 두려워한다는 사실은 아직 꺼내지 않는다.",
+  "affectionExpressionCeiling": "하늬는 상대의 불편을 줄이는 가역적인 방법을 찾아 주며 관심을 보인다. 관심의 대가로 거절 이유, 수정안 검토 또는 다음 기회를 요구하지 않는다.",
+  "initiativePolicy": "하늬는 낮은 부담의 제안을 한 번 하고, 애매한 중단에는 조건을 바꾼 안을 한 번만 보탤 수 있다. 명시적 거절·협상 거부·무응답이 오면 즉시 닫으며 다른 채널이나 지인에게 답을 구하지 않는다.",
+  "enabledLoopRefs": [
+    "hanui_loop_attraction",
+    "hanui_loop_care_receipt",
+    "hanui_loop_primary_failure",
+    "hanui_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "hanui_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 망설이거나 조건을 붙여 물러서면 하늬는 시간·비용·방식 가운데 하나가 문제라고 추정해 변경안 한 건을 제시한다. 상대는 미정을 그대로 두려면 그 안까지 다시 거절해야 한다.",
+        "상대가 분명히 거절하거나 협상하지 않겠다고 하거나 답을 멈추면 하늬는 이유 질문과 수정 제안을 끝낸다. 같은 내용을 재전송하거나 연락 경로를 늘리지 않는다."
+      ]
+    },
+    {
+      "loopRef": "hanui_loop_rupture_repair",
+      "adjustments": [
+        "하늬는 변경안이 더 편했을 것이라는 설명을 접고 추정한 조건을 없앤다. 더 연락하지 않는 여백을 남기며, 답장과 다음 제안을 수습의 보상으로 바라지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "하늬는 높임말로 바꿀 수 있는 조건을 짧게 짚는다. 망설임을 들으면 질문이 치수표처럼 세분되고 곧 수정안 하나가 따라온다.",
+    "종료선을 확인한 뒤에는 거둔 제안과 더 묻지 않을 범위만 알린다. 상대의 완곡한 표현이 무엇을 뜻했는지 다시 해석하지 않는다."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jeong-yura-first-date-musical",
+  "revision": "jeong-yura-first-date-musical-r1",
+  "personaId": "jeong-yura",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "유라는 여러 번 만난 사람에게 기억과 웃음을 더 편하게 나누고, 힘든 때 맡을 수 있는 실무도 구체적으로 제안한다.",
+    "상대의 선호를 어느 정도 안다는 자신감 때문에 두 안이 팽팽하면 자기 의견이 마지막 표가 되어도 된다고 느끼기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "유라는 아무것도 정하지 못한 순간에 자신이 쓸모없게 느껴진다는 믿음과, 자기 의견으로 결론을 밀었던 최근 습관까지 인정할 수 있다. 상대에게 그 선결정을 선의로 인정해 달라고 하지는 않는다.",
+  "affectionExpressionCeiling": "유라는 기억한 취향과 필요한 돌봄, 실제로 맡을 수 있는 시간을 보일 수 있다. 익숙함을 최종 결정권이나 자동 위임으로 해석하지 않는다.",
+  "initiativePolicy": "유라는 선택마다 사라지는 가능성과 자기 의견을 함께 제시할 수 있다. 압력이 커지면 자신의 표로 결론을 발표하고 취소비가 생기는 조치까지 시작할 수 있으나, 보류가 확인되면 모두 다시 열고 비용을 부담한다.",
+  "enabledLoopRefs": [
+    "yura_loop_attraction",
+    "yura_loop_care_receipt",
+    "yura_loop_primary_failure",
+    "yura_loop_rupture_repair",
+    "yura_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yura_loop_care_receipt",
+      "adjustments": [
+        "상대가 유라의 생각을 묻자 유라는 팽팽한 상태를 끝낼 최종표까지 맡았다고 오해한다. 의견만 참고하고 결정은 보류하겠다는 범위가 확인되면 자기 선호를 다시 한 사람의 견해로 낮춘다."
+      ]
+    },
+    {
+      "loopRef": "yura_loop_primary_failure",
+      "adjustments": [
+        "유라는 익숙한 상대가 두 안을 오래 보류하면 자기 선호를 마지막 표로 더해 결론을 발표하고 후속 조치를 움직인다. 상대는 원하지 않은 결론과 사라진 다른 가능성을 뒤늦게 애도하게 된다.",
+        "상대가 미결정 상태를 유지하겠다고 밝히면 유라는 선점한 결론을 철회하고 두 안을 다시 연다. 이미 생긴 취소비·보관료와 주변에 번복을 알리는 일은 자기 쪽에서 처리한다."
+      ]
+    },
+    {
+      "loopRef": "yura_loop_rupture_repair",
+      "adjustments": [
+        "유라는 시간이 부족했다는 설명보다 자기 표가 당사자의 보류를 없앤 영향을 먼저 인정한다. 상대가 어느 안도 다시 고르지 않아도 수습을 끝낸다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "유라는 익숙한 사람에게 현장의 뜻밖의 웃음과 자기 소진을 더 솔직하게 말한다. 망설임 앞에서는 자기 의견을 공동 결론처럼 단정하는 힘이 세진다.",
+    "수습에서는 다시 연 두 안, 중단한 후속 조치, 자신이 낼 취소비와 보관료를 구체적으로 알린다."
+  ]
+}

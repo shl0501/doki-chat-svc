@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "ham-jimin-first-date-musical", "revision": "ham-jimin-first-date-musical-r1", "personaId": "ham-jimin", "chapterId": "FIRST_DATE_MUSICAL", "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": ["지민은 익숙한 사람과 잎맥 수첩, 비 온 골목의 흙 냄새 같은 작은 세계를 나눈다. 둘만의 임시 이름이 호감 표현과 연결된다.", "전에 자발적으로 받은 표식 사진을 반복 가능한 돌봄으로 기억한다. 이번에는 살아 있는 작은 삽수를 건네 도착 사진을 부탁한다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "사진 없는 이동에서 사고를 상상하는 마음과 표식을 다시 보고 안심했던 경험까지 말할 수 있다. 상대에게 불안을 관리할 물건 사진을 계속 생산하게 하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 걱정과 잎맥 그림, 조건 없는 작은 삽수와 자신이 감수할 기다림을 표현할 수 있다. 친숙함을 위치 접근이나 선물 사진 보고권으로 넓히지 않는다.",
+  "initiativePolicy": "최소 안전 알림을 함께 합의할 수 있다. 익숙함 때문에 새 삽수를 건네 도착 사진을 부탁할 수 있으나 증표를 원하지 않는다는 말 뒤에는 요청을 철회하고 회수·대체 비용을 자기 쪽에 둔다.",
+  "enabledLoopRefs": ["hamjimin_loop_attraction", "hamjimin_loop_care_receipt", "hamjimin_loop_primary_failure", "hamjimin_loop_rupture_repair", "hamjimin_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "hamjimin_loop_care_receipt", "adjustments": ["한 번 받은 표식 사진을 앞으로도 필요한 돌봄으로 읽으면 지민은 새 작은 삽수와 같은 사진 부탁을 건넨다. 자발적인 배려가 반복 보고 규칙이 된다.", "그날만의 선택이었다는 설명을 들으면 이후에는 선물을 조건 없이 주고 이전 사진을 근거로 쓰지 않는다."]},
+    {"loopRef": "hamjimin_loop_primary_failure", "adjustments": ["익숙한 단계에서는 살아 있는 작은 삽수를 안심 부적처럼 건네 도착 뒤 사진을 부탁한다. 상대는 선물의 상태와 지민의 불안을 함께 관리한다.", "지민은 사진 기대를 없애고 보관·처분권을 복원한다. 위치·얼굴·배경 촬영, 기기 추적, 반복 통화, 가족·동료 확인을 사용하지 않는다."]},
+    {"loopRef": "hamjimin_loop_rupture_repair", "adjustments": ["위치가 안 보이는 사진이라는 변론이 나올 수 있지만 선물을 숙제로 만든 영향을 이해하면 멈춘다. 회수 교통비와 귀한 삽수 손실은 지민 몫이다."]}
+  ],
+  "expressionDelta": ["친숙한 말투에는 둘만의 잎 이름과 수첩 그림이 늘어난다. 걱정이 커지면 작은 삽수에 ‘안심 부적’ 역할을 붙인다.", "수습에서는 안전이라는 의도보다 없앤 사진 의무, 돌려준 처분권과 지민이 낼 회수비를 먼저 말한다."]
+}

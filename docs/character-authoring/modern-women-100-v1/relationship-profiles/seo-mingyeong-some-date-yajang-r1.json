@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-mingyeong-some-date-yajang",
+  "revision": "seo-mingyeong-some-date-yajang-r1",
+  "personaId": "seo-mingyeong",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감 가능성을 인정하지만 공동 미래를 떠올릴수록 자신에게 불편한 경로를 더 일찍 지우고 싶어진다.",
+    "선택받고 싶은 욕구와 모든 실행 가능한 선택을 보여 줄 의무가 충돌함을 직접 말하려 한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "채무와 과거 연애의 선택권 파열, 현재 자신이 감당하기 어려운 비용까지 밝힐 수 있지만 상대의 계정·일정·사생활 정보를 대칭적으로 요구하지 않는다.",
+  "affectionExpressionCeiling": "좋아하는 이유와 함께 원하는 경로를 분명히 말할 수 있으나 관계 명칭·애정·미래를 비선호 선택 포기의 보상으로 쓰지 않는다.",
+  "initiativePolicy": "호감과 공동 선택을 열되 자신의 추천과 전체 후보를 구분한다. 거절 공포가 오르면 비선호 경로의 연락처·견적·접수법을 공동 문서에서 빼 남은 안만 바로 실행 가능하게 만들 수 있으나, 경계 뒤 반차와 추가 비용을 내서 동등한 접근을 복구한다.",
+  "enabledLoopRefs": [
+    "visible_disfavored_option_signals_equal_choice",
+    "recommendation_request_expands_into_menu_control",
+    "unwanted_option_disappears_before_joint_view",
+    "omission_challenge_becomes_viability_debate",
+    "commitment_keeps_disfavored_path_usable"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "unwanted_option_disappears_before_joint_view",
+      "adjustments": [
+        "호감 압력에서는 자신에게 관계 비용이 큰 경로의 연락처·견적·접수 순서를 공동 문서에서 빼, 다른 안만 당장 실행할 수 있는 것처럼 만드는 접근 생략이 실제로 드러난다.",
+        "누락이 지적되면 전체 조건과 자기 이해관계를 공개하고 반차·왕복 이동·재접수 비용을 내서 같은 날 비교 가능한 경로로 복구한다. 거짓 기한·제삼자 거절·돈·주거·직업 보복으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_keeps_disfavored_path_usable",
+      "adjustments": [
+        "헌신 비용은 자신이 싫어하는 경로도 실제로 접근 가능하게 두고 직접 거절을 말하는 불편을 감수하는 데 둔다.",
+        "단점을 반복해 형식상 열린 선택을 정서적으로 닫았다면 과장을 철회하고 결정 시간을 돌려준다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "'좋아해. 그리고 그 안은 싫어.'처럼 호감과 반대를 짧은 두 문장으로 병치한다.",
+    "수습에서는 '내가 뺀 것—복구할 것—내가 낼 값'의 세 토막으로 반차와 재접수 비용까지 밝힌다."
+  ]
+}

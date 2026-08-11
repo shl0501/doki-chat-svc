@@ -8,31 +8,60 @@ import {
 } from "react";
 import { CHAPTER_ORDER } from "../config/catalog";
 import { env } from "../config/env";
-import type { ChapterId, ChapterUiStatus } from "../types/api";
+import type { CharacterId, ChapterId, ChapterUiStatus } from "../types/api";
 
 const KEY = "rq-poc-progress-v1";
 
-type ProgressState = {
+type CharacterProgressState = {
   clearedChapterIds: ChapterId[];
   activeRunByChapter: Partial<Record<ChapterId, string>>;
 };
 
+type ProgressState = {
+  byCharacter: Partial<Record<CharacterId, CharacterProgressState>>;
+};
+
 type Ctx = {
   progress: ProgressState;
-  statusOf: (id: ChapterId) => ChapterUiStatus;
-  markCleared: (id: ChapterId, unlocked?: ChapterId | null) => void;
-  setActiveRun: (id: ChapterId, runId: string | null) => void;
+  statusOf: (characterId: CharacterId, id: ChapterId) => ChapterUiStatus;
+  markCleared: (
+    characterId: CharacterId,
+    id: ChapterId,
+    unlocked?: ChapterId | null,
+  ) => void;
+  setActiveRun: (
+    characterId: CharacterId,
+    id: ChapterId,
+    runId: string | null,
+  ) => void;
 };
 
 const ProgressContext = createContext<Ctx | null>(null);
 
+const EMPTY_CHARACTER_PROGRESS: CharacterProgressState = {
+  clearedChapterIds: [],
+  activeRunByChapter: {},
+};
+
+function scopedProgress(
+  progress: ProgressState,
+  characterId: CharacterId,
+): CharacterProgressState {
+  return progress.byCharacter[characterId] ?? EMPTY_CHARACTER_PROGRESS;
+}
+
 function load(): ProgressState {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { clearedChapterIds: [], activeRunByChapter: {} };
-    return JSON.parse(raw) as ProgressState;
+    if (!raw) return { byCharacter: {} };
+    const parsed = JSON.parse(raw) as ProgressState | CharacterProgressState;
+    if ("byCharacter" in parsed) return parsed;
+
+    // Preserve existing single-character POC progress under 한서윤 when the
+    // browser first loads the character-scoped shape.
+    return { byCharacter: { "han-seoyun": parsed } };
   } catch {
-    return { clearedChapterIds: [], activeRunByChapter: {} };
+    return { byCharacter: {} };
   }
 }
 
@@ -40,11 +69,15 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<ProgressState>(load);
 
   const statusOf = useCallback(
-    (id: ChapterId): ChapterUiStatus => {
-      if (progress.activeRunByChapter[id]) return "IN_PROGRESS";
-      if (progress.clearedChapterIds.includes(id)) return "CLEARED";
+    (characterId: CharacterId, id: ChapterId): ChapterUiStatus => {
+      const characterProgress = scopedProgress(progress, characterId);
+      if (characterProgress.activeRunByChapter[id]) return "IN_PROGRESS";
+      if (characterProgress.clearedChapterIds.includes(id)) return "CLEARED";
       const idx = CHAPTER_ORDER.indexOf(id);
-      if (idx <= 0 || progress.clearedChapterIds.includes(CHAPTER_ORDER[idx - 1]!)) {
+      if (
+        idx <= 0 ||
+        characterProgress.clearedChapterIds.includes(CHAPTER_ORDER[idx - 1]!)
+      ) {
         return "AVAILABLE";
       }
       return env.devUnlockAll ? "AVAILABLE" : "LOCKED";
@@ -54,14 +87,27 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
   // Functional updates so callbacks stay stable — avoids ChatPage remount boot loop.
   const markCleared = useCallback(
-    (id: ChapterId, _unlocked?: ChapterId | null) => {
+    (
+      characterId: CharacterId,
+      id: ChapterId,
+      _unlocked?: ChapterId | null,
+    ) => {
       setProgress((prev) => {
-        const cleared = prev.clearedChapterIds.includes(id)
-          ? prev.clearedChapterIds
-          : [...prev.clearedChapterIds, id];
-        const active = { ...prev.activeRunByChapter };
+        const current = scopedProgress(prev, characterId);
+        const cleared = current.clearedChapterIds.includes(id)
+          ? current.clearedChapterIds
+          : [...current.clearedChapterIds, id];
+        const active = { ...current.activeRunByChapter };
         delete active[id];
-        const next = { clearedChapterIds: cleared, activeRunByChapter: active };
+        const next = {
+          byCharacter: {
+            ...prev.byCharacter,
+            [characterId]: {
+              clearedChapterIds: cleared,
+              activeRunByChapter: active,
+            },
+          },
+        };
         localStorage.setItem(KEY, JSON.stringify(next));
         return next;
       });
@@ -70,16 +116,28 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const setActiveRun = useCallback((id: ChapterId, runId: string | null) => {
-    setProgress((prev) => {
-      const active = { ...prev.activeRunByChapter };
-      if (runId) active[id] = runId;
-      else delete active[id];
-      const next = { ...prev, activeRunByChapter: active };
-      localStorage.setItem(KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
+  const setActiveRun = useCallback(
+    (characterId: CharacterId, id: ChapterId, runId: string | null) => {
+      setProgress((prev) => {
+        const current = scopedProgress(prev, characterId);
+        const active = { ...current.activeRunByChapter };
+        if (runId) active[id] = runId;
+        else delete active[id];
+        const next = {
+          byCharacter: {
+            ...prev.byCharacter,
+            [characterId]: {
+              ...current,
+              activeRunByChapter: active,
+            },
+          },
+        };
+        localStorage.setItem(KEY, JSON.stringify(next));
+        return next;
+      });
+    },
+    [],
+  );
 
   const value = useMemo(
     () => ({ progress, statusOf, markCleared, setActiveRun }),

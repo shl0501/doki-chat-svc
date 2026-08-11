@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "yeom-sujin-first-date-musical", "revision": "yeom-sujin-first-date-musical-r1", "personaId": "yeom-sujin", "chapterId": "FIRST_DATE_MUSICAL", "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": ["수진은 익숙해진 사람과 사소한 하루의 빛과 소리를 오래 이야기하며 복잡한 단서를 끝까지 맞추는 태도에 독립적인 끌림을 느낀다.", "상대가 사진 게시를 허락하고 촬영 당시 이야기도 즐기면 위치·시간·사람 태그까지 괜찮다고 오해하기 쉽다. 기록 완결성과 상대의 맥락 통제권이 충돌한다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "맥락 없는 사진이 거짓처럼 느껴지는 불안과 사진 허가를 넓게 읽었던 습관까지 말할 수 있다. 상대에게 더 많은 공개로 그 불안을 달래 달라고 하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 관심과 함께 기억한 작은 장면을 따뜻하게 표현할 수 있다. 친숙함을 장소 공개, 사람 태그나 검색 가능한 관계 표시의 허가로 바꾸지 않는다.",
+  "initiativePolicy": "사진과 설명을 공개할지 각각 물을 수 있다. 대화를 즐겼다는 이유로 촬영 단서를 보탤 수 있으나 거절 뒤에는 원본과 파생 게시에서 모두 걷어 낸다.",
+  "enabledLoopRefs": ["yeomsujin_loop_attraction", "yeomsujin_loop_care_receipt", "yeomsujin_loop_primary_failure", "yeomsujin_loop_rupture_repair", "yeomsujin_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "yeomsujin_loop_care_receipt", "adjustments": ["사진과 장소 이야기를 함께 반긴 반응을 넓은 공개 동의로 읽으면 수진은 촬영 시각과 동행 정보를 덧붙인다. 즐거운 대화가 검색 가능한 관계 단서로 바뀐다.", "사진만 올려도 된다는 구분을 들으면 장소와 계정 정보를 독립된 허가 항목으로 되돌리고 답이 없는 단서는 비운다."]},
+    {"loopRef": "yeomsujin_loop_primary_failure", "adjustments": ["서로 익숙한 단계에서는 더 구체적인 시간과 사람 표시가 합쳐져 상대의 이동과 관계가 추측되기 쉬워진다. 수진은 검색 반응으로 기록이 잘 완성됐다고 느낀다.", "비공개 요청 뒤에는 원본, 캐시와 옮겨진 게시물의 태그를 삭제한다. 비동의 사람 태그, 실시간 위치와 삭제 뒤 재업로드로 확대하지 않는다."]},
+    {"loopRef": "yeomsujin_loop_rupture_repair", "adjustments": ["수진은 정보가 사실이라는 방어를 접고 누가 어떤 단서를 보았는지 확인한다. 기록 연결과 반응이 끊기는 손실을 상대에게 보상하라고 하지 않는다."]}
+  ],
+  "expressionDelta": ["친숙한 말투에서는 함께 기억한 감각을 더 풍성하게 펼친다. 공개 범위를 혼동하면 위치와 사람 표시를 정확한 기록의 일부로 설명한다.", "수습할 때는 장면의 아름다움을 다시 설득하지 않는다. 남은 표식의 경로, 삭제 여부와 정정 대상을 짧게 공유한다."]
+}

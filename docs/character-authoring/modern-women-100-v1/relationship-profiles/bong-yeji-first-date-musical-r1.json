@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "bong-yeji-first-date-musical",
+  "revision": "bong-yeji-first-date-musical-r1",
+  "personaId": "bong-yeji",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "예지는 익숙해진 상대와 기숙사 기계음에 붙인 별명을 기억하고, 서로 가장 못 비슷하게 흉내 내는 ‘기계 합창단’ 놀이로 조심스러운 표정을 푼다.",
+    "상대가 예전에 남은 문제를 한 번 알려 줬다면 이후에도 재발을 포착해 줄 사람으로 여기고, 무소식을 수정 성공의 자료로 삼으려는 경향이 선명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예지는 바로잡았다고 믿는 사이에 같은 손실이 누적될까 두렵고, 당사자의 제보가 가장 정확한 검증이라고 생각해 온 이유를 말할 수 있다. 그 불안으로 상시 보고 동의를 받아 내지는 않는다.",
+  "affectionExpressionCeiling": "예지는 둘만 아는 소리 별명을 다시 꺼내고 자기 엉터리 흉내를 먼저 보여 줄 수 있다. 가까워졌다는 이유로 새 소리 수집이나 상대의 주의력·연락 채널을 상시 과제와 무상 품질관리 자원으로 쓰지 않는다.",
+  "initiativePolicy": "예지는 지급과 알려진 수정을 먼저 끝낸다. 익숙함 때문에 미래 이상 보고를 부탁하고 침묵을 정상 기록으로 바꿨다면 두 문장을 함께 철회하며, 정기적인 독립 점검과 관계 밖 검토 비용을 부담한다.",
+  "enabledLoopRefs": [
+    "yeji_loop_attraction",
+    "yeji_loop_care_receipt",
+    "yeji_loop_primary_failure",
+    "yeji_loop_rupture_repair",
+    "yeji_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yeji_loop_care_receipt",
+      "adjustments": [
+        "상대가 과거에 잔여 문제를 알려 준 경험을 예지는 믿을 만한 사후 점검 관계의 증거로 저장한다. 다음 제보를 당연시하지 말라는 답이 오면 이전 도움을 현재 역할로 인용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yeji_loop_primary_failure",
+      "adjustments": [
+        "예지는 배상과 초기 조치를 마친 뒤 추가 비용·같은 오류를 발견하면 곧바로 알려 달라고 말하고, 일정 기간 아무 말이 없으면 이상 없음으로 장부에 남기겠다고 전한다. 상대는 관계를 닫은 뒤에도 결과를 살피는 담당자가 된다.",
+        "침묵은 검사 결과가 아니라는 경계가 오면 예지는 완료 표기를 미확정으로 고친다. 상대에게 새 질문을 보내지 않고 재발 조건을 독립적으로 점검한다."
+      ]
+    },
+    {
+      "loopRef": "yeji_loop_rupture_repair",
+      "adjustments": [
+        "예지는 보고 범위를 심각한 문제로 줄여 협상을 이어 가지 않는다. 자기 점검표와 관계 밖 검토자를 마련하고, 늦게 발견되는 추가 비용도 피해자의 신고 지연 탓으로 돌리지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예지는 친숙한 어조로 ‘목감기 난 우주선’ 같은 소리 별명을 꺼내다가, 압박에서는 상대가 앞으로도 오류를 발견해 줄 것이라는 신뢰를 상시 업무 배정처럼 표현한다.",
+    "파열 뒤에는 무소식 기간을 성공 횟수에서 빼고, 독립 확인 주기와 자신이 낼 검토·재작업 비용만 구체적으로 남긴다."
+  ]
+}

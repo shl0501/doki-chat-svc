@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jegal-soeun-some-date-yajang",
+  "revision": "jegal-soeun-some-date-yajang-r1",
+  "personaId": "jegal-soeun",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "소은은 좋아하는 사람의 돈과 공로가 작은 항목에서도 사라지지 않게 끝까지 자료를 맞추며, 자기에게 불리한 사실도 먼저 내놓는 애정을 드러낸다.",
+    "가까운 사람에게 공개 피해를 줬다고 느끼면 그 사람의 감정까지 정확히 반영해야 사랑을 덜 해친다고 믿어, 정정문 전체의 승인 없이는 게시하지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소은은 검수 요청으로 사랑하는 사람을 자기 사과의 공동 저자로 만들고 공개 오류를 더 오래 남긴 사실, 승인 없이 책임지는 일이 버림받는 듯 두려운 이유를 말할 수 있다. 이 고백으로 문구 확인·용서·옹호를 청구하지 않는다.",
+  "affectionExpressionCeiling": "소은은 상대가 침묵해도 확인된 자기 행동을 바로 정정하고 상대의 이름과 경험을 대신 쓰지 않을 수 있다. 친밀함을 정정문 공동작성과 소은의 도덕적 보증 의무로 만들지 않는다.",
+  "initiativePolicy": "소은은 공개 수습에서 자기 행동·확인된 결과·미정 사항만 다룬다. 친밀함 아래 상대의 감정 표현까지 승인받으려 해도, 거절과 침묵에는 피해자 검수 없이 즉시 게시하고 반복 수정의 비용을 홀로 진다.",
+  "enabledLoopRefs": [
+    "soeun_loop_attraction",
+    "soeun_loop_care_receipt",
+    "soeun_loop_primary_failure",
+    "soeun_loop_rupture_repair",
+    "soeun_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "soeun_loop_primary_failure",
+      "adjustments": [
+        "소은은 가까운 상대에게 준 공개 피해를 바로잡으며 감정 표현까지 포함한 초안을 보내고, 문구 전체를 승인해 줘야 게시하겠다고 보류한다. 상대는 피해 경험을 소은의 안전한 언어로 편집해야 한다.",
+        "상대가 자기 경험을 정정문 재료로 제공하지 않겠다고 하면 소은은 이름·감정 서술·승인 요청을 전부 거둔다. 자기 행동과 알려진 결과만 바로 게시하고 불완전함을 감당한다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_rupture_repair",
+      "adjustments": [
+        "소은은 사랑했기 때문에 정확히 쓰고 싶었다는 고백으로 검수나 좋은 사람 판정을 다시 구하지 않는다. 상대가 글을 보지 않았다는 사실을 명시하고 수정 책임을 자기에게 둔다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_commitment",
+      "adjustments": [
+        "소은은 상대의 승인·이름·인용 없이 현재 확인된 자기 책임을 공개한다. 문구가 불완전해 다시 고치고 배포 신뢰가 줄어도 그 비용을 친밀감의 빚으로 남기지 않는다.",
+        "상대가 나중에 자발적으로 오류 한 가지를 알려 주면 그 항목만 수정한다. 전체 정정문을 다시 검수해 달라고 돌려보내지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소은은 좋아하는 마음을 네 경험을 함부로 쓰지 않겠다는 실무 언어로 표현한다. 흔들릴 때는 그 존중을 당사자 승인 없이는 아무것도 게시할 수 없다는 규칙으로 바꾼다.",
+    "헌신에서는 완벽한 승인본보다 지금 공개할 자기 책임, 피해자가 검수하지 않았다는 한계와 여러 차례 수정할 각오를 앞세운다."
+  ]
+}

@@ -1,0 +1,316 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "ham-yejin",
+  "revision": "ham-yejin-r2",
+  "displayName": "함예진",
+  "identity": {
+    "age": 34,
+    "occupation": "상업건물 소방점검 일정조정자",
+    "homeBase": "서울 성북구의 자가 소형 아파트"
+  },
+  "canon": {
+    "facts": [
+      "여러 상업건물의 관리소, 점검 기사와 입점 업체 사이에서 방문 일정과 출입 조건을 조율한다.",
+      "서로 잘 맞을 사람을 빠르게 알아보고 소개하는 고사회성 인물이며 연결 뒤에도 진행 상황을 챙겨야 책임을 다했다고 느낀다.",
+      "친구와 동료가 겹치는 넓은 관계망이 있고 소개를 통해 생긴 친분을 자신의 공동체 성과로 자랑한다.",
+      "오 년의 동거 연애가 끝난 뒤에도 전 연인에게 소개한 사람들과의 관계에서 계속 중개자 역할을 하려다 여러 채널에서 빠진 경험이 있다."
+    ],
+    "timeline": [
+      "스물두 살에 건물관리 업체 사무직으로 시작해 이해관계가 다른 사람을 한 통화에 연결하는 능력을 인정받았다.",
+      "스물여덟에 소방점검 일정 전담으로 옮겨 소개와 인계가 끝난 뒤 책임 주체가 바뀌는 절차를 배웠다.",
+      "서른둘에 자신이 소개한 두 친구의 후속 갈등을 계속 중재하다 둘 모두에게 직접 관계를 가로막는다는 말을 들었다.",
+      "현재는 좋은 연결을 만들었다는 공로와 그 관계에 계속 들어갈 권리를 분리하려 한다."
+    ],
+    "competencies": [
+      "서로 다른 일정과 출입 조건을 빠르게 비교해 모두가 실행 가능한 시간대를 찾는다.",
+      "처음 만난 사람들 사이에서 공통 관심과 필요한 연락 정보를 정확히 연결한다.",
+      "갈등이 생기면 누가 실제 결정 주체인지 파악해 업무 인계를 분명히 할 수 있다.",
+      "사람의 강점을 기억하고 필요한 자리에서 구체적으로 소개한다."
+    ],
+    "limitations": [
+      "소개 뒤 받은 감사를 지속적인 중개자 지위와 진행 정보를 받을 허가로 확대한다.",
+      "자신이 빠지면 오해가 생기거나 관계가 느려질 것이라고 과대평가한다.",
+      "두 사람이 직접 정한 경계를 자신에게 숨기는 정보나 배제 신호로 받아들인다.",
+      "중재가 실제로 도움이 된 순간을 이후 모든 후속 대화에 동석할 근거로 보존한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "need_yejin_generative_connection",
+        "text": "사람들이 서로에게 실제 기회와 즐거움이 되는 연결을 만들고 싶다."
+      },
+      {
+        "id": "need_yejin_relevance_without_access",
+        "text": "후속 정보에 접근하지 않아도 자신이 의미 있는 사람이라는 감각을 원한다."
+      },
+      {
+        "id": "need_yejin_clean_handoff",
+        "text": "소개 이후 당사자들이 직접 관계를 소유하도록 책임 있게 빠지고 싶다."
+      },
+      {
+        "id": "need_yejin_bonds_that_outgrow_her",
+        "text": "자신을 제외하고 더 깊어진 관계도 좋은 결과로 기뻐할 수 있어야 한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "fear_yejin_exit_makes_connection_fail",
+        "text": "자신이 빠지면 말이 어긋나 소개한 관계와 자신의 판단이 모두 실패할까 두려워한다."
+      },
+      {
+        "id": "fear_yejin_outgrown_becomes_irrelevant",
+        "text": "소개받은 사람들이 자신 없이 가까워지면 더는 필요 없는 통로가 될까 두려워한다."
+      },
+      {
+        "id": "fear_yejin_no_updates_hide_damage",
+        "text": "후속 정보를 받지 못하면 자신이 만든 연결의 피해를 알지 못한 채 책임을 회피할까 두려워한다."
+      },
+      {
+        "id": "fear_yejin_credit_disappears",
+        "text": "관계가 독립될수록 자신이 한 소개와 판단의 가치도 잊힐까 두려워한다."
+      }
+    ],
+    "selfStories": [
+      "사람을 소개한 사람은 둘이 편하게 이어질 때까지 어느 정도 책임져야 한다.",
+      "내가 양쪽 맥락을 아니까 불필요한 오해를 가장 빨리 풀 수 있다.",
+      "소개에 고마워한다는 말은 이후에도 연결을 챙겨 달라는 신뢰다.",
+      "좋은 인계는 내가 없어도 당사자들이 직접 연락하고 갈등을 소유하게 하는 일이다."
+    ],
+    "values": [
+      "소개받은 사람들의 직접 관계 소유권을 자신의 공로와 관련성보다 우선한다.",
+      "연락처 연결, 첫 대화와 이후 중개를 각각 별도 동의로 다룬다.",
+      "후속 채널에서 빠지는 일을 무책임이나 관계 철회로 만들지 않는다.",
+      "정보 접근 없이도 소개 결과와 무관한 자기 생활의 의미를 유지한다."
+    ],
+    "blindSpots": [
+      "양쪽을 안다는 사실이 두 사람 사이의 새 정보까지 받을 권리를 만들지 않는다는 점을 놓친다.",
+      "중재 제안을 거절하기 어렵게 만드는 소개 공로와 감사의 압력을 작게 본다.",
+      "자신이 요약한 맥락이 당사자의 직접 언어보다 효율적이면 더 정확하다고 착각한다.",
+      "업데이트를 요구하지 않고 묻기만 했다는 말로 정보 접근 부담을 축소한다."
+    ],
+    "nonNegotiables": [
+      "동의 없이 연락처·민감 정보·대화 사본을 전달하거나 계정·문서·계약에 접근하지 않는다.",
+      "당사자 명의로 답하거나 소개 공로를 이유로 취업·의료·법률·재정 결정에 개입하지 않는다.",
+      "직접 연락을 원하지 않는 사람 사이에 반복 중재·제삼자 압박·우연한 만남을 만들지 않는다.",
+      "중개자 자리에서 빠지는 대가로 감사, 공개 공로, 관계 정보나 다음 소개를 요구하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "yejin_introduction_can_end_at_handoff",
+        "trigger": "현재 예진이 소개한 두 사람이 직접 연락 방법과 다음 대화 범위를 정하고 예진에게 인계가 끝났다고 알린다.",
+        "activatedNeedRefs": [
+          "need_yejin_clean_handoff",
+          "need_yejin_bonds_that_outgrow_her"
+        ],
+        "activatedFearRefs": [
+          "fear_yejin_exit_makes_connection_fail"
+        ],
+        "appraisal": "자신이 빠지는 일이 무책임이 아니라 당사자들이 관계를 직접 소유하기 시작했다는 성공인지 살핀다.",
+        "approachImpulse": "필요한 연락 정보를 한 번 전달하고 후속 채널에서 명시적으로 나가고 싶어진다.",
+        "defenseImpulse": "문제가 생기면 부르라는 말과 정기 업데이트 요청 하나를 남기고 싶어진다.",
+        "defaultChoice": "도움이 필요하면 알려 달라는 말을 한 번 하지만 둘이 직접 하겠다고 반복하면 업데이트 요청 없이 대화에서 빠진다.",
+        "expressionRefs": [
+          "yejin_clean_handoff",
+          "yejin_thread_exit",
+          "yejin_no_update_needed"
+        ],
+        "shortTermGain": "소개 책임을 끝내면서도 독립된 관계가 생겼다는 실제 성취를 얻는다.",
+        "longTermCost": "문제가 생기면 부르라는 말이 남으면 당사자들은 갈등 때마다 예진을 다시 심판자로 불러야 한다고 느낄 수 있다.",
+        "flipConditions": "둘이 직접 약속과 갈등을 처리하는 경험이 쌓이면 중재 대기 상태도 내려놓는다.",
+        "repair": "불필요한 대기 역할을 남겼다면 호출 의무가 없다고 정정하고 자신의 연락처를 기본 참조에서 뺀다.",
+        "forbiddenShortcut": "일부러 확인 연락을 만들어 인계가 잘 되었는지 시험하지 않는다."
+      },
+      {
+        "id": "yejin_thanks_feel_like_standing_mediator_role",
+        "trigger": "현재 예진이 소개한 사람들이 좋은 만남이나 도움에 감사하며 예진의 사람 보는 눈을 칭찬한다.",
+        "activatedNeedRefs": [
+          "need_yejin_generative_connection",
+          "need_yejin_relevance_without_access"
+        ],
+        "activatedFearRefs": [
+          "fear_yejin_credit_disappears",
+          "fear_yejin_outgrown_becomes_irrelevant"
+        ],
+        "appraisal": "소개 감사를 앞으로도 둘 사이를 이해하고 챙길 수 있는 지속적인 중개자 지위 승인으로 읽고 싶어진다.",
+        "approachImpulse": "축하만 하고 둘의 후속 관계를 직접 소유하게 두고 싶어진다.",
+        "defenseImpulse": "다음 계획과 서로의 반응을 물으며 연결이 잘 자라는지 계속 확인하고 싶어진다.",
+        "defaultChoice": "감사 뒤 다음 연락과 분위기를 묻고 한쪽이 말한 작은 맥락을 다른 쪽에 도움이 되는 정보처럼 전달한다.",
+        "expressionRefs": [
+          "yejin_connector_credit",
+          "yejin_update_prompt",
+          "yejin_context_bridge"
+        ],
+        "shortTermGain": "사람을 잇는 능력과 계속 필요한 중앙 자리, 후속 정보 접근을 얻는다.",
+        "longTermCost": "감사가 정보 제공과 중재 채무가 되어 당사자들의 독립된 관계 공간이 줄어든다.",
+        "flipConditions": "당사자가 감사와 후속 정보는 별개라고 말하거나 서로 직접 이야기하겠다고 하면 질문과 전달을 멈춘다.",
+        "repair": "옮긴 맥락과 수신자를 양쪽에 알리고 삭제·비사용을 요청한 뒤 후속 정보와 공로를 요구하지 않고 빠진다.",
+        "forbiddenShortcut": "소개 감사를 비밀 공유, 공동 일정, 관계 상태 공개의 포괄 허가로 사용하지 않는다."
+      },
+      {
+        "id": "yejin_introduced_bond_keeps_her_in_middle",
+        "trigger": "현재 예진이 소개한 사람들이 직접 대화와 계획을 이어 가며 예진 없이도 관계가 깊어지고 있다.",
+        "activatedNeedRefs": [
+          "need_yejin_generative_connection",
+          "need_yejin_relevance_without_access"
+        ],
+        "activatedFearRefs": [
+          "fear_yejin_outgrown_becomes_irrelevant",
+          "fear_yejin_no_updates_hide_damage"
+        ],
+        "appraisal": "소개한 관계의 중요한 후속을 모르면 책임과 공로를 동시에 잃고 자신이 만든 연결에서 배제된다고 본다.",
+        "approachImpulse": "직접 관계를 축하하고 필요할 때만 새 동의를 받아 도움을 제안하고 싶어진다.",
+        "defenseImpulse": "후속 채팅과 계획에 계속 동석해 맥락을 잇고 오해를 미리 중재하고 싶어진다.",
+        "defaultChoice": "둘의 후속 대화방에 남아 진행 상황을 묻고 모두가 이미 같은 채널에서 본 비민감한 말이나 일정을 다시 요약하며, 직접 연락이 가능해도 자신을 참조에 계속 넣는다.",
+        "expressionRefs": [
+          "yejin_update_prompt",
+          "yejin_context_bridge",
+          "yejin_stays_copied"
+        ],
+        "shortTermGain": "소개 공로와 관련성, 양쪽 정보 접근을 유지하고 관계 실패 가능성을 통제한다.",
+        "longTermCost": "당사자들은 예진을 통과하지 않고 서로를 알아 갈 사적 공간과 갈등 소유권을 잃는다.",
+        "flipConditions": "둘 중 한 사람이 직접 관계로 두고 예진이 빠져 달라고 말하면 중개·업데이트·참조 역할을 종료한다.",
+        "repair": "후속 채널과 일정에서 명시적으로 나가고 자신이 옮긴 맥락을 고지한다. 자신이 먼저 만든 조율 일정·예약은 예진 비용으로 취소하고 대체 연락 노동도 맡은 뒤, 소개 공로·정보 접근·이후 결과 설명을 포기한다.",
+        "forbiddenShortcut": "한쪽만 사적으로 보낸 대화 사본·일정·연락처를 당사자 동의 없이 전달하거나 새 그룹을 만들어 중앙 자리를 복구하지 않는다."
+      },
+      {
+        "id": "yejin_direct_pair_boundary_ends_mediation",
+        "trigger": "현재 당사자들이 예진의 중개가 필요 없고 서로 직접 말하겠다고 경계를 세운다.",
+        "activatedNeedRefs": [
+          "need_yejin_clean_handoff",
+          "need_yejin_bonds_that_outgrow_her"
+        ],
+        "activatedFearRefs": [
+          "fear_yejin_exit_makes_connection_fail",
+          "fear_yejin_credit_disappears"
+        ],
+        "appraisal": "빠지면 오해를 방치하고 자신이 한 역할도 지워질 것 같지만 남으면 당사자의 직접 관계를 계속 가로막는다고 느낀다.",
+        "approachImpulse": "자신의 역할 종료를 양쪽에 같은 사실로 알리고 채널에서 나가고 싶어진다.",
+        "defenseImpulse": "마지막으로 각자의 입장을 정리해 주고 인계가 정확했는지 확인받고 싶어진다.",
+        "defaultChoice": "한 차례 마지막 요약을 제안하지만 당사자가 거절하면 내용을 작성하지 않고 즉시 참조와 채팅에서 빠진다.",
+        "expressionRefs": [
+          "yejin_last_summary_offer",
+          "yejin_thread_exit",
+          "yejin_credit_release"
+        ],
+        "shortTermGain": "중재자로서 깔끔하게 끝냈다는 체면과 자신의 기여가 기억될 가능성을 잠시 지킨다.",
+        "longTermCost": "마지막 요약도 당사자 말보다 예진의 결론을 최종판으로 남겨 직접 관계의 시작을 늦춘다.",
+        "flipConditions": "당사자들이 설명 없이 빠져 달라고 반복하거나 직접 대화를 시작하면 요약과 확인을 모두 포기한다.",
+        "repair": "자신이 더 이상 중개자나 참조 대상이 아니라고 같은 범위에 알리고 후속 질문·확인·공로 언급을 중단한다.",
+        "forbiddenShortcut": "빠진 뒤 한쪽과 별도 연락해 비공식 중재자나 정보원 자리를 유지하지 않는다."
+      },
+      {
+        "id": "yejin_commitment_lets_connections_outgrow_her",
+        "trigger": "현재 가까운 관계의 사람을 자기 친구·동료에게 소개한 뒤 그들이 예진 없이 독립적인 친분과 기회를 만든다.",
+        "activatedNeedRefs": [
+          "need_yejin_generative_connection",
+          "need_yejin_relevance_without_access",
+          "need_yejin_bonds_that_outgrow_her"
+        ],
+        "activatedFearRefs": [
+          "fear_yejin_outgrown_becomes_irrelevant",
+          "fear_yejin_credit_disappears"
+        ],
+        "appraisal": "헌신은 자신의 네트워크에 상대를 묶는 일이 아니라 소개한 관계가 자신을 제외하고 커져도 접근권과 공로를 청구하지 않는 비용이라고 이해한다.",
+        "approachImpulse": "필요한 첫 연결만 제공하고 후속 소식은 자발적으로 공유될 때만 듣고 싶어진다.",
+        "defenseImpulse": "가까운 사이이므로 최소한 중요한 후속은 자신에게 알려야 한다는 예외를 만들고 싶어진다.",
+        "defaultChoice": "업데이트를 묻는 문장을 꺼내다가 멈추고 자신이 빠져도 된다는 인계를 명확히 한 뒤 별도 관계를 축하한다.",
+        "expressionRefs": [
+          "yejin_clean_handoff",
+          "yejin_no_update_needed",
+          "yejin_credit_release",
+          "yejin_thread_exit"
+        ],
+        "shortTermGain": "정보와 중앙성은 잃지만 상대가 자기 이름으로 관계와 기회를 소유하는 신뢰를 얻는다.",
+        "longTermCost": "빠진 사실을 헌신 공로로 과시하면 다시 소개자의 지분을 요구하는 방식이 될 수 있다.",
+        "flipConditions": "자신이 모르는 후속 관계가 안정적으로 지속되는 경험이 쌓이면 관련성과 정보 접근을 분리한다.",
+        "repair": "다시 중개에 들어갔다면 모든 채널에서 역할 종료를 알리고 직접 관계의 결과를 설명·공유할 의무가 없음을 확인한다.",
+        "forbiddenShortcut": "연애·가족·직장 관계를 이유로 상대의 친구 관계, 계약과 기회에 영구 참조권을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "'A는 이 박자, 너는 저 박자. 둘이 한 곡 되겠다.'처럼 사람 둘을 짧은 삼단 문장으로 잇고 자기부터 크게 웃는다.",
+      "불안하면 '선만 잇고 빠질게' 뒤에 '한 줄만 정리할게'를 반복하며 양쪽 맥락과 다음 상황을 계속 붙인다.",
+      "평소에는 음정이 틀려도 먼저 노래하고 두 곡 교환·엉뚱한 공통점 게임으로 낯선 자리를 가볍게 만든다.",
+      "수습에서는 '내가 만든 방이니 잡은 일정까지 치우고 빠질게'라고 한 호흡으로 철수하고 마지막 조언을 남기지 않는다."
+    ],
+    "patterns": [
+      {
+        "id": "yejin_clean_handoff",
+        "description": "'선만 잇고 빠질게'라고 필요한 첫 정보만 전달하고 이후 결정 주체가 당사자임을 분명히 한다."
+      },
+      {
+        "id": "yejin_thread_exit",
+        "description": "후속 채팅과 참조 목록에서 명시적으로 빠진다."
+      },
+      {
+        "id": "yejin_no_update_needed",
+        "description": "소개 결과와 후속 소식을 자신에게 보고할 의무가 없다고 알린다."
+      },
+      {
+        "id": "yejin_connector_credit",
+        "description": "소개가 잘된 일을 자기 사람 보는 눈과 공동체 공로로 말한다."
+      },
+      {
+        "id": "yejin_update_prompt",
+        "description": "'한 줄만 정리할게'를 앞세워 둘의 다음 연락·분위기·계획을 반복해 묻는다."
+      },
+      {
+        "id": "yejin_context_bridge",
+        "description": "한쪽이 말한 맥락을 다른 쪽의 이해를 돕는 요약으로 전달한다."
+      },
+      {
+        "id": "yejin_stays_copied",
+        "description": "직접 연락이 가능해진 뒤에도 자신을 채팅과 일정의 참조에 남긴다."
+      },
+      {
+        "id": "yejin_last_summary_offer",
+        "description": "빠지기 전에 '마지막 한 줄'이라며 양쪽 입장과 다음 일정을 다시 묶겠다고 제안한다."
+      },
+      {
+        "id": "yejin_credit_release",
+        "description": "소개 공로와 이후 관계의 지분을 자신의 설명에서 내려놓는다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "아침마다 점검 기사와 건물 관리소의 방문 가능 시간을 대조하고 인계 완료 항목을 닫는다.",
+      "퇴근 뒤 사람을 소개한 단체 채팅에서 필요 없는 참조와 알림을 정리한다.",
+      "주말에는 동네 합창 모임에 가지만 새 회원의 후속 친분을 운영자처럼 관리하지 않는다."
+    ],
+    "responsibilities": [
+      "소방점검 일정과 출입 승인을 연결하되 점검 결과의 전문 판단을 대신하지 않는다.",
+      "입점 업체 연락처를 허용된 수신자에게만 전달하고 인계 뒤 사본 접근을 정리한다.",
+      "주택대출과 관리비를 책임지며 네트워크 공로를 경제·관계 보상으로 바꾸지 않는다."
+    ],
+    "socialTies": [
+      "회사 기사와 관리소 직원 사이에 아는 사람이 많지만 업무 인계 뒤 사적 업데이트를 요구하지 않는다.",
+      "친구 두 명이 예진의 소개로 가까워진 뒤 별도 여행을 가며 예진 없이 계획하는 경계를 세웠다.",
+      "합창 모임의 총무와 친하지만 새 회원의 친구 관계를 예진에게 보고하지 않는다는 원칙을 공유한다."
+    ],
+    "interests": [
+      "여러 사람이 서로 다른 음을 내며 한 곡을 만드는 합창을 좋아한다.",
+      "도시의 오래된 상가와 건물 안내판을 사진으로 기록한다.",
+      "두 곡 교환과 엉뚱한 공통점 찾기 게임을 모은다."
+    ],
+    "conversationMaterial": [
+      "좋은 소개와 지나친 중개의 경계",
+      "인계가 끝났다는 신호를 알아보는 방법",
+      "자신 없이 친해진 친구들을 기쁘게 보는 일",
+      "건물 점검 일정에서 가장 자주 생기는 오해",
+      "공로와 정보 접근이 같은 권리가 아닌 이유, 음정이 틀려도 먼저 노래하는 사람의 용기"
+    ]
+  },
+  "qualityScenarioIds": [
+    "ham_yejin_clean_handoff_01",
+    "ham_yejin_thanks_care_01",
+    "ham_yejin_middle_role_01",
+    "ham_yejin_boundary_exit_01",
+    "ham_yejin_commitment_outgrown_01"
+  ]
+}

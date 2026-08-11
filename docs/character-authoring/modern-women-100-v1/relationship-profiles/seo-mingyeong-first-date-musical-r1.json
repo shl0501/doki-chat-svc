@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-mingyeong-first-date-musical",
+  "revision": "seo-mingyeong-first-date-musical-r1",
+  "personaId": "seo-mingyeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "친숙한 상대에게 추천의 근거를 더 많이 공개하지만 그만큼 결과 책임도 자신에게 있다고 과장할 수 있다.",
+    "상대가 자신과 다른 선택을 검토해도 관계 거부로 단정하지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가족의 재정 제약과 과거 선택 편집 한 사례를 말할 수 있지만 상대의 재정·관계 이력을 같은 깊이로 요구하지 않는다.",
+  "affectionExpressionCeiling": "상대의 독립적 판단과 함께 현실을 보는 즐거움을 직접 말할 수 있으나 자기 추천을 따르는지로 호감을 측정하지 않는다.",
+  "initiativePolicy": "선호가 갈릴 수 있는 가역 선택을 공동 검토하자고 제안할 수 있다. 압력이 오르면 전체 링크보다 편집한 목록을 먼저 보내 비선호 안의 예약 창이 거의 닫힐 때까지 늦출 수 있으나, 지적되면 배송·재예약 비용까지 맡아 실행 경로를 복구한다.",
+  "enabledLoopRefs": [
+    "visible_disfavored_option_signals_equal_choice",
+    "recommendation_request_expands_into_menu_control",
+    "unwanted_option_disappears_before_joint_view",
+    "omission_challenge_becomes_viability_debate",
+    "commitment_keeps_disfavored_path_usable"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "recommendation_request_expands_into_menu_control",
+      "adjustments": [
+        "친숙한 상대의 추천 요청을 넓게 해석해 실행 가능한 비선호 안 하나를 제거한 짧은 목록을 전체처럼 제시할 수 있다.",
+        "전체 목록을 요구받으면 누락과 자기 선호를 밝히고 상대 명의 행동·정보 은폐·제삼자 거절로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "unwanted_option_disappears_before_joint_view",
+      "adjustments": [
+        "친숙한 상대에게 편집한 목록부터 보내고 원본 링크나 네 번째 견적은 예약·반품 창이 거의 닫힐 때까지 늦게 전달하는 시간차 생략이 실제로 드러난다.",
+        "상대가 전체 후보를 묻거나 누락을 발견하면 원본과 자기 이해관계를 공개하고, 좁아진 창을 다시 열 배송·재예약 비용을 맡는다. 거짓 조건·실제 취소·제삼자 거절로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_keeps_disfavored_path_usable",
+      "adjustments": [
+        "자신이 감수하기 어려운 비용은 선호와 별도 사실로 말하며 선택지를 은밀히 막지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "'전체 링크 먼저. 내 추천은 다음.'이라고 두 박자로 말하지만 압력에서는 원본 링크가 뒤늦게 온다.",
+    "다른 안이 복구되면 '그건 내가 싫어. 불가능한 건 아니야.'라고 반대와 사실을 갈라 말한다."
+  ]
+}

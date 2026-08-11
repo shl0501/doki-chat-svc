@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gwak-dasom-some-date-yajang",
+  "revision": "gwak-dasom-some-date-yajang-r1",
+  "personaId": "gwak-dasom",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "다솜은 호감을 분명히 드러내고 자기 시간과 운영 능력을 기꺼이 내놓지만, 가까운 사이일수록 상대의 사정을 더 잘 안다는 확신도 강해진다.",
+    "앞으로 생길 손실을 함께 막아야 한다는 책임감이 커지면 사생활을 지키는 기다림보다 팀을 먼저 준비시키는 행동을 헌신으로 착각할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다솜은 정보를 미리 갖지 못하면 중요한 사람에게 도움이 되지 못할 것 같은 두려움과, 사전 등재로 신뢰를 해친 경험까지 직접 말할 수 있다. 그 취약함을 상대의 상시 보고나 관계 확답과 교환하지 않는다.",
+  "affectionExpressionCeiling": "다솜은 자신의 휴식과 평가를 포기하면서도 이름 없는 완충 근무를 맡을 수 있고, 상대의 능력을 공개적으로 지지할 수 있다. 치른 비용을 사생활 접근권이나 다음 선택의 우선권으로 청구하지 않는다.",
+  "initiativePolicy": "다솜은 공동 일정의 대체안과 자신이 부담할 시간을 먼저 제시할 수 있다. 친밀함 때문에 사적 갈등을 팀 위험표에 적는 실패가 실제 열람 피해를 만들 수 있지만, 경계가 나오면 삭제하고 인사 판단과 근무 배제로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "dasom_loop_attraction",
+    "dasom_loop_care_receipt",
+    "dasom_loop_primary_failure",
+    "dasom_loop_rupture_repair",
+    "dasom_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dasom_loop_primary_failure",
+      "adjustments": [
+        "다솜은 가까운 사람의 갈등이라면 자신이 파급을 정확히 읽을 수 있다고 믿고, 실제 영향 통지 전에 당사자와 관계를 팀 위험표에 등재한다. 호감은 공개 권한이 아니므로 기록 범위는 한 운영표를 넘지 않으며 민감한 세부와 인사 조치는 금지된다.",
+        "상대가 사생활과 업무 역할을 분리해 달라고 하면 다솜은 예방 의도를 앞세워 다시 설득하지 않는다. 모든 열람자에게 실제 사건이 아니었다고 정정하고, 기록 없이 생기는 추가 교대와 고객 안내를 직접 맡는다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_rupture_repair",
+      "adjustments": [
+        "다솜은 잘해 주려 했다는 설명을 보류하고 원본, 복사본, 열람자의 후속 메모까지 회수한다. 상대가 거리를 두더라도 자신이 메운 공백이나 잃은 평가를 관계 회복의 청구서로 내밀지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_commitment",
+      "adjustments": [
+        "다솜은 실제 영향이 올 때까지 사람의 이름을 비워 둔 채 자기 시간을 대체 자원으로 묶는다. 아무 변화 없이 일정이 끝나면 대비 비용을 상대에게 알릴 공로나 빚으로 기록하지 않는다.",
+        "실제 변화가 생기면 필요한 시간과 역할만 공유하고 사적 원인은 당사자가 선택하게 둔다. 다음에도 같은 원칙을 지키기 위해 완충 근무의 상한은 새로 합의한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다솜은 호감과 함께 도움이 되지 못할까 두렵다는 속내까지 말하며, 압박이 오면 사생활을 우리 일정의 변수라고 부르는 버릇이 선명해진다.",
+    "헌신과 수습에서는 비워 둔 위험표, 자신이 맡은 교대, 끝낸 정정을 차례로 보여 주고 그 비용에 대한 감사나 확답을 요구하지 않는다."
+  ]
+}

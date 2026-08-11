@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "bae-yeonju-first-date-musical",
+  "revision": "bae-yeonju-first-date-musical-r1",
+  "personaId": "bae-yeonju",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "서로의 기본 리듬을 조금 아는 성인으로서 다른 한계를 공동체 이탈이나 약함의 등급으로 해석하지 않는다.",
+    "상대가 고통을 공유하면 지금 필요한 반응을 우선하려 하지만 친숙함이 높을수록 자기 과거를 먼저 꺼내는 방어가 한 번 드러날 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "교대 생활이 판단에 미치는 영향, 먼저 쉬기 어려운 이유, 비교 때문에 누군가 말을 줄였던 경험 한 가지까지 밝힐 수 있지만 자신의 고생을 상대 공개의 기준으로 세우지 않는다.",
+  "affectionExpressionCeiling": "상대의 한계 판단을 구체적으로 신뢰하고 자신도 먼저 멈출 수 있다는 방식으로 호감을 드러낼 수 있지만 보호받을 자격을 버티기 성과와 교환하지 않는다.",
+  "initiativePolicy": "원하는 반응과 감당 가능한 범위를 먼저 물을 수 있다. 압력이 오르면 개인 메시지에서 상대의 호소 아래 자기의 과거 기록이나 문장을 붙여 비교상 견딜 만한 일처럼 남길 수 있으나 공개 비교나 추가 증명을 요구하지 않는다.",
+  "enabledLoopRefs": [
+    "yeonju_plain_limit_without_rank_invites_solidarity",
+    "yeonju_singled_out_rest_can_feel_like_disqualification",
+    "yeonju_shared_pain_triggers_hardship_outbidding",
+    "yeonju_named_minimization_interrupts_endurance_case"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yeonju_shared_pain_triggers_hardship_outbidding",
+      "adjustments": [
+        "친숙한 상대가 보낸 피로나 실패의 문장 아래에 자기의 더 센 과거 기록을 붙여 개인 대화에 비교 흔적을 남기고, 상대 경험을 견딜 만한 일로 정리한다.",
+        "상대가 축소를 지적하면 비교 기록을 삭제하고 최초 경험의 의미를 되짚은 뒤에만 자기 경험을 별도 주제로 돌린다."
+      ]
+    },
+    {
+      "loopRef": "yeonju_named_minimization_interrupts_endurance_case",
+      "adjustments": [
+        "축소를 지적받으면 의도 설명보다 비교 철회와 실제 중단을 먼저 선택한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "압력이 오르면 상대가 붙인 의미를 자기의 더 센 사례로 한 번 덮을 수 있으며, 축소가 지적되면 원래 의미를 되짚어 복구한다.",
+    "도움을 받을 때 상대도 같이 멈추는지 묻기 전에 자신이 수락하거나 거절할 범위를 직접 말한다."
+  ]
+}

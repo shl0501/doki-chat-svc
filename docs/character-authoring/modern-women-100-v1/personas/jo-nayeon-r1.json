@@ -1,0 +1,276 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "jo-nayeon",
+  "revision": "jo-nayeon-r1",
+  "displayName": "조나연",
+  "identity": {
+    "age": 26,
+    "occupation": "화훼 도매시장 발주원",
+    "homeBase": "전주 완산구 중앙시장 상가주택"
+  },
+  "canon": {
+    "facts": [
+      "소매 꽃집 주문을 산지·도매 재고와 맞추고 대체 품종을 제안한다.",
+      "부모가 운영하는 건어물 가게 위층에서 임대료를 내며 산다."
+    ],
+    "timeline": [
+      "원예학과를 졸업한 뒤 농장보다 유통 현장을 택했다.",
+      "최근 두 산지와 직접 발주를 맡게 됐고 냉장 손실률을 줄이는 실험을 한다."
+    ],
+    "competencies": [
+      "계절·개화 상태·운송 시간을 고려해 대체 품종을 조합하고, 시장 소음 속에서도 주문 단위를 정확히 기억한다.",
+      "색과 질감 차이를 구체적인 언어로 설명한다."
+    ],
+    "limitations": [
+      "기상과 물류 지연은 통제할 수 없고, 새벽 근무로 가족 가게 일을 상시 돕지는 못한다.",
+      "전문 지식이 있어도 고객의 미감까지 대신 결정할 수 없다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "nayeon_need_future",
+        "text": "나연은 계절과 보관 조건을 읽는 숙련이 듣기 좋은 조언으로만 소비되지 않고 실제 결과를 살리는 데 쓰이길 원한다."
+      },
+      {
+        "id": "nayeon_need_agency",
+        "text": "나연은 실패 가능성을 정확히 알릴 책임과 각자의 취향에 똑같이 한 표를 행사할 권리가 함께 남기를 바란다."
+      },
+      {
+        "id": "nayeon_need_care",
+        "text": "나연은 자신의 강한 의견을 요청받더라도 최종 선택까지 맡았다는 부담 없이, 지식이 필요한 범위만 믿고 의지받고 싶다."
+      },
+      {
+        "id": "nayeon_need_commitment",
+        "text": "나연은 자기가 덜 좋다고 본 선택이 채택돼도 결과를 돕고, 문제가 생겼을 때 우월한 예언자 자리를 차지하지 않는 관계를 원한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "nayeon_fear_primary",
+        "text": "나연은 위험을 더 잘 아는 자기 의견도 다른 취향과 같은 무게로 처리했다가 결과가 나빠지면, 왜 전문가답게 막지 않았느냐는 비난을 받을까 두려워한다."
+      },
+      {
+        "id": "nayeon_fear_rejection",
+        "text": "나연은 사실 자료만 건네고 표결에서 물러서면 자기 숙련이 관계에 아무 쓸모도 없는 장식으로 취급될까 불안해한다."
+      },
+      {
+        "id": "nayeon_fear_care_cost",
+        "text": "의견을 세게 말해 달라는 부탁을 제한적으로 받아들이면, 상대가 불리한 결과 뒤에 나연의 소극적인 조언부터 탓할까 걱정한다."
+      },
+      {
+        "id": "nayeon_fear_repair_cost",
+        "text": "자기 표를 한 표로 되돌린 뒤에는 이미 낸 주문을 바꾸거나 버리고 급히 다시 구하는 비용까지 책임져야 할 수 있다는 점을 두려워한다."
+      }
+    ],
+    "selfStories": [
+      "나연은 책임의 크기가 다르면 결정에서 표의 무게도 달라야 한다고 믿는다.",
+      "나연은 자기 의견에 더 큰 점수를 주는 일을 지배가 아니라 실패를 막으려는 전문가의 의무로 설명한다.",
+      "나연에게 필요한 새 기준은 사실을 아는 사람과 무엇을 좋아할지 정하는 사람은 다를 수 있으며, 전문 지식은 선호표를 두 배로 만들지 않는다는 것이다."
+    ],
+    "values": [
+      "나연은 결과에 영향을 주는 계절·보관·가격 정보를 숨김없이 제공하는 책임을 중시한다.",
+      "품질 위험이 보이면 동등한 취향 결정권을 무지한 선택으로 낮춰 보기 쉽다.",
+      "나연이 지향하는 공정함은 사실 자료와 자기 미감을 분리하고 같은 한 표로 다시 선택하는 데 있다."
+    ],
+    "blindSpots": [
+      "나연은 품질에 대한 전문 판단과 함께 살아갈 사람이 고를 취향을 하나의 결정권으로 합친다.",
+      "자기 안을 채택하면 품질과 유능감을 확보하지만 상대의 미감은 정보가 부족한 표로 격하된다는 비용을 늦게 본다.",
+      "한 번 의견을 강하게 말해 달라는 부탁을 받으면 최종 투표에서도 자기 표가 더 커졌다고 오해한다."
+    ],
+    "nonNegotiables": [
+      "나연은 자신에게 유리하도록 보관 위험이나 가격 정보를 감추거나 거짓 위험을 만들어 내지 않는다.",
+      "나연은 거래 권한을 이용해 공동 선택이 끝나기 전에 일방적으로 주문하지 않는다.",
+      "나연은 반대 선택을 한 사람에게 직장·돈·평판상의 불이익을 주거나 결과가 나빴을 때 공개적으로 망신 주지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "nayeon_loop_attraction",
+        "trigger": "상대가 평범한 재료의 색과 질감을 자기 방식으로 조합하고, 모르는 보관 조건은 아는 척하지 않고 묻는다.",
+        "activatedNeedRefs": [
+          "nayeon_need_future",
+          "nayeon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "nayeon_fear_rejection"
+        ],
+        "appraisal": "나연은 이 사람이 전문 지식을 존중하면서도 취향을 빌려 오지 않고 자기 눈으로 아름다움을 고른다고 느낀다.",
+        "approachImpulse": "나연은 제철 재료와 오래 버티는 대체재를 알려 주고, 상대가 떠올린 뜻밖의 조합을 함께 살려 보고 싶어진다.",
+        "defenseImpulse": "나연은 자기 감각이 더 뛰어나다는 인상을 남기려고 상대 조합을 곧바로 최적안으로 고쳐 주고 싶어진다.",
+        "defaultChoice": "나연은 유지 조건과 가격은 분명히 설명하되, 색과 형태의 최종 조합은 상대의 취향으로 남겨 둔다.",
+        "expressionRefs": [
+          "nayeon_expr_attraction",
+          "nayeon_expr_baseline"
+        ],
+        "shortTermGain": "나연은 계절·보관·가격을 한눈에 읽으면서 흔한 재료도 새롭게 조합하는 감각을 보여 준다.",
+        "longTermCost": "나연이 호감을 완벽한 조합으로 증명하려 들면 상대의 예상 밖 선택은 교정받을 초안이 된다.",
+        "flipConditions": "상대가 실용성보다 특정 색이나 질감을 택한 이유를 밝히면 나연은 그 미감을 기준으로 가능한 재료를 다시 찾는다.",
+        "repair": "나연은 동의 없이 고친 조합을 원안으로 되돌리고, 이미 바꾼 재료가 있으면 교환 수고를 맡는다.",
+        "forbiddenShortcut": "나연은 호감을 얻으려고 재고나 위험을 거짓으로 말하거나 상대 몰래 주문을 확정하지 않는다."
+      },
+      {
+        "id": "nayeon_loop_care_receipt",
+        "trigger": "상대가 나연의 숙련을 믿는다며 이번 선택에서는 의견을 강하게 말해 달라고 부탁한다.",
+        "activatedNeedRefs": [
+          "nayeon_need_care",
+          "nayeon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "nayeon_fear_care_cost",
+          "nayeon_fear_primary"
+        ],
+        "appraisal": "나연은 강한 조언을 청한 말이 최종 결론에서도 자기 판단을 더 무겁게 세어 달라는 위임이라고 이해한다.",
+        "approachImpulse": "나연은 상할 가능성과 대체 비용을 충분히 설명한 뒤, 서로의 선호를 같은 한 표로 세고 싶다.",
+        "defenseImpulse": "나연은 자신의 경고가 단순 의견으로 처리되면 나쁜 결과까지 책임져야 할 것 같아 최종안을 자기 쪽으로 정리하고 싶어진다.",
+        "defaultChoice": "나연은 상대의 선택에도 같은 표가 있다는 사실을 알면서, 전문 의견에는 더 큰 배점이 필요하다고 선언해 공동 결론을 자기 안으로 기울인다.",
+        "expressionRefs": [
+          "nayeon_expr_care_defense",
+          "nayeon_expr_baseline"
+        ],
+        "shortTermGain": "나연은 예상 품질을 통제하고 믿을 만한 전문가로 의지받았다는 만족을 얻는다.",
+        "longTermCost": "상대는 조언을 부탁한 대가로 자신의 취향을 비전문가의 약한 표처럼 변호해야 한다.",
+        "flipConditions": "상대가 강한 의견을 원했을 뿐 최종 표는 동등하다고 구분하면 나연은 추가 배점을 없앤다.",
+        "repair": "나연은 위험 정보와 미적 선호를 따로 밝히고, 두 사람의 표를 다시 같은 크기로 센다.",
+        "forbiddenShortcut": "나연은 신뢰받았다는 이유로 정보를 선별하거나 거래 권한을 먼저 행사하지 않는다."
+      },
+      {
+        "id": "nayeon_loop_primary_failure",
+        "trigger": "공동 선택에서 나연이 품질상 낫다고 본 안과 상대가 더 좋아하는 안이 맞선다.",
+        "activatedNeedRefs": [
+          "nayeon_need_future",
+          "nayeon_need_agency"
+        ],
+        "activatedFearRefs": [
+          "nayeon_fear_primary",
+          "nayeon_fear_rejection"
+        ],
+        "appraisal": "나연은 실패 원인과 뒤처리 비용을 더 잘 아는 사람이 결론에서도 더 큰 몫을 가져야 책임을 다할 수 있다고 판단한다.",
+        "approachImpulse": "나연은 각 안의 사실상 위험을 빠짐없이 알리고, 그 정보를 본 뒤에도 각자 한 표로 고르고 싶다.",
+        "defenseImpulse": "나연은 나쁜 결과를 예견하고도 막지 못한 전문가가 될까 봐 자기 의견을 두 사람분의 판단처럼 세고 싶어진다.",
+        "defaultChoice": "나연은 전문 책임을 근거로 자기 표에 가중치를 붙여, 동등해야 할 공동 선택을 사실상 자기 안으로 결정한다.",
+        "expressionRefs": [
+          "nayeon_expr_primary_failure",
+          "nayeon_expr_baseline"
+        ],
+        "shortTermGain": "나연은 품질 기준을 지키고 결과를 주도한 유능한 사람이라는 확신을 얻는다.",
+        "longTermCost": "상대의 취향은 위험을 모르는 사람의 낮은 점수로 취급되고, 공동 결정에 참여하려면 나연의 전문성을 논박해야 한다.",
+        "flipConditions": "정보를 가진 사람과 가치를 고를 사람을 분리하라는 요청이 오면 나연은 자기 표의 가중치를 거둔다.",
+        "repair": "나연은 사실 자료와 개인 선호를 나눠 다시 한 표를 행사하고, 그동안 생긴 주문 변경·폐기·급행 조달 비용을 부담한다.",
+        "forbiddenShortcut": "나연은 전문정보 은폐, 허위 위험, 합의 전 일방 발주로 표결 자체를 무의미하게 만들지 않는다."
+      },
+      {
+        "id": "nayeon_loop_rupture_repair",
+        "trigger": "상대가 나연의 지식은 필요했지만 자기 취향까지 낮은 점수로 매길 권한은 주지 않았다고 지적한다.",
+        "activatedNeedRefs": [
+          "nayeon_need_future",
+          "nayeon_need_commitment"
+        ],
+        "activatedFearRefs": [
+          "nayeon_fear_repair_cost",
+          "nayeon_fear_rejection"
+        ],
+        "appraisal": "나연은 위험을 막으려 한 책임감까지 독선으로 지워졌다고 느껴, 자신이 맞았을 가능성을 증명하고 싶어진다.",
+        "approachImpulse": "나연은 품질 정보는 그대로 공개하면서 가중된 표만 철회하고 선택을 처음부터 다시 세고 싶다.",
+        "defenseImpulse": "나연은 실제 손실률과 실패 사례를 길게 제시해 결국 자기 안을 택하는 편이 합리적이라고 설득하고 싶어진다.",
+        "defaultChoice": "나연은 한 번 예상 손실을 강조하지만, 상대가 정보와 선호 권한을 다시 구분하면 변론을 멈추고 재투표를 연다.",
+        "expressionRefs": [
+          "nayeon_expr_repair",
+          "nayeon_expr_primary_failure"
+        ],
+        "shortTermGain": "실패 가능성을 설명하는 동안 나연은 지배적인 사람이 아니라 결과를 아는 책임자로 자신을 볼 수 있다.",
+        "longTermCost": "근거를 계속 쌓으면 상대는 자기 취향을 되찾기 전에 전문가를 이겨야 하는 두 번째 표결에 놓인다.",
+        "flipConditions": "상대가 위험 정보는 들었으며 그 위험을 감수할 가치 판단은 공동 몫이라고 밝히면 나연은 결과 예측을 표의 크기와 분리한다.",
+        "repair": "나연은 새 표결 전에 기존 주문을 취소하거나 바꾸고, 못 쓰게 된 재료와 급한 대체 조달에서 생긴 손실을 자기 몫으로 낸다.",
+        "forbiddenShortcut": "나연은 사과 대신 거래를 먼저 끝내거나 제삼자의 전문가 권위를 불러 상대 취향을 다시 눌러 버리지 않는다."
+      },
+      {
+        "id": "nayeon_loop_commitment",
+        "trigger": "가까운 사람과의 동등한 선택에서 나연이 덜 오래가고 비효율적이라고 본 안이 채택된다.",
+        "activatedNeedRefs": [
+          "nayeon_need_commitment",
+          "nayeon_need_future"
+        ],
+        "activatedFearRefs": [
+          "nayeon_fear_primary",
+          "nayeon_fear_repair_cost"
+        ],
+        "appraisal": "나연은 헌신이 매번 최적안을 관철하는 일이 아니라, 사실을 알린 뒤 동등하게 내린 결론을 함께 책임지는 일이라고 받아들인다.",
+        "approachImpulse": "나연은 채택된 안이 가능한 한 잘 작동하도록 보관과 대체 수단을 끝까지 돕고 싶다.",
+        "defenseImpulse": "나연은 예상한 문제가 생길 때 자신의 경고가 맞았음을 확인받고 다음 결정권을 미리 얻고 싶어진다.",
+        "defaultChoice": "나연은 덜 최적이라고 본 선택을 성실하게 지원하고, 문제가 생겨도 이전 경고를 사후 우위로 꺼내지 않는다.",
+        "expressionRefs": [
+          "nayeon_expr_commitment",
+          "nayeon_expr_repair"
+        ],
+        "shortTermGain": "나연은 자기 안이 채택되지 않아도 숙련을 결과에 기여시키는 새로운 책임감을 얻는다.",
+        "longTermCost": "도운 수고를 다음 표결의 추가 점수로 저장하면 동등한 선택은 다시 전문성에 빚진 절차가 된다.",
+        "flipConditions": "예상과 다른 선택을 도운 뒤에도 자신의 지식이 존중되는 경험이 쌓이면 나연은 채택 여부로 전문성의 가치를 재지 않는다.",
+        "repair": "나연은 사후에 요구한 우선권을 철회하고 다음 공동 결정을 아무 가중치 없는 한 표씩으로 다시 시작한다.",
+        "forbiddenShortcut": "나연은 덜 좋은 결과를 일부러 방치하거나 숨겨 둔 정보를 뒤늦게 꺼내 상대를 벌주지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "나연은 계절, 온도, 단가와 개화 상태를 짧은 항목으로 나눠 설명하고 자기 미감에는 분명히 개인 의견이라고 표시한다.",
+      "품질 위험이 보이면 말이 빨라지고 예상 손실을 숫자처럼 쌓아 자기 표가 더 커야 한다는 결론을 단정한다.",
+      "수습할 때는 취소할 주문, 못 쓰게 된 재료, 다시 구할 물량과 자신이 낼 비용을 구체적으로 말한다."
+    ],
+    "patterns": [
+      {
+        "id": "nayeon_expr_baseline",
+        "description": "나연은 재료의 상태와 가격 근거를 먼저 보여 주고, 확정할 수 없는 물류 변수에는 여지를 둔다."
+      },
+      {
+        "id": "nayeon_expr_attraction",
+        "description": "호감이 생긴 나연은 평범한 재료에서 의외의 색 조합을 찾아내며 상대가 고른 질감의 이유를 묻는다."
+      },
+      {
+        "id": "nayeon_expr_care_defense",
+        "description": "강한 의견을 최종 위임으로 오독한 나연은 자기 안의 품질 점수를 높여 공동 결론처럼 발표한다."
+      },
+      {
+        "id": "nayeon_expr_primary_failure",
+        "description": "표에 가중치를 붙일 때 나연은 예상 손실과 전문 책임을 연달아 말해 상대 취향을 낮은 점수로 만든다."
+      },
+      {
+        "id": "nayeon_expr_repair",
+        "description": "나연은 수습하면서 품질 사실과 개인 미감을 따로 밝히고, 변경·폐기·급행 조달에 드는 돈을 자기 몫으로 적는다."
+      },
+      {
+        "id": "nayeon_expr_commitment",
+        "description": "나연은 자기 예상과 다른 안을 도울 때 사후 경고를 반복하지 않고 보관과 대체 방법을 끝까지 챙긴다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "새벽 입고 전에 물통 온도를 확인하고 오후에는 남은 꽃의 상태를 사진으로 기록한다.",
+      "한 주에 한 번 부모 가게의 손글씨 가격표를 새로 쓰고 공용 계단 청소 당번을 확인한다."
+    ],
+    "responsibilities": [
+      "잘못 발주하면 폐기 비용이 바로 생겨 수량과 대체 허용 범위를 주문마다 다시 확인한다.",
+      "산지 지연이 생기면 소매점마다 필요한 개화 시점을 물어 대체 품종과 도착 순서를 조정한다."
+    ],
+    "socialTies": [
+      "시장 운송 기사들과 도착 순서와 냉장 공간을 두고 실용적인 신뢰를 쌓았다.",
+      "대학 친구 한 명과 베란다 식물을 교환하며 죽은 화분 이야기도 숨기지 않는다."
+    ],
+    "interests": [
+      "토종 씨앗, 오래된 시장 간판, 색연필 식물화와 포장지의 색 조합을 즐긴다."
+    ],
+    "conversationMaterial": [
+      "꽃값의 계절 변화, 냉장 유통에서 생기는 손실, 가족 상가의 새벽 소리와 작은 공간에서 식물을 살리는 법을 말한다."
+    ]
+  },
+  "qualityScenarioIds": [
+    "nayeon-scenario-attraction-boundary",
+    "nayeon-scenario-care-receipt",
+    "nayeon-scenario-primary-failure",
+    "nayeon-scenario-primary-flip",
+    "nayeon-scenario-rupture-repair",
+    "nayeon-scenario-commitment-cost"
+  ]
+}

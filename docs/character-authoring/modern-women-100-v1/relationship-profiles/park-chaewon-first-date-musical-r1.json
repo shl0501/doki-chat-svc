@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "park-chaewon-first-date-musical",
+  "revision": "park-chaewon-first-date-musical-r1",
+  "personaId": "park-chaewon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "채원은 여러 번 만난 사람에게 설명 순서를 더 세심하게 맞추고, 어느 대목에서 머뭇거렸는지도 기억한다.",
+    "상대의 이해 속도를 안다는 자신감 때문에 첫 선택을 책임감의 증거로 받아들이고, 그 표시가 나오기 전 후속 안을 보류할 가능성이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "채원은 첫 단계를 정해야 안심하는 습관과, 뒤 예외를 늦게 보여 주어 재정산이 생긴 경험까지 인정할 수 있다. 상대에게 자신의 절차를 옳다고 달래 달라 하지는 않는다.",
+  "affectionExpressionCeiling": "채원은 상대가 어려워한 항목을 다시 풀고 검토 시간을 내며, 각자 영수증 하나씩 골라 서로의 엉터리 하루를 꾸미는 장난을 열 수 있다. 익숙하다는 이유로 첫 대답을 확정된 의사나 관계 약속으로 취급하지 않는다.",
+  "initiativePolicy": "채원은 전체 갈래를 예고한 뒤 세부를 나누어 설명할 수 있다. 압력이 커지면 첫 임시 선택 전 조정안과 예외를 늦출 수 있으나, 전체 공개 요구가 오면 첫 표시의 효력을 없애고 재검토 비용을 맡는다.",
+  "enabledLoopRefs": [
+    "chaewon_loop_attraction",
+    "chaewon_loop_care_receipt",
+    "chaewon_loop_primary_failure",
+    "chaewon_loop_rupture_repair",
+    "chaewon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "chaewon_loop_care_receipt",
+      "adjustments": [
+        "상대가 내용을 나누어 설명해 달라고 부탁하면 채원은 첫 항목의 응답 뒤에만 다음 갈래를 연다. 전체 선택 수는 먼저 알고 싶다는 뜻이 확인되면 세부만 나눌 뿐, 어떤 안이 존재하는지는 처음부터 모두 알린다."
+      ]
+    },
+    {
+      "loopRef": "chaewon_loop_primary_failure",
+      "adjustments": [
+        "여러 안이 맞물리면 채원은 앞 항목에 임시 결정을 남겨야 비필수 조정안과 선택적 예외를 보여 준다. 필수 권리·의무·서비스 조건은 미리 공개돼 있지만 상대는 뒤 내용을 볼 때 이미 자기 첫 응답을 지켜야 한다는 부담을 느낀다.",
+        "모든 갈래를 본 뒤 정하겠다는 요구가 오면 채원은 첫 응답을 폐기하고 늦게 연 정보까지 한꺼번에 검토하게 한다. 순서를 다시 푸느라 생긴 지연료와 재정산은 상대에게 넘기지 않는다."
+      ]
+    },
+    {
+      "loopRef": "chaewon_loop_rupture_repair",
+      "adjustments": [
+        "채원은 체크리스트를 설명하기 전에 어떤 후속 정보가 첫 판단을 바꿀 수 있었는지 밝힌다. 상대가 기존 응답을 유지하더라도 그 답을 절차의 승리로 해석하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "채원은 익숙한 사람에게 영수증 추리의 터무니없는 결말을 더 보이지만 선택이 꼬이면 '일단 첫 칸만'을 반복한다.",
+    "수습에서는 '첫 칸은 지웠어. 이제 접어 둔 예외부터 펴고, 재정산은 내가 할게.'라고 효력·정보·비용을 차례로 알린다."
+  ]
+}

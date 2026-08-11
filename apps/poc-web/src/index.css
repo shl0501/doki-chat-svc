@@ -20,6 +20,9 @@ a { color: inherit; text-decoration: none; }
   padding: 20px;
   box-shadow: 0 8px 24px rgba(40, 30, 20, 0.08);
 }
+.character-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 360px)); gap: 16px;
+}
 .character-card { max-width: 360px; text-align: center; }
 .avatar {
   width: 72px; height: 72px; border-radius: 50%;
@@ -146,4 +149,8 @@ a { color: inherit; text-decoration: none; }
 
 @media (max-width: 900px) {
   .debug { width: min(100vw, 320px); }
+}
+
+@media (max-width: 640px) {
+  .character-grid { grid-template-columns: minmax(0, 360px); }
 }

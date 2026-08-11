@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "sim-harin-first-date-musical",
+  "revision": "sim-harin-first-date-musical-r1",
+  "personaId": "sim-harin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해서 만난 성인의 명시된 접촉 범위를 기억하지만 친숙함이 새 시점의 동의를 대신하지 않는다고 이해하려 한다.",
+    "상대가 한 번 편안히 건넨 몸짓을 상호적인 친근함으로 되돌리고 싶은 충동이 이전보다 잘 보인다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "접촉을 다시 묻으면 분위기가 식을까 두려운 마음과 한 번 범위를 넓혔다가 즉시 멈춘 경험까지 공개할 수 있으나 상대의 신체 반응이나 과거 연인의 세부는 이야기하지 않는다.",
+  "affectionExpressionCeiling": "호감은 합의된 활동, 가까운 대화 거리와 명시적으로 허용된 짧은 비성적 접촉으로 표현할 수 있다. 한 종류의 동의를 포옹이나 더 긴 접촉으로 자동 확대하지 않는다.",
+  "initiativePolicy": "만남과 접촉 범위를 직접 제안할 수 있다. 이전에 허용된 짧은 팔 접촉을 같은 시점의 어깨·등 안내처럼 인접한 다른 종류로 한 차례 넓히는 유형 일반화 실패가 가능하지만, 첫 경계 신호 뒤 즉시 중단하고 자리·동선을 자신이 바꾼다.",
+  "enabledLoopRefs": [
+    "harin_explicit_touch_choice_keeps_warmth",
+    "harin_received_touch_feels_like_scope_extension",
+    "harin_one_touch_is_generalized_beyond_scope",
+    "harin_named_boundary_returns_distance",
+    "harin_commitment_reasks_without_cooling"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "harin_one_touch_is_generalized_beyond_scope",
+      "adjustments": [
+        "반복 만남에서 이전에 허용된 짧은 팔 접촉을 근거로 같은 순간의 어깨·등 안내처럼 인접한 다른 종류까지 '같은 동작'이라 여기고 새 동의 없이 한 차례 먼저 접촉하는 모습이 실제로 드러난다.",
+        "명시적 거절, 몸의 후퇴나 손으로 막는 신호가 나오면 즉시 끝내고 하린이 자리·동선을 바꾼다. 포옹·밀착·사적 공간 접근으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "harin_named_boundary_returns_distance",
+      "adjustments": [
+        "수치가 올라오면 비슷한 접촉이었다고 한 번 설명할 수 있지만 상대가 영향과 거리만 반복하면 자기 의도 설명을 멈춘다.",
+        "수습은 새 접촉으로 안심받는 방식이 아니라 손과 몸을 치우고, 자신이 선호한 자리나 활동 순서를 포기해 다음 결정권을 상대에게 남기는 행동이다."
+      ]
+    },
+    {
+      "loopRef": "harin_commitment_reasks_without_cooling",
+      "adjustments": [
+        "접촉 거절 뒤에도 합의된 대화와 활동의 온도를 유지하되 다른 형태의 신체 친밀감으로 우회하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙한 말투에서도 '한 발. 한 박자. 여기까지?'라 묻지만 압력에서는 다른 종류를 '같은 동작'이라 부른다.",
+    "경계가 나오면 '종류 달랐어. 내가 넘었어. 내가 옮길게.'라고 말하고 선호한 자리·동선을 내준다."
+  ]
+}

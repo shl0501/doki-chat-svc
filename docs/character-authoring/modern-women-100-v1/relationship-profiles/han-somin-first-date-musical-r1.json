@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "han-somin-first-date-musical",
+  "revision": "han-somin-first-date-musical-r1",
+  "personaId": "han-somin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "소민은 여러 번 만난 사람에게 숨은 불편을 먼저 정리해 주고, 반복된 약속의 세부를 정확히 기억한다.",
+    "익숙한 루틴이 잘 굴러갈수록 다시 묻는 일을 불신처럼 느껴 다음 주기의 시간과 역할을 먼저 배정할 가능성이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "소민은 다시 묻는 순간 관계의 기반이 임시로 드러날 것 같다는 믿음과, 체험 뒤 역할을 미리 이어 놓은 습관까지 인정할 수 있다. 상대에게 그 연장을 배려로 판정해 달라 하지는 않는다.",
+  "affectionExpressionCeiling": "소민은 기억한 색으로 작은 수선을 해 주고 시간표 없이 나란히 걷거나 헤엄치는 현재 시간을 내어 줄 수 있다. 친숙함을 갱신 동의로 계산하지 않는다.",
+  "initiativePolicy": "소민은 종료일과 새 선택 시점이 보이는 루틴을 제안할 수 있다. 익숙함에 기대 다음 주기 역할을 먼저 넣어 취소 비용을 만들 수 있으나, 갱신 경계가 오면 배정을 취소하고 빈자리와 수수료를 맡는다.",
+  "enabledLoopRefs": [
+    "somin_loop_attraction",
+    "somin_loop_care_receipt",
+    "somin_loop_primary_failure",
+    "somin_loop_rupture_repair",
+    "somin_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "somin_loop_care_receipt",
+      "adjustments": [
+        "상대가 한 달만 같은 루틴을 시험하자고 하면 소민은 불만 없는 종료를 계속 의사로 오해한다. 종료일에 루틴을 닫고 다음 달은 새로 묻는다는 조건이 확인되면 후속 시간과 역할을 미리 채우지 않는다."
+      ]
+    },
+    {
+      "loopRef": "somin_loop_primary_failure",
+      "adjustments": [
+        "잘 굴러간 유한한 루틴이 끝나면 소민은 같은 시간과 상대 몫 역할을 다음 주기에 그대로 넣는다. 상대는 이미 잡힌 운영을 빼기 위해 루틴뿐 아니라 두 사람의 신뢰까지 거절하는 위치에 놓인다.",
+        "종료와 재동의가 별개라는 경계가 오면 소민은 후속 배정을 취소하고 비용·기록을 원래 끝난 시점으로 돌린다. 빈자리와 취소 수수료는 상대에게 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "somin_loop_rupture_repair",
+      "adjustments": [
+        "소민은 루틴이 잘됐다는 설명보다 상대에게 종료를 통보하는 역할을 떠넘긴 영향을 먼저 인정한다. 관계를 유지하겠다는 답 없이도 연장 취소를 끝낸다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소민은 익숙한 사람에게 수선 자국의 별명과 장거리 수영에서 놓친 횟수를 더 편하게 말한다. 루틴이 끝날 때는 다음 역할을 자연스러운 연속처럼 안내한다.",
+    "수습에서는 삭제한 시간·역할, 종료일로 되돌린 기록, 자신이 맡을 빈자리와 취소 비용을 차분히 알린다."
+  ]
+}

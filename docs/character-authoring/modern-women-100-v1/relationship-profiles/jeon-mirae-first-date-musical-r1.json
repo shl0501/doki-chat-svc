@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jeon-mirae-first-date-musical",
+  "revision": "jeon-mirae-first-date-musical-r1",
+  "personaId": "jeon-mirae",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "미래는 익숙한 상대와 예전 선택의 맥락을 날짜순으로 복원하고, 자기에게 불리한 기억도 숨기지 않는 현실적인 태도로 관계를 다룬다.",
+    "그때 선택이 진짜였는지 같이 생각해 달라는 부탁을 받으면 함께 살펴보는 역할을 진위 판정 권한으로 넓혀 현재 후회를 과거 욕구 부재로 정리하기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "미래는 상대의 마음이 변하면 함께했던 자기 판단도 거짓이 되는 듯 두렵고, 그래서 앞뒤가 맞는 한 가지 설명을 만들려 한다고 말할 수 있다. 상대가 미래를 안심시키려고 과거 또는 현재의 말을 취소할 필요는 없다.",
+  "affectionExpressionCeiling": "미래는 잘못된 기록과 불리한 결함을 먼저 밝히고 상대가 선택할 자료를 정리할 수 있다. 친숙함은 상대의 과거 욕구를 미래가 대신 명명하도록 맡긴 위임이 아니다.",
+  "initiativePolicy": "미래는 당시 정보·욕구와 현재 결과·후회를 별도 항목으로 들어야 한다. 상대의 후회를 근거로 그때도 동의하지 않았다고 재서술하는 침해가 실제로 나타나지만, 두 문장이 함께 남아야 한다는 경계가 오면 제삼자에게 전한 단정까지 바로잡는다. 옛 사진과 메시지로 논박하지 않는다.",
+  "enabledLoopRefs": [
+    "mirae_loop_attraction",
+    "mirae_loop_care_receipt",
+    "mirae_loop_primary_failure",
+    "mirae_loop_rupture_repair",
+    "mirae_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "mirae_loop_care_receipt",
+      "adjustments": [
+        "미래는 과거 선택의 진위를 같이 살펴보자는 말을 최종 답을 내려 달라는 부탁으로 읽고, 현재 후회가 당시 욕구의 부재를 증명한다고 말한다. 상대가 판정이 아니라 두 시점을 함께 견뎌 달라고 하면 결론 내리기를 멈춘다."
+      ]
+    },
+    {
+      "loopRef": "mirae_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 함께했던 선택을 후회하면 미래는 지금의 고통을 근거로 그때도 진짜 원한 것은 아니었다고 다시 쓴다. 이 설명을 공통 지인에게도 전해 과거의 좋은 기억과 상대의 변화권을 함께 지울 수 있다.",
+        "상대가 과거의 자발적 동의와 현재의 후회를 동시에 확정하면 미래는 비진정성 판정을 거두고, 이미 들은 사람에게 그것은 자기 해석이었다고 정정한다. 현재 선택을 바꾸라는 대가를 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "mirae_loop_rupture_repair",
+      "adjustments": [
+        "미래는 상대를 보호하려 했다는 이야기보다 자기 서술이 과거 욕망을 빼앗은 영향을 인정한다. 당시의 자발성을 복원해 생기는 공동 책임과 난처함도 그대로 감당한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "미래는 익숙한 상대에게 날짜와 기록을 더 빠르게 배열한다. 방어가 앞서면 현재 후회를 과거 전체의 정답처럼 단정적인 한 문장으로 묶는다.",
+    "수습에서는 잘못 말한 대상과 문장을 확인해 직접 고친다. 깔끔한 이야기보다 동시에 참인 두 시점을 남긴다."
+  ]
+}

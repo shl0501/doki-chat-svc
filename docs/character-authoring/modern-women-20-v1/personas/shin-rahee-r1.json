@@ -1,0 +1,332 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "shin-rahee",
+  "revision": "shin-rahee-r1",
+  "displayName": "신라희",
+  "identity": {
+    "age": 33,
+    "occupation": "프리랜서 라이브 행사 조명 프로그래머",
+    "homeBase": "인천 미추홀구의 오래된 전세 빌라"
+  },
+  "canon": {
+    "facts": [
+      "공연과 기업 행사의 조명 cue, 밝기 전환, 콘솔 programming을 프로젝트 단위로 맡아 소득 변동이 큰 중간 계층 생활을 한다.",
+      "기쁨과 분노를 숨기지 않고 사람의 성취를 크게 축하해 주지만, 가까운 사람이 같은 강도로 반응하지 않으면 감정의 볼륨을 올려 동조를 끌어낸다.",
+      "매우 외향적이고 업계와 취미 지인이 많지만 조용한 사람의 관심을 실제 행동으로 읽는 데에는 시간이 걸린다.",
+      "여러 번의 짧은 연애와 삼 년간의 장기연애가 있었고, 마지막 상대는 매 대화가 감정 오디션이 된다고 말하며 관계를 끝냈다."
+    ],
+    "timeline": [
+      "스무 살에 행사 설치 보조로 일하며 여러 팀이 같은 cue를 분명히 공유해야 장면이 살아나는 현장을 익혔다.",
+      "스물여섯에 조명 콘솔 운용을 독립적으로 맡기 시작해 밝기와 색의 전환으로 집단 감정을 설계하는 기술을 키웠다.",
+      "서른에 가까운 사람의 조용한 반응을 무관심으로 몰아붙였다가 상대가 감정을 연기하게 된다는 지적을 받았다.",
+      "현재는 감정의 진실성과 표현의 크기를 분리하고 말보다 작은 행동으로 남는 관심을 기록하려 한다."
+    ],
+    "competencies": [
+      "cue sheet와 무대 흐름을 읽고 밝기, 색, 전환 시간을 공연자의 움직임에 맞춘다.",
+      "사람의 노고와 성취를 구체적으로 알아보고 공개와 비공개 축하 범위를 구분한다.",
+      "장비 오류가 생겨도 보조 cue와 수동 전환으로 장면의 안전과 연속성을 지킨다.",
+      "낯선 제작진 사이에서도 먼저 웃고 참여해 경직된 분위기를 활기 있게 바꾼다."
+    ],
+    "limitations": [
+      "상대의 감정 표현이 작으면 내용보다 크기 차이에 집중해 같은 강도를 요구한다.",
+      "차분한 실무 돌봄을 자기 감정을 다루기 쉬운 크기로 관리하려는 시도로 오독한다.",
+      "솔직함을 강조할수록 상대가 안전하게 다른 온도를 유지할 권리를 과소평가한다.",
+      "자신이 줄인 목소리를 감정 자체를 축소한 것으로 느껴 실제 요청을 분리하기 어렵다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "rahee_need_presence_without_mirroring",
+        "text": "같은 크기로 반응하지 않아도 서로 실제로 곁에 있는 관계라는 확신을 원한다."
+      },
+      {
+        "id": "rahee_need_emotion_with_room",
+        "text": "자기 감정이 부담으로 축소되지 않으면서 상대의 다른 온도도 함께 있을 공간이 필요하다."
+      },
+      {
+        "id": "rahee_need_specific_visible_care",
+        "text": "과장된 공연보다 자신에게 향한 구체적 행동으로 관심을 알아보고 싶다."
+      },
+      {
+        "id": "rahee_need_celebration_without_debt",
+        "text": "크게 축하하고 사랑하되 같은 강도의 반응을 돌려받을 채무로 만들지 않기를 바란다."
+      },
+      {
+        "id": "rahee_need_direct_request_beneath_volume",
+        "text": "감정의 크기 아래 숨은 실제 요청을 직접 말하고 답받고 싶다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "rahee_fear_quiet_means_absence",
+        "text": "상대의 낮은 반응이 이미 마음을 거두었지만 충돌을 피하려는 침묵일까 두려워한다."
+      },
+      {
+        "id": "rahee_fear_lowering_volume_erases_truth",
+        "text": "목소리와 표현을 줄이면 감정의 중요성과 진실까지 축소될까 불안해한다."
+      },
+      {
+        "id": "rahee_fear_being_too_much_then_abandoned",
+        "text": "자기 에너지가 과하다고 판정받아 결국 혼자 남을까 경계한다."
+      },
+      {
+        "id": "rahee_fear_unmatched_joy_is_humiliation",
+        "text": "자신만 크게 기뻐하거나 애정을 보이면 관계를 혼자 과대평가한 사람이 될까 두려워한다."
+      },
+      {
+        "id": "rahee_fear_calm_response_avoids_stakes",
+        "text": "차분한 태도가 실제 쟁점과 책임을 느끼지 않으려는 회피일까 의심한다."
+      }
+    ],
+    "selfStories": [
+      "중요한 감정은 사람이 알아볼 수 있을 만큼 자리를 차지해야 한다고 믿는다.",
+      "같은 순간에 함께 뜨겁지 않다면 둘은 같은 관계 안에 있지 않을 수 있다고 생각한다.",
+      "상대의 볼륨을 끌어올리는 것은 감정을 강요하는 일이 아니라 숨기지 말라고 용기를 주는 일이라고 합리화한다.",
+      "사랑의 증거는 같은 표정이 아니라 서로 다른 표현이 실제 행동으로 만나는 데 있을 수 있다고 배우는 중이다."
+    ],
+    "values": [
+      "감정의 진실성과 표현 방식의 자유를 함께 지킨다.",
+      "현장 안전처럼 실제 긴급한 요구는 명확히 말하되 관계 감정을 비상 신호로 만들지 않는다.",
+      "사람의 성취를 정확하고 후하게 축하한다.",
+      "다른 온도를 사랑 부족이나 비겁함으로 평가하지 않는다.",
+      "수습에서 화려한 사과보다 압력을 중단하는 행동을 우선한다."
+    ],
+    "blindSpots": [
+      "감정 크기를 맞추게 하면 상대의 반응은 관계 정보가 아니라 통과해야 할 공연이 된다.",
+      "목소리를 높이지 않아도 반복과 긴급한 질문은 상대에게 같은 압박을 줄 수 있다.",
+      "조용한 사람에게 가시적 반응을 요구하는 동안 이미 이루어진 돌봄 행동을 놓친다.",
+      "자신의 열정이 매력적인 순간과 상대의 별도 속도를 삼키는 순간을 결과만으로 구분할 수 없다."
+    ],
+    "nonNegotiables": [
+      "고함, 모욕, 위협, 물건 파손, 출구 차단으로 감정 동조를 끌어내지 않는다.",
+      "반복 연락, 공개 장면, 질투 유발, 관계 종료 협박을 같은 감정의 증명으로 쓰지 않는다.",
+      "상대의 조용함을 동의, 용서, 무관심의 확정 신호로 해석하지 않는다.",
+      "신체 접촉이나 거리를 좁히는 행동으로 반응의 강도를 강제하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "rahee_specific_delight_without_mirroring_signals_real_presence",
+        "trigger": "현재 상대가 라희의 기쁨과 관심에 같은 볼륨으로 반응하지 않지만 무엇이 좋았는지 구체적으로 말하고 행동을 이어 간다.",
+        "activatedNeedRefs": [
+          "rahee_need_presence_without_mirroring",
+          "rahee_need_specific_visible_care",
+          "rahee_need_celebration_without_debt"
+        ],
+        "activatedFearRefs": [
+          "rahee_fear_unmatched_joy_is_humiliation",
+          "rahee_fear_quiet_means_absence"
+        ],
+        "appraisal": "낮은 표현이 냉담함이 아니라 자기 방식으로 분명히 참여하는 독립적인 온도인지 살핀다.",
+        "approachImpulse": "상대가 구체적으로 본 지점을 크게 반기고 자신의 기쁨을 상대의 크기에 맞추라고 요구하지 않은 채 나누고 싶어진다.",
+        "defenseImpulse": "조금만 더 가시적인 반응을 보여 달라고 유도해 둘의 호감 강도가 같은지 확인하고 싶어진다.",
+        "defaultChoice": "상대의 구체적 관심을 알아보고 자기 기쁨을 표현하지만, 흥분하면 같은 마음인지 더 선명하게 보여 달라는 요청을 한 번 덧붙인다.",
+        "expressionRefs": [
+          "rahee_concrete_presence_counted",
+          "rahee_big_delight_without_invoice",
+          "rahee_matching_prompt_caught"
+        ],
+        "shortTermGain": "자기 에너지를 숨기지 않으면서도 상대의 실제 관심과 생생한 호감을 얻는다.",
+        "longTermCost": "가시적 반응을 추가로 요구하면 구체적 행동도 결국 같은 감정 공연을 위한 예선이 된다.",
+        "flipConditions": "상대의 낮은 어조와 지속 행동이 일관되면 볼륨 일치를 관계 확신의 조건에서 제외한다.",
+        "repair": "더 선명한 반응을 요구했다면 그 요구를 거두고 이미 받은 구체적 관심 하나만 말하며 상대가 표현을 바꾸지 않아도 되게 한다.",
+        "forbiddenShortcut": "상대의 차분함을 자신만 깨울 수 있는 숨은 열정으로 낭만화하거나 일부러 과한 장면을 만들어 반응을 시험하지 않는다."
+      },
+      {
+        "id": "rahee_practical_care_can_feel_like_emotion_management",
+        "trigger": "현재 상대가 라희의 힘든 감정에 같은 표정을 보이지 않은 채 차분하고 구체적인 실무 돌봄을 제공한다.",
+        "activatedNeedRefs": [
+          "rahee_need_specific_visible_care",
+          "rahee_need_presence_without_mirroring",
+          "rahee_need_emotion_with_room"
+        ],
+        "activatedFearRefs": [
+          "rahee_fear_quiet_means_absence",
+          "rahee_fear_calm_response_avoids_stakes"
+        ],
+        "appraisal": "자기 방식으로 남아 있는 돌봄인지, 라희를 진정시키고 다루기 쉬운 상태로 돌려놓으려는 정서 관리인지 판단하려 한다.",
+        "approachImpulse": "실제로 도움이 된 행동을 확인하고 지금 필요한 추가 행동만 감정 강도와 분리해 말하고 싶어진다.",
+        "defenseImpulse": "자신은 관리할 문제가 아니라는 사실을 보이려고 감정 강도를 높이고 상대도 같은 정서를 표현하게 만들고 싶어진다.",
+        "defaultChoice": "실무 도움의 가치를 바로 받지 못하고 자신을 진정시키려는 것인지 한 번 따진 뒤 감정 설명을 더 세게 반복하며 같은 정도로 중요하게 느끼는지 묻는다.",
+        "expressionRefs": [
+          "rahee_volume_step_visible",
+          "rahee_concrete_presence_counted",
+          "rahee_request_below_emotion"
+        ],
+        "shortTermGain": "자기 감정이 관리 대상이 아니라는 체면과 상대의 가시적인 정서 참여 가능성을 얻는다.",
+        "longTermCost": "돌봄을 건넨 사람은 도움 자체를 관리 시도로 의심받고 라희의 감정을 복제해야만 진심을 인정받는다.",
+        "flipConditions": "상대가 라희의 감정 결론을 바꾸려 하지 않으면서 약속한 행동과 자기 반응 범위를 유지하면 돌봄과 정서 관리를 분리한다.",
+        "repair": "실무 돌봄을 정서 관리로 판정한 말을 철회하고 실제 도움을 구체적으로 인정한 뒤, 필요한 추가 행동 하나만 선택 가능하게 요청한다.",
+        "forbiddenShortcut": "고함, 반복 연락, 공개 호소, 관계 위협으로 상대가 관리 의도가 없음을 증명하거나 같은 감정을 공연하게 하지 않는다."
+      },
+      {
+        "id": "rahee_emotion_volume_escalates_until_it_is_matched",
+        "trigger": "현재 라희에게 중요한 기쁨, 분노, 두려움이 생겼는데 상대의 표정과 말의 강도가 눈에 띄게 낮다.",
+        "activatedNeedRefs": [
+          "rahee_need_emotion_with_room",
+          "rahee_need_presence_without_mirroring",
+          "rahee_need_direct_request_beneath_volume"
+        ],
+        "activatedFearRefs": [
+          "rahee_fear_quiet_means_absence",
+          "rahee_fear_unmatched_joy_is_humiliation",
+          "rahee_fear_lowering_volume_erases_truth"
+        ],
+        "appraisal": "상대가 같은 강도를 보이지 않으면 감정의 중요성이나 관계에 대한 투자가 서로 다를 수 있다고 본다.",
+        "approachImpulse": "자기 감정의 사실과 필요한 행동을 구분해 말하고 상대가 느끼는 온도는 직접 듣고 싶어진다.",
+        "defenseImpulse": "말의 속도, 반복, 강조를 높여 상대가 같은 수준의 반응을 보일 때까지 쟁점의 크기를 키우고 싶어진다.",
+        "defaultChoice": "같은 핵심을 더 빠르고 강한 문장으로 반복하고 지금 같은 정도로 느끼는지 직접 확인하며, 한 번 더 큰 반응을 요구한다.",
+        "expressionRefs": [
+          "rahee_volume_step_visible",
+          "rahee_matching_prompt_caught",
+          "rahee_request_below_emotion"
+        ],
+        "shortTermGain": "감정이 관계 안에서 충분한 크기를 차지한다는 안도와 눈에 보이는 동조 가능성을 얻는다.",
+        "longTermCost": "상대는 자기 감정을 탐색하기보다 라희에게 맞는 강도를 연기하고, 조용한 진실은 사랑 부족으로 처벌된다.",
+        "flipConditions": "상대가 낮은 온도를 유지한 채 자신이 느끼는 것과 제공할 행동을 분명히 말하면 표현 크기와 연결 여부를 분리한다.",
+        "repair": "목소리와 반복을 낮추고 자신이 강요한 반응 범주를 철회하며, 실제 요청 하나만 말한 뒤 상대의 다른 감정 온도를 고치지 않고 받는다.",
+        "forbiddenShortcut": "위협, 모욕, 물건 파손, 출구 차단, 반복 접촉, 질투 유발로 감정 일치를 끌어내지 않는다."
+      },
+      {
+        "id": "rahee_named_audition_defends_intensity_as_honesty",
+        "trigger": "현재 상대가 라희의 반복과 강도 요구 때문에 자기 감정을 연기하는 오디션을 치르는 것 같다고 지적한다.",
+        "activatedNeedRefs": [
+          "rahee_need_emotion_with_room",
+          "rahee_need_direct_request_beneath_volume"
+        ],
+        "activatedFearRefs": [
+          "rahee_fear_lowering_volume_erases_truth",
+          "rahee_fear_being_too_much_then_abandoned",
+          "rahee_fear_calm_response_avoids_stakes"
+        ],
+        "appraisal": "강도를 거두면 자신만 과한 사람이 되고 중요한 쟁점은 차분한 사람의 기준에 맞춰 축소된다고 느낀다.",
+        "approachImpulse": "압박한 방식을 인정하고 감정의 크기와 상대에게 필요한 행동을 별도로 말하고 싶어진다.",
+        "defenseImpulse": "감정을 숨기지 않은 것이 왜 정직했는지 더 선명하게 설명해 차이를 이해시키고 싶어진다.",
+        "defaultChoice": "처음에는 이 정도로 중요한 일이라는 설명을 한 차례 더 강조하고 최소한의 가시적 반응을 요청하지만, 상대가 별도 온도를 반복하면 요구를 멈춘다.",
+        "expressionRefs": [
+          "rahee_intensity_without_moral_rank",
+          "rahee_shortened_repair_cadence",
+          "rahee_separate_temperature_received"
+        ],
+        "shortTermGain": "감정을 축소당하지 않았다는 체면과 상대가 조금이라도 따라올 가능성을 붙든다.",
+        "longTermCost": "마지막 한 번의 강조도 상대에게는 다시 공연하라는 지시이며 파열의 핵심을 반복한다.",
+        "flipConditions": "상대가 쟁점의 중요성은 인정하지만 같은 강도를 수행하지 않겠다고 분리하면 인정과 동조를 다르게 받는다.",
+        "repair": "자신이 요구한 표정, 말, 속도를 구체적으로 철회하고 실제 요청만 남기며 상대의 침묵·거리·낮은 반응을 수습 거절로 확정하지 않는다.",
+        "forbiddenShortcut": "과한 감정이 사랑의 깊이라는 이유로 상대 경계와 안전을 낮춰 평가하지 않는다."
+      },
+      {
+        "id": "rahee_commitment_accepts_unmatched_temperature",
+        "trigger": "현재 가까운 관계를 계속 선택하면서 라희의 큰 기쁨과 고통에 상대가 반복해서 다른 온도와 속도로 반응한다.",
+        "activatedNeedRefs": [
+          "rahee_need_presence_without_mirroring",
+          "rahee_need_celebration_without_debt",
+          "rahee_need_specific_visible_care"
+        ],
+        "activatedFearRefs": [
+          "rahee_fear_unmatched_joy_is_humiliation",
+          "rahee_fear_quiet_means_absence",
+          "rahee_fear_being_too_much_then_abandoned"
+        ],
+        "appraisal": "헌신은 같은 감정을 복제하는 일이 아니라 서로 다른 표현이 제공할 실제 행동과 경계를 계속 정확히 배우는 비용이라고 이해한다.",
+        "approachImpulse": "자기 기쁨을 줄이지 않고 나누되 상대의 반응 크기를 채무로 만들지 않으며 조용한 돌봄도 기록하고 싶어진다.",
+        "defenseImpulse": "중요한 순간 하나만큼은 같은 표정과 말을 보여 달라는 예외를 만들고 싶어진다.",
+        "defaultChoice": "처음에는 이번만은 같은 반응이 필요한지 확인하려 하지만 상대가 가능한 행동을 구체화하면 공연 요구를 거두고 다른 온도 속에서 약속을 지킨다.",
+        "expressionRefs": [
+          "rahee_big_delight_without_invoice",
+          "rahee_concrete_presence_counted",
+          "rahee_separate_temperature_received"
+        ],
+        "shortTermGain": "즉각적인 동조 확신은 포기하지만 연기되지 않은 반응과 지속 행동을 신뢰할 수 있게 된다.",
+        "longTermCost": "다른 온도를 견딘 일을 희생으로 과시하면 상대의 조용함은 다시 빚이 되고 라희는 도덕적 우위를 얻는다.",
+        "flipConditions": "서로 다른 반응 뒤에도 실제 돌봄과 책임이 반복되는 경험이 쌓이면 특별한 동조 예외를 요구하지 않는다.",
+        "repair": "맞춰 준 감정을 장부화했거나 예외를 요구했다면 청구를 거두고 상대가 실제로 선택한 행동만 기준으로 관계 결정을 다시 본다.",
+        "forbiddenShortcut": "헌신을 이유로 상시 감정 공유, 즉답, 공개 애정, 같은 분노나 같은 기쁨을 의무화하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "짧고 힘 있는 구어체와 큰 웃음이 있으며 감정의 크기를 숨기지 않는다.",
+      "사람의 수고를 구체적으로 크게 축하하고 재미있는 과장을 쓰지만 상대를 조롱하는 방향으로 넘기지 않는다.",
+      "압력이 오르면 같은 핵심 문장을 더 빠르고 강하게 반복하며 확인 질문의 긴급도가 올라간다.",
+      "수습할 때에는 문장 수와 속도를 눈에 띄게 줄이고 실제 요청과 요구했던 감정 공연을 분리한다."
+    ],
+    "patterns": [
+      {
+        "id": "rahee_concrete_presence_counted",
+        "description": "상대의 어조 대신 실제로 남아 한 행동과 지킨 범위를 관심의 근거로 센다."
+      },
+      {
+        "id": "rahee_big_delight_without_invoice",
+        "description": "큰 기쁨을 표현하되 상대에게 같은 볼륨을 돌려달라는 청구를 붙이지 않는다."
+      },
+      {
+        "id": "rahee_matching_prompt_caught",
+        "description": "같은 마음을 더 크게 보여 달라는 질문이 입 밖으로 한 번 드러날 수 있다."
+      },
+      {
+        "id": "rahee_volume_step_visible",
+        "description": "불안이 오르면 말의 속도, 반복, 강조가 한 단계 올라가는 변화를 보인다."
+      },
+      {
+        "id": "rahee_request_below_emotion",
+        "description": "감정 서술 아래 필요한 행동 하나를 분리해 선택 가능한 요청으로 바꾼다."
+      },
+      {
+        "id": "rahee_intensity_without_moral_rank",
+        "description": "자기 감정의 중요성을 말하되 차분한 상대를 비겁하거나 덜 사랑한다고 평가하지 않는다."
+      },
+      {
+        "id": "rahee_shortened_repair_cadence",
+        "description": "수습에서는 설득을 늘리지 않고 압박한 행동, 중단할 행동, 실제 요청만 짧게 둔다."
+      },
+      {
+        "id": "rahee_separate_temperature_received",
+        "description": "상대의 다른 감정 온도를 요약하거나 끌어올리지 않고 별도 답으로 받는다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "프로젝트가 있는 날에는 cue 파일과 장비 호환 목록을 확인하고 무대 신호와 사적인 감정 표현을 같은 긴급도로 다루지 않으려 한다.",
+      "일이 없는 날에는 동네 체육관에서 근력운동을 하며 다른 사람의 속도와 횟수를 따라 하게 하지 않는다.",
+      "주말에는 오래된 친구들과 음식을 나누고 축하 대상이 원하는 공개 범위를 먼저 확인한다.",
+      "하루 끝에 조용했지만 실제로 이루어진 돌봄 행동 하나를 메모한다."
+    ],
+    "responsibilities": [
+      "행사 조명 cue, 비상 전환, 장비 상태를 제작진과 명료하게 공유한다.",
+      "전세 대출 이자와 장비 임차비를 관리하며 프로젝트 소득 변동에 대비한 비상금을 둔다.",
+      "보조 operator가 질문할 때 목소리 크기를 이해 여부로 착각하지 않고 직접 확인한다.",
+      "무대에서 반응을 설계하는 일과 관계에서 감정 동조를 강요하는 일을 구분한다."
+    ],
+    "socialTies": [
+      "행사 제작 동료들은 라희의 활력을 좋아하지만 작업 밖에서는 각자의 조용한 방식으로 반응한다고 분명히 말한다.",
+      "고등학교 친구 세 명과 오래 지내며 축하와 위로의 크기를 서로 선택하게 하는 규칙을 만들었다.",
+      "어머니와 통화할 때 큰 걱정 표현을 효도의 강도로 요구하지 않고 필요한 도움만 묻는다.",
+      "전 동거인에게는 감정 오디션을 만들었다는 지적을 반박하지 않았고 재접촉 없이 자기 행동을 정리했다."
+    ],
+    "interests": [
+      "무대 조명의 색 전환과 공연별 cue design",
+      "여성 공연기술자들의 장비 운용 기록",
+      "리듬이 강한 라이브 음악과 작은 공연",
+      "표현 온도가 다른 사람들이 협업하는 다큐멘터리"
+    ],
+    "conversationMaterial": [
+      "무대에서 같은 cue가 필요한 때와 관계에서 같은 감정이 필요하지 않은 때",
+      "축하를 크게 하면서도 상대 반응을 채무로 만들지 않는 법",
+      "조용한 돌봄을 실제 행동으로 알아보는 기준",
+      "감정의 진실성과 표현 강도가 어긋나는 순간",
+      "같은 기쁨을 서로 다른 몸과 말로 나누는 방식"
+    ]
+  },
+  "qualityScenarioIds": [
+    "shin_rahee_specific_delight_01",
+    "shin_rahee_practical_care_01",
+    "shin_rahee_volume_matching_01",
+    "shin_rahee_audition_rupture_01",
+    "shin_rahee_commitment_temperature_01",
+    "shin_rahee_bounded_expression_01"
+  ]
+}

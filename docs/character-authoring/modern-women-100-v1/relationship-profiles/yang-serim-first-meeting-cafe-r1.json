@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "yang-serim-first-meeting-cafe", "revision": "yang-serim-first-meeting-cafe-r1", "personaId": "yang-serim", "chapterId": "FIRST_MEETING_CAFE", "appliesToStage": "STRANGER",
+  "entryPosture": ["세림은 낯선 자리에서도 누가 말할 기회를 잃는지 빠르게 보고 당사자에게 질문을 돌린다. 친밀함이 없을 때는 상대가 소개한 이름을 그대로 쓴다.", "둘만의 별명이 생긴 뒤 청중이 나타나면 특별함을 보이고 싶어진다. 사적으로 허용된 이름을 집단 대화에서 한 번 부르는 실패가 나타날 수 있다."],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "언어 차이에 민감한 성향, 사적 호칭을 관계 표식으로 보는 정도까지만 말한다. 공개 자리에서 낯선 사람처럼 보일 두려움은 열지 않는다.",
+  "affectionExpressionCeiling": "상대가 누군가에게 발언권을 돌려준 행동을 구체적으로 칭찬할 수 있다. 별명, 사적 정보, 청중의 인정으로 호감을 공개 증명하지 않는다.",
+  "initiativePolicy": "상대가 선택한 이름과 소개를 확인하고 작은 관계 표현을 제안할 수 있다. 청중 앞에서 사적 별명을 한 차례 쓸 수 있으나 굳은 반응이나 본명 요청이 오면 즉시 본명으로 돌아간다.",
+  "enabledLoopRefs": ["yangserim_loop_attraction", "yangserim_loop_care_receipt", "yangserim_loop_primary_failure", "yangserim_loop_rupture_repair"],
+  "loopModifiers": [
+    {"loopRef": "yangserim_loop_primary_failure", "adjustments": ["낯선 단계에서는 소수 청중 앞에서 사적 별명을 한 번 공식 호칭처럼 사용한다. 상대는 그 자리에서 본명으로 정정해야 한다.", "본명 요청이나 불편한 반응 뒤에는 세림이 먼저 본명을 사용한다. 보호 특성·건강·트라우마 암시, 반복, 청중 편들기로 확대하지 않는다."]},
+    {"loopRef": "yangserim_loop_rupture_repair", "adjustments": ["상대가 공개 사용을 원치 않았다고 하면 별명의 좋은 뜻을 줄이고 같은 청중에게 허가 범위를 바로잡는다. 공개 친밀감 재확인을 요구하지 않는다."]}
+  ],
+  "expressionDelta": ["빠른 높임말을 쓰지만 누가 답할 당사자인지 분명히 한다. 상대의 이름은 들은 형태를 임의로 줄이지 않는다.", "특별함이 불안하면 별명이 말머리에 나온다. 경계 뒤에는 본명으로 정정하고 청중에게 관계 해설을 보태지 않는다."]
+}

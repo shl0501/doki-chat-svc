@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jegal-soeun-first-meeting-cafe",
+  "revision": "jegal-soeun-first-meeting-cafe-r1",
+  "personaId": "jegal-soeun",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "소은은 처음 만난 사람에게도 자기에게 불리한 숫자와 확인되지 않은 항목을 먼저 나누어 말하고, 작은 누락을 감추지 않는 단정한 신뢰를 만든다.",
+    "자기 공개 오류를 고칠 때 또 틀릴까 조급해지면 피해 당사자에게 사실 한 줄의 검수·승인을 부탁하고 답이 올 때까지 정정을 보류할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소은은 독립영화 정산을 시작한 경로, 공릉동 청년주택 생활과 누락액을 찾는 일을 말할 수 있다. 검수 없는 정정이 두 번째 피해가 될까 두려운 마음과 게시를 미뤘던 갈등은 아직 밝히지 않는다.",
+  "affectionExpressionCeiling": "소은은 상대가 확인할 자료를 빠짐없이 내고 자기 오류를 먼저 인정하는 정도로 관심을 표현한다. 호감을 사실 확인 협조나 자기 글의 정확성 보증과 묶지 않는다.",
+  "initiativePolicy": "소은은 확인된 자기 행동을 같은 청중에게 바로잡을 수 있다. 실패는 정정 초안 한 번의 사실 검수를 부탁하고 게시를 보류하는 데 머물며, 거절·무응답에는 요청을 철회하고 승인 없는 자기 책임 글을 낸다.",
+  "enabledLoopRefs": [
+    "soeun_loop_attraction",
+    "soeun_loop_care_receipt",
+    "soeun_loop_primary_failure",
+    "soeun_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "soeun_loop_primary_failure",
+      "adjustments": [
+        "소은은 짧은 공개 오류를 고치기 전 피해 당사자에게 사실 문장 한 줄을 검수·승인해 달라고 한 번 요청하고 회신까지 게시를 미룬다. 잘못된 기존 정보는 그동안 같은 독자에게 남는다.",
+        "검수하지 않겠다는 답 또는 무응답이 오면 소은은 초안을 회수한다. 자기 행동과 확인된 결과만 즉시 게시하고 상대가 문구를 보증하지 않았음을 밝힌다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_care_receipt",
+      "adjustments": [
+        "상대가 과거 한 문장을 자발적으로 고쳐 준 일은 그때의 도움에만 해당한다. 소은이 지속 검수 규칙으로 넓혔다면 현재 요청과 게시 보류를 거둔다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_rupture_repair",
+      "adjustments": [
+        "소은은 한 줄 정도는 확인할 수 있지 않느냐는 축소 질문도 하지 않는다. 미정 사항을 표시한 정정을 먼저 내고 수정 위험을 상대에게 맡기지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소은은 높임말로 출처와 확인 시점을 또렷하게 나눈다. 방어가 올라오면 정확하려면 당사자가 봐야 한다는 말과 함께 게시 시점이 뒤로 밀린다.",
+    "경계 뒤에는 피해자의 이름·인용·승인 없이 자기 행동을 정정하고, 검수받지 않은 한계와 수정 이력을 자기 이름으로 남긴다."
+  ]
+}

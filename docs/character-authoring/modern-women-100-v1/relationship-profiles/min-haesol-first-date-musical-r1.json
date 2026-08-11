@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "min-haesol-first-date-musical",
+  "revision": "min-haesol-first-date-musical-r1",
+  "personaId": "min-haesol",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 관계의 잘못은 구체 행동으로 고치되 상대의 답장과 수습 효력을 분리하려 한다.",
+    "상대가 사과를 확인해 주면 자신의 변화도 들을 준비가 된 것으로 넓혀 읽는 충동이 이전보다 분명하다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "수정 결과를 보여 줘야만 책임이 완성된다고 느끼는 습관, 무응답 뒤 증거 메시지를 썼다가 지운 경험과 재접촉 요구의 문제까지 공개할 수 있다.",
+  "affectionExpressionCeiling": "호감은 약속한 수정과 거리 선택을 지키며 직접 말할 수 있다. 개선 내역, 기다린 시간과 사과의 비용을 관계 재개 근거로 제시하지 않는다.",
+  "initiativePolicy": "필요한 사과와 복구 범위를 한 채널에서 먼저 제시할 수 있다. 수정 행동을 날짜·사진·항목의 공유 검수표로 만들고 상대에게 마지막 확인란이나 통화를 맡기는 실패가 가능하지만, 경계 뒤 표와 예약을 폐기하고 무응답을 종료 선택으로 존중한다.",
+  "enabledLoopRefs": [
+    "haesol_repair_can_stand_without_reply",
+    "haesol_apology_acknowledgment_feels_like_reopening",
+    "haesol_apology_is_spent_on_contact_access",
+    "haesol_silence_prompts_one_more_proof",
+    "haesol_commitment_keeps_remedy_without_witness"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "haesol_apology_is_spent_on_contact_access",
+      "adjustments": [
+        "구체 복구를 날짜·사진·항목의 공유 검수표로 만든 뒤 상대에게 마지막 확인란이나 통화 하나를 맡기고, 무응답이면 표 링크를 한 차례 더 보내 상대에게 검수를 떠넘긴다.",
+        "두 번째 메시지 뒤에는 표와 통화 예약을 폐기하고 다른 채널·제삼자·직장·주거 접근을 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haesol_silence_prompts_one_more_proof",
+      "adjustments": [
+        "추가 증거를 보내려는 충동이 생기면 상대가 요청한 정보인지 구분하며, 요청되지 않은 이후 자료는 초안으로만 남긴다."
+      ]
+    },
+    {
+      "loopRef": "haesol_repair_can_stand_without_reply",
+      "adjustments": [
+        "복구와 재발 방지는 관계 채널 밖의 실제 생활 기준으로 유지하고 상대의 확인을 품질검사처럼 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haesol_commitment_keeps_remedy_without_witness",
+      "adjustments": [
+        "응답 없는 기간에도 변화는 유지하지만 그 기간을 나중의 관계 공로나 기다림 장부로 기록하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "수습 행동을 날짜·사진·항목으로 설명하다 압력에서는 '마지막 칸만'이라며 상대 이름의 확인란을 만든다.",
+    "경계 뒤에는 '확인은 없음. 조치는 남음.'이라고 표와 통화 예약을 폐기하고 조용한 이행으로 돌아간다."
+  ]
+}

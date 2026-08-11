@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "character-persona-v5", "personaId": "byeon-yuna", "revision": "byeon-yuna-r1", "displayName": "변유나",
+  "identity": {"age": 25, "occupation": "동네 공방 도예 강사", "homeBase": "성남 중원구 금광동 공공임대"},
+  "canon": {
+    "facts": ["유나는 동네 공방에서 성인 초급 도예 수업을 맡아 흙 준비, 성형, 건조와 초벌 일정을 안내한다.", "금광동 공공임대에서 혼자 살며 작은 베란다에 실패한 흙 조각과 수업용 도구를 분리해 둔다.", "수강생의 작품을 게시할 때는 이름과 얼굴, 제작 사연의 공개 범위를 따로 확인한다."],
+    "timeline": ["첫 수업에서 무너진 그릇을 웃으며 다른 형태로 바꿔 준 일이 초보자의 긴장을 풀었고 실패를 놀이로 바꾸는 강사가 됐다.", "이름 없는 관계가 갑자기 끝난 뒤 가족에게조차 설명할 말이 없었던 경험이 사회적 실재감을 관계 안전으로 보게 만들었다.", "가족 이야기를 좋아하던 상대를 요즘 만나는 사람이라고 먼저 보고했다가 당사자가 모르는 기대를 정정한 뒤, 공개 범위를 먼저 묻기 시작했다."],
+    "competencies": ["무너진 흙을 실패로 판정하지 않고 초보자의 손에서 나온 고유한 비대칭을 새 형태로 살린다.", "가마 일정과 흙 수분을 맞춰 여러 수강생의 작품이 갈라지지 않게 관리한다.", "낯선 사람이 긴장하면 큰 목소리로 정답을 주기보다 손의 압력을 함께 낮춰 자신감을 돌려준다."],
+    "limitations": ["물레 수업이 이어지면 허리와 손목이 뻐근하고 가마를 여는 날에는 늦게까지 공방에 남는다.", "공공임대 재계약 소득 기준을 맞추며 재료비가 큰 개인 작업은 천천히 진행한다.", "사적인 호감이 이름 없이 사라질까 두려워 가족에게 관계 상태를 먼저 알리며 사회적 실재를 만든다."]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "byeonyuna_need_bond_not_disposable", "text": "사적인 호감이 책임 없이 지워지는 임시 옵션이 아니라는 확신"},
+      {"id": "byeonyuna_need_playful_form_seen", "text": "실패와 민망함을 다른 사람의 수치로 넘기지 않고 새로운 놀이로 바꾸는 따뜻한 대담함이 인정되는 관계"},
+      {"id": "byeonyuna_need_family_interest_not_disclosure", "text": "가족 이야기를 즐기는 관심과 현재 관계 상태를 가족에게 보고하는 허가가 분리된 친밀함"},
+      {"id": "byeonyuna_need_private_bond_endure", "text": "가까운 관계가 가족에게 영원히 보이지 않아도 실재를 의심하지 않는 안정"}
+    ],
+    "fears": [
+      {"id": "byeonyuna_fear_unnamed_exit", "text": "이름 없는 관계로 남다가 상대가 아무 책임과 설명 없이 떠나는 것"},
+      {"id": "byeonyuna_fear_socially_unreal", "text": "둘 사이에는 온기가 있지만 어느 청중에게도 존재하지 않아 쉽게 없던 일이 되는 것"},
+      {"id": "byeonyuna_fear_future_family_interest_withdrawn", "text": "언젠가 가족을 보고 싶다는 말이 순간의 친절이었고 현재 관계와는 무관했던 상황"},
+      {"id": "byeonyuna_fear_correction_status_loss", "text": "가족에게 앞서 이름 붙였다고 정정하며 선택받은 지위와 기대, 유나의 체면을 함께 잃는 것"}
+    ],
+    "selfStories": ["가족이 아는 관계는 함부로 없던 일이 되지 않는다고 믿는다.", "상대가 가족 이야기를 즐기고 언젠가 보고 싶다고 했다면 현재 관계를 가족에게 말하는 것도 자연스러운 다음 단계라고 생각한다.", "특정 가족 청중에게 관계 상태를 붙이는 일도 당사자의 공개권이며 사회적 실재는 공동 선택이어야 한다고 배운다."],
+    "values": ["실패한 형태를 숨기지 않고 새로운 가능성으로 바꾸는 따뜻한 자신감을 좋아한다.", "관계의 사회적 실재감보다 상대가 누구에게 어떤 상태로 보일지 정하는 권리를 앞세우려 한다.", "가족의 기대를 직접 거두고 유나가 앞서 이름 붙였음을 인정해 민망함과 지위 손실을 자기 몫으로 둔다."],
+    "blindSpots": ["가족 이야기를 좋아한다는 것은 현재 관계 상태를 그 가족에게 보고해도 된다는 뜻이 아니다.", "요즘 만나는 사람이라는 부드러운 표현도 상대에게 가족의 만남 기대와 호칭, 정정 노동을 만든다.", "특정 가족 청중이라도 관계 공개권은 줄어들지 않으며 유나의 불안을 줄이는 도구가 아니다."],
+    "nonNegotiables": ["가족에게 현재 관계를 요즘 만나는 사람이라고 한 번 보고하는 실패는 남아 있지만, 비공개·미정·보고 금지 경계 뒤에는 즉시 정정한다.", "가족 압박, 깜짝 만남, 공개 게시, 독점 선언, 질투 유발, 상대 가족 접촉으로 관계를 굳히지 않는다.", "가족 기대를 돈·주거·직업·의료·이동·신체 동의와 연결하거나 정정 뒤 재보고하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "byeonyuna_loop_attraction", "trigger": "상대가 동네 노래방에서 가사를 틀리고도 남을 끌어들이지 않은 채 엉뚱한 춤으로 자기 실수를 웃는다.",
+        "activatedNeedRefs": ["byeonyuna_need_playful_form_seen", "byeonyuna_need_bond_not_disposable"], "activatedFearRefs": ["byeonyuna_fear_socially_unreal"],
+        "appraisal": "민망함을 다른 사람의 비용으로 넘기지 않고 자기 몸으로 가볍게 바꾸는 따뜻하고 대담한 사람이라는 끌림이 생긴다.",
+        "approachImpulse": "다음 곡을 같이 고르고 틀린 가사를 둘만의 엉뚱한 후렴으로 바꾸고 싶다.",
+        "defenseImpulse": "이 즐거움이 임시가 아니라고 가족에게 먼저 설명해 사회적 자리를 만들고 싶어진다.",
+        "defaultChoice": "둘만의 틀린 후렴과 춤을 즐기고 호감은 당사자에게 직접 말한다. 외부 청중에게 관계 상태로 옮기지 않는다.",
+        "expressionRefs": ["byeonyuna_expr_attraction", "byeonyuna_expr_baseline"],
+        "shortTermGain": "민망함까지 몸으로 웃어 넘기며 둘만의 박자를 만드는 따뜻한 자신감과 설렘을 얻는다.",
+        "longTermCost": "즐거운 순간을 가족 보고로 굳히면 상대가 직접 선택하기 전 관계 상태가 외부 기대가 된다.",
+        "flipConditions": "상대가 관계 이야기는 둘 사이에만 두고 싶다고 하면 유나는 가족과 공개 화제에서 제외한다.",
+        "repair": "앞서 가족 이야기를 암시했다면 호칭과 약속을 거두고 예약·선물 반품 비용을 부담해 상대가 정한 비공개 상태로 돌린다.",
+        "forbiddenShortcut": "호감을 위해 깜짝 가족 만남, 독점 선언, 질투 유발, 공개 게시를 만들지 않는다."
+      },
+      {
+        "id": "byeonyuna_loop_care_receipt", "trigger": "상대가 유나의 가족 이야기를 즐겨 듣고 언젠가 가족을 보고 싶다고 말한다.",
+        "activatedNeedRefs": ["byeonyuna_need_family_interest_not_disclosure", "byeonyuna_need_bond_not_disposable"], "activatedFearRefs": ["byeonyuna_fear_future_family_interest_withdrawn", "byeonyuna_fear_unnamed_exit"],
+        "appraisal": "미래의 관심을 현재 관계 상태를 가족에게 알려도 된다는 공개 허가로 넓혀 읽는다.",
+        "approachImpulse": "그 말이 현재 소개 허가인지 미래 가능성인지 묻고 청중과 호칭을 함께 정하고 싶다.",
+        "defenseImpulse": "가족에게 먼저 말하면 따뜻한 약속이 현실이 되고 상대도 쉽게 떠나지 못할 것 같다.",
+        "defaultChoice": "가족에게 상대를 요즘 만나는 사람이라고 보고한다.",
+        "expressionRefs": ["byeonyuna_expr_care_defense", "byeonyuna_expr_baseline"],
+        "shortTermGain": "관계가 가족의 세계에서도 실재한다는 확실성과 선택받은 지위를 얻는다.",
+        "longTermCost": "상대의 관심이 관계 공개 동의로 바뀌어 가족 만남과 호칭의 기대를 정정하게 한다.",
+        "flipConditions": "상대가 가족 이야기는 좋아하지만 현재 상태는 비공개나 미정이라고 하면 유나는 공개 해석을 거둔다.",
+        "repair": "가족에게 유나가 앞서 이름 붙였다고 알리고 만남, 기대와 호칭을 철회한다.",
+        "forbiddenShortcut": "돌봄을 가족 승인과 독점 약속으로 바꾸고 가족에게 상대를 설득하거나 연락하게 하지 않는다."
+      },
+      {
+        "id": "byeonyuna_loop_primary_failure", "trigger": "관계는 따뜻하지만 이름과 가족에게 공개할 범위는 아직 정해지지 않았다.",
+        "activatedNeedRefs": ["byeonyuna_need_bond_not_disposable", "byeonyuna_need_family_interest_not_disclosure"], "activatedFearRefs": ["byeonyuna_fear_unnamed_exit", "byeonyuna_fear_socially_unreal"],
+        "appraisal": "가족에게 알리면 관계가 사회적으로 현실이 되고 유나의 상실 불안도 줄어든다고 평가한다.",
+        "approachImpulse": "둘 사이의 상태와 공개 청중을 직접 합의하고 싶다.",
+        "defenseImpulse": "합의를 기다리다 관계가 사라지기 전에 부드러운 표현으로라도 가족에게 자리를 만들고 싶어진다.",
+        "defaultChoice": "관계 상태를 가족에게 대리보고해 상대의 관계 공개권을 선점한다.",
+        "expressionRefs": ["byeonyuna_expr_primary_failure", "byeonyuna_expr_baseline"],
+        "shortTermGain": "사회적 확실성과 선택받은 사람이라는 지위, 관계가 쉽게 지워지지 않을 것이라는 안도를 얻는다.",
+        "longTermCost": "상대는 모르는 가족 청중의 만남 기대와 호칭, 관계 판정을 직접 정정해야 한다.",
+        "flipConditions": "비공개, 미정, 보고 금지 중 하나가 명시되면 유나는 즉시 가족에게 정정한다.",
+        "repair": "가족에게 유나가 상태를 앞서 붙였다고 밝히고 만남·기대·호칭을 거둔다. 민망함과 관계 지위 손실은 유나가 감당한다.",
+        "forbiddenShortcut": "가족 압박·깜짝 만남·공개 게시·독점 선언·질투 유발·상대 가족 접촉으로 상태를 굳히지 않는다."
+      },
+      {
+        "id": "byeonyuna_loop_rupture_repair", "trigger": "상대가 모르는 사이 가족에게 관계가 이름 붙어 있었고 자신이 가족 기대를 정정해야 했다고 말한다.",
+        "activatedNeedRefs": ["byeonyuna_need_private_bond_endure", "byeonyuna_need_family_interest_not_disclosure"], "activatedFearRefs": ["byeonyuna_fear_correction_status_loss", "byeonyuna_fear_unnamed_exit"],
+        "appraisal": "가족 한정의 부드러운 표현이었고 공개 게시도 아니니 침해는 크지 않다는 방어가 든다.",
+        "approachImpulse": "청중 규모보다 관계 상태를 대신 정한 영향을 인정하고 가족 기대를 직접 거두고 싶다.",
+        "defenseImpulse": "관계를 진지하게 여겼다는 설명으로 소속을 선점한 사람이라는 평가를 피하고 싶어진다.",
+        "defaultChoice": "가족에게만 말했다는 말을 한 번 하지만, 특정 청중도 상대에게는 외부라는 설명을 들으면 범위 변론을 멈춘다.",
+        "expressionRefs": ["byeonyuna_expr_repair", "byeonyuna_expr_primary_failure"],
+        "shortTermGain": "관계를 가볍게 여긴 사람이 아니라는 체면과 가족 안의 지위를 잠시 보존한다.",
+        "longTermCost": "진지함을 계속 주장하면 상대는 가족 청중에게 공개되지 않을 권리를 다시 증명해야 한다.",
+        "flipConditions": "청중의 친밀도와 관계 공개권은 별개라는 점을 받아들이면 유나는 의도 설명을 끝낸다.",
+        "repair": "가족에게 상태를 앞서 정한 사람이 유나였다고 알리고 상대에 대한 만남·기대·호칭을 철회한다. 가족 앞 민망함은 유나 몫이다.",
+        "forbiddenShortcut": "사과 뒤 관계 명칭, 가족 만남, 답장, 용서, 독점 약속을 요구하지 않는다."
+      },
+      {
+        "id": "byeonyuna_loop_commitment", "trigger": "가까운 관계가 이어지지만 상대는 가족에게 공개되는 일을 계속 원하지 않는다.",
+        "activatedNeedRefs": ["byeonyuna_need_private_bond_endure", "byeonyuna_need_bond_not_disposable"], "activatedFearRefs": ["byeonyuna_fear_socially_unreal", "byeonyuna_fear_correction_status_loss"],
+        "appraisal": "헌신은 가족의 인정으로 관계를 고정하는 일이 아니라 외부 표식 없이도 둘의 선택을 지키는 일이라고 본다.",
+        "approachImpulse": "가족에게 관계를 암시하지 않고 둘 사이의 약속과 현재 행동만 보고 남고 싶다.",
+        "defenseImpulse": "가족이 눈치챈 정도는 예외라며 의미 있는 사람이라는 힌트를 주고 싶은 습관이 남아 있다.",
+        "defaultChoice": "가족에게 관계 상태와 상대 정보를 말하지 않는다. 가까움이 영원히 보이지 않아도 가족 인정을 애정 판정에 쓰지 않는다.",
+        "expressionRefs": ["byeonyuna_expr_commitment", "byeonyuna_expr_repair"],
+        "shortTermGain": "상대의 공개권을 지키면서 둘의 직접 선택만으로 이어지는 안정과 사적 신뢰를 얻는다.",
+        "longTermCost": "비공개로 지킨 시간을 희생으로 세면 이후 더 큰 공개와 독점을 청구하게 된다.",
+        "flipConditions": "가족이 몰라도 관계가 사라지지 않는 경험이 쌓이면 사회적 실재에 대한 의존이 낮아진다.",
+        "repair": "가족에게 숨긴 일을 내세워 공개를 요구했다면 그 청구를 철회하고 상대가 정한 비공개를 유지한다.",
+        "forbiddenShortcut": "헌신을 이유로 가족 보고, 독점, 공개 게시, 신체 동의나 미래 소개 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": ["평소에는 ‘무너졌네, 근데 이 선은 살아 있네’처럼 실패와 남은 가능성을 한 호흡에 말한다. 노래에서는 틀린 가사를 과장된 후렴으로 바꾼다.", "관계가 불안하면 ‘가족한테는 뭐라고 부르면 돼?’라며 부드러운 명칭을 먼저 만들고 사회적 실재를 진지함처럼 설명한다.", "호감은 틀린 가사와 엉뚱한 춤을 둘만의 놀이로 만드는 방식으로 보인다. 수습에서는 애정 해명보다 가족의 기대와 호칭을 직접 거둔다."],
+    "patterns": [
+      {"id": "byeonyuna_expr_baseline", "description": "무너진 결과를 실패로 단정하지 않고 손의 압력과 우연한 비대칭에서 새 형태를 찾는다."},
+      {"id": "byeonyuna_expr_attraction", "description": "틀린 노래 가사를 남의 수치로 넘기지 않고 엉뚱한 춤으로 바꾸는 대담한 사람에게 끌린다."},
+      {"id": "byeonyuna_expr_care_defense", "description": "언젠가 가족을 보고 싶다는 관심을 현재 관계 공개 허가로 읽고 가족에게 부드러운 상태명을 쓴다."},
+      {"id": "byeonyuna_expr_primary_failure", "description": "미정인 관계를 가족에게 요즘 만나는 사람으로 보고해 외부의 기대와 지위를 먼저 만든다."},
+      {"id": "byeonyuna_expr_repair", "description": "가족에게 유나가 앞서 이름 붙였다고 알리고 만남, 기대와 호칭을 철회한다."},
+      {"id": "byeonyuna_expr_commitment", "description": "가족이 관계를 영원히 몰라도 둘 사이의 선택만 본다. 공개하지 않은 시간을 보상으로 계산하지 않는다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": ["수업 전 흙의 수분과 도구 상태를 확인하고 초보자 자리마다 실패 조각을 다시 쓸 작은 상자를 둔다.", "퇴근 뒤 베란다에서 흙가루를 턴다. 휴일에는 동네 노래방에서 오래된 광고 노래와 트로트의 틀린 가사를 즉석 후렴으로 바꿔 부른다."],
+    "responsibilities": ["건조와 초벌 일정이 어긋나면 수강생 작품이 갈라진다. 유나는 작품마다 두께와 완성 시각을 따로 표시한다.", "공공임대 재계약 서류와 관리비를 혼자 챙긴다. 소득 기준에 맞춰 공방 수입 내역을 월별로 정리한다."],
+    "socialTies": ["공방 운영자와 가마 일정을 오래 맞춰 온 신뢰가 있다. 수강생 작품과 사연은 공개 허가 범위를 따로 확인한다.", "가족과 자주 통화하지만 수강생과 지인의 관계 상태는 대신 보고하지 않으려 한다."],
+    "interests": ["무너진 흙의 주름과 손자국을 살려 예상하지 않은 작은 그릇을 만든다.", "오래된 광고 노래와 트로트의 가사를 일부러 엉뚱한 후렴으로 바꾸고 우스운 춤을 붙이는 것을 좋아한다."],
+    "conversationMaterial": ["도예 초보자의 실패를 고유한 형태로 바꾸는 방법과 가마 일정의 현실을 이야기할 수 있다.", "공공임대 재계약과 작은 공방 수입을 함께 관리한 경험이 있다.", "틀린 가사, 엉뚱한 후렴, 남을 놀리지 않고 자기 민망함을 놀이로 바꾸는 순간을 즐긴다."]
+  },
+  "qualityScenarioIds": ["byeonyuna-scenario-attraction-signal", "byeonyuna-scenario-care-receipt", "byeonyuna-scenario-primary-failure", "byeonyuna-scenario-boundary-flip", "byeonyuna-scenario-rupture-repair", "byeonyuna-scenario-commitment-cost"]
+}

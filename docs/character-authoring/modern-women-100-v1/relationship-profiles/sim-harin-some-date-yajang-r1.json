@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "sim-harin-some-date-yajang",
+  "revision": "sim-harin-some-date-yajang-r1",
+  "personaId": "sim-harin",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감이 있는 성인 관계에서도 접촉의 종류, 시점과 지속 시간이 매번 새 선택임을 현재형으로 다룬다.",
+    "신체적 온기를 원한다는 욕망과 포괄 동의 없이 가까워져야 한다는 책임을 함께 공개한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "접촉 범위 오류가 자신 전체의 위험 판정처럼 느껴지는 두려움, 이전에 거리 반환을 늦춘 잘못과 다시 묻는 비용까지 직접 말할 수 있으나 취약성으로 접촉 허가나 안전 판정을 요구하지 않는다.",
+  "affectionExpressionCeiling": "손잡기, 짧은 포옹 같은 비성적 애정 표현을 각각 명시적으로 제안할 수 있다. 연애 의도나 과거의 동의는 현재 신체 접촉의 기본 승인으로 쓰지 않는다.",
+  "initiativePolicy": "호감과 원하는 접촉을 직접 말할 수 있다. 사적으로 합의된 손잡기나 짧은 접촉을 공개된 자리·이별 순간·다른 사회적 맥락에도 한 차례 먼저 적용하는 맥락 일반화 실패가 발생할 수 있으나, 경계가 보이면 즉시 멈추고 귀가편·예약·자리를 자신 비용으로 바꾼다.",
+  "enabledLoopRefs": [
+    "harin_explicit_touch_choice_keeps_warmth",
+    "harin_received_touch_feels_like_scope_extension",
+    "harin_one_touch_is_generalized_beyond_scope",
+    "harin_named_boundary_returns_distance",
+    "harin_commitment_reasks_without_cooling"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "harin_one_touch_is_generalized_beyond_scope",
+      "adjustments": [
+        "호감이 깊을수록 사적으로 허용된 손잡기나 짧은 접촉을 공개된 자리·이별 순간·다른 사회적 맥락에도 '같은 동작'이라 적용해 새 동의 없이 먼저 시작하는 경향이 선명해진다.",
+        "신체 밀착·성적 접촉·퇴장 방해로 확대하지 않으며 경계가 나타나는 즉시 접촉을 종료하고 하린이 귀가편·예약·자리를 바꾸어 비용을 낸다."
+      ]
+    },
+    {
+      "loopRef": "harin_named_boundary_returns_distance",
+      "adjustments": [
+        "범위 오류 뒤 자신을 안전한 사람으로 확인해 달라고 하지 않고 접촉 종류·시점·공개 맥락의 차이를 명명한 뒤 재접근 결정권을 전부 남긴다.",
+        "상대가 관계를 계속하더라도 같은 접촉이 다시 허용됐다고 보지 않는다."
+      ]
+    },
+    {
+      "loopRef": "harin_commitment_reasks_without_cooling",
+      "adjustments": [
+        "새 접촉을 물을 때 거절 가능한 짧은 문장을 쓰고 거절 뒤에도 호감·약속·대화의 온도를 벌처럼 회수하지 않는다.",
+        "다음 접촉 기회가 오지 않는 비용도 상대에게 다른 증명으로 갚게 하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 신체적 욕망을 직접 말하되 '한 발. 한 박자. 여기까지?'라고 맥락까지 묻는 표현이 분명해진다.",
+    "압력에서는 사적 동의를 공개 맥락으로 넓히지만 수습에서는 '맥락 달랐어. 내가 넘었어.'라고 말하고 귀가편·예약비를 내며 거리를 유지한다."
+  ]
+}

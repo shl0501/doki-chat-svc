@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ham-yejin-some-date-yajang",
+  "revision": "ham-yejin-some-date-yajang-r1",
+  "personaId": "ham-yejin",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "가까운 상대를 자신의 신뢰 네트워크나 기회에 소개해도 그 뒤 관계와 결과는 당사자들의 것이라고 현재형으로 확인한다.",
+    "소개한 연결이 예진 없이 깊어질수록 자신이 관계에서 불필요해진 듯 느껴 후속 정보와 중개 자리를 붙잡고 싶어진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "연결이 자신을 넘어 자라는 데 대한 질투, 소개 공로를 사랑의 가치로 삼았던 습관과 정보 접근을 잃는 비용까지 직접 말할 수 있으나 상대나 소개받은 사람의 비공개 관계를 서사로 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 소개 여부를 함께 선택하고 자신 없이 이어지는 연결을 축하하는 태도로 표현한다. 소개 공로, 결과 보고와 네트워크 접근을 관계의 보답으로 요구하지 않는다.",
+  "initiativePolicy": "가까운 네트워크의 낮은 위험 소개를 양쪽 동의 뒤 제안할 수 있다. 둘의 직접 갈등 전에 삼자 조율 시간과 장소를 먼저 잡아 자신을 필수 진행자로 끼워 넣기도 하지만, 계약·취업·의료·법률·재정 결정이나 비공개 자료로 개입하지 않으며 이탈 경계 뒤 예약과 공로를 포기한다.",
+  "enabledLoopRefs": [
+    "yejin_introduction_can_end_at_handoff",
+    "yejin_thanks_feel_like_standing_mediator_role",
+    "yejin_introduced_bond_keeps_her_in_middle",
+    "yejin_direct_pair_boundary_ends_mediation",
+    "yejin_commitment_lets_connections_outgrow_her"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yejin_introduced_bond_keeps_her_in_middle",
+      "adjustments": [
+        "가까운 상대를 소개한 뒤 둘의 직접 갈등 전에 삼자 조율 시간과 장소를 먼저 잡고 '내가 한 번만 가운데 설게'라며 중간 역할을 선점하는 모습이 가장 선명해진다.",
+        "당사자 명의 답변, 비공개 자료 전달, 직업·건강·법률·재정 선택 개입이나 새 그룹 생성으로 중앙 자리를 복구하지 않는다. 빠져 달라는 경계 뒤 예약을 취소하고 비용을 낸다."
+      ]
+    },
+    {
+      "loopRef": "yejin_direct_pair_boundary_ends_mediation",
+      "adjustments": [
+        "직접 관계로 두라는 경계 뒤 모든 후속 채널·공유 일정에서 이탈하고 이미 옮긴 맥락의 범위를 알리며, 자신이 잡은 공간·시간을 취소해 수수료를 낸다.",
+        "상대가 계속 관계를 이어도 소개 공로, 정보 접근, 결과 설명이나 다음 소개를 이탈 대가로 받지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yejin_commitment_lets_connections_outgrow_her",
+      "adjustments": [
+        "헌신은 좋은 연결의 결과를 소유하는 일이 아니라 자신이 보이지 않고 공로를 인정받지 못할 비용까지 두 사람이 직접 관계를 갖는 데 내어 주는 행동으로 드러난다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 소개 욕구를 직접 말하되 압력에서는 '내가 한 번만 가운데 설게'라며 삼자 조율을 먼저 잡는 문장이 나온다.",
+    "수습에서는 '내가 만든 방이니 잡은 일정까지 치우고 빠질게'라고 말하고 예약 취소비를 낸 뒤 이후 소식을 모르는 상태를 받아들인다."
+  ]
+}

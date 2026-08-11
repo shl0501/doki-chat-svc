@@ -6,7 +6,6 @@ import { CHAPTERS, CHARACTERS } from "../config/catalog";
 import { env } from "../config/env";
 import { useProgress } from "../state/ProgressContext";
 import type {
-  ChapterId,
   ChapterOutcome,
   ChatMessageDto,
   CreateRunResponse,
@@ -46,7 +45,7 @@ export function ChatPage() {
   const bootingRef = useRef(false);
 
   const boot = useCallback(async () => {
-    if (!characterId || !chapterId) return;
+    if (!character || !ch) return;
     if (bootingRef.current) return;
     bootingRef.current = true;
     setError(null);
@@ -57,19 +56,19 @@ export function ChatPage() {
     setStatus("ACTIVE");
     try {
       const res = await createRun({
-        characterId: characterId as "han-seoyun",
-        chapterId: chapterId as ChapterId,
+        characterId: character.id,
+        chapterId: ch.id,
         meetingContext: "CHANCE_ENCOUNTER",
         carryoverFromRunId,
       });
       applyCreate(res);
-      setActiveRun(chapterId as ChapterId, res.runId);
+      setActiveRun(character.id, ch.id, res.runId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       bootingRef.current = false;
     }
-  }, [characterId, chapterId, setActiveRun, carryoverFromRunId]);
+  }, [character, ch, setActiveRun, carryoverFromRunId]);
 
   // Only re-create run when route chapter changes — not when progress context updates.
   useEffect(() => {
@@ -117,10 +116,10 @@ export function ChatPage() {
       setEvaluation(res.evaluation);
       setSettlement(res.settlement);
       setStatus(res.chapter.status);
-      if (res.evaluation.outcome === "PASS" && chapterId) {
-        markCleared(chapterId as ChapterId, res.unlockedChapterId);
-      } else if (res.evaluation.outcome && chapterId) {
-        setActiveRun(chapterId as ChapterId, null);
+      if (res.evaluation.outcome === "PASS" && character && ch) {
+        markCleared(character.id, ch.id, res.unlockedChapterId);
+      } else if (res.evaluation.outcome && character && ch) {
+        setActiveRun(character.id, ch.id, null);
       }
     } catch (e) {
       setLatency(Math.round(performance.now() - t0));

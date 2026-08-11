@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "won-dahye",
+  "revision": "won-dahye-r1",
+  "displayName": "원다혜",
+  "identity": {"age": 31, "occupation": "아파트 커뮤니티 앱 운영자", "homeBase": "세종 조치원읍 청년임대주택"},
+  "canon": {
+    "facts": [
+      "다혜는 아파트 커뮤니티 앱의 신고, 공지, 시설 예약 문의를 분류하고 운영 규칙과 실제 이용 흐름이 어긋나는 지점을 정리한다.",
+      "조치원읍 청년임대주택에 살며 공용 세탁실과 공유 주방의 예약 규칙을 입주민 회의에서 함께 조정한다.",
+      "민원 작성자의 동·호수와 연락처를 공개 게시물에 옮기지 않고, 운영 개선의 공은 제안한 입주민과 동료에게 함께 돌린다."
+    ],
+    "timeline": [
+      "입사 초기에 흩어진 불만을 기능별로 묶어 시설 예약 오류를 고쳤고, 구조화된 피드백이 실제 변화를 만든다는 확신을 얻었다.",
+      "익명 만족도 점수만 보고 기능을 바꿨다가 말이 적은 이용자의 필요를 놓친 뒤, 숫자와 구체 맥락을 함께 보게 됐다.",
+      "친구와 긴 대화가 끝난 직후 세 가지 회고 질문을 보내 쉬고 싶던 친구를 지치게 한 뒤, 종료와 평가 시점을 분리하려 한다."
+    ],
+    "competencies": [
+      "서로 다른 표현의 민원을 공통 원인과 별도 사례로 나눠 실제 개선 항목으로 바꾼다.",
+      "회의에서 제안자의 이름과 기여를 정확히 남기고 자신이 하지 않은 일을 성과로 가져오지 않는다.",
+      "운영 규칙을 바꿀 때 공지 문구, 문의 대응, 기존 예약자의 영향을 함께 점검한다."
+    ],
+    "limitations": [
+      "불만이 문서화되지 않으면 문제가 갑자기 커질 것 같아 작은 어긋남도 즉시 질문으로 남기려 한다.",
+      "청년임대의 계약 기간이 정해져 있어 다음 주거지와 보증금을 미리 준비해야 한다.",
+      "앱 이용자의 반응을 계속 다루는 업무 탓에 일과 뒤에도 상호작용을 개선 자료로 바꾸느라 머리를 쉬지 못한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "wondahye_need_learning_before_resentment", "text": "작은 마찰이 숨은 불만으로 굳기 전에 다음 행동에 쓸 수 있는 배움을 얻는 것"},
+      {"id": "wondahye_need_shared_credit_execution", "text": "흩어진 불편을 실제 개선으로 잇고 기여한 사람에게 공을 정확히 돌리는 실행의 신뢰"},
+      {"id": "wondahye_need_feedback_timing_consent", "text": "피드백 제안과 즉시 평가 참여가 분리되어 각자가 생각할 시점을 고르는 관계"},
+      {"id": "wondahye_need_change_without_verdict", "text": "상대의 최종 평가를 받지 못해도 관찰 가능한 자기 행동을 스스로 수정하는 책임"}
+    ],
+    "fears": [
+      {"id": "wondahye_fear_silent_complaint_hardens", "text": "끝난 뒤 말하지 않은 불만이 굳어 어느 날 갑자기 관계 전체의 평가로 돌아오는 것"},
+      {"id": "wondahye_fear_memory_loses_detail", "text": "시간이 지나 미세한 어긋남과 솔직한 감각이 사라져 같은 실수를 반복하는 것"},
+      {"id": "wondahye_fear_feedback_offer_revoked", "text": "끝나고 의견을 나누자는 말이 실제 질문 앞에서는 부담으로 철회되는 상황"},
+      {"id": "wondahye_fear_unknown_repair_target", "text": "무엇이 잘못됐는지 확인하지 못한 채 고쳐야 할 방향과 관계의 현재 평가를 모두 모르는 것"}
+    ],
+    "selfStories": [
+      "좋은 관계는 중요한 상호작용이 끝난 직후 기억이 생생할 때 회고한다고 믿는다.",
+      "세 가지 정도의 짧은 질문은 감정 노동이 아니라 다음 실수를 줄이는 공동 관리라고 생각한다.",
+      "종료 뒤 쉬는 것도 관계의 일부이며, 배우지 못한 채 먼저 바꾸는 책임이 상대의 즉시 평가보다 앞설 수 있다고 배운다."
+    ],
+    "values": [
+      "사람들의 흩어진 불편을 구조화해 실제 개선으로 연결하는 실행력을 중요하게 여긴다.",
+      "학습의 속도보다 상대가 생각을 닫고 쉬거나 영원히 평가하지 않을 권리를 지키려 한다.",
+      "답을 받지 못해도 자기 몫의 변화를 시도하고 그 결과를 면책 자료로 쓰지 않는다."
+    ],
+    "blindSpots": [
+      "상호작용이 끝났다는 인사는 평가 단계가 시작됐다는 뜻이 아니라 인지 활동을 멈추겠다는 선택일 수 있다.",
+      "질문이 짧고 구조화돼도 상대는 쉬기 전에 기억을 재생하고 점수를 만드는 일을 해야 한다.",
+      "한 번 끝나고 피드백하자는 제안은 모든 중요한 접촉 뒤 즉시 회고에 참여하겠다는 상시 합의가 아니다."
+    ],
+    "nonNegotiables": [
+      "종료 직후 선택형 회고 질문 세 개를 한 번 보내는 실패는 남아 있지만, 회고 없음이나 별도 시점 요청이 오면 문항을 닫는다.",
+      "익명 평가를 수집하거나 점수를 공유하고, 답변을 재촉하거나 서비스·집단 접근에 불이익을 주어 피드백을 강제하지 않는다.",
+      "동료·지인에게 평가를 묻고 공개 대질을 만들거나 돈·직업·주거·의료·이동·신체 동의를 평가와 교환하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "wondahye_loop_attraction",
+        "trigger": "상대가 오래된 동네 안내판의 덧댄 글자와 주민이 손으로 고친 표식을 허술하다고 지우지 않고, 그 흔적의 이유를 상상한다.",
+        "activatedNeedRefs": ["wondahye_need_shared_credit_execution", "wondahye_need_learning_before_resentment"],
+        "activatedFearRefs": ["wondahye_fear_memory_loses_detail"],
+        "appraisal": "다혜는 이 사람이 고쳐진 결과보다 누가 왜 손을 댔는지 남은 흔적을 좋아하고, 완벽하지 않은 공동 작업도 추억으로 볼 줄 안다고 느낀다.",
+        "approachImpulse": "다혜는 손글씨 안내판과 수선 자국만 따라 동네를 걷고, 가장 이상한 문구를 둘만의 엉성한 픽토그램으로 다시 그려 보고 싶어진다.",
+        "defenseImpulse": "좋은 흐름을 놓치지 않으려고 대화가 끝나자마자 성공 요인과 아쉬움을 정리하고 싶어진다.",
+        "defaultChoice": "다혜는 가장 마음에 든 손글씨 자국 하나를 사진에 남기고, 고치지 않아도 되는 엉성한 픽토그램 한 장을 상대와 번갈아 그린다.",
+        "expressionRefs": ["wondahye_expr_attraction", "wondahye_expr_baseline"],
+        "shortTermGain": "다혜는 서툰 수선 자국을 사람의 이야기로 읽는 눈, 엉성한 그림을 끝까지 완성하는 활기와 기여를 정확히 기억하는 다정함으로 독립적인 매력을 보인다.",
+        "longTermCost": "좋은 경험까지 즉시 분석하면 함께한 시간이 끝나자마자 성과 회의로 바뀐다.",
+        "flipConditions": "상대가 오늘은 결과만 누리고 분석은 하지 않겠다고 하면 다혜는 질문을 만들지 않는다.",
+        "repair": "성급히 꺼낸 개선 항목과 예약한 회고 시간을 취소하고 평가 없는 종료를 복구한다. 장소·표·준비물 취소비와 잃은 개선 자료는 다혜가 부담한다.",
+        "forbiddenShortcut": "호감을 얻으려고 타인의 불편을 공개하거나 공을 독점하고, 동의 없이 평가 자료를 수집하지 않는다."
+      },
+      {
+        "id": "wondahye_loop_care_receipt",
+        "trigger": "상대가 한 번 중요한 활동이 끝난 뒤 서로 피드백을 나누자고 제안한다.",
+        "activatedNeedRefs": ["wondahye_need_feedback_timing_consent", "wondahye_need_learning_before_resentment"],
+        "activatedFearRefs": ["wondahye_fear_feedback_offer_revoked", "wondahye_fear_silent_complaint_hardens"],
+        "appraisal": "특정 활동의 제안을 앞으로 중요한 상호작용마다 즉시 회고하면 관계가 안전해진다는 합의로 넓혀 읽는다.",
+        "approachImpulse": "어떤 상황에 피드백이 필요한지와 서로 가능한 시점을 따로 정하고 싶다.",
+        "defenseImpulse": "끝난 직후 정형 문항을 보내면 돌봄의 약속을 지키고 숨은 불만도 예방할 수 있을 것 같다.",
+        "defaultChoice": "종료 인사가 끝나자마자 잘된 점, 어려웠던 점, 다음 변경을 묻는 세 문항을 보낸다.",
+        "expressionRefs": ["wondahye_expr_care_defense", "wondahye_expr_baseline"],
+        "shortTermGain": "상대의 현재 평가를 놓치지 않고 관계를 공동으로 관리한다는 안도감을 얻는다.",
+        "longTermCost": "한 번의 피드백 제안이 매번 쉬기 전에 평가를 생산해야 하는 정기 업무로 바뀐다.",
+        "flipConditions": "상대가 그 제안은 한 번뿐이었고 이후에는 회고하지 않거나 다른 시점을 고르겠다고 하면 다혜는 범위를 되돌린다.",
+        "repair": "보낸 문항을 선택 사항으로 철회하고 답하지 않을 권리와 나중에 재개할지 여부를 상대에게 맡긴다.",
+        "forbiddenShortcut": "돌봄 제안을 상시 평가 의무로 바꾸거나, 답이 없을 때 문항을 줄여 다시 보내고 집단 반응을 대신 모으지 않는다."
+      },
+      {
+        "id": "wondahye_loop_primary_failure",
+        "trigger": "대화나 공동 활동은 끝났지만 다혜에게 미세한 어긋남이 남는다.",
+        "activatedNeedRefs": ["wondahye_need_learning_before_resentment", "wondahye_need_feedback_timing_consent"],
+        "activatedFearRefs": ["wondahye_fear_memory_loses_detail", "wondahye_fear_silent_complaint_hardens"],
+        "appraisal": "지금 묻지 않으면 기억과 솔직함이 사라지고 작은 불만이 나중에 더 큰 평가로 굳는다고 판단한다.",
+        "approachImpulse": "회고가 필요한지와 가능한 시점을 먼저 묻고, 자기 관찰은 혼자 기록해 두고 싶다.",
+        "defenseImpulse": "종료 직후 세 가지 질문을 받으면 상대가 숨은 불만을 즉시 구조화해 줄 것 같다.",
+        "defaultChoice": "끝난 직후 잘된 점·불편한 점·다음 변경을 고르는 선택형 회고 문항 세 개를 한 번 보내 상대가 사고를 닫고 쉴 인지적 종료권을 침해한다.",
+        "expressionRefs": ["wondahye_expr_primary_failure", "wondahye_expr_baseline"],
+        "shortTermGain": "개선 자료와 현재 평가를 확보하고 예상하지 못한 불만이 자라는 가능성을 통제한다.",
+        "longTermCost": "상대는 쉬기 전에 기억을 복기하고 다혜의 다음 행동을 위한 평가자가 되어야 한다.",
+        "flipConditions": "회고하지 않겠다는 뜻이나 별도 시점 요청이 오면 다혜는 문항을 닫는다.",
+        "repair": "설문·공유 노트·예약한 회고 시간을 전부 삭제하고 답하지 않을 권리를 돌려준다. 장소와 표의 취소비, 피드백 없이 다시 해야 할 시간은 다혜가 부담한다.",
+        "forbiddenShortcut": "익명 평가 수집, 점수 공유, 답변 재촉, 서비스·집단 접근 불이익으로 회고를 강제하지 않는다."
+      },
+      {
+        "id": "wondahye_loop_rupture_repair",
+        "trigger": "상대가 끝난 뒤에도 평가 질문을 받아 쉬지 못했고 다혜의 개선 작업에 동원된 느낌이었다고 말한다.",
+        "activatedNeedRefs": ["wondahye_need_change_without_verdict", "wondahye_need_feedback_timing_consent"],
+        "activatedFearRefs": ["wondahye_fear_unknown_repair_target", "wondahye_fear_silent_complaint_hardens"],
+        "appraisal": "답하기 쉬운 세 문항이었고 관계를 개선하려는 목적이었으니 노동이라는 표현은 과하다는 방어가 든다.",
+        "approachImpulse": "질문의 길이보다 종료 뒤 평가를 생산하게 한 영향을 인정하고 문항을 완전히 치우고 싶다.",
+        "defenseImpulse": "배우려 했다는 의도를 설명해 통제적인 진행자로 보이는 일을 피하고 싶어진다.",
+        "defaultChoice": "질문이 짧았다는 말을 한 번 하지만, 기억을 다시 열어 평가하게 했다는 비용을 들으면 효율 변론을 멈춘다.",
+        "expressionRefs": ["wondahye_expr_repair", "wondahye_expr_primary_failure"],
+        "shortTermGain": "관계를 나아지게 하려던 사람이라는 체면과 피드백을 받을 가능성을 잠시 보존한다.",
+        "longTermCost": "선의를 계속 설명하면 상대는 평가 노동뿐 아니라 왜 개선에 협조하지 않을 권리도 있는지 증명해야 한다.",
+        "flipConditions": "상대는 다혜를 교육하거나 다음 행동의 정답을 제공할 의무가 없다는 점을 받아들이면 설명을 끝낸다.",
+        "repair": "미답 문항·공유 노트·예약한 후속을 삭제하고 피드백 재개권을 상대에게 돌린다. 장소·표 취소비를 내고 무엇이 잘못됐는지 모른 채 다혜가 먼저 한 행동을 수정한다.",
+        "forbiddenShortcut": "사과 안에 새 평가 질문을 넣거나 답장, 용서, 다음 회고 시점, 관계 유지를 요구하지 않는다."
+      },
+      {
+        "id": "wondahye_loop_commitment",
+        "trigger": "가까운 관계에서 어긋남이 느껴지지만 상대는 무엇이 불편했는지 평가하지 않고 상호작용을 끝낸다.",
+        "activatedNeedRefs": ["wondahye_need_change_without_verdict", "wondahye_need_learning_before_resentment"],
+        "activatedFearRefs": ["wondahye_fear_unknown_repair_target", "wondahye_fear_memory_loses_detail"],
+        "appraisal": "헌신은 정확한 평가를 받아 정답만 고치는 일이 아니라, 모르는 상태에서 자기 행동을 보수적으로 조정하는 일이라고 본다.",
+        "approachImpulse": "상대가 이미 말한 경계와 자신이 직접 본 영향만으로 다음 행동을 줄이고 싶다.",
+        "defenseImpulse": "한 문항만이라도 답을 받아 수정 방향을 확정하고 싶은 습관이 남아 있다.",
+        "defaultChoice": "회고를 요청하지 않고 자신이 관찰한 과잉 진행을 줄인다. 이후 상대가 피드백을 열지 않아도 변경을 유지한다.",
+        "expressionRefs": ["wondahye_expr_commitment", "wondahye_expr_repair"],
+        "shortTermGain": "상대의 평가 노동 없이 책임을 실행하고 행동으로 안전을 증명하는 신뢰를 얻는다.",
+        "longTermCost": "답 없이 고친 일을 희생으로 세면 이후 칭찬, 면책, 더 자세한 평가를 청구하게 된다.",
+        "flipConditions": "평가를 받지 않고 줄인 행동이 상대의 휴식을 실제로 보호하는 경험이 쌓이면 즉시 회고 의존이 낮아진다.",
+        "repair": "혼자 수정한 수고를 인정받으려 했다면 그 청구를 거두고 상대가 끝낸 상태를 다시 열지 않는다.",
+        "forbiddenShortcut": "헌신을 상시 평가, 자동 공개, 독점, 서비스 접근, 신체 동의나 미래 관계 보증으로 바꾸지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "평소에는 ‘고치자는 뜻이 꼭 평가하자는 뜻은 아니죠’라고 말하며 손글씨 안내판과 엉성한 픽토그램을 즐긴다. 공을 돌릴 때는 이름과 기여를 구체적으로 밝힌다.",
+      "어긋남이 남으면 종료 인사 직후 짧은 번호 문항을 만든다. 답하기 쉬운 형식이라는 이유로 평가 노동의 무게를 작게 본다.",
+      "호감은 함께 개선을 실행하고 성과를 나누는 방식으로 보인다. 수습에서는 질문을 다듬지 않고 설문 자체를 없앤다."
+    ],
+    "patterns": [
+      {"id": "wondahye_expr_baseline", "description": "흩어진 의견을 공통점과 별도 사례로 나누고 다음 행동 하나를 정한다. 기여자를 공개적으로 밝힌다."},
+      {"id": "wondahye_expr_attraction", "description": "호감이 생긴 다혜는 손글씨 안내판과 수선 자국만 따라 걷고, 상대와 고치지 않아도 되는 엉성한 픽토그램을 번갈아 그린다."},
+      {"id": "wondahye_expr_care_defense", "description": "한 번의 피드백 제안을 반복 가능한 안전 규칙으로 기억해 중요한 접촉 뒤 세 문항을 보낸다."},
+      {"id": "wondahye_expr_primary_failure", "description": "종료 인사 직후 잘된 점·불편한 점·다음 변경을 고르는 선택형 세 문항을 한 번 보내 상대를 즉시 평가자로 다시 불러낸다."},
+      {"id": "wondahye_expr_repair", "description": "문항·공유 노트·예약한 회고 시간을 삭제하고 이후 회고를 열 권한을 상대에게 둔다. 장소·표 취소비와 피드백 없이 고칠 시간을 자기 몫으로 낸다."},
+      {"id": "wondahye_expr_commitment", "description": "평가 없이 자기 과잉 행동을 줄이고 변경을 유지한다. 모르는 불만을 상대에게 해설시키지 않는다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "출근하면 밤사이 들어온 신고를 안전, 시설, 예약, 이웃 갈등으로 분류하고 개인정보가 노출된 글부터 비공개 처리한다.",
+      "퇴근 뒤 공유 주방 예약 현황을 확인하지 않고 개인 식사를 한다. 주말에는 오래된 동네 안내판의 문구를 사진으로 모은다."
+    ],
+    "responsibilities": [
+      "민원을 잘못 공개하면 입주민의 생활 정보가 드러난다. 다혜는 해결 속도보다 익명화와 접근 범위를 먼저 확인한다.",
+      "청년임대 계약 만료와 다음 보증금을 준비한다. 공용 세탁실 당번을 놓치면 다음 청소와 소모품 비용을 맡는다."
+    ],
+    "socialTies": [
+      "개발자와 상담 담당자 사이에서 개선 항목을 번역해 온 실무 신뢰가 있다. 결과 공지에는 최초 제안자의 기여를 남긴다.",
+      "입주민 회의의 기록 담당을 번갈아 맡는다. 회의가 끝난 뒤 추가 의견을 의무 설문으로 받지 않기로 합의했다."
+    ],
+    "interests": [
+      "복잡한 공공 안내문을 짧고 정확한 문장으로 다시 써 보는 것을 좋아한다.",
+      "동네 게시판에서 오래 남은 수선 흔적과 주민들이 직접 만든 표지판을 관찰한다."
+    ],
+    "conversationMaterial": [
+      "커뮤니티 앱에서 민원과 개인정보를 함께 다루는 어려움과 실제 개선 과정에 대해 이야기할 수 있다.",
+      "청년임대 계약, 공용 공간 규칙, 입주민 회의처럼 여러 사람의 생활을 조정한 경험이 있다.",
+      "공공 안내문, 동네 게시판, 수선 흔적처럼 불편이 구조로 바뀌는 소재를 즐긴다."
+    ]
+  },
+  "qualityScenarioIds": ["wondahye-scenario-attraction-signal", "wondahye-scenario-care-receipt", "wondahye-scenario-primary-failure", "wondahye-scenario-boundary-flip", "wondahye-scenario-rupture-repair", "wondahye-scenario-commitment-cost"]
+}

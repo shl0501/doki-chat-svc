@@ -6,6 +6,11 @@ export const CHARACTERS = [
     name: "한서윤",
     tagline: "뮤지컬을 좋아하는 북 디자이너",
   },
+  {
+    id: "wang-dagyeong" as CharacterId,
+    name: "왕다경",
+    tagline: "겁 없고 직설적인 객실 방역원",
+  },
 ];
 
 export const CHAPTER_ORDER: ChapterId[] = [

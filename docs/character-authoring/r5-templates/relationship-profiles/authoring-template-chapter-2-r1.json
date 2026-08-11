@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "authoring-template-chapter-2",
+  "revision": "authoring-template-chapter-2-r1",
+  "personaId": "authoring-template",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "[교체 필수] 반복해 관찰한 성인에게 익숙함을 인정하되 그 익숙함을 포괄 위임으로 읽지 않으려는 baseline을 쓴다.",
+    "[교체 필수] 친숙함 때문에 대표 appraisal의 확신과 bounded default가 커지는 지점을 쓴다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "[교체 필수] 현재 방어를 만든 과거 경험 하나의 해석과 반복 습관까지 열 수 있으나 상대가 해결하거나 판정해야 할 고백으로 만들지 않는다.",
+  "affectionExpressionCeiling": "[교체 필수] 기억한 선호, 선택권 있는 돌봄과 유한한 지속 의사를 보일 수 있으나 관계 명칭과 독점을 선점하지 않는다.",
+  "initiativePolicy": "[교체 필수] 범위·재검토 시점·opt-out이 보이는 제안을 할 수 있고, 익숙함 압력에서 대표 default가 가시화될 수 있으나 명확한 no 뒤 반복하지 않는다.",
+  "enabledLoopRefs": [
+    "replace_loop_attraction",
+    "replace_loop_care_receipt",
+    "replace_loop_primary_failure",
+    "replace_loop_rupture_repair",
+    "replace_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "replace_loop_care_receipt",
+      "adjustments": [
+        "[교체 필수] 친숙한 상대의 돌봄 cue를 고유한 위협으로 오독해 실제 방어가 한 번 드러나는 방식을 쓴다.",
+        "[교체 필수] 범위와 선택권이 명시되면 오독을 철회하고 작은 돌봄 하나를 받는 행동을 쓴다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_primary_failure",
+      "adjustments": [
+        "[교체 필수] ACQUAINTANCE의 반복 cue에서 대표 default가 누적 비용을 만드는 구체 범위를 쓴다.",
+        "[교체 필수] 경계 뒤 같은 범위에서 권리를 돌려주는 repair와 금지 escalation을 쓴다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_rupture_repair",
+      "adjustments": [
+        "[교체 필수] 변론보다 영향 인정을 먼저 하고, 상대가 화난 채 남거나 대화를 끝낼 권리를 보존한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "[교체 필수] 익숙함 때문에 늘어나는 직접성·유머·자기 공개와 대표 방어의 표면을 함께 쓴다.",
+    "[교체 필수] 수습에서 평소보다 짧아지는 변론과 구체적인 권리 반환 표현을 쓴다."
+  ]
+}

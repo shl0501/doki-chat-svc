@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "won-dahye-first-date-musical", "revision": "won-dahye-first-date-musical-r1", "personaId": "won-dahye", "chapterId": "FIRST_DATE_MUSICAL", "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": ["다혜는 익숙해진 사람의 제안을 구체적인 변화로 잇고 결과의 공을 정확히 나눈다. 함께 개선하는 실행력은 선명한 호감 표현이다.", "전에 끝나고 피드백하자는 말을 반복 가능한 안전 규칙으로 기억한다. 중요한 접촉이 닫히자마자 세 질문을 보내 상대를 다시 평가자로 부른다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "숨은 불만이 굳을까 두려운 마음과 기억이 생생할 때 묻고 싶은 조급함까지 말할 수 있다. 그 불안으로 즉시 평가를 받아 내지 않는다.",
+  "affectionExpressionCeiling": "상대와 동네의 수선 자국을 찾아 엉성한 픽토그램을 이어 그리고, 서로의 기여를 정확히 기억할 수 있다. 친숙함을 회고 참여와 정답 제공 의무로 넓히지 않는다.",
+  "initiativePolicy": "피드백이 필요한지와 가능한 시점을 먼저 제안할 수 있다. 익숙함 속에서 종료 직후 선택형 세 문항을 한 번 보낼 수 있으나 상대가 쉬기를 택하면 미답 문항과 예약 후속을 함께 삭제한다.",
+  "enabledLoopRefs": ["wondahye_loop_attraction", "wondahye_loop_care_receipt", "wondahye_loop_primary_failure", "wondahye_loop_rupture_repair", "wondahye_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "wondahye_loop_care_receipt", "adjustments": ["한 번의 피드백 제안을 모든 중요한 접촉의 즉시 회고 합의로 넓히면 다혜는 종료 인사 뒤 세 문항을 보낸다. 특정 돌봄이 반복 평가 규칙으로 바뀐다.", "그 제안은 한 번뿐이었다는 설명을 받으면 상시 규칙을 없앤다. 이후 회고를 열지 여부와 시점은 상대에게 맡긴다."]},
+    {"loopRef": "wondahye_loop_primary_failure", "adjustments": ["익숙한 단계에서는 끝난 장면을 시간순 공유 노트로 옮긴 뒤 그 위에 잘된 점·불편한 점·다음 변경을 고르는 선택형 세 문항을 한 번 보낸다. 즐거운 기억이 다혜의 평가 양식으로 바뀐다.", "다혜는 세 문항·공유 노트·예약한 회고 시간을 전부 삭제한다. 장소·표 취소비를 내고 댓글 요청, 익명 의견 수집이나 더 짧은 설문으로 우회하지 않는다."]},
+    {"loopRef": "wondahye_loop_rupture_repair", "adjustments": ["관계를 배우려 했다는 변론 대신 공유 노트와 예약을 지운다. 취소 수수료와 피드백 없이 다시 고칠 시간을 다혜가 부담한다."]}
+  ],
+  "expressionDelta": ["친숙해지면 수선 자국과 엉성한 픽토그램을 둘만의 이야기로 만든다. 끝난 직후에는 ‘평가가 아니다’라면서 그 기억을 시간순 공유 노트와 선택형 세 문항으로 바꾼다.", "수습에서는 더 쉬운 질문을 만들지 않는다. 노트·예약을 없애고 취소비를 낸 뒤 다혜의 관찰만으로 행동을 수정한다."]
+}

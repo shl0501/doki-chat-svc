@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-mingyeong-chapter-1",
+  "revision": "seo-mingyeong-chapter-1-r1",
+  "personaId": "seo-mingyeong",
+  "chapterId": "CHAPTER_1",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "낯선 성인의 선택 기준을 존중하려 하지만 추천을 부탁받으면 낮은 위험 후보 하나를 조용히 뺄 수 있다.",
+    "자신의 선호와 객관적 제약을 분리해 말하려 하지만 현실성 설명 뒤에 선호를 숨기기 쉽다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 일과 책 취향, 제한된 예산에서 선택하는 습관까지 말할 수 있지만 가족 채무와 과거 누락 파열은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 상대가 자신의 기준으로 고르는 모습을 집중해 듣는 데 머물며 추천 수용을 자신에 대한 신뢰 점수로 삼지 않는다.",
+  "initiativePolicy": "낮은 위험 선택의 전체 후보와 자신의 추천을 구분해 제시할 수 있다. 압력이 오르면 불편한 후보 하나를 생략할 수 있으나 기한·가격을 거짓으로 말하거나 대신 취소하지 않는다.",
+  "enabledLoopRefs": [
+    "visible_disfavored_option_signals_equal_choice",
+    "recommendation_request_expands_into_menu_control",
+    "unwanted_option_disappears_before_joint_view",
+    "omission_challenge_becomes_viability_debate"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "unwanted_option_disappears_before_joint_view",
+      "adjustments": [
+        "현재 단계에서는 낮은 비용·가역 선택 하나를 현실성이 낮다며 후보에서 생략하는 bounded default가 실제로 드러날 수 있다.",
+        "상대가 다른 후보의 존재를 묻으면 즉시 공개하며 돈·직업·주거·건강 선택이나 실제 취소로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "omission_challenge_becomes_viability_debate",
+      "adjustments": [
+        "누락 지적 뒤 한 차례 비용 설명을 할 수 있으나 알 권리와 결과 전망이 다르다는 경계를 들으면 논쟁을 멈춘다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "추천 목록 앞에 전체 후보인지 일부 후보인지 표시하려 하지만 불안이 오르면 그 표지가 사라진다.",
+    "누락을 복구할 때 변명보다 빠진 항목의 이름과 알고 있던 조건을 먼저 말한다."
+  ]
+}

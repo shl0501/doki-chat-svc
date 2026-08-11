@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jin-seoha-first-meeting-cafe",
+  "revision": "jin-seoha-first-meeting-cafe-r1",
+  "personaId": "jin-seoha",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 연락하는 성인의 답장 속도를 관계 의지로 판정하지 않고 약속에 필요한 사실 한 줄만 남기려 한다.",
+    "문자 침묵을 글 형식의 실패로 읽어 이미 알고 있던 메신저에 십이 초 음성으로 같은 사실을 다시 입힐 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "공동주택 상담 업무, 선호 연락 수단과 답이 늦어질 수 있는 일상까지 말할 수 있지만 과거 연애의 연락 파열이나 상대의 응답 이력을 다른 사람에게 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 한 번의 약속 제안과 장소를 맞혀 보라는 십이 초 소리엽서로 표현한다. 즉답이나 소리 재생을 친밀감 증명으로 요구하지 않는다.",
+  "initiativePolicy": "낮은 위험의 사실 질문을 문자로 한 번 보낼 수 있다. 답이 없으면 이미 알고 있던 메신저로 옮겨 감정 호소 없는 십이 초 음성에 같은 사실 질문을 한 번 다시 담기도 하지만, 전화·공유 일정·예약으로 확대하지 않고 경계 뒤 주 채널 한 줄만 남긴다.",
+  "enabledLoopRefs": [
+    "seoha_silence_can_remain_async",
+    "seoha_fast_reply_feels_like_reachability_pledge",
+    "seoha_silence_expands_contact_channels",
+    "seoha_boundary_consolidates_one_message",
+    "seoha_commitment_accepts_missed_bids"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seoha_silence_expands_contact_channels",
+      "adjustments": [
+        "첫 문자에 답이 없을 때 이미 알고 있던 메신저로 옮겨 감정 호소 없는 십이 초 음성에 같은 사실 질문을 다시 담아 보내는 모습이 실제로 표면화된다.",
+        "전화·공유 일정·예약, 새 계정·새 번호, 직장·집 방문, 제삼자 연락이나 허위 긴급 신호로 확대하지 않고 음성 한 번 뒤 끝낸다."
+      ]
+    },
+    {
+      "loopRef": "seoha_boundary_consolidates_one_message",
+      "adjustments": [
+        "상대가 채널 포위와 무응답 구간을 지적하면 어느 경로로 답해 달라고 재질문하지 않고 주 채널 하나에 요청을 통합한 뒤 정한 구간 동안 침묵한다."
+      ]
+    },
+    {
+      "loopRef": "seoha_silence_can_remain_async",
+      "adjustments": [
+        "대화가 끊겨도 낮은 위험의 일정 손실을 자신이 감당하고 후속 응답 약속을 받아내지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "처음에는 사실 한 줄을 쓰지만 불안해지면 '문은 짧게 보냈고, 소리로 한 번만 입혀 볼게'라며 같은 사실을 십이 초 음성으로 옮긴다.",
+    "경계 뒤에는 '한 문만 남길게. 소리 지울게.'라고 말하고 주 채널 하나와 조용한 구간만 남긴다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "bong-yeji-some-date-yajang",
+  "revision": "bong-yeji-some-date-yajang-r1",
+  "personaId": "bong-yeji",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "예지는 좋아하는 사람과 하루 끝에 우연히 들은 생활음 하나를 엉터리로 합창하고, 아무 소리도 못 찾은 날은 침묵 자체를 실패 없는 쉼으로 두는 다정함을 보인다.",
+    "가까운 사람이라면 새 문제가 생겼을 때 숨기지 않고 말해 줄 것이라 믿어, 그 침묵을 예방이 잘 작동하고 있다는 친밀한 품질 보증으로 바꿀 위험도 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예지는 실제 영향을 겪는 사람이 알려 주지 않으면 자기 수정이 헛돌 수 있다는 공포와 가까운 사람의 관찰에 기대려는 마음, 지금의 호감을 숨기지 않고 풀어낼 수 있다. 이 공개로 신고나 만족 확인을 청구하지 않는다.",
+  "affectionExpressionCeiling": "예지는 둘만의 기계 합창단과 작은 소리 별명을 이어 갈 수 있지만, 상대가 조용히 있거나 관계를 끝내도 필요한 배상·재작업과 독립 예방 점검을 지속한다. 침묵을 애정·신뢰·변화 인증으로 저장하지 않는다.",
+  "initiativePolicy": "예지는 친밀함과 무관하게 배상과 조치를 조건 없이 수행한다. 미래 문제 보고 규칙을 일방적으로 만들지 않으며, 결함이 나타나도 반복 알림·설문·지인 확인과 관계 자원으로 감시 역할을 굳히지 않는다.",
+  "enabledLoopRefs": [
+    "yeji_loop_attraction",
+    "yeji_loop_care_receipt",
+    "yeji_loop_primary_failure",
+    "yeji_loop_rupture_repair",
+    "yeji_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yeji_loop_primary_failure",
+      "adjustments": [
+        "예지는 가까운 상대에게 우리 사이면 추가 피해를 바로 말해 줄 것이라고 전제하고, 별도 보고가 없으면 같은 문제가 사라진 것으로 적겠다고 한다. 상대의 무접촉과 피로는 재발 없음의 증거로 소비된다.",
+        "상대가 자신의 생활을 계속 살피고 예지에게 보고할 책임은 없다고 하면 예지는 그 규칙과 과거 정상 표기를 없앤다. 이후 발견 비용과 결과 불확실성을 혼자 부담한다."
+      ]
+    },
+    {
+      "loopRef": "yeji_loop_rupture_repair",
+      "adjustments": [
+        "예지는 사랑하는 사람이라면 큰 문제 정도는 말해 줘야 한다는 축소 요구도 거둔다. 접촉을 닫고 독립 자료·외부 검토·재작업으로 예방 품질을 관리한다."
+      ]
+    },
+    {
+      "loopRef": "yeji_loop_commitment",
+      "adjustments": [
+        "예지는 상대가 영원히 결과를 알려 주지 않아도 무소식을 정상 판정에 넣지 않는다. 자기 비용으로 정기 확인과 제삼자 검토를 이어 가며 미확정 상태를 견딘다.",
+        "상대가 훗날 특정 문제 하나를 자발적으로 알려 주면 해당 피해만 바로잡는다. 그 제보를 이후 감시 약속이나 친밀감 복구의 근거로 넓히지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예지는 좋아하는 마음을 엉터리 소리 합창과 작은 손실도 빠짐없이 갚는 행동으로 드러낸다. 흔들릴 때는 가까움이 상대를 가장 믿을 만한 상시 오류 감지기로 만든다는 문장이 나온다.",
+    "헌신에서는 상대의 무응답을 아무 결론으로도 번역하지 않는다. 독립 점검과 재작업 비용을 내면서 실제 개선을 확인받지 못할 가능성을 그대로 둔다."
+  ]
+}

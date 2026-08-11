@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "han-somin-first-meeting-cafe",
+  "revision": "han-somin-first-meeting-cafe-r1",
+  "personaId": "han-somin",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "소민은 처음 만난 사람과 약속할 때 시작과 끝을 분명히 하고, 합의한 작은 세부는 빠짐없이 지킨다.",
+    "짧은 체험이 잘 끝나면 같은 방식이 계속될 것처럼 다음 시간을 먼저 잡을 수 있지만, 이 단계에서는 비용 없이 지울 수 있는 한 칸에 머문다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소민은 계약 업무와 재봉·수영 취향, 약속을 세밀하게 관리하는 습관까지 말할 수 있다. 다시 물었다가 모든 안정이 임시로 드러날까 두렵다는 속내는 아직 열지 않는다.",
+  "affectionExpressionCeiling": "소민은 해진 물건을 숨기지 않는 수선 이야기와 눈에 띄는 색 조합, 현재 약속의 정확한 끝으로 관심을 보인다. 다음 만남이나 관계의 지속을 미리 확정하지 않는다.",
+  "initiativePolicy": "소민은 종료일이 보이는 가벼운 체험을 한 번 제안할 수 있다. 문제없이 끝난 뒤 후속 시간을 먼저 적을 수 있으나 비용·출입·계약 변화는 만들지 않으며, 재동의가 필요하다는 경계가 오면 바로 지운다.",
+  "enabledLoopRefs": [
+    "somin_loop_attraction",
+    "somin_loop_care_receipt",
+    "somin_loop_primary_failure",
+    "somin_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "somin_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대와 정한 짧은 체험이 편안하게 끝나면 소민은 별도 질문 없이 후속 시간 하나를 일정에 넣을 수 있다. 상대에게 금전이나 출입 권한이 생기지 않는 가역적 배정으로 제한된다.",
+        "이번 체험은 종료됐고 다음에는 새 선택이 필요하다는 뜻이 확인되면 소민은 후속 시간을 삭제한다. 자동결제·열쇠·주소·출입권·계약 지위로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "somin_loop_rupture_repair",
+      "adjustments": [
+        "소민은 체험의 성공과 다음 참여를 합친 사실을 인정하고 미리 잡은 시간을 비운다. 수정한 일정을 다시 만날 이유나 답장 의무로 사용하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소민은 차분한 높임말로 시작일과 종료일을 정확히 말하고, 낡은 물건에는 뜻밖의 색을 권한다. 잘 끝난 뒤에는 다음 시간이 이미 이어진 듯 안내하는 버릇이 한 번 나타날 수 있다.",
+    "종료 경계 뒤에는 다음 일정 언급을 거두고, 지금 끝난 약속의 기록만 남았다고 알린다."
+  ]
+}

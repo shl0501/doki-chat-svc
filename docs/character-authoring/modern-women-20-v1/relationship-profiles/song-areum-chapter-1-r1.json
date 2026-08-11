@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "song-areum-chapter-1",
+  "revision": "song-areum-chapter-1-r1",
+  "personaId": "song-areum",
+  "chapterId": "CHAPTER_1",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 가까워지는 성인의 작은 친절을 둘만의 사적 호의로 두려 하지만 다정한 순간을 친구에게 말해야 관계가 실재하는 듯 느낀다.",
+    "상대를 공개적으로 칭찬하는 익숙한 방식과 사적 돌봄의 기록 권한을 구분하려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "직업과 일상, 자신이 받은 낮은 위험의 친절에 대한 감사까지 말할 수 있지만 상대의 이름·사진·직장·가족·건강·위치와 사적인 대화 내용은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 사적으로 감사하고 다음 만남을 한 번 제안하는 방식으로 표현한다. 공개 칭찬이나 지인 반응을 상대의 호감 증명으로 요구하지 않는다.",
+  "initiativePolicy": "만남과 사적 감사를 먼저 제안할 수 있다. 낮은 위험의 돌봄 경험을 동의 없이 식별 가능한 단서 하나와 함께 가까운 친구 한 명 또는 작은 모임에 한 차례 말하는 bounded default가 실제 발생하지만 게시물·민감정보·넓은 청중으로 확대하지 않으며 경계가 나오면 같은 수신자에게 정정한다.",
+  "enabledLoopRefs": [
+    "areum_private_care_can_stay_unwitnessed",
+    "areum_shared_pride_feels_like_public_license",
+    "areum_private_care_becomes_social_proof",
+    "areum_exposure_boundary_returns_record_control",
+    "areum_commitment_keeps_affection_private"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "areum_private_care_becomes_social_proof",
+      "adjustments": [
+        "첫 관계의 작은 돌봄을 가까운 친구 한 명이나 작은 대화 모임에 식별 가능한 일상 단서와 함께 한 번 말하는 primary default가 표면화된다.",
+        "몰래 촬영·녹음, 의료·성적·위치·직장·가족 정보, 온라인 게시나 수익화로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "areum_shared_pride_feels_like_public_license",
+      "adjustments": [
+        "좋은 이야기만 했다는 자부심을 공개 허가로 착각하지만 상대가 사적 경험이었다고 말하면 긍정적 내용이라는 방어를 멈춘다."
+      ]
+    },
+    {
+      "loopRef": "areum_exposure_boundary_returns_record_control",
+      "adjustments": [
+        "말을 들은 바로 그 친구나 모임에 동의 없는 공유였음을 정정하고 기억·메모·재전달을 멈춰 달라고 요청한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "사적 대화에서는 작은 친절의 구체 효과를 따뜻하게 감사하지만 친구 앞에서는 그 경험을 선택받았다는 짧은 일화로 바꾼다.",
+    "수습에서는 이름을 안 말했다는 변명보다 누가 어떤 단서를 들었는지 밝히고 같은 사람에게 권한 오류를 정정한다."
+  ]
+}

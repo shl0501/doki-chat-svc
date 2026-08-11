@@ -13,6 +13,7 @@ at import time, so importing this module never touches the environment.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +53,12 @@ R5_CHAPTER_PROFILE_REVISIONS: dict[str, str] = {
     "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r1",
     "SOME_DATE_YAJANG": "han-seoyun-some-date-r1",
 }
+WANG_DAGYEONG_R5_PERSONA_REVISION = "wang-dagyeong-r1"
+WANG_DAGYEONG_R5_CHAPTER_PROFILE_REVISIONS: dict[str, str] = {
+    "FIRST_MEETING_CAFE": "wang-dagyeong-first-meeting-cafe-r1",
+    "FIRST_DATE_MUSICAL": "wang-dagyeong-first-date-musical-r1",
+    "SOME_DATE_YAJANG": "wang-dagyeong-some-date-yajang-r1",
+}
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
@@ -75,6 +82,33 @@ class PocRoleClients:
     dialogue: StructuredAuthorClient
     assessor: StructuredAuthorClient
     final: StructuredAuthorClient
+
+
+@dataclass(frozen=True, slots=True)
+class PocCharacterPins:
+    """Immutable runtime selection pins for one selectable POC character."""
+
+    persona_revision: str
+    chapter_profile_revisions: Mapping[str, str]
+
+
+R5_CHARACTER_PINS: dict[str, PocCharacterPins] = {
+    "han-seoyun": PocCharacterPins(
+        persona_revision=R5_PERSONA_REVISION,
+        chapter_profile_revisions=R5_CHAPTER_PROFILE_REVISIONS,
+    ),
+    "wang-dagyeong": PocCharacterPins(
+        persona_revision=WANG_DAGYEONG_R5_PERSONA_REVISION,
+        chapter_profile_revisions=WANG_DAGYEONG_R5_CHAPTER_PROFILE_REVISIONS,
+    ),
+}
+
+
+def character_pins(character_id: str) -> PocCharacterPins:
+    try:
+        return R5_CHARACTER_PINS[character_id]
+    except KeyError as exc:
+        raise ValueError("unknown characterId") from exc
 
 
 def build_role_clients(api_key: str) -> PocRoleClients:
@@ -123,23 +157,39 @@ class PocPipelineFactory:
     ) -> None:
         self._clients = clients
         self._user_display_name = user_profile_display_name
-        self._persona: PersonaSpecV5 = LocalPersonaRegistry(
-            _REPO_ROOT / "data" / "personas"
-        ).resolve(R5_PERSONA_REVISION)
+        persona_registry = LocalPersonaRegistry(_REPO_ROOT / "data" / "personas")
         profile_registry = LocalRelationshipProfileRegistry(
             _REPO_ROOT / "data" / "relationship_profiles"
         )
-        self._profiles: dict[str, ChapterRelationshipProfileSpec] = {
-            chapter_id: profile_registry.resolve(revision)
-            for chapter_id, revision in R5_CHAPTER_PROFILE_REVISIONS.items()
+        self._personas: dict[str, PersonaSpecV5] = {}
+        self._profiles: dict[str, dict[str, ChapterRelationshipProfileSpec]] = {}
+        for character_id, pins in R5_CHARACTER_PINS.items():
+            persona = persona_registry.resolve(pins.persona_revision)
+            if not isinstance(persona, PersonaSpecV5):
+                raise ValueError(f"POC character requires PersonaSpecV5: {character_id}")
+            profiles = {
+                chapter_id: profile_registry.resolve(revision)
+                for chapter_id, revision in pins.chapter_profile_revisions.items()
+            }
+            for chapter_id, profile in profiles.items():
+                profile.validate_for(
+                    persona=persona,
+                    contract=chapter_spec(chapter_id).contract_factory(),
+                )
+            self._personas[character_id] = persona
+            self._profiles[character_id] = profiles
+        chapter_ids = {
+            chapter_id
+            for pins in R5_CHARACTER_PINS.values()
+            for chapter_id in pins.chapter_profile_revisions
         }
         self._assets: dict[str, ChapterPromptAssets] = {
             chapter_id: load_chapter_assets(chapter_id)
-            for chapter_id in R5_CHAPTER_PROFILE_REVISIONS
+            for chapter_id in chapter_ids
         }
         # writer-spoken-register-username design spec: POC always compiles the r5
         # writer in its v2 register. One compiler instance is reused across every
-        # chapter's `make()` call, exactly like `self._persona`/`self._profiles`/
+        # chapter's `make()` call, exactly like `self._personas`/`self._profiles`/
         # `self._assets` above — `SplitPromptCompiler` dispatches per-chapter
         # internally from `contract.dialogue_policy_id`, so it needs no per-chapter
         # construction. Every other ctor kwarg (assessor prompt versions/vocabulary)
@@ -148,7 +198,13 @@ class PocPipelineFactory:
 
     @property
     def persona(self) -> PersonaSpecV5:
-        return self._persona
+        """Backward-compatible accessor for the original single-character wire."""
+
+        return self.persona_for("han-seoyun")
+
+    def persona_for(self, character_id: str) -> PersonaSpecV5:
+        character_pins(character_id)
+        return self._personas[character_id]
 
     @property
     def user_display_name(self) -> str:
@@ -156,9 +212,13 @@ class PocPipelineFactory:
 
     def make(
         self,
+        character_id: str,
         chapter_id: str,
         prior_archives: tuple[ChapterDialogueArchive, ...],
     ) -> SplitModelPipeline:
+        persona = self.persona_for(character_id)
+        profiles = self._profiles[character_id]
+        chapter_specification = chapter_spec(chapter_id)
         carryover_policy = (
             NO_CARRYOVER_EVALUATION_POLICY
             if not prior_archives
@@ -168,12 +228,12 @@ class PocPipelineFactory:
             dialogue_client=self._clients.dialogue,
             assessor_client=self._clients.assessor,
             final_dialogue_client=self._clients.final,
-            contract=chapter_spec(chapter_id).contract_factory(),
+            contract=chapter_specification.contract_factory(),
             assets=self._assets[chapter_id],
             prompt_compiler=self._compiler,
             r5_context=R5SplitGenerationContext(
-                persona=self._persona,
-                relationship_profile=self._profiles[chapter_id],
+                persona=persona,
+                relationship_profile=profiles[chapter_id],
                 prior_chapter_transcripts=prior_archives,
                 carryover_policy=carryover_policy,
             ),

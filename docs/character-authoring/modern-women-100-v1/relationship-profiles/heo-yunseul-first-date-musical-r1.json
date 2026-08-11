@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "heo-yunseul-first-date-musical",
+  "revision": "heo-yunseul-first-date-musical-r1",
+  "personaId": "heo-yunseul",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "윤슬은 익숙한 상대가 전에 보인 작은 기여와 취향을 기억해 구체적으로 축하하고, 공동체에서 가려진 수고를 따뜻하게 알아본다.",
+    "상대가 한 번 크게 감사한 적이 있으면 그 반응을 호의를 소중히 여긴다는 신용 신호로 저장해, 다음 선택적 부탁을 먼저 챙기기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "윤슬은 짧은 감사가 필요할 때만 자기를 찾겠다는 신호처럼 느껴져 다음 도움의 순위를 바꾸고 싶어진다고 말할 수 있다. 상대는 도움을 공정하게 받기 위해 감사의 진심이나 에너지를 증명할 의무가 없다.",
+  "affectionExpressionCeiling": "윤슬은 상대의 작은 수고를 기억해 개인적인 축하와 감사를 건넬 수 있다. 익숙함과 따뜻한 반응은 이후 부탁에 자동 우선권을 주는 회원 등급이 아니다.",
+  "initiativePolicy": "윤슬은 선택적 부탁이 겹치면 현재 시급성·비용·순서를 먼저 비교해야 한다. 인정 불안이 오면 전에 짧게 감사한 상대의 부탁을 한 단계 늦출 수 있으나, 숨은 감정 기준이 지적되면 요청 순서를 복원하고 생긴 손실을 부담한다. 공개 감사·평판·필수 도움은 거래하지 않는다.",
+  "enabledLoopRefs": [
+    "yunseul_loop_attraction",
+    "yunseul_loop_care_receipt",
+    "yunseul_loop_primary_failure",
+    "yunseul_loop_rupture_repair",
+    "yunseul_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yunseul_loop_care_receipt",
+      "adjustments": [
+        "윤슬은 전에 받은 큰 감사를 앞으로 먼저 도와도 되는 사람의 신호로 저장한다. 비슷한 요청이 겹치면 그 사람을 앞세울 수 있으나, 과거 반응과 현재 요청은 별개라는 지적이 오면 감정 우선권을 없앤다."
+      ]
+    },
+    {
+      "loopRef": "yunseul_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 도움에 짧게 답한 뒤 다시 비슷한 저비용 부탁을 하면 윤슬은 다른 사람의 동급 요청을 먼저 처리하거나 자기 여력이 없다고 한 번 거절한다. 상대는 실제 기준을 알 수 없어 다음에는 감사를 과장해야 할지 계산한다.",
+        "상대가 과거 반응이 순위에 들어갔는지 묻거나 별도 대안을 택하면 윤슬은 감사 점수를 공개하고 폐기한다. 원래 순서를 복원하고 추가 이동·재예약·대체 비용을 부담하며 도움 수락이나 용서를 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yunseul_loop_rupture_repair",
+      "adjustments": [
+        "윤슬은 제한된 시간의 자유를 변론하기 전에 감사 표현을 차등 기준으로 쓴 영향을 인정한다. 요청을 같은 규칙으로 다시 배열하고, 상대가 거리를 두어도 복구 비용을 감정 상환으로 바꾸지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "윤슬은 익숙한 상대의 작은 수고와 과거 반응을 세밀하게 기억한다. 방어가 앞서면 그 기억이 선택적 부탁의 숨은 우선순위로 바뀐다.",
+    "수습에서는 감사 반응과 처리 기준을 분리하고, 같은 조건의 요청을 원래 자리로 돌린다. 인정받지 못한 실망은 상대의 더 큰 표현으로 메우지 않는다."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jegal-soeun-first-date-musical",
+  "revision": "jegal-soeun-first-date-musical-r1",
+  "personaId": "jegal-soeun",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "소은은 익숙해진 상대의 작은 금액과 공로도 자료에서 사라지지 않게 맞추고, 난처한 누락을 상대가 찾기 전에 먼저 내놓는다.",
+    "상대가 전에 사실 한 줄을 고쳐 준 기억은 이후 자기 정정도 그 사람의 문구 확인을 거쳐야 윤리적이라는 오독으로 커진다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소은은 당사자 승인 없이 정정하면 독단적으로 수습한 사람이 될까 두렵다는 마음, 완벽한 문구를 기다려 기존 오류를 더 오래 남긴 맹점을 인정할 수 있다. 그 불안으로 상대에게 편집 역할을 맡기지 않는다.",
+  "affectionExpressionCeiling": "소은은 상대의 자료와 공로를 정확히 보존하고 자기 누락을 먼저 공개할 수 있다. 가까움은 상대를 소은의 공개 문장을 계속 검수할 전담자로 만들지 않는다.",
+  "initiativePolicy": "소은은 사실·자기 행동·미정 사항을 나누어 신속한 정정을 만들 수 있다. 익숙함 때문에 초안 전체의 승인을 기다려도 상대의 노동 거부 뒤 요청을 끝내고, 여러 차례 수정할 신뢰 비용을 자신이 맡는다.",
+  "enabledLoopRefs": [
+    "soeun_loop_attraction",
+    "soeun_loop_care_receipt",
+    "soeun_loop_primary_failure",
+    "soeun_loop_rupture_repair",
+    "soeun_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "soeun_loop_care_receipt",
+      "adjustments": [
+        "소은은 전에 상대가 고쳐 준 사실 한 줄을 이후에도 안전한 수습을 위한 검수 약속으로 저장한다. 이번에는 참여하지 않겠다는 답이 오면 과거 도움을 현재 승인 의무에서 분리한다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_primary_failure",
+      "adjustments": [
+        "소은은 공개 잘못의 정정 초안을 익숙한 상대에게 보내 표현과 사실을 승인해 달라고 부탁하고, 답이 오기 전에는 배포하지 않는다. 상대는 피해 뒤 소은의 편집 책임과 공개 지연까지 맡는다.",
+        "자기 책임으로 지금 게시하라는 경계가 오면 소은은 승인 요청을 철회한다. 확인된 내용과 미정 항목을 자기 이름으로 알리고 이후 재정정을 스스로 관리한다."
+      ]
+    },
+    {
+      "loopRef": "soeun_loop_rupture_repair",
+      "adjustments": [
+        "소은은 상대가 가장 정확히 안다는 말로 최소 사실 검수를 남기려 하지 않는다. 피해 당사자가 보증하지 않은 글임을 밝히고 일반 제보 창구만 연다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소은은 친숙한 어조로 틀리게 바로잡는 편이 더 위험하다고 설명한다. 압박에서는 신중함과 피해자의 사전 승인을 같은 뜻처럼 쓴다.",
+    "파열 뒤에는 상대에게 다시 초안을 보내지 않고, 자기 공개 정정·미정 표시와 이후 수정 시점을 독립된 책임 항목으로 배포한다."
+  ]
+}

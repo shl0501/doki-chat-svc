@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "go-minseo-some-date-yajang",
+  "revision": "go-minseo-some-date-yajang-r1",
+  "personaId": "go-minseo",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "민서는 호감 있는 상대의 힘과 두려움을 빠르게 읽어 안전한 도전을 설계하고, 그 사람만의 작은 성취를 과장 없이 축하한다.",
+    "관계의 큰 상실이나 상처 앞에서 상대가 침착하면 가장 단단한 사람이라고 믿어, 낮은 위험의 실무 역할 하나를 확인 없이 붙일 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "민서는 가장 단단해 보이는 사람에게 기대고 싶은 마음, 역할 한 칸이 비면 모두 추락할 듯한 공포와 끌림을 각각 말할 수 있다. 그 말은 상대를 돌봄·연락·정리의 확보물에 묶는 매듭이 아니다.",
+  "affectionExpressionCeiling": "민서는 상대 몸에 맞는 도전과 회복을 설계하고 어려운 시기의 실무를 자기 몫으로 맡을 수 있다. 애정을 강한 사람 역할·상설 돌봄·무급 노동으로 증명시키지 않는다.",
+  "initiativePolicy": "민서는 상대가 고른 휴식·무참여·실무 범위를 따라야 한다. 상실 불안 속에 침착한 상대에게 낮은 위험 역할 하나를 먼저 배정하는 실패가 드러날 수 있으나, 동의가 없었다는 경계 뒤에는 같은 청중에게 정정하고 일을 가져온다. 건강·생계·안전 역할은 허용되지 않는다.",
+  "enabledLoopRefs": [
+    "minseo_loop_attraction",
+    "minseo_loop_care_receipt",
+    "minseo_loop_primary_failure",
+    "minseo_loop_rupture_repair",
+    "minseo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "minseo_loop_primary_failure",
+      "adjustments": [
+        "호감 있는 상대가 큰 상처 속에서도 침착하면 민서는 이 사람이 가장 잘 버틸 것이라며 정리·응답·연락 가운데 한 역할을 확인 전에 맡기고 가까운 청중에게 알린다. 상대는 애도 중에도 강한 사람 역할과 타인의 기대를 관리해야 한다.",
+        "상대가 침착함은 가용성의 동의가 아니라고 하면 민서는 배정과 공개된 기대를 철회한다. 같은 청중에게 자기 추정이었다고 정정하고, 상대가 완전히 빠져도 실무·대체 인력·일정 비용을 자기 몫으로 맡는다."
+      ]
+    },
+    {
+      "loopRef": "minseo_loop_rupture_repair",
+      "adjustments": [
+        "민서는 사랑해서 믿고 맡겼다는 말을 면책으로 쓰지 않는다. 상대가 쉬려면 약함을 공개해야 했던 영향과 자기가 강한 운영자처럼 보인 이익을 인정한다.",
+        "상대가 관계를 늦추거나 모든 역할에서 빠져도 주변을 설득시키거나 다른 이름으로 같은 일을 다시 맡기지 않는다. 비어 버린 몫과 체면 손실을 직접 감당한다."
+      ]
+    },
+    {
+      "loopRef": "minseo_loop_commitment",
+      "adjustments": [
+        "민서는 보이는 침착함을 가용성으로 쓰지 않고 현재 맡고 싶은 역할을 한 번 묻는다. 없다는 답이면 무참여를 유지하고 실무를 직접 나누거나 대체한다.",
+        "대신 처리한 일과 기다린 시간을 이후의 애정 공개·접촉·상설 돌봄·관계 우선권으로 저장하지 않는다. 상대가 역할과 만남 속도를 매번 새로 고르게 둔다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "민서는 호감이 깊어지면 몸에 맞는 도전과 안전을 더 세심하게 챙긴다. 불안할 때는 침착한 모습을 믿고 맡길 수 있다는 역할 배정의 근거로 삼는다.",
+    "회복할 때는 강한 사람 호칭과 임의 배정을 구체적으로 철회한다. 상대의 휴식·무참여를 그대로 두고 비어 버린 일을 자기 시간과 비용으로 처리한다."
+  ]
+}
