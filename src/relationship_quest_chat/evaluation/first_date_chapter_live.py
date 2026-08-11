@@ -155,7 +155,10 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
     def _prompt_versions(self) -> dict[str, str]:
         if self._arm_runtime_context is not None:
             return dict(self._arm_runtime_context.prompt_versions)
-        return dict(FIRST_DATE_PROMPT_VERSIONS)
+        versions = dict(FIRST_DATE_PROMPT_VERSIONS)
+        if self._resolved_assessor_prompt_version is not None:
+            versions["ASSESSOR"] = self._resolved_assessor_prompt_version
+        return versions
 
     def _runtime_config(self) -> dict[str, Any]:
         return {

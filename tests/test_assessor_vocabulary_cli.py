@@ -4,6 +4,7 @@ import argparse
 import dataclasses
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,8 @@ from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V3,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -18,12 +21,15 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.evaluation import cli
 from relationship_quest_chat.evaluation import split_chapter_live as split_chapter_live_module
 from relationship_quest_chat.evaluation.cli import (
+    _baseline_binding_resolve_kwargs,
     _chapter_arm_summary,
     _resolve_assessor_vocabulary,
     main,
@@ -574,7 +580,7 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
         output_directory=tmp_path / "baseline-default-runtime-wiring",
     )
 
-    runner.run(
+    outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="assessor-vocab-baseline-wiring-001",
             scenario_id="split_arranged_early_proposal_hold_07",
@@ -582,6 +588,12 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
     )
 
     assert captured["relationship_rules"] is None
+    # Req 3 invariance pin: omitting `resolved_assessor_prompt_version` (the pre-fix
+    # zero-argument shape) must keep reporting the manifest's own ASSESSOR pin, byte-
+    # identical to before the provenance fix existed.
+    assert outcome.run_config["prompts"]["versions"] == dict(
+        SplitGoldenDatasetLoader().load(CH1_DATASET_DIR).manifest.prompt_versions
+    )
 
 
 def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
@@ -616,6 +628,7 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
         pipeline=pipeline,
         output_directory=tmp_path / "baseline-v3-runtime-wiring-ch1",
         relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
     )
 
     outcome = runner.run(
@@ -627,6 +640,9 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
 
     assert captured["relationship_rules"] == RelationshipRuleSet.v2()
     assert outcome.turn_results[0]["assessment"]["promptVersion"] == ASSESSOR_PROMPT_VERSION_V3
+    # Req 3: baseline+v3 provenance must name the assessor body that actually compiled,
+    # not the dataset manifest's v2 pin.
+    assert outcome.run_config["prompts"]["versions"]["ASSESSOR"] == ASSESSOR_PROMPT_VERSION_V3
 
 
 def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
@@ -710,6 +726,7 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
         pipeline=pipeline,
         output_directory=tmp_path / "baseline-v3-runtime-wiring-ch3",
         relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
     )
 
     outcome = runner.run(
@@ -724,3 +741,233 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
         outcome.turn_results[0]["assessment"]["promptVersion"]
         == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
     )
+    # Req 3: ch3 baseline+v3 provenance must name some-date-turn-assessor-v2, not the
+    # v1 pin `SOME_DATE_PROMPT_VERSIONS` carries unconditionally.
+    assert (
+        outcome.run_config["prompts"]["versions"]["ASSESSOR"]
+        == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+    )
+
+
+# ---------------------------------------------------------------------------------
+# A/B-stage prerequisite (final review Important #1, parked in
+# docs/superpowers/plans/2026-08-10-assessor-v3-reason-rebalance.md "계획 밖" #0):
+# `_run_*_live` must resolve `_chapter_prompt_bindings` from the SAME plan that drives
+# the local compiler, not from raw `args.assessor_prompt_version` (ch1/ch2) or a
+# hardcoded `{}` (ch3) — otherwise baseline+v3 fetches the v2 managed-prompt mirror
+# while compiling the v3 body locally, and `verify_assessment` rejects the mismatch
+# with "managed and local prompt versions differ" before any provider call is made.
+# ---------------------------------------------------------------------------------
+
+
+class _StopAfterBindings(Exception):
+    """Test-only sentinel a `_chapter_prompt_bindings`/gateway spy raises right after
+    capturing its kwargs, so these tests need no fake Langfuse client or provider
+    client to reach the assertion. `main()`'s except clause only names domain error
+    types (see cli.py's `main`), so this propagates straight to `pytest.raises`."""
+
+
+@pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
+def test_baseline_binding_resolve_kwargs_carries_the_resolved_v3_version(
+    chapter_id: str,
+) -> None:
+    """Req 1(a): the pure kwarg-assembly helper `_run_*_live` now feeds into
+    `_chapter_prompt_bindings`'s baseline branch, for all three chapters."""
+
+    _, _, _, legacy_v3, _, _ = _CHAPTER_FIXTURES[chapter_id]
+
+    plan = _resolve_assessor_vocabulary(
+        _args("baseline", "v3"), chapter_id=chapter_id, arm_context=None
+    )
+
+    assert _baseline_binding_resolve_kwargs(plan) == {"assessor_prompt_version": legacy_v3}
+
+
+@pytest.mark.parametrize(
+    ("chapter_id", "expected_default"),
+    [
+        ("FIRST_MEETING_CAFE", DEFAULT_ASSESSOR_PROMPT_VERSION),
+        ("FIRST_DATE_MUSICAL", DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION),
+        ("SOME_DATE_YAJANG", SOME_DATE_ASSESSOR_PROMPT_VERSION),
+    ],
+)
+def test_baseline_binding_resolve_kwargs_default_vocabulary_matches_prior_raw_args_value(
+    chapter_id: str, expected_default: str
+) -> None:
+    """Invariance pin: this is exactly what each `_run_*_live` used to build by hand —
+    `{"assessor_prompt_version": args.assessor_prompt_version}` for ch1/ch2 (default
+    unset), and `{}` for ch3, which left `LangfuseSomeDatePromptGateway.resolve_all`'s
+    own default parameter (the same string) to apply."""
+
+    plan = _resolve_assessor_vocabulary(
+        _args("baseline", "v2"), chapter_id=chapter_id, arm_context=None
+    )
+
+    assert _baseline_binding_resolve_kwargs(plan) == {
+        "assessor_prompt_version": expected_default
+    }
+
+
+@pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
+def test_live_command_execute_binds_the_resolved_baseline_v3_assessor_version(
+    chapter_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Req 1(b)/wiring: proves the fix is actually reached by `--execute`, not merely
+    defined — spies on `_chapter_prompt_bindings` itself so no fake Langfuse or
+    provider client is needed to observe what `_run_*_live` passed it."""
+
+    command, dataset, scenario_id, legacy_v3, _, _ = _CHAPTER_FIXTURES[chapter_id]
+    captured: dict[str, object] = {}
+
+    def _fake_bindings(**kwargs: object) -> None:
+        captured.update(kwargs)
+        raise _StopAfterBindings
+
+    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_bindings)
+
+    with pytest.raises(_StopAfterBindings):
+        main(
+            [
+                command,
+                "--dataset",
+                str(dataset),
+                "--scenario-id",
+                scenario_id,
+                "--assessor-vocabulary",
+                "v3",
+                "--execute",
+            ]
+        )
+
+    assert captured["chapter_id"] == chapter_id
+    assert captured["arm_context"] is None
+    assert captured["baseline_resolve_kwargs"] == {"assessor_prompt_version": legacy_v3}
+
+
+@pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
+def test_live_command_execute_binds_the_default_baseline_assessor_version(
+    chapter_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invariance companion: no --assessor-vocabulary flag must reach
+    `_chapter_prompt_bindings` with exactly the pre-fix kwargs."""
+
+    command, dataset, scenario_id, _, _, _ = _CHAPTER_FIXTURES[chapter_id]
+    default_by_chapter = {
+        "FIRST_MEETING_CAFE": DEFAULT_ASSESSOR_PROMPT_VERSION,
+        "FIRST_DATE_MUSICAL": DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        "SOME_DATE_YAJANG": SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    }
+    captured: dict[str, object] = {}
+
+    def _fake_bindings(**kwargs: object) -> None:
+        captured.update(kwargs)
+        raise _StopAfterBindings
+
+    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_bindings)
+
+    with pytest.raises(_StopAfterBindings):
+        main(
+            [
+                command,
+                "--dataset",
+                str(dataset),
+                "--scenario-id",
+                scenario_id,
+                "--execute",
+            ]
+        )
+
+    assert captured["baseline_resolve_kwargs"] == {
+        "assessor_prompt_version": default_by_chapter[chapter_id]
+    }
+
+
+# ---------------------------------------------------------------------------------
+# Req 2: the candidate branch of `_chapter_prompt_bindings` must thread
+# `arm_context.assessor_vocabulary` into `LangfuseModularPromptGateway.resolve_all` —
+# Task 8 added the `vocabulary` parameter there, but nothing passed it, so
+# candidate+v3 silently resolved the r5-v1 (vocabulary="v2") mirror bindings.
+# ---------------------------------------------------------------------------------
+
+
+def test_candidate_execute_threads_assessor_vocabulary_into_modular_resolve_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _FakeModularGateway:
+        def __init__(self, client: object) -> None:
+            captured["client"] = client
+
+        def resolve_all(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+            raise _StopAfterBindings
+
+    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())
+    )
+    monkeypatch.setattr(cli, "LangfuseModularPromptGateway", _FakeModularGateway)
+
+    with pytest.raises(_StopAfterBindings):
+        main(
+            [
+                "run-split-chapter-live",
+                "--dataset",
+                str(CH1_DATASET_DIR),
+                "--scenario-id",
+                "split_arranged_early_proposal_hold_07",
+                "--arm",
+                "candidate",
+                "--assessor-vocabulary",
+                "v3",
+                "--execute",
+            ]
+        )
+
+    assert captured["vocabulary"] == "v3"
+
+
+def test_candidate_execute_default_vocabulary_reaches_modular_resolve_all_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invariance companion: the default candidate arm (no --assessor-vocabulary) must
+    still thread vocabulary="v2" explicitly, not omit the kwarg."""
+
+    captured: dict[str, object] = {}
+
+    class _FakeModularGateway:
+        def __init__(self, client: object) -> None:
+            captured["client"] = client
+
+        def resolve_all(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+            raise _StopAfterBindings
+
+    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())
+    )
+    monkeypatch.setattr(cli, "LangfuseModularPromptGateway", _FakeModularGateway)
+
+    with pytest.raises(_StopAfterBindings):
+        main(
+            [
+                "run-split-chapter-live",
+                "--dataset",
+                str(CH1_DATASET_DIR),
+                "--scenario-id",
+                "split_arranged_early_proposal_hold_07",
+                "--arm",
+                "candidate",
+                "--execute",
+            ]
+        )
+
+    assert captured["vocabulary"] == "v2"

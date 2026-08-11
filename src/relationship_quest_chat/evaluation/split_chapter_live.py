@@ -239,6 +239,7 @@ class SplitChapterLiveEvaluationRunner:
         managed_prompt_bindings: (dict[SplitPromptKind, LangfuseSplitPromptBinding] | None) = None,
         arm_runtime_context: EvaluationArmRuntimeContext | None = None,
         relationship_rules: RelationshipRuleSet | None = None,
+        resolved_assessor_prompt_version: str | None = None,
     ) -> None:
         self._project_root = project_root
         self._snapshot = snapshot
@@ -254,6 +255,16 @@ class SplitChapterLiveEvaluationRunner:
         # the answer straight through, so this stays correct even for the baseline arm,
         # which never carries an `arm_runtime_context` at all.
         self._relationship_rules = relationship_rules
+        # Sibling of `relationship_rules` above, same reason: `_prompt_versions()`'s
+        # baseline branch (no `arm_runtime_context`) otherwise reports this chapter's
+        # static/manifest ASSESSOR pin unconditionally, so a baseline+v3 run's
+        # `run-config.json` would misstate which assessor body actually compiled (A/B
+        # binding-wiring park item, docs/superpowers/plans/2026-08-10-assessor-v3-
+        # reason-rebalance.md "계획 밖" #0). `None` (the default) leaves every existing
+        # caller's provenance byte-identical; only cli.py's resolved-plan callers pass a
+        # value. The candidate branch ignores this — its `arm_runtime_context.
+        # prompt_versions` is already correct.
+        self._resolved_assessor_prompt_version = resolved_assessor_prompt_version
         if arm_runtime_context is None:
             if pipeline.r5_context is not None:
                 raise ValueError("r5 evaluation pipeline requires an explicit arm runtime context")
@@ -637,7 +648,10 @@ class SplitChapterLiveEvaluationRunner:
     def _prompt_versions(self) -> dict[str, str]:
         if self._arm_runtime_context is not None:
             return dict(self._arm_runtime_context.prompt_versions)
-        return dict(self._snapshot.manifest.prompt_versions)
+        versions = dict(self._snapshot.manifest.prompt_versions)
+        if self._resolved_assessor_prompt_version is not None:
+            versions["ASSESSOR"] = self._resolved_assessor_prompt_version
+        return versions
 
     def _runtime_config(self) -> dict[str, Any]:
         return {

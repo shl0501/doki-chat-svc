@@ -364,6 +364,20 @@ def _parser() -> argparse.ArgumentParser:
     r5_prompt_sync = subparsers.add_parser("sync-r5-langfuse-prompts")
     r5_prompt_sync.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
     r5_prompt_sync.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
+    # A/B-stage binding-wiring prerequisite (final review Important #1, parked in
+    # docs/superpowers/plans/2026-08-10-assessor-v3-reason-rebalance.md "계획 밖" #0):
+    # --assessor-vocabulary selects the candidate (r5 modular) side's body — "v2" is
+    # the current r5-v1 wire, "v3" is the rebalanced r5-v2 wire (see
+    # `_r5_assessor_contract`'s vocabulary naming note). --assessor-prompt-version
+    # selects the baseline (ch3-only r4 mirror) side, mirroring the flag
+    # `sync-langfuse-split-prompts` / `sync-langfuse-first-date-prompts` already expose
+    # for their own chapters.
+    r5_prompt_sync.add_argument(
+        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    r5_prompt_sync.add_argument(
+        "--assessor-prompt-version", default=SOME_DATE_ASSESSOR_PROMPT_VERSION
+    )
     r5_prompt_sync.add_argument(
         "--execute",
         action="store_true",
@@ -1050,6 +1064,27 @@ def _resolve_assessor_vocabulary(
     )
 
 
+def _baseline_binding_resolve_kwargs(plan: _AssessorVocabularyPlan) -> dict[str, str]:
+    """The kwargs `_chapter_prompt_bindings`'s baseline branch passes to
+    `gateway.resolve_all(...)` / `gateway.sync_all(...)`.
+
+    A/B-stage binding-wiring prerequisite (final review Important #1, parked in
+    docs/superpowers/plans/2026-08-10-assessor-v3-reason-rebalance.md "계획 밖" #0):
+    every baseline gateway (`LangfuseSplitPromptGateway`, `LangfuseFirstDatePromptGateway`,
+    `LangfuseSomeDatePromptGateway`) accepts the same `assessor_prompt_version`
+    keyword, so one plan-derived dict covers all three chapters uniformly — including
+    ch3, whose `run-some-date-live` exposes no `--assessor-prompt-version` flag at all
+    and previously passed `{}` unconditionally. Always deriving this from
+    `plan.display_assessor_version` (never from raw `args.assessor_prompt_version`)
+    means the managed-prompt binding `_chapter_prompt_bindings` fetches can only ever
+    be the same version `SplitPromptCompiler` just compiled locally — otherwise
+    `verify_assessment` rejects the mismatch with "managed and local prompt versions
+    differ" before a single provider call is made.
+    """
+
+    return {"assessor_prompt_version": plan.display_assessor_version}
+
+
 def _r5_chapter_arm_context(
     *,
     project_root: Path,
@@ -1177,15 +1212,25 @@ def _r5_prompt_definitions(
     args: argparse.Namespace,
     project_root: Path,
 ) -> tuple[dict[str, object], ...]:
-    """Build the 12 new local definitions, rejecting bad labels before any client."""
+    """Build the 12 new local definitions, rejecting bad labels before any client.
+
+    `getattr(..., default)` for the two vocabulary flags below (req 4, A/B-stage
+    binding-wiring park item): `plan-r5-langfuse-evaluation` shares this function for
+    its dry-run preview but exposes neither flag on its own subparser, so it must keep
+    resolving both builders' byte-identical defaults rather than raising AttributeError.
+    """
 
     baseline = build_repository_some_date_prompt_definitions(
         project_root=project_root,
         primary_label=args.baseline_label,
+        assessor_prompt_version=getattr(
+            args, "assessor_prompt_version", SOME_DATE_ASSESSOR_PROMPT_VERSION
+        ),
     )
     candidate = build_repository_modular_prompt_definitions(
         project_root=project_root,
         primary_label=args.candidate_label,
+        vocabulary=getattr(args, "assessor_vocabulary", "v2"),
     )
     return (
         *(
@@ -1345,10 +1390,12 @@ def _sync_r5_langfuse_prompts(args: argparse.Namespace, project_root: Path) -> i
         *LangfuseSomeDatePromptGateway(client).sync_all(
             project_root=project_root,
             label=args.baseline_label,
+            assessor_prompt_version=args.assessor_prompt_version,
         ),
         *LangfuseModularPromptGateway(client).sync_all(
             project_root=project_root,
             label=args.candidate_label,
+            vocabulary=args.assessor_vocabulary,
         ),
     )
     print(
@@ -1688,6 +1735,11 @@ def _chapter_prompt_bindings(
         carryover_policy=arm_context.r5_generation_context.carryover_policy
         if arm_context.r5_generation_context is not None
         else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        # Req 2 (A/B-stage binding-wiring park item): Task 8 added this parameter so
+        # candidate+v3 resolves the r5-v2 mirror bindings — without it, this call
+        # always resolved vocabulary="v2" (the parameter's own default), silently
+        # keeping candidate+v3 on the r5-v1 mirror regardless of --assessor-vocabulary.
+        vocabulary=arm_context.assessor_vocabulary,
     )
     return client, {
         kind: modular[ArmPromptKey("candidate", chapter_id, kind)]
@@ -1763,13 +1815,19 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for some-date live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="SOME_DATE_YAJANG", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="SOME_DATE_YAJANG",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseSomeDatePromptGateway.from_environment,
-        baseline_resolve_kwargs={},
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         kind: build_author_client(
@@ -1783,9 +1841,6 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
     contract = some_date_contract()
     assets = load_chapter_assets(
         contract.chapter_id, directory=project_root / "data" / "chapters"
-    )
-    plan = _resolve_assessor_vocabulary(
-        args, chapter_id="SOME_DATE_YAJANG", arm_context=arm_context
     )
     outcome = SomeDateChapterLiveEvaluationRunner(
         project_root=project_root,
@@ -1810,6 +1865,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
         relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
         contract=contract,
         assets=assets,
     ).run(
@@ -2005,15 +2061,19 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for split chapter live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="FIRST_MEETING_CAFE", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="FIRST_MEETING_CAFE",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseSplitPromptGateway.from_environment,
-        baseline_resolve_kwargs={
-            "assessor_prompt_version": args.assessor_prompt_version
-        },
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
@@ -2035,9 +2095,6 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             langfuse_prompt=bindings[SplitPromptKind.FINAL_DIALOGUE].prompt_client,
         ),
     }
-    plan = _resolve_assessor_vocabulary(
-        args, chapter_id="FIRST_MEETING_CAFE", arm_context=arm_context
-    )
     pipeline = SplitModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
@@ -2060,6 +2117,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
         relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
     ).run(
         SplitChapterLiveEvaluationRequest(
             run_id=run_id,
@@ -2150,15 +2208,19 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
             raise ValueError(
                 f"{config.api_key_env} is required for first-date live evaluation"
             )
+    # Computed once, before binding resolution, so both the managed-prompt binding
+    # fetch below and the compiler/validator/rules construction read the same answer
+    # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
+    plan = _resolve_assessor_vocabulary(
+        args, chapter_id="FIRST_DATE_MUSICAL", arm_context=arm_context
+    )
     client, bindings = _chapter_prompt_bindings(
         project_root=project_root,
         chapter_id="FIRST_DATE_MUSICAL",
         arm_context=arm_context,
         label=str(arm_summary["promptLabel"]),
         baseline_gateway_factory=LangfuseFirstDatePromptGateway.from_environment,
-        baseline_resolve_kwargs={
-            "assessor_prompt_version": args.assessor_prompt_version
-        },
+        baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
     clients = {
         kind: build_author_client(
@@ -2172,9 +2234,6 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
     contract = first_date_contract()
     assets = load_chapter_assets(
         contract.chapter_id, directory=project_root / "data" / "chapters"
-    )
-    plan = _resolve_assessor_vocabulary(
-        args, chapter_id="FIRST_DATE_MUSICAL", arm_context=arm_context
     )
     pipeline = SplitModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
@@ -2200,6 +2259,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         managed_prompt_bindings=bindings,
         arm_runtime_context=arm_context,
         relationship_rules=plan.relationship_rules,
+        resolved_assessor_prompt_version=plan.display_assessor_version,
         contract=contract,
         assets=assets,
     ).run(
