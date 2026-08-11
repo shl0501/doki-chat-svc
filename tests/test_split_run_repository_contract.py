@@ -309,6 +309,38 @@ def test_a_second_open_run_in_the_same_session_is_rejected(repository) -> None:
         repository.load_run("run_open00002")
 
 
+def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> None:
+    """열린 run은 ACTIVE만이 아니다 — 정산 대기(RESOLVING)도 계보를 점유한다.
+
+    스키마의 `uq_chapter_runs_open` 부분 유니크 인덱스 술어가
+    `status IN ('ACTIVE','RESOLVING')`인 것과 같은 의미다. ACTIVE만 막으면 proposal을
+    낸 run이 정산되기 전에 같은 계보로 새 run이 열린다.
+    (`_play_barrier_run`은 아래 잡 절에 있다 — RESOLVING run을 만드는 유일한 헬퍼다.)
+    """
+
+    run_id = "run_open00003"
+    _play_barrier_run(repository, run_id)
+    assert repository.load_run(run_id).snapshot.status is ChapterStatus.RESOLVING
+
+    _, second = _start("run_open00004", "FIRST_MEETING_CAFE")
+    with pytest.raises(OpenRunExists):
+        repository.create_run(
+            _new_run(
+                "run_open00004",
+                quest_session_id=f"quest_{run_id}",
+                new_quest_session=False,
+            ),
+            initial_snapshot=second,
+        )
+    # 거부된 run은 아무것도 남기지 않는다.
+    with pytest.raises(UnknownRun):
+        repository.load_run("run_open00004")
+    assert [
+        run.run_id
+        for run in repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    ] == [run_id]
+
+
 def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> None:
     completed = SCENARIOS["completed_pass"]()
     repository.create_run(
