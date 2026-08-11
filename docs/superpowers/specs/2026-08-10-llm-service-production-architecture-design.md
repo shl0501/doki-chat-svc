@@ -1,7 +1,10 @@
 # llm service 프로덕션 부착 아키텍처 설계
 
 - 작성일: 2026-08-10 (최종 개정 2026-08-11)
-- 상태: DRAFT — 팀 토론 자료 (§12 안건 합의 전까지 구현 착수 금지)
+- 상태: DRAFT — 팀 토론 자료. 단, §5 스키마와 §11 1~3단계(영속화·멱등/소유자·outbox 워커)는
+  chat-svc 내부 사항이라 §12 합의와 무관하게 착수 가능(2026-08-12 사용자 결정) — 구현 편차는
+  `docs/superpowers/plans/2026-08-12-chat-db-persistence.md` "의도적 편차" 절이 정본.
+  그 외 절(§4 계약·조합 모듈·스트리밍)은 합의 전 구현 착수 금지 유지.
 - 선행 정본: `docs/superpowers/specs/2026-08-09-poc-live-play-r5-carryover-design.md`(POC 배선),
   CLAUDE.md §8 P3(영속화 계획), `docs/evaluations/session-handoff-20260810.md`
 

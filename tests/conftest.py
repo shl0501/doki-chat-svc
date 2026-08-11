@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 from relationship_quest_chat.domain.objective.models import (
@@ -15,6 +18,8 @@ from relationship_quest_chat.domain.relationship.models import (
     Magnitude,
     RelationshipAxis,
 )
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExternalCallSentinel:
@@ -165,3 +170,44 @@ def hold_proposals() -> tuple[CoreTurnProposal, ...]:
         ),
     )
     return (*meaningful, *(no_op(turn_no) for turn_no in range(5, 16)))
+
+
+@pytest.fixture(scope="session")
+def pg_engine():
+    """Session-scoped engine against a live PostgreSQL, migrated to head.
+
+    Tests using it must carry the ``pg`` marker. Skips (never errors) when
+    ``RQC_DATABASE_URL`` is unset or points at an unreachable server.
+    """
+
+    url = os.environ.get("RQC_DATABASE_URL")
+    if not url:
+        pytest.skip("RQC_DATABASE_URL is not set; start compose postgres to run pg tests")
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    engine = sa.create_engine(url, future=True)
+    try:
+        with engine.connect():
+            pass
+    except Exception:  # noqa: BLE001 - unreachable DB must skip, not error
+        engine.dispose()
+        pytest.skip("RQC_DATABASE_URL is set but unreachable")
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture()
+def pg_clean(pg_engine):
+    """`pg_engine` with every chat table truncated before the test body runs."""
+
+    import sqlalchemy as sa
+
+    from relationship_quest_chat.adapters.storage.postgres.schema import metadata
+
+    with pg_engine.begin() as conn:
+        tables = ", ".join(table.name for table in metadata.sorted_tables)
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+    return pg_engine
