@@ -30,16 +30,15 @@ pytestmark = pytest.mark.pg
 def test_claim_skip_locked_does_not_deliver_a_job_twice(pg_clean) -> None:
     """두 커넥션이 동시에 claim해도 같은 잡을 두 번 집지 않는다.
 
-    잡을 **서로 다른 run에** 흩어 놓는 것이 이 테스트의 전제다. 스펙 §5의 claim SQL은
-    `FOR UPDATE SKIP LOCKED`를 테이블 목록 없이 쓰므로 조인된 `chapter_runs` 행까지 잠근다
-    — 그래서 같은 run의 잡은 한 번에 한 워커만 집을 수 있다(두 번째 워커는 그 run을 통째로
-    건너뛰고 빈 배치를 받는다). 이중 배달도 유실도 아니지만 처리량 특성이므로 여기 적어 둔다.
+    잡 6개를 한 run에 몰아 두고 둘이 나눠 집는지 본다. 다만 스레드가 실제로 겹칠지는
+    스케줄러 몫이라 이 테스트는 **안전성(중복 없음)**의 보증이지 D7의 보증이 아니다 —
+    겹치지 않으면 순차 실행과 구별되지 않는다. D7을 결정적으로 고정하는 것은 아래
+    `test_claim_steps_past_a_run_row_locked_by_an_in_flight_transition`이다.
     """
 
     repository = PostgresSplitRunRepository(pg_clean)
-    run_ids = [f"run_pgskip{index:04d}" for index in range(6)]
-    for run_id in run_ids:
-        _enqueue_turns(repository, run_id, 1)
+    run_id = "run_pgskip0001"
+    _enqueue_turns(repository, run_id, 6)
 
     barrier = threading.Barrier(2)
 
@@ -55,9 +54,42 @@ def test_claim_skip_locked_does_not_deliver_a_job_twice(pg_clean) -> None:
         first, second = (future.result() for future in [pool.submit(claim), pool.submit(claim)])
 
     assert set(first).isdisjoint(second)
-    assert set(first) | set(second) == {(run_id, 1) for run_id in run_ids}
+    assert set(first) | set(second) == {(run_id, turn) for turn in range(1, 7)}
     # 전부 RUNNING으로 넘어갔으니 세 번째 claim은 빈손이다.
     assert repository.claim_assessment_jobs(batch=10, lease_seconds=30.0) == ()
+
+
+def test_claim_steps_past_a_run_row_locked_by_an_in_flight_transition(pg_clean) -> None:
+    """D7: 진행 중인 전이가 잡은 `chapter_runs` 행 잠금이 그 run의 잡 claim을 막지 않는다.
+
+    스펙 §6 주석의 SQL은 `FOR UPDATE SKIP LOCKED`를 테이블 목록 없이 써서 조인된
+    `chapter_runs` 행까지 잠근다. 그러면 여기 재현한 형상 — 같은 run에 `commit_turn`의
+    state_version CAS가 떠 있는 동안 — 에서 그 run의 **모든** 잡이 SKIP되어 빈 배치가
+    나온다. barrier drain 중에 이러면 정산이 영영 안 끝난다. `OF j`가 그것을 끊는다.
+    """
+
+    repository = PostgresSplitRunRepository(pg_clean)
+    run_id = "run_pglock001"
+    _enqueue_turns(repository, run_id, 3)
+
+    holder = pg_clean.connect()
+    holder.begin()
+    # `commit_turn`의 CAS가 잡는 것과 같은 행 잠금.
+    holder.execute(
+        sa.text("SELECT 1 FROM chapter_runs WHERE id = :run_id FOR UPDATE"),
+        {"run_id": run_id},
+    )
+    try:
+        claimed = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
+    finally:
+        holder.rollback()
+        holder.close()
+
+    assert [(job.run_id, job.turn_no) for job in claimed] == [
+        (run_id, 1),
+        (run_id, 2),
+        (run_id, 3),
+    ]
 
 
 def test_resolving_priority_orders_a_single_claim_batch(pg_clean) -> None:

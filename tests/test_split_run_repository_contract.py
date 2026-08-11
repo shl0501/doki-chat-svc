@@ -610,6 +610,110 @@ def test_record_assessment_does_not_bump_the_state_version(repository) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 쓰기 분할 (assessment 커서 경로 ↔ 상태 전이 경로)
+# ---------------------------------------------------------------------------
+#
+# 두 경로는 잠금이 다르다(aggregate CAS ↔ state_version CAS). 그래서 서로의 컬럼을 쓰면
+# 어느 쪽 CAS도 그것을 막지 못한다. 아래 둘은 그 분할을 **stale한 before**로 고정한다 —
+# 실제로 워커와 턴 경로가 각자 뜬 스냅샷을 들고 오는 형상이 바로 이것이다.
+
+
+def test_record_assessment_does_not_move_the_run_out_of_resolving(repository) -> None:
+    """proposal 이전 갈래로 반영해도 RESOLVING이 풀리지 않는다.
+
+    final barrier가 기다리는 그 run을 ACTIVE로 되돌리면 barrier도 RESOLVING 우선 claim도
+    함께 무너진다. `record_assessment`는 status를 쓰지 않는다.
+    """
+
+    run_id = "run_part00001"
+    runtime, committed, version = _created(repository, run_id)
+    committed, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        committed,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+        client_message_id="cm-1",
+    )
+    resolving = runtime.begin_final_proposal(
+        committed,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=committed, after=resolving
+    )
+
+    # 워커는 proposal 이전에 뜬 스냅샷으로 턴 1을 반영한다 — 정상적인 barrier drain이다.
+    assessed = runtime.submit_assessment(
+        committed,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    repository.record_assessment(run_id, turn_no=1, before=committed, after=assessed)
+
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot.status is ChapterStatus.RESOLVING
+    assert persisted.snapshot.final_proposal is not None
+    assert persisted.state_version == version
+    # 그러면서 assessment 자체는 정상 반영된다.
+    assert persisted.snapshot.assessed_through_turn == 1
+    assert len(persisted.snapshot.evidence_ledger.records) == 1
+
+
+def test_a_transition_does_not_clobber_a_projected_assessment(repository) -> None:
+    """assessment를 보지 못한 갈래로 다음 턴을 커밋해도 직전 projection이 살아남는다.
+
+    `state_version`은 assessment가 올리지 않으므로 이 커밋의 CAS는 **정상 통과한다** —
+    즉 CAS가 막아주지 않는다. 전이 경로가 aggregate와 커서를 쓰지 않는 것만이 방어선이다.
+    """
+
+    run_id = "run_part00002"
+    runtime, committed, version = _created(repository, run_id)
+    committed, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        committed,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+        client_message_id="cm-1",
+    )
+
+    assessed = runtime.submit_assessment(
+        committed,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    repository.record_assessment(run_id, turn_no=1, before=committed, after=assessed)
+
+    # 턴 2는 턴 1 반영을 보지 못한 갈래(`committed`)에서 온다.
+    after = runtime.commit_dialogue(
+        committed,
+        user_message="어떤 작품이 좋았어요?",
+        character_dialogue="소극장 공연이 오래 남았어요.",
+    )
+    version = repository.commit_turn(
+        run_id,
+        expected_state_version=version,
+        before=committed,
+        after=after,
+        client_message_id="cm-2",
+        enqueue_assessment=True,
+    )
+
+    persisted = repository.load_run(run_id)
+    assert len(persisted.snapshot.dialogue_turns) == 2
+    # 턴 1 projection은 그대로다 — 커서도 축도 원장도.
+    assert persisted.snapshot.assessed_through_turn == 1
+    assert len(persisted.snapshot.evidence_ledger.records) == 1
+    assert persisted.snapshot.state == assessed.state
+
+
+# ---------------------------------------------------------------------------
 # clientMessageId 멱등 조회
 # ---------------------------------------------------------------------------
 

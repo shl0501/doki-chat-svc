@@ -181,15 +181,42 @@ def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[s
     return plan
 
 
+# 쓰기 분할(포트 docstring): 전이 경로가 쓰는 run 필드 ↔ assessment 경로가 쓰는 커서.
+_TRANSITION_RUN_FIELDS = ("status", "current_turn_no")
+_CURSOR_RUN_FIELD = "assessed_through_turn"
+
+
 def _apply(stored: _StoredRun, plan: dict[str, list[dict]], after: RunRows) -> None:
+    """append 차분과 단발 행만 반영한다.
+
+    aggregate와 run 필드는 **여기서 쓰지 않는다** — 두 경로가 소유 컬럼이 다르므로
+    호출자가 자기 몫만 쓴다(`_write_transition_fields` / `_write_cursor_fields`).
+    """
+
     for name, _ in _APPEND_TABLES:
         getattr(stored, name).extend(plan[name])
-    stored.aggregate = after.aggregate
-    stored.run_fields = after.run_fields
     if after.final_proposal is not None:
         stored.final_proposal = after.final_proposal
     if after.settlement is not None:
         stored.settlement = after.settlement
+
+
+def _write_transition_fields(stored: _StoredRun, after: RunRows) -> None:
+    """전이 경로의 몫: status·current_turn_no. 커서와 aggregate는 남의 것이다."""
+
+    stored.run_fields = dict(
+        stored.run_fields,
+        **{name: after.run_fields[name] for name in _TRANSITION_RUN_FIELDS},
+    )
+
+
+def _write_cursor_fields(stored: _StoredRun, after: RunRows) -> None:
+    """assessment 경로의 몫: aggregate 행 전체와 run의 assessed_through_turn."""
+
+    stored.aggregate = after.aggregate
+    stored.run_fields = dict(
+        stored.run_fields, **{_CURSOR_RUN_FIELD: after.run_fields[_CURSOR_RUN_FIELD]}
+    )
 
 
 class InMemorySplitRunRepository:
@@ -331,6 +358,7 @@ class InMemorySplitRunRepository:
                 )
 
             _apply(run, plan, after_rows)
+            _write_transition_fields(run, after_rows)
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
             if enqueue_assessment and turn_no is not None:
@@ -377,6 +405,9 @@ class InMemorySplitRunRepository:
                 for row in plan["turn_assessments"]
             ]
             _apply(run, plan, after_rows)
+            # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
+            # 반영한 워커가 RESOLVING을 ACTIVE로 되돌린다(포트 docstring의 쓰기 분할).
+            _write_cursor_fields(run, after_rows)
 
     def begin_final(
         self,
@@ -540,6 +571,9 @@ class InMemorySplitRunRepository:
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
             _apply(run, plan, after_rows)
+            # aggregate와 커서는 건드리지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수
+            # 있고 state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
+            _write_transition_fields(run, after_rows)
             run.state_version = expected_state_version + 1
             return run.state_version
 

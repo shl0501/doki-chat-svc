@@ -70,6 +70,18 @@ class AssessmentJob:
 
 
 class SplitRunRepository(Protocol):
+    """분할 런타임의 영속 포트.
+
+    **쓰기 분할**: 두 경로는 잠금이 다르므로(assessment는 aggregate CAS, 전이는
+    state_version CAS) 서로의 컬럼을 쓰면 어느 CAS도 그것을 막지 못한다. 그래서 소유
+    컬럼을 나눈다 — `record_assessment`는 assessment 커서 상태만 쓴다(`turn_assessments`
+    행, 이벤트 행, 자기 CAS 아래의 aggregate 행, `chapter_runs.assessed_through_turn`).
+    status·current_turn_no·state_version은 건드리지 않는다. 전이 메서드(`commit_turn`/
+    `begin_final`/`record_settlement`/`record_completion`)는 그 반대다 — aggregate 행을
+    쓰지 않고, run 필드는 state_version CAS 아래에서 status·current_turn_no만 쓴다.
+    `assessed_through_turn`은 언제나 `record_assessment`만 전진시킨다.
+    """
+
     # --- 생성·조회 ---
     def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...

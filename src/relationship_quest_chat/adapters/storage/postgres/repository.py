@@ -139,10 +139,18 @@ _SETTLEMENT_COLUMNS = (
     "payload",
 )
 _RUN_FIELD_COLUMNS = ("status", "current_turn_no", "assessed_through_turn")
+# 쓰기 분할(포트 docstring): 전이 경로가 쓰는 run 필드 ↔ assessment 경로가 쓰는 커서.
+_TRANSITION_RUN_FIELDS = ("status", "current_turn_no")
+_CURSOR_RUN_FIELD = "assessed_through_turn"
 
-# 스펙 §5 주석(633~641행)의 워커 claim 패턴 그대로. 바꾼 것은 두 가지뿐이다 —
-# lease 길이를 파라미터로 뺀 것(`make_interval`)과 `attempts`/`updated_at`를 더한 것.
-# `FOR UPDATE SKIP LOCKED`가 정렬 뒤에 걸리므로 두 워커가 같은 잡을 두 번 집지 않는다.
+# 스펙 §5 주석(633~641행)의 워커 claim 패턴 — **D7 한 토큰을 빼고** 그대로다.
+# 더한 것은 lease 길이 파라미터화(`make_interval`)와 `attempts`/`updated_at`뿐이다.
+#
+# D7(`FOR UPDATE` → `FOR UPDATE OF j`): 스펙 SQL은 잠글 테이블을 지정하지 않아 조인된
+# `chapter_runs` 행까지 잠근다. 그러면 같은 run에 다른 claim이나 진행 중인 state_version
+# CAS가 떠 있을 때 `SKIP LOCKED`가 그 run의 **모든** 잡을 건너뛰어 빈 배치가 나온다 —
+# 하필 final barrier drain 중에도 그렇다(liveness 결함). `OF j`는 잡 행 잠금은 그대로
+# 두므로 이중 배달은 여전히 없다. 계획서 "의도적 편차" 표의 D7이 정본이다.
 _CLAIM_SQL = sa.text(
     """
     UPDATE assessment_jobs
@@ -157,7 +165,7 @@ _CLAIM_SQL = sa.text(
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
         ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
         LIMIT :batch
-          FOR UPDATE SKIP LOCKED
+          FOR UPDATE OF j SKIP LOCKED
      )
     RETURNING run_id, turn_no, attempts
     """
@@ -261,7 +269,7 @@ class PostgresSplitRunRepository:
                         model_configs=dict(new_run.model_configs),
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
-                        **self._run_field_values(rows.run_fields),
+                        **self._initial_run_values(rows.run_fields),
                     )
                 )
             except IntegrityError as error:
@@ -375,7 +383,8 @@ class PostgresSplitRunRepository:
                 assessor_version=header.assessor_version,
                 client_message_id=client_message_id,
             )
-            self._update_aggregate(conn, run_id, after_rows.aggregate)
+            # aggregate는 쓰지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수 있고
+            # state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
             if enqueue_assessment and turn_no is not None:
                 self._enqueue(conn, run_id, turn_no)
@@ -443,11 +452,15 @@ class PostgresSplitRunRepository:
                 assessor_version=header.assessor_version,
             )
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            # projector 경로는 state_version을 올리지 않는다 — run 커서만 따라간다.
+            # projector 경로는 state_version을 올리지 않고 status·current_turn_no도 쓰지
+            # 않는다 — 그렇지 않으면 proposal 이전 갈래로 반영한 워커가 RESOLVING을 ACTIVE로
+            # 되돌린다. 커서 하나만 따라간다(포트 docstring의 쓰기 분할).
             conn.execute(
                 sa.update(schema.chapter_runs)
                 .where(schema.chapter_runs.c.id == run_id)
-                .values(**self._run_field_values(after_rows.run_fields))
+                .values(
+                    **{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]}
+                )
             )
 
     def begin_final(
@@ -756,8 +769,19 @@ class PostgresSplitRunRepository:
     # -- 내부: 쓰기 -------------------------------------------------------
 
     @staticmethod
-    def _run_field_values(run_fields: Mapping) -> dict:
+    def _initial_run_values(run_fields: Mapping) -> dict:
+        """`create_run`만 세 필드를 한꺼번에 쓴다 — 그 뒤로는 쓰기 분할이 적용된다."""
+
         values = {name: run_fields[name] for name in _RUN_FIELD_COLUMNS}
+        if run_fields["status"] not in OPEN_STATUSES:
+            values["completed_at"] = sa.func.now()
+        return values
+
+    @staticmethod
+    def _transition_run_values(run_fields: Mapping) -> dict:
+        """전이 경로의 몫: status·current_turn_no(+종결 시각). 커서는 남의 것이다."""
+
+        values = {name: run_fields[name] for name in _TRANSITION_RUN_FIELDS}
         if run_fields["status"] not in OPEN_STATUSES:
             values["completed_at"] = sa.func.now()
         return values
@@ -783,7 +807,7 @@ class PostgresSplitRunRepository:
             )
             .values(
                 state_version=schema.chapter_runs.c.state_version + 1,
-                **self._run_field_values(run_fields),
+                **self._transition_run_values(run_fields),
             )
         )
         if updated.rowcount == 0:
@@ -805,7 +829,7 @@ class PostgresSplitRunRepository:
             header = self._header(conn, run_id)
             version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
             self._append(conn, run_id, plan, assessor_version=header.assessor_version)
-            self._update_aggregate(conn, run_id, after_rows.aggregate)
+            # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
             return version
 
@@ -835,14 +859,6 @@ class PostgresSplitRunRepository:
                 raise SplitRepositoryError(
                     f"{name} rejected the appended rows: {_constraint_name(error)}"
                 ) from error
-
-    @staticmethod
-    def _update_aggregate(conn: sa.Connection, run_id: str, aggregate: Mapping) -> None:
-        conn.execute(
-            sa.update(schema.chapter_run_aggregate)
-            .where(schema.chapter_run_aggregate.c.run_id == run_id)
-            .values(updated_at=sa.func.now(), **aggregate)
-        )
 
     @staticmethod
     def _insert_singletons(

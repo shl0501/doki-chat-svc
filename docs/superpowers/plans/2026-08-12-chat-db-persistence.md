@@ -91,6 +91,7 @@ SQL·트랜잭션·잠금만 검증하면 된다.
 | D4 | `chapter_run_aggregate`에 `recent_turn_reasons jsonb NOT NULL DEFAULT '[]'` 추가 | novelty decay 입력. 파생(최근 5 record의 reason_codes)에 걸지 않고 저장 — rules 버전이 창 크기를 바꿔도 과거 run 재수화가 안전 |
 | D5 | `dialogue_turns`에 `beat_id text`, `beat_candidate_id text` 추가 (`beat_variant`는 스펙 그대로) | `BeatResolution`(beat_id, variant, todays_activity) 재구성. candidate 객체는 assets에서 id로 복원 |
 | D6 | `objective_events.payload`에 turn_no·rule_set_version·actor·act·activity·evidence·source_message_digest 저장, `event_type = f"{actor}/{act}:{activity}"` | 스펙 컬럼만으로는 record 재구성 불가. event_type 포맷은 `completion_events` 표기(`USER/PROPOSE:MUSICAL`)와 일치 |
+| D7 | assessment_jobs claim은 `FOR UPDATE OF j SKIP LOCKED` (스펙 §6 주석의 verbatim SQL에서 한 토큰 이탈) | join된 chapter_runs 행 잠금이 같은 run의 모든 잡 claim을 막아 barrier drain 중 빈 배치 발생(liveness) — 잡 행 잠금은 유지되어 중복 전달 없음 |
 
 `relationship_events` 컬럼 매핑(D1 상세): envelope(seq=0) `payload` =
 `{"proposalDigest","ruleSetVersion","reasonCodes":[...정렬],"meaningful","positive",
