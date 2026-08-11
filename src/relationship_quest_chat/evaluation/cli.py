@@ -272,6 +272,9 @@ def _parser() -> argparse.ArgumentParser:
     split_chapter_live.add_argument(
         "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
     )
+    split_chapter_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
     split_chapter_live.add_argument(
@@ -295,6 +298,9 @@ def _parser() -> argparse.ArgumentParser:
     first_date_live.add_argument(
         "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
     )
+    first_date_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
+    )
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -312,6 +318,9 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
     some_date_live.add_argument(
         "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
+    )
+    some_date_live.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
     )
     some_date_live.add_argument("--run-id")
     some_date_live.add_argument("--output", type=Path)
@@ -1094,6 +1103,31 @@ def _resolve_assessor_vocabulary(
     )
 
 
+def _resolve_writer_register(args: argparse.Namespace) -> str:
+    """Resolve --writer-register once — the writer-lineage counterpart to
+    `_resolve_assessor_vocabulary`, kept as its own minimal function rather than a
+    field folded into `_AssessorVocabularyPlan` because the two knobs are genuinely
+    independent axes (writer-spoken-register-username design spec vs
+    assessor-v3-reason-axis-rebalance design spec) with no shared branching: unlike
+    assessor vocabulary, writer register has no baseline-arm legacy equivalent — only
+    the r5/modular compile path (`_compile_modular_dialogue`/
+    `_compile_modular_final_dialogue` in domain/prompting/split.py) ever reads
+    `SplitPromptCompiler`'s `writer_register` ctor kwarg. Passing it through
+    unconditionally on the baseline arm is therefore a harmless no-op there, not a
+    silently divergent path — exactly how `_resolve_assessor_vocabulary` already
+    passes `assessor_vocabulary` into the baseline arm's own `compiler_kwargs`
+    even though the legacy assessor compile branch never reads that knob either.
+
+    A single named function — not an inline `getattr` repeated at each call site —
+    is what keeps dry-run display (`_chapter_arm_summary`) and `--execute`
+    construction (every `_run_*_live`) reading the same value: the exact
+    display/execution drift `_resolve_assessor_vocabulary`'s own docstring warns
+    against re-introducing.
+    """
+
+    return getattr(args, "writer_register", "v1")
+
+
 def _baseline_binding_resolve_kwargs(plan: _AssessorVocabularyPlan) -> dict[str, str]:
     """The kwargs `_chapter_prompt_bindings`'s baseline branch passes to
     `gateway.resolve_all(...)` / `gateway.sync_all(...)`.
@@ -1174,10 +1208,12 @@ def _chapter_arm_summary(
     Both branches delegate the vocabulary question to `_resolve_assessor_vocabulary` —
     the same function each `_run_*_live` calls again for its --execute pipeline — so
     this summary can never show a different assessor version than the one that
-    actually gets compiled against.
+    actually gets compiled against. `writerRegister` mirrors that same discipline for
+    `--writer-register` via `_resolve_writer_register`.
     """
 
     arm = getattr(args, "arm", "baseline")
+    writer_register = _resolve_writer_register(args)
     if arm != "candidate":
         plan = _resolve_assessor_vocabulary(args, chapter_id=chapter_id, arm_context=None)
         prompt_versions = dict(baseline_prompt_versions)
@@ -1193,6 +1229,7 @@ def _chapter_arm_summary(
                 "promptVersions": prompt_versions,
                 "promptLabel": baseline_label,
                 "assessorVocabulary": plan.vocabulary,
+                "writerRegister": writer_register,
             },
             None,
         )
@@ -1222,6 +1259,7 @@ def _chapter_arm_summary(
             "promptVersions": dict(context.prompt_versions),
             "promptLabel": label,
             "assessorVocabulary": plan.vocabulary,
+            "writerRegister": writer_register,
         },
         context,
     )
@@ -1907,7 +1945,9 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
             contract=contract,
             assets=assets,
-            prompt_compiler=SplitPromptCompiler(**plan.compiler_kwargs),
+            prompt_compiler=SplitPromptCompiler(
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+        ),
             r5_context=(
                 arm_context.r5_generation_context if arm_context is not None else None
             ),
@@ -2155,7 +2195,9 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
-        prompt_compiler=SplitPromptCompiler(**plan.compiler_kwargs),
+        prompt_compiler=SplitPromptCompiler(
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+        ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
         ),
@@ -2297,7 +2339,9 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         contract=contract,
         assets=assets,
-        prompt_compiler=SplitPromptCompiler(**plan.compiler_kwargs),
+        prompt_compiler=SplitPromptCompiler(
+            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+        ),
         r5_context=(
             arm_context.r5_generation_context if arm_context is not None else None
         ),
