@@ -219,15 +219,18 @@ def build_missing_local_prompt_blueprints(
     *,
     some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
     vocabulary: str = "v2",
+    writer_register: str = "v1",
 ) -> tuple[LocalChatPromptBlueprint, ...]:
     """Build Task-1 template preimages without importing a Langfuse SDK client.
 
-    The two keyword-only knobs are read by disjoint compile paths, so one shared
-    `SplitPromptCompiler` instance can carry both without cross-contamination:
+    The three keyword-only knobs are read by disjoint compile paths, so one shared
+    `SplitPromptCompiler` instance can carry all of them without cross-contamination:
     `some_date_assessor_prompt_version` only affects the ch3 **baseline** (r4,
-    legacy `compile_assessment` branch) blueprint below, while `vocabulary` only
-    affects the r5 **candidate** blueprints (`_compile_modular_assessment`). Both
-    default to the current wire, so a no-argument call stays byte-identical.
+    legacy `compile_assessment` branch) blueprint below, `vocabulary` only affects the
+    r5 **candidate** ASSESSOR blueprints (`_compile_modular_assessment`), and
+    `writer_register` only affects the r5 **candidate** DIALOGUE/FINAL_DIALOGUE
+    blueprints (`_compile_modular_dialogue`/`_compile_modular_final_dialogue`). All
+    three default to the current wire, so a no-argument call stays byte-identical.
     """
 
     personas = LocalPersonaRegistry(project_root / "data" / "personas")
@@ -237,6 +240,7 @@ def build_missing_local_prompt_blueprints(
     compiler = SplitPromptCompiler(
         some_date_assessor_prompt_version=some_date_assessor_prompt_version,
         assessor_vocabulary=vocabulary,
+        writer_register=writer_register,
     )
     blueprints: list[LocalChatPromptBlueprint] = []
 

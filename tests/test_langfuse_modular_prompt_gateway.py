@@ -349,6 +349,98 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
     bindings[key].verify_assessment(prompt_input=assessment_input, compiled_prompt=compiled)
 
 
+@pytest.mark.parametrize("chapter_id", sorted(CONTRACTS))
+def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> None:
+    """r5-v2 (writer-spoken-register-username) must byte-match the local compiler.
+
+    Mirrors `test_modular_assessor_v3_vocabulary_candidate_round_trips` above but for
+    the disjoint `writer_register` axis: only DIALOGUE and FINAL_DIALOGUE vary (ASSESSOR
+    has no writer_register variant), so this parametrizes chapters, not roles, and
+    checks both writer roles per chapter.
+    """
+
+    definitions = build_repository_modular_prompt_definitions(
+        project_root=PROJECT_ROOT,
+        primary_label="persona-r5-writer-v2-candidate",
+        writer_register="v2",
+    )
+    writer_definitions = {
+        definition.kind: definition
+        for definition in definitions
+        if definition.config["chapterId"] == chapter_id
+        and definition.kind in {SplitPromptKind.DIALOGUE, SplitPromptKind.FINAL_DIALOGUE}
+    }
+    for kind, definition in writer_definitions.items():
+        text = "\n".join(part.get("content", "") for part in definition.prompt)
+        assert "SPOKEN_REGISTER_NORM" in text, kind
+        assert definition.prompt_version.endswith("-r5-v2"), kind
+
+    client = FakeLangfusePromptClient()
+    gateway = LangfuseModularPromptGateway(client)
+    gateway.sync_all(
+        project_root=PROJECT_ROOT,
+        label="persona-r5-writer-v2-candidate",
+        writer_register="v2",
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT,
+        label="persona-r5-writer-v2-candidate",
+        writer_register="v2",
+    )
+    contract = CONTRACTS[chapter_id]
+    assets = load_chapter_assets(chapter_id)
+    profile = _profile(chapter_id)
+    common = {
+        "chapter_id": chapter_id,
+        "scene_key": contract.scene_key,
+        "meeting_context": (
+            MeetingContext.ARRANGED_INTRODUCTION if chapter_id == "FIRST_MEETING_CAFE" else None
+        ),
+        "history": _history(),
+        "prior_chapter_transcripts": _prior(chapter_id),
+    }
+    dialogue_input = DialoguePromptInput(
+        current_user_message="오늘 대화 정말 즐거웠어요.",
+        **common,
+    )
+    final_input = FinalDialoguePromptInput(
+        user_proposal="우리 관계를 한 걸음 더 이어 가고 싶어요.",
+        outcome=ChapterOutcome.HOLD,
+        required_character_act=ObjectiveAct.DEFER,
+        response_context="현재 관계 범위에서 따뜻하게 보류한다.",
+        **common,
+    )
+    compiler = SplitPromptCompiler(writer_register="v2")
+    compiled_dialogue = compiler.compile_dialogue(
+        persona=_persona(),
+        relationship_profile=profile,
+        prompt_input=dialogue_input,
+        contract=contract,
+        assets=assets,
+    )
+    compiled_final = compiler.compile_final_dialogue(
+        persona=_persona(),
+        relationship_profile=profile,
+        prompt_input=final_input,
+        contract=contract,
+        assets=assets,
+    )
+
+    assert "SPOKEN_REGISTER_NORM" in compiled_dialogue.messages[0].content
+    assert "SPOKEN_REGISTER_NORM" in compiled_final.messages[0].content
+
+    dialogue_key = ArmPromptKey("candidate", chapter_id, SplitPromptKind.DIALOGUE)
+    final_key = ArmPromptKey("candidate", chapter_id, SplitPromptKind.FINAL_DIALOGUE)
+    assert bindings[dialogue_key].prompt_version == compiled_dialogue.prompt_version
+    assert bindings[final_key].prompt_version == compiled_final.prompt_version
+    bindings[dialogue_key].verify_dialogue(
+        prompt_input=dialogue_input, compiled_prompt=compiled_dialogue
+    )
+    bindings[final_key].verify_final_dialogue(
+        prompt_input=final_input, compiled_prompt=compiled_final
+    )
+
+
 def test_modular_binding_rejects_profile_persona_transcript_or_wire_drift() -> None:
     _, bindings = _bindings()
     contract = CONTRACTS["SOME_DATE_YAJANG"]
