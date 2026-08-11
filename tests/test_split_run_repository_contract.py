@@ -44,7 +44,7 @@ ASSESSOR_VERSION = "first-meeting-turn-assessor-v2"
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(params=["memory"])
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.split_in_memory import (
@@ -52,6 +52,15 @@ def repository(request):
         )
 
         return InMemorySplitRunRepository()
+    if request.param == "postgres":
+        # `pg_clean`은 매 테스트마다 전 테이블을 TRUNCATE한다 — 아래 테스트들은 전부
+        # **빈 저장소**를 전제로 하므로 `pg_engine`이 아니라 이쪽을 써야 한다.
+        engine = request.getfixturevalue("pg_clean")
+        from relationship_quest_chat.adapters.storage.postgres.repository import (
+            PostgresSplitRunRepository,
+        )
+
+        return PostgresSplitRunRepository(engine)
     raise AssertionError(request.param)
 
 
