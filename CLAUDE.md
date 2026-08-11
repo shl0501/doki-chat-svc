@@ -35,7 +35,9 @@
     barrier 뒤 terminal blocker가 있으면 FAIL, 그 외에는 `HOLD_NO_USER_PROPOSAL`이다.
 12. PASS가 확정되면 `ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`로 즉시
     전이하고 자유 대화를 이어가지 않는다.
-13. 영상, UI, PostgreSQL, 다중 챕터, 기억, encounter는 아직 구현하지 않는다.
+13. 영상, UI, 다중 챕터, 기억, encounter는 아직 구현하지 않는다. PostgreSQL 영속화는 2026-08-12에
+    POC API 경로로 구현됐다 — `RQC_DATABASE_URL`이 있으면 run·전사·장부·정산이 DB에 남아
+    재기동을 넘기고, 없으면 기존 in-memory 그대로다(§8 P3).
 14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
     논의한다.
 15. 챕터 계약은 7-슬롯 골격(`ChapterContract`/`GateTable`)으로 일반화됐고, 챕터 2
@@ -200,6 +202,25 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수)
 - `data/evaluation/core-first-date-golden-v0.2.0/`
   - 챕터 2 Golden 현행(r4 pin, hold_08·hold_10 envelope 보강). v0.1.0은 불변 보존
+- `src/relationship_quest_chat/ports/split_run_repository.py`
+  - `SplitRunRepository` 포트와 DTO·에러. **쓰기 분할** 규약(전이 메서드는 state_version CAS
+    아래 status·current_turn_no만, `record_assessment`는 aggregate CAS 아래 커서만)이 여기 있다
+- `src/relationship_quest_chat/adapters/storage/split_serde.py`
+  - `SplitChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
+- `src/relationship_quest_chat/adapters/storage/split_in_memory.py`
+  - 직렬형 행으로 저장하는 기본 adapter — 도커 없는 기본 스위트가 serde를 관통한다
+- `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
+  `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
+  `migrations/versions/0001_chat_schema.py`, `compose.yaml`
+  - 스펙 §5 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic 0001,
+    테스트용 `postgres:17-alpine`(호스트 포트 54329)
+- `src/relationship_quest_chat/chat_worker/loop.py`,
+  `src/relationship_quest_chat/chat_worker/__main__.py`
+  - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와 `relationship-quest-chat-worker`
+    엔트리포인트(`--once`, SIGTERM graceful)
+- `src/relationship_quest_chat/poc_api/service.py`
+  - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
+    clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
 
 ## 6. 현재 검증 상태
 
@@ -447,12 +468,28 @@ P1로 사람 점수가 30~50건 쌓인 뒤에만 착수한다. 비교 대상 없
 실행 전 선행 조건: 프로젝트에 LLM Connection이 있어야 한다(현재 0개). 없으면 evaluator 생성이
 `422 evaluator_preflight_failed`로 실패한다.
 
-### P3 — background worker와 DB
+### P3 — background worker와 DB (2026-08-12 1~3단계 구현 완료)
 
-live 구조가 검증된 뒤에만 `dialogue_turns`, `turn_assessments`, `relationship_events`,
-`topic_events`, `chapter_run_aggregate`, `final_proposals`, `settlements` 영속 adapter를 만든다.
-assessment idempotency key는 `(run_id, turn_no, assessor_version)`이고 aggregate projector는
-`assessed_through_turn` optimistic lock을 사용한다.
+`dialogue_turns`, `turn_assessments`, `relationship_events`, `topic_events`,
+`objective_events`, `chapter_run_aggregate`, `final_proposals`, `settlements`,
+`assessment_jobs` 영속 adapter가 붙었다. assessment idempotency key는
+`(run_id, turn_no, assessor_version)`이고 projector는 `assessed_through_turn` optimistic
+lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 — 두 경로가 서로의
+컬럼을 쓰지 않는다).
+
+- 구현 정본: `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`(스펙 §5 DDL과의
+  의도적 편차 D0~D7 표 포함). 작업일지는
+  `docs/evaluations/chat-db-persistence-implementation-20260812.md`.
+- 스펙 §11 1단계(영속화)·2단계(clientMessageId 멱등·X-User-Id 소유)·3단계(outbox + 워커)
+  구현 완료. 3단계의 "인라인 assessment 호출 제거"는 **부분 이행**이다 —
+  `RQC_ASSESSMENT_MODE=enqueue`가 스펙 경로이고, POC UI가 턴 응답의 reaction에 의존하므로
+  인라인이 기본값으로 남아 있다. 완전 제거는 조합 모듈 단계(§11-5)다.
+- 실행: `docker compose up -d postgres` → `RQC_DATABASE_URL=...` +
+  `uv run alembic upgrade head` → API는 그대로, 워커는
+  `uv run relationship-quest-chat-worker`. DB 게이트 테스트는 marker `pg`이고
+  `RQC_DATABASE_URL`이 없으면 skip한다(기본 스위트는 도커 없이 전부 통과).
+- 남은 것: emotion 스키마 v2(§11-4)는 3자 어휘 합의 대기, 그 이후 단계는 스펙 §12 팀 합의
+  대기다. 알려진 제한은 작업일지 §5가 정본.
 
 ### Phase D — 챕터 2 live 승격 + 챕터 1 v5.3.0(r4) 전체 재검증 (2026-08-06 완료)
 

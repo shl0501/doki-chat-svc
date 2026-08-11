@@ -983,8 +983,12 @@ dialogue/assessor가 이미 별도 model config라 자연스러운 절단선이�
 1. **chat-svc 영속화**: repository port(기존 `ports/repository.py` 패턴) + PostgreSQL
    adapter, `PocRunStore` 상태를 §5 스키마로 이전. in-memory adapter는 테스트용 유지.
    §7·§8의 멀티프로세스·수평 확장은 이 단계 뒤에만 가능하다.
+   (2026-08-12 구현 완료 — DDL 편차 D0~D7은 `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`가 정본)
 2. **멱등·소유자**: `clientMessageId` 구현, `X-User-Id` 검증.
+   (2026-08-12 구현 완료 — NORMAL·FINAL 양 경로 멱등, 소유자 불일치는 존재 은닉 404)
 3. **outbox + 워커 분리**: assessment 인라인 호출 제거, chat-worker 엔트리포인트.
+   (2026-08-12 구현 완료 — 단 인라인 호출 제거는 부분 이행: `RQC_ASSESSMENT_MODE=enqueue`가
+   스펙 경로이고 인라인이 POC 기본값으로 잔존, 완전 제거는 아래 5단계)
 4. **emotion 스키마 v2**: 3자 어휘 합의 후 발급(그 전까지 NEUTRAL 고정 배선).
 5. **조합 모듈 + 앱 표면**: chat-svc 안에 조합 모듈 신설(내부 DTO 소비 규율,
    §4.3) — 문장 fan-out(tts/video는 계약 stub부터)·강등·장부 필터·계측,
