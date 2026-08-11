@@ -198,6 +198,31 @@ class RunRecord:
             and snapshot.final_character_dialogue is None
         )
 
+    @property
+    def pending_no_proposal_settlement(self) -> bool:
+        """Whether an exhausted, proposal-less chapter is still missing its settlement.
+
+        The sibling of `pending_final` for the 15-turn path: `commit_turn` persists the
+        turn-limit `ACTIVE → RESOLVING` transition, and `record_settlement` is a second
+        write. If that second write fails, the run is RESOLVING with neither a proposal
+        nor a settlement — `pending_final` is False (it needs a proposal) and the run is
+        no longer ACTIVE, so without this every later message answers
+        `CHAPTER_NOT_ACTIVE` forever.
+
+        Recovery is deterministic: the no-proposal `settle` reads only committed state
+        (ledgers, cutoff = the exhausted turn budget) and sets COMPLETED directly — no
+        final dialogue is involved.
+        """
+
+        snapshot = self.snapshot
+        if snapshot is None:  # carryover-bookkeeping-only record
+            return False
+        return (
+            snapshot.status is ChapterStatus.RESOLVING
+            and snapshot.final_proposal is None
+            and snapshot.settlement is None
+        )
+
 
 class PocRunStore:
     """Chapter runs over the `SplitRunRepository` port.
@@ -441,6 +466,14 @@ class PocRunStore:
             # is RESOLVING, not ACTIVE, so routing/turn-limit checks below must not
             # run for this call.
             return self._retry_final(rec)
+        if rec.pending_no_proposal_settlement:
+            # The exhausted-turn-budget sibling of the branch above: the RESOLVING
+            # transition landed but its settlement write did not. Both entry points
+            # that can strand it (the 15th turn's own settle and the same settle inside
+            # `_retry_pending_assessment`) leave the identical persisted state, so this
+            # one state-derived branch recovers either. Must stay ahead of the
+            # not-ACTIVE guard below, which is what turns the strand permanent.
+            return self._resume_no_proposal_settlement(rec)
 
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
@@ -624,6 +657,12 @@ class PocRunStore:
             rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
         )
         rec.snapshot = snap
+        # Cleared the moment the assessment is durable, not after the settle below: if
+        # that settlement write fails, the retry itself is done and re-running it would
+        # spend another provider call on an assessment already stored (and would raise
+        # `ConflictingAssessment` if the assessor answered differently). The stranded
+        # settlement is `pending_no_proposal_settlement`'s job from here on.
+        del self._pending_assessments[rec.run_id]
         # The retried assessment may be the chapter's last turn — if the retry is what
         # catches assessedThroughTurn up to the exhausted turn budget with no proposal,
         # settle right here. Nothing else drives `settle()` afterward: the caller's own
@@ -642,7 +681,6 @@ class PocRunStore:
                 after=snap,
             )
             rec.snapshot = snap
-        del self._pending_assessments[rec.run_id]
         rec.prev_axes = _axes(snap.state)
 
     def _handle_final(
@@ -692,6 +730,25 @@ class PocRunStore:
             # one the failed attempt would have produced.
             self._resume_settlement(rec)
         return self._complete_final(rec, prev)
+
+    def _resume_no_proposal_settlement(self, rec: RunRecord) -> dict[str, Any]:
+        """Settle an exhausted, proposal-less chapter whose settlement write was lost.
+
+        Returns the same HOLD-shaped body the original 15-turn completion returns, minus
+        this call's own dialogue/reaction: no turn was consumed and nothing was
+        generated, so inventing either would misreport what happened. The settled
+        chapter — status, outcome, reason codes — is what the caller is missing.
+        """
+
+        prev = _axes(rec.snapshot.state)
+        self._resume_settlement(rec)
+        return self._dto(
+            rec,
+            character_dialogue=None,
+            route=None,
+            reaction=None,
+            prev_axes=prev,
+        )
 
     def _resume_settlement(self, rec: RunRecord) -> None:
         before = rec.snapshot

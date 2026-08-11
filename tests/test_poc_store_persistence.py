@@ -16,13 +16,14 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
+    assessment_stage_failure,
     musical_preference_disclosed,
     simple_assessment,
 )
@@ -376,3 +377,123 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
     ).get(run_id)
     assert reread["settlement"] == dto["settlement"]
     assert reread["chapter"]["status"] == "COMPLETED"
+
+
+def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
+    repository,
+) -> None:
+    """15턴 무제안 경로의 같은 2-write 창도 영구 409로 굳지 않는다.
+
+    `commit_turn`이 턴 한도 `ACTIVE → RESOLVING` 전이를 먼저 커밋하고 `record_settlement`이
+    두 번째 write다. 두 번째가 실패하면 proposal도 정산도 없는 RESOLVING이 남는데,
+    `pending_final`은 proposal을 요구하므로 False이고 run은 ACTIVE가 아니라 이후 모든
+    메시지가 CHAPTER_NOT_ACTIVE를 받는다. `_complete_final`은 `final_proposal`을 단언하므로
+    `pending_final`을 넓히는 것으로는 덮을 수 없고 별도 복구 갈래가 필요하다.
+    """
+
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+
+    turn_limit = first_meeting_contract().turn_limit
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            )
+            for _ in range(turn_limit)
+        ],
+    )
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for n in range(1, turn_limit):
+        store.send_message(run_id, f"메시지 {n}.")
+
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, f"메시지 {turn_limit}.")
+
+    # 좌초 상태: 턴은 다 썼고 상태는 RESOLVING인데 proposal도 정산도 없다.
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+    assert stranded["turn"]["used"] == turn_limit
+
+    # 수정 전에는 이 호출이 PermissionError(409 CHAPTER_NOT_ACTIVE)였다 — 영구히.
+    dto = store.send_message(run_id, "아무 메시지.")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "HOLD"
+    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]
+    # 이 호출은 턴을 소비하지 않는다 — 대사를 새로 만들지 않았으므로 지어내지도 않는다.
+    assert dto["turn"]["used"] == turn_limit
+    assert "characterDialogue" not in dto
+
+    reread = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
+    ).get(run_id)
+    assert reread["settlement"] == dto["settlement"]
+    assert reread["chapter"]["status"] == "COMPLETED"
+
+
+def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
+    repository,
+) -> None:
+    """두 번째 진입점(`_retry_pending_assessment` 안의 같은 정산)도 같은 갈래로 복구된다.
+
+    마지막 턴 assessment가 provider 실패로 밀린 뒤 재시도에서 정산 write가 실패하는 경로다.
+    복구가 상태 파생이라 `send_message`의 한 갈래가 둘 다 덮는지 실제로 확인한다. 재시도의
+    pending 항목은 assessment가 durable해진 시점에 지워지므로, 복구 호출이 assessor를
+    다시 부르지 않는다(스크립트가 정확히 소진되는 것으로 증명된다).
+    """
+
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+
+    turn_limit = first_meeting_contract().turn_limit
+    assess_script: list[object] = [
+        StubAssessment(
+            simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+        )
+        for _ in range(turn_limit - 1)
+    ]
+    assess_script.append(assessment_stage_failure())  # 마지막 턴 assessment 실패
+    assess_script.append(
+        StubAssessment(
+            simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
+        )
+    )
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
+        assess_script=assess_script,
+    )
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for n in range(1, turn_limit):
+        store.send_message(run_id, f"메시지 {n}.")
+    with pytest.raises(PocGenerationFailure):
+        store.send_message(run_id, f"메시지 {turn_limit}.")
+
+    # 다음 메시지가 밀린 assessment를 재시도하고, 그 안의 정산 write가 실패한다.
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, "재시도를 유발하는 메시지.")
+
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+    assert stranded["debug"]["assessedThroughTurn"] == turn_limit  # assessment는 durable
+
+    dto = store.send_message(run_id, "아무 메시지.")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "HOLD"
+    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]
