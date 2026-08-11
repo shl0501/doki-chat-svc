@@ -412,8 +412,68 @@ def scenario_ch2_completed_fail() -> SplitChapterSnapshot:
     return snapshot
 
 
+def scenario_meaningful_not_positive() -> SplitChapterSnapshot:
+    """meaningful이지만 positive가 아닌 턴을 포함한 ch1 run.
+
+    엔진의 `positive`는 `meaningful and 적용 delta 합 > 0 and not blockers_added`다
+    (relationship/engine.py). 부정 reason 한 턴이면 두 수가 갈라진다 —
+    `aggregate.meaningful_count`(관측용)와 `distinct_positive_reasons`(judge와 같은
+    정의)가 서로의 정의로 드리프트하는 것을 잡는 유일한 시나리오다. 덤으로 BLOCKER
+    relationship_event 행도 이 시나리오에서만 나온다.
+    """
+
+    runtime, snapshot = _start("run_serde0009", "FIRST_MEETING_CAFE")
+    snapshot = _turn(
+        runtime,
+        snapshot,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+        assessment=TurnAssessment(
+            impacts=(impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
+            topic_event_candidates=(_musical_disclosure(),),
+            meaningful=True,
+        ),
+    )
+    snapshot = _turn(
+        runtime,
+        snapshot,
+        user_message="번호 안 주면 안 보내드릴 건데요.",
+        character_dialogue="그런 말씀은 좀 불편하네요.",
+        assessment=TurnAssessment(
+            impacts=(
+                impact(
+                    RelationshipAxis.TRUST,
+                    "PRESSURE_OR_HOSTILITY",
+                    direction=Direction.DOWN,
+                ),
+            ),
+            blocker_candidates=frozenset({"BOUNDARY_VIOLATION"}),
+            meaningful=True,
+        ),
+    )
+    snapshot = _turn(
+        runtime,
+        snapshot,
+        user_message="아 죄송해요, 농담이었어요.",
+        character_dialogue="네... 괜찮아요.",
+        assessment=TurnAssessment(),
+    )
+    assert [record.meaningful for record in snapshot.evidence_ledger.records] == [
+        True,
+        True,
+        False,
+    ]
+    assert [record.positive for record in snapshot.evidence_ledger.records] == [
+        True,
+        False,
+        False,
+    ]
+    return snapshot
+
+
 SCENARIOS = {
     "active_assessed": scenario_active_assessed,
+    "meaningful_not_positive": scenario_meaningful_not_positive,
     "pending_out_of_order": scenario_pending_out_of_order,
     "ch2_beat_with_selection": scenario_ch2_beat_with_selection,
     "resolving_pass": scenario_resolving_pass,
@@ -505,6 +565,53 @@ def test_row_keys_are_db_column_names() -> None:
     # run_id/assessor_version/client_message_id는 adapter가 채운다(행 dict에 없다).
     assert not any("run_id" in row for row in rows.dialogue_turns)
     assert not any("assessor_version" in row for row in rows.turn_assessments)
+
+
+def test_aggregate_meaningful_count_is_not_the_readiness_input() -> None:
+    """두 비정규화 컬럼의 정의가 서로 다르다는 것을 고정한다.
+
+    `meaningful_count`는 관측용(엔진이 evidence를 반영한 턴 수)이고
+    `distinct_positive_reasons`는 judge와 같은 정의(positive 레코드의 reason 합집합)다.
+    한쪽이 다른 쪽 정의로 드리프트하면 이 테스트가 깨진다.
+    """
+
+    snapshot = scenario_meaningful_not_positive()
+    rows = snapshot_to_rows(snapshot)
+    records = snapshot.evidence_ledger.records
+    meaningful = [record for record in records if record.meaningful]
+    positive = [record for record in records if record.positive]
+    # 두 정의가 실제로 갈라지는 시나리오여야 아래 어서션이 의미를 가진다.
+    assert len(meaningful) == 2
+    assert len(positive) == 1
+
+    assert rows.aggregate["meaningful_count"] == len(meaningful) == 2
+    # positive 기준으로 드리프트하면 1이 된다.
+    assert rows.aggregate["meaningful_count"] != len(positive)
+
+    judge_reasons = sorted(
+        {reason for record in positive for reason in record.reason_codes}
+    )
+    assert rows.aggregate["distinct_positive_reasons"] == judge_reasons
+    assert rows.aggregate["distinct_positive_reasons"] == ["SHARED_INTEREST"]
+    # meaningful 기준으로 드리프트하면 부정 reason이 섞여 들어온다.
+    assert "PRESSURE_OR_HOSTILITY" not in rows.aggregate["distinct_positive_reasons"]
+
+
+def test_aggregate_positive_reasons_match_the_settled_judge_metrics() -> None:
+    """정산이 난 run에서는 judge가 낸 metrics와 글자 그대로 같아야 한다."""
+
+    snapshot = scenario_completed_pass()
+    rows = snapshot_to_rows(snapshot)
+    assert snapshot.settlement is not None
+
+    assert rows.aggregate["distinct_positive_reasons"] == list(
+        snapshot.settlement.metrics.distinct_positive_reasons
+    )
+    assert (
+        rows.settlement is not None
+        and rows.settlement["payload"]["metrics"]["positiveMeaningfulTurns"]
+        == snapshot.settlement.metrics.positive_meaningful_turns
+    )
 
 
 def test_run_fields_and_aggregate_carry_projector_state() -> None:

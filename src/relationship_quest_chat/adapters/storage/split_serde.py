@@ -378,8 +378,14 @@ def _aggregate_row(snapshot: SplitChapterSnapshot) -> dict:
         "trust": state.trust,
         "comfort": state.comfort,
         "attraction": state.attraction,
-        # 엔진이 실제 evidence를 반영한 턴 수(assessor의 meaningful 필드가 아니다).
+        # 관측용 read-model. 엔진이 실제 evidence를 반영한 턴 수(record.meaningful —
+        # assessor의 meaningful 필드가 아니다). **정산 readiness 입력이 아니다**:
+        # judge는 재수화된 ledger에서 positive 레코드 수를 다시 센다
+        # (`ChapterSettlementJudge.decide`의 positive_records). 부정 delta나 blocker
+        # 턴은 meaningful=True / positive=False라 두 수가 갈라지므로 정산 판정에 이
+        # 컬럼을 읽으면 안 된다.
         "meaningful_count": sum(1 for record in records if record.meaningful),
+        # 이쪽은 judge와 같은 정의(positive 레코드의 reason 합집합) — 이름이 다른 이유다.
         "distinct_positive_reasons": sorted(
             {reason for record in records if record.positive for reason in record.reason_codes}
         ),
