@@ -108,6 +108,18 @@ R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2 = "first-meeting-turn-assessor-r5-v2
 R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-r5-v2"
 R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 = "some-date-turn-assessor-r5-v2"
 
+# 2026-08-11 writer_register knob (writer-spoken-register-username design spec): the
+# spoken-register norm (+ optional partner-name block) is a different writer wire, so
+# it mints its own version name on the same "one string names exactly one wire" rule
+# the assessor vocabulary knob follows. Assessment never reads this knob. See
+# `_r5_author_frame_text` for the full contract.
+R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2 = "first-meeting-dialogue-writer-r5-v2"
+R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2 = "first-meeting-final-dialogue-writer-r5-v2"
+R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2 = "first-date-dialogue-writer-r5-v2"
+R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2 = "first-date-final-dialogue-writer-r5-v2"
+R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2 = "some-date-dialogue-writer-r5-v2"
+R5_SOME_DATE_FINAL_PROMPT_VERSION_V2 = "some-date-final-dialogue-writer-r5-v2"
+
 # 2026-08-06 승격: 챕터 교차 전체 검증(docs/evaluations/assessor-v2-cross-chapter-20260806.md)
 # 이후 두 챕터 모두 assessor v2가 기본값이다. v1 상수는 역사 자료(v5.0~v5.2 스윕 재현,
 # candidate A/B의 legacy arm)용으로만 명시 전달한다.
@@ -132,6 +144,11 @@ class DialoguePromptInput:
     history: tuple[ChatMessage, ...]
     current_user_message: str
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
+    # Optional partner display name (writer-spoken-register-username design spec).
+    # Only rendered by the r5 writer compile paths when the compiler's
+    # `writer_register="v2"` — see `_r5_author_frame_text`. Defaults to None so every
+    # existing constructor call stays valid.
+    user_display_name: str | None = None
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -142,6 +159,7 @@ class DialoguePromptInput:
         _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.current_user_message.strip():
             raise ValueError("current user message must not be empty")
+        _validate_user_display_name(self.user_display_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +194,9 @@ class FinalDialoguePromptInput:
     required_character_act: ObjectiveAct
     response_context: str
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
+    # See DialoguePromptInput.user_display_name — same optional partner-name field,
+    # threaded independently through the final writer compile path.
+    user_display_name: str | None = None
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -193,6 +214,7 @@ class FinalDialoguePromptInput:
         }
         if self.required_character_act not in allowed[self.outcome]:
             raise ValueError("outcome and required character act contradict")
+        _validate_user_display_name(self.user_display_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +253,7 @@ class SplitPromptCompiler:
         ),
         some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
         assessor_vocabulary: str = "v2",
+        writer_register: str = "v1",
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
@@ -259,6 +282,8 @@ class SplitPromptCompiler:
             )
         if assessor_vocabulary not in {"v2", "v3"}:
             raise ValueError(f"unsupported assessor vocabulary: {assessor_vocabulary}")
+        if writer_register not in {"v1", "v2"}:
+            raise ValueError(f"unsupported writer register: {writer_register}")
         self._assessor_prompt_version = assessor_prompt_version
         self._first_date_assessor_prompt_version = first_date_assessor_prompt_version
         self._some_date_assessor_prompt_version = some_date_assessor_prompt_version
@@ -267,6 +292,13 @@ class SplitPromptCompiler:
         # (r3/r4) `compile_assessment` branch keeps its own per-chapter ctor knobs above
         # and never reads this one.
         self._assessor_vocabulary = assessor_vocabulary
+        # r5-lineage-only knob, disjoint from `assessor_vocabulary`: selects whether
+        # `_compile_modular_dialogue`/`_compile_modular_final_dialogue` render the
+        # always-on spoken-register norm (+ optional partner-name block) and mint
+        # r5-v2 writer version names. Default "v1" is byte-identical to before this
+        # knob existed — legacy writer branches and every assessment compile path
+        # never read this one.
+        self._writer_register = writer_register
 
     def compile_dialogue(
         self,
@@ -569,9 +601,10 @@ class SplitPromptCompiler:
         messages = (
             ChatMessage(
                 ChatRole.USER,
-                render_author_frame(
-                    persona.display_name,
-                    version=PROMPT_FRAME_VERSION_V5,
+                _r5_author_frame_text(
+                    display_name=persona.display_name,
+                    writer_register=self._writer_register,
+                    user_display_name=prompt_input.user_display_name,
                 ),
             ),
             ChatMessage(ChatRole.ASSISTANT, author_acceptance),
@@ -610,6 +643,7 @@ class SplitPromptCompiler:
             prompt_version=_r5_prompt_version_for(
                 contract.dialogue_policy_id,
                 kind="dialogue",
+                writer_register=self._writer_register,
             ),
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
@@ -737,9 +771,10 @@ class SplitPromptCompiler:
         messages = (
             ChatMessage(
                 ChatRole.USER,
-                render_author_frame(
-                    persona.display_name,
-                    version=PROMPT_FRAME_VERSION_V5,
+                _r5_author_frame_text(
+                    display_name=persona.display_name,
+                    writer_register=self._writer_register,
+                    user_display_name=prompt_input.user_display_name,
                 ),
             ),
             ChatMessage(ChatRole.ASSISTANT, author_acceptance),
@@ -778,6 +813,7 @@ class SplitPromptCompiler:
             prompt_version=_r5_prompt_version_for(
                 contract.dialogue_policy_id,
                 kind="final",
+                writer_register=self._writer_register,
             ),
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=response_schema,
@@ -886,6 +922,24 @@ _R5_ASSESSOR_PROMPT_VERSIONS_V2: dict[str, str] = {
     "some-date-v1": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 }
 
+# `writer_register="v2"` dialogue/final-only override for `_r5_prompt_version_for` —
+# the writer-lineage mirror of `_R5_ASSESSOR_PROMPT_VERSIONS_V2` above. There is no
+# assessment counterpart: assessment never reads `writer_register`.
+_R5_WRITER_PROMPT_VERSIONS_V2: dict[str, dict[str, str]] = {
+    "first-meeting-v1": {
+        "dialogue": R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
+        "final": R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+    },
+    "first-date-v1": {
+        "dialogue": R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "final": R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+    "some-date-v1": {
+        "dialogue": R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "final": R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+}
+
 # Only chapters beyond ch1 get a response-focus sentence — ch1's final_contract wording is frozen
 # (existing wire tests assert its exact text), so this dict only ever gains new, non-ch1 entries.
 _FINAL_RESPONSE_FOCUS: dict[str, str] = {
@@ -929,17 +983,26 @@ def _final_dialogue_prompt_version_for(policy_id: str) -> str:
 
 
 def _r5_prompt_version_for(
-    policy_id: str, *, kind: str, vocabulary: str = "v2"
+    policy_id: str,
+    *,
+    kind: str,
+    vocabulary: str = "v2",
+    writer_register: str = "v1",
 ) -> str:
     """Look up the r5 prompt-version name for a compile responsibility.
 
     `vocabulary` only changes anything for `kind="assessment"` — the rebalanced (v3)
-    body mints its own r5-v2 name (see `_r5_assessor_contract`). Dialogue and final
-    have no vocabulary variant yet, so any `vocabulary="v3"` request for them is
-    rejected rather than silently answered with the unrelated v1 name.
+    body mints its own r5-v2 name (see `_r5_assessor_contract`). `writer_register`
+    only changes anything for `kind in {"dialogue", "final"}` — the spoken-register
+    writer body (see `_r5_author_frame_text`) mints its own r5-v2 name. The two knobs
+    are independent axes over disjoint `kind` values, so requesting the "wrong" one
+    for a given `kind` is rejected rather than silently answered with the unrelated
+    v1 name.
     """
     if vocabulary not in {"v2", "v3"}:
         raise ValueError(f"unsupported assessor vocabulary: {vocabulary}")
+    if writer_register not in {"v1", "v2"}:
+        raise ValueError(f"unsupported writer register: {writer_register}")
     if vocabulary == "v3":
         if kind != "assessment":
             raise ValueError(
@@ -952,12 +1015,85 @@ def _r5_prompt_version_for(
             raise ValueError(
                 f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
             ) from error
+    if writer_register == "v2":
+        if kind not in {"dialogue", "final"}:
+            raise ValueError(
+                "unsupported r5 prompt binding: "
+                f"policy_id={policy_id}, kind={kind}, writer_register={writer_register}"
+            )
+        try:
+            return _R5_WRITER_PROMPT_VERSIONS_V2[policy_id][kind]
+        except KeyError as error:
+            raise ValueError(
+                f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
+            ) from error
     try:
         return _R5_PROMPT_VERSIONS[policy_id][kind]
     except KeyError as error:
         raise ValueError(
             f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
         ) from error
+
+
+# ---------------------------------------------------------------------------
+# writer-spoken-register-username design spec (2026-08-11): the r5 writer (dialogue +
+# final) author-role frame gains an always-on spoken-register norm and an optional
+# partner-name block once `writer_register="v2"`. Both are appended to the SAME
+# author-frame message `render_author_frame` already produces — `render_author_frame`
+# itself is untouched (it is also the legacy, non-r5 writer's author frame, which must
+# stay byte-identical), and assessment never calls `render_author_frame` or this
+# helper at all, so neither axis can leak into an assessor render.
+# ---------------------------------------------------------------------------
+
+_R5_SPOKEN_REGISTER_NORM = (
+    "[SPOKEN_REGISTER_NORM]\n"
+    "대사는 대면 실시간 발화의 구어체(회화체)로 조사 생략, 후치(우측 전위), 구어적 축약, "
+    "간투사, 담화 표지, 맞장구(백채널), 비완결 발화를 자연스럽게 활용해 쓴다. 설명조 "
+    "문어체와 서면식 접속 정리는 피한다."
+)
+
+
+def _r5_partner_name_block(user_display_name: str) -> str:
+    return (
+        "[PARTNER_NAME]\n"
+        f"상대 이름: {user_display_name}. 이름 호명은 자연스러운 빈도로 하며, 강제는 아니다."
+    )
+
+
+def _r5_author_frame_text(
+    *,
+    display_name: str,
+    writer_register: str,
+    user_display_name: str | None,
+) -> str:
+    """Author-role frame text for the r5 dialogue/final writer compile paths.
+
+    `writer_register="v1"` (default) returns `render_author_frame` unchanged — byte-
+    identical to every render from before this knob existed. `writer_register="v2"`
+    appends the always-on spoken-register norm and, only when `user_display_name` is
+    set, a short partner-naming block. The two v2 features are independently
+    gate-able (norm always renders under v2; the name block only when supplied), but
+    both still resolve to exactly one prompt-version string (r5-v2) — see
+    `_r5_prompt_version_for`.
+
+    A `user_display_name` supplied while `writer_register="v1"` is rejected rather
+    than silently dropped: that combination can only mean the caller forgot to opt
+    into v2, and dropping it silently would hide a real wiring bug.
+    """
+    if writer_register not in {"v1", "v2"}:
+        raise ValueError(f"unsupported writer register: {writer_register}")
+    text = render_author_frame(display_name, version=PROMPT_FRAME_VERSION_V5)
+    if writer_register == "v1":
+        if user_display_name is not None:
+            raise ValueError(
+                'user_display_name requires writer_register="v2" '
+                '(got writer_register="v1")'
+            )
+        return text
+    blocks = [text, _R5_SPOKEN_REGISTER_NORM]
+    if user_display_name:
+        blocks.append(_r5_partner_name_block(user_display_name))
+    return "\n\n".join(blocks)
 
 
 def _dialogue_turn_block(
@@ -1495,6 +1631,11 @@ def _validate_prior_chapter_transcripts(
         not isinstance(archive, ChapterDialogueArchive) for archive in archives
     ):
         raise ValueError("prior_chapter_transcripts must be an archive tuple")
+
+
+def _validate_user_display_name(user_display_name: str | None) -> None:
+    if user_display_name is not None and not user_display_name.strip():
+        raise ValueError("user display name must not be blank")
 
 
 __all__ = [
