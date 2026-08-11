@@ -68,10 +68,20 @@ from relationship_quest_chat.poc_api.generation import (
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
+    OpenRunExists,
     PersistedRun,
     SplitRunRepository,
     UnknownRun,
 )
+
+# 한 quest session이 동시에 가질 수 있는 열린 run은 하나뿐이다 — 스키마의
+# `uq_chapter_runs_open` 부분 유니크 인덱스 술어와 같은 집합.
+OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
+
+# 계보가 이미 열린 run에 점유돼 있을 때의 단일 메시지. 저장소의 `OpenRunExists`는
+# RuntimeError라 app.py에서 503(PROVIDER_UNCONFIGURED)으로 잘못 분류되므로, 이 조건은
+# 반드시 도메인 오류(ValueError → 400)로 바꿔서 내보낸다.
+CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 
 # POC has no user identity yet — owner checks and per-user run listing land with the
 # `X-User-Id` task. Every store-internal repository call pins this single local owner
@@ -163,13 +173,20 @@ class RunRecord:
 
     @property
     def pending_final(self) -> bool:
-        """Whether a settled final proposal is still missing its character line.
+        """Whether a committed final proposal is still missing its character line.
 
-        Derived, not stored: a run reaches this state when `generate_final_dialogue`
-        fails after `begin_final_proposal`/`settle` already committed. The proposal
-        must not be resubmitted, so the next `send_message` (with ANY message) retries
-        only the final dialogue generation via `_retry_final`. Because it reads the
-        persisted snapshot, a restarted process picks the retry up unchanged.
+        Derived, not stored, and covers **both** ways the terminal turn can stop
+        halfway, because the proposal must never be resubmitted either way:
+
+        * settlement written, `generate_final_dialogue` failed — the common case;
+        * settlement NOT written, because `begin_final` and `record_settlement` are two
+          atomic writes and the second one failed. Without this, such a run has a
+          proposal but no settlement, is no longer ACTIVE, and every later message
+          answers `CHAPTER_NOT_ACTIVE` forever.
+
+        Either way the next `send_message` (with ANY message) resumes through
+        `_retry_final`, which settles first when the settlement is the missing piece.
+        Because this reads the persisted snapshot, a restarted process resumes too.
         """
 
         snapshot = self.snapshot
@@ -177,7 +194,7 @@ class RunRecord:
             return False
         return (
             snapshot.status is ChapterStatus.RESOLVING
-            and snapshot.settlement is not None
+            and snapshot.final_proposal is not None
             and snapshot.final_character_dialogue is None
         )
 
@@ -266,27 +283,31 @@ class PocRunStore:
             contract=spec.contract_factory(),
             initial_state=spec.initial_state,
         )
-        self._repository.create_run(
-            NewRun(
-                run_id=run_id,
-                user_id=DEFAULT_POC_USER_ID,
-                quest_session_id=quest_session_id,
-                # A carryover run joins its predecessor's lineage; a fresh run opens one.
-                new_quest_session=carryover_from_run_id is None,
-                character_id=character_id,
-                chapter_id=chapter_id,
-                meeting_context=(
-                    resolved_meeting_context.value
-                    if resolved_meeting_context is not None
-                    else None
-                ),
-                carryover_from_run_id=carryover_from_run_id,
-                persona_revision=pins.persona_revision,
-                prompt_versions=_prompt_version_pins(snapshot.contract),
-                model_configs=POC_MODEL_CONFIGS,
+        new_run = NewRun(
+            run_id=run_id,
+            user_id=DEFAULT_POC_USER_ID,
+            quest_session_id=quest_session_id,
+            # A carryover run joins its predecessor's lineage; a fresh run opens one.
+            new_quest_session=carryover_from_run_id is None,
+            character_id=character_id,
+            chapter_id=chapter_id,
+            meeting_context=(
+                resolved_meeting_context.value
+                if resolved_meeting_context is not None
+                else None
             ),
-            initial_snapshot=snapshot,
+            carryover_from_run_id=carryover_from_run_id,
+            persona_revision=pins.persona_revision,
+            prompt_versions=_prompt_version_pins(snapshot.contract),
+            model_configs=POC_MODEL_CONFIGS,
         )
+        try:
+            self._repository.create_run(new_run, initial_snapshot=snapshot)
+        except OpenRunExists as exc:
+            # Defense in depth for the race between `_resolve_carryover`'s check and
+            # this insert: the storage error is a RuntimeError, which app.py maps to
+            # 503 PROVIDER_UNCONFIGURED. Losing this race must still read as 400.
+            raise ValueError(CARRYOVER_LINEAGE_OPEN) from exc
         rec = RunRecord(
             run_id=run_id,
             character_id=character_id,
@@ -340,7 +361,24 @@ class PocRunStore:
                 "carryover chain does not satisfy required predecessors: "
                 f"expected={required}, actual={tuple(a.chapter_id for a in chain)}"
             )
+        # Checked last, so a run that fails an earlier rule still reports that rule as
+        # its reason. A PASS predecessor whose lineage is already being played (the
+        # user re-entered the chapter picker and started the same next chapter twice)
+        # is a legitimate 400, not a storage accident — see `CARRYOVER_LINEAGE_OPEN`.
+        if self._lineage_has_open_run(rec):
+            raise ValueError(CARRYOVER_LINEAGE_OPEN)
         return rec.quest_session_id, chain
+
+    def _lineage_has_open_run(self, rec: RunRecord) -> bool:
+        """Whether this run's quest session already holds an ACTIVE/RESOLVING run."""
+
+        return any(
+            run.quest_session_id == rec.quest_session_id
+            and run.snapshot.status in OPEN_STATUSES
+            for run in self._repository.list_runs(
+                user_id=DEFAULT_POC_USER_ID, character_id=rec.character_id
+            )
+        )
 
     @staticmethod
     def _lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
@@ -647,7 +685,27 @@ class PocRunStore:
 
     def _retry_final(self, rec: RunRecord) -> dict[str, Any]:
         prev = _axes(rec.snapshot.state)
+        if rec.snapshot.settlement is None:
+            # The proposal was committed but its settlement write never landed.
+            # Redo it: `settle` reads only pre-proposal state (state, ledgers, cutoff),
+            # all of which the proposal froze, so the decision is byte-identical to the
+            # one the failed attempt would have produced.
+            self._resume_settlement(rec)
         return self._complete_final(rec, prev)
+
+    def _resume_settlement(self, rec: RunRecord) -> None:
+        before = rec.snapshot
+        try:
+            settled = self._runtime.settle(before)
+        except SplitRuntimeViolation as exc:
+            raise RuntimeError(str(exc)) from exc
+        rec.state_version = self._repository.record_settlement(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=settled,
+        )
+        rec.snapshot = settled
 
     def _complete_final(self, rec: RunRecord, prev: dict[str, int]) -> dict[str, Any]:
         """Generate the final chapter dialogue for an already-settled proposal and

@@ -17,6 +17,7 @@ import pytest
 
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -263,3 +264,115 @@ def test_carryover_after_restart(repository) -> None:
     assert [archive.chapter_id for archive in prior] == ["FIRST_MEETING_CAFE"]
     assert prior[0].messages[-1].content == _CH1_FINAL_LINE
     assert prior[0].messages[-2].content == _CH1_PROPOSAL
+
+
+def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> None:
+    """이미 진행 중인 계보로 같은 선행 run에서 두 번째 run을 열 수 없다.
+
+    도달 경로: ch1 PASS → ch2 생성(ACTIVE) → 사용자가 챕터 선택 화면으로 돌아가 같은 ch1
+    run에서 ch2를 또 시작. 저장소의 `OpenRunExists`는 RuntimeError라 app.py의 create
+    핸들러가 503 PROVIDER_UNCONFIGURED로 분류해 버린다("provider 미설정"이라는 완전히
+    엉뚱한 응답). 스토어가 먼저 도메인 오류로 잡아 400 경로로 보내야 한다.
+    """
+
+    factory = ScriptedPipelineFactory(
+        by_chapter={
+            "FIRST_MEETING_CAFE": _ch1_pass_pipeline(),
+            "FIRST_DATE_MUSICAL": ScriptedPipeline(),
+        }
+    )
+    store = PocRunStore(pipeline_factory=factory, repository=repository)
+    ch1_run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(ch1_run_id, message)
+    assert store.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
+
+    store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_DATE_MUSICAL",
+        carryover_from_run_id=ch1_run_id,
+    )
+
+    # ValueError는 app.py에서 400 BAD_REQUEST다(503이 아니라).
+    with pytest.raises(ValueError, match="already has an open run"):
+        store.create(
+            character_id="han-seoyun",
+            chapter_id="FIRST_DATE_MUSICAL",
+            carryover_from_run_id=ch1_run_id,
+        )
+
+    # 같은 판정이 목록에도 나타나야 한다 — 화면이 담을 수 없는 선택지를 계속 보여주면
+    # 사용자는 실패할 것이 확정된 버튼을 누르게 된다.
+    options = store.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
+    assert all(option["runId"] != ch1_run_id for option in options["options"])
+    reason = next(
+        entry["reason"] for entry in options["ineligible"] if entry["runId"] == ch1_run_id
+    )
+    assert "already has an open run" in reason
+
+
+class _FlakySettlementRepository:
+    """`record_settlement`을 정확히 한 번 실패시키는 위임 래퍼.
+
+    `begin_final`과 `record_settlement`이 서로 다른 원자 단위라는 사실을 재현하기 위한
+    최소 장치다 — 첫 write는 성공하고 두 번째만 터진다.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.fail_record_settlement_once = False
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def record_settlement(self, *args, **kwargs):
+        if self.fail_record_settlement_once:
+            self.fail_record_settlement_once = False
+            raise SplitRepositoryError("settlement write failed")
+        return self._inner.record_settlement(*args, **kwargs)
+
+
+def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
+    repository,
+) -> None:
+    """proposal은 커밋됐는데 정산 write가 실패한 run이 영구 409로 굳지 않는다.
+
+    이 상태에서 run은 ACTIVE가 아니므로 이후 모든 메시지가 CHAPTER_NOT_ACTIVE를 받는데,
+    proposal은 이미 커밋돼 재제출도 불가능하다 — 사람이 손대지 않으면 빠져나올 수 없는
+    상태였다. 다음 메시지가 정산을 다시 기록하고 최종 대사까지 이어가야 한다.
+    """
+
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        repository=flaky,
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, _CH1_PROPOSAL)
+
+    # 좌초 상태: proposal은 있고 정산은 없으며 상태는 RESOLVING.
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+
+    dto = store.send_message(run_id, "아무 말이나 보내도 재시도만 일어난다")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["characterDialogue"] == _CH1_FINAL_LINE
+    # 재기동한 프로세스가 읽어도 같은 완결 상태여야 한다(정산이 실제로 기록됐다는 증거).
+    reread = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        repository=repository,
+    ).get(run_id)
+    assert reread["settlement"] == dto["settlement"]
+    assert reread["chapter"]["status"] == "COMPLETED"
