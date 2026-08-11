@@ -391,11 +391,14 @@ class AssessmentWorker:
         if now - self._last_stats_log < STATS_LOG_INTERVAL_SECONDS:
             return
         self._last_stats_log = now
-        pending, oldest_wait = self._repository.pending_assessment_stats()
-        if pending:
+        pending, failed, oldest_wait = self._repository.pending_assessment_stats()
+        # FAILED도 남긴다 — 그 잡은 자기 run의 커서를 영원히 세워 두므로 적체 0인 조용한
+        # 워커와 좌초한 run이 로그에서 구분되지 않으면 아무도 알아채지 못한다.
+        if pending or failed:
             LOGGER.info(
-                "assessment backlog: %d pending, oldest waiting %.1fs",
+                "assessment backlog: %d pending, %d failed, oldest waiting %.1fs",
                 pending,
+                failed,
                 oldest_wait or 0.0,
             )
 

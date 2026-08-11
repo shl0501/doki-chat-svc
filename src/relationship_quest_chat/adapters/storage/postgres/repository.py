@@ -402,6 +402,12 @@ class PostgresSplitRunRepository:
 
         CAS는 `state_version`이 아니라 aggregate의 `assessed_through_turn`이다 — 워커
         경로와 턴 경로의 잠금을 분리하기 위한 것이라 `state_version`은 건드리지 않는다.
+
+        커서만으로는 부족하다. out-of-order 제출(N−1이 없는 상태의 턴 N)은 저장만 되고
+        커서를 옮기지 않으므로 **아무의 CAS도 무효화하지 않는다** — 그 사이에 뜬 스냅샷으로
+        N−1을 반영하면 N을 못 본 채 projection이 끝나고, 잡은 둘 다 DONE이라 N은 영영
+        투영되지 않는다(barrier 직전 턴이면 영구 wedge). 그래서 제출 집합의 동일성도 함께
+        건다: 제출은 run당 append-only이고 `before ⊆ 저장분`이므로 개수 일치 ⇔ 집합 일치다.
         """
 
         after_rows = snapshot_to_rows(after)
@@ -440,6 +446,21 @@ class PostgresSplitRunRepository:
             if updated.rowcount == 0:
                 raise ConcurrentRunUpdate(
                     "assessed_through_turn moved while the assessment was in flight"
+                )
+            # 제출 집합 검사는 위 UPDATE **뒤에** 온다. aggregate 행 잠금이 같은 run의
+            # 기록자들을 직렬화하므로, 여기 도달한 시점에는 경합 상대가 이미 커밋됐거나
+            # 아직 자기 UPDATE 앞에 서 있다 — 어느 쪽이든 이 COUNT는 경합 없이 읽힌다.
+            # 재수화(`_rows`)와 같은 범위를 세야 하므로 assessor_version으로 좁히지 않는다
+            # (run 하나는 pin 하나라 실제 값은 같다).
+            stored_submissions = conn.execute(
+                sa.select(sa.func.count())
+                .select_from(schema.turn_assessments)
+                .where(schema.turn_assessments.c.run_id == run_id)
+            ).scalar_one()
+            if stored_submissions != len(before.assessment_submissions):
+                # 트랜잭션 안에서 던지므로 위 UPDATE는 롤백된다 — 아무것도 바뀌지 않는다.
+                raise ConcurrentRunUpdate(
+                    "another assessment was stored while this one was in flight"
                 )
 
             # `before`의 직렬화는 여기까지 미룬다 — 위 재시도 no-op 경로는 이 일을 아예 하지
@@ -615,26 +636,33 @@ class PostgresSplitRunRepository:
             # 임대 회수는 재시도이지 실패가 아니다 — attempts는 그대로 둔다.
             return recovered.rowcount
 
-    def pending_assessment_stats(self) -> tuple[int, float | None]:
-        """(PENDING 건수, 가장 오래 기다린 잡의 대기 초).
+    def pending_assessment_stats(self) -> tuple[int, int, float | None]:
+        """(PENDING 건수, FAILED 건수, 가장 오래 기다린 PENDING 잡의 대기 초).
 
         backoff 중인 PENDING도 대기로 센다 — 워커 지연을 관측하는 지표라서 "왜 안 도는지"가
-        아니라 "얼마나 밀렸는지"를 봐야 한다.
+        아니라 "얼마나 밀렸는지"를 봐야 한다. FAILED는 대기가 아니라 좌초이므로 나이를
+        섞지 않고 건수만 따로 센다.
         """
 
+        jobs = schema.assessment_jobs
+        pending = sa.case((jobs.c.status == JOB_PENDING, 1), else_=None)
         with self._engine.begin() as conn:
-            count, oldest = conn.execute(
+            count, failed, oldest = conn.execute(
                 sa.select(
-                    sa.func.count(),
+                    sa.func.count(pending),
+                    sa.func.count(sa.case((jobs.c.status == JOB_FAILED, 1), else_=None)),
                     sa.extract(
                         "epoch",
-                        sa.func.now() - sa.func.min(schema.assessment_jobs.c.created_at),
+                        sa.func.now()
+                        - sa.func.min(
+                            sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))
+                        ),
                     ),
-                ).where(schema.assessment_jobs.c.status == JOB_PENDING)
+                ).select_from(jobs)
             ).one()
         if not count:
-            return (0, None)
-        return (int(count), float(oldest))
+            return (0, int(failed), None)
+        return (int(count), int(failed), float(oldest))
 
     # -- 내부: 읽기 -------------------------------------------------------
 

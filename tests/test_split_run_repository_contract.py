@@ -601,6 +601,77 @@ def test_record_assessment_uses_the_aggregate_cursor_for_cas(repository) -> None
     assert repository.load_run(run_id).snapshot == snapshot
 
 
+def test_an_out_of_order_submission_invalidates_a_stale_snapshot(repository) -> None:
+    """인접 턴을 든 두 워커가 서로의 결과를 덮어 좌초시키지 못한다.
+
+    재현하던 결함: 턴 N의 제출-only 기록은 커서를 옮기지 않으므로 커서 CAS만으로는
+    아무도 무효화하지 못한다. 그 사이에 뜬 스냅샷으로 N−1을 반영하면 N을 못 본 채
+    projection이 멈추고(잡은 둘 다 DONE) N은 영원히 미투영으로 남는다.
+    """
+
+    run_id = "run_assess005"
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="어떤 작품이 좋았어요?",
+        character_dialogue="소극장 공연이 오래 남았어요.",
+    )
+    # 워커 A(턴 1)와 워커 B(턴 2)가 **둘 다 기록 전에** 같은 상태를 읽었다.
+    stale_a = repository.load_run(run_id).snapshot
+    stale_b = repository.load_run(run_id).snapshot
+    assert stale_a.assessed_through_turn == 0
+
+    # B가 먼저 쓴다 — 턴 1이 없으므로 제출만 저장되고 커서는 그대로다.
+    after_b = runtime.submit_assessment(
+        stale_b, turn_no=2, assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY")
+    )
+    repository.record_assessment(run_id, turn_no=2, before=stale_b, after=after_b)
+    assert repository.load_run(run_id).snapshot.assessed_through_turn == 0
+
+    # A가 자기 낡은 스냅샷으로 턴 1을 쓰려 한다. 커서는 안 움직였지만 제출 집합이 달라졌다.
+    after_a = runtime.submit_assessment(
+        stale_a,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    with pytest.raises(ConcurrentRunUpdate):
+        repository.record_assessment(run_id, turn_no=1, before=stale_a, after=after_a)
+    # 거부된 시도는 아무것도 바꾸지 않는다.
+    assert repository.load_run(run_id).snapshot.assessed_through_turn == 0
+
+    # 워커의 재시도 경로: 새로 읽어 다시 얹으면 두 턴이 한꺼번에 투영된다.
+    fresh = repository.load_run(run_id).snapshot
+    retried = runtime.submit_assessment(
+        fresh,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    repository.record_assessment(run_id, turn_no=1, before=fresh, after=retried)
+
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot.assessed_through_turn == 2
+    # 수정 전 증상(제출은 durable한데 영원히 미투영)이 남아 있지 않다.
+    assert {s.turn_no for s in persisted.snapshot.assessment_submissions} == {1, 2}
+    assert all(
+        s.turn_no <= persisted.snapshot.assessed_through_turn
+        for s in persisted.snapshot.assessment_submissions
+    )
+    assert persisted.state_version == version
+
+
 def test_record_assessment_does_not_bump_the_state_version(repository) -> None:
     run_id = "run_assess004"
     _, _, _, version = _one_assessed_turn(repository, run_id)
@@ -908,7 +979,7 @@ def test_jobs_are_claimed_in_fifo_order_and_completed(repository) -> None:
     for job in (*first, *second):
         repository.complete_assessment_job(job.run_id, job.turn_no)
     assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
 
 
 def test_no_job_is_enqueued_when_the_caller_opts_out(repository) -> None:
@@ -924,7 +995,7 @@ def test_no_job_is_enqueued_when_the_caller_opts_out(repository) -> None:
         character_dialogue="네, 바로 처리할게요.",
         enqueue=False,
     )
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
     assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
 
 
@@ -998,7 +1069,8 @@ def test_a_job_failed_without_a_delay_is_terminal(repository) -> None:
 
     assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
     assert repository.recover_expired_leases() == 0
-    assert repository.pending_assessment_stats() == (0, None)
+    # 대기 0이지만 조용하지 않다 — FAILED는 그 run의 커서를 세워 두므로 따로 세어 남긴다.
+    assert repository.pending_assessment_stats() == (0, 1, None)
 
 
 def test_expired_leases_are_recovered_to_pending(repository) -> None:
@@ -1021,30 +1093,38 @@ def test_expired_leases_are_recovered_to_pending(repository) -> None:
 
 
 def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
 
     run_id = "run_jobs00008"
     _enqueue_turns(repository, run_id, 3)
-    count, oldest = repository.pending_assessment_stats()
-    assert count == 3
+    count, failed, oldest = repository.pending_assessment_stats()
+    assert (count, failed) == (3, 0)
     assert oldest is not None and oldest >= 0.0
 
     # RUNNING은 대기 중이 아니다.
     claimed = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
-    count, oldest = repository.pending_assessment_stats()
-    assert count == 1
+    count, failed, oldest = repository.pending_assessment_stats()
+    assert (count, failed) == (1, 0)
     assert oldest is not None
 
     # DONE도 마찬가지.
-    for job in claimed:
-        repository.complete_assessment_job(job.run_id, job.turn_no)
-    assert repository.pending_assessment_stats()[0] == 1
+    first, second = claimed
+    repository.complete_assessment_job(first.run_id, first.turn_no)
+    assert repository.pending_assessment_stats()[:2] == (1, 0)
+
+    # FAILED는 대기가 아니라 좌초다 — 별도 칸으로 세고 나이에는 섞지 않는다.
+    repository.fail_assessment_job(
+        second.run_id, second.turn_no, retry_delay_seconds=None
+    )
+    count, failed, oldest = repository.pending_assessment_stats()
+    assert (count, failed) == (1, 1)
+    assert oldest is not None
 
 
 def test_pending_stats_age_is_monotonic(repository) -> None:
     run_id = "run_jobs00009"
     _enqueue_turns(repository, run_id, 1)
-    first = repository.pending_assessment_stats()[1]
-    second = repository.pending_assessment_stats()[1]
+    first = repository.pending_assessment_stats()[2]
+    second = repository.pending_assessment_stats()[2]
     assert first is not None and second is not None
     assert second >= first

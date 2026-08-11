@@ -255,3 +255,54 @@ ledger의 deferred minor 중 **다음 작업에 영향을 주는 것**만 옮긴
   완전 제거(§5.4-12)와 프론트 대응(§5.4-14)이 5단계에 묶여 있다.
 - 관측 쪽에서 합의 없이 바로 할 수 있는 것은 §5.2-5(FAILED 잡 지표)다. 지금은 막힌 run을
   볼 방법이 없다.
+
+## 7. 최종 리뷰 fix wave (2026-08-12, base `ba7cea9`)
+
+전 태스크 완료 뒤의 whole-branch 리뷰가 태스크 단위 리뷰에서 안 보이던 3건을 냈다. 셋 다
+**태스크 경계를 가로지르는 상호작용**이라 개별 태스크 리뷰가 잡을 수 없던 종류다.
+
+### 7.1 Critical — 인접 턴 동시 처리가 projection을 영구 좌초시킨다
+
+`record_assessment`의 CAS가 `assessed_through_turn` 하나만 봤다. 그런데 out-of-order 제출
+(N−1이 없는 상태의 턴 N)은 **저장만 되고 커서를 옮기지 않으므로 아무의 CAS도 무효화하지
+않는다**. 워커 A(N−1)와 B(N)가 각각 load_run한 뒤 B가 먼저 쓰면, A의 낡은 스냅샷은 CAS를
+통과해 N−1만 투영하고 끝난다 — N은 durable한데 미투영이고 잡은 둘 다 DONE이라 아무도 다시
+투영하지 않는다. barrier 직전 턴이면 그 run은 영구 wedge다.
+
+수정: 두 어댑터의 CAS에 **저장된 제출 수 == `len(before.assessment_submissions)`**를 추가
+(제출은 run당 append-only이고 `before ⊆ 저장분`이므로 개수 일치 ⇔ 집합 일치). PG는 aggregate
+UPDATE **뒤에** COUNT한다 — 그 행 잠금이 같은 run의 기록자를 직렬화하므로 검사 자체가 경합
+없이 읽힌다. 불일치면 `ConcurrentRunUpdate`이고 아무것도 남기지 않는다(PG는 트랜잭션 안에서
+던져 롤백). 그러면 워커의 기존 `MAX_CURSOR_RETRIES` 재로드 루프가 그대로 복구 경로가 된다 —
+새 스냅샷 위에서 다시 얹으면 두 턴이 한꺼번에 투영된다. provider 재호출도 attempts 증가도 없다.
+
+고정: 계약 스위트에 정확한 interleave 재생(양 어댑터), 워커 `_record` 루프 3케이스(사전 저장
+단락 / `ConflictingAssessment` → FAILED / CAS 재시도), 2-워커 PG 테스트(4회 반복). 변이 검증 —
+CAS 추가분만 되돌리면 계약 테스트가 양 어댑터에서 실패하고 좌초 증상이 그대로 재현된다
+(`assessed_through_turn = 1`, durable 제출 `[1, 2]`, 미투영 `[2]`). 2-워커 PG 테스트도 4회 중
+3회 실패한다(경합 타이밍 의존).
+
+### 7.2 Important — 좌초한 run이 운영상 보이지 않는다 (§5.2-5 해소)
+
+`pending_assessment_stats`가 PENDING만 세고 워커 로그도 `pending > 0`일 때만 남겼다. FAILED
+잡은 그 run의 커서를 영원히 세워 두는데도 적체 0으로 보였다. 포트를 `(pending, failed,
+oldest_pending_age)`로 확장하고(양 어댑터 + 워커 로그 + 계약 테스트) 로그 조건을
+`pending > 0 OR failed > 0`으로 바꿨다. 컨트롤러 승인된 additive 포트 변경이다.
+
+### 7.3 Important — 인라인 모드의 커밋 후 실패가 `turnUnchanged: true`로 거짓 보고된다
+
+`commit_turn` **뒤에** `record_assessment`가 저장 실패하면 `SplitRepositoryError`가 앱의
+`(ValueError, RuntimeError)` 핸들러로 떨어져 `turnUnchanged: true`인 400이 됐다 — 턴은 이미
+durable하므로 거짓이고, provider 실패 경로와 달리 `PendingAssessment` 마커도 없어 그 턴의
+assessment는 그대로 유실됐다. 앱 핸들러를 넓히는 대신 저장소 호출부에서 잡는다: 마커를
+남기고(다음 send가 재시도 — `record_assessment`는 같은 payload에 멱등이라 절반 기록도 안전)
+`PocGenerationFailure(stage="ASSESSMENT_PERSISTENCE", turn_unchanged=False)`로 올린다. 기존
+502 매핑이 `turnUnchanged`를 그대로 싣는다.
+
+### 7.4 게이트
+
+| 게이트 | 결과 |
+|---|---|
+| `uv run pytest -q` | **1116 passed, 74 skipped** |
+| `RQC_DATABASE_URL=... uv run pytest -q` | **1190 passed** |
+| `uv run ruff check .` | 기존 1건만(`docs/character-authoring/...` I001). 신규 0 |

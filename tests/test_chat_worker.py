@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
@@ -33,6 +34,7 @@ from relationship_quest_chat.poc_api.service import (
     PocFinalBarrierTimeout,
     PocRunStore,
 )
+from relationship_quest_chat.ports.split_run_repository import ConflictingAssessment
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
@@ -197,7 +199,7 @@ def test_run_once_processes_job_and_projects() -> None:
     assert dto["debug"]["assessedThroughTurn"] == 1
     assert dto["debug"]["pendingAssessmentTurns"] == []
     assert dto["relationship"]["axes"]["familiarity"] > before["familiarity"]
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
     # 워커는 assessor만 부른다 — 대사는 이미 커밋됐다.
     assert len(pipeline.assess_calls) == 1
     assert pipeline.assess_calls[0].character_dialogue == _TURNS[0][1]
@@ -239,6 +241,125 @@ def test_out_of_order_jobs_project_contiguously() -> None:
     assert len(pipeline.assess_calls) == 2
 
 
+class _RacingRepository:
+    """포트 위임 래퍼 — `record_assessment` 첫 호출에 경합을 끼워 넣는다.
+
+    모킹이 아니라 **실제 저장소 두 개의 순서를 고정하는 장치**다. `on_first_record`는
+    다른 워커가 먼저 쓰는 순간을, `record_error`는 그 결과로 돌아오는 거부를 재현한다.
+    `fail_assessment_job` 호출을 기록하는 이유는 attempts가 늘었는지를 사설 필드가 아니라
+    포트 호출로 보기 위해서다(CAS 재시도는 attempts를 늘리지 않아야 한다).
+    """
+
+    def __init__(self, inner, *, on_first_record=None, record_error=None) -> None:
+        self._inner = inner
+        self._on_first_record = on_first_record
+        self._record_error = record_error
+        self.record_calls = 0
+        self.failed_jobs: list[tuple[str, int, float | None]] = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def record_assessment(self, run_id, *, turn_no, before, after):
+        self.record_calls += 1
+        if self.record_calls == 1:
+            if self._record_error is not None:
+                raise self._record_error
+            if self._on_first_record is not None:
+                self._on_first_record()
+        return self._inner.record_assessment(
+            run_id, turn_no=turn_no, before=before, after=after
+        )
+
+    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds):
+        self.failed_jobs.append((run_id, turn_no, retry_delay_seconds))
+        return self._inner.fail_assessment_job(
+            run_id, turn_no, retry_delay_seconds=retry_delay_seconds
+        )
+
+
+def _record_directly(repository, run_id: str, turn_no: int, user_message: str) -> None:
+    """다른 워커가 이미 이 턴을 기록한 상태를 만든다(파이프라인과 같은 assessment)."""
+
+    runtime = SplitChapterRuntime()
+    before = repository.load_run(run_id).snapshot
+    after = runtime.submit_assessment(
+        before, turn_no=turn_no, assessment=_default_assessments()[user_message]
+    )
+    repository.record_assessment(run_id, turn_no=turn_no, before=before, after=after)
+
+
+def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
+    """중복 배달: 이미 저장된 턴이면 다시 쓰지 않고 잡만 닫는다."""
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    _record_directly(inner, run_id, 1, _TURNS[0][0])
+
+    repository = _RacingRepository(inner)
+    assert _worker(repository, pipeline).run_once() == 1
+
+    # 재기록도 실패 처리도 없다 — 잡은 DONE이고 커서는 먼저 쓴 쪽 그대로다.
+    assert repository.record_calls == 0
+    assert repository.failed_jobs == []
+    assert inner.pending_assessment_stats() == (0, 0, None)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 1
+
+
+def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
+    """같은 멱등 키에 다른 payload — 다시 불러도 통과할 수 없으므로 즉시 FAILED."""
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    repository = _RacingRepository(
+        inner, record_error=ConflictingAssessment("different payload for turn 1")
+    )
+    assert _worker(repository, pipeline).run_once() == 1
+
+    assert repository.failed_jobs == [(run_id, 1, None)]
+    assert inner.pending_assessment_stats() == (0, 1, None)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+
+
+def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
+    """CAS 재시도 경로: 인접 턴을 든 워커가 먼저 써도 이 턴은 유실되지 않는다.
+
+    수정 전에는 이 상황에서 CAS가 통과해 턴 2가 durable한 채 영원히 미투영으로 남았다.
+    지금은 거부 → 재로드 → 재투영이라, 두 턴이 한꺼번에 반영된다.
+    """
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 2)
+
+    repository = _RacingRepository(
+        inner,
+        # 워커 B가 턴 2를 먼저 쓴다 — 제출만 저장되고 커서는 그대로다.
+        on_first_record=lambda: _record_directly(inner, run_id, 2, _TURNS[1][0]),
+    )
+    # batch=1이면 이 워커는 FIFO 선두인 턴 1만 집는다(워커 A 역할).
+    worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=1))
+    assert worker.run_once() == 1
+
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 2
+    assert store.get(run_id)["debug"]["pendingAssessmentTurns"] == []
+    # 거부 1회 + 새 스냅샷 위 재기록 1회. provider는 다시 부르지 않았고 attempts도 그대로다.
+    assert repository.record_calls == 2
+    assert len(pipeline.assess_calls) == 1
+    assert repository.failed_jobs == []
+    # 턴 1의 잡만 DONE이다(턴 2의 잡은 이 워커가 집지 않았다).
+    assert inner.pending_assessment_stats()[:2] == (1, 0)
+
+
 def test_failed_assessment_backoff_then_failed() -> None:
     """반복 실패는 backoff 재시도 뒤 FAILED — run은 barrier에서 멈추고 조용히 지나가지 않는다."""
 
@@ -268,7 +389,8 @@ def test_failed_assessment_backoff_then_failed() -> None:
     assert worker.run_once() == 0
     assert len(pipeline.assess_calls) == 3
     # FAILED 잡은 더 이상 PENDING이 아니고, 그 턴은 영원히 미반영으로 남는다.
-    assert repository.pending_assessment_stats() == (0, None)
+    # 대기 집계는 0이지만 FAILED 건수로 남아 운영 신호가 사라지지 않는다.
+    assert repository.pending_assessment_stats() == (0, 1, None)
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 0
     assert dto["debug"]["pendingAssessmentTurns"] == [1]
@@ -438,7 +560,7 @@ def test_worker_crash_lease_recovery() -> None:
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 1
     # 임대 회수는 실패가 아니다 — attempts는 늘지 않았다.
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
 
 
 # ---------------------------------------------------------------------------
@@ -681,4 +803,62 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["chapter"]["status"] == "COMPLETED"
     assert dto["debug"]["assessedThroughTurn"] == 4
-    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.pending_assessment_stats() == (0, 0, None)
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("iteration", range(4))
+def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
+    pg_clean, iteration: int
+) -> None:
+    """워커 두 개가 인접 턴을 동시에 처리해도 좌초가 남지 않는다.
+
+    수정 전 결함의 실제 형태다 — 제출-only 기록은 커서를 옮기지 않으므로 커서 CAS만으로는
+    낡은 스냅샷의 투영을 막지 못했고, 뒤 턴이 durable한 채 영원히 미투영으로 남았다.
+    스케줄링에 의존하는 경합이라 몇 번 반복해서 돌린다.
+    """
+
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+
+    repository = PostgresSplitRunRepository(pg_clean)
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 2)
+    assert repository.pending_assessment_stats()[:2] == (2, 0)
+
+    # batch=1이면 두 워커가 `SKIP LOCKED`로 서로 다른 턴을 하나씩 집는다.
+    config = WorkerConfig(batch_size=1)
+    workers = [_worker(repository, pipeline, config=config) for _ in range(2)]
+    start = threading.Barrier(len(workers))
+    errors: list[BaseException] = []
+
+    def drive(worker) -> None:
+        try:
+            start.wait(timeout=5.0)
+            worker.run_once()
+        except BaseException as exc:  # noqa: BLE001 - 스레드 실패를 본 스레드로 옮긴다
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=drive, args=(worker,), name=f"test-pg-worker-{i}")
+        for i, worker in enumerate(workers)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20.0)
+        assert not thread.is_alive()
+    assert errors == []
+
+    snapshot = repository.load_run(run_id).snapshot
+    assert snapshot.assessed_through_turn == 2
+    assert {s.turn_no for s in snapshot.assessment_submissions} == {1, 2}
+    # 저장됐는데 투영되지 않은 제출이 없다 = wedge 없음.
+    assert all(
+        s.turn_no <= snapshot.assessed_through_turn
+        for s in snapshot.assessment_submissions
+    )
+    assert repository.pending_assessment_stats() == (0, 0, None)

@@ -71,6 +71,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
     PersistedRun,
+    SplitRepositoryError,
     SplitRunRepository,
     UnknownRun,
 )
@@ -118,12 +119,17 @@ POC_MODEL_CONFIGS: dict[str, str] = {
 class PocGenerationFailure(RuntimeError):
     """A split-pipeline call exhausted its one-shot repair and stayed invalid.
 
-    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` | `"FINAL_DIALOGUE"`)
-    and `turn_unchanged` tells the caller whether anything was committed to the run's
-    transcript before the failure — `True` for a dialogue-stage failure (nothing
-    committed), `False` for an assessment-stage failure (the dialogue turn is already
-    committed; the store now holds a `PendingAssessment` for the run, retried on the
-    next `send_message`).
+    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` |
+    `"ASSESSMENT_PERSISTENCE"` | `"FINAL_DIALOGUE"`) and `turn_unchanged` tells the
+    caller whether anything was committed to the run's transcript before the failure —
+    `True` for a dialogue-stage failure (nothing committed), `False` for an
+    assessment-stage failure (the dialogue turn is already committed; the store now
+    holds a `PendingAssessment` for the run, retried on the next `send_message`).
+
+    `ASSESSMENT_PERSISTENCE` is the storage half of the same window: the provider
+    answered but the write failed. It is a `SplitRepositoryError` underneath and would
+    otherwise surface as a 400 that claims `turnUnchanged: true` — false, since the turn
+    is durable. It carries the same recovery as `ASSESSMENT` (pending marker + retry).
     """
 
     def __init__(self, *, stage: str, turn_unchanged: bool) -> None:
@@ -737,9 +743,22 @@ class PocRunStore:
             )
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
-        self._repository.record_assessment(
-            rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
-        )
+        try:
+            self._repository.record_assessment(
+                rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
+            )
+        except SplitRepositoryError as exc:
+            # The dialogue turn is already durable (`commit_turn` above), so this is not
+            # a `turnUnchanged: true` failure — and without a marker the assessment would
+            # be lost outright. Same recovery as the provider-failure branch: the next
+            # `send_message` re-runs it. `record_assessment` is idempotent on an equal
+            # payload, so the retry is safe even if this write half-landed.
+            self._pending_assessments[rec.run_id] = PendingAssessment(
+                turn_no=turn_no, user_message=message, character_dialogue=dialogue
+            )
+            raise PocGenerationFailure(
+                stage="ASSESSMENT_PERSISTENCE", turn_unchanged=False
+            ) from exc
         rec.snapshot = snap
 
         # Turn limit exhaustion without proposal → settle HOLD path

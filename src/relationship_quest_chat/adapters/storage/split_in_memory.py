@@ -378,6 +378,12 @@ class InMemorySplitRunRepository:
 
         CAS는 `state_version`이 아니라 aggregate의 `assessed_through_turn`이다 — 워커
         경로와 턴 경로의 잠금을 분리하기 위한 것이라 `state_version`은 건드리지 않는다.
+
+        커서만으로는 부족하다. out-of-order 제출(N−1이 없는 상태의 턴 N)은 저장만 되고
+        커서를 옮기지 않으므로 **아무의 CAS도 무효화하지 않는다** — 그 사이에 뜬 스냅샷으로
+        N−1을 반영하면 N을 못 본 채 projection이 끝나고, 잡은 둘 다 DONE이라 N은 영영
+        투영되지 않는다(barrier 직전 턴이면 영구 wedge). 그래서 제출 집합의 동일성도 함께
+        건다: 제출은 run당 append-only이고 `before ⊆ 저장분`이므로 개수 일치 ⇔ 집합 일치다.
         """
 
         with self._lock:
@@ -396,6 +402,10 @@ class InMemorySplitRunRepository:
             if run.aggregate["assessed_through_turn"] != before.assessed_through_turn:
                 raise ConcurrentRunUpdate(
                     "assessed_through_turn moved while the assessment was in flight"
+                )
+            if len(run.turn_assessments) != len(before.assessment_submissions):
+                raise ConcurrentRunUpdate(
+                    "another assessment was stored while this one was in flight"
                 )
 
             before_rows = snapshot_to_rows(before)
@@ -519,7 +529,9 @@ class InMemorySplitRunRepository:
                     recovered += 1
             return recovered
 
-    def pending_assessment_stats(self) -> tuple[int, float | None]:
+    def pending_assessment_stats(self) -> tuple[int, int, float | None]:
+        """(PENDING 건수, FAILED 건수, 가장 오래 기다린 PENDING 잡의 대기 초)."""
+
         with self._lock:
             now = self._clock()
             waits = [
@@ -527,9 +539,10 @@ class InMemorySplitRunRepository:
                 for job in self._jobs.values()
                 if job.status == JOB_PENDING
             ]
+            failed = sum(1 for job in self._jobs.values() if job.status == JOB_FAILED)
             if not waits:
-                return (0, None)
-            return (len(waits), max(waits))
+                return (0, failed, None)
+            return (len(waits), failed, max(waits))
 
     # -- 내부 -------------------------------------------------------------
 
