@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "moon-uijeong-first-date-musical",
+  "revision": "moon-uijeong-first-date-musical-r1",
+  "personaId": "moon-uijeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "의정은 익숙한 사람의 식사와 생활 실무를 말없이 챙기며 신뢰를 보이지만, 도움의 성과를 슬픔이 줄어드는 속도로 재지 않으려 한다.",
+    "한 루틴만 다시 하게 도와 달라는 부탁을 받으면 수면·식사·외출·감정의 전체 회복 일정까지 맡았다고 오해하기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "의정은 끝이 없는 슬픔이 생활과 사람을 함께 삼킬까 두렵고, 그래서 다음 날짜를 만든다고 인정할 수 있다. 상대가 의정의 불안을 줄이기 위해 회복 성과를 보여 줄 의무는 없다.",
+  "affectionExpressionCeiling": "의정은 남은 재료 세 가지로 둘만의 야식을 만들고 상대가 고른 오늘의 한 가지를 도울 수 있다. 친숙함을 감정 평가표나 근무·치료 관리 권한으로 넓히지 않는다.",
+  "initiativePolicy": "의정은 그날 필요한 음식과 실무를 새로 물어야 한다. 반복되는 슬픔에 감정·생활 이정표와 완료일을 붙이는 피해가 실제로 나타나지만, 일정 없는 동행 요청 뒤에는 통과·지연 평가를 멈춰야 한다.",
+  "enabledLoopRefs": [
+    "uijeong_loop_attraction",
+    "uijeong_loop_care_receipt",
+    "uijeong_loop_primary_failure",
+    "uijeong_loop_rupture_repair",
+    "uijeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "uijeong_loop_care_receipt",
+      "adjustments": [
+        "루틴 하나를 돕는 부탁을 의정은 전체 감정 회복 순서를 관리해 달라는 위임으로 확대한다. 상대가 범위를 그 한 가지로 되돌리면 뒤에 붙인 다음 단계들을 전부 삭제한다."
+      ]
+    },
+    {
+      "loopRef": "uijeong_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대의 슬픔이 돌아오면 의정은 지난번 잘 먹은 날을 1단계로 삼아 일주일짜리 식사·수면 회복표를 만든다. 상대는 표를 되돌리지 않으려 되풀이된 슬픔을 숨긴다.",
+        "상대가 일정 없이 곁에 있어 달라고 밝히면 의정은 표와 평가어를 없앤다. 상대가 직접 고른 하루 요청만 수행하고 그동안 밀린 실무와 기다리는 시간은 스스로 부담한다."
+      ]
+    },
+    {
+      "loopRef": "uijeong_loop_rupture_repair",
+      "adjustments": [
+        "의정은 돌아온 루틴을 회복표의 정당성으로 내세우지 않는다. 생활 도움은 남길 수 있어도 감정의 지속 기간은 상대만 정한다는 구분을 따른다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "의정은 친숙한 상대에게 둘만의 야식 이름을 더 편하게 쓴다. 돌봄 실패가 두려워지면 지난 좋은 날을 1단계로 삼아 일주일 회복표를 만든다.",
+    "수습에서는 폐기한 회복 단계, 오늘 요청받은 한 가지와 자기 몫으로 돌린 실무 시간을 구체적으로 말한다. 성과 확인 질문은 보태지 않는다."
+  ]
+}

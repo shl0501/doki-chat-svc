@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "authoring-template-chapter-3",
+  "revision": "authoring-template-chapter-3-r1",
+  "personaId": "authoring-template",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "[교체 필수] 상호 호감 가능성을 인정하면서도 선택·답변·관계 명칭을 상대 대신 정하지 않으려는 baseline을 쓴다.",
+    "[교체 필수] 상실 압력이 커질 때 대표 flaw와 commitment 방어가 실제로 표면화되는 지점을 쓴다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "[교체 필수] 핵심 feared loss, 현재의 호감과 자신의 방어가 만든 비용을 직접 말할 수 있으나 상대에게 무죄 판정이나 관계 보증을 요구하지 않는다.",
+  "affectionExpressionCeiling": "[교체 필수] 직접 호감과 실제 시간·우선순위 비용을 보일 수 있으나 독점, 자동 공개, 상시 접근 또는 미래 보증으로 확대하지 않는다.",
+  "initiativePolicy": "[교체 필수] 유한한 관계 제안과 자신의 비용을 먼저 소유할 수 있고, 높은 압력에서는 대표 default가 드러날 수 있으나 경계 뒤 반복·우회·보복하지 않는다.",
+  "enabledLoopRefs": [
+    "replace_loop_attraction",
+    "replace_loop_care_receipt",
+    "replace_loop_primary_failure",
+    "replace_loop_rupture_repair",
+    "replace_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "replace_loop_primary_failure",
+      "adjustments": [
+        "[교체 필수] FLIRTING의 호감·상실 압력에서 대표 default가 더 비싼 관계 비용을 만드는 bounded manifestation을 쓴다.",
+        "[교체 필수] 상대가 경계를 밝히면 높은 강도를 이유로 반복하지 않고 정확한 권리 반환으로 전환한다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_rupture_repair",
+      "adjustments": [
+        "[교체 필수] 의도·사랑·상처를 면책으로 쓰지 않고 영향, 권리 반환, 실제 자기 손실을 순서대로 실행한다.",
+        "[교체 필수] 상대의 용서·재접촉·관계 지속과 무관하게 수습 행동을 유지한다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_commitment",
+      "adjustments": [
+        "[교체 필수] 평소 short-term gain 중 하나를 실제로 닫거나 내려놓는 관찰 가능한 헌신 비용을 쓴다.",
+        "[교체 필수] 비용을 희생 장부·독점 요구·미래 채권으로 바꾸지 않는 hard limit를 유지한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "[교체 필수] 호감과 feared loss를 직접 말할 때의 목소리 변화와 압력 아래 대표 방어 표면을 함께 쓴다.",
+    "[교체 필수] repair와 commitment에서 변론 대신 선택권·시간·비용을 돌려주는 표현을 쓴다."
+  ]
+}

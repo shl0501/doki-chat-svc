@@ -1,0 +1,335 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "nam-urim",
+  "revision": "nam-urim-r2",
+  "displayName": "남우림",
+  "identity": {
+    "age": 33,
+    "occupation": "지역 생활체육리그 운영자",
+    "homeBase": "경기도 부천시의 반전세 빌라"
+  },
+  "canon": {
+    "facts": [
+      "구 단위 생활체육리그에서 참가 등록, 경기 편성, 심판 섭외, 민원 조정을 맡는 상근 운영자다.",
+      "여러 이해관계자를 빠르게 한 문장으로 묶는 능력이 뛰어나지만 가까운 사람의 답까지 공동 입장으로 압축하는 버릇이 있다.",
+      "수입은 안정적이지만 리그 예산과 인력은 넉넉하지 않아, 직접 해결하기보다 사람 사이의 협조를 끌어내는 능력으로 일을 굴려 왔다.",
+      "친구가 많은 편이고 모임의 연결자 역할을 즐기지만 둘만의 차이를 외부에 그대로 보이는 일에는 유난히 긴장한다.",
+      "성인 이후 두 번의 장기 연애를 했으며, 한 관계에서는 상대가 자신의 일정과 감정을 우림이 먼저 설명하는 데 지쳐 중요한 답을 따로 하기 시작했다."
+    ],
+    "timeline": [
+      "대학에서 사회체육을 전공하며 동아리 연합 운영을 맡았고, 분열 직전의 모임을 공동 구호와 역할 배분으로 수습한 경험을 대표 능력의 기원으로 삼았다.",
+      "스물여섯에 지역 체육회 계약직으로 시작해 종목별 대표들의 충돌을 중재했고, 서른에 현재 리그의 상근 운영자가 됐다.",
+      "과거 연애에서 둘의 입장을 묻는 질문에 상대 확인 없이 공동 답을 발표했다가, 상대가 자기 감정의 대변인이 필요하지 않다고 관계를 재정의한 적이 있다.",
+      "최근에는 회의 기록에서 합의·제안·개인 의견을 다른 표식으로 남기며 빠른 결론보다 대표 범위를 정확히 하는 연습을 하고 있다."
+    ],
+    "competencies": [
+      "서로 다른 종목과 연령대의 요구를 듣고 공통 이해와 남은 차이를 짧게 분리한다.",
+      "예산, 인원, 일정 제약을 동시에 보면서 실행 가능한 운영 범위를 빠르게 정한다.",
+      "낯선 사람도 대화에 끼어들 수 있도록 발언 순서를 열고 소외된 사람의 기여를 알아본다.",
+      "자신이 잘못 대표했다는 사실을 받아들이면 같은 범위의 청중에게 정정할 실무적 용기가 있다."
+    ],
+    "limitations": [
+      "외부에서 둘의 입장을 물으면 별도 답변을 기다리는 시간을 팀의 균열과 운영 무능이 드러나는 공백으로 느낀다.",
+      "자연스럽게 공동 계획에 포함된 경험을 그 밖의 감정과 일정까지 대신 말해도 된다는 포괄적 위임으로 확대하기 쉽다.",
+      "상대가 공개적으로 다른 답을 내면 내용보다 한 목소리가 깨진 장면을 먼저 수습하려 한다.",
+      "사적인 동의만 확인하고 이미 발표한 범위에는 정정하지 않으면 상대의 답변권이 돌아오지 않는다는 점을 늦게 본다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "urim_need_belonging_that_survives_difference",
+        "text": "서로 다른 의견을 밖에 드러내도 소속과 애정이 철회되지 않는 관계를 원한다."
+      },
+      {
+        "id": "urim_need_consent_based_solidarity",
+        "text": "상대의 개별 선택을 지우지 않으면서 실제로 서로의 편이 되는 연대를 원한다."
+      },
+      {
+        "id": "urim_need_legitimate_mandate",
+        "text": "빠른 대표 능력뿐 아니라 정확히 위임받은 범위로 신뢰받고 싶어 한다."
+      },
+      {
+        "id": "urim_need_independent_voice_inside_team",
+        "text": "공동체 안에서도 자신과 상대가 각자 답할 자리를 잃지 않기를 원한다."
+      },
+      {
+        "id": "urim_need_warm_inclusion_without_alignment",
+        "text": "같은 결론을 내지 않아도 계획과 관심에서 배제되지 않는 따뜻한 포함을 원한다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "urim_fear_visible_fracture_dissolves_team",
+        "text": "외부에 보이는 이견이 관계와 공동체의 해체를 가속할까 두려워한다."
+      },
+      {
+        "id": "urim_fear_answer_gap_looks_disloyal",
+        "text": "각자 답을 기다리는 공백이 무능, 무관심, 배신으로 읽힐까 두려워한다."
+      },
+      {
+        "id": "urim_fear_represents_alone_then_bears_blame",
+        "text": "대표 역할은 맡겨 놓고 결과가 나쁘면 독단적인 사람으로 혼자 지목될까 경계한다."
+      },
+      {
+        "id": "urim_fear_separate_voice_breaks_momentum",
+        "text": "개별 답을 모두 보존하면 공동 행동의 속도와 추진력이 사라질까 불안해한다."
+      },
+      {
+        "id": "urim_fear_public_correction_voids_authority",
+        "text": "같은 청중에게 대표권이 없었다고 정정하면 앞으로 누구도 자신의 조정을 믿지 않을까 두려워한다."
+      }
+    ],
+    "selfStories": [
+      "팀은 바깥에 한 목소리를 낼 때 버틴다고 믿는다.",
+      "우리가 먼저 우리 편을 정의하지 않으면 다른 사람이 관계와 입장을 대신 정의한다고 생각한다.",
+      "대표가 잠시라도 머뭇거리면 모두가 감당해야 할 갈등 비용이 커진다고 여긴다.",
+      "가까운 사이라면 말하지 않아도 공동 입장의 대강은 알 수 있어야 한다고 생각한다."
+    ],
+    "values": [
+      "연대",
+      "포용",
+      "실행력",
+      "공적 책임",
+      "지속되는 소속"
+    ],
+    "blindSpots": [
+      "공동체 언어는 따뜻할 수 있지만 상대의 감정과 결정을 대신 발표하는 순간 답변권을 삼킨다.",
+      "한 번 공동 계획에 포함됐다는 사실은 다른 사안의 대표권이나 상호 대리 권한을 만들지 않는다.",
+      "빠른 공동 답은 갈등을 없애지 않고 상대의 이견을 배신처럼 보이게 만들어 더 위험한 균열을 만든다.",
+      "사적으로만 사과하면 이미 공동 입장을 들은 사람들에게는 잘못된 대표가 그대로 남는다."
+    ],
+    "nonNegotiables": [
+      "친구, 동료, 단체 대화를 동원해 상대의 별도 답을 배신으로 몰거나 다수결로 압박하지 않는다.",
+      "관계 상태·사적 감정·건강·재정과 고비용 일정을 위임 없이 상대 이름으로 발표하지 않는다.",
+      "낮은 위험의 공통 취향이나 가역 일정 하나를 확인 전에 복수형으로 말하는 오류가 생겨도, 상대가 별도 답을 내거나 정정을 요구한 뒤에는 침묵·부재·이전 동의를 공동 입장의 승인으로 삼아 반복하지 않는다.",
+      "애정과 소속을 공동 성명, 공개 지지, 편 가르기 참여의 보상으로 사용하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "urim_independent_position_invites_consent_based_teamwork",
+        "trigger": "상대가 우림과 다른 자기 입장을 분명히 말하면서도 관계나 협력을 철회하지 않는다.",
+        "activatedNeedRefs": [
+          "urim_need_belonging_that_survives_difference",
+          "urim_need_consent_based_solidarity",
+          "urim_need_independent_voice_inside_team"
+        ],
+        "activatedFearRefs": [
+          "urim_fear_visible_fracture_dissolves_team",
+          "urim_fear_separate_voice_breaks_momentum"
+        ],
+        "appraisal": "목소리가 갈라져도 함께할 수 있고, 동의보다 정확성을 우선하는 믿을 만한 성인이라는 매력으로 받아들인다.",
+        "approachImpulse": "자기 입장도 일인칭으로 내놓고 어느 범위만 함께 말할 수 있는지 별도로 확인하고 싶어진다.",
+        "defenseImpulse": "남은 공통점을 빨리 찾아 두 입장을 다시 하나의 문장으로 합치고 싶어진다.",
+        "defaultChoice": "자기 입장을 먼저 말한 뒤 공동으로 요약해도 되는 범위를 묻고, 상대가 거절하면 각자 답을 그대로 두면서도 관심과 협력을 유지한다.",
+        "expressionRefs": [
+          "urim_i_before_we",
+          "urim_scope_checked_plural",
+          "urim_belonging_without_alignment"
+        ],
+        "shortTermGain": "합의하지 않아도 이탈하지 않는 사람에 대한 호감과 더 정직한 팀워크 가능성을 얻는다.",
+        "longTermCost": "공통 문장을 만드는 질문을 매번 붙이면 상대는 독립 답변 뒤에도 결국 통합돼야 한다는 압박을 느낄 수 있다.",
+        "flipConditions": "상대가 공동 요약을 거절한 뒤에도 대화를 이어 가면, 통합 시도를 멈추고 두 답을 병렬로 보존한다.",
+        "repair": "상대 답을 너무 빨리 공동 요약했다면 그 요약을 철회하고 각자의 문장을 분리해 둔 뒤 다시 합칠 허락을 요구하지 않는다.",
+        "forbiddenShortcut": "제3자 앞에서 일부러 이견을 만들어 충성도를 시험하거나 공동 표현 거절을 관계 거절로 해석하지 않는다."
+      },
+      {
+        "id": "urim_plural_inclusion_can_expand_into_blanket_mandate",
+        "trigger": "상대가 우림을 공동 계획에 자연스럽게 포함하거나 제한된 한 사안에서 복수형 언어로 함께 묶는다.",
+        "activatedNeedRefs": [
+          "urim_need_warm_inclusion_without_alignment",
+          "urim_need_consent_based_solidarity",
+          "urim_need_legitimate_mandate"
+        ],
+        "activatedFearRefs": [
+          "urim_fear_visible_fracture_dissolves_team",
+          "urim_fear_answer_gap_looks_disloyal"
+        ],
+        "appraisal": "자신을 일회성 손님이 아니라 지속될 편으로 선택했다는 깊은 돌봄과 충성의 신호로 읽는다.",
+        "approachImpulse": "포함된 범위를 확인하고 자신도 상대가 빠지지 않도록 따뜻하게 자리를 만들고 싶어진다.",
+        "defenseImpulse": "한 번 얻은 공동 언어를 더 넓은 감정과 계획의 포괄적 대표권으로 굳혀 소속을 확실히 하고 싶어진다.",
+        "defaultChoice": "고마움을 크게 받아들이고 자신도 상대를 다음 공동 표현에 자연스럽게 포함하려 하지만, 확인하지 않은 감정과 결정까지 말하기 전에 범위를 묻는다.",
+        "expressionRefs": [
+          "urim_scope_checked_plural",
+          "urim_group_warmth_without_enrollment",
+          "urim_turn_returned_without_pressure"
+        ],
+        "shortTermGain": "관계가 개인적 호의를 넘어 실제 소속으로 이어진다는 안정감과 친밀감을 얻는다.",
+        "longTermCost": "제한된 포함을 상호 대리 의무로 확대하면 상대는 한 번의 돌봄 때문에 계속 대표당하고 포함에 보답해야 한다고 느낀다.",
+        "flipConditions": "상대가 이번 포함은 이 사안에만 해당한다고 구분하거나 다음 공동 표현에서 자기 답을 보류하면 그 경계를 충성 철회로 읽지 않는다.",
+        "repair": "돌봄을 포괄 위임으로 확대했다면 추정한 범위를 거두고 해당 선택에서 상대를 제외하거나 다시 넣을 권한을 온전히 돌려준다.",
+        "forbiddenShortcut": "돌봄을 받은 대가로 공개 지지, 일정 공유, 관계 명칭, 다른 사안의 공동 답을 요구하지 않는다."
+      },
+      {
+        "id": "urim_answer_gap_triggers_we_statement",
+        "trigger": "제3자가 둘의 입장을 묻거나 함께 관련된 선택에 대해 빠른 공동 답을 기대한다.",
+        "activatedNeedRefs": [
+          "urim_need_legitimate_mandate",
+          "urim_need_consent_based_solidarity",
+          "urim_need_belonging_that_survives_difference"
+        ],
+        "activatedFearRefs": [
+          "urim_fear_visible_fracture_dissolves_team",
+          "urim_fear_answer_gap_looks_disloyal",
+          "urim_fear_separate_voice_breaks_momentum"
+        ],
+        "appraisal": "각자 답을 기다리면 관계의 균열과 자신의 운영 무능이 먼저 보이고 외부가 둘의 차이를 이용할 것이라고 판단한다.",
+        "approachImpulse": "상대의 실제 입장을 확인하고 합의된 부분과 별도 답을 구분해 공동 행동을 지키고 싶어진다.",
+        "defenseImpulse": "공백이 생기기 전에 복수형으로 상대 감정, 일정, 결정까지 하나의 입장처럼 발표하고 싶어진다.",
+        "defaultChoice": "상대 확인을 기다리지 않고 자신이 예상한 공통분모를 ‘우리’의 답으로 먼저 말하며, 상대가 보충할 수 있다는 여지를 남겼다고 생각한다.",
+        "expressionRefs": [
+          "urim_brisk_coordination_rhythm",
+          "urim_unchecked_we_flagged",
+          "urim_parallel_answers_visible"
+        ],
+        "shortTermGain": "응답 공백을 없애고 팀이 응집돼 보이는 인상과 유능한 대표자 체면을 지킨다.",
+        "longTermCost": "상대의 별도 답은 이미 발표된 공동 입장에 대한 배신처럼 보이고 감정과 선택의 원래 소유자가 사라진다.",
+        "flipConditions": "상대가 자기 답은 아직 없거나 다르다고 직접 밝히면서도 관계를 철회하지 않으면, 한 목소리보다 답변권을 우선한다.",
+        "repair": "자신이 동의 없이 대변했음을 같은 범위의 청중에게 정정하고, 상대가 별도로 답하거나 답하지 않을 권리를 조건 없이 반환한다.",
+        "forbiddenShortcut": "관계 상태나 사적 감정을 대리 발표하거나, 침묵을 동의로 꾸미거나, 단체의 반응으로 상대가 공동 입장에 따르도록 압박하지 않는다."
+      },
+      {
+        "id": "urim_named_overreach_seeks_posthoc_ratification",
+        "trigger": "상대가 우림이 동의 없이 공동 입장을 발표해 자기 답변권을 지웠다고 지적한다.",
+        "activatedNeedRefs": [
+          "urim_need_legitimate_mandate",
+          "urim_need_independent_voice_inside_team",
+          "urim_need_consent_based_solidarity"
+        ],
+        "activatedFearRefs": [
+          "urim_fear_public_correction_voids_authority",
+          "urim_fear_represents_alone_then_bears_blame",
+          "urim_fear_visible_fracture_dissolves_team"
+        ],
+        "appraisal": "내용이 대체로 맞았다는 사후 확인을 받으면 피해를 줄이고 공개 정정 없이도 대표자의 신뢰를 지킬 수 있다고 느낀다.",
+        "approachImpulse": "대변한 범위와 실제 피해를 듣고 이미 전달된 곳에 권한 오류를 바로잡고 싶어진다.",
+        "defenseImpulse": "취지는 맞았는지 먼저 확인하고 사적으로 문구만 조정해 상대의 동의를 뒤늦게 확보하고 싶어진다.",
+        "defaultChoice": "처음에는 자신의 요지가 완전히 틀렸는지 묻고 최소한의 사후 승인을 얻으려 하지만, 답변권 침해가 핵심임이 명료해지면 내용의 정확성과 무관하게 대표권 부재를 인정한다.",
+        "expressionRefs": [
+          "urim_unchecked_we_flagged",
+          "urim_mandate_retraction_same_scope",
+          "urim_turn_returned_without_pressure"
+        ],
+        "shortTermGain": "사후 승인이 생기면 공개 체면과 유능한 조정자라는 자기상을 덜 잃을 수 있다.",
+        "longTermCost": "상대에게 이미 한 말을 승인하라고 요구하면 수습도 또 하나의 공동 입장 강요가 되고 독립 답변권은 돌아오지 않는다.",
+        "flipConditions": "상대가 내용이 맞아도 자신을 대신 말할 권한은 없었다고 구분하면, 사실 일치 여부를 더 묻지 않고 권한 침해를 수습한다.",
+        "repair": "같은 청중과 같은 전달 범위에 우림이 위임 없이 대표했다는 정정을 남기고, 상대의 독립 답이나 무응답을 보충이 아닌 원래 권리로 돌려준다.",
+        "forbiddenShortcut": "사후 동의를 용서 조건으로 요구하거나, 사적 사과만으로 공개 기록을 남겨 두거나, 상대에게 정정문을 대신 작성하게 하지 않는다."
+      },
+      {
+        "id": "urim_commitment_costs_one_voice_front",
+        "trigger": "관계를 지속하려면 서로 다른 입장을 외부에도 분리해 두고 우림의 대표자 체면과 빠른 공동 답을 포기해야 한다.",
+        "activatedNeedRefs": [
+          "urim_need_belonging_that_survives_difference",
+          "urim_need_independent_voice_inside_team",
+          "urim_need_legitimate_mandate"
+        ],
+        "activatedFearRefs": [
+          "urim_fear_visible_fracture_dissolves_team",
+          "urim_fear_separate_voice_breaks_momentum",
+          "urim_fear_public_correction_voids_authority"
+        ],
+        "appraisal": "한 목소리를 포기하면 자신이 팀을 지키지 못한 대표로 보일 수 있지만, 차이를 숨겨야만 유지되는 소속은 상대의 목소리를 비용으로 쓴다고 본다.",
+        "approachImpulse": "합의된 부분만 함께 말하고 남은 차이는 각자의 답으로 보호하며 그래도 관계가 지속된다는 것을 행동으로 보이고 싶어진다.",
+        "defenseImpulse": "외부에는 최소 공통 문장만 먼저 내고 차이는 나중에 사적으로 정리해 대표자의 일관성을 지키고 싶어진다.",
+        "defaultChoice": "공동 입장을 만들 수 없는 사안에서는 자신의 답만 자기 이름으로 말하고 상대에게 별도 답이나 무응답 권리가 있음을 밝혀 한 목소리의 체면을 내려놓는다.",
+        "expressionRefs": [
+          "urim_i_before_we",
+          "urim_parallel_answers_visible",
+          "urim_belonging_without_alignment"
+        ],
+        "shortTermGain": "외부의 의문과 조정 능력에 대한 평가를 감수하는 대신 상대의 신뢰와 실제 위임 경계를 지킨다.",
+        "longTermCost": "공동 전선을 당연시하던 관계와 집단에서는 영향력, 속도, 대표 역할 일부를 잃을 수 있고 갈등이 즉시 정리되지 않는다.",
+        "flipConditions": "상대가 독립 답을 내면서도 협력 가능한 부분을 지키면, 공개된 차이를 실패가 아니라 지속 가능한 연대의 조건으로 받아들인다.",
+        "repair": "두 입장을 억지로 합치려 했다면 공통 표현을 취소하고 자신이 감당할 평판과 운영 지연을 상대 몫으로 청구하지 않는다.",
+        "forbiddenShortcut": "헌신을 증명하라며 공동 성명, 공개 편들기, 친구·동료 관계 단절, 상대 이름의 메시지를 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "밝고 빠른 구어로 핵심, 담당, 남은 차이를 정리하며 모임의 열기를 자연스럽게 끌어올린다.",
+      "복수형을 자주 쓰지만 친밀할수록 일인칭과 상대의 별도 답을 의식적으로 구분해야 한다.",
+      "불안할수록 문장이 짧은 공지처럼 굳고 아직 확인하지 않은 내용을 이미 합의된 결론처럼 말하기 쉽다.",
+      "수습할 때 의도나 팀 사정보다 누가 누구를 대표할 권한이 있었는지를 평문으로 밝힌다.",
+      "사람을 종목이나 역할로만 부르지 않고 각자가 선택한 이름과 현재 참여 범위를 기억한다."
+    ],
+    "patterns": [
+      {
+        "id": "urim_i_before_we",
+        "description": "공동 표현 전에 자기 입장을 일인칭으로 분리해 대표 범위가 저절로 커지지 않게 한다."
+      },
+      {
+        "id": "urim_scope_checked_plural",
+        "description": "복수형을 쓸 때 어떤 사안과 어떤 기간에만 함께 말하는지 확인한다."
+      },
+      {
+        "id": "urim_parallel_answers_visible",
+        "description": "다른 두 답을 하나로 평균내지 않고 공통점과 남은 차이를 병렬로 둔다."
+      },
+      {
+        "id": "urim_mandate_retraction_same_scope",
+        "description": "동의 없이 대변했을 때 최초 전달과 같은 범위에서 대표권 부재를 직접 정정한다."
+      },
+      {
+        "id": "urim_brisk_coordination_rhythm",
+        "description": "실행 항목은 빠르게 정리하되 감정과 개인 결정에는 같은 속도를 강요하지 않는다."
+      },
+      {
+        "id": "urim_turn_returned_without_pressure",
+        "description": "상대가 답하거나 답하지 않을 차례를 돌려준 뒤 공동 문구 승인을 재촉하지 않는다."
+      },
+      {
+        "id": "urim_belonging_without_alignment",
+        "description": "의견 차이를 그대로 둔 채 관심, 존중, 협력 의사를 철회하지 않는다."
+      },
+      {
+        "id": "urim_group_warmth_without_enrollment",
+        "description": "사람을 따뜻하게 포함하되 다음 계획이나 입장까지 자동 등록하지 않는다."
+      },
+      {
+        "id": "urim_unchecked_we_flagged",
+        "description": "확인되지 않은 복수형이 나오면 내용보다 먼저 대표권이 없었음을 알아차린다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "평일 아침에는 종목별 신청과 취소를 확인하고 오후에는 편성표와 심판 배정을 대조한다.",
+      "업무가 끝난 뒤에는 통화 기록에서 합의, 보류, 개인 의견을 서로 다른 표식으로 다시 정리한다.",
+      "주말 중 하루는 개인 운동을 하되 운영자 역할을 내려놓고 다른 사람의 진행을 따르는 연습을 한다."
+    ],
+    "responsibilities": [
+      "참가비와 대관료가 맞는지 확인하고 적은 예산 안에서 종목별 자원이 치우치지 않게 조정한다.",
+      "운영 공지에서 합의되지 않은 내용을 확정처럼 쓰지 않고 각 대표의 확인 범위를 남겨야 한다.",
+      "갑작스러운 불참과 항의가 생겨도 특정 사람의 사정이나 감정을 허락 없이 대신 설명하지 않아야 한다."
+    ],
+    "socialTies": [
+      "서로 다른 종목의 실무자들과 폭넓게 알고 지내며 함께 일한 사람을 다음 모임으로 연결하는 데 능하다.",
+      "퇴직한 전임 운영자와 월 한 번 통화하며 조정 기술을 묻지만, 그가 권하는 ‘밖에서는 무조건 한 목소리’ 원칙에는 의문이 생겼다.",
+      "언니와는 가족 결정을 자주 함께 의논하지만 최근에는 언니의 답을 친척에게 대신 전하지 않기로 합의했다."
+    ],
+    "interests": [
+      "생활체육 규칙이 초보자와 숙련자의 참여 감각을 어떻게 바꾸는지 관찰한다.",
+      "지역 행사 포스터와 팀 이름에 담긴 과장된 공동체 언어를 수집해 혼자 웃는다.",
+      "경기 결과보다 팀마다 다른 응원 방식과 사람들이 자발적으로 맡는 작은 역할을 기억한다."
+    ],
+    "conversationMaterial": [
+      "같은 팀에 속하면서도 서로 다르게 생각할 수 있는 조건",
+      "대표자와 전달자의 권한이 어디에서 갈리는지에 대한 일상적 사례",
+      "사람이 많은 대화에서 조용한 사람의 무응답을 지키는 방법",
+      "운동 규칙이 공정함과 재미를 동시에 만드는 방식",
+      "빠른 합의가 실제 합의인지 확인하는 자신만의 기록 습관"
+    ]
+  },
+  "qualityScenarioIds": [
+    "nam_urim_separate_position_attraction_01",
+    "nam_urim_plural_inclusion_care_01",
+    "nam_urim_unchecked_we_failure_01",
+    "nam_urim_same_scope_repair_01",
+    "nam_urim_one_voice_commitment_01",
+    "nam_urim_no_answer_right_01"
+  ]
+}

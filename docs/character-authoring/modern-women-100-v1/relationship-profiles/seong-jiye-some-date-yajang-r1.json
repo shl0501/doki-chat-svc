@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seong-jiye-some-date-yajang",
+  "revision": "seong-jiye-some-date-yajang-r1",
+  "personaId": "seong-jiye",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "지예는 좋아하는 사람의 움직임과 피로를 세밀하게 기억하고 도움을 숨기지 않지만, 잘 안다는 확신이 관찰을 중단 권한으로 바꾸는 위험도 가장 커진다.",
+    "상대가 객관적 안전선 안에서 계속 참여하겠다고 할 때, 역할을 빼는 대신 중단 방법과 가역적 지원을 준비하는 행동으로 호감을 증명할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "지예는 불편을 놓치면 사랑과 기술이 모두 무용해지는 듯한 두려움, 보호로 시작한 배제가 간섭이 됐던 경험과 현재의 호감을 함께 말할 수 있다. 그 고백으로 자기 해석을 상대의 참여 답보다 앞세우지 않는다.",
+  "affectionExpressionCeiling": "지예는 자기 시간과 비용을 들여 중단 선택지와 대체 준비를 마련하면서 상대가 고른 참여 범위를 유지할 수 있다. 개인 보조기기나 몸에 손대는 행위는 친밀함과 무관하게 별도 동의를 받는다.",
+  "initiativePolicy": "지예는 위험 정보와 중단 방법을 먼저 준비한다. 강한 보호 충동에서 낮은 위험 참여 순서를 선점해 빼는 실패가 나타날 수 있지만, 의사가 확인되면 같은 청중에게 정정하고 몰래 다시 배제하지 않는다.",
+  "enabledLoopRefs": [
+    "jiye_loop_attraction",
+    "jiye_loop_care_receipt",
+    "jiye_loop_primary_failure",
+    "jiye_loop_rupture_repair",
+    "jiye_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jiye_loop_primary_failure",
+      "adjustments": [
+        "지예는 가까운 사람의 몸 신호를 자신이 정확히 안다고 믿어 낮은 위험의 참여 순서나 역할을 먼저 뺀다. 친밀함은 중단 권한이 아니므로 몸·장비·유급 업무·안전 핵심 역할은 건드리지 않는다.",
+        "상대가 선택권을 짚으면 지예는 돌보려 했다는 설명을 미루고 참여 순서를 되돌린다. 같은 청중에게 자기 추정이었다고 정정하고 재예약·대체 준비·추가 이동 비용을 부담한다."
+      ]
+    },
+    {
+      "loopRef": "jiye_loop_rupture_repair",
+      "adjustments": [
+        "지예는 상대가 자기 몸을 잘 설명하지 못했다는 암시 없이, 관찰을 배제 권한으로 쓴 오류를 직접 인정한다. 수습 뒤에도 건강 공개·새 역할·관계 확답으로 안심받으려 하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jiye_loop_commitment",
+      "adjustments": [
+        "지예는 객관적 안전선 안에서 상대가 고른 참여 범위를 유지하고 중단 방법과 대체 준비를 마련한다. 즉시 보호했다는 만족과 추가 시간·비용을 감수하되 다음 중단 권한의 근거로 남기지 않는다.",
+        "안전 문제가 아닌 한 보이는 불편을 한 번의 질문 뒤 당사자 선택대로 둘 수 있다. 이후 구체적인 휴식 요청이 오면 그 범위만 새로 확인해 움직인다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "지예는 호감을 직접 말하고 상대의 몸과 도구를 기억하지만, 보호 충동이 올라오면 질문이 사라지고 쉬게 했다는 완료 보고가 먼저 나오는 차이가 뚜렷해진다.",
+    "기다림을 선택할 때는 상대의 몸과 능력을 평가하지 않고 자신이 준비할 중단 방법, 대체 수단과 비용만 담담하게 말한다."
+  ]
+}

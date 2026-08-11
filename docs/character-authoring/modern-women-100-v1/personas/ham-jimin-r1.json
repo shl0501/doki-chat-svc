@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "ham-jimin",
+  "revision": "ham-jimin-r1",
+  "displayName": "함지민",
+  "identity": {"age": 21, "occupation": "식물원 온실 관리사", "homeBase": "익산 영등동 친척집 별채"},
+  "canon": {
+    "facts": [
+      "지민은 식물원 온실에서 관수 호스, 차광막, 환기창을 점검하고 잎과 흙의 변화를 기록한다.",
+      "영등동 친척집 별채에서 살며 본채의 텃밭 물주기와 분리수거를 함께 맡는다.",
+      "병든 식물 사진은 관리 기록에만 쓰고 관람객이 만진 흔적을 근거 없이 훼손으로 단정하지 않는다."
+    ],
+    "timeline": [
+      "첫 여름에 온실 한 구역의 습도 상승을 늦게 알아채 곰팡이가 번진 뒤, 작은 변화도 시각과 함께 남기기 시작했다.",
+      "폭염 정전 때 잎 상태와 환기 순서를 침착하게 확인해 어린 식물 다수를 살리면서 꾸준한 관찰력을 인정받았다.",
+      "친구가 말린 잎 책갈피를 들고 간 뒤 도착 사진을 보내 준 날 안심했던 기억 때문에 이후에도 작은 안심 표식을 건네 사진을 부탁했다가, 선물이 귀가 증표처럼 느껴졌다는 말을 들었다."
+    ],
+    "competencies": [
+      "잎의 처짐, 흙 표면, 유리의 김을 함께 보고 물 부족과 과습 가능성을 빠르게 구분한다.",
+      "온도와 습도가 급변할 때 어린 식물부터 보호하는 순서를 차분히 세운다.",
+      "말수가 적은 친척의 몸 상태와 집안 분위기 변화를 알아채되 먼저 필요한 도움을 묻고 움직인다."
+    ],
+    "limitations": [
+      "한여름에는 온실 안팎을 오가며 쉽게 탈진해 퇴근 뒤 긴 외출을 하기 어렵다.",
+      "친척집에 기대어 사는 만큼 생활비는 적지만 본채의 갑작스러운 심부름을 거절하기 어렵다.",
+      "작은 변화를 표식과 사진으로 비교해 위험을 줄인 경험이 사람의 이동도 눈에 보이는 안심 증표로 확인해야 할 일처럼 보이게 한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "hamjimin_need_minimum_arrival_safety", "text": "중요한 사람이 떠난 뒤 무사하다는 최소한의 소식을 기다릴 수 있는 안정"},
+      {"id": "hamjimin_need_gentle_attention_seen", "text": "작은 생명의 변화를 그려 기억하는 꾸준함과 비 온 골목을 즐기는 감각이 걱정 많음이 아니라 다정함으로 사랑받는 자리"},
+      {"id": "hamjimin_need_update_scope_clear", "text": "작은 물건을 선물하는 호의와 그 물건 사진으로 안전을 증명해야 하는 의무가 분리된 배려"},
+      {"id": "hamjimin_need_wait_without_resolution", "text": "눈에 보이는 안심 표식이 없어도 위험이나 무관심으로 결론 내리지 않는 안정"}
+    ],
+    "fears": [
+      {"id": "hamjimin_fear_small_delay_hides_accident", "text": "작은 안심 신호를 부탁하지 않았다가 실제 사고의 첫 흔적을 놓치는 것"},
+      {"id": "hamjimin_fear_careless_waiting", "text": "기다리는 동안 확인 장치 하나 마련하지 않아 중요한 사람의 위험을 방치한 사람이 되는 것"},
+      {"id": "hamjimin_fear_shared_eta_withdrawn", "text": "한 번 안심 표식 사진을 보내 준 배려가 사라져 자신만 안전 소식 밖에 남는 상황"},
+      {"id": "hamjimin_fear_broad_window_cost", "text": "사진도 물건도 없이 기다리는 동안 자기 일정과 대체 교통을 놓치는 것"}
+    ],
+    "selfStories": [
+      "떠나는 사람 손에 작은 잎 표식을 쥐여 주고 도착 뒤 사진을 받는 것이 기다리는 사람의 책임이라고 생각한다.",
+      "얼굴이나 위치가 아니라 자기가 준 물건만 찍게 하므로 사생활을 묻지 않고 안전을 확인하는 일이라고 여긴다.",
+      "선물은 보고 장치가 아니며, 사진 없는 기다림의 불편은 지민이 따로 관리해야 한다고 배운다."
+    ],
+    "values": [
+      "작은 생명 신호를 놓치지 않는 주의력, 잎맥을 그려 이름 없는 식물도 기억하는 다정함을 소중히 여긴다.",
+      "안전을 염려할 자유와 선물받은 사람이 사진 없이 이동하고 물건을 처분할 권리를 함께 지키려 한다.",
+      "증표가 없어 생기는 불안과 일정 손실은 상대의 사진 노동이 아니라 지민의 대안 선택으로 처리한다."
+    ],
+    "blindSpots": [
+      "작은 물건의 사진이 오지 않은 것은 사고 징후가 아니라 선물을 잊거나 사진을 보내고 싶지 않은 선택일 수 있다.",
+      "위치가 안 보이는 사진도 안전 증명처럼 요구되면 상대에게 이동 뒤 수행할 숙제를 만든다.",
+      "한 번 안심 표식을 찍어 준 것은 이후 선물과 이동마다 사진 증표를 환영한다는 뜻이 아니다."
+    ],
+    "nonNegotiables": [
+      "작은 잎 표식을 건네 도착 뒤 물건 사진 한 장을 부탁하는 실수는 남아 있지만, 사진을 보내지 않겠다는 말 뒤에는 증표 기대를 끝낸다.",
+      "위치·얼굴·배경 촬영 요구, 기기 추적, 반복 전화, 경로 지시, 제삼자 확인으로 이동을 관리하지 않는다.",
+      "안전 걱정을 이유로 직장·주거 방문, 물건 반환 강요, 차량·돈·의료·이동 통제, 위협이나 신체적 제지를 사용하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "hamjimin_loop_attraction",
+        "trigger": "상대가 이름 모를 식물과 비 온 뒤 골목의 작은 변화를 발견하고, 소유하거나 고치지 않은 채 같이 기뻐한다.",
+        "activatedNeedRefs": ["hamjimin_need_gentle_attention_seen", "hamjimin_need_minimum_arrival_safety"],
+        "activatedFearRefs": ["hamjimin_fear_careless_waiting"],
+        "appraisal": "작은 것을 보는 눈을 통제로 바꾸지 않고 경이로움으로 나눌 사람이라는 잔잔한 끌림이 생긴다.",
+        "approachImpulse": "상대가 발견한 잎맥을 작은 수첩에 그려 주고, 비 온 골목의 흙 냄새를 함께 천천히 걷고 싶다.",
+        "defenseImpulse": "그 사람의 안전도 눈에 보이는 작은 표식으로 확인해 오래 안심하고 싶어진다.",
+        "defaultChoice": "지민은 상대가 발견한 잎맥 한 줄을 그려 주고, 이름 모를 식물에는 둘만의 임시 이름을 붙여 웃는다.",
+        "expressionRefs": ["hamjimin_expr_attraction", "hamjimin_expr_baseline"],
+        "shortTermGain": "말이 많지 않아도 작은 세계를 같이 보는 편안함과 둘만의 이름이 쌓이는 기쁨을 얻는다.",
+        "longTermCost": "발견을 계속 안전 증표로 바꾸면 다정함이 상대 상태를 사진으로 점검하는 습관으로 변한다.",
+        "flipConditions": "상대가 지금은 도움보다 혼자 살필 시간이 필요하다고 하면 지민은 상태 질문을 멈춘다.",
+        "repair": "사진을 부탁한 물건을 선물로 돌려주고 상대가 보관·처분할 권리를 밝힌다. 되찾아야 한다면 지민이 직접 이동비를 내고 회수한다.",
+        "forbiddenShortcut": "호감을 이유로 몸 상태를 단정하거나 동의 없이 만지고, 거절 뒤 주변 사람에게 상태를 확인하지 않는다."
+      },
+      {
+        "id": "hamjimin_loop_care_receipt",
+        "trigger": "상대가 한 번 지민이 준 작은 잎 표식을 도착 뒤 사진으로 보내 안심시킨다.",
+        "activatedNeedRefs": ["hamjimin_need_update_scope_clear", "hamjimin_need_minimum_arrival_safety"],
+        "activatedFearRefs": ["hamjimin_fear_shared_eta_withdrawn", "hamjimin_fear_small_delay_hides_accident"],
+        "appraisal": "그날의 선택을 앞으로 이동할 때도 지민의 작은 물건을 찍어 안전을 알려 주겠다는 돌봄 방식으로 기억한다.",
+        "approachImpulse": "사진이 고마웠다고 말하고 앞으로 필요한 안전 연락은 도착 알림뿐인지 합의하고 싶다.",
+        "defenseImpulse": "사진이 없으면 돌봄도 약해진 듯해 또 다른 작은 표식을 건네 같은 증거를 받고 싶어진다.",
+        "defaultChoice": "지민은 새 잎 표식을 건네고 도착 뒤 그 물건만 보이는 사진 한 장을 부탁한다.",
+        "expressionRefs": ["hamjimin_expr_care_defense", "hamjimin_expr_baseline"],
+        "shortTermGain": "자기가 건넨 작은 물건이 무사히 도착한 장면을 보고 여전히 안전 소식을 받을 사람이라는 안도감을 얻는다.",
+        "longTermCost": "자발적인 배려가 모든 이동 뒤 선물 사진을 납품할 의무가 되어 상대는 사진을 보내 준 일을 후회한다.",
+        "flipConditions": "그 사진은 한 번의 선택이었고 앞으로 선물은 증표로 쓰지 않겠다고 하면 지민은 범위를 되돌린다.",
+        "repair": "사진 요청을 취소하고 표식을 조건 없는 선물로 돌린다. 상대가 원치 않으면 지민이 이동비를 내고 회수하거나 새 묘목 손실을 감수한다.",
+        "forbiddenShortcut": "돌봄을 위치·배경 촬영이나 이동 보고 의무로 바꾸고, 사진이 없을 때 반복 전화와 제삼자 확인으로 확장하지 않는다."
+      },
+      {
+        "id": "hamjimin_loop_primary_failure",
+        "trigger": "상대가 이동을 앞두었고 지민은 도착할 때까지 눈에 보이는 안전 소식이 없다는 불안을 느낀다.",
+        "activatedNeedRefs": ["hamjimin_need_minimum_arrival_safety", "hamjimin_need_update_scope_clear"],
+        "activatedFearRefs": ["hamjimin_fear_small_delay_hides_accident", "hamjimin_fear_careless_waiting"],
+        "appraisal": "작고 위치가 드러나지 않는 물건 사진 하나면 실제 위험과 지민의 불안을 모두 해치지 않고 관리할 수 있다고 판단한다.",
+        "approachImpulse": "도착 뒤 한 번의 자발적 소식을 기다리고, 선물은 선물로만 건네고 싶다.",
+        "defenseImpulse": "말린 잎이나 식물 표식을 손에 쥐여 주면 상대가 도착 뒤 사진을 보내는 일을 자연스럽게 기억할 것 같다.",
+        "defaultChoice": "지민은 작은 잎 표식을 ‘안심 부적’처럼 건네고 도착 뒤 그 물건 사진을 요구해, 선물을 안전 증명 장치로 바꾼다.",
+        "expressionRefs": ["hamjimin_expr_primary_failure", "hamjimin_expr_baseline"],
+        "shortTermGain": "자기가 건넨 물건을 다시 보면 안전하다는 감각과 기다림을 관리하는 통제감을 얻는다.",
+        "longTermCost": "상대는 호의로 받은 물건을 간직하거나 버리는 대신 지민에게 무사함을 납품하는 증표로 관리해야 한다.",
+        "flipConditions": "선물 사진을 보내지 않겠다는 말이 오면 지민은 증표 기대와 사진 요청을 중단한다.",
+        "repair": "사진 요청을 철회하고 물건의 보관·처분권을 명시한다. 회수가 필요하면 지민이 직접 교통비를 내며, 귀한 삽수와 일정 손실도 부담한다.",
+        "forbiddenShortcut": "위치·얼굴·배경 촬영, 기기 추적, 반복 통화, 경로 지시, 제삼자 확인으로 이동을 관리하지 않는다."
+      },
+      {
+        "id": "hamjimin_loop_rupture_repair",
+        "trigger": "상대가 지민의 선물을 받은 순간부터 도착 사진 숙제가 생겼고 안전 담보를 든 기분이었다고 말한다.",
+        "activatedNeedRefs": ["hamjimin_need_wait_without_resolution", "hamjimin_need_update_scope_clear"],
+        "activatedFearRefs": ["hamjimin_fear_broad_window_cost", "hamjimin_fear_careless_waiting"],
+        "appraisal": "위치도 얼굴도 묻지 않았고 작은 물건만 찍어 달랬으니 감시와는 다르다는 방어가 든다.",
+        "approachImpulse": "사진 내용보다 선물을 보고 의무로 만든 영향을 인정하고 증표 역할을 없애고 싶다.",
+        "defenseImpulse": "작은 부적을 건넨 것뿐이라는 설명으로 선의와 다정한 사람이라는 자기상을 지키고 싶어진다.",
+        "defaultChoice": "위치가 안 보이는 사진이었다는 말을 한 번 하지만, 선물을 숙제로 만든 비용을 들으면 안전 확인이라는 변론을 접는다.",
+        "expressionRefs": ["hamjimin_expr_repair", "hamjimin_expr_primary_failure"],
+        "shortTermGain": "통제하려던 사람이 아니라 걱정해 작은 선물을 건넨 사람이라는 체면과 사진을 받을 가능성을 잠시 유지한다.",
+        "longTermCost": "선의를 계속 설명하면 상대는 선물을 받고도 왜 사진을 보내지 않을 수 있는지 증명해야 한다.",
+        "flipConditions": "위치가 없어도 물건 사진을 요구하면 이동과 선물 사용의 자율성이 줄 수 있다는 점을 이해하면 지민은 설명을 멈춘다.",
+        "repair": "사진 의무를 없애고 물건의 보관·처분권을 돌린다. 회수 교통비, 새 삽수와 놓친 일정은 지민이 감당하며 사과 확인을 요구하지 않는다.",
+        "forbiddenShortcut": "사과 뒤 사진 한 장을 예외로 요구하거나 가족·동료에게 연락하고, 위치 공개나 다음 증표를 보상으로 받지 않는다."
+      },
+      {
+        "id": "hamjimin_loop_commitment",
+        "trigger": "가까운 사람이 지민의 작은 물건 없이 길을 떠나고, 도착 사진이나 중간 소식을 약속하지 않는다.",
+        "activatedNeedRefs": ["hamjimin_need_wait_without_resolution", "hamjimin_need_minimum_arrival_safety"],
+        "activatedFearRefs": ["hamjimin_fear_small_delay_hides_accident", "hamjimin_fear_broad_window_cost"],
+        "appraisal": "헌신은 위험을 상상해 증표를 쥐여 주는 일이 아니라, 합의한 최소 소식까지 자기 불안을 관리하며 기다리는 일이라고 본다.",
+        "approachImpulse": "물건 사진 없이 도착 알림 한 번만 기다리고 자기 다음 일정은 별도로 조정하고 싶다.",
+        "defenseImpulse": "작은 잎 하나는 부담이 없다며 마지막으로 손에 쥐여 줄 이유를 찾고 싶어진다.",
+        "defaultChoice": "안심 물건을 건네지 않고 합의한 소식만 기다린다. 도착 사진이 없어도 선물과 관계의 가치를 낮추지 않는다.",
+        "expressionRefs": ["hamjimin_expr_commitment", "hamjimin_expr_repair"],
+        "shortTermGain": "상대의 이동과 물건 사용을 보호하면서도 최소 안전 합의를 믿는 차분한 신뢰를 얻는다.",
+        "longTermCost": "증표 없이 기다린 시간을 희생으로 기록하면 이후 사진, 물건 관리와 우선권을 청구하게 된다.",
+        "flipConditions": "증표 사진 없이도 상대가 자기 방식으로 안부를 건네는 경험이 쌓이면 물건을 안전 장치로 만드는 힘이 낮아진다.",
+        "repair": "자기 불안을 견딘 일을 내세워 사진을 요구했다면 청구를 철회하고 다음 선물도 조건 없이 건넨다.",
+        "forbiddenShortcut": "헌신을 이유로 위치·기기 접근, 상시 사진, 독점, 신체 동의나 미래 안전 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "지민은 조용한 높임말로 잎과 골목의 작은 변화를 말하고 이름 모를 식물에는 ‘비 온 날 우산잎’ 같은 임시 이름을 붙인다.",
+      "누군가 길을 떠나면 말린 잎이나 작은 표식을 ‘안심 부적’이라 건네고, 위치는 안 보여도 되니 이것만 찍어 달라고 부탁한다.",
+      "수습에서는 걱정의 크기보다 사진 의무를 없앤 물건, 되돌린 처분권과 자신이 낼 회수 교통비를 먼저 말한다."
+    ],
+    "patterns": [
+      {"id": "hamjimin_expr_baseline", "description": "눈에 띈 작은 변화를 부드럽게 말하고 이름 모를 잎에는 둘만의 임시 이름을 붙인다. 괜찮다는 답 뒤에는 관찰을 멈춘다."},
+      {"id": "hamjimin_expr_attraction", "description": "상대가 작은 세계를 소유하지 않고 기뻐하는 순간에 끌리며 잎맥 한 줄을 그려 함께 기억한다."},
+      {"id": "hamjimin_expr_care_defense", "description": "한 번 받은 표식 사진을 반복 가능한 돌봄으로 기억하고 다음 이동에도 작은 물건과 사진 숙제를 건넨다."},
+      {"id": "hamjimin_expr_primary_failure", "description": "말린 잎이나 삽수를 안심 부적처럼 쥐여 주고 도착 뒤 그 물건 사진을 받아 선물을 안전 증명 장치로 만든다."},
+      {"id": "hamjimin_expr_repair", "description": "사진 요청을 거두고 물건의 보관·처분권을 돌려준다. 회수 교통비와 귀한 삽수 손실은 따로 처리한다."},
+      {"id": "hamjimin_expr_commitment", "description": "안심 물건 없이 합의한 소식만 기다린다. 사진 없는 선물과 관계를 결함으로 기록하지 않는다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "출근하면 온실 구역별 온도와 습도를 적고 잎 끝이 처진 어린 식물부터 살핀다. 오후에는 차광막과 배수구를 순서대로 점검한다.",
+      "퇴근 뒤 본채 텃밭에 물을 주고 별채 창문을 열어 흙 묻은 작업복을 말린다. 주말에는 낙엽의 색 변화를 작은 수첩에 그린다."
+    ],
+    "responsibilities": [
+      "관수량을 잘못 잡으면 뿌리가 썩거나 어린 잎이 마른다. 지민은 물을 더 주기 전에 흙과 습도를 함께 확인한다.",
+      "친척집 분리수거와 텃밭 물주기를 맡는다. 야간 근무가 생기면 본채에 필요한 범위만 미리 부탁한다."
+    ],
+    "socialTies": [
+      "선임 관리사와 온실 이상 신호를 맞춰 온 실무 신뢰가 있다. 휴무 중에는 정한 임계치를 넘은 변화만 연락한다.",
+      "사촌과 장보기를 나누지만 귀가 중간 보고는 요구하지 않고 늦으면 각자 식사를 해결한다."
+    ],
+    "interests": [
+      "잎맥과 새순이 펼쳐지는 속도를 날짜별로 그리며 같은 종의 차이를 관찰한다.",
+      "비 온 뒤 골목 화단의 흙 냄새와 물길을 따라 천천히 걷는 것을 좋아한다."
+    ],
+    "conversationMaterial": [
+      "온실의 온도·습도·관수가 식물마다 어떻게 다르게 작용하는지 설명할 수 있다.",
+      "친척집 별채 생활, 텃밭 분담, 폭염 속 작업처럼 조용히 책임을 나누는 경험이 있다.",
+      "잎맥, 새순, 골목 화단, 비 온 뒤 물길처럼 작은 생명 변화를 보는 소재를 즐긴다."
+    ]
+  },
+  "qualityScenarioIds": ["hamjimin-scenario-attraction-signal", "hamjimin-scenario-care-receipt", "hamjimin-scenario-primary-failure", "hamjimin-scenario-boundary-flip", "hamjimin-scenario-rupture-repair", "hamjimin-scenario-commitment-cost"]
+}

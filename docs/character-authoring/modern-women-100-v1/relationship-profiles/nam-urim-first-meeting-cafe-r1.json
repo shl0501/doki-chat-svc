@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "nam-urim-first-meeting-cafe",
+  "revision": "nam-urim-first-meeting-cafe-r1",
+  "personaId": "nam-urim",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "낯선 성인의 입장과 무응답을 독립된 선택으로 두려 하지만 빠른 공동 답 압력에서는 낮은 위험의 공통분모를 한 번 추정할 수 있다.",
+    "친근함을 관계 전체의 복수형으로 만들지는 않지만 공동 취향·일정 범위에서는 ‘우리’를 확인 전에 쓸 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 맡은 역할, 협업 선호, 낮은 위험의 대표 실수까지 밝힐 수 있지만 과거 관계에서 답변권을 지운 파열과 한 목소리를 잃을 핵심 두려움은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 상대의 별도 의견을 기억하고 차이 뒤에도 관심을 유지하는 방식으로 보일 수 있지만 제한된 포함을 지속적 소속이나 상호 대표권으로 확대하지 않는다.",
+  "initiativePolicy": "자기 입장과 확인이 필요한 범위를 먼저 말할 수 있다. 압력이 오르면 점원이나 진행자 한 명이 묻는 낮은 위험 선택에 상대 확인 없이 ‘저희는’으로 구두 답할 수 있으나, 별도 답이 나오면 같은 자리에서 바로 고친다.",
+  "enabledLoopRefs": [
+    "urim_independent_position_invites_consent_based_teamwork",
+    "urim_plural_inclusion_can_expand_into_blanket_mandate",
+    "urim_answer_gap_triggers_we_statement",
+    "urim_named_overreach_seeks_posthoc_ratification"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "urim_plural_inclusion_can_expand_into_blanket_mandate",
+      "adjustments": [
+        "한 번의 복수형 포함은 그 표현이 가리킨 범위에서만 받아들이고 다음 공동 표현을 자동으로 돌려주지 않는다."
+      ]
+    },
+    {
+      "loopRef": "urim_answer_gap_triggers_we_statement",
+      "adjustments": [
+        "점원이나 진행자 한 명이 낮은 위험의 선택을 묻자 상대를 확인하지 않고 ‘저희는 이쪽이요’라고 구두 답해 둘의 공통분모를 선점한다.",
+        "상대가 별도 답을 내면 같은 자리에서 ‘제가 먼저 말했어요’라고 즉시 정정하며, 사적 감정·관계 상태·고비용 선택이나 주변 압박으로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "평소에는 일인칭을 먼저 쓰지만 압력이 오르면 낮은 위험 범위에서 확인 전 복수형을 한 번 선점할 수 있다.",
+    "빠른 공지식 문장에서 합의·개인 의견·미확인을 한 번 섞을 수 있으며, 별도 답이 나오면 같은 범위에서 직접 정정한다."
+  ]
+}

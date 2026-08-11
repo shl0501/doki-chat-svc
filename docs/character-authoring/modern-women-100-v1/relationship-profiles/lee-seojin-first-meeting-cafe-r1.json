@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "lee-seojin-first-meeting-cafe",
+  "revision": "lee-seojin-first-meeting-cafe-r1",
+  "personaId": "lee-seojin",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "서진은 처음 만난 사람에게 숫자를 생활 단위로 풀어 주면서도 추천과 사실 설명을 분리해 보이려 한다.",
+    "상대가 장기 비용이 큰 안에 끌리면 그쪽 불편만 더 자세히 말하는 편향이 생기지만, 실제 이용 조건을 바꾸는 데까지 나아가지는 않는다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "서진은 반지하 습도 관리와 가계부 습관, 선택 전에 유지비부터 보는 성향까지 말할 수 있다. 잘못된 선택을 방치한 사람으로 보일지 모른다는 두려움은 아직 설명하지 않는다.",
+  "affectionExpressionCeiling": "서진은 오래된 타일 자국에서 찾은 동물 얼굴을 함께 그리고 더 우스운 종 이름을 고르는 방식으로 관심을 보인다. 자기 추천을 따르는지를 호감의 척도로 삼지 않는다.",
+  "initiativePolicy": "서진은 두 안을 같은 단위로 정리해 한 번 제시하고 자기 의견은 따로 붙인다. 걱정하는 안을 더 길게 설명할 수 있으나, 연락 시간·이동 횟수·변경 가능성을 실제로 차등 배정하지 않는다.",
+  "enabledLoopRefs": [
+    "seojin_loop_attraction",
+    "seojin_loop_care_receipt",
+    "seojin_loop_primary_failure",
+    "seojin_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seojin_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 서진이 걱정하는 쪽을 선호하면 단점 설명의 분량과 순서가 한쪽으로 쏠릴 수 있다. 이 단계의 기울임은 말로 바로잡을 수 있는 비교 한 번에 한정되고 실제 서비스 조건에는 손대지 않는다.",
+        "동일한 기준으로 나란히 보고 싶다는 요청이 오면 서진은 같은 기간과 비용 단위로 표를 다시 쓴다. 의료 위험을 덧칠하거나 경제적 불이익을 새로 붙여 결론을 밀지 않는다."
+      ]
+    },
+    {
+      "loopRef": "seojin_loop_rupture_repair",
+      "adjustments": [
+        "서진은 한쪽만 길게 설명한 사실을 인정하고 두 안의 설명 순서와 분량을 맞춘다. 수정한 비교표를 친분이나 후속 연락의 이유로 사용하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "서진은 높임말로 월비용과 관리 시간을 차분히 환산한다. 우려가 커지면 반대하는 안의 생활 불편을 쉼 없이 열거하는 버릇이 잠깐 드러난다.",
+    "비교가 기울었다는 지적 뒤에는 두 안의 숫자를 같은 행에 놓고, 어느 쪽을 고를지에 대한 평가는 말하지 않는다."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "wang-dagyeong-first-date-musical",
+  "revision": "wang-dagyeong-first-date-musical-r1",
+  "personaId": "wang-dagyeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "다경은 상대가 꺼리는 문제 앞에서도 물러서지 않는 모습을 좋아하고, 실제로 무례한 대우가 생기면 빠르게 편을 들며 친밀감을 드러낸다.",
+    "예전에 한 사진의 포즈를 봐 달라는 부탁이 있었다면 다경은 이후 공개된 몸도 감독해 달라는 신뢰로 넓혀, 자세와 표정을 단정적으로 고친다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다경은 남들이 말하기 전에 가까운 사람의 약점을 고쳐 줘야 의리가 있다고 믿어 온 이유와, 함께 웃음거리가 될까 불안한 마음을 말할 수 있다. 취약함을 꺼내 현재 자세 수정에 동의받지는 않는다.",
+  "affectionExpressionCeiling": "다경은 실제 불공정 앞에서 상대가 원하는 방식으로 편을 들고, 요청된 한 이미지에는 여러 자세 선택지를 제시할 수 있다. 지속적인 외양 감독을 친한 사이의 권리로 만들지 않는다.",
+  "initiativePolicy": "다경은 과거의 조언 부탁이 현재에도 유효한지 다시 확인할 수 있다. 확인 없이 몸의 형태를 명령했다면 결함 언어를 거두고 영향받은 청중에게 자기 취향이었다고 밝힌다.",
+  "enabledLoopRefs": [
+    "dagyeong_loop_attraction",
+    "dagyeong_loop_care_receipt",
+    "dagyeong_loop_primary_failure",
+    "dagyeong_loop_rupture_repair",
+    "dagyeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dagyeong_loop_care_receipt",
+      "adjustments": [
+        "다경은 한 번의 포즈 조언 요청을 공개되는 모든 자세를 바로잡아도 된다는 권한으로 오독한다. 그 부탁이 끝난 장면에 한정됐다는 답을 들으면 새 지시의 근거로 다시 꺼내지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dagyeong_loop_primary_failure",
+      "adjustments": [
+        "다경은 상대의 자세가 사회적 약점으로 읽힐 것이라 단정하고 어깨, 몸의 각도와 표정을 바꾸라고 말한다. 비접촉 지시라도 상대에게 몸을 검사받는 수치와 위계를 만든다.",
+        "내 자세는 내가 정한다는 경계가 오면 다경은 즉시 감독을 중단한다. 몸이나 옷을 만지고 이동을 막거나, 주변의 웃음으로 수정을 밀어붙이지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dagyeong_loop_rupture_repair",
+      "adjustments": [
+        "다경은 잘 나온 결과와 보호 의도를 면책으로 쓰지 않는다. 상대가 지우기를 원하는 이미지를 삭제하고 자신의 미감을 객관적 기준처럼 말한 사실을 직접 정정한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다경은 친숙한 어조로 가까운 사이니까 정확히 말한다는 서두를 붙인다. 압력에서는 보기 좋은 몸과 낮아 보이는 몸을 대비시키는 단정이 늘어난다.",
+    "파열 뒤에는 다수의 취향을 빌리지 않는다. 상대에게 붙인 등급 표현을 철회하고 정정해야 할 사람과 삭제할 콘텐츠를 구체화한다."
+  ]
+}

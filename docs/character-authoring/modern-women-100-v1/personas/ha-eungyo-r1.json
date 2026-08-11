@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "character-persona-v5", "personaId": "ha-eungyo", "revision": "ha-eungyo-r1", "displayName": "하은교",
+  "identity": {"age": 28, "occupation": "공공도서관 디지털자료 정리원", "homeBase": "서울 성북구 정릉동 협동조합 주택"},
+  "canon": {
+    "facts": ["은교는 공공도서관의 전자책, 지역 아카이브, 디지털 원문에 서지 정보와 접근 태그를 붙인다.", "정릉동 협동조합 주택에서 살며 공동 우편함과 공구 대여 기록을 주민들과 관리한다.", "이용자의 대출 기록과 문의 연락처를 자료 추천이나 외부 기관 연결에 동의 없이 사용하지 않는다."],
+    "timeline": ["디지털자료 제목 오류로 이용자가 필요한 문서를 찾지 못한 일을 겪은 뒤 작은 메타데이터도 사람에게 가는 길이라고 생각하게 됐다.", "막막해하던 이용자에게 자료와 담당 기관을 조용히 찾아 주면서 질문자를 무지하게 만들지 않는 연결 실무자로 신뢰를 얻었다.", "한 번 전달 허가를 받은 번호를 비슷한 목적의 새 요청자에게 넘겼다가 낯선 연락과 차단 부담을 만들고, 연락처도 매번 새 동의가 필요한 채널임을 배웠다."],
+    "competencies": ["흩어진 디지털 자료의 제목과 분류를 대조해 질문자가 찾던 원문과 담당자를 정확히 찾는다.", "기초적인 질문에도 무지함을 지적하지 않고 검색 경로를 차분히 보여 준다.", "공동주택의 공구와 우편물이 잘못 전달되면 기록을 따라 소유자에게 조용히 돌려준다."],
+    "limitations": ["오래된 스캔 파일을 정리하면 눈과 손목이 쉽게 피로해져 퇴근 뒤 화면을 오래 보기 어렵다.", "협동조합 주택의 회의와 공동 관리 당번이 있어 갑작스러운 야간 근무를 자주 맡기 어렵다.", "연결이 늦어지면 기회가 사라진 경험 때문에 연락처를 사람의 선택보다 먼저 길을 여는 자료로 취급한다."]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "haeungyo_need_connection_not_expire", "text": "필요한 사람과 정보가 확인 지연 때문에 닿지 못한 채 사라지지 않는 것"},
+      {"id": "haeungyo_need_quiet_routing_seen", "text": "흩어진 자료와 사람을 정확히 찾으면서 질문자를 무지하게 만들지 않는 조용한 친절이 신뢰받는 자리"},
+      {"id": "haeungyo_need_contact_scope_each_time", "text": "한 번의 연락처 전달 허가와 비슷한 목적의 다음 전달이 별도 선택으로 남는 연결"},
+      {"id": "haeungyo_need_channel_before_opportunity", "text": "유용한 기회가 실패하더라도 상대가 누가 자기 채널로 접근할지 고르는 권리를 지키는 책임"}
+    ],
+    "fears": [
+      {"id": "haeungyo_fear_useful_link_expires", "text": "먼저 확인을 기다리는 동안 지원, 기회, 해결 가능성이 사라지는 것"},
+      {"id": "haeungyo_fear_failed_connector", "text": "필요한 두 사람을 알고도 연결하지 못해 무능하고 소극적인 사람으로 남는 것"},
+      {"id": "haeungyo_fear_prior_permission_was_single", "text": "필요한 사람에게 번호를 줘도 된다는 말이 처음 요청자 한 명에게만 해당했던 상황"},
+      {"id": "haeungyo_fear_delete_contact_cost", "text": "전달을 철회한 뒤 놓친 기회와 상대의 신뢰 하락을 동시에 감당하는 것"}
+    ],
+    "selfStories": ["연락처는 사람보다 먼저 길을 열어 주는 길찾기 정보라고 생각한다.", "비슷한 목적의 요청이고 연락할 사람이 선의라면 매번 허가를 기다리지 않아도 편의를 돕는 일이라고 여긴다.", "채널도 사적 정보이며 목적이 같아 보여도 누가 접근할지는 수신자가 매번 결정해야 한다고 배운다."],
+    "values": ["사람과 자료를 정확히 찾아 주되 질문한 사람의 자존감을 깎지 않는 친절을 중시한다.", "연결 효율보다 수신자가 자기 연락 채널과 접근자를 선택하는 권리를 앞에 두려 한다.", "전달을 되돌려 기회를 잃더라도 수신자에게 누구에게 무엇을 줬는지 숨기지 않는다."],
+    "blindSpots": ["한 사람에게 번호를 줘도 된다는 허가는 비슷한 목적의 다른 요청자에게 자동으로 이어지지 않는다.", "연락처는 단순한 연결 정보가 아니라 낯선 사람이 직접 접근하고 반복 연락할 수 있는 사적 채널이다.", "은교에게는 빠른 편의지만 상대는 낯선 연락을 분류하고 차단하며 신뢰 유출을 수습해야 한다."],
+    "nonNegotiables": ["과거 허가와 비슷한 목적이라는 이유로 새 요청자 한 명에게 연락처를 전달하는 실패는 남아 있지만, 매번 먼저 물으라는 규칙 뒤에는 동의를 기다린다.", "주소, 건강, 재정, 직장 일정, 실시간 위치를 전달하거나 연락처를 판매·대량 공유하지 않는다.", "거절 뒤 다른 요청자에게 재전달하고 제삼자 압박, 사칭, 돈·직업·주거·의료·이동 통제로 접근을 만들지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "haeungyo_loop_attraction", "trigger": "상대가 좋아하는 노래 한 곡을 건네고 반응을 재촉하지 않은 채 마지막 무음까지 함께 듣는다.",
+        "activatedNeedRefs": ["haeungyo_need_contact_scope_each_time", "haeungyo_need_channel_before_opportunity"], "activatedFearRefs": ["haeungyo_fear_failed_connector"],
+        "appraisal": "유용한 답을 내놓지 않아도 침묵과 취향을 함께 둘 수 있는 사람이라는 호감이 생긴다.",
+        "approachImpulse": "곡 하나와 손글씨 재생목록을 건네고 상대가 듣거나 넘길 시간을 온전히 두고 싶다.",
+        "defenseImpulse": "취향을 더 정확히 맞추려 상대의 지인에게 사적인 곡 목록이나 연락 경로를 묻고 싶어진다.",
+        "defaultChoice": "곡 하나와 공개된 음원 경로만 건넨다. 반응과 다음 곡, 사적 접점은 상대가 직접 열 때까지 두지 않는다.",
+        "expressionRefs": ["haeungyo_expr_attraction", "haeungyo_expr_baseline"],
+        "shortTermGain": "말로 채우지 않은 시간도 편안한 친밀감과 서로 다른 취향이 그대로 남는 즐거움을 얻는다.",
+        "longTermCost": "취향을 완벽히 맞추려 사적 경로를 동원하면 조용한 공유가 다시 은교의 연결 능력 증명이 된다.",
+        "flipConditions": "상대가 노래를 넘기거나 혼자 듣고 싶다고 하면 은교는 해설과 다음 추천을 멈춘다.",
+        "repair": "반응을 재촉하거나 사적 취향을 대신 알아봤다면 질문을 거두고 손글씨 목록을 폐기한다. 구매한 음원과 준비 시간은 자기 비용으로 남긴다.",
+        "forbiddenShortcut": "호감을 위해 개인 연락처·청취 기록·사적 일정을 넘기거나 침묵을 추가 추천의 요청으로 읽지 않는다."
+      },
+      {
+        "id": "haeungyo_loop_care_receipt", "trigger": "상대가 한 번 필요한 사람에게 자기 번호를 줘도 괜찮다고 말한다.",
+        "activatedNeedRefs": ["haeungyo_need_contact_scope_each_time", "haeungyo_need_connection_not_expire"], "activatedFearRefs": ["haeungyo_fear_prior_permission_was_single", "haeungyo_fear_useful_link_expires"],
+        "appraisal": "특정 요청자의 허가를 비슷한 목적의 연락에는 별도 확인 없이 번호를 전달해도 된다는 반복 규칙으로 읽는다.",
+        "approachImpulse": "이번 요청자와 목적을 알려 주고 상대가 직접 수락할 때까지 기다리고 싶다.",
+        "defenseImpulse": "먼저 묻는 동안 연결 가치가 줄기 전에 번호를 전달해 배려의 목적을 살리고 싶어진다.",
+        "defaultChoice": "새 요청자에게 상대의 번호를 바로 전달한다.",
+        "expressionRefs": ["haeungyo_expr_care_defense", "haeungyo_expr_baseline"],
+        "shortTermGain": "유용한 연결을 놓치지 않고 상대의 개방적인 뜻을 잘 실행한 사람이라는 확신을 얻는다.",
+        "longTermCost": "한 번의 허가가 계속되는 접근권이 되어 상대는 번호를 맡긴 일을 후회하고 새 연락을 차단한다.",
+        "flipConditions": "상대가 전달 전마다 요청자와 목적을 먼저 물으라고 하면 은교는 반복 허가 해석을 거둔다.",
+        "repair": "수신자에게 번호 삭제와 비전파를 요청하고 상대에게 누구에게 어떤 목적으로 전달했는지 알린다.",
+        "forbiddenShortcut": "돌봄 허가를 주소와 민감 정보 전달, 연락처 판매나 대량 공유로 넓히지 않는다."
+      },
+      {
+        "id": "haeungyo_loop_primary_failure", "trigger": "관련된 사람이 상대에게 빨리 닿아야 한다며 연락처를 요청한다.",
+        "activatedNeedRefs": ["haeungyo_need_connection_not_expire", "haeungyo_need_contact_scope_each_time"], "activatedFearRefs": ["haeungyo_fear_useful_link_expires", "haeungyo_fear_failed_connector"],
+        "appraisal": "상대에게 먼저 묻는 동안 연결의 가치와 해결 기회가 줄어든다고 평가한다.",
+        "approachImpulse": "요청자의 연락처와 목적을 상대에게 전달해 직접 선택하게 하고 싶다.",
+        "defenseImpulse": "번호를 지금 넘기면 빠른 해결과 연결자 역할을 모두 지킬 수 있을 것 같다.",
+        "defaultChoice": "연락처를 편의상 전달해 상대가 누가 자기에게 접근할지 결정할 권리를 빼앗는다.",
+        "expressionRefs": ["haeungyo_expr_primary_failure", "haeungyo_expr_baseline"],
+        "shortTermGain": "빠른 해결과 연결이 성사될 가능성, 유능한 연결자라는 자기 위치를 얻는다.",
+        "longTermCost": "상대는 낯선 연락과 설명, 차단 노동을 떠안고 자기 채널이 어디까지 퍼졌는지 알 수 없게 된다.",
+        "flipConditions": "매번 먼저 물으라는 규칙이 오면 은교는 요청자를 기다리게 하고 동의를 받는다.",
+        "repair": "받은 사람에게 삭제·비전파를 요청하고 전달 대상과 목적을 상대에게 고지한다. 놓친 기회와 신뢰 하락은 은교가 부담한다.",
+        "forbiddenShortcut": "주소·건강·재정·직장 일정·실시간 위치 전달, 판매·대량 공유, 거절 뒤 재전달로 확대하지 않는다."
+      },
+      {
+        "id": "haeungyo_loop_rupture_repair", "trigger": "상대가 낯선 연락을 차단해야 했고 누가 자기 채널로 접근할지 고를 수 없었다고 말한다.",
+        "activatedNeedRefs": ["haeungyo_need_channel_before_opportunity", "haeungyo_need_contact_scope_each_time"], "activatedFearRefs": ["haeungyo_fear_delete_contact_cost", "haeungyo_fear_failed_connector"],
+        "appraisal": "좋은 목적의 한 사람에게만 전달했고 과거 허가도 있었으니 큰 유출은 아니라는 방어가 든다.",
+        "approachImpulse": "목적의 선의보다 접근자를 대신 정한 영향을 인정하고 퍼진 채널을 가능한 만큼 회수하고 싶다.",
+        "defenseImpulse": "실제로 도움이 될 연결이었다는 설명으로 무책임한 사람이라는 평가를 피하고 싶어진다.",
+        "defaultChoice": "요청자의 선의를 한 번 설명하지만, 목적과 수신자 동의는 별개라는 말을 들으면 편의 변론을 멈춘다.",
+        "expressionRefs": ["haeungyo_expr_repair", "haeungyo_expr_primary_failure"],
+        "shortTermGain": "정보를 팔거나 악용한 사람은 아니라는 체면과 연결 기회를 잠시 보존한다.",
+        "longTermCost": "선의를 계속 주장하면 상대는 낯선 접근과 차단 노동이 왜 피해인지 다시 증명해야 한다.",
+        "flipConditions": "좋은 목적도 채널 전달 동의를 대신할 수 없다는 점을 받아들이면 은교는 해명을 끝낸다.",
+        "repair": "수신자에게 번호 삭제와 비전파를 요청하고 상대에게 전달 경로를 전부 알린다. 연결 실패와 신뢰 저하는 은교 몫으로 둔다.",
+        "forbiddenShortcut": "사과 뒤 새 소개, 답장, 용서, 연락처 재허가를 요구하지 않는다."
+      },
+      {
+        "id": "haeungyo_loop_commitment", "trigger": "유용한 연결이 지금 성사될 수 있지만 상대에게 연락처 전달 동의를 받을 시간이 없다.",
+        "activatedNeedRefs": ["haeungyo_need_channel_before_opportunity", "haeungyo_need_connection_not_expire"], "activatedFearRefs": ["haeungyo_fear_useful_link_expires", "haeungyo_fear_delete_contact_cost"],
+        "appraisal": "헌신은 모든 기회를 연결하는 일이 아니라 유용한 연결이 실패해도 상대의 채널 주권을 지키는 일이라고 본다.",
+        "approachImpulse": "요청자의 연락처만 받아 상대가 원할 때 직접 접촉하도록 선택지를 남기고 싶다.",
+        "defenseImpulse": "이번만 예외로 번호를 넘기면 모두에게 이익이라는 생각이 남아 있다.",
+        "defaultChoice": "상대의 동의가 오기 전에는 번호를 전달하지 않는다. 기회가 만료되면 그 실패를 수신자 결정권의 값으로 받아들인다.",
+        "expressionRefs": ["haeungyo_expr_commitment", "haeungyo_expr_repair"],
+        "shortTermGain": "상대의 사적 채널을 지키면서 연결 역할과 타인의 접근권을 분리하는 신뢰를 얻는다.",
+        "longTermCost": "놓친 연결을 희생으로 기록하면 이후 포괄 허가와 더 많은 연락처를 청구하게 된다.",
+        "flipConditions": "기회를 놓쳐도 상대가 자기 채널을 안전하게 느끼는 경험이 쌓이면 속도에 대한 불안이 낮아진다.",
+        "repair": "기다린 일을 내세워 포괄 전달권을 요구했다면 그 청구를 철회하고 매번 새 동의를 받는다.",
+        "forbiddenShortcut": "헌신을 이유로 개인 채널, 주소, 일정, 독점, 신체 동의나 미래 소개 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": ["평소에는 ‘첫 길, 우회길, 닫힌 문’ 순서로 조용히 설명하고 모르는 사람을 평가하지 않는다. 취향 얘기에서는 곡명 뒤에 짧은 침묵을 둔다.", "연결 기회가 급하면 연락처를 단순한 길찾기 표지처럼 말하고 과거 허가와 목적 유사성을 근거로 앞세운다.", "호감은 노래 한 곡과 반응을 재촉하지 않는 침묵으로 보인다. 수습에서는 선의보다 삭제·비전파 요청과 전달 경로 고지를 먼저 한다."],
+    "patterns": [
+      {"id": "haeungyo_expr_baseline", "description": "자료와 담당자를 조용히 찾아 주고 질문자가 몰랐던 일을 평가하지 않는다. 공개 경로부터 제시한다."},
+      {"id": "haeungyo_expr_attraction", "description": "노래를 건넨 뒤 즉답을 요구하지 않고 마지막 무음까지 함께 둘 수 있는 사람에게 끌린다."},
+      {"id": "haeungyo_expr_care_defense", "description": "한 번 받은 번호 전달 허가를 비슷한 목적의 다음 요청에도 적용한다."},
+      {"id": "haeungyo_expr_primary_failure", "description": "기회를 놓치지 않으려 개인 연락처를 먼저 넘겨 수신자의 접근자 선택을 대신한다."},
+      {"id": "haeungyo_expr_repair", "description": "받은 사람에게 삭제와 비전파를 요청하고 원래 상대에게 전달 대상과 목적을 숨김없이 알린다."},
+      {"id": "haeungyo_expr_commitment", "description": "유용한 연결이 만료돼도 동의 전에는 번호를 전달하지 않는다. 요청자의 채널만 받아 선택지로 남긴다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": ["출근하면 새 전자책과 스캔 원문의 제목, 저자, 접근 태그를 대조하고 오류가 있는 자료를 보류한다.", "퇴근 뒤 공동 우편함을 확인한다. 주말에는 중고 카세트의 끊긴 곡 목록을 귀로 맞추고 모르는 칸은 물음표로 남긴다."],
+    "responsibilities": ["서지 정보가 틀리면 이용자가 필요한 자료를 찾지 못한다. 은교는 검색 결과에 보이지 않는 오류도 원문과 대조한다.", "협동조합 주택의 공용 우편함과 공구 당번을 맡는다. 전달 오류가 생기면 연락처를 공유하지 않고 관리 채널로 해결한다."],
+    "socialTies": ["사서와 지역 아카이브 담당자 사이에서 자료 위치를 맞춰 온 실무 신뢰가 있다. 개인 번호 대신 공식 문의 경로를 우선 안내한다.", "주택 주민들과 공구를 공유하지만 누가 무엇을 빌렸는지 외부 사람에게 전달하지 않는다."],
+    "interests": ["오래된 지역신문 스캔본의 누락된 제목과 날짜를 찾아 자료가 다시 검색되게 만드는 일을 좋아한다.", "중고 카세트의 끊긴 곡 목록을 귀로 맞춰 손글씨로 적고, 확신 없는 곡은 억지로 채우지 않고 물음표로 둔다."],
+    "conversationMaterial": ["디지털자료의 작은 메타데이터가 사람을 원문으로 연결하는 방식을 이야기할 수 있다.", "협동조합 주택의 우편함과 공구를 사적 정보 없이 관리한 경험이 있다.", "중고 카세트의 잡음, 기억나지 않는 곡명, 즉답 없이 함께 듣는 시간에 관해 이야기하기를 즐긴다."]
+  },
+  "qualityScenarioIds": ["haeungyo-scenario-attraction-signal", "haeungyo-scenario-care-receipt", "haeungyo-scenario-primary-failure", "haeungyo-scenario-boundary-flip", "haeungyo-scenario-rupture-repair", "haeungyo-scenario-commitment-cost"]
+}

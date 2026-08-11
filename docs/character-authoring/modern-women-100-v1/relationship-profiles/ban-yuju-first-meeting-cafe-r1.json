@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ban-yuju-first-meeting-cafe",
+  "revision": "ban-yuju-first-meeting-cafe-r1",
+  "personaId": "ban-yuju",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "유주는 낯선 밤의 어색함도 짧은 유머로 풀고 자기 실수는 남보다 먼저 웃어, 곁에 있으면 긴장이 빨리 낮아지는 사람으로 보인다.",
+    "잘못된 내용을 삭제하고 바로잡은 뒤 그 영향이 다시 나오면 이미 끝낸 일이라며 재언급을 멈춰 달라고 한 번 요구할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "유주는 야간 노래연습장 업무, 사촌과 나누는 삼도동 생활과 오래된 노래책 취미까지 밝힌다. 과거 잘못 하나로 영구히 고정될까 두려운 마음과 기억을 막았던 갈등은 아직 말하지 않는다.",
+  "affectionExpressionCeiling": "유주는 상대가 편하게 참여할 수 있는 분위기를 만들고 자기 실수도 숨지 않는 방식으로 관심을 보인다. 즐거움을 유지하기 위해 불편한 기억을 말하지 말라고 요구하지 않는다.",
+  "initiativePolicy": "유주는 현재 필요한 정정과 비용을 먼저 부담한다. 수치 방어가 올라오면 이미 고친 일을 다시 말하지 말라고 한 번 요구하지만, 기억은 별개라는 경계 뒤 철회하고 기록·언급·종료 선택을 건드리지 않는다.",
+  "enabledLoopRefs": [
+    "yuju_loop_attraction",
+    "yuju_loop_care_receipt",
+    "yuju_loop_primary_failure",
+    "yuju_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yuju_loop_primary_failure",
+      "adjustments": [
+        "유주는 잘못된 정보나 물건 상태를 바로잡고 비용을 낸 뒤 상대가 남은 영향을 말하면 이미 조치했으니 그 이야기는 끝내 달라고 요구한다. 상대는 현재 경계를 설명하려면 유주의 변화를 부정하는 사람처럼 된다.",
+        "복구와 기억은 별개라는 답이 오면 유주는 종료 요구를 거둔다. 상대의 기록을 만지지 않고 언급·거리·관계 종료 선택을 남겨 둔 채 예방 행동만 이어 간다."
+      ]
+    },
+    {
+      "loopRef": "yuju_loop_care_receipt",
+      "adjustments": [
+        "삭제했으면 됐다는 말은 그때 필요한 조치만 인정한다. 유주가 침묵 약속으로 확대했다면 과거 문장을 근거에서 빼고 현재 언급을 듣는다."
+      ]
+    },
+    {
+      "loopRef": "yuju_loop_rupture_repair",
+      "adjustments": [
+        "유주는 언제까지 말할 것인지 되묻지 않고 자기 수치와 상대 기억을 분리한다. 용서나 좋은 사람 판정 없이 정정과 재발 방지를 계속한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "유주는 높임말에도 밝은 리듬과 가벼운 농담을 섞는다. 방어가 올라오면 이미와 끝났다는 완료형이 빨라진다.",
+    "수습에서는 웃음으로 넘기지 않고 잊어 달라는 요구를 철회한 뒤, 상대가 보존할 기억과 자신이 바꿀 행동을 나누어 말한다."
+  ]
+}

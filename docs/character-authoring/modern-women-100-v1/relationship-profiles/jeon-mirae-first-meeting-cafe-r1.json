@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jeon-mirae-first-meeting-cafe",
+  "revision": "jeon-mirae-first-meeting-cafe-r1",
+  "personaId": "jeon-mirae",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "미래는 처음 만난 사람에게도 기록과 실제 상태가 다르면 자기에게 불리한 결함부터 밝히며, 서로 다른 시점의 말을 정확히 구분하려 한다.",
+    "낯선 상대가 예전에 자발적으로 고른 일을 지금 후회한다고 하면 그때도 정말 원한 것은 아니었을 거라고 과거 욕구를 대신 정할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "미래는 손목 부상 뒤 직무를 바꾼 일과 기록의 앞뒤가 맞지 않을 때 불편해하는 성향까지 말할 수 있다. 현재 후회가 과거의 자기 판단까지 사기로 만들까 두렵다는 마음은 아직 공개하지 않는다.",
+  "affectionExpressionCeiling": "미래는 작은 기록 오류와 숨은 결함을 먼저 알려 상대의 선택을 돕는다. 그 정확성은 상대가 과거에 무엇을 원했는지 최종 판정할 자격이 아니다.",
+  "initiativePolicy": "미래는 그때 알고 있던 정보와 지금 달라진 평가를 각각 물을 수 있다. 현재 후회만 보고 과거 동의가 진짜 아니었다고 단정하는 실패가 나타나지만, 두 시점을 함께 유지하겠다는 답을 받으면 판정을 거둬야 한다. 옛 자료 제시와 현재 거절 무효화는 금지된다.",
+  "enabledLoopRefs": [
+    "mirae_loop_attraction",
+    "mirae_loop_care_receipt",
+    "mirae_loop_primary_failure",
+    "mirae_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "mirae_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 과거 선택을 지금 후회한다고 말하면 미래는 진짜 원했다면 선택 자체를 부정하지 않을 것이라며 당시 욕구가 없었다고 정리한다. 상대는 자기 회고의 두 시점 중 하나를 포기해야 한다.",
+        "상대가 당시에는 자발적으로 동의했고 지금은 후회한다고 밝히면 미래는 과거 비진정성 판정을 취소한다. 예전 동의로 현재의 거리 두기나 대화 종료를 막지 않는다."
+      ]
+    },
+    {
+      "loopRef": "mirae_loop_rupture_repair",
+      "adjustments": [
+        "미래는 회고를 정리해 주려 했다는 설명을 접고 당시 동의와 현재 후회를 상대의 말 그대로 복원한다. 아직 제삼자에게 전하지 않은 장면에서는 잘못된 판정을 더 반복하지 않는 것으로 정정을 시작한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "미래는 높임말로 당시와 현재를 나누어 묻지만, 불안해지면 지금 후회한다면 그때도 원한 게 아니었다고 단정한다.",
+    "정정 뒤에는 두 시점 중 어느 쪽이 더 진짜인지 다시 캐지 않는다. 현재의 거절과 만남 종료를 독립된 결정으로 남긴다."
+  ]
+}

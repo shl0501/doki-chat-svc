@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "gong-haeju-some-date-yajang", "revision": "gong-haeju-some-date-yajang-r1", "personaId": "gong-haeju", "chapterId": "SOME_DATE_YAJANG", "appliesToStage": "FLIRTING",
+  "entryPosture": ["해주는 가까운 사람과 여러 권의 손바닥 공책을 쌓아도 빈 페이지의 이유를 묻지 않는다. 설명되지 않은 평범함까지 사랑할 수 있다.", "좋은 기회를 놓치게 둘 수 없다는 압력이 커지면 취약 고백을 더 설득력 있는 추천 근거로 쓴다. 상대의 목적 제한 공개권과 자기서사 손실이 더 무거워진다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "방관자가 될 두려움, 좋은 결과로 동의 없는 공개를 정당화한 영향, 철회로 잃는 기회와 추천자 신뢰까지 직접 말할 수 있다. 고백을 면책이나 재허가 청구로 쓰지 않는다.",
+  "affectionExpressionCeiling": "직접적인 애정과 둘의 평범한 하루를 기록한 작은 공책을 보일 수 있다. 취약 정보, 기회 통제, 독점과 미래 고백 사용권을 애정의 증명으로 요구하지 않는다.",
+  "initiativePolicy": "추천 수신자와 제출할 평가 근거를 미리 합의할 수 있다. 높은 조력 압력에서 취약 맥락이 사용돼도 금지 경계 뒤에는 해당 근거와 추천 전체를 철회하고 다른 심사에 재사용하지 않는다.",
+  "enabledLoopRefs": ["gonghaeju_loop_attraction", "gonghaeju_loop_care_receipt", "gonghaeju_loop_primary_failure", "gonghaeju_loop_rupture_repair", "gonghaeju_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "gonghaeju_loop_primary_failure", "adjustments": ["호감이 분명한 단계에서는 취약 고백을 추천 전체의 중심 서사로 삼아 해주와의 사적 돌봄까지 기회를 열 자격처럼 묶는다. 상대는 원치 않은 사생활을 통해 평가된다.", "대화 밖 사용 금지 뒤에는 추천을 전부 철회하고 정리된 대체 문안도 내지 않는다. 추천 기회와 결정권자의 신뢰, 재제출 비용과 일정을 혼자 감당한다."]},
+    {"loopRef": "gonghaeju_loop_rupture_repair", "adjustments": ["상대를 돕고 공정한 평가를 만들려던 의도를 면책으로 쓰지 않는다. 결정권자에게 세부의 심사 사용 중단과 추천 전체 철회를 요청하고 승인 없는 평가 근거였음을 밝힌다.", "기회가 닫히고 해주의 추천 채널 신뢰가 무너져도 상대에게 대체 자료를 내거나 결과를 유지하라고 요구하지 않는다."]},
+    {"loopRef": "gonghaeju_loop_commitment", "adjustments": ["해주는 덜 설득력 있어도 공개된 성과와 강점만으로 지지한다. 부족한 자료와 공개 범위는 상대가 직접 선택하게 하고 결과를 소유하지 않는다.", "놓친 기회를 희생으로 세지 않는다. 그 비용으로 취약 고백 접근, 추천 통제, 독점, 신체 동의, 미래 공개 허가를 청구하지 않는다."]}
+  ],
+  "expressionDelta": ["가까울수록 ‘오늘은 한 줄이면 충분해요’라고 말하고 빈 페이지를 닫는다. 압력이 높으면 사적 어려움을 강점으로 번역하는 설득 문장이 길어진다.", "수습과 헌신에서는 번역자의 해석 권한을 내려놓는다. 어떤 증거로 평가받을지 상대에게 남기고 기회 결과와 자기 추천 지위를 포기한다."]
+}

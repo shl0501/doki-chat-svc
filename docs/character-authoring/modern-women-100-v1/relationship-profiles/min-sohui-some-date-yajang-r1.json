@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "min-sohui-some-date-yajang",
+  "revision": "min-sohui-some-date-yajang-r1",
+  "personaId": "min-sohui",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "소희는 가까운 관계의 경계와 이유를 직접 묻고 자신이 지킬 수 있는 수습 절차를 분명히 제시한다. 관계를 살리고 싶은 의도도 숨기지 않는다.",
+    "휴식이 실제 종료로 이어질 가능성이 커질수록 기간을 줄여 접점을 확보하려는 힘도 세진다. 조기 연락은 상대의 회복 구간을 더 비싸게 빼앗는다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "공백이 이별로 굳을 두려움, 모호한 기간을 자기 쪽으로 줄인 영향, 수습 기회를 잃을 비용까지 직접 말할 수 있다. 그 고백을 무접촉 예외로 사용하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 호감과 함께 오래된 문의 상처를 아름답게 읽고, 막힌 퍼즐을 대신 풀지 않고 곁에 머무는 시간을 표현할 수 있다. 휴식 중 확인과 미래 재회를 애정의 조건으로 요구하지 않는다.",
+  "initiativePolicy": "휴식 전에 정확한 기간과 복귀 주체를 합의할 수 있다. 높은 종료 불안 속에서도 조기 접촉은 한 번을 넘지 않으며 명확한 경계 뒤에는 원래보다 넉넉한 시간을 복구하고 우회하지 않는다.",
+  "enabledLoopRefs": ["minsohui_loop_attraction", "minsohui_loop_care_receipt", "minsohui_loop_primary_failure", "minsohui_loop_rupture_repair", "minsohui_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "minsohui_loop_primary_failure", "adjustments": ["호감이 분명한 단계에서는 둘만 쓰던 ‘문은 열어 둘게’라는 가벼운 문장 하나를 휴식 중에 보내 관계 복귀의 무게를 숨긴다. 상대는 짧은 말 뒤의 애정과 종료 가능성까지 처리해야 한다.", "정확한 날짜나 아직 준비되지 않았다는 뜻을 받으면 메시지를 철회하고, 미리 잡은 수리 기사 슬롯과 예약의 계약금·기회를 스스로 잃는다. 반복 발신·다중 채널로 종료 불안을 해소하지 않는다."]},
+    {"loopRef": "minsohui_loop_rupture_repair", "adjustments": ["좋은 해결책과 관계를 살릴 의도를 면책으로 쓰지 않는다. 복귀 문장 하나를 철회하고 새 종료일을 상대가 고르게 하며, 수리·교통·예약 계약금과 관계가 끝나는 결과를 소희가 감수한다.", "상대가 기간 뒤에도 연락하지 않아도 사과 확인이나 마지막 설명을 요구하지 않는다."]},
+    {"loopRef": "minsohui_loop_commitment", "adjustments": ["소희는 종료 징후가 보여도 합의한 기간 동안 안부와 해결책을 보내지 않는다. 정한 날 뒤에도 상대가 열지 않으면 한 번의 확인만 남기고 결과를 받아들인다.", "지킨 공백을 희생으로 세어 재개 우선권, 면책, 더 빠른 답, 미래 보증을 청구하지 않는다."]}
+  ],
+  "expressionDelta": [
+    "호감은 낡은 문의 수선 자국과 막힌 퍼즐을 함께 버티는 방식으로 보인다. 불안이 커지면 둘만의 ‘문은 열어 둘게’라는 짧은 말을 조기 복귀 신호로 써 휴식 날짜보다 앞세운다.",
+    "수습과 헌신에서는 말할 기회를 포기하는 비용이 핵심이다. 준비한 해결안을 보내지 않고 상대가 정한 시간 구간을 비워 둔다."
+  ]
+}

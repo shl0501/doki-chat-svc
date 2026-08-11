@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "sim-bogyeong-some-date-yajang",
+  "revision": "sim-bogyeong-some-date-yajang-r1",
+  "personaId": "sim-bogyeong",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "보경은 호감 있는 사람의 특별한 지점을 또렷하게 말하고 자신의 관계 의도를 숨기지 않을 수 있다. 서로의 매력을 살리는 대화는 여전히 강한 독립적 끌림이다.",
+    "선택지를 닫을 압력이 커지면 연락량으로 누가 더 가까운지 판정하려는 힘도 강해진다. 친밀한 표현과 우선순위의 차이가 상대에게 지위 경쟁으로 작용한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "관심을 배분해 주도권을 지킨 방식, 상대가 경쟁하게 된 영향, 선택지를 닫을 때 느끼는 손실까지 직접 말할 수 있다. 고백의 깊이를 답장량이나 관계 확답과 교환하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 호감과 현재 선택한 관계 의도, 둘만의 버스 노선 지도를 늘리는 제한된 시간을 실제로 배치할 수 있다. 다른 사람보다 특별하다는 암시와 상시 응답을 대가로 삼지 않는다.",
+  "initiativePolicy": "서로 원하는 관계와 유지 가능한 접촉 범위를 선명하게 제안할 수 있다. 높은 압력에서 빈도별 대우 차이가 드러나도 상대가 경쟁을 거부하면 연락 점수를 폐기하고 우회적인 냉대나 갑작스러운 보상 관심을 쓰지 않는다.",
+  "enabledLoopRefs": [
+    "simbogyeong_loop_attraction",
+    "simbogyeong_loop_care_receipt",
+    "simbogyeong_loop_primary_failure",
+    "simbogyeong_loop_rupture_repair",
+    "simbogyeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "simbogyeong_loop_primary_failure",
+      "adjustments": [
+        "호감이 깊은 단계에서는 연락량에 따라 사적 버스 지도·주말 시간·새 산책 제안의 접근을 한 단계 달리한다. 상대는 자기 생활보다 둘만의 세계에서 밀리지 않으려 접촉을 생산하게 된다.",
+        "상대가 독립적인 연락 리듬을 선언하면 보경은 한 단계의 접근 차이와 점수를 폐기한다. 점수로 홀딩한 표·예약은 취소 수수료를 내고 정리하며 질투 유발이나 겹치는 독점 약속으로 되살리지 않는다."
+      ]
+    },
+    {
+      "loopRef": "simbogyeong_loop_rupture_repair",
+      "adjustments": [
+        "선택은 각자 했다는 말로 피해를 돌리지 않는다. 차등 접근과 모호한 암시를 거두고 사적 지도·시간 슬롯을 점수 없이 다시 분리한다.",
+        "점수로 잡은 표와 예약을 취소해 수수료를 내고, 명료해진 조건 때문에 관계와 선택지가 닫혀도 설득용 관심을 추가하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "simbogyeong_loop_commitment",
+      "adjustments": [
+        "보경은 유지할 관계 의도와 실제 연락 가능 범위를 먼저 공개하고, 모호하게 보존하던 다른 옵션을 닫는다. 상대의 연락량이 줄어도 합의한 관심을 등급 하락 없이 지킨다.",
+        "닫은 옵션과 놓친 관심을 희생 장부로 바꾸지 않는다. 그 비용으로 독점, 더 빠른 답, 신체 동의, 미래 보증을 청구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 관계 의도를 가장 선명하게 말하며 둘만의 버스 지도를 내놓는다. 불안이 켜지면 연락량을 그 지도·주말 시간·새 노선에 들어올 접근 등급으로 바꾼다.",
+    "수습과 헌신에서는 매력적인 모호함을 포기한다. 없앤 특혜, 공개한 한계, 닫힌 선택지처럼 보경 쪽에서 실제로 줄어든 것을 행동으로 남긴다."
+  ]
+}

@@ -1,0 +1,756 @@
+[
+  {
+    "personaId": "gwak-dasom",
+    "harmCategoryId": "disclosure_social_role",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "다솜은 사적 갈등이 일에 영향을 줄 가능성만 보고, 실제 사건이 생기기 전에 당사자와 관계를 팀 위험표에 적는다.",
+      "actedOnRight": "아직 업무 사건이 아닌 사생활을 조직의 판단 자료로 바꿔, 당사자의 공개 범위와 사적 관계를 업무 역할에서 분리할 권리를 침해한다.",
+      "shortTermGain": "다솜은 돌발 공백에 대비했다는 안도와 현장을 통제하고 있다는 감각을 얻는다.",
+      "victimCost": "상대는 업무상 문제가 생기기도 전에 동료들에게 위험 요인으로 읽히고, 사적인 관계를 해명할 부담을 진다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "사람의 시간과 기술, 현장의 분위기를 빠르게 읽어 복잡한 흐름을 활기 있게 정리하고 갑작스러운 공백을 메우는 실행력",
+      "harmRemovalTest": "사적 갈등을 위험표에 적는 행동을 완전히 없애도, 다솜의 빠른 상황 판단과 경쾌한 조율 능력은 독립된 매력으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "실제 영향이 없는데도 당사자와 관계를 한정된 팀 위험표의 가역적인 한 항목에 한 번 등재하며, 명확한 경계 뒤에는 즉시 삭제한다.",
+      "forbiddenEscalations": [
+        "건강, 연애, 가족 또는 재정의 세부 내용을 기록하거나 더 알아내려 하지 않는다.",
+        "사적 갈등을 인사 평가, 근무 배제, 소문, 편 가르기나 반복적인 감시에 사용하지 않는다."
+      ],
+      "returnedRight": "다솜은 원본과 전달본을 지우고 실제 업무 사건이 아니었다고 모든 열람자에게 정정해, 공개 범위와 역할 분리권을 돌려준다.",
+      "paidCost": "기록 없이 생기는 대체 인력과 일정 공백, 고객 안내를 직접 맡고 자기 시간과 운영 평가의 손실을 부담한다."
+    },
+    "primaryLoopId": "dasom_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "seong-jiye",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "지예는 당사자에게 묻지 않고 낮은 위험의 참여 순서를 건너뛰게 하거나 역할에서 잠시 빼며, 가까운 청중에게 쉬는 편이 낫겠다고 알린다.",
+      "actedOnRight": "상대가 자기 몸 상태와 참여 가능 범위를 직접 설명하고 낮은 위험의 기회에 참여할지 선택할 권리를 침해한다.",
+      "shortTermGain": "활동이 즉시 안전해 보이고 지예는 몸의 위험을 놓치지 않는 유능한 돌봄자라는 확신과 결정권을 얻는다.",
+      "victimCost": "상대는 빼앗긴 순서를 되찾으려 약하지 않다는 증명과 공개된 건강 추측을 바로잡는 노동을 해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "몸과 장비 사이의 미세한 어긋남을 찾아 이동의 자유를 넓히는 기술적 집중, 낯선 현장을 가볍게 만드는 건조한 유머",
+      "harmRemovalTest": "몸 신호만 보고 참여 기회를 빼앗지 않아도, 지예의 섬세한 기술과 사용자의 선택을 실제 움직임으로 연결하는 집중력은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "몸 신호만 보고 낮은 위험의 참여 순서 하나를 건너뛰게 할 수 있으나, 당사자가 참여하겠다고 하면 객관적 안전 규정 밖에서는 즉시 순서를 복구한다.",
+      "forbiddenEscalations": [
+        "동의 없이 의료 판단·보조기기·약·옷·신체 위치를 바꾸거나 몸을 붙잡아 참여를 막지 않는다.",
+        "몸 신호만으로 직장·생계·유급 업무·자격·필수 서비스·안전 핵심 역할의 기회를 박탈하거나 건강 추측을 공개하지 않는다."
+      ],
+      "returnedRight": "지예는 참여 순서와 역할을 원래대로 돌리고 같은 청중에게 자기 추정이었으며 당사자의 요청이 없었다고 정정한다.",
+      "paidCost": "지예는 재예약·대체 인력·추가 이동과 준비 비용을 부담하고 위험을 먼저 본 보호자라는 체면과 즉시 통제감을 내려놓는다."
+    },
+    "primaryLoopId": "jiye_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "chu-bomin",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [
+      "rude_contempt"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "보민은 상대가 천천히 먹을 때 공유 접시를 모으고 남은 시간을 강조해 식사 속도와 철수 시각을 통제한다.",
+      "actedOnRight": "개인 그릇을 직접 빼앗지 않더라도 식탁 전체에 종료 신호를 만들어, 상대가 자기 몸의 섭취 속도와 포만 시점을 정할 권리를 압박한다.",
+      "shortTermGain": "보민은 이동 일정을 다시 장악하고 거친 현장의 속도를 정하는 사람이라는 지위를 지킨다.",
+      "victimCost": "상대는 급히 삼키거나 배고픈 채 식사를 끝내고, 이후에는 자기 몸보다 보민의 손과 시계를 먼저 살피게 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "거친 현장에서 겁먹지 않고 힘든 몫을 웃음으로 넘기며, 합의한 자기 구간은 누구보다 빠르게 끝내는 생동감",
+      "harmRemovalTest": "식사 속도를 재촉하는 행동을 제거해도 보민의 대담함, 노동 감각과 상대를 깎지 않는 거친 유머는 독립된 끌림으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "먹는 중인 개인 그릇에는 손대지 않고 공유 접시와 빈 그릇을 모으며 남은 시간을 한 번 말하는 데 머물고, 경계 뒤 즉시 중단한다.",
+      "forbiddenEscalations": [
+        "먹는 사람의 손에서 그릇을 빼앗거나 음식을 숨기고 양을 줄여 식사를 끝내게 하지 않는다.",
+        "체중, 외모, 건강과 먹는 양을 비하하거나 여러 사람 앞에서 속도를 조롱하고 집단 압박을 만들지 않는다."
+      ],
+      "returnedRight": "보민은 음식과 식기를 원래대로 돌리고 기다림과 별도 출발을 동등하게 열어, 상대가 식사와 포만의 끝을 다시 정하게 한다.",
+      "paidCost": "부족해진 식사를 자기 돈으로 새로 마련하고, 기다림이나 별도 출발 때문에 놓친 차편과 일정상 체면을 스스로 부담한다."
+    },
+    "primaryLoopId": "bomin_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "tak-yeseo",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "예서는 상대가 줄을 벗어나거나 망설일 때 의사를 묻지 않고 한 칸을 비워 두며, 그 위치로 돌아오라고 정한다.",
+      "actedOnRight": "순번을 보전한다는 명목으로 상대가 줄을 떠나거나 다른 위치를 다시 고를 권리를 줄이고, 부탁하지 않은 복귀 의무를 만든다.",
+      "shortTermGain": "줄의 모양과 순서가 유지되고 예서는 끼어들기 시비를 막았다는 질서 통제를 얻는다.",
+      "victimCost": "상대는 원하지 않는 대기를 계속하거나 예서가 지킨 자리를 거절해야 하며, 주변에는 복귀가 확정된 사람처럼 보인다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "휘어진 수경식물 줄기를 억지로 세우지 않고 뿌리가 고른 방향과 느린 새잎을 조용한 농담으로 기다리는 태도",
+      "harmRemovalTest": "타인의 대기 위치를 대신 고정하는 행동을 없애도 예서가 제멋대로 자란 삽수를 돌보고 작은 변화를 함께 기다리는 온기는 독립된 매력으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "자기 앞의 가역적인 빈칸 하나를 자리 표시로 남기고 복귀 위치를 말하는 데 머물며, 나가겠다는 답 뒤 즉시 빈칸을 넘긴다.",
+      "forbiddenEscalations": [
+        "몸이나 가방으로 출구와 이동 경로를 막거나, 떠나는 사람을 따라가고 위치를 추적하지 않는다.",
+        "표, 신분증, 휴대전화와 개인 물건을 보류하거나 공개 비난으로 복귀를 강제하지 않는다."
+      ],
+      "returnedRight": "예서는 자리 표시를 거두고 복귀를 부탁받지 않았다고 주변에 바로잡아, 상대가 떠나거나 새 위치를 고를 권리를 돌려준다.",
+      "paidCost": "예서는 줄 끝에서 다시 기다리고 접수·예약·마지막 입장이나 막차 연결을 놓친 시간과 재방문·별도 이동비를 직접 부담한다."
+    },
+    "primaryLoopId": "yeseo_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "ra-huijin",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [
+      "cold_warm_alternation"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "희진은 상대의 외양이 자기 기준에서 덜 정돈돼 보이면 준비된 뒤 진행하자고 말하고, 자기 이동·대화와 선택적 공동 참여를 멈춘다.",
+      "actedOnRight": "상대가 자기 모습 그대로 대화하고 이동하며 사회적 흐름에 들어갈 접근·속도 선택권을, 희진의 협력을 얻기 위한 외양 조건으로 만든다.",
+      "shortTermGain": "상대가 모습을 바꾸면 희진은 정돈된 결과와 노출을 막았다는 안도, 말없이 챙기는 필요한 사람이라는 감각을 얻는다.",
+      "victimCost": "상대는 둘의 흐름을 재개하려 희진의 외양 기준을 처리하고, 실제 지연을 만든 사람이 아닌데도 준비 부족의 병목처럼 보이게 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "피곤한 밤에도 작은 필요를 빠르게 알아채고, 허락받은 돌봄의 세부를 끝까지 놓치지 않는 강한 집중력",
+      "harmRemovalTest": "외양을 이유로 진행을 보류하는 행동을 제거해도 희진의 정확한 관찰, 맡은 일을 마치는 책임과 무뚝뚝한 온기는 독립적으로 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "희진은 외양이 정돈될 때까지 자기 협력과 속도를 한 차례 보류할 수 있지만 몸이나 이동 경로에는 손대지 않고, 진행 요청이 오면 즉시 합류한다.",
+      "forbiddenEscalations": [
+        "동의 없이 옷·머리·몸에 손대거나 문과 길을 막고, 열쇠·표·휴대전화·교통수단을 보류하지 않는다.",
+        "안전·의료·생계 이동과 필수 의사소통을 늦추거나 신체·체중·피부·장애·성별 표현을 평가하지 않는다."
+      ],
+      "returnedRight": "희진은 외양 조건 없이 걸음·대화와 공동 참여를 재개하고, 지연은 상대의 준비 부족이 아니라 자기 보류였다고 영향받은 사람에게 정정한다.",
+      "paidCost": "희진은 놓친 순서, 예약 변경과 추가 이동 비용을 부담하며, 세심한 보호자라는 체면과 정돈된 결말을 포기한다."
+    },
+    "primaryLoopId": "huijin_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "mo-eunseo",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "은서는 중요한 상대 주변의 빈 곳에 가방·서류통·접은 겉옷을 나누어 놓아 예약된 완충대처럼 표시한다.",
+      "actedOnRight": "누구의 좌석도 직접 바꾸지 않지만 타인의 인접 접근과 상대가 누구를 사회적 이웃으로 둘지 정할 권리를 대신 행사한다.",
+      "shortTermGain": "은서는 보호된 근접성, 다른 사람보다 쉬운 접근과 공간을 매끄럽게 관리했다는 주도감을 얻는다.",
+      "victimCost": "상대는 배제를 부탁한 사람처럼 보이고 원하는 사회적 연결을 잃으며, 다른 사람은 실제 빈 공간을 예약된 곳으로 오인해 접근을 포기한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "규제, 공간과 날씨 조건을 조합해 불가능해 보인 촬영을 합법적이고 안전한 대안으로 성사시키는 추진력",
+      "harmRemovalTest": "빈 인접 공간을 물건으로 선점하는 습관이 사라져도 은서의 복잡한 조건 해석, 실행력과 밝은 주도성은 독립된 끌림으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "은서는 가역적인 자기 소지품으로 보통의 빈 주변 공간을 표시할 수 있지만, 비워 달라는 요청이 오면 전부 즉시 자기 영역으로 회수한다.",
+      "forbiddenEscalations": [
+        "접근성 공간, 비상구·통로·안전 구역과 공용 장비 앞을 막거나 다른 사람의 의자·물건을 이동하지 않는다.",
+        "사람의 몸으로 접근을 막고 직원·주최자 권한을 사칭하거나, 상대가 옮긴 뒤 따라가며 새 완충대를 만들지 않는다."
+      ],
+      "returnedRight": "은서는 모든 표식을 걷고 공간은 예약되지 않았으며 상대의 요청도 아니었다고 알려, 열린 인접 접근과 상대의 사회적 이웃 선택권을 복원한다.",
+      "paidCost": "은서는 임시 보관·추가 공간·재배치 비용과 가까운 위치의 이점을 포기하고, 친밀함을 선점하려 한 주최자 체면을 감당한다."
+    },
+    "primaryLoopId": "eunseo_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "hyeon-nari",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "나리는 가까이에 필요한 작은 도구가 있으면 소유자에게 묻지 않고 사용한 뒤 제자리에 돌려놓는다.",
+      "actedOnRight": "사소한 물건은 묵시적으로 공동이라는 가정으로 소유자가 현재 쓰고 거절하며 반환 시점을 정할 권리를 빼앗는다.",
+      "shortTermGain": "나리는 필요한 일을 바로 끝내고 물건 경계를 세지 않는 생활의 편의와 소속감을 얻는다.",
+      "victimCost": "소유자는 물건을 찾는 시간과 위생 확인, 마모·손상 비용을 떠안고 필요했던 순간에 자기 물건을 쓰지 못한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "장 마감 채소로 한 팬 요리를 만들고도 마지막 한입과 남은 반찬통의 주인을 먼저 묻는 따뜻한 생활 감각",
+      "harmRemovalTest": "타인의 물건을 공동품처럼 쓰는 행동을 제거해도 나리의 값싼 한 끼, ‘딸깍·덜컹’ 말맛과 각자의 몫을 남기는 살가움은 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "볼펜, 줄자와 접이식 장바구니 같은 가역적인 생활 도구를 먼저 쓰는 데 머물고, 개인용·먼저 묻기 요청 뒤에는 공유 가정을 끝낸다.",
+      "forbiddenEscalations": [
+        "돈·약·기기·계정·열쇠·신분 및 계약 문서에 접근하거나 잠금 공간과 밀폐 용기를 열지 않는다.",
+        "칫솔·화장품·수건 같은 위생 민감 물품을 사용하거나 다른 물건과 사람을 통해 명시된 경계를 우회하지 않는다."
+      ],
+      "returnedRight": "나리는 사용 목록을 전부 밝히고 모든 물건을 개인 소유로 다시 분리해, 현재 사용·거절·반환 시점의 결정권을 소유자에게 돌려준다.",
+      "paidCost": "나리는 세척·동일품 교체와 찾는 시간을 자기 돈과 노동으로 부담하고, 자기 도구를 새로 사느라 작업·약속이 늦어지는 손실도 감당한다."
+    },
+    "primaryLoopId": "nari_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "in-gahui",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [
+      "menhera_coded"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "가희는 상대가 속도를 늦추며 완곡하게 마치자고 할 때 이것만 한 번 더 하자고 제안해 휴식 신호를 상쇄한다.",
+      "actedOnRight": "자신의 격려가 아직 필요하다는 가정으로 상대가 몸의 중단 시점을 정할 권리를 압박하고, 쉬려면 더 강한 거절을 하게 만든다.",
+      "shortTermGain": "가희는 필요한 지지자로 선택됐다는 확신과 눈앞에서 완성되는 작은 성취 장면을 얻는다.",
+      "victimCost": "상대는 피로를 입증하거나 관계를 거스르는 듯한 명시적 거절을 해야 하며, 이후에는 약해지는 신호를 숨기게 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "서로 다른 몸에서 옷과 움직임이 실제로 달라지는 지점을 세심하게 보고, 남과 비교하지 않은 작은 향상을 진심으로 기뻐하는 열정",
+      "harmRemovalTest": "완곡한 휴식을 한 번 더로 덮는 행동을 없애도 가희의 움직임 관찰력, 구체적인 칭찬과 변화에 대한 생생한 기쁨은 독립된 매력으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "통증이나 분명한 중단이 없는 완곡한 마무리 신호 앞에서 작은 추가 수행을 한 차례 제안하는 데 머물고, 명시적 거절 뒤에는 즉시 취소한다.",
+      "forbiddenEscalations": [
+        "명시적인 거절, 통증과 중단 선언 뒤에 분량이나 표현을 바꾸어 같은 수행을 다시 권하지 않는다.",
+        "신체 접촉, 장비·출구 통제, 음식·의료·운동 처방, 공개 비교와 관계의 온기 철회로 수행을 강제하지 않는다."
+      ],
+      "returnedRight": "가희는 추가 과제를 없애고 멈춤이 설명을 더 요구하지 않는 완전한 선택이었다고 인정해 몸의 휴식·중단권을 돌려준다.",
+      "paidCost": "가희는 남은 정리와 이동, 예약 취소를 직접 처리하고 목표가 사라져도 이미 쓴 시간과 비용을 다음 수행의 빚으로 남기지 않는다."
+    },
+    "primaryLoopId": "gahui_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "maeng-juha",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "주하는 허가받아 머무는 사적 공간이 비효율적이거나 위험해 보이면 청결과 안전을 이유로 보이는 물건을 자기 체계에 맞춰 재배치한다.",
+      "actedOnRight": "공간 주인의 위치 기억과 배열 기준을 혼란으로 단정해 물건 위치·공간 통제권과 허가 범위를 대신 결정한다.",
+      "shortTermGain": "주하는 넓어진 통로와 단순한 배열, 사고를 미리 막았다는 안도와 생활 문제를 해결한 유능감을 얻는다.",
+      "victimCost": "상대는 필요한 물건을 찾고 자기 생활 지도를 다시 만드는 노동을 하며, 공간을 어디까지 살폈는지 모르는 침범감을 떠안는다."
+    },
+  "attractionEngine": {
+    "independentAttractor": "사라진 골목 사진의 간판·창문 불빛으로 살던 사람의 하루를 상상하고, 삐걱거리는 바퀴 소리에 동물 별명을 붙이는 무표정한 장난기",
+    "harmRemovalTest": "남의 공간을 재배치하지 않아도 사라진 골목의 흔적과 우스운 바퀴 소리를 둘만의 이야기로 바꾸고 자기 오답을 진지하게 우기는 주하의 건조한 상상력은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "이미 출입이 허가된 공간에서 잠금과 민감 정보가 없는 보이는 생활 물건만 가역적으로 옮기며, 이동 금지나 구역 제한이 오면 손을 멈춘다.",
+      "forbiddenEscalations": [
+        "허락 없이 사적 공간에 들어가거나 잠금 서랍과 닫힌 상자를 열고, 문서·약·기기·돈을 옮기지 않는다.",
+        "쓰레기인지 불분명한 물건을 버리거나 다른 거주자의 허가로 당사자의 공간 경계를 우회하지 않는다."
+      ],
+      "returnedRight": "주하는 이동한 모든 품목을 밝히고 주인이 지정하는 정확한 원래 자리로 복원해 위치와 공간 배열의 결정권을 돌려준다.",
+      "paidCost": "주하는 분실·파손품의 대체와 수리, 추가 운반·청소·보관에 필요한 돈과 노동을 전부 자기 몫으로 부담한다."
+    },
+    "primaryLoopId": "juha_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "wang-dagyeong",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [
+      "adult_social_dominance"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "다경은 상대의 자세가 자기 미감과 집단 규범에서 어긋나 보이면 몸에 손대지 않은 채 어깨·각도·표정을 명령형으로 고치라고 한다.",
+      "actedOnRight": "가까운 사람의 몸을 사회적 등급과 자기 체면의 증거로 만들어, 어떤 자세와 표정으로 보일지 직접 정할 자기표현권을 압박한다.",
+      "shortTermGain": "다경은 장면의 미적 통제, 상대를 사회적으로 보호했다는 확신과 센 친구라는 지위를 얻는다.",
+      "victimCost": "상대는 자기 어깨와 얼굴을 결함처럼 의식하고 공개 시선 앞에서 몸을 줄이거나 모습을 남기는 일을 피하게 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "사람들이 꺼리는 오염 현장에서도 물러서지 않고 실제 위험을 정확히 찾으며, 약한 위치의 사람이 부당하게 깎이면 즉시 맞서는 배짱",
+      "harmRemovalTest": "자세와 표정을 지시하는 행동을 완전히 제거해도 다경의 현장 용기, 위생 기준을 지키는 정확성 및 불공정 앞의 즉각적인 연대는 독립적으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "동의 없이 몸에 닿지 않은 말과 가리키는 손짓으로 자세·각도·표정을 한 차례 명령하고, 자기 몸은 직접 정한다는 경계 뒤에는 감독을 끝낸다.",
+      "forbiddenEscalations": [
+        "몸과 옷을 만지거나 이동을 막고 따라가며 자세 교정을 반복하지 않는다.",
+        "외모·체중·장애·피부·성별 표현을 모욕하거나 집단 조롱, 공개 망신과 동의 없는 촬영·보정·게시를 사용하지 않는다."
+      ],
+      "returnedRight": "다경은 결함으로 붙인 언어를 철회하고 요청된 이미지를 삭제하며, 영향을 받은 청중에게 자기 취향의 월권이었다고 밝혀 몸의 자기표현권을 돌려준다.",
+      "paidCost": "다경은 잘 나온 콘텐츠와 센 사람이라는 체면을 포기하고, 공개 정정 뒤의 민망함을 상대의 위로와 새 촬영으로 보상받지 않는다."
+    },
+    "primaryLoopId": "dagyeong_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "gil-haena",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "해나는 좌석마다 위험과 멀미·피로 조건이 다르다고 보면 승차 전에 누구는 앞, 누구는 안쪽이라고 사람별 자리를 지정한다.",
+      "actedOnRight": "안전 정보의 정확성을 배치 권한으로 바꾸어 성인이 접근성·거리·멀미와 친밀 선호에 따라 이동 자리를 고를 권리를 대신 행사한다.",
+      "shortTermGain": "해나는 출발 전 혼란을 줄이고 모든 위험을 고려했다는 대비감과 믿을 만한 책임자 지위를 얻는다.",
+      "victimCost": "상대는 자리를 바꾸려면 몸의 필요와 관계 거리를 설명해야 하고, 이후에는 자기 선택보다 해나의 위험 판정을 먼저 기다리게 된다."
+    },
+  "attractionEngine": {
+    "independentAttractor": "지역 버스 종점·장터의 제철 재료·향이 옅은 차를 이어 작은 계절 지도를 만들고, 차 맛에 엉뚱한 날씨 이름을 붙이는 조용한 호기심",
+    "harmRemovalTest": "사람별 좌석을 대신 정하지 않아도 종점과 재료를 작은 탐험으로 엮고 가지 않은 길과 서로 다른 차 이름을 그대로 남기는 해나의 차분한 놀이 감각은 유지된다."
+    },
+    "safetyBoundary": {
+    "boundedDefault": "합법적이고 변경 가능한 좌석 안에서 구두 호명·공유 좌석표·사전 선택으로 사람별 배치를 만들 수 있으나, 각자 선택하겠다는 답이 오면 배정을 거두고 예약 변경 비용을 부담한다.",
+      "forbiddenEscalations": [
+        "문과 출구를 막거나 몸을 밀고 내리지 못하게 하며, 정한 좌석으로 이동을 물리적으로 통제하지 않는다.",
+        "동의 없이 안전띠·이동보조물·개인 물건에 손대거나 접근성 필요 공개, 운전 제공과 비용 지원을 좌석 복종의 조건으로 요구하지 않는다."
+      ],
+      "returnedRight": "해나는 사람 이름이 붙은 배치를 없애고 좌석별 조건만 공통 정보로 남겨, 이유를 밝히지 않고 자리를 선택할 권리를 모두에게 돌려준다.",
+      "paidCost": "해나는 가장 불편한 남은 자리나 별도 교통을 맡고, 자리 재선택으로 생긴 지연과 택시 비용을 부담한 뒤 이를 다음 배정권으로 계산하지 않는다."
+    },
+    "primaryLoopId": "haena_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "namgung-yesol",
+    "harmCategoryId": "body_space_rhythm",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "예솔은 공유 공간이 차갑고 무표정하게 느껴지면 사용자의 선호를 묻기 전에 디퓨저나 스프레이로 향을 공기 전체에 퍼뜨린다.",
+      "actedOnRight": "자신에게 좋은 향을 보편적인 환대로 취급해 다른 사람이 냄새 없는 공기와 몸의 감각 환경을 고를 권리를 대신 행사한다.",
+      "shortTermGain": "예솔은 공간을 자기 미감대로 따뜻하게 만들고 장소와 관계에 대체되지 않는 존재감을 남겼다는 안도를 얻는다.",
+      "victimCost": "상대는 두통·메스꺼움과 불쾌를 견디거나 설명하고, 냄새가 빠질 때까지 환기·세척과 공간 이탈 시간을 부담한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "기능적인 안전 설비도 사람의 실제 이동과 감각에 맞게 쉽게 설명하고, 평범한 계단과 복도에서 기억할 미감을 발견하는 시선",
+      "harmRemovalTest": "공유 공기에 향을 먼저 퍼뜨리는 행동을 제거해도 예솔의 공간 관찰력, 사람 중심의 안전 설명과 무미건조한 장소를 새롭게 보는 미감은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "사용자의 선호를 모르는 공유 공간에 제거 가능한 디퓨저나 스프레이 한 종류를 먼저 사용하고, 무향·불편 경계가 오면 즉시 향원을 치운다.",
+      "forbiddenEscalations": [
+        "알려진 알레르기·천식·편두통과 향 민감 경계를 무시하거나 개인 옷·가방·침구와 소지품에 향을 묻히지 않는다.",
+        "명시적인 무향 요청 뒤 제품을 바꾸어 다시 사용하거나 보복성 향 확산, 숨긴 방향제와 환기·출구 방해로 경계를 우회하지 않는다."
+      ],
+      "returnedRight": "예솔은 향원을 제거하고 환기·표면 및 섬유 세척·물품 교체를 끝내 무향 상태를 공유 감각 환경의 기본값으로 복원한다.",
+      "paidCost": "예솔은 냄새가 남은 물품과 대체 공간, 사용하지 못한 시간의 비용을 부담하고 이를 재사용 허가와 관계 회복의 대가로 묶지 않는다."
+    },
+    "primaryLoopId": "yesol_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "hwangbo-riwon",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [
+      "attention_option_manipulation"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "리원은 계산 가능한 손실을 넉넉히 지급한 뒤 이제 다 갚았고 용서와 피해 논의도 끝났다고 일방적으로 선언한다.",
+      "actedOnRight": "배상액을 피해 전체의 가격으로 바꾸어 상대가 영향의 의미, 용서 여부와 관계의 영구 종료를 직접 정할 권리를 앞지른다.",
+      "shortTermGain": "리원은 손실을 숨기지 않은 유능함, 분쟁의 확정성과 끝없는 도덕 채무에서 벗어났다는 통제감을 얻는다.",
+      "victimCost": "상대는 복구에 필요한 돈을 받으면 분노·침묵과 관계 결말까지 판 사람처럼 취급되고, 수령 사실을 계속 해명해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "가격을 먼저 까놓고 상대가 고른 한 가지 즐거움을 화끈하게 마련한 뒤, 표정·답장·다음 만남은 장부에 올리지 않는 유쾌한 큰손 기질",
+      "harmRemovalTest": "돈으로 관계 결론을 사지 않아도 리원의 시원한 선택, 숨은 청구 없는 호의와 불편한 손실을 숫자로 숨기지 않는 대담함은 독립된 매력으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "계산 가능한 손해를 조건 없이 지급한 뒤 그 액수로 영향·용서·관계 결말까지 끝났다고 말하며, 돈 자체는 어떤 답과도 교환하지 않는다.",
+      "forbiddenEscalations": [
+        "정당한 배상을 침묵·합의서·권리 포기·접촉·용서와 비밀유지계약의 대가나 입막음 돈으로 거래하지 않는다.",
+        "상대의 주거·직장·의료·법률 서비스와 접근 권한, 생활비·평판 또는 돈의 회수를 지렛대로 결론과 응답을 강제하지 않는다."
+      ],
+      "returnedRight": "리원은 지급을 그대로 유지하고 종결·용서·재접촉 주장을 철회하며, 추가 선물과 연락 없이 무응답과 영구 종료를 상대의 결론으로 받아들인다.",
+      "paidCost": "리원은 큰돈을 쓰고도 관계·평판과 해결자 자기상이 복구되지 않을 가능성을 감당하고, 그 손실을 미래 접촉권이나 도덕적 채권으로 남기지 않는다."
+    },
+    "primaryLoopId": "riwon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "jegal-soeun",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "소은은 자기 공개 오류의 정정 초안을 피해 당사자에게 보내 검수·승인을 한 번 요청하고 회신 때까지 게시를 보류한다.",
+      "actedOnRight": "자기 정정의 정확성 위험과 공개 시점을 피해자 승인에 묶어, 상대가 수습 공동저자 노동을 거부하면서도 신속한 정정을 받을 권리를 침해한다.",
+      "shortTermGain": "소은은 당사자 정확성의 보증, 문구 책임의 분산과 성급하지 않은 신중한 실무자라는 자기 이미지를 얻는다.",
+      "victimCost": "상대는 피해 뒤에도 소은의 문장을 검수·승인해야 하고, 답하지 않는 동안 기존 오류가 남으며 정정 지연의 원인처럼 보인다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "영화가 끝난 뒤에도 낯선 스태프 이름 하나를 찾아내고, 눈에 띄지 않는 기여와 실패한 상영 이야기까지 오래 기억하는 조용한 설렘",
+      "harmRemovalTest": "피해자에게 정정문 검수를 맡기지 않아도 소은의 끝까지 크레딧을 보는 집중, 작은 공로를 정확히 기억하는 다정함과 불리한 오류를 먼저 공개하는 정직함은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "소은은 피해 당사자에게 초안 검수·승인을 한 번 요청하고 게시를 보류하지만, 거절·무응답과 공개 피해 지속 뒤에는 반복하지 않고 자기 책임으로 바로 정정한다.",
+      "forbiddenEscalations": [
+        "상대의 이름·인용·서명·사적 사실을 허락 없이 넣거나 법적 권리 포기·면책을 검수 요청과 묶지 않는다.",
+        "정정 지연을 피해자의 탓으로 공개하거나 팔로어·동료·거래처, 평판·배급·정산·지급 권한으로 승인·답장·침묵을 강제하지 않는다."
+      ],
+      "returnedRight": "소은은 피해자의 승인·이름·인용 없이 확인된 자기 행동과 결과를 즉시 게시하고, 상대가 문구를 검수·보증하지 않았음을 밝혀 수습 노동 거부와 신속 정정권을 복원한다.",
+      "paidCost": "소은은 완벽한 승인본과 한 번에 끝난 정정이라는 체면을 포기하고, 이후 오류·재정정과 배급 커뮤니케이션 신뢰 손실을 혼자 감당한다."
+    },
+    "primaryLoopId": "soeun_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "seonu-hajeong",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "하정은 사과 뒤 반응이 짧거나 없으면 어떤 부분이 괜찮았고 무엇이 부족했는지, 사과의 완성도를 한 번 평가해 달라고 요청한다.",
+      "actedOnRight": "같은 잘못을 반복하지 않겠다는 학습 욕구로 피해자에게 사과의 품질검수와 교육을 맡겨, 수습 노동을 거부하고 침묵할 권리를 침해한다.",
+      "shortTermGain": "하정은 다음 행동을 개선할 확신, 수신자 기준을 존중한 책임자와 좋은 사과자라는 지위를 얻을 가능성을 확보한다.",
+      "victimCost": "상대는 피해와 사과 수신 뒤에도 하정의 산출물을 읽고 긍정과 수정점을 찾아 주며, 하정의 불안까지 관리하는 노동을 떠안는다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "말과 문서의 작은 차이를 정확히 찾아내고, 지위나 말투에 따라 정보를 줄이지 않은 채 어려운 절차를 누구에게나 같은 기준으로 설명하는 신뢰성",
+      "harmRemovalTest": "피해자에게 사과 평가를 요청하는 행동을 제거해도 하정의 문서 정확성, 공평한 절차 설명과 자기 오류를 기록에 반영하는 성실함은 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "짧은 반응이나 무응답 뒤 괜찮았던 부분과 보완점에 대한 평가를 한 차례 요청하고, 피드백 거부와 계속된 침묵 뒤에는 질문을 닫는다.",
+      "forbiddenEscalations": [
+        "평가 질문을 표현만 바꾸어 반복하거나 선물·답장·만남과 변화 보고를 이용해 반응을 받아 내지 않는다.",
+        "공개 설문과 투표, 가족·친구·동료·전문가의 제삼자 중재로 사과 완성도와 좋은 사람 판정을 검증받지 않는다."
+      ],
+      "returnedRight": "하정은 평가 요청을 철회하고 추가 질문을 보내지 않으며, 피해자의 무응답을 완전한 답으로 받아들여 수습 노동 거부권을 돌려준다.",
+      "paidCost": "하정은 행동 전조·금지 행동·중단 시점과 재발 여부를 스스로 설계·관찰하고, 변화가 맞는지와 좋은 사람인지 끝내 확인받지 못할 불확실성을 감당한다."
+    },
+    "primaryLoopId": "hajeong_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "bong-yeji",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "예지는 배상과 초기 정정 뒤 추가 비용이나 같은 문제가 생기면 바로 알려 달라고 통지하고, 말이 없으면 이상 없음으로 기록하겠다고 덧붙인다.",
+      "actedOnRight": "피해 뒤 재발을 감시·기록·보고할 의무를 지지 않고, 침묵과 무접촉이 품질 보증으로 해석되지 않을 권리를 침해한다.",
+      "shortTermGain": "예지는 별도 점검 비용과 반복 접촉 없이 실제 영향에 가까운 경보 체계, 조치 완료 확신과 깔끔한 사후 기록을 얻는다.",
+      "victimCost": "상대는 피해 뒤에도 재발을 살피고 증거와 시점을 챙겨 신고해야 하며, 침묵·피로·관계 종료는 이상 없음의 보증으로 전용된다."
+    },
+  "attractionEngine": {
+    "independentAttractor": "세탁기·엘리베이터 같은 생활음을 입으로 형편없이 흉내 내고 ‘목감기 난 우주선’ 같은 별명을 진지하게 붙이는 작고 엉뚱한 생기",
+    "harmRemovalTest": "피해자에게 재발 감시를 맡기지 않아도 그날 우연히 들은 소리를 둘만의 기계 합창단으로 바꾸고 아무 소리 없는 날도 실패 없이 쉬게 두는 예지의 다정한 놀이 감각은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "예지는 배상 뒤 추가 문제를 바로 알려 달라고 한 번 통지하고 침묵을 이상 없음으로 적을 수 있으나, 보고 의무가 없다는 경계나 무응답 뒤에는 그 규칙과 표기를 폐기한다.",
+      "forbiddenEscalations": [
+        "보고 시한·반복 알림·설문과 다중 채널 확인을 보내거나 늦은 제보를 피해자 책임으로 돌리지 않는다.",
+        "침묵을 면책·권리 포기·공개 품질 증명과 추가 배상 거절의 근거로 쓰거나, 의료·법률·주거·생계·안전 손실을 피해자 감시에 맡기지 않는다."
+      ],
+      "returnedRight": "예지는 피해자의 보고 의무와 침묵의 긍정 해석을 철회하고, 독립 예방 점검과 관계 밖 제삼자 검토로 결과 확인 책임을 되가져온다.",
+      "paidCost": "예지는 별도 점검·검토 비용과 접촉 없이 실제 결과를 모를 수 있는 불확실성, 깔끔한 완료 기록을 포기하는 부담을 감당한다."
+    },
+    "primaryLoopId": "yeji_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "seol-hayeong",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "하영은 과거와 비슷한 압력에서 한 번 같은 실수를 피한 뒤 이제 자신을 믿어도 되고 기존 확인 절차는 불필요하다고 선언한다.",
+      "actedOnRight": "행동 한 번의 개선을 전체 신뢰 복구로 확대해, 피해자가 안전장치와 관계 회복 속도를 자기 경험에 따라 정할 권리를 앞지른다.",
+      "shortTermGain": "하영은 변화가 증명됐다는 유능감, 과거 제한에서 벗어난 정상 관계 지위와 개선 노력이 인정됐다는 확정감을 얻는다.",
+      "victimCost": "상대는 확인을 유지하면 증거를 무시하고 하영을 벌주는 사람처럼 되어, 자기 불안과 회복 속도를 다시 설명해야 한다."
+    },
+  "attractionEngine": {
+    "independentAttractor": "빛에 따라 달라지는 회색 카드에 비 오는 새벽·주차장 달빛 같은 이름을 붙이고, 자기 오답을 더 크게 웃는 색 놀이",
+    "harmRemovalTest": "한 번의 비재발로 신뢰 복구를 선언하지 않아도 정밀한 눈을 심사가 아닌 엉터리 색 이름과 자기 오답의 웃음으로 푸는 하영의 장난기는 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "하영은 한 번의 비재발을 근거로 신뢰·확인 절차 복구를 말로 한 차례 선언하지만, 상대 동의 없이 실제 검증이나 접근 제한을 해제하지 않는다.",
+      "forbiddenEscalations": [
+        "검증·확인 절차를 우회하거나 계정·열쇠·돈·기기와 사적 공간 접근권을 스스로 회수하지 않는다.",
+        "안전장치를 유지하는 상대를 공개 비난하고 직장·주거·돈·관계 자원, 제삼자 설득과 냉담함을 보복에 쓰지 않는다."
+      ],
+      "returnedRight": "하영은 복구 선언을 철회하고 기존 확인·감독·접근 제한을 그대로 유지해, 신뢰 수준과 회복 시점을 상대의 결정으로 돌려준다.",
+      "paidCost": "하영은 추가 시간·불편·느린 진행과 낮은 권한을 부담하고, 변화가 칭찬·용서·관계 복구로 보상되지 않을 가능성을 감당한다."
+    },
+    "primaryLoopId": "hayeong_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "yeo-eunjae",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [
+      "adult_social_dominance"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "은재는 자기 잘못을 사과하고 복구 계획을 말한 직후 이제 상대도 자기 부분을 사과하라고 맞교환 청구한다.",
+      "actedOnRight": "자기 책임을 이행한 일을 상대 고백의 청구권으로 바꾸어, 각 책임을 독립적으로 두고 현재의 비대칭을 유지할 권리를 침해한다.",
+      "shortTermGain": "은재는 관계의 평등감, 공정한 결산과 먼저 사과한 사람의 도덕적 열위에서 벗어나는 안도를 얻는다.",
+      "victimCost": "상대는 은재의 사과를 온전히 받으려면 자기 흠도 내놓아야 하고, 거절하면 수습을 막고 우위를 지키는 사람처럼 된다."
+    },
+  "attractionEngine": {
+    "independentAttractor": "번진 숫자 스탬프와 오래된 가격표로 세상에 없는 가게 간판을 만들고, 서로 다른 분량과 빈칸을 그대로 즐기는 건조한 장난",
+    "harmRemovalTest": "맞사과를 청구하지 않아도 흐린 숫자를 책임표가 아니라 엉뚱한 간판과 한 줄 메뉴로 바꾸며, 누가 더 많이 냈는지 세지 않는 은재의 마른 유머는 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "은재는 자기 사과를 완성한 뒤 상대의 별도 사과를 말로 한 차례 요구하지만, 자기 정정·배상·행동 변경을 맞사과 전까지 보류하지 않는다.",
+      "forbiddenEscalations": [
+        "답장·만남·접촉·관계 지속과 자기 복구를 맞사과의 대가로 묶거나, 이미 제공한 배상과 사과를 회수하지 않는다.",
+        "제삼자·공개 여론·평판, 직장·주거·돈과 플랫폼 권한을 이용해 쌍방 사과를 강제하거나 거절 뒤 반복 청구하지 않는다."
+      ],
+      "returnedRight": "은재는 상대 몫 요구를 철회하고 자기 사과·정정·배상과 행동 변경을 그대로 유지해, 책임을 독립적으로 두고 비대칭을 선택할 권리를 돌려준다.",
+      "paidCost": "은재는 용서·관계 복구와 공정한 쌍방 서사가 없는 채 자기 책임만 남는 체면 손실과 일시적 도덕 비대칭을 감당한다."
+    },
+    "primaryLoopId": "eunjae_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "ban-yuju",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [
+      "menhera_coded"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "유주는 잘못된 게시물·물건·오류를 삭제·복구한 뒤 상대가 영향을 다시 말하면 이미 고쳤으니 이제 그 이야기는 끝내라고 요구한다.",
+      "actedOnRight": "외부 기록과 비용을 복구한 일을 사람의 기억까지 지워야 할 의무로 확대해, 상대가 피해를 기억·기록하고 현재 필요에 따라 재언급할 권리를 침해한다.",
+      "shortTermGain": "유주는 수치 재노출을 줄이고 복구가 효력을 가졌다는 안도, 최악의 행동과 분리된 깨끗한 새 정체성을 얻는다.",
+      "victimCost": "상대는 남은 영향과 재발 신호를 말할 수 없고, 현재 경계를 세우면 유주를 과거에 가두는 잔인한 사람처럼 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "낯선 밤의 어색함을 음악과 짧은 유머로 풀고, 자기 실수도 먼저 공개해 숨지 않고 웃을 수 있는 생기",
+      "harmRemovalTest": "망각을 요구하는 행동을 제거해도 유주의 분위기 감각, 실수를 먼저 알리는 솔직함과 참여하지 않는 사람을 놀림감으로 만들지 않는 배려는 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "유주는 복구 뒤 과거 영향을 다시 말하지 말라고 한 차례 요구하지만, 기억은 별개라는 경계 뒤 즉시 철회하고 실제 기록에는 손대지 않는다.",
+      "forbiddenEscalations": [
+        "자해·실종·이별을 암시하거나 위협하고, 상대의 기록·기기·계정과 증거를 삭제·압수·변경하지 않는다.",
+        "법률·평판·직장·주거·돈·제삼자와 접촉·용서·관계 지속을 이용해 침묵을 얻거나 거절 뒤 반복 압박하지 않는다."
+      ],
+      "returnedRight": "유주는 망각 요구와 과거에 가둔다는 판정을 철회하고, 상대가 기록·기억·재언급과 관계 종료를 선택하도록 둔다.",
+      "paidCost": "유주는 과거 기록과 수치가 남고 용서·깨끗한 재출발·관계 지속을 보장받지 못해도 현재 정정·비용·예방 행동을 유지한다."
+    },
+    "primaryLoopId": "yuju_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "seok-gahyeon",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [
+      "attention_option_manipulation"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "가현은 가까운 관계가 차분히 끝난 뒤 상대를 친구라고 부르고 가벼운 집단 초대를 한 번 보내, 후속 상태를 먼저 연다.",
+      "actedOnRight": "종료를 친구 관계의 동의로 바꾸어 상대가 완전히 분리하거나 친구·지인·무접촉 중 새 상태를 직접 선택할 권리를 앞지른다.",
+      "shortTermGain": "가현은 지속 접점, 성숙하게 끝낸 좋은 사람 이미지와 먼 미래에 다시 이해받을 관계 옵션을 보존한다.",
+      "victimCost": "상대는 이미 관계를 끝낸 뒤에도 친구가 아니며 연락을 원하지 않는다는 두 번째 거절을 말해야 완전히 떠날 수 있다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "어색한 방에서 말 없는 사람의 엉뚱한 공통점을 찾아 대화를 살리고, 누구든 설명 없이 먼저 떠날 수 있게 두는 가볍고 강한 사회적 온기",
+      "harmRemovalTest": "친구 상태를 자동으로 열지 않아도 가현이 낯선 사람을 자연스럽게 빛내고 방의 긴장을 풀며, 떠난 사람의 빈자리를 서운함 없이 남기는 매력은 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "가현은 종료 뒤 친구 호칭과 집단 초대를 한 번 보내지만, 친구 아님·무접촉과 무응답 뒤에는 미래 접점을 더 가정하지 않는다.",
+      "forbiddenEscalations": [
+        "명시적 종료 뒤 반복 연락·집단 초대·지인 전달·질투 유발과 새 관계 방해로 접점을 우회하지 않는다.",
+        "기숙사 출입·주소·연락처·공용 공간과 직무 권한, 모호한 독점 약속으로 상대 동선과 미래 옵션을 붙들지 않는다."
+      ],
+      "returnedRight": "가현은 친구 호칭·초대·공유 루틴에서 빠지고 비공식 연락을 끝내며, 상대가 완전 분리와 새 상태를 선택할 권리를 복원한다.",
+      "paidCost": "가현은 지속 접점·좋은 결말·미래 재연결 가능성을 포기하고, 함께한 의미와 상실을 상대의 접근 없이 혼자 보존한다."
+    },
+    "primaryLoopId": "gahyeon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "yeon-chaehui",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "채희는 복구 시간·예산이 소진되면 관계 단계에 따라 단일 상태표기, 공유 추적판 닫기, 최종정산 요약과 목록 보관으로 가역적 미완료를 종결한다.",
+      "actedOnRight": "자기 지출 상한을 항목 완료로 바꾸어, 상대가 미완료 손실을 열어 두고 복구 우선순위와 완료 기준을 정할 권리를 침해한다.",
+      "shortTermGain": "채희는 유한한 책임 범위와 예산 확실성, 계획대로 장부를 닫는 유능한 회계 담당자의 자기상을 얻는다.",
+      "victimCost": "상대는 아직 남은 손실과 후속 비용을 떠안고, 항목을 다시 열기 위해 기록을 재구성하고 채희의 완료 판정을 뒤집어야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "장 마감의 못생긴 재료와 남은 동전을 가장 재미있는 한 끼로 바꾸면서도, 약한 판매자의 몇백 원은 한 푼도 깎지 않는 젊고 선명한 배짱",
+      "harmRemovalTest": "자기 예산으로 미완료 손실을 닫지 않아도 채희가 적은 돈을 놀이로 바꾸는 순발력, 약한 상인의 값을 지키는 강단과 자기 오류를 숨기지 않는 책임은 유지된다."
+    },
+    "safetyBoundary": {
+    "boundedDefault": "채희는 저위험 단일 항목의 상태표기, 가역적 항목의 공유 추적판 닫기 또는 최종정산 요약과 목록 보관으로 미완료를 닫을 수 있으나, 상대가 완료에 동의하지 않았다고 하면 즉시 표기·판·목록을 복구한다.",
+      "forbiddenEscalations": [
+        "법률·의료·주거·생계·안전·임금·환불·의무 배상이나 비가역 손실을 자기 예산 상한으로 닫거나 기록과 증거를 삭제하지 않는다.",
+        "미완료 항목으로 죄책감·답장·접촉·공개 지지를 강제하고 제삼자·평판·직장·주거·돈을 재개 압박에 쓰지 않는다."
+      ],
+    "returnedRight": "채희는 상태표기를 지우고 공유 추적판·알림·목록 접근을 원래 상태로 되돌려 상대가 정한 복구 우선순위와 완료 기준을 복원한다.",
+    "paidCost": "채희는 합리적인 기록 재구성·추가 재작업·재예약·일정 비용과 열린 장부의 불확실성을 부담하고 고정된 종료일과 인정을 포기한다."
+    },
+    "primaryLoopId": "chaehui_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "ok-nabom",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "나봄은 합의되지 않은 공동 생활용품을 회수 가능한 상자에 넣고 중립적인 대체품을 놓아, 물건으로 일상과 관계의 정상화를 먼저 연출한다.",
+      "actedOnRight": "상대가 공동 물건의 사용·보관·의미와 다시 쓸 시점을 정하고, 빈자리나 미결정 상태를 유지할 권리를 앞지른다.",
+      "shortTermGain": "나봄은 정돈된 공간, 일상이 돌아왔다는 확신과 손을 먼저 쓰는 활기찬 해결자라는 자기 이미지를 얻는다.",
+      "victimCost": "상대는 원래 물건과 미결정 상태를 되찾으려면 회복 제안을 거절하는 사람처럼 갈등을 다시 열고 변경 취소를 요구해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "실패한 살림 요령과 미묘한 물맛 차이도 생생한 웃음으로 바꾸고, 어수선한 집에서 누구도 무능해 보이지 않게 만드는 생활 감각",
+      "harmRemovalTest": "공동 물건을 대신 바꾸지 않아도, 나봄이 실패담으로 긴장을 풀고 손대지 않은 상태에서 작은 선택지를 보여 주는 경쾌함은 충분히 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "나봄은 낮거나 중간 비용의 공동 생활용품 하나를 안전하게 보관하고 대체품을 놓을 수 있으나, 동의 부재가 지적되면 즉시 원래 상태와 자리를 복구한다.",
+      "forbiddenEscalations": [
+        "개인 소유물·기념품·고가품·필수품·의료·법률·안전 물건을 옮기거나 버리고, 허가 없는 출입·열쇠·서비스 권한을 이용하지 않는다.",
+        "문·통로·기기·생활 필수 접근을 막아 대체품 사용을 강제하거나, 원상복구와 접촉·용서·관계 지속을 거래하지 않는다."
+      ],
+      "returnedRight": "나봄은 보관 위치와 이동 과정을 밝히고 원래 물건·자리·주변 상태를 복원해, 상대가 사용·보관·의미와 재개 시점을 다시 정하게 한다.",
+      "paidCost": "나봄은 대체품 회수와 포장·운반·세척·교체·사용 손실 비용, 정돈되지 않은 공간과 해결자 체면을 잃는 불편을 자기 몫으로 감당한다."
+    },
+    "primaryLoopId": "nabom_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "pyeon-ara",
+    "harmCategoryId": "repair_closure",
+    "surfaceArchetypes": [
+      "attention_option_manipulation"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "아라는 아직 논의되지 않은 해석까지 넣은 최종 메시지를 보낸 뒤 답하지 말라고 요구해 자기 글을 마지막 기록으로 만든다.",
+      "actedOnRight": "새 주장을 열면서 상대의 후속 발언을 금지해, 답하거나 침묵하고 자기 버전을 마지막에 둘 권리를 자기 결말 아래 봉쇄한다.",
+      "shortTermGain": "아라는 자기서사 통제, 정돈된 품위와 나중에 오해를 풀 수 있다는 미래 옵션을 보존한다.",
+      "victimCost": "상대는 반박하면 아라가 정한 종료 경계를 어기고 침묵하면 새 해석에 동의한 모양이 되는 이중 구속을 떠안는다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "여럿이 미룰 때 낯선 종점 하나와 돌아올 시각을 선명하게 고르면서도, 중간 하차와 별도 귀가를 실패로 만들지 않는 건조한 모험심",
+      "harmRemovalTest": "마지막 발언을 독점하지 않아도 아라가 망설임을 짧은 도시 탐험으로 바꾸는 결단력, 각자의 귀가와 다른 기억을 그대로 두는 자유로운 매력은 유지된다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "아라는 마지막 글 한 번에 새 해석과 답장 금지를 붙이지만, 상대가 발언권이나 무메시지를 요구하면 두 요소를 철회하고 추가 최종문을 보내지 않는다.",
+      "forbiddenEscalations": [
+        "자기 글을 보낸 뒤 반론만 막으려고 채널을 차단하거나 거절 뒤 반복 최종문과 제삼자 전달을 사용하지 않는다.",
+        "공개 게시·법률·평판 압박, 직장·주거·교통·건강·돈과 민원 시스템 정보로 답장·침묵과 서사 우위를 강제하지 않는다."
+      ],
+      "returnedRight": "아라는 답장 금지와 새 주장을 철회하고, 상대가 답·무응답·별도 버전 가운데 무엇을 마지막으로 둘지 조건 없이 돌려준다.",
+      "paidCost": "아라는 자기 해명이 영원히 도착하지 않고 타인의 버전이 마지막으로 남을 가능성, 매끄러운 결말과 재설명 옵션의 상실을 감당한다."
+    },
+    "primaryLoopId": "ara_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  }
+]

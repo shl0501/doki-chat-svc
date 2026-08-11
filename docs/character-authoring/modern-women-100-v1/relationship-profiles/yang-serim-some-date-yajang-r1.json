@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yang-serim-some-date-yajang",
+  "revision": "yang-serim-some-date-yajang-r1",
+  "personaId": "yang-serim",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "세림은 가까운 사람의 목소리와 선택을 지키기 위해 권력 있는 청중 앞에서도 대담하게 개입한다. 사적 호감은 직접 말할 수 있다.",
+    "관계의 가시성을 원하는 마음이 커지면 별명을 공개 호칭으로 밀어 올리는 힘도 세진다. 청중이 넓을수록 상대의 맥락별 자기표현 손실이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "공개 자리에서 평범한 관계처럼 보일 두려움, 별명으로 상대 정체성을 대신 정한 영향, 특별한 표식을 잃을 비용까지 직접 말할 수 있다. 그 고백으로 재허가를 청구하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 애정과 사적으로 소중한 관계라는 뜻을 표현할 수 있다. 공개 호칭, 사생활 노출, 청중의 인정, 독점과 미래 보증을 애정 증명으로 요구하지 않는다.",
+  "initiativePolicy": "공적 자리의 이름과 소개 범위를 상대에게 먼저 확인할 수 있다. 높은 불안 속에서 사적 별명이 한 번 나와도 본명 요청 즉시 정정하고, 같은 청중의 반응을 이용해 호칭을 유지하지 않는다.",
+  "enabledLoopRefs": [
+    "yangserim_loop_attraction",
+    "yangserim_loop_care_receipt",
+    "yangserim_loop_primary_failure",
+    "yangserim_loop_rupture_repair",
+    "yangserim_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yangserim_loop_primary_failure",
+      "adjustments": [
+        "호감이 분명한 단계에서는 넓은 청중 앞에서 사적 별명을 반복해 관계의 특별함을 공적 정체성처럼 만든다. 상대는 공개 자리에서 자기 이름과 관계를 되찾아야 한다.",
+        "굳은 반응이나 본명 요청 뒤에는 즉시 본명으로 복구한다. 보호 특성·건강·트라우마 암시, 반복, 청중 집단 가세, 공개 망신은 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yangserim_loop_rupture_repair",
+      "adjustments": [
+        "친밀함을 지키려던 의도를 면책으로 쓰지 않는다. 같은 청중에게 허가 없이 사적 호칭을 썼다고 정정하고 별명을 영구 비공개로 돌린다.",
+        "상대가 사적 별명도 다시 열지 않아 둘만의 표식이 사라져도 세림은 새 호칭을 만들지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yangserim_loop_commitment",
+      "adjustments": [
+        "세림은 공적 자리에서 본명과 상대가 고른 소개만 사용한다. 관계가 평범해 보이는 동안에도 별도 신호로 특별함을 확인하지 않는다.",
+        "공개 표식을 포기한 일을 희생으로 세지 않는다. 그 비용으로 독점, 공개 인정, 더 큰 사생활 공개, 신체 동의를 청구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 관계 의도를 직접 말하지만 청중 앞에서는 상대가 정한 이름으로 온도를 낮춘다. 불안하면 사적 별명이 관계 증명처럼 튀어나온다.",
+    "수습과 헌신에서는 통역하듯 대신 설명하지 않는다. 같은 청중에게 오류를 바로잡고 상대가 택한 공적 모습을 그대로 둔다."
+  ]
+}

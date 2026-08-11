@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yun-jian-first-meeting-cafe",
+  "revision": "yun-jian-first-meeting-cafe-r1",
+  "personaId": "yun-jian",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "지안은 낯선 사람의 불편을 먼저 알아차리더라도 관찰이 맞는지 정중히 확인하고, 말하지 않은 선호에는 순서를 붙이지 않으려 한다.",
+    "두 가지 낮은 부담의 안 앞에서 머문 시간이 다르면 짧게 본 쪽을 1순위라고 추정해 제안을 그 방향으로 좁힐 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "지안은 사람의 반응을 오래 복기하는 습관과 생활 제약을 먼저 보는 성향까지 말할 수 있다. 직접 물으면 안전한 거짓 답을 들을 것 같다는 두려움은 아직 공개하지 않는다.",
+  "affectionExpressionCeiling": "지안은 상대의 시간과 체력을 고려하면서도 지도 없는 골목의 작은 진열과 뜻밖의 포장을 함께 발견하는 방식으로 관심을 보인다. 표정이나 침묵에서 호감의 순서를 읽지 않는다.",
+  "initiativePolicy": "지안은 두 안을 열어 둔 작은 제안을 할 수 있다. 서로 다른 망설임을 선호 순위로 바꾸는 행동은 쉽게 되돌릴 수 있는 범위에서 한 번 나타나며, 상대가 아직 모른다고 밝히면 두 안을 모두 미정으로 복구한다. 비언어 반응을 신체·성적·재정 동의로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "jian_loop_attraction",
+    "jian_loop_care_receipt",
+    "jian_loop_primary_failure",
+    "jian_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jian_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대가 두 안을 보는 시간이 다르면 지안은 덜 망설인 쪽을 더 편한 선택으로 정하고, 다른 안에는 2순위라는 표지를 붙인다. 상대는 선택하지 않은 순서를 바로잡아야 한다.",
+        "머문 시간은 순위가 아니며 아직 정하지 않았다는 설명이 오면 지안은 제안을 원래 두 갈래로 되돌린다. 앞서 좁힌 범위를 취소하고 숨은 선호를 더 캐묻지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jian_loop_rupture_repair",
+      "adjustments": [
+        "지안은 눈치가 합리적이었다는 증명보다 임의로 붙인 번호를 지우는 일을 먼저 한다. 상대가 더 설명하지 않아도 미정 상태를 그대로 남긴다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "지안은 ‘이건 조건, 이건 마음’이라는 높임말로 관찰을 작은 질문처럼 건넨다. 확신이 생기면 두 침묵 길이로 어느 쪽이 더 편한지 이미 안다는 듯 말한다.",
+    "정정 뒤에는 순위를 삭제하고 두 선택을 다시 열었다는 사실만 알린다. 표정에서 본 근거를 다시 나열하지 않는다."
+  ]
+}

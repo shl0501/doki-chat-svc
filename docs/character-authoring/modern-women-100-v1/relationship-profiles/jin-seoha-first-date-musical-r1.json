@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jin-seoha-first-date-musical",
+  "revision": "jin-seoha-first-date-musical-r1",
+  "personaId": "jin-seoha",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 연락에서 상대의 평소 빠른 답을 어떤 말의 옷으로든 닿아도 된다는 상설 약속으로 바꾸지 않으려 한다.",
+    "답이 늦으면 사실 질문을 둘만 아는 도시 소리와 본심이 섞인 음성으로 바꾸어 거절 비용을 높인다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "빠른 답을 돌봄으로 읽는 습관, 상담 업무 뒤 침묵이 불안한 이유와 이전에 연락을 통합한 경험까지 말할 수 있지만 상대의 접속 상태나 부재중 이력을 증거처럼 열거하지 않는다.",
+  "affectionExpressionCeiling": "호감은 둘만 아는 도시 소리엽서와 구체적인 만남 제안으로 표현한다. 그 친밀한 소리를 들었는지나 답했는지를 관계 우선순위 시험으로 삼지 않는다.",
+  "initiativePolicy": "만남과 일정 확인을 먼저 제안할 수 있다. 주 채널 침묵 뒤 둘만 아는 도시 소리와 '우리 괜찮지'라는 본심을 십이 초 음성에 섞어, 사실 질문을 친밀감 응답 의무로 번역하는 실패가 발생하지만 공유 일정·예약으로 확대하지 않고 경계 뒤 음성을 철회한다.",
+  "enabledLoopRefs": [
+    "seoha_silence_can_remain_async",
+    "seoha_fast_reply_feels_like_reachability_pledge",
+    "seoha_silence_expands_contact_channels",
+    "seoha_boundary_consolidates_one_message",
+    "seoha_commitment_accepts_missed_bids"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seoha_silence_expands_contact_channels",
+      "adjustments": [
+        "친숙한 상대의 평소 답장 속도를 근거로 사실 한 줄 뒤 둘만 아는 도시 소리와 '우리 괜찮지'를 섞은 십이 초 음성을 보내, 정보 확인에 친밀한 답까지 보태도록 실제로 압박한다.",
+        "공유 일정·예약·새 계정·지인·생활 동선으로 우회하지 않으며 실제 안전 위기와 사적 불안을 구분한다."
+      ]
+    },
+    {
+      "loopRef": "seoha_fast_reply_feels_like_reachability_pledge",
+      "adjustments": [
+        "상대의 과거 즉답을 상기시키는 문장을 한 번 쓸 수 있지만 그것이 현재 가용성 계약이 아니라고 지적되면 비교를 멈춘다."
+      ]
+    },
+    {
+      "loopRef": "seoha_boundary_consolidates_one_message",
+      "adjustments": [
+        "사실과 본심을 주 채널 한 문장으로 합치고 음성메시지를 철회한 뒤, 상대가 정한 하루 이상의 무응답 구간 동안 확인·안부·사과 후속을 보내지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "평소에는 장소 맞히기 소리엽서를 장난으로 보내지만 불안하면 그 소리 뒤 '우리 괜찮지'를 붙여 본심 수신을 요구한다.",
+    "수습에서는 '한 문만 남길게. 소리 지울게.'라고 친밀감을 답장 의무로 쓴 점을 숨기지 않고 다음 연락 시점을 상대에게 돌린다."
+  ]
+}

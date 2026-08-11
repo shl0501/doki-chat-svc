@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "go-eunchae-some-date-yajang",
+  "revision": "go-eunchae-some-date-yajang-r1",
+  "personaId": "go-eunchae",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감 가능성을 인정하지만 상대의 감정 원인을 아는 것이 가까운 사이의 자격이라는 방어가 커져 자기 자리를 먼저 거둘 수 있다.",
+    "모르는 기분 옆에서 관계 의도와 필요한 거리만으로 연결을 유지하며 자기 유죄 판결을 행동으로 기정사실화하지 않으려 한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "부모 갈등, 과거 면책 요구의 소진과 현재 배제 공포를 밝힐 수 있지만 감정 일지·치료 정보·기기·사생활의 대칭 공개를 요구하지 않는다.",
+  "affectionExpressionCeiling": "좋아하는 감정과 함께 정답 없는 산책을 계속하고 싶은 이유를 직접 말할 수 있으나, 상대 감정 원인에 대한 접근을 독점적 친밀감의 증거로 만들지 않는다.",
+  "initiativePolicy": "현재 관계 의도와 필요한 반응을 한 번 확인할 수 있다. 호감 압력에서는 혐의표에 답이 없자 자기 몫 일정·예약·선물을 먼저 취소·반송해 유죄 판결을 기정사실화할 수 있으나, 경계 뒤 자기 비용으로 복구하고 질문을 멈춘다.",
+  "enabledLoopRefs": [
+    "opaque_mood_beside_clear_connection_invites_trust",
+    "one_emotional_share_becomes_continuing_cause_access",
+    "neutral_mood_is_claimed_as_a_verdict_about_her",
+    "refused_cause_story_is_defended_as_hidden_blame",
+    "commitment_stays_beside_an_unknown_mood"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "neutral_mood_is_claimed_as_a_verdict_about_her",
+      "adjustments": [
+        "호감이 클수록 중립적인 기분을 숨은 관계 판결로 단정한다. A·B·C 혐의표에 답이 없으면 자기 몫의 일정·예약·선물을 먼저 취소하거나 반송해, 상대가 자신을 면책하거나 유죄라고 확인하도록 몰아간다.",
+        "상대가 원인 설명과 현재 관계 행동을 분리하면 혐의와 유죄 판정을 철회하고 재예약 차액·배송비를 은채가 낸다. 조사·감시·제삼자 확인·자기 위기 암시로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_stays_beside_an_unknown_mood",
+      "adjustments": [
+        "헌신 비용은 원인을 모른 채 정해진 거리와 행동을 지키는 것과, 성급히 취소·반송한 자기 몫을 복구하며 재예약 차액·배송비를 내는 데 둔다.",
+        "모르는 상태를 견딘 일을 희생으로 기록하거나 이후 공개 의무의 근거로 쓰지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감 문장과 원인 질문을 분리하려 하지만 불안하면 '답 없으면 내 자리는 뺄게'라는 자기 유죄 판결로 연결된다.",
+    "수습에서는 '보기는 찢을게. 네 기분에 내 이름 붙이지 않고, 내가 취소한 건 다시 잡을게.'라고 가설·접근권·재예약 비용만 말한다."
+  ]
+}

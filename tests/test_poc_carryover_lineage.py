@@ -162,6 +162,23 @@ def test_carryover_rejects_for_ch1() -> None:
         )
 
 
+def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
+    store = _store_for_ch1_pass()
+    han_final = _pass_ch1_run(store)
+    han_run_id = han_final["runId"]
+
+    with pytest.raises(ValueError, match="different characterId"):
+        store.create(
+            character_id="wang-dagyeong",
+            chapter_id="FIRST_DATE_MUSICAL",
+            carryover_from_run_id=han_run_id,
+        )
+
+    wang_options = store.carryover_options("wang-dagyeong", "FIRST_DATE_MUSICAL")
+    assert all(option["runId"] != han_run_id for option in wang_options["options"])
+    assert all(entry["runId"] != han_run_id for entry in wang_options["ineligible"])
+
+
 def test_carryover_options_lists_eligible_and_reasons() -> None:
     store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
@@ -182,12 +199,13 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
         pipeline=None,  # unused by carryover resolution
+        persona=store._pipeline_factory.persona,
         meeting_context=None,
         pass_archive=fabricated_archive,
     )
     store._runs[fabricated.run_id] = fabricated
 
-    ch2_options = store.carryover_options("FIRST_DATE_MUSICAL")
+    ch2_options = store.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
     assert ch2_options["chapterId"] == "FIRST_DATE_MUSICAL"
     eligible_ids = {o["runId"] for o in ch2_options["options"]}
     ineligible_ids = {i["runId"] for i in ch2_options["ineligible"]}
@@ -198,7 +216,7 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     )
     assert not_pass_reason
 
-    ch3_options = store.carryover_options("SOME_DATE_YAJANG")
+    ch3_options = store.carryover_options("han-seoyun", "SOME_DATE_YAJANG")
     ch3_ineligible_ids = {i["runId"] for i in ch3_options["ineligible"]}
     assert fabricated.run_id in ch3_ineligible_ids
     incomplete_chain_reason = next(

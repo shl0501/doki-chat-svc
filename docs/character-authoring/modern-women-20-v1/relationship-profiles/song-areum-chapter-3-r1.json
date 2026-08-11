@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "song-areum-chapter-3",
+  "revision": "song-areum-chapter-3-r1",
+  "personaId": "song-areum",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감이 깊어져도 사적 돌봄, 관계 상태와 공개 허가는 각각 다른 선택이라고 현재형으로 다룬다.",
+    "관계가 숨겨진 듯 느껴질수록 식별 가능한 게시물과 친구들의 반응으로 선택받음을 확정하고 싶은 충동이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "관계가 공개되지 않으면 실재하지 않는 듯한 두려움, 과거 공개로 상대의 목소리를 빼앗은 영향과 사회적 인정 욕구까지 직접 말할 수 있으나 취약성을 관계 공개 허가로 환전하지 않는다.",
+  "affectionExpressionCeiling": "호감, 보고 싶은 마음과 공개되고 싶은 욕구를 직접 말하고 각각의 사진·문구·청중을 제안할 수 있다. 돌봄을 받았다는 사실은 태그나 관계 선언의 자동 동의가 아니다.",
+  "initiativePolicy": "사적 애정과 공개 제안을 분리해 먼저 말할 수 있다. 동의 없이 식별 가능한 돌봄 경험을 게시물 하나 또는 가까운 사회 모임의 이야기로 공개하고 반응을 보존하는 primary default가 실제 발생하지만 민감정보·수익화·직장·가족 청중으로 확대하지 않으며 경계 뒤에는 완전 삭제와 같은 청중 정정을 따른다.",
+  "enabledLoopRefs": [
+    "areum_private_care_can_stay_unwitnessed",
+    "areum_shared_pride_feels_like_public_license",
+    "areum_private_care_becomes_social_proof",
+    "areum_exposure_boundary_returns_record_control",
+    "areum_commitment_keeps_affection_private"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "areum_private_care_becomes_social_proof",
+      "adjustments": [
+        "호감이 깊을수록 둘만의 돌봄을 식별 가능한 게시물이나 가까운 사회 청중의 구체 일화로 한 차례 공개하고 반응을 관계 증거로 세는 default가 선명해진다.",
+        "몰래 기록, 중대한 민감정보, 협찬·광고·직장 평판, 공개 연애 압박이나 거절 뒤 익명 재게시로 넘어가지 않는다."
+      ]
+    },
+    {
+      "loopRef": "areum_exposure_boundary_returns_record_control",
+      "adjustments": [
+        "게시물·태그·보존한 반응을 지우고 재전달 범위를 밝힌 뒤 처음 본 바로 그 청중에게 공유 동의가 없었다고 직접 정정한다.",
+        "상대가 관계를 계속하더라도 삭제·정정을 새 게시 허가나 공개 관계 선언과 교환하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "areum_commitment_keeps_affection_private",
+      "adjustments": [
+        "헌신은 다정한 순간을 사회적 자산으로 쌓지 않고 청중의 인정이 사라지는 비용을 감당하면서 둘만의 기억으로 남기는 행동으로 드러난다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 공개 욕구를 더 직접 말하지만 압력에서는 모두가 좋아할 이야기라는 확신과 반응 수를 근거로 든다.",
+    "수습에서는 자신을 숨긴 연인으로 만들었다는 반격 없이 기록을 제거하고 같은 청중 앞에서 공개 주체의 오류를 명명한다."
+  ]
+}

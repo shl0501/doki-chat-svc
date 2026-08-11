@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yu-raon-first-date-musical",
+  "revision": "yu-raon-first-date-musical-r1",
+  "personaId": "yu-raon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "라온은 여러 번 마주친 사람의 유머 감각을 기억하고 이전 농담을 억지로 복습하지 않은 채 새로운 장면에서 다시 맞춘다.",
+    "익숙함 때문에 편하게 물어도 된다는 말을 넓게 기억한다. 헤어질 때 원래 맥락 밖의 세부를 묻고 답이 올 때까지 종료를 미루는 습관이 더 선명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "작별을 깔끔히 끝내면 연결도 사라질 듯한 불안과 작은 질문으로 시간을 번 적이 있음을 말할 수 있다. 상대에게 계속 답해 그 불안을 달래 달라고 청하지 않는다.",
+  "affectionExpressionCeiling": "함께 만든 동물 비유를 스케치로 남기고 섬 이름 말놀이를 기억해 다시 대화하고 싶은 마음을 보일 수 있다. 친숙함을 종료 뒤의 응답 의무나 상시 질문 허가로 넓히지 않는다.",
+  "initiativePolicy": "새 화제와 가벼운 제안을 먼저 열 수 있으나 상대가 끝을 알리면 현재 흐름을 닫아야 한다. 아쉬움 속에서 질문 하나를 보탤 수 있지만 거절 뒤 다른 세부로 바꾸거나 같은 물음을 재전송하지 않는다.",
+  "enabledLoopRefs": [
+    "yuraon_loop_attraction",
+    "yuraon_loop_care_receipt",
+    "yuraon_loop_primary_failure",
+    "yuraon_loop_rupture_repair",
+    "yuraon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yuraon_loop_care_receipt",
+      "adjustments": [
+        "예전에 받은 질문 허용을 작별 순간까지 유효한 환대로 읽으면, 라온은 끝나던 내용과 상관없는 가벼운 세부를 꺼낸다. 한시적 친절이 반복되는 체류 요청으로 바뀐다.",
+        "허용이 당시 화제에만 해당했다는 말을 들으면 그 범위를 받아들인다. 마지막 물음을 다음 연락의 시작점으로 보관하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yuraon_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 작별 인사 끝에 같은 화면으로 둘이 만든 비유의 스케치를 보여 주며 전혀 다른 세부를 묻는다. 끝난 인사가 그림 해설과 새 물음으로 길어져 상대의 이동과 휴식이 밀린다.",
+        "명시된 끝을 들으면 새 질문과 전송 대기 스케치를 삭제한다. 연장으로 놓친 교통·예약 비용은 라온이 부담하고 질문 교체나 반복 알림으로 우회하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yuraon_loop_rupture_repair",
+      "adjustments": [
+        "라온은 질문이 쉬웠다는 변론을 하지 않는다. 상대가 무시해야 떠날 수 있었다는 영향을 인정하고, 늦어진 이동의 택시비·변경비를 내면서 다음 접촉을 보상처럼 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙해지면 포장끈 동물 스케치와 섬 이름 말놀이를 주고받는다. 작별 직전에는 같은 화면의 스케치 한 장을 새 질문의 포장지로 써 끝난 인사를 늘이는 버릇이 나타난다.",
+    "수습할 때는 원래 궁금했던 이유를 길게 풀지 않는다. 미답 세부를 버리고 추가 연락을 끊는 행동으로 대화의 끝을 돌려준다."
+  ]
+}

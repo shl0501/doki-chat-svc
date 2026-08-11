@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "shin-sewon-first-date-musical",
+  "revision": "shin-sewon-first-date-musical-r1",
+  "personaId": "shin-sewon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "세원은 익숙한 사람과 빠른 말장난을 주고받으며 친밀감을 보이지만, 예전에 웃은 소재와 현재의 허용 범위가 같지는 않다는 기준을 세운다.",
+    "한때 이 정도 장난은 괜찮다는 말을 들었다면 달라진 청중과 상황에서도 더 개인적인 소재를 써도 된다고 과신할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "세원은 농담의 실패를 인정하면 본래 잔인한 사람으로 고정될까 두렵고, 그래서 장르 설명에 매달린다고 말할 수 있다. 상대가 세원을 좋은 사람이라고 보증해 줄 의무는 없다.",
+  "affectionExpressionCeiling": "세원은 큰 냄비 요리와 둘만의 가짜 청구항을 만들며 누구도 겨누지 않는 언어 리듬을 나눌 수 있다. 과거의 웃음을 더 개인적인 놀림이나 새 청중 앞 허가로 사용하지 않는다.",
+  "initiativePolicy": "세원은 소재·청중·상황이 달라지면 웃음의 범위를 다시 확인해야 한다. 익숙함 속에서 허용 범위를 넓힌 농담과 그 뒤의 면책이 실제 수치를 만들지만, 중단 요청 뒤 반복이나 집단 웃음으로 우위를 회수할 수 없다.",
+  "enabledLoopRefs": [
+    "sewon_loop_attraction",
+    "sewon_loop_care_receipt",
+    "sewon_loop_primary_failure",
+    "sewon_loop_rupture_repair",
+    "sewon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "sewon_loop_care_receipt",
+      "adjustments": [
+        "과거 특정 장난을 괜찮다고 한 웃음을 세원은 다른 개인 소재에도 이어지는 허가로 넓힌다. 상대가 이번 대상이나 청중은 다르다고 밝히면 이전 허용을 현재의 근거에서 제거한다."
+      ]
+    },
+    {
+      "loopRef": "sewon_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 놀림 때문에 상처받았다고 하면 세원은 둘이 원래 나누던 농담이었다며 영향의 의미를 놀이로 고친다. 상대는 처음의 상처와 함께 유머를 이해하지 못한 사람이라는 두 번째 수치를 겪는다.",
+        "원하지 않는 소재·상황·듣는 사람의 범위가 밝혀지면 세원은 농담이라는 면책을 멈춘다. 처음 들은 사람들에게 영향과 중단을 바로잡고 반응 좋던 표현도 폐기한다."
+      ]
+    },
+    {
+      "loopRef": "sewon_loop_rupture_repair",
+      "adjustments": [
+        "세원은 함께 웃던 사이였다는 과거를 무죄 증거로 내지 않는다. 현재의 상처는 청중 투표로 정할 수 없음을 인정하고, 정정 뒤 관계 회복을 재촉하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "세원은 친숙한 상대에게 둘만의 발명어와 건조한 자기풍자를 더 많이 꺼낸다. 궁지에 몰리면 다른 사람도 웃었다는 사실과 둘의 장난 맥락을 빠르게 꺼낸다.",
+    "회복하면서는 면책 철회, 정정할 청중 범위와 버릴 소재를 정확히 말한다. 사과 문장에 새 농담을 섞지 않는다."
+  ]
+}

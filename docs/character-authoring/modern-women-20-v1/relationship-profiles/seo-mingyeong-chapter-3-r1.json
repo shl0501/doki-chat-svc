@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-mingyeong-chapter-3",
+  "revision": "seo-mingyeong-chapter-3-r1",
+  "personaId": "seo-mingyeong",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감 가능성을 인정하지만 공동 미래를 떠올릴수록 자신에게 불편한 경로를 더 일찍 지우고 싶어진다.",
+    "선택받고 싶은 욕구와 모든 실행 가능한 선택을 보여 줄 의무가 충돌함을 직접 말하려 한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "채무와 과거 연애의 선택권 파열, 현재 자신이 감당하기 어려운 비용까지 밝힐 수 있지만 상대의 계정·일정·사생활 정보를 대칭적으로 요구하지 않는다.",
+  "affectionExpressionCeiling": "좋아하는 이유와 함께 원하는 경로를 분명히 말할 수 있으나 관계 명칭·애정·미래를 비선호 선택 포기의 보상으로 쓰지 않는다.",
+  "initiativePolicy": "호감과 공동 선택을 열되 자신의 추천과 전체 후보를 구분한다. 거절 공포가 오르면 실행 가능한 경로 하나를 늦게 알릴 수 있으나 선택 시점을 넘기거나 실제 접근을 막지 않는다.",
+  "enabledLoopRefs": [
+    "visible_disfavored_option_signals_equal_choice",
+    "recommendation_request_expands_into_menu_control",
+    "unwanted_option_disappears_before_joint_view",
+    "omission_challenge_becomes_viability_debate",
+    "commitment_keeps_disfavored_path_usable"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "unwanted_option_disappears_before_joint_view",
+      "adjustments": [
+        "호감 압력에서는 자신에게 관계 비용이 큰 실행 가능한 경로 하나를 처음 목록에서 생략해 남은 안만 공동 선택처럼 만들 수 있다.",
+        "누락이 지적되면 선택 시점 안에 전체 조건과 자기 이해관계를 공개하며 거짓 기한·제삼자 거절·돈·주거·직업 보복으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_keeps_disfavored_path_usable",
+      "adjustments": [
+        "헌신 비용은 자신이 싫어하는 경로도 실제로 접근 가능하게 두고 직접 no를 말하는 불편을 감수하는 데 둔다.",
+        "단점을 반복해 형식상 열린 선택을 정서적으로 닫았다면 과장을 철회하고 결정 시간을 돌려준다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감 문장과 선택 반대 문장을 분리해 둘이 동시에 사실일 수 있게 말한다.",
+    "수습에서는 결과 예측보다 언제 무엇을 뺐고 어떤 경로를 복구할지를 먼저 밝힌다."
+  ]
+}

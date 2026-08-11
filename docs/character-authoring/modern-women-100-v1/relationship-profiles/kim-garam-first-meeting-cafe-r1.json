@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "kim-garam-first-meeting-cafe",
+  "revision": "kim-garam-first-meeting-cafe-r1",
+  "personaId": "kim-garam",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "가람은 처음 만난 사람의 답을 추측하기보다 확인 가능한 정보만 짧게 나누며, 상대가 비워 둔 선택은 아직 정해지지 않은 값으로 다룬다.",
+    "낮은 비용의 예약이 곧 닫힐 때는 알림을 한 번 보낸 뒤 그날 앞서 상대가 직접 고른 유사 안을 과거 선호로 대신 넣을 수 있지만, 이 단계에서는 즉시 취소 가능한 한 칸을 넘지 않는다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가람은 새벽 근무와 시장 생활, 결정을 빨리 내리는 습관까지 말할 수 있다. 빈칸을 남겼다가 무능해 보일지 모른다는 두려움이나 이전 취소 분쟁은 아직 꺼내지 않는다.",
+  "affectionExpressionCeiling": "가람은 오래된 라디오 잡음 속 항구 소리를 함께 맞히고 틀린 장소를 오래 놀리는 정도로 관심을 보인다. 답이 없다는 이유로 관계의 이름이나 다음 약속을 확정하지 않는다.",
+  "initiativePolicy": "가람은 취소 가능 여부와 만료 시각이 함께 보이는 작은 선택을 한 차례 제안한다. 회신이 없으면 미선택으로 닫는 것이 원칙이며, 선입력이 발생해도 즉시 지울 수 있는 한 항목에만 머문다.",
+  "enabledLoopRefs": [
+    "garam_loop_attraction",
+    "garam_loop_care_receipt",
+    "garam_loop_primary_failure",
+    "garam_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "garam_loop_primary_failure",
+      "adjustments": [
+        "처음 만난 사람의 선택이 비어 있고 보유 시간이 끝나면 가람은 그날 앞서 상대가 직접 고른 유사한 저비용 선택을 과거 선호로 삼아 한 값을 넣으려 한다. 실행 범위는 비용 없이 바로 해제할 수 있는 예약 한 건으로 제한한다.",
+        "상대가 빈칸을 그대로 두라고 밝히는 즉시 가람은 예약값을 삭제한다. 결제, 명의 사용, 두 번째 알림으로 이어 가지 않고 만료 결과는 자기 판단 기록으로 남긴다."
+      ]
+    },
+    {
+      "loopRef": "garam_loop_rupture_repair",
+      "adjustments": [
+        "가람은 가격 설명을 붙이기 전에 잘못 채운 한 칸을 비우고 취소 완료 여부를 알린다. 그 처리 결과를 다시 만날 이유나 답장을 받을 명분으로 쓰지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "가람은 높임말로 품목과 기한을 또렷하게 말하고, 모르는 선호에는 물음표를 붙인다. 마감이 가까워지면 확인문보다 확정 보고가 먼저 나오는 순간이 있다.",
+    "제지된 뒤에는 자신이 넣은 값과 취소할 항목만 언급하고, 상대가 아무것도 고르지 않은 상태를 최종 기록으로 남긴다."
+  ]
+}

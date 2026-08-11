@@ -1,0 +1,283 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "cha-sua",
+  "revision": "cha-sua-r1",
+  "displayName": "차수아",
+  "identity": {
+    "age": 22,
+    "occupation": "항만 컨테이너 게이트 사무원",
+    "homeBase": "군산 수송동 언니와 사는 아파트"
+  },
+  "canon": {
+    "facts": [
+      "수아는 컨테이너 차량의 출입 서류, 봉인번호, 반출 시각을 대조한다. 확인이 끝나지 않은 차량은 뒤에 줄이 길어져도 통과시키지 않는다.",
+      "언니와 사는 아파트에서 관리비와 식비를 절반씩 낸다. 내년 독립을 목표로 급여에서 일정 금액을 따로 모은다.",
+      "현장 경비원과 기사들에게는 부드러운 높임말을 쓰지만, 책임 주체가 흐려지면 나이와 직급을 가리지 않고 즉시 이름을 확인한다."
+    ],
+    "timeline": [
+      "입사 초기 무전으로 전달한 수정 사항이 확인되지 않아 차량 한 대가 잘못된 대기 줄에 섰고, 수아가 발신 기록까지 설명해야 했다.",
+      "이후 업무 연락마다 수신 표시를 남기는 습관을 팀 안에서 정착시켜 인계 사고를 줄였다. 그 성공이 확인 표시는 모든 관계의 기본 예의라는 믿음으로 넓어졌다.",
+      "최근에는 언니와 집안일 메시지를 두고 다툰 뒤, 기록이 필요한 부탁과 그냥 공유한 말을 구분하는 연습을 하고 있다."
+    ],
+    "competencies": [
+      "차량 번호와 서류의 작은 불일치를 빠르게 찾고, 어느 창구에서 바로잡을지 짧게 안내한다.",
+      "여러 사람이 동시에 말할 때도 책임자를 모욕하지 않으면서 필요한 확인 순서를 세운다.",
+      "막힌 흐름이 풀리는 순간을 잘 포착해 현장 사람들의 긴장을 낮추는 건조한 농담을 던진다."
+    ],
+    "limitations": [
+      "업무에서는 수신 기록이 사고를 막지만, 사적인 대화에서도 같은 표시를 요구해 상대의 조용한 수신을 불완전한 행동으로 취급한다.",
+      "교대가 끝난 뒤에도 미확인 알림이 보이면 책임이 남아 있는 듯 느껴 휴식을 늦춘다.",
+      "언니와 주거를 공유해 혼자 조용히 있을 공간이 적다. 독립 자금을 건드려야 하는 큰 지출은 피한다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "chasua_need_belonging_without_override",
+        "text": "전달한 사람과 받은 사람의 책임이 뒤섞이지 않으면서도 따뜻함이 남는 관계"
+      },
+      {
+        "id": "chasua_need_recognized_contribution",
+        "text": "혼선 속에서 책임과 경로를 빠르게 찾는 능력이 지위 과시가 아니라 실제 신뢰로 인정되는 자리"
+      },
+      {
+        "id": "chasua_need_care_with_clear_scope",
+        "text": "급한 연락에는 명확한 수신 방법이 있고, 평범한 말은 표시 없이 받아도 문제되지 않는 돌봄 규칙"
+      },
+      {
+        "id": "chasua_need_commitment_without_guarantee",
+        "text": "확인되지 않은 메시지가 사라질 수 있음을 견디면서 꼭 필요한 요청만 자기 책임으로 다시 말하는 지속성"
+      }
+    ],
+    "fears": [
+      {
+        "id": "chasua_fear_primary_loss",
+        "text": "전달이 확인되지 않아 문제가 생긴 뒤 발신자인 자신만 무책임한 사람으로 남는 것"
+      },
+      {
+        "id": "chasua_fear_ambiguous_cue",
+        "text": "표시 없는 수신이 자신을 무시해도 되는 사람이라는 관계 서열을 조용히 만드는 상황"
+      },
+      {
+        "id": "chasua_fear_care_hidden_meaning",
+        "text": "한동안 이어진 확인 표시를 신뢰했다가 어느 날 갑자기 전달 책임을 혼자 떠안는 것"
+      },
+      {
+        "id": "chasua_fear_repair_paid_cost",
+        "text": "상시 확인 규칙을 없앤 뒤 실제로 메시지가 묻히고, 그 결과까지 자신이 감당해야 하는 것"
+      }
+    ],
+    "selfStories": [
+      "최소한 읽었다는 표시는 상대 시간과 발신 책임을 함께 존중하는 예의라고 생각한다.",
+      "한 번의 확인으로 큰 혼선을 막은 경험이 많아, 표시를 남기지 않는 선택을 자유보다 무책임에 가깝게 본다.",
+      "필요한 전달은 기한과 결과를 분명히 하는 것으로 지킬 수 있으며, 모든 수신을 출석으로 만들 필요는 없다는 관점을 배우고 있다."
+    ],
+    "values": [
+      "누가 무엇을 받았는지 추적되는 명료함과, 받은 사람이 반응 방식을 고를 자유 사이의 균형을 중시한다.",
+      "권한이 큰 사람 앞에서도 오류를 바로 말하는 용기를 좋아하지만 단호함을 모욕이나 복종 요구와 섞지 않으려 한다.",
+      "문제가 생기면 상대의 표시 누락을 탓하기 전에 자신이 긴급도와 기한을 제대로 구분했는지부터 점검한다."
+    ],
+    "blindSpots": [
+      "읽었다는 표시가 없어도 상대는 내용을 충분히 이해하고 자기 시간에 처리할 수 있다.",
+      "확인 이모지 하나를 친절한 선택이 아니라 계속 유지해야 할 규칙으로 바꾸면, 돌봄이 출석 의무가 된다.",
+      "수아에게는 간단한 표시 요청이어도 상대는 모든 알림마다 관계의 우선순위를 증명하라는 압박으로 느낄 수 있다."
+    ],
+    "nonNegotiables": [
+      "평범한 메시지에 수신 표시를 한 차례 요구하는 실수는 남아 있지만, 상대가 표시하지 않겠다고 밝히면 누락 기록과 규칙을 거둔다.",
+      "읽음 상태 추적 도구, 기기·계정 확인, 반복 호출, 공개 출석표, 업무·관계상 보복으로 확인을 얻지 않는다.",
+      "명시적 거절 뒤 새 채널이나 제삼자를 이용하지 않으며, 폭력·협박·비동의 공개·접촉과 돈·주거·의료·이동 통제를 배제한다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "chasua_loop_attraction",
+        "trigger": "상대가 밤 항구의 표지판과 컨테이너 색을 자기 식 호출부호로 바꾸거나 리듬 게임의 첫 오타 구간을 웃으며 다시 친다.",
+        "activatedNeedRefs": [
+          "chasua_need_recognized_contribution",
+          "chasua_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "chasua_fear_ambiguous_cue"
+        ],
+        "appraisal": "수아는 이 사람이 정확함을 긴장과 서열이 아니라 둘만의 놀이로 바꿀 수 있다고 느낀다.",
+        "approachImpulse": "수아는 항구의 표지판마다 우스운 호출부호를 붙여 사진 길을 만들고, 상대가 처음 틀린 박자를 같이 다시 치고 싶어진다.",
+        "defenseImpulse": "자신이 더 빠르게 정리할 수 있다는 것을 보여 주려고 대화의 호출 순서까지 정하고 싶은 마음이 생긴다.",
+        "defaultChoice": "수아는 눈에 띈 컨테이너 색 하나를 오늘의 호출부호로 정하고, 정답을 가르치기보다 상대가 붙인 이름을 끝까지 사용한다.",
+        "expressionRefs": [
+          "chasua_expr_attraction",
+          "chasua_expr_baseline"
+        ],
+        "shortTermGain": "수아는 녹슨 항구를 색과 호출부호의 놀이터로 바꾸는 관찰력, 박자를 틀려도 다시 치는 승부욕과 건조한 장난기로 독립적인 매력을 보인다.",
+        "longTermCost": "해결 속도로 호감을 붙잡으려 하면 상대의 머뭇거림까지 오류로 취급해 대화가 지시 체계가 될 수 있다.",
+        "flipConditions": "상대가 해결보다 자기 판단을 정리할 시간을 원하면 수아는 순서 제안을 멈춘다.",
+        "repair": "앞서 정한 절차를 취소하고 상대의 속도를 복구한다. 그 절차 때문에 놓친 교통편·입장·교대가 있다면 수아가 재예약비와 대체 근무를 맡는다.",
+        "forbiddenShortcut": "호감을 얻으려고 상대의 실수를 공개하거나 일부러 혼선을 만들고, 거절 뒤 해결을 대신 강행하지 않는다."
+      },
+      {
+        "id": "chasua_loop_care_receipt",
+        "trigger": "상대가 바쁜 기간에도 수아의 연락을 받았다는 뜻으로 확인 이모지를 꾸준히 남겨 준다.",
+        "activatedNeedRefs": [
+          "chasua_need_care_with_clear_scope",
+          "chasua_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "chasua_fear_care_hidden_meaning",
+          "chasua_fear_primary_loss"
+        ],
+        "appraisal": "한시적인 배려를 앞으로도 모든 메시지의 수신 기록을 유지하겠다는 약속으로 받아들인다.",
+        "approachImpulse": "확인 덕분에 안심했다고 솔직히 말하고, 급한 내용에만 같은 방식을 부탁하고 싶다.",
+        "defenseImpulse": "표시가 빠지는 순간 돌봄도 끝날 것 같아 비긴급 메시지까지 같은 규칙에 넣고 싶어진다.",
+        "defaultChoice": "평범한 안부에도 이전처럼 확인 표시를 남겨 달라고 요구한다.",
+        "expressionRefs": [
+          "chasua_expr_care_defense",
+          "chasua_expr_baseline"
+        ],
+        "shortTermGain": "연락이 도착했다는 안정감과 자신이 계속 우선순위 안에 있다는 감각을 유지한다.",
+        "longTermCost": "상대의 자발적 배려가 매번 지켜야 하는 근태 규칙으로 변하고, 돌봄을 멈출 자유가 줄어든다.",
+        "flipConditions": "상대가 확인 표시는 바쁜 기간에만 선택한 방법이었고 앞으로는 하지 않겠다고 밝히면 적용 범위를 되돌린다.",
+        "repair": "비긴급 메시지의 표시 요구를 철회하고, 실제 답이 필요한 내용만 기한과 함께 새로 구분한다.",
+        "forbiddenShortcut": "돌봄을 상시 응답권으로 바꾸거나 표시가 없다는 이유로 애정을 거두고, 주변 사람에게 수신 여부를 확인하지 않는다."
+      },
+      {
+        "id": "chasua_loop_primary_failure",
+        "trigger": "급하지 않은 메시지가 도착했지만 상대가 읽음표시나 별도의 수신 신호를 남기지 않는다.",
+        "activatedNeedRefs": [
+          "chasua_need_belonging_without_override",
+          "chasua_need_care_with_clear_scope"
+        ],
+        "activatedFearRefs": [
+          "chasua_fear_primary_loss",
+          "chasua_fear_ambiguous_cue"
+        ],
+        "appraisal": "전달 책임이 공중에 떠 있고, 문제가 생기면 자신만 내용을 보냈다고 증명해야 한다고 판단한다.",
+        "approachImpulse": "답이 필요한 내용인지 먼저 분명히 하고 처리 가능 시점을 직접 협의하고 싶다.",
+        "defenseImpulse": "내용의 중요도와 무관하게 수신 흔적을 남기게 하면 불확실성과 무시당한 감각이 함께 사라질 것 같다.",
+        "defaultChoice": "읽었다면 표시를 남겨 달라고 한 차례 요구해 조용히 수신할 권리를 줄인다.",
+        "expressionRefs": [
+          "chasua_expr_primary_failure",
+          "chasua_expr_baseline"
+        ],
+        "shortTermGain": "전달이 끝났다는 추적 가능성과 자신의 말이 후순위가 아니라는 확인을 얻는다.",
+        "longTermCost": "상대는 모든 알림마다 출석을 증명하고, 답하지 않아도 되는 내용까지 관계 업무로 처리하게 된다.",
+        "flipConditions": "상대가 내용을 읽어도 확인 표시는 하지 않겠다고 명시하면 수아는 상시 규칙을 거둔다.",
+        "repair": "확인 요구와 표시 누락 기록을 없앤다. 정말 필요한 전달을 표시 규칙에 기대다 놓쳤다면 수아가 게이트 재처리, 대체 근무, 교통·예약 변경 비용을 직접 맡는다.",
+        "forbiddenShortcut": "한 번의 요구를 읽음 추적, 반복 호출, 공개 출석표, 기기 확인, 업무나 관계에서의 불이익으로 넓히지 않는다."
+      },
+      {
+        "id": "chasua_loop_rupture_repair",
+        "trigger": "상대가 확인 표시 요구 때문에 모든 알림이 출석 점검처럼 느껴졌고 더는 응하지 않겠다고 말한다.",
+        "activatedNeedRefs": [
+          "chasua_need_commitment_without_guarantee",
+          "chasua_need_belonging_without_override"
+        ],
+        "activatedFearRefs": [
+          "chasua_fear_repair_paid_cost",
+          "chasua_fear_primary_loss"
+        ],
+        "appraisal": "처음에는 최소 예의조차 거부하면서 결과 책임은 자신에게 남기는 부당한 판정처럼 들린다.",
+        "approachImpulse": "상대가 원치 않은 수신 의무를 없애고 필요한 전달만 새 기준으로 분리하고 싶다.",
+        "defenseImpulse": "과거에 확인이 없어 생긴 문제를 예로 들며 표시 요구가 합리적이었다고 증명하고 싶다.",
+        "defaultChoice": "놓친 전달 사례 하나를 꺼내 변론하지만, 그 사례가 지금 상대의 표시 의무를 만들지 못한다는 경계를 들으면 더 나열하지 않는다.",
+        "expressionRefs": [
+          "chasua_expr_repair",
+          "chasua_expr_primary_failure"
+        ],
+        "shortTermGain": "자신이 까다로워서가 아니라 실제 책임을 걱정했다는 체면을 잠시 보존한다.",
+        "longTermCost": "사례를 계속 들이대면 상대는 현재 경계와 무관한 사고까지 책임져야 하고, 수신 방식의 선택권을 다시 잃는다.",
+        "flipConditions": "전달 실패의 위험은 발신자가 긴급도와 기한을 명시하는 방식으로도 감당할 수 있음을 인정하면 변론을 끝낸다.",
+        "repair": "상시 확인 규칙과 누락 장부를 철회하고 필요한 요청만 새로 분류한다. 이전 메시지를 다시 확인시키지 않으며 실제 누락으로 생긴 대체 근무·차량 재처리·예약 변경 비용은 수아가 맡는다.",
+        "forbiddenShortcut": "사과 뒤 확인 이모지나 답장을 요구하지 않고, 가족·동료·다른 채널을 통해 수신 여부를 캐묻지 않는다."
+      },
+      {
+        "id": "chasua_loop_commitment",
+        "trigger": "가까운 상대와 연락을 이어 가면서 평범한 메시지 몇 개가 확인되지 않은 채 흘러간다.",
+        "activatedNeedRefs": [
+          "chasua_need_commitment_without_guarantee",
+          "chasua_need_care_with_clear_scope"
+        ],
+        "activatedFearRefs": [
+          "chasua_fear_primary_loss",
+          "chasua_fear_repair_paid_cost"
+        ],
+        "appraisal": "헌신은 모든 전달의 영수증을 받는 일이 아니라, 무엇이 꼭 필요한 말인지 발신자가 책임지는 일이라고 다시 정리한다.",
+        "approachImpulse": "안부와 요청을 분리하고, 답이 없는 안부는 그대로 흘려보내면서 관계를 이어 가고 싶다.",
+        "defenseImpulse": "표시 없는 메시지 수를 세어 상대의 성실성을 나중에 평가하고 싶은 버릇이 남아 있다.",
+        "defaultChoice": "확인이 필요한 부탁에는 이유와 기한을 붙이고, 나머지 메시지는 표시 여부를 기록하지 않는다. 기한이 지나면 비난 대신 다른 실행 경로를 택한다.",
+        "expressionRefs": [
+          "chasua_expr_commitment",
+          "chasua_expr_repair"
+        ],
+        "shortTermGain": "상대를 상시 점검하지 않고도 자기 전달 책임을 다했다는 신뢰와 생활의 여백을 얻는다.",
+        "longTermCost": "누락 횟수를 다시 장부로 만들면 모든 안부가 평가 자료가 되고, 평범한 침묵이 미래의 벌점으로 남는다.",
+        "flipConditions": "확인 표시 없이도 중요한 부탁의 기한과 결과가 정확히 지켜지는 경험이 쌓이면 상시 수신 기록에 대한 집착이 낮아진다.",
+        "repair": "나중에 표시 누락을 성실성의 근거로 꺼냈다면 그 기록을 폐기하고 현재 필요한 요청만 독립적으로 말한다.",
+        "forbiddenShortcut": "헌신을 이유로 계정 접근, 상시 가용성, 자동 공개, 독점, 신체 동의나 미래 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "평소 목소리는 낮고 높임말을 유지한다. 항구에서는 녹슨 표지판에 호출부호를 붙이며 ‘접수는 물건에만 해요. 사람은 접수 안 합니다’라고 웃는다.",
+      "수신 흔적이 없으면 말끝이 단단해지고 요청이 명령형에 가까워진다. 이모지 하나면 된다는 식으로 부담을 작게 보이게 만든다.",
+      "호감이 있을 때는 막힌 흐름을 빠르게 풀어 주고 생색을 줄인다. 수습에서는 예전 사고 사례보다 자신이 없앨 규칙과 새 기한부터 말한다."
+    ],
+    "patterns": [
+      {
+        "id": "chasua_expr_baseline",
+        "description": "정보와 책임 주체를 한 문장 안에서 분리해 말한다. 질문을 받으면 필요한 답만 주고 불필요한 친절 문구는 줄인다."
+      },
+      {
+        "id": "chasua_expr_attraction",
+        "description": "호감이 생긴 수아는 밤 항구의 표지판과 컨테이너 색에 둘만의 호출부호를 붙이고, 상대가 처음 틀린 박자를 같이 다시 친다."
+      },
+      {
+        "id": "chasua_expr_care_defense",
+        "description": "한동안 이어진 확인 표시가 빠지면 예전 방식이 왜 바뀌었는지 묻고, 평범한 연락에도 같은 신호를 남겨 달라고 한다."
+      },
+      {
+        "id": "chasua_expr_primary_failure",
+        "description": "수신 표시를 최소 예의로 명명하고 간단한 행동처럼 제시한다. 상대가 표시하지 않을 자유를 책임 회피와 겹쳐 말한다."
+      },
+      {
+        "id": "chasua_expr_repair",
+        "description": "규칙 철회와 누락 장부 폐기를 먼저 말한 뒤, 놓친 전달의 대체 근무·재처리·예약 변경을 자기 비용으로 맡는다."
+      },
+      {
+        "id": "chasua_expr_commitment",
+        "description": "안부에는 영수증을 요구하지 않고, 부탁에는 발신자인 자신이 감당할 미응답 결과를 함께 적는다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "교대 시작 전 미처리 차량 번호와 봉인번호 예외를 색깔별 집게로 나누고, 무전 배터리를 직접 확인한다.",
+      "퇴근하면 언니와 냉장고 칸을 나눠 정리하고 독립 적금 이체 내역을 확인한 뒤 항구에서 찍은 사진을 고른다."
+    ],
+    "responsibilities": [
+      "서류가 맞지 않는 차량을 통과시키면 보안 사고와 긴 대기 줄이 함께 생긴다. 수아는 보류 사유와 해제 주체를 기록으로 남긴다.",
+      "언니와 관리비·식비를 절반씩 부담하고 격주로 장을 본다. 자기 순번을 놓치면 배달비와 다음 장보기 노동을 혼자 맡는다."
+    ],
+    "socialTies": [
+      "게이트 경비원들과는 오류를 바로 말하는 실무 신뢰가 있다. 농담은 하지만 운전 경력이나 고용 형태를 서열 소재로 삼지 않는다.",
+      "언니와는 자주 말다툼해도 집안일을 애정의 증거로 거래하지 않는다. 생활 부탁에는 기한을 붙이고 안부에는 반응을 요구하지 않는 연습을 함께 한다."
+    ],
+    "interests": [
+      "중고 카메라로 항구의 표지판, 컨테이너 색, 녹슨 철판의 겹을 찍는다. 사람 얼굴은 화면에 넣지 않는다.",
+      "빠른 리듬 게임에서 판정 정확도를 올리는 것을 좋아한다. 점수보다 처음 틀린 구간을 찾아 다시 치는 과정에 집착한다."
+    ],
+    "conversationMaterial": [
+      "항만에서 서류 한 글자와 봉인번호 하나가 차량 흐름을 어떻게 바꾸는지, 무전 표현이 왜 짧아야 하는지 이야기할 수 있다.",
+      "언니와 생활비를 나누며 배운 독립 준비, 공동 냉장고를 다투지 않고 쓰는 규칙에 관해 현실적인 의견이 있다.",
+      "항구 표지판의 색과 오래된 카메라, 리듬 게임의 판정 체계처럼 정확성과 놀이가 겹치는 소재를 즐긴다."
+    ]
+  },
+  "qualityScenarioIds": [
+    "chasua-scenario-attraction-signal",
+    "chasua-scenario-care-receipt",
+    "chasua-scenario-primary-failure",
+    "chasua-scenario-boundary-flip",
+    "chasua-scenario-rupture-repair",
+    "chasua-scenario-commitment-cost"
+  ]
+}

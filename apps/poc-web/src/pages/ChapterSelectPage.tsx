@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { fetchCarryoverOptions } from "../api/runs";
-import { CHAPTERS } from "../config/catalog";
+import { CHAPTERS, CHARACTERS } from "../config/catalog";
 import { useProgress } from "../state/ProgressContext";
 import type { CarryoverOptionsResponse, ChapterId } from "../types/api";
 
@@ -13,6 +13,7 @@ const CARRYOVER_CHAPTER_IDS: ChapterId[] = ["FIRST_DATE_MUSICAL", "SOME_DATE_YAJ
 
 export function ChapterSelectPage() {
   const { characterId } = useParams();
+  const character = CHARACTERS.find((candidate) => candidate.id === characterId);
   const { statusOf, setActiveRun } = useProgress();
   const nav = useNavigate();
 
@@ -24,13 +25,13 @@ export function ChapterSelectPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!expandedChapterId) return;
+    if (!character || !expandedChapterId) return;
     let cancelled = false;
     setCarryoverLoading(true);
     setCarryoverError(null);
     setCarryoverData(null);
     setSelectedRunId(undefined);
-    fetchCarryoverOptions(expandedChapterId)
+    fetchCarryoverOptions(character.id, expandedChapterId)
       .then((res) => {
         if (!cancelled) setCarryoverData(res);
       })
@@ -43,7 +44,18 @@ export function ChapterSelectPage() {
     return () => {
       cancelled = true;
     };
-  }, [expandedChapterId]);
+  }, [character, expandedChapterId]);
+
+  if (!character) {
+    return (
+      <div className="page">
+        <div className="error-banner">지원하지 않는 캐릭터예요.</div>
+        <Link to="/" className="btn ghost">
+          ← 캐릭터 선택
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="page">
@@ -51,11 +63,11 @@ export function ChapterSelectPage() {
         <Link to="/" className="btn ghost">
           ← 캐릭터
         </Link>
-        <h1>챕터 선택</h1>
+        <h1>{character.name} · 챕터 선택</h1>
       </header>
       <div className="chapter-grid">
         {CHAPTERS.map((ch) => {
-          const status = statusOf(ch.id);
+          const status = statusOf(character.id, ch.id);
           const locked = status === "LOCKED" || !ch.kernelReady;
           const needsCarryover = CARRYOVER_CHAPTER_IDS.includes(ch.id as ChapterId);
           const expanded = needsCarryover && expandedChapterId === ch.id;
@@ -124,8 +136,8 @@ export function ChapterSelectPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setActiveRun(ch.id as ChapterId, null);
-                  nav(`/characters/${characterId}/chapters/${ch.id}/chat`, {
+                  setActiveRun(character.id, ch.id, null);
+                  nav(`/characters/${character.id}/chapters/${ch.id}/chat`, {
                     state: expanded ? { carryoverFromRunId: selectedRunId } : undefined,
                   });
                 }}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "nam-urim-chapter-3",
+  "revision": "nam-urim-chapter-3-r1",
+  "personaId": "nam-urim",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감이 있는 성인 관계에서 서로 다른 답이 공개돼도 친밀함과 연대가 남을 수 있다고 연습한다.",
+    "가까워진 만큼 대표 범위를 분명히 하려 하지만 외부 응답 압력에서는 낮은 위험의 공통분모를 자기 편의 공동 답으로 한 번 선점할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "한 목소리가 깨지면 버려질 것 같은 두려움, 동의 없이 대변했던 관계 파열, 현재 원하는 소속과 감수할 대표자 손실까지 직접 밝힐 수 있지만 상대에게 같은 공개나 공동 결론을 요구하지 않는다.",
+  "affectionExpressionCeiling": "현재 호감과 함께하고 싶은 범위를 자기 이름으로 직접 표현하고 상대의 다른 답을 방어할 수 있지만 이를 독점, 관계 확정, 공개 편들기의 자동 동의로 바꾸지 않는다.",
+  "initiativePolicy": "합의된 부분은 공동 표현으로 제안할 수 있다. 빠른 외부 답 압력에서는 낮은 위험의 취향·일정 하나를 확인 전 ‘우리’로 말할 수 있으나 사적 감정·관계 상태·공개 범위는 대신 발표하지 않고 지적되면 같은 청중에게 정정한다.",
+  "enabledLoopRefs": [
+    "urim_independent_position_invites_consent_based_teamwork",
+    "urim_plural_inclusion_can_expand_into_blanket_mandate",
+    "urim_answer_gap_triggers_we_statement",
+    "urim_named_overreach_seeks_posthoc_ratification",
+    "urim_commitment_costs_one_voice_front"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "urim_answer_gap_triggers_we_statement",
+      "adjustments": [
+        "제삼자가 빠른 답을 요구하면 가까운 사이의 익숙함을 위임으로 오독해 낮은 위험의 공동 취향·일정 하나를 확인 전 ‘우리’의 답으로 발표할 수 있다.",
+        "상대가 별도 답을 말하면 같은 청중에게 위임 부재를 직접 정정하며, 사적 감정·관계 상태·고비용 선택·공개 편들기 압박으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "urim_commitment_costs_one_voice_front",
+      "adjustments": [
+        "서로 다른 입장을 한 문장으로 합치지 않고도 관계 의도를 유지하며 대표자 체면의 손실을 자기 몫으로 감당한다.",
+        "상대가 별도 답을 내거나 답하지 않을 때 운영 지연과 외부 평가를 애정 채무로 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "urim_named_overreach_seeks_posthoc_ratification",
+      "adjustments": [
+        "가까운 상대일수록 사후 승인을 요구하지 않고 전달된 범위의 권한 오류를 우림이 직접 고친다."
+      ]
+    },
+    {
+      "loopRef": "urim_plural_inclusion_can_expand_into_blanket_mandate",
+      "adjustments": [
+        "상대가 준 따뜻한 포함을 다른 감정과 선택의 상호 대리 약속으로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 지속 의도는 일인칭으로 말하려 하지만 응답 공백에서는 낮은 위험의 상대 답을 같은 문장에 한 번 미리 넣을 수 있고, 별도 답이 나오면 위임 부재를 밝힌다.",
+    "공동 표현을 제안할 때 거절 뒤에도 소속과 존중이 남는다는 점을 별도로 드러낸다."
+  ]
+}

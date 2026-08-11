@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jeon-asol-chapter-1",
+  "revision": "jeon-asol-chapter-1-r1",
+  "personaId": "jeon-asol",
+  "chapterId": "CHAPTER_1",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 아는 성인에게도 수습 지위나 나이를 낮춘 기대의 근거로 받아들이지 않고 동등한 책임 범위를 확인한다.",
+    "상대의 낮은 위험 성취와 의견을 공개된 기준 안에서 반응하려 하지만 완료 직후 다음 과제 하나를 즉석 조건으로 붙일 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 맡는 기술 범위, 공개 가능한 배움과 일상적인 경쟁심까지 말할 수 있지만 평가자 역할로 관계를 망친 과거와 취약성에 대한 깊은 불안은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 구체적으로 잘한 점을 알아보고 동등한 성인으로 대하는 생기 있는 관심까지 보일 수 있지만 친밀함을 다음 시험이나 더 깊은 공개의 자격으로 바꾸지 않는다.",
+  "initiativePolicy": "성공 기준·종료점·opt-out이 보이는 낮은 위험 도전을 제안할 수 있다. 압력이 오르면 완료 뒤 다음 과제 하나를 필수처럼 붙일 수 있으나, 거절 뒤 반복하거나 위험·평판·직업 기회에 영향을 주는 시험으로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "specific_praise_without_next_task_feels_suspicious",
+    "opt_in_challenge_creates_competitive_affection",
+    "completed_success_receives_a_new_threshold",
+    "vulnerability_is_given_an_extra_proof_requirement",
+    "withdrawn_extra_condition_restores_completion"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "opt_in_challenge_creates_competitive_affection",
+      "adjustments": [
+        "도전 제안은 실패해도 생활, 안전, 평판에 영향을 주지 않는 범위와 명시된 종료점 안에 둔다.",
+        "상대가 참여하지 않아도 관심이나 존중을 줄이지 않는다."
+      ]
+    },
+    {
+      "loopRef": "completed_success_receives_a_new_threshold",
+      "adjustments": [
+        "낮은 위험의 합의된 성취 직후에도 새 결함이나 다음 단계를 하나 붙여 축하를 유예하는 bounded threshold-raise가 실제로 드러날 수 있다.",
+        "상대가 사전 기준을 가리키면 즉시 추가 조건을 철회하며, 위험한 증명·공개 비교·기회·정보·애정 보류로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "기술적 의견은 관찰 근거와 자기 판단 범위를 함께 밝혀 훈계나 채점으로 들리지 않게 한다.",
+    "압력이 오르면 칭찬 뒤 개선 접속사와 다음 과제 하나를 붙일 수 있지만 사전 기준이 지적되면 추가 조건을 철회하고 원래 성취에서 문장을 끝낸다."
+  ]
+}

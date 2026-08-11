@@ -22,7 +22,7 @@ from relationship_quest_chat.poc_api.service import PocGenerationFailure
 class _StubStore:
     def __init__(self) -> None:
         self.create_calls: list[dict[str, Any]] = []
-        self.carryover_calls: list[str] = []
+        self.carryover_calls: list[tuple[str, str]] = []
         self.send_message_calls: list[tuple[str, str]] = []
         self.generation_failure: PocGenerationFailure | None = None
         self.provider_unconfigured: RuntimeError | None = None
@@ -50,8 +50,8 @@ class _StubStore:
     def get(self, run_id: str) -> dict[str, Any]:
         return {"runId": run_id}
 
-    def carryover_options(self, chapter_id: str) -> dict[str, Any]:
-        self.carryover_calls.append(chapter_id)
+    def carryover_options(self, character_id: str, chapter_id: str) -> dict[str, Any]:
+        self.carryover_calls.append((character_id, chapter_id))
         if chapter_id == "NOT_A_CHAPTER":
             raise ValueError(f"unknown chapterId: {chapter_id}")
         return {"chapterId": chapter_id, "options": [], "ineligible": []}
@@ -117,7 +117,22 @@ def test_carryover_options_returns_store_payload(monkeypatch) -> None:
         "options": [],
         "ineligible": [],
     }
-    assert store.carryover_calls == ["FIRST_DATE_MUSICAL"]
+    assert store.carryover_calls == [("han-seoyun", "FIRST_DATE_MUSICAL")]
+
+
+def test_carryover_options_passes_explicit_character_id(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/carryover-options",
+        params={
+            "characterId": "wang-dagyeong",
+            "chapterId": "FIRST_DATE_MUSICAL",
+        },
+    )
+
+    assert response.status_code == 200
+    assert store.carryover_calls == [("wang-dagyeong", "FIRST_DATE_MUSICAL")]
 
 
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:

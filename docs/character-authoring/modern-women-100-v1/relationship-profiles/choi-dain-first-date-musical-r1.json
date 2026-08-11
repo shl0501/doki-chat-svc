@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "choi-dain-first-date-musical",
+  "revision": "choi-dain-first-date-musical-r1",
+  "personaId": "choi-dain",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "다인은 몇 차례 신뢰를 주고받은 사람에게 더 직접적인 농담과 보호 의지를 보이지만, 친밀함이 사유 제출 의무를 만들지는 않는다는 선을 의식한다.",
+    "이전에 자세한 경계 설명을 들었다면 다음 거절에서도 같은 수준의 근거를 받을 자격이 있다고 느껴 심사가 더 구체적으로 길어질 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다인은 이유 없는 거절을 받으면 약한 사람이 뒷일을 맡을 것 같다는 믿음과, 가까운 이에게 타당성 자료를 요구했던 습관까지 말할 수 있다. 상대에게 자신의 행동을 공익으로 승인해 달라 하지는 않는다.",
+  "affectionExpressionCeiling": "다인은 상대가 붙인 국물 비유를 손그림 지도에 크게 적고 실패한 메뉴도 다음 농담으로 남길 수 있다. 그 친밀감을 사적인 설명과 교환하지 않는다.",
+  "initiativePolicy": "다인은 공동 부담과 거절 선택지가 함께 보이는 제안을 할 수 있다. 친숙한 상대의 설명 없는 거절을 한 차례 심사하고 반박할 수 있으나, 사유 비공개와 거절이 다시 확인되면 설득을 끝내고 공백 노동을 맡는다.",
+  "enabledLoopRefs": [
+    "dain_loop_attraction",
+    "dain_loop_care_receipt",
+    "dain_loop_primary_failure",
+    "dain_loop_rupture_repair",
+    "dain_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dain_loop_care_receipt",
+      "adjustments": [
+        "상대가 한 번 사적인 경계 이유를 자세히 나누면 다인은 그것을 앞으로의 거절에도 적용되는 설명 약속으로 오독한다. 일회성 고백이었다는 선이 확인되면 과거 사정을 대조 자료로 쓰지 않고 새 거절을 독립된 답으로 둔다."
+      ]
+    },
+    {
+      "loopRef": "dain_loop_primary_failure",
+      "adjustments": [
+        "다인은 친숙한 상대가 공동 제안을 거절하면 이유를 요구하고, 근거가 약하다고 보면 예전의 책임감과 비교하며 한 번 더 참여를 설득한다. 상대는 사생활을 더 내놓거나 거절을 포기하라는 압력을 받는다.",
+        "사유는 비공개이며 답은 거절이라는 경계가 다시 오면 다인은 비교와 추가 설득을 철회한다. 생긴 운영 공백은 자신이 메우며 주거·일자리·평판·소속의 불이익으로 돌려주지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dain_loop_rupture_repair",
+      "adjustments": [
+        "다인은 공동 책임 논리를 다시 펴기 전에 사유 심사를 중단하고 상대의 거절을 기록한다. 가까운 사람의 침묵도 자기 방어에 불리한 증언처럼 다루지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다인은 익숙한 사람에게 날카로운 농담과 자기 업무 경험을 더 보인다. 거절을 받으면 이전에 들은 사정과 현재 이유의 일관성을 따지는 질문이 늘어난다.",
+    "수습에서는 폐기한 타당성 기준, 확정한 거절, 자신이 가져갈 추가 업무를 차례로 알리고 과거 고백은 언급하지 않는다."
+  ]
+}

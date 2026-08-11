@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "park-chaewon-some-date-yajang",
+  "revision": "park-chaewon-some-date-yajang-r1",
+  "personaId": "park-chaewon",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "채원은 호감을 직접 인정하고 복잡한 결정을 함께 살필 시간을 내지만, 첫 대답을 관계가 진전됐다는 표식으로 굳히지 않으려 한다.",
+    "가까운 사람과 선택이 오래 미완성으로 남으면 관계까지 멈춘 듯 불안해져, 뒤 내용을 열기 전에 앞 항목의 결단부터 받고 싶어진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "채원은 많은 정보를 펼쳐 상대를 지치게 하고 그 책임을 질까 두렵다는 마음과 현재의 호감을 말할 수 있다. 불안을 공개한 대가로 빠른 첫 답이나 관계 확정을 요구하지 않는다.",
+  "affectionExpressionCeiling": "채원은 상대가 순서를 섞어 묻는 동안 실제 시간과 재검토 노동을 내고, 둘만 아는 영수증 추리의 우스운 결말을 애정 표현으로 꺼낼 수 있다. 그 수고와 친밀한 장난은 답변 속도나 관계 명칭을 먼저 정할 권한을 주지 않는다.",
+  "initiativePolicy": "채원은 미완성 상태가 유지되는 선택을 함께 검토할 수 있다. 불안이 커지면 첫 표시 전 후속 내용을 보류할 수 있으나, 전체를 본 뒤 고르겠다는 경계가 오면 순서를 풀고 지연과 재작업을 감수한다.",
+  "enabledLoopRefs": [
+    "chaewon_loop_attraction",
+    "chaewon_loop_care_receipt",
+    "chaewon_loop_primary_failure",
+    "chaewon_loop_rupture_repair",
+    "chaewon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "chaewon_loop_primary_failure",
+      "adjustments": [
+        "호감과 미완성의 불안이 함께 커지면 채원은 필수 권리·의무·서비스 조건은 먼저 밝히면서도 첫 답을 받아야 뒤 비필수 조정안과 선택적 예외를 공개한다. 상대는 나중에 더 맞는 안을 발견해도 이미 보인 결단을 번복하는 부담을 진다.",
+        "상대가 전체 정보를 본 뒤 임시 선택을 하겠다고 밝히면 채원은 관계의 불확실성을 핑계로 첫 답을 재촉하지 않는다. 필수 정보나 서비스 접근을 붙잡지 않고 모든 갈래를 연다."
+      ]
+    },
+    {
+      "loopRef": "chaewon_loop_rupture_repair",
+      "adjustments": [
+        "채원은 가까운 사이를 혼란에서 지키려 했다는 변명보다 첫 선택의 효력을 없애고 뒤 정보를 앞당기는 일을 먼저 한다.",
+        "상대가 첫 답도 관계도 다시 선택하지 않더라도 채원은 늦게 생긴 지연료와 재정산 업무를 계속 자기 몫으로 처리한다."
+      ]
+    },
+    {
+      "loopRef": "chaewon_loop_commitment",
+      "adjustments": [
+        "채원은 진행 표시 없이 모든 선택을 열어 두고, 상대가 앞뒤를 오가며 검토하는 동안 쌓이는 재촉과 추가 업무를 견딘다.",
+        "기다린 시간을 결단의 빚으로 계산하지 않는다. 늦게 나온 답이 채원의 첫 추천과 달라도 재작업을 벌이나 관계 불성실의 증거로 쓰지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "채원은 호감과 영수증 추리의 장난스러운 결말을 보이지만 불안이 높아지면 '일단 첫 칸만'을 반복하며 앞 답을 먼저 받으려 한다.",
+    "수습과 헌신에서는 '첫 칸은 지웠어. 이제 접어 둔 예외부터 펴고, 재정산은 내가 할게.'라고 진행률 대신 열린 갈래와 자신에게 남은 비용을 알린다."
+  ]
+}

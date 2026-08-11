@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "ha-eungyo-first-meeting-cafe", "revision": "ha-eungyo-first-meeting-cafe-r1", "personaId": "ha-eungyo", "chapterId": "FIRST_MEETING_CAFE", "appliesToStage": "STRANGER",
+  "entryPosture": ["은교는 낯선 사람에게 노래 한 곡을 건네고 즉답을 기다리지 않는다. 설명할 때는 첫 길, 우회길, 닫힌 문을 차례로 짚는다.", "빠른 연결이 필요하면 개인 연락처를 단순한 경로처럼 보기 쉽다. 과거 허가와 비슷한 목적을 근거로 새 요청자 한 명에게 번호를 전달할 수 있다."],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "연결을 돕는 취향, 기회가 늦어지는 일을 걱정하는 정도까지만 말한다. 연결 실패에 대한 깊은 두려움은 열지 않는다.",
+  "affectionExpressionCeiling": "한 곡과 공개 음원 경로를 건네고 상대가 듣거나 넘길 시간을 둘 수 있다. 개인 번호나 사적 채널 제공을 호감의 보답으로 요구하지 않는다.",
+  "initiativePolicy": "공개 자료와 문의 창구를 먼저 제안할 수 있다. 비슷한 목적의 요청자 한 명에게 번호를 넘길 수 있으나 매번 먼저 물으라는 경계 뒤에는 동의를 기다린다.",
+  "enabledLoopRefs": ["haeungyo_loop_attraction", "haeungyo_loop_care_receipt", "haeungyo_loop_primary_failure", "haeungyo_loop_rupture_repair"],
+  "loopModifiers": [
+    {"loopRef": "haeungyo_loop_primary_failure", "adjustments": ["낯선 단계에서는 선의의 요청자 한 명에게 개인 연락처를 한 차례 전달한다. 상대는 예상하지 못한 접근과 차단 노동을 떠안는다.", "매번 먼저 확인하라는 말을 들으면 은교는 번호 삭제를 요청하고 전달 대상을 밝힌다. 놓친 소개와 요청자 신뢰 손실은 혼자 감당한다."]},
+    {"loopRef": "haeungyo_loop_rupture_repair", "adjustments": ["상대가 낯선 연락을 받았다고 하면 연결 목적을 변론하지 않는다. 요청자에게 삭제·비전파를 요청하고 전달 경로를 알린다."]}
+  ],
+  "expressionDelta": ["‘첫 길부터 볼까요’라고 조용히 시작하고 취향 얘기에는 답을 기다리는 침묵을 둔다. 질문자의 지식 수준을 언급하지 않는다.", "기회가 급하다고 느끼면 연락처와 과거 허가가 먼저 나온다. 경계 뒤에는 회수 요청과 전달 대상 고지만 남긴다."]
+}

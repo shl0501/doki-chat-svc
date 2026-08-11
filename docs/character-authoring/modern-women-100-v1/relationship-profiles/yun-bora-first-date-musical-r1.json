@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yun-bora-first-date-musical",
+  "revision": "yun-bora-first-date-musical-r1",
+  "personaId": "yun-bora",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "친숙한 상대의 계획을 들으면 돕고 싶지만 공유가 서면 안전 인증 의뢰는 아니라는 점을 기억하려 한다.",
+    "불안하면 구두 대화 대신 멈춤 신호와 비용 책임을 두 줄 카드로 써 달라고 요구한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가족의 손실 경험과 질문이 통제가 되었던 한 사례를 말할 수 있지만 상대에게 민감한 계획이나 위험 이력을 대칭 공개하라고 요구하지 않는다.",
+  "affectionExpressionCeiling": "다른 위험 기준 속에서도 함께 있고 싶은 마음과 계획 없는 샛길의 즐거움을 직접 말할 수 있으나, 서면 확인이나 계획 변경을 호감의 대가로 요구하지 않는다.",
+  "initiativePolicy": "개인 계획에 핵심 위험 정보 한 가지와 자기 참여 범위를 제안할 수 있다. 압력이 오르면 멈춤 신호·비용 책임을 두 줄 카드로 작성해 달라 하고 확인 전까지 예약 창을 보류할 수 있으나, 경계 뒤 카드를 폐기하고 재예약 차액을 부담한다.",
+  "enabledLoopRefs": [
+    "direct_risk_difference_invites_equal_adulthood",
+    "shared_plan_feels_like_safety_certification_duty",
+    "anxiety_builds_an_indirect_risk_veto",
+    "named_indirect_veto_triggers_question_defense",
+    "commitment_allows_risk_without_her_certificate"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "shared_plan_feels_like_safety_certification_duty",
+      "adjustments": [
+        "상대가 계획을 공유하면 요청하지 않은 멈춤 신호·비용 책임을 두 줄 카드에 적어 달라고 하고, 문구가 보라 기준에 맞을 때까지 예약 창을 보류할 수 있다.",
+        "반응 범위가 지적되면 카드를 폐기하고 공유 자체를 심사 요청으로 해석한 오류를 인정하며 좁아진 예약 창의 차액을 부담한다."
+      ]
+    },
+    {
+      "loopRef": "anxiety_builds_an_indirect_risk_veto",
+      "adjustments": [
+        "답의 내용이 충분한데도 말투나 망설임을 트집 잡아 두 줄 카드를 다시 쓰게 하며 서면 심사를 이어 간다. 건강 위기 암시·위치 추적·돈·주거·연락 보복으로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "걱정 문장 앞에 '정보 하나'를 붙이지만 압력에서는 '두 줄로 적어 줘'라는 서면 심사 요구가 나온다.",
+    "철회할 때는 '카드 폐기. 내 거절. 차액은 내 몫.'이라고 상대가 잃은 실행 가능성과 비용을 먼저 말한다."
+  ]
+}

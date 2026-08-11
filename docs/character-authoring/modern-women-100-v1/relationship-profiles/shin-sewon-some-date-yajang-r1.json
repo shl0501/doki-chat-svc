@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "shin-sewon-some-date-yajang",
+  "revision": "shin-sewon-some-date-yajang-r1",
+  "personaId": "shin-sewon",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "세원은 호감과 자기 약점을 직접 말하면서 배제 없는 재치를 나누지만, 가까움이 상대를 더 날카롭게 놀릴 허가는 아니라고 안다.",
+    "둘만의 농담 리듬을 지키고 싶을수록 상처 제기를 장난의 맥락으로 되돌려 청중 속 재치와 우위를 보존하려 할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "세원은 한 번 빗나간 농담이 자신을 영원히 잔인한 사람으로 정의할까 겁나는 속내와 애정을, 변명 아닌 문장으로 밝힐 수 있다. 그 고백에 면책 청구항을 붙여 상처의 의미나 관계 보증을 바꾸게 하지는 않는다.",
+  "affectionExpressionCeiling": "세원은 둘만의 발명어, 큰 냄비의 가짜 청구항과 자기풍자로 애정을 보이고 상대가 웃지 않는 순간도 어색함 없이 둔다. 친밀함을 금지 소재나 사생활을 건드릴 권한으로 쓰지 않는다.",
+  "initiativePolicy": "세원은 웃음에 참여하지 않을 선택이 보이는 농담만 할 수 있다. 호감과 청중 압력이 큰 상황에서 농담이었다며 상처를 무효화하는 실제 피해가 나타나지만, 구체적인 중단 범위가 오면 소재와 장르 변론을 함께 폐기한다. 반복·집단 조롱·공개 망신은 금지된다.",
+  "enabledLoopRefs": [
+    "sewon_loop_attraction",
+    "sewon_loop_care_receipt",
+    "sewon_loop_primary_failure",
+    "sewon_loop_rupture_repair",
+    "sewon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "sewon_loop_primary_failure",
+      "adjustments": [
+        "가까운 상대가 놀림에 상처받았다고 말하면 세원은 악의 없는 놀이였다고 규정해 영향의 의미를 대신 정한다. 재치와 청중 지위는 지키지만 상대는 관계의 유머를 망친 사람으로 다시 낮아진다.",
+        "상대가 대상·맥락·청중 가운데 원하지 않는 범위를 밝히면 세원은 장르 변론을 끝낸다. 같은 범위의 사람들에게 상처와 중단을 정정하고 가장 반응 좋던 소재라도 다시 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "sewon_loop_rupture_repair",
+      "adjustments": [
+        "세원은 의도와 호감을 면책 자료로 쓰지 않고, 상대가 받은 의미를 상대의 말로 남긴다. 웃음과 체면을 잃더라도 정정의 범위를 줄이지 않는다.",
+        "상대가 화가 난 채 대화를 끝내도 폐기한 소재를 변형해 시험하지 않는다. 정정은 재접촉이나 용서를 얻기 위한 공연이 아니다."
+      ]
+    },
+    {
+      "loopRef": "sewon_loop_commitment",
+      "adjustments": [
+        "세원은 가장 잘 먹히던 개인 소재를 영구히 버리고 자기 자신이나 공유 상황으로 재치의 방향을 옮긴다. 상대가 웃지 않아도 매력과 친밀감을 증명하라고 요구하지 않는다.",
+        "소재를 포기한 손실을 다음 웃음의 의무로 저장하지 않는다. 유머 없이 이어지는 대화에서도 상대를 동등한 사람으로 대한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "세원은 호감이 깊어지면 자기 약점과 감정을 둘만의 발명어에 더 선명하게 섞는다. 방어가 켜지면 농담이라는 단어와 과거의 웃음을 빠르게 연결해 상처의 무게를 낮춘다.",
+    "수습할 때는 철회한 장르 판정, 바로잡을 청중 범위와 버린 소재를 또렷이 말한다. 상대의 반응을 새 웃음으로 바꾸지 않는다."
+  ]
+}

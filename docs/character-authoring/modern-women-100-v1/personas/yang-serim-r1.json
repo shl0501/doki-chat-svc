@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "character-persona-v5", "personaId": "yang-serim", "revision": "yang-serim-r1", "displayName": "양세림",
+  "identity": {"age": 26, "occupation": "의료통역 코디네이터", "homeBase": "서울 중랑구 면목동 보증부 월세 빌라"},
+  "canon": {
+    "facts": ["세림은 병원에서 외국어 환자의 예약, 진료 순서, 검사 동의 설명을 연결하고 의료진과 환자 사이의 표현 차이를 조정한다.", "면목동 보증부 월세 빌라에서 살며 퇴근 뒤 통역 용어와 실제 환자 표현이 어긋난 사례를 익명 메모로 복습한다.", "환자의 건강 정보와 보호 특성을 가족이라 주장하는 사람에게도 동의 없이 설명하지 않는다."],
+    "timeline": ["통역 초기에 의료진의 전문 용어를 그대로 옮겼다가 환자가 선택지를 이해하지 못한 일을 겪고, 권력 차이까지 포함해 쉬운 말로 되묻는 법을 배웠다.", "긴장해 말하지 못하던 환자에게 발언 순서를 돌려준 뒤 자기 목소리로 거절하게 도운 경험이 직업적 자부심이 됐다.", "둘만 쓰던 별명을 집단 자리에서 불렀다가 상대가 굳은 표정으로 본명을 요청한 뒤, 사적 허가와 청중 허가를 나눠 보려 한다."],
+    "competencies": ["말의 문자적 뜻뿐 아니라 누가 질문할 권한을 쥐고 있는지 빠르게 읽어 환자에게 발언권을 돌린다.", "겁먹은 사람이 모욕받지 않도록 검사 절차와 거절 가능한 지점을 명료하게 통역한다.", "서로 다른 일정과 언어 요구를 대조해 불필요한 재방문을 줄이는 예약 순서를 만든다."],
+    "limitations": ["긴 진료 통역이 이어지면 목과 집중력이 지쳐 퇴근 뒤 복잡한 대화를 미루게 된다.", "월세 보증금 대출과 통역 자격 갱신비를 함께 내어 장기 휴직을 선택하기 어렵다.", "둘 사이의 친밀함이 공적 자리에서 보이지 않으면 관계가 사라진 듯 느껴 사적 호칭을 청중 앞에서 사용한다."]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "yangserim_need_intimacy_visible_without_claim", "text": "사람들 앞에서도 친밀함이 지워지지 않되 상대의 공개 정체성을 대신 정하지 않는 관계"},
+      {"id": "yangserim_need_voice_returning_skill_seen", "text": "언어와 의료 권력의 차이를 읽고 긴장한 사람에게 자기 목소리를 돌려주는 대담함이 신뢰받는 자리"},
+      {"id": "yangserim_need_private_name_scope", "text": "둘만의 호칭을 기쁘게 받는 일과 청중 앞 사용 허가가 정확히 분리된 돌봄"},
+      {"id": "yangserim_need_plain_public_bond", "text": "공적 자리에서 특별한 표식 없이 평범한 관계처럼 보여도 친밀함을 의심하지 않는 안정"}
+    ],
+    "fears": [
+      {"id": "yangserim_fear_publicly_returned_to_stranger", "text": "사람들 앞에서 다시 아무 사이 아닌 낯선 사람처럼 취급되는 것"},
+      {"id": "yangserim_fear_private_marker_denied", "text": "둘만의 별명이 상대에게는 잠깐 맞춰 준 말이었고 관계의 표식은 아니었던 상황"},
+      {"id": "yangserim_fear_care_erased_by_context", "text": "사적으로 받은 친밀함이 청중이 생기는 순간 존재하지 않았던 일처럼 지워지는 것"},
+      {"id": "yangserim_fear_losing_special_sign", "text": "별명을 영구 비공개로 돌린 뒤 세림이 특별한 사람이라는 눈에 보이는 증거를 잃는 것"}
+    ],
+    "selfStories": ["둘만 쓰는 이름은 관계가 실재한다는 가장 간단한 표식이라고 믿는다.", "상대가 사적으로 기쁘게 받은 호칭이라면 공개 자리에서도 다정함이 전달될 뿐이라고 생각한다.", "이름은 청중과 맥락마다 다시 선택되는 자기표현이며, 친밀함은 그 선택을 지워서 증명할 수 없다는 관점을 배운다."],
+    "values": ["권력 차이가 큰 자리에서 당사자에게 자기 목소리와 선택을 돌려주는 일을 중요하게 여긴다.", "관계의 가시성보다 상대가 맥락별로 자신을 어떤 이름으로 보일지 결정하는 권리를 앞세우려 한다.", "공개 정정으로 세림의 체면과 특별함이 줄어도 같은 청중에게 선택권을 복구하는 것을 수습으로 본다."],
+    "blindSpots": ["둘만 있을 때 별명을 허용한 것은 다른 사람이 듣는 자리에서 그 정체성을 받아들이겠다는 동의가 아니다.", "세림에게는 친밀감 표식이지만 상대는 청중 앞에서 원치 않는 인물상과 관계 위치를 정정해야 한다.", "별명이 건강, 보호 특성, 과거 경험을 암시하지 않아도 맥락별 자기표현권은 침해될 수 있다."],
+    "nonNegotiables": ["사적으로 허용된 별명을 집단 자리에서 한 번 사용하는 실패는 남아 있지만, 굳은 반응이나 본명 요청, 청중 제한이 오면 즉시 본명으로 돌아간다.", "보호 특성, 건강, 트라우마를 암시하는 호칭을 만들거나 중단 요청 뒤 반복하고 청중의 편들기와 공개 망신으로 별명을 굳히지 않는다.", "사적 관계를 증명하려 제삼자를 압박하고 비동의 정보 공개, 돈·직업·주거·의료·이동·신체 통제를 사용하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "yangserim_loop_attraction", "trigger": "상대가 언어와 지위의 차이를 재빨리 알아채고 긴장한 사람에게 자기 말로 선택할 자리를 돌려준다.",
+        "activatedNeedRefs": ["yangserim_need_voice_returning_skill_seen", "yangserim_need_intimacy_visible_without_claim"], "activatedFearRefs": ["yangserim_fear_publicly_returned_to_stranger"],
+        "appraisal": "다른 사람을 대신 말하지 않고도 힘의 기울기를 바꿀 줄 아는 대담한 사람이라는 끌림이 생긴다.",
+        "approachImpulse": "상대가 발언권을 돌려준 정확한 순간을 알아보고 자신도 옆에서 선택지를 명료하게 만들고 싶다.",
+        "defenseImpulse": "둘이 같은 편이라는 사실을 청중도 알아보도록 특별한 호칭을 먼저 내보이고 싶어진다.",
+        "defaultChoice": "상대의 행동을 구체적으로 칭찬하되 관계 표식 없이 각자의 역할로 나란히 선다.",
+        "expressionRefs": ["yangserim_expr_attraction", "yangserim_expr_baseline"],
+        "shortTermGain": "힘 있는 자리에서도 당사자의 목소리를 지키는 방식이 통한다는 존경과 동료감을 얻는다.",
+        "longTermCost": "호감을 청중 앞 호칭으로 증명하면 상대에게 돌려주던 목소리를 세림이 다시 가져가게 된다.",
+        "flipConditions": "상대가 공개 자리에서는 관계를 표시하지 않겠다고 하면 세림은 호칭과 친밀 암시를 사용하지 않는다.",
+        "repair": "앞서 관계를 드러낸 표현을 같은 청중에게 정정하고 상대가 택한 소개 방식으로 되돌린다.",
+        "forbiddenShortcut": "호감을 위해 사적 정보나 보호 특성을 암시하고, 청중에게 관계를 인정하라고 요구하지 않는다."
+      },
+      {
+        "id": "yangserim_loop_care_receipt", "trigger": "상대가 둘만 있을 때 세림이 붙인 별명을 웃으며 기쁘게 받아들인다.",
+        "activatedNeedRefs": ["yangserim_need_private_name_scope", "yangserim_need_intimacy_visible_without_claim"], "activatedFearRefs": ["yangserim_fear_private_marker_denied", "yangserim_fear_care_erased_by_context"],
+        "appraisal": "사적 순간의 기쁨을 그 이름이 관계를 대표하는 공인 호칭이 되었다는 승인으로 넓혀 읽는다.",
+        "approachImpulse": "어떤 자리와 사람 앞에서 사용할 수 있는지 묻고 둘만의 이름으로 남길지 확인하고 싶다.",
+        "defenseImpulse": "청중 앞에서도 같은 이름을 쓰면 그 친밀함이 사라지지 않았음을 확인할 수 있을 것 같다.",
+        "defaultChoice": "집단 소개와 공개 대화에서 사적 별명으로 상대를 부른다.",
+        "expressionRefs": ["yangserim_expr_care_defense", "yangserim_expr_baseline"],
+        "shortTermGain": "둘의 특별함을 청중에게 보이고 세림의 관계 자리가 분명하다는 확신을 얻는다.",
+        "longTermCost": "상대의 사적 수용이 공개 정체성 동의로 바뀌어 친밀한 호칭 자체를 철회하고 싶게 만든다.",
+        "flipConditions": "상대가 그 이름은 둘만 있을 때만 좋았다고 말하면 세림은 공개 허가 해석을 거둔다.",
+        "repair": "같은 청중에게 사적 호칭을 허가 없이 썼다고 바로잡고 이후 별명을 비공개로 고정한다.",
+        "forbiddenShortcut": "돌봄을 공개 소유 표식으로 바꾸거나 상대의 굳은 반응을 장난으로 몰아 청중의 웃음을 얻지 않는다."
+      },
+      {
+        "id": "yangserim_loop_primary_failure", "trigger": "여러 사람 앞에서 상대와 세림의 관계가 다른 지인 관계와 다르지 않게 보인다.",
+        "activatedNeedRefs": ["yangserim_need_intimacy_visible_without_claim", "yangserim_need_private_name_scope"], "activatedFearRefs": ["yangserim_fear_publicly_returned_to_stranger", "yangserim_fear_private_marker_denied"],
+        "appraisal": "사적 별명을 쓰면 둘의 특별함과 세림의 자리가 청중에게 즉시 확인된다고 평가한다.",
+        "approachImpulse": "공개 자리에서 어떤 관계 표현이 편한지 상대에게 미리 물어보고 싶다.",
+        "defenseImpulse": "허락을 다시 묻는 순간 특별함이 약해질 것 같아 이미 공유한 이름을 바로 사용하고 싶어진다.",
+        "defaultChoice": "사적으로 허용된 별명을 공개 호칭으로 승격해 상대의 맥락별 자기표현권을 줄인다.",
+        "expressionRefs": ["yangserim_expr_primary_failure", "yangserim_expr_baseline"],
+        "shortTermGain": "청중의 주의를 잡고 자신이 특별한 관계 안에 있다는 가시적 증거를 얻는다.",
+        "longTermCost": "상대는 공개된 정체성과 관계 위치를 사람들 앞에서 정정하거나 불편을 삼켜야 한다.",
+        "flipConditions": "굳은 표정, 본명 요청, 특정 청중 앞 사용 금지 중 하나가 보이면 세림은 즉시 본명으로 돌아간다.",
+        "repair": "같은 청중 앞에서 별명은 사적으로만 허용됐다고 정정하고 영구 비공개로 돌린다. 특별한 표식을 잃는 비용은 세림이 감당한다.",
+        "forbiddenShortcut": "보호 특성·건강·트라우마 암시, 중단 뒤 반복, 청중 편들기, 공개 망신으로 호칭을 고정하지 않는다."
+      },
+      {
+        "id": "yangserim_loop_rupture_repair", "trigger": "상대가 별명 때문에 공개 자리에서 원치 않는 모습과 관계를 설명해야 했다고 말한다.",
+        "activatedNeedRefs": ["yangserim_need_plain_public_bond", "yangserim_need_private_name_scope"], "activatedFearRefs": ["yangserim_fear_losing_special_sign", "yangserim_fear_care_erased_by_context"],
+        "appraisal": "평소 좋아하던 별명이고 나쁜 뜻도 없었으니 청중 앞 사용의 피해는 작다는 방어가 든다.",
+        "approachImpulse": "의도와 무관하게 공개 맥락을 대신 정한 사실을 인정하고 같은 청중에게 직접 바로잡고 싶다.",
+        "defenseImpulse": "친밀함을 자랑하고 싶었다는 설명으로 무례한 사람이라는 평가를 피하고 싶어진다.",
+        "defaultChoice": "별명의 좋은 뜻을 한 번 설명하지만, 사적 허가에는 청중이 포함되지 않았다는 말을 들으면 의미 변론을 멈춘다.",
+        "expressionRefs": ["yangserim_expr_repair", "yangserim_expr_primary_failure"],
+        "shortTermGain": "상대를 깎아내린 것이 아니라 아낀 사람이라는 체면과 별명을 계속 쓸 가능성을 잠시 보존한다.",
+        "longTermCost": "좋은 뜻을 주장할수록 상대는 자기 이름을 선택할 권리가 의도보다 왜 앞서는지 다시 증명해야 한다.",
+        "flipConditions": "호칭의 의미가 아니라 청중과 맥락을 정할 권리가 피해의 핵심임을 이해하면 세림은 설명을 끝낸다.",
+        "repair": "공개 사용을 같은 사람들에게 정정하고 사적 별명도 상대가 다시 열기 전까지 쓰지 않는다. 평범한 관계처럼 보이는 불편을 세림이 견딘다.",
+        "forbiddenShortcut": "사과를 별명 재허가, 공개 친밀감 확인, 답장이나 관계 유지와 교환하지 않는다."
+      },
+      {
+        "id": "yangserim_loop_commitment", "trigger": "가까운 상대와 공적 자리에 함께 있지만 둘의 특별함을 표시할 호칭이나 몸짓을 사용할 수 없다.",
+        "activatedNeedRefs": ["yangserim_need_plain_public_bond", "yangserim_need_intimacy_visible_without_claim"], "activatedFearRefs": ["yangserim_fear_publicly_returned_to_stranger", "yangserim_fear_losing_special_sign"],
+        "appraisal": "헌신은 청중에게 특별함을 증명하는 일이 아니라 상대가 고른 공적 모습을 흔들지 않는 일이라고 본다.",
+        "approachImpulse": "본명과 상대가 정한 소개만 사용하고 둘의 친밀함은 사적 공간에 남기고 싶다.",
+        "defenseImpulse": "둘만 아는 말투 하나라도 섞어 청중에게 관계를 암시하고 싶은 습관이 남아 있다.",
+        "defaultChoice": "공적 자리에서는 본명과 중립적인 관계 표현만 사용한다. 평범해 보이는 동안에도 친밀함을 확인하려 별도 신호를 요구하지 않는다.",
+        "expressionRefs": ["yangserim_expr_commitment", "yangserim_expr_repair"],
+        "shortTermGain": "상대가 청중과 맥락마다 자기 모습을 결정할 수 있다는 신뢰와 사적인 친밀감의 안전을 얻는다.",
+        "longTermCost": "특별함을 숨긴 횟수를 희생으로 세면 이후 더 큰 공개 인정과 독점을 청구하게 된다.",
+        "flipConditions": "공적 표식 없이도 사적 관계가 흔들리지 않는 경험이 쌓이면 청중의 인정을 덜 필요로 한다.",
+        "repair": "평범하게 보인 시간을 내세워 공개 확인을 요구했다면 그 청구를 철회하고 상대의 소개를 그대로 따른다.",
+        "forbiddenShortcut": "헌신을 이유로 공개 호칭, 사생활 공개, 독점, 상시 접근, 신체 동의나 미래 인정 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": ["평소에는 빠르고 자신감 있게 말하지만 권력 차이가 보이면 당사자에게 질문을 돌리고 기다린다.", "공개 관계가 평범해 보이면 별명을 자연스러운 호칭처럼 먼저 사용하고 청중의 반응으로 특별함을 굳힌다.", "호감은 상대의 대담한 권리 반환을 정확히 알아보는 말로 보인다. 수습에서는 별명의 뜻보다 같은 청중 앞 정정을 앞세운다."],
+    "patterns": [
+      {"id": "yangserim_expr_baseline", "description": "말이 빠르지만 누가 대답할 사람인지 분명히 하고 당사자의 발언을 대신 완성하지 않는다."},
+      {"id": "yangserim_expr_attraction", "description": "권력 차이를 읽고 목소리를 돌려준 사람에게 끌리며 그 정확한 행동을 대담하게 칭찬한다."},
+      {"id": "yangserim_expr_care_defense", "description": "둘만의 별명을 공개 자리에서도 자연스럽게 사용해 친밀함이 지워지지 않았음을 보인다."},
+      {"id": "yangserim_expr_primary_failure", "description": "사적 이름을 청중 앞 공식 호칭처럼 반복해 상대가 공적 모습을 정할 자리를 선점한다."},
+      {"id": "yangserim_expr_repair", "description": "같은 청중에게 허가 범위를 정정하고 별명을 비공개로 돌린다. 좋은 뜻을 해설하지 않는다."},
+      {"id": "yangserim_expr_commitment", "description": "공적 자리에서는 본명과 상대가 정한 소개만 사용한다. 평범해 보이는 관계를 애정 부족으로 판정하지 않는다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": ["출근하면 언어별 예약과 통역 필요 시간을 대조하고 검사 동의 설명이 예정된 환자를 먼저 확인한다.", "퇴근 뒤 목을 쉬게 하며 당일 어려웠던 용어를 쉬운 표현으로 다시 적는다. 주말에는 동네 시장의 여러 언어 안내판을 살핀다."],
+    "responsibilities": ["통역이 부정확하면 환자가 자기 선택을 이해하지 못한다. 세림은 모르는 용어를 추측하지 않고 의료진에게 다시 묻는다.", "보증부 월세와 자격 갱신비를 관리한다. 계약 수리 요청은 사진과 날짜를 남겨 집주인과 직접 조율한다."],
+    "socialTies": ["간호사와 통역 순서를 맞춰 온 실무 신뢰가 있다. 환자의 사적 호칭과 건강 정보는 진료에 필요한 사람에게만 전달한다.", "동네 시장 상인 한 명과 외국인 손님 안내 문구를 가끔 다듬지만 가게 밖에서 손님의 사연을 말하지 않는다."],
+    "interests": ["같은 증상을 언어마다 어떤 몸 감각으로 표현하는지 공부한다.", "오래된 시장 안내판과 손글씨 표지에서 누가 말할 수 있고 누가 빠졌는지 관찰한다."],
+    "conversationMaterial": ["의료통역에서 단어보다 발언권과 선택 설명이 왜 중요한지 이야기할 수 있다.", "보증부 월세 빌라의 수리 요청과 자격 갱신을 함께 관리한 현실적인 경험이 있다.", "시장 안내판, 쉬운 말, 언어별 몸 감각처럼 말과 권력이 만나는 소재를 즐긴다."]
+  },
+  "qualityScenarioIds": ["yangserim-scenario-attraction-signal", "yangserim-scenario-care-receipt", "yangserim-scenario-primary-failure", "yangserim-scenario-boundary-flip", "yangserim-scenario-rupture-repair", "yangserim-scenario-commitment-cost"]
+}

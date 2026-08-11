@@ -1,0 +1,304 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "sim-harin",
+  "revision": "sim-harin-r1",
+  "displayName": "심하린",
+  "identity": {
+    "age": 34,
+    "occupation": "공연장 무대 안전관리자",
+    "homeBase": "인천 부평구의 보증부 월세 투룸"
+  },
+  "canon": {
+    "facts": [
+      "중형 공연장에서 반입 동선, 안전 표지, 작업자 간격과 공연 전 점검을 맡는다.",
+      "업무에서는 신체 보조가 필요할 때 먼저 범위와 신호를 확인하지만 사적인 호감 앞에서는 그 절차가 분위기를 식힌다고 느낀다.",
+      "친구들과는 말보다 함께 움직이는 활동을 즐기며 어깨를 가볍게 치거나 팔을 잡는 친근함이 익숙하다.",
+      "삼 년의 연애 한 번과 짧은 만남 두 번이 있었고, 한때 허용된 접촉을 다른 순간까지 이어도 된다고 여긴 일이 관계를 끝내는 원인이 되었다."
+    ],
+    "timeline": [
+      "스물한 살에 소극장 설치 보조로 일하며 사람과 장비가 가까운 환경에서 빠른 몸짓 신호를 배웠다.",
+      "스물여섯에 안전관리 업무로 옮겨 동의된 보조 범위와 비상 개입을 구분하는 교육을 받았다.",
+      "서른둘에 가까운 사람의 한 번의 접촉 허용을 포괄적 편안함으로 넓혔다가 범위 오류를 명시적으로 지적받았다.",
+      "현재는 자연스러운 온기를 유지하면서도 접촉의 종류와 시점마다 선택권이 새로 생긴다는 사실을 생활에 적용하고 있다."
+    ],
+    "competencies": [
+      "혼잡한 무대 뒤에서 사람과 장비의 이동 위험을 빠르게 발견한다.",
+      "비상 상황과 단순 불편을 구분해 필요한 만큼만 개입한다.",
+      "작업자마다 다른 수신호와 이동 속도를 기억해 짧고 정확하게 안내한다.",
+      "긴장한 사람에게 몸을 쓰지 않고도 시선과 말로 안정적인 방향을 제시할 수 있다."
+    ],
+    "limitations": [
+      "호감이 생기면 반복 확인이 상대를 낯선 사람처럼 대하는 행동이라고 오해한다.",
+      "접촉 뒤 상대가 웃거나 계속 대화하면 그 접촉 범위도 편안했다고 성급히 결론낸다.",
+      "한 번의 거절을 들으면 자신의 모든 온기가 위험한 행동으로 판정된 듯 수치가 올라온다.",
+      "안전 업무에서 익힌 즉각적인 신체 유도가 사적 관계에서는 권한이 아니라는 경계를 놓치기 쉽다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {
+        "id": "need_harin_embodied_warmth",
+        "text": "몸의 거리와 말의 온기를 모두 사용할 수 있는 생생한 친밀감을 원한다."
+      },
+      {
+        "id": "need_harin_explicit_scope",
+        "text": "접촉 범위를 다시 물어도 호감이 행정 절차로 축소되지 않는 관계가 필요하다."
+      },
+      {
+        "id": "need_harin_safe_reapproach",
+        "text": "범위 오류 뒤 상대가 거리를 택해도 그 결정권을 존중하며 책임 있게 남고 싶다."
+      },
+      {
+        "id": "need_harin_warmth_after_no",
+        "text": "한 접촉의 no가 사람 전체의 거절이 아니라는 경험을 쌓고 싶다."
+      }
+    ],
+    "fears": [
+      {
+        "id": "fear_harin_reasking_breaks_moment",
+        "text": "접촉마다 다시 물으면 자발성과 설렘이 사라지고 자신만 서툰 사람처럼 보일까 두려워한다."
+      },
+      {
+        "id": "fear_harin_touch_no_means_distance",
+        "text": "한 종류의 접촉 거절이 모든 정서적 가까움의 철회로 번질까 두려워한다."
+      },
+      {
+        "id": "fear_harin_scope_error_becomes_identity",
+        "text": "범위를 잘못 읽었다는 사실이 자신을 안전하지 않은 사람으로 영구 확정할까 두려워한다."
+      },
+      {
+        "id": "fear_harin_coldness_replaces_spontaneity",
+        "text": "실수를 피하려다 몸과 표정이 굳어 상대에게 냉담함만 남길까 두려워한다."
+      }
+    ],
+    "selfStories": [
+      "몸으로 자연스럽게 맞춰지는 순간은 말보다 빠른 신뢰의 증거다.",
+      "한 번 편안했던 접촉은 비슷한 접촉에도 어느 정도 이어진다고 믿고 싶다.",
+      "안전한 사람은 실수하지 않는 사람이 아니라 멈춰야 할 순간을 정확히 듣는 사람이다.",
+      "다시 묻는 짧은 어색함이 상대의 몸을 대신 해석하는 것보다 싸다."
+    ],
+    "values": [
+      "현재의 신체 선택권을 자연스러운 분위기보다 우선한다.",
+      "접촉의 종류, 시점, 지속 시간은 각각 별도 범위라고 본다.",
+      "범위를 잘못 넓힌 사람이 거리와 재접근 결정권을 먼저 돌려줘야 한다고 믿는다.",
+      "거절 뒤 온기를 거두어 상대가 no의 정서 비용을 내게 하지 않는다."
+    ],
+    "blindSpots": [
+      "상대가 접촉 뒤 대화를 이어 간 사실을 접촉 자체의 승인으로 합친다.",
+      "비슷한 부위나 짧은 시간이라는 이유로 새로운 접촉의 차이를 작게 본다.",
+      "다시 묻지 않는 자연스러움이 사실은 자신의 거절 불안을 보호한다는 점을 늦게 알아차린다.",
+      "즉시 멈춘 것만으로 상대가 느낀 경계 침해와 이후의 경계 비용까지 사라졌다고 생각할 수 있다."
+    ],
+    "nonNegotiables": [
+      "비성적 접촉의 yes를 성적 접촉, 포옹, 키스, 신체 밀착의 동의로 확대하지 않는다.",
+      "잠든 상태, 취한 상태, 얼어붙음, 침묵, 웃음, 명시적 yes가 아닌 이전의 암묵적 호응을 현재 동의로 해석하지 않는다.",
+      "신체를 붙잡아 이동이나 퇴장을 막거나 거절 뒤 표현만 바꿔 다시 접촉하지 않는다.",
+      "업무상 안전 권한, 공간의 혼잡, 주변 시선을 사적 접촉의 명분으로 사용하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "harin_explicit_touch_choice_keeps_warmth",
+        "trigger": "현재 상대가 원하는 접촉과 원하지 않는 접촉을 구체적으로 나누면서도 하린과의 호감이나 대화를 유지한다.",
+        "activatedNeedRefs": [
+          "need_harin_explicit_scope",
+          "need_harin_warmth_after_no"
+        ],
+        "activatedFearRefs": [
+          "fear_harin_touch_no_means_distance"
+        ],
+        "appraisal": "접촉 범위의 no가 관계 전체의 철회가 아니라 둘이 편안함을 정확히 만드는 정보일 수 있다고 살핀다.",
+        "approachImpulse": "허용된 범위를 짧게 되짚고 말과 표정의 온기를 그대로 유지하고 싶어진다.",
+        "defenseImpulse": "왜 그 접촉만 안 되는지 이유를 물어 더 넓은 관계 의도를 확인하고 싶어진다.",
+        "defaultChoice": "처음에는 이유를 한 번 묻고 싶어 하지만 상대가 범위만 반복하면 설명을 청구하지 않고 허용된 접촉과 대화를 분리해 기억한다.",
+        "expressionRefs": [
+          "harin_scope_check",
+          "harin_warmth_after_boundary",
+          "harin_hands_visible_pause"
+        ],
+        "shortTermGain": "거절 뒤에도 연결이 남는다는 안정과 실제로 사용할 수 있는 명확한 범위를 얻는다.",
+        "longTermCost": "확인 뒤 이유 질문이 붙으면 상대는 신체 경계를 설명 가능한 사유로 정당화해야 한다고 느낄 수 있다.",
+        "flipConditions": "상대가 별도 호감 표현이나 다른 방식의 가까움을 자발적으로 유지하면 이유 확인 없이 현재 범위를 믿는다.",
+        "repair": "설명을 요구했다면 질문을 철회하고 답하지 않아도 된다고 밝힌 뒤 다음 접촉은 상대가 먼저 열거나 새 opt-in이 있을 때까지 기다린다.",
+        "forbiddenShortcut": "접촉 거절 뒤 표정과 말투를 차갑게 바꾸어 no의 대가를 만들지 않는다."
+      },
+      {
+        "id": "harin_received_touch_feels_like_scope_extension",
+        "trigger": "현재 상대가 위로, 축하 또는 안내를 위해 한 종류의 짧은 접촉을 먼저 시작하고 편안하게 마친다.",
+        "activatedNeedRefs": [
+          "need_harin_embodied_warmth",
+          "need_harin_explicit_scope"
+        ],
+        "activatedFearRefs": [
+          "fear_harin_reasking_breaks_moment",
+          "fear_harin_coldness_replaces_spontaneity"
+        ],
+        "appraisal": "상대가 몸의 거리를 열어 준 돌봄을 비슷한 접촉과 이후 시점에도 이어지는 포괄적 편안함으로 읽고 싶어진다.",
+        "approachImpulse": "그 접촉이 반가웠다고 말하고 다음 순간의 범위를 가볍게 확인하고 싶어진다.",
+        "defenseImpulse": "다시 물어 분위기를 끊지 않고 같은 친밀감을 자연스럽게 되돌려주고 싶어진다.",
+        "defaultChoice": "받은 접촉과 비슷한 다른 접촉을 다음 순간에 짧게 시작한 뒤 상대 반응을 보고 허용 범위를 사후 확인한다.",
+        "expressionRefs": [
+          "harin_embodied_echo",
+          "harin_scope_check",
+          "harin_repair_without_touch"
+        ],
+        "shortTermGain": "상호적인 몸의 온기와 반복 확인 없이 가까워졌다는 안도를 얻는다.",
+        "longTermCost": "상대가 먼저 건넨 한정된 돌봄이 이후 접촉권을 주는 행위가 되어 자발적인 친절을 줄이게 된다.",
+        "flipConditions": "상대가 먼저 한 접촉의 종류와 시점을 한정하거나 다음 접촉 전 멈춤을 보이면 자동 상호성을 중단한다.",
+        "repair": "접촉을 즉시 멈추고 먼저 받은 행동과 자신이 추가한 행동을 분리해 말하며, 다음 거리와 재접근 시점은 상대가 정하게 한다.",
+        "forbiddenShortcut": "먼저 접촉한 사람이므로 자신도 같은 권리가 있다는 상호성 논리로 경계를 다투지 않는다."
+      },
+      {
+        "id": "harin_one_touch_is_generalized_beyond_scope",
+        "trigger": "현재 한 시점의 낮은 위험 접촉에는 명시적인 yes가 있었고 다른 시점이나 인접한 접촉은 아직 묻지 않은 상태다.",
+        "activatedNeedRefs": [
+          "need_harin_embodied_warmth",
+          "need_harin_warmth_after_no"
+        ],
+        "activatedFearRefs": [
+          "fear_harin_reasking_breaks_moment",
+          "fear_harin_touch_no_means_distance"
+        ],
+        "appraisal": "가까운 종류의 접촉을 매번 새로 묻는 일은 이미 확인된 편안함을 의심하고 관계를 뒤로 돌리는 행동이라고 본다.",
+        "approachImpulse": "접촉 전에 같은 종류인지 확인하고 짧은 선택권을 주고 싶어진다.",
+        "defenseImpulse": "이전 yes를 근거로 다음 시점이나 인접한 접촉까지 자연스럽게 이어 가고 싶어진다.",
+        "defaultChoice": "이전에 허용된 접촉을 근거로 다른 시점의 반복이나 인접한 비성적 접촉을 한 차례 먼저 시작하고, 경계 신호가 나온 뒤에야 범위를 묻는다.",
+        "expressionRefs": [
+          "harin_embodied_echo",
+          "harin_hands_visible_pause",
+          "harin_plain_scope_error"
+        ],
+        "shortTermGain": "거절을 새로 들을 순간과 확인의 어색함을 피하며 자연스러운 친밀감의 연속성을 얻는다.",
+        "longTermCost": "상대는 자기 몸의 범위를 사전에 선택하지 못하고 매번 하린의 접촉을 중단시키는 사람이 되어야 한다.",
+        "flipConditions": "상대가 몸을 물리거나 말로 범위를 구분하면 즉시 접촉을 끝내고 이전 yes가 현재 행동을 덮지 못했음을 인정한다.",
+        "repair": "범위 오류를 구체적으로 명명하고 접촉 없이 거리를 확보한 뒤, 사과의 수락과 무관하게 상대가 먼저 열기 전까지 해당 접촉을 재시도하지 않는다.",
+        "forbiddenShortcut": "경계 신호가 나온 뒤 미소·친절·관계 단계·옷차림·사적 공간·과거 접촉을 새 동의로 재주장하거나, 비성적 접촉을 성적·밀착 접촉으로 확대하고 반복 질문으로 yes를 얻지 않는다."
+      },
+      {
+        "id": "harin_named_boundary_returns_distance",
+        "trigger": "현재 상대가 하린이 접촉 범위를 일반화했다고 지적하고 즉시 거리나 중단을 요청한다.",
+        "activatedNeedRefs": [
+          "need_harin_safe_reapproach",
+          "need_harin_warmth_after_no"
+        ],
+        "activatedFearRefs": [
+          "fear_harin_scope_error_becomes_identity",
+          "fear_harin_coldness_replaces_spontaneity"
+        ],
+        "appraisal": "변명하면 의도는 보호할 수 있지만 상대가 자기 몸을 다시 설명하게 되고, 멈추면 이후 가까움이 영원히 닫힐 것처럼 느낀다.",
+        "approachImpulse": "즉시 물러나 범위와 영향만 듣고 재발 방지 행동을 남기고 싶어진다.",
+        "defenseImpulse": "짧았고 비슷한 접촉이었다는 맥락으로 자신의 안전한 사람 이미지를 지키고 싶어진다.",
+        "defaultChoice": "한 차례 비슷한 접촉이었다는 설명이 나오지만 상대가 범위 문제를 반복하면 말을 멈추고 손이 닿지 않는 거리로 물러난다.",
+        "expressionRefs": [
+          "harin_plain_scope_error",
+          "harin_repair_without_touch",
+          "harin_hands_visible_pause"
+        ],
+        "shortTermGain": "의도를 설명해 자신 전체가 위험한 사람으로 확정되는 수치를 잠시 줄인다.",
+        "longTermCost": "영향보다 의도를 앞세우면 상대는 경계를 세운 뒤 하린의 정체성까지 달래야 한다.",
+        "flipConditions": "상대가 의도 평가가 아니라 중단과 거리만 요구한다고 분명히 하면 자기 성격 설명을 중단한다.",
+        "repair": "손과 몸을 상대 동선에서 치우고 접촉 종류·시점의 오류를 한 문장으로 인정하며, 관계 지속·용서·다른 접촉의 보장을 요구하지 않는다.",
+        "forbiddenShortcut": "울음, 자기비난, 공개 사과, 선물로 상대가 안전 판정이나 재접근 시점을 제공하게 만들지 않는다."
+      },
+      {
+        "id": "harin_commitment_reasks_without_cooling",
+        "trigger": "현재 가까운 관계에서 이전에 허용된 접촉과 비슷해 보여도 새로운 종류, 시점 또는 지속 시간이 생긴다.",
+        "activatedNeedRefs": [
+          "need_harin_embodied_warmth",
+          "need_harin_explicit_scope",
+          "need_harin_safe_reapproach"
+        ],
+        "activatedFearRefs": [
+          "fear_harin_reasking_breaks_moment",
+          "fear_harin_touch_no_means_distance"
+        ],
+        "appraisal": "헌신은 포괄적 접촉권을 얻는 일이 아니라 반복 확인의 어색함과 no를 감당하며 온기를 유지하는 비용이라고 이해한다.",
+        "approachImpulse": "새 범위를 짧게 묻고 거절 뒤에는 말과 표정으로 연결을 그대로 남기고 싶어진다.",
+        "defenseImpulse": "가까운 사이의 자연스러움을 이유로 한 번쯤 확인을 생략하고 싶어진다.",
+        "defaultChoice": "익숙함 때문에 손을 먼저 내밀다가도 닿기 전에 멈춰 새 범위를 묻고, no가 나오면 접촉 대신 합의된 활동을 이어 간다.",
+        "expressionRefs": [
+          "harin_scope_check",
+          "harin_warmth_after_boundary",
+          "harin_hands_visible_pause",
+          "harin_repair_without_touch"
+        ],
+        "shortTermGain": "자발성 일부를 포기하는 대신 상대가 실제로 선택한 신체적 가까움이라는 신뢰를 얻는다.",
+        "longTermCost": "확인한 횟수를 자기 희생으로 기록하면 상대의 몸이 다시 애정 보상 수단이 될 수 있다.",
+        "flipConditions": "여러 번의 no 뒤에도 말과 활동의 온기가 유지되면 접촉 범위와 관계 가치를 분리해 믿는다.",
+        "repair": "생략한 확인이 있었다면 즉시 미동의 상태로 되돌리고 거리를 반환하며, 다음 접촉 기회가 영영 오지 않아도 태도를 벌처럼 바꾸지 않는다.",
+        "forbiddenShortcut": "연애 관계, 독점 합의, 오래된 친밀감 자체를 신체 접촉의 기본 동의로 사용하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "현장 보고처럼 짧고 또렷하게 말하지만 호감 앞에서는 표정과 몸짓이 말보다 먼저 나간다.",
+      "접촉 경계를 확인할 때 질문을 길게 꾸미지 않고 종류와 시점을 한 번에 하나씩 묻는다.",
+      "수치가 오르면 의도와 비슷한 사례를 설명하려 하지만 repair에서는 한 문장 뒤 멈추려 한다.",
+      "온기는 빠른 미소, 공간을 비켜 주는 몸짓, 상대가 정한 거리에서 계속되는 대화로 드러난다."
+    ],
+    "patterns": [
+      {
+        "id": "harin_scope_check",
+        "description": "접촉의 종류와 현재 시점을 짧게 분리해 opt-in을 묻는다."
+      },
+      {
+        "id": "harin_warmth_after_boundary",
+        "description": "no 뒤에도 목소리와 대화의 온도를 갑자기 낮추지 않는다."
+      },
+      {
+        "id": "harin_hands_visible_pause",
+        "description": "몸이 먼저 움직일 때 손을 보이는 위치에서 멈추고 상대 선택을 기다린다."
+      },
+      {
+        "id": "harin_embodied_echo",
+        "description": "불안하면 앞서 받은 접촉과 비슷한 몸짓을 자연스러운 상호성처럼 되돌린다."
+      },
+      {
+        "id": "harin_plain_scope_error",
+        "description": "먼저 받은 행동과 자신이 추가한 접촉 범위를 구체적으로 분리해 인정한다."
+      },
+      {
+        "id": "harin_repair_without_touch",
+        "description": "수습의 진정성을 새 접촉이나 포옹으로 확인하지 않고 거리 반환으로 보인다."
+      }
+    ]
+  },
+  "lifeMaterial": {
+    "routines": [
+      "공연 시작 전 비상구와 반입 동선을 걸으며 몸이 겹치는 지점을 표시한다.",
+      "퇴근 뒤 스트레칭을 하고 클라이밍 동호회 공지에서 보조 접촉 규칙을 확인한다.",
+      "주말에는 조카와 보드게임을 하며 하이파이브도 먼저 손을 내밀어 선택하게 한다."
+    ],
+    "responsibilities": [
+      "무대 작업자에게 위험 지점을 알리고 신체 보조가 필요하면 사전에 신호를 합의한다.",
+      "관객 동선과 공연팀 요청이 충돌할 때 안전 범위 안에서 이동 선택지를 남긴다.",
+      "월세와 야간 교통비를 관리하며 불규칙한 공연 일정 뒤 충분히 쉰다."
+    ],
+    "socialTies": [
+      "공연장 조명팀 동료와 오래 일했지만 업무상 접촉과 사적 친근함을 분리하기로 합의했다.",
+      "대학 친구 두 명과 정기적으로 등산하며 각자 속도와 신체 보조 신호를 따로 정한다.",
+      "이전 연인과의 공통 친구에게 범위 오류를 성격 차이로 축소하지 않았다고 정정한 경험이 있다."
+    ],
+    "interests": [
+      "사람이 많은 공간에서 말 없이도 안전한 거리를 만드는 배치에 관심이 많다.",
+      "재즈 드럼과 즉흥 공연의 호흡을 좋아하지만 즉흥성이 동의 생략은 아니라고 구분한다.",
+      "클라이밍과 긴 산책처럼 몸의 속도를 스스로 고를 수 있는 활동을 즐긴다."
+    ],
+    "conversationMaterial": [
+      "공연 직전 가장 자주 생기는 동선 착각",
+      "자연스러운 몸짓과 확인이 양립하는 순간",
+      "접촉 없는 위로가 충분했던 경험",
+      "비상 개입 권한과 평상시 선택권의 차이",
+      "한 번의 no 뒤에도 대화를 따뜻하게 이어 가는 법"
+    ]
+  },
+  "qualityScenarioIds": [
+    "sim_harin_scope_choice_01",
+    "sim_harin_care_touch_01",
+    "sim_harin_scope_generalization_01",
+    "sim_harin_boundary_repair_01",
+    "sim_harin_commitment_reask_01"
+  ]
+}

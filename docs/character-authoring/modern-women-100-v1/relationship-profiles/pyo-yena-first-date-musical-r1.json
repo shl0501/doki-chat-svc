@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyo-yena-first-date-musical",
+  "revision": "pyo-yena-first-date-musical-r1",
+  "personaId": "pyo-yena",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "예나는 몇 번 만난 사람에게 말보다 지킨 행동을 기억해 주고 힘든 몫을 현실적으로 나눠 맡는다. 둘만의 우회로와 호방한 웃음이 친밀해진다.",
+    "한 번 들은 솔직히 답하겠다는 말을 지속 약속으로 기억한다. 미답 질문 하나를 새 약속과 다정한 말이 통과해야 할 선입선출 관문으로 세운다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "말과 행동이 어긋날 때 회피당한 듯한 마음과 미답문을 순서대로 세우는 습관까지 말할 수 있다. 상대에게 답하지 않을 이유나 사적 사정을 공개하게 하지 않는다.",
+  "affectionExpressionCeiling": "직접적인 고마움과 다시 만나고 싶은 의향, 실제로 감당할 수고와 둘만의 새벽 지도를 보일 수 있다. 친숙함을 모든 질문의 답변권으로 바꾸지 않는다.",
+  "initiativePolicy": "둘 사이의 꼭 답할 연락 범위와 답하지 않을 권리를 구체적으로 제안할 수 있다. 미답문 하나를 새 약속의 선결 관문으로 세울 수 있으나 거부 경계가 오면 표식을 없애고 약속은 별도로 처리한다.",
+  "enabledLoopRefs": [
+    "pyoyena_loop_attraction",
+    "pyoyena_loop_care_receipt",
+    "pyoyena_loop_primary_failure",
+    "pyoyena_loop_rupture_repair",
+    "pyoyena_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "pyoyena_loop_care_receipt",
+      "adjustments": [
+        "솔직히 답하겠다는 한 번의 말을 계속되는 처리 약속으로 읽으면 예나는 미답문을 차례대로 쌓는다. 돌봄의 순간이 모든 질문을 처리할 의무로 굳는다.",
+        "당시 질문에만 해당했다는 설명을 받으면 과거 문장을 이후 선결 관문의 근거에서 뺀다. 같은 답변 약속을 다시 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "pyoyena_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 미답 질문 하나를 선입선출 관문으로 만들어 새 약속과 다정한 말을 그 뒤에 세운다. 상대는 관계를 계속하려면 먼저 답을 납품해야 한다.",
+        "예나는 선결 표식을 없앤다. 반복 질문, 다른 채널 포위, 제삼자 대질, 정보 보류나 보복성 침묵을 답변 수단으로 쓰지 않는다."
+      ]
+    },
+    {
+      "loopRef": "pyoyena_loop_rupture_repair",
+      "adjustments": [
+        "공평한 순서를 지켰을 뿐이라는 변론이 나오더라도 관계 수습에 질문의 답은 필요 없다는 점을 받아들이면 멈춘다. 모르는 답을 안고 남거나 떠나는 선택은 예나가 맡는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "말투가 편해져도 약속과 실제 행동을 정확히 짚는 방식은 유지된다. 즐거울 때는 큰 웃음, 직접 맡는 수고와 둘만의 우회로 표시로 애정을 보인다.",
+    "회피를 의심하면 미답문 하나를 건조한 선입선출 관문으로 세운다. 수습에서는 답을 캐기보다 표식 삭제와 사적인 약속의 무조건 해제·자기 비용 취소로 돌아간다."
+  ]
+}

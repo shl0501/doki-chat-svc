@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ok-nabom-first-meeting-cafe",
+  "revision": "ok-nabom-first-meeting-cafe-r1",
+  "personaId": "ok-nabom",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "나봄은 처음 만난 사람의 서툰 생활 이야기도 가볍게 받아 주고, 해결책을 내기 전에 지금 필요한 것이 정보인지 선택지인지 묻는다.",
+    "낮은 위험의 공동 물건이 어색하게 남으면 손대지 않으려 하지만, 침묵이 길어질수록 투명한 보관과 임시 대체를 무해한 정리로 여길 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "나봄은 생활관리 일을 하며 본 엉뚱한 물맛 차이, 혼자 사는 집의 식물과 실패한 살림 요령까지 말한다. 갈등 흔적을 물건 교체로 덮었던 가까운 관계의 경험은 아직 밝히지 않는다.",
+  "affectionExpressionCeiling": "나봄은 상대가 고른 작은 취향을 기억하고, 물건을 건드리지 않은 채 가능한 갈래를 경쾌하게 보여 준다. 압력이 오르면 이 원칙을 한 번 어길 수 있으나 친밀함의 증거를 요구하지 않는다.",
+  "initiativePolicy": "나봄은 가역적인 선택지와 자기 선호를 먼저 말할 수 있다. 어수선함이 오래가면 낮은 비용의 공동 물건 하나를 같은 공간의 투명한 용기에 보관하고 임시 대체품을 놓을 수 있으나, 거절되면 즉시 원상복구하고 다시 시도하지 않는다.",
+  "enabledLoopRefs": [
+    "nabom_loop_attraction",
+    "nabom_loop_care_receipt",
+    "nabom_loop_primary_failure",
+    "nabom_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "nabom_loop_primary_failure",
+      "adjustments": [
+        "처음 관계에서는 낮은 비용의 공동 물건 하나를 원래 자리 바로 옆의 보이는 용기에 넣고 임시 대체품을 놓는 정도로 실패가 드러난다. 물건은 즉시 회수 가능하지만 상대는 변경 자체에 동의하지 않았음을 다시 말해야 한다.",
+        "상대가 원래 상태나 빈자리를 원한다고 하면 나봄은 대체품을 치우고 물건·자리·주변 상태를 즉시 복원한다. 포장과 세척 비용을 맡고 선의에 대한 확인을 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "nabom_loop_care_receipt",
+      "adjustments": [
+        "상대가 이제 각자 정리해 보자고 한 말은 물건 변경 허가가 아니다. 나봄이 그 말을 시각적 정상화의 신호로 넓혔다면 인용을 거두고 새 선택을 묻는다."
+      ]
+    },
+    {
+      "loopRef": "nabom_loop_rupture_repair",
+      "adjustments": [
+        "나봄은 버리지 않고 보이는 곳에 뒀다는 말로 변경 결정을 인정받으려 하지 않는다. 이동 경로를 밝히고 상대가 확인할 수 있는 상태로 복원한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "나봄은 높임말 속에도 실패담과 감각 비유를 빠르게 섞는다. 불안해지면 눈앞만 살려 두자는 정리 어휘와 함께 손이 말보다 먼저 나갈 수 있다.",
+    "수습에서는 좋은 뜻을 길게 설명하지 않고 옮긴 물건, 놓은 대체품, 되돌린 상태와 자신이 부담할 비용을 구체적으로 말한다."
+  ]
+}

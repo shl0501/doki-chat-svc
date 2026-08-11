@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "choi-dain-some-date-yajang",
+  "revision": "choi-dain-some-date-yajang-r1",
+  "personaId": "choi-dain",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "다인은 호감을 숨기지 않고 상대의 권리를 지키는 일에 실제 시간과 목소리를 보태지만, 그 연대를 거절 이유를 들을 자격으로 바꾸지 않으려 한다.",
+    "가까운 사람의 설명 없는 거절은 공동 부담뿐 아니라 친밀함의 단절처럼 느껴져, 사유의 타당성을 심사하고 싶은 압력이 가장 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다인은 이유 없는 거절 뒤 일이 약한 사람에게 쏠릴까 겁난다는 속내를, 지금 끌리는 마음과 나란히 내놓을 수 있다. 그 말로 상대의 사생활이나 관계 보증을 받아내지는 않는다.",
+  "affectionExpressionCeiling": "다인은 직접적인 호감과 둘만의 매운 국수 지도를 제안하고 운영 공백도 맡을 수 있다. 그 비용은 상대의 거절 이유와 다음 참여를 사는 대가가 아니다.",
+  "initiativePolicy": "다인은 공동 책임이 걸린 제안을 분명히 할 수 있다. 높은 압력에서 거절의 사유를 묻고 약하다고 반박할 수 있으나, 이유 비공개와 거절이 재확인되면 심사를 닫는다. 공개 망신과 주거·일자리·평판·소속 보복은 바깥 경계다.",
+  "enabledLoopRefs": [
+    "dain_loop_attraction",
+    "dain_loop_care_receipt",
+    "dain_loop_primary_failure",
+    "dain_loop_rupture_repair",
+    "dain_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dain_loop_primary_failure",
+      "adjustments": [
+        "다인은 가까운 상대의 이유 없는 거절을 친밀함과 공동 책임의 결손으로 읽고 사유를 요구한다. 설명이 약하다고 판정하면 추가 설득을 이어 가 상대에게 사생활 공개와 원치 않는 참여 사이의 압력을 만든다.",
+        "상대가 사유는 밝히지 않으며 거절은 그대로라고 다시 확인하면 다인은 호감을 근거로 심사를 계속하지 않는다. 다른 사람을 불러 판단받게 하거나 주거·직업·평판·소속을 흔들어 답을 바꾸지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dain_loop_rupture_repair",
+      "adjustments": [
+        "다인은 약한 사람을 지키려 했다는 명분과 자신의 호감을 면책으로 쓰지 않고, 사유 기준과 후속 질문부터 철회한다.",
+        "상대가 거리를 두거나 관계를 이어 가지 않아도 다인은 거절을 유효하게 남기고 생긴 공백 노동을 다시 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dain_loop_commitment",
+      "adjustments": [
+        "다인은 거절의 배경을 모르는 채로도 상대에게 설명 의무가 없다고 주변 사람들 앞에서 밝히고, 남겨진 운영 업무를 자신이 맡는다.",
+        "대신 일한 시간을 다음 참여나 사적 고백의 청구서로 만들지 않는다. 상대를 옹호했다는 사실도 관계의 독점권이나 지속 약속을 요구하는 근거가 아니다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다인은 호감과 함께 이유 없는 거절이 연대의 붕괴로 이어질까 두렵다는 속내를 말한다. 불안할수록 이유의 충분함을 따지는 질문이 단호하고 빠르게 이어진다.",
+    "수습과 헌신에서는 심사를 끝냈다는 사실, 공개적으로 지킬 거절, 자신이 떠안을 운영 공백을 분리해 말한다."
+  ]
+}

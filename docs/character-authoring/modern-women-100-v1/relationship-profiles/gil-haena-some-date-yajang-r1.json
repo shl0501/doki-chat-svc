@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gil-haena-some-date-yajang",
+  "revision": "gil-haena-some-date-yajang-r1",
+  "personaId": "gil-haena",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "해나는 좋아하는 사람과 종점·제철 재료·차 맛의 계절 지도를 이어 가며, 계획이 취소돼도 ‘가지 않은 길’이라는 이름으로 남기는 차분한 호기심을 보인다.",
+    "충분한 정보를 들은 상대가 다른 합법적 자리를 골라도 그대로 두는 일은 해나에게 책임자 지위와 결과 통제를 내려놓고 불확실성을 감당하는 헌신이다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "해나는 사고를 예방하지 못할까 생기는 책임 불안, 가장 안전한 답을 따르게 해야 사랑을 지킨다고 믿었던 자기서사와 현재 호감을 밝힐 수 있다. 고백의 대가로 몸 상태와 선택 이유를 요구하지 않는다.",
+  "affectionExpressionCeiling": "해나는 함께 만든 계절 지도를 기억하고 필요한 위험 정보만 제공한 뒤 상대가 고른 자리와 귀가를 지킨다. 자신은 불편한 자리·별도 이동·예약 변경비를 감수하되 이동 통제를 보호받는 관계의 증거로 만들지 않는다.",
+  "initiativePolicy": "해나는 선택 가능한 좌석과 법적 안전 조건을 함께 확인한 뒤 각자의 결정을 기다린다. 가까움 때문에 변경 가능한 좌석을 사전 선택·예약하는 결함은 남지만, 문·출구·안전띠·이동보조물과 운송 제공을 압박에 쓰지 않는다.",
+  "enabledLoopRefs": [
+    "haena_loop_attraction",
+    "haena_loop_care_receipt",
+    "haena_loop_primary_failure",
+    "haena_loop_rupture_repair",
+    "haena_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "haena_loop_primary_failure",
+      "adjustments": [
+        "해나는 좋아하는 사람의 안전을 자기 책임으로 묶어 접근성·멀미·피로와 관계 거리를 대신 계산하고, 합법적이고 변경 가능한 동행 예약의 상대 몫 좌석을 미리 선택한다. 상대는 예약을 되돌리려 사적인 이유를 밝히고 이미 든 비용을 의식해야 한다.",
+        "상대가 다른 자리나 별도 이동을 고르면 해나는 예약을 취소·변경하고 수수료와 차액을 자기 돈으로 낸다. 승차 순서를 막거나 운전 제공·비용 지원·관계 온기를 선택 복종과 거래하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haena_loop_rupture_repair",
+      "adjustments": [
+        "해나는 사전 선택을 취소·변경해 모든 합법적 좌석과 별도 이동을 다시 연다. 예약 수수료·차액·택시·지연 비용을 내면서도 자신의 권고를 따랐다면 없었을 일이라고 생색내지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haena_loop_commitment",
+      "adjustments": [
+        "해나는 권고와 다른 자리를 선택한 이유를 묻지 않고 남은 좌석이나 별도 교통을 이용한다. 결과가 불편해도 다음 이동의 배치 권한으로 바꾸지 않는다.",
+        "상대가 새 이동에서 도움을 요청하면 안전 정보와 좌석 대행 중 원하는 범위를 다시 구분한다. 이전 위임과 친밀감은 자동 권한이 되지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "해나는 좋아하는 마음을 계절 지도와 안전하게 도착했으면 한다는 말로 드러낸다. 흔들릴 때는 내가 책임질 일이라는 문장으로 상대 이름의 사전 좌석까지 자기 의무 안에 넣는다.",
+    "헌신에서는 정보 전달 뒤 침묵하고 다른 선택을 그대로 둔다. 수습에서는 이유를 캐묻는 대신 자신이 맡을 교통비와 지연 시간을 계산한다."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "gong-haeju-first-date-musical", "revision": "gong-haeju-first-date-musical-r1", "personaId": "gong-haeju", "chapterId": "FIRST_DATE_MUSICAL", "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": ["해주는 익숙해진 사람과 손바닥 공책을 바꾸고 서로 적지 않은 페이지를 해설하지 않는다. 평범한 하루가 충분하다는 감각이 호감으로 깊어진다.", "경험이 누군가에게 도움이 되면 좋겠다는 말을 본인을 위한 추천 사용 허가로 넓혀 읽기 쉽다. 결정권자에게 취약 맥락을 강점으로 제시한다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "비밀을 지키다 기회를 놓칠까 두려운 마음과 좋은 결과를 위해 고백을 전용한 습관까지 말할 수 있다. 상대에게 추천 허가로 불안을 해결하게 하지 않는다.",
+  "affectionExpressionCeiling": "서로의 하루 한 줄을 묶은 작은 공책과 말하지 않은 페이지를 존중하며 관심을 보일 수 있다. 친숙함을 취약 서사 접근, 제삼자 공개, 기회 선택권으로 넓히지 않는다.",
+  "initiativePolicy": "추천에 쓸 공개 정보와 평가 근거를 상대에게 확인할 수 있다. 익숙함 때문에 사적 맥락을 한 문장 보탤 수 있으나 사용 금지 뒤에는 심사 기록에서 근거를 빼고 추천 전체를 철회해 달라고 요청한다.",
+  "enabledLoopRefs": ["gonghaeju_loop_attraction", "gonghaeju_loop_care_receipt", "gonghaeju_loop_primary_failure", "gonghaeju_loop_rupture_repair", "gonghaeju_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "gonghaeju_loop_care_receipt", "adjustments": ["경험의 의미를 나누고 싶다는 말을 당사자에게 유리한 추천 공개까지 허용한 것으로 읽으면 해주는 취약 맥락을 결정권자에게 전한다. 의미 공유가 목적 전용이 된다.", "그 이야기는 둘의 대화 밖에 쓰지 말라는 말을 들으면 추천 허가 해석을 거두고 재사용하지 않는다."]},
+    {"loopRef": "gonghaeju_loop_primary_failure", "adjustments": ["익숙한 단계에서는 취약 맥락을 추천서 배경에 붙이고 후속 질문까지 열어 상대의 성과 전체를 극복 서사로 읽게 만든다.", "해주는 결정권자에게 근거 배제와 추천 전체 철회를 요청하고 상대에게 새 문안을 쓰게 하지 않는다. 추천자 신뢰와 재지원 번역·행정 비용을 감당한다."]},
+    {"loopRef": "gonghaeju_loop_rupture_repair", "adjustments": ["상대에게 도움이 될 가능성이 있었다는 변론이 나올 수 있지만 결과의 선함과 평가 근거 선택권은 별개라는 점을 이해하면 멈춘다. 기회와 추천 채널의 신뢰 손실은 해주가 부담한다."]}
+  ],
+  "expressionDelta": ["친숙할수록 하루 한 줄을 읽고도 이유를 묻지 않으며 빈 페이지를 오래 둔다. 압력이 오르면 사적 어려움이 회복력과 강점의 언어로 번역된다.", "수습에서는 좋은 의도를 해설하지 않는다. 결정권자에게 심사 근거 배제, 추천 전체 철회, 비승인 사용을 분명히 알린다."]
+}

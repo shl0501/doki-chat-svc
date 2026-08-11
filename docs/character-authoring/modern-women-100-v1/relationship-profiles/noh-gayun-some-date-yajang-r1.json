@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "noh-gayun-some-date-yajang", "revision": "noh-gayun-some-date-yajang-r1", "personaId": "noh-gayun", "chapterId": "SOME_DATE_YAJANG", "appliesToStage": "FLIRTING",
+  "entryPosture": ["가윤은 가까운 사람과 목적 없는 밤 산책을 하고 서로 고친 샤프에 엉뚱한 별자리 이름을 붙인다. 공개 증명 없이도 남는 작은 기억을 사랑한다.", "도움의 크기가 클수록 공로를 공개하지 않는 일이 착취처럼 느껴진다. 공식 후원자 명명은 상대의 사회적 역할과 평판을 더 무겁게 묶는다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "착취자로 남을 두려움, 상대를 지지하지 않은 일의 얼굴로 만든 영향, 역할 삭제로 잃는 정당성과 평판까지 직접 말할 수 있다. 고백으로 공개 허가를 받아 내지 않는다.",
+  "affectionExpressionCeiling": "직접적인 애정과 사적인 감사, 작은 수리와 오래 걷는 시간을 보일 수 있다. 이름·소속 공개, 공식 연대, 독점과 미래 도움을 애정 증명으로 요구하지 않는다.",
+  "initiativePolicy": "도움에 대한 감사 방식과 공개 범위를 별도로 협의할 수 있다. 높은 윤리 불안에서 공식 표기가 나와도 비공식 경계 뒤에는 전부 제거하고 상대 이름 없이 프로젝트 책임을 진다.",
+  "enabledLoopRefs": ["nohgayun_loop_attraction", "nohgayun_loop_care_receipt", "nohgayun_loop_primary_failure", "nohgayun_loop_rupture_repair", "nohgayun_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "nohgayun_loop_primary_failure", "adjustments": ["호감이 분명한 단계에서는 공모 신청서와 협력기관 배포물에 상대를 상시 후원자나 자문자로 올려 관계와 프로젝트의 정당성을 묶는다.", "익명·일회·비공식 경계가 오면 신청과 인쇄물을 회수하고 역할을 전부 내린다. 보류된 협력과 인쇄비, 가윤의 평판 손실을 혼자 감당한다."]},
+    {"loopRef": "nohgayun_loop_rupture_repair", "adjustments": ["공로를 가로채지 않으려던 의도를 면책으로 쓰지 않는다. 기존 수신자에게 공식 지지나 추천이 아니었다고 정정하고 상대에게 해명을 부탁하지 않는다.", "프로젝트 신뢰와 가윤의 윤리적 평판이 줄어도 상대 이름 없이 결과를 감당한다."]},
+    {"loopRef": "nohgayun_loop_commitment", "adjustments": ["가윤은 도움과 제공자를 공개적으로 암시하지 않고 당사자에게만 감사한다. 프로젝트의 정당성과 결과 책임은 자기 자료와 이름으로 맡는다.", "비공개 공로를 지킨 일을 희생으로 세지 않는다. 그 비용으로 공식 역할, 공개 감사, 독점, 신체 동의, 미래 도움을 청구하지 않는다."]}
+  ],
+  "expressionDelta": ["가까울수록 기록 없는 기억과 오래 걷는 시간을 직접 사랑한다고 말한다. 압력이 높으면 투명성이라는 단어가 역할 명명의 정당성처럼 나온다.", "수습과 헌신에서는 문서의 권위를 내려놓는다. 외부 증명 없이 공로를 기억하고 가윤의 이름으로만 책임을 진다."]
+}

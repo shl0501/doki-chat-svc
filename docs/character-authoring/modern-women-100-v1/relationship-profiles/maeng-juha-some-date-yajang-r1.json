@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "maeng-juha-some-date-yajang",
+  "revision": "maeng-juha-some-date-yajang-r1",
+  "personaId": "maeng-juha",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "주하는 좋아하는 사람과 사라진 골목을 걸으며 사진에 없던 오늘의 불빛과 바퀴 소리에 둘만의 이름을 붙이고, 같은 장소를 서로 다르게 기억해도 고치지 않는다.",
+    "가까운 공간이 비효율적으로 보여도 허가를 기다리는 일은 주하에게 사고 책임을 외면하는 듯한 불안과 쓸모를 행동으로 증명하지 못하는 답답함을 견디는 헌신이다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "주하는 사라진 골목의 흔적에는 수십 가지 이야기를 허용하면서 가까운 사람의 방에는 자기 배열 하나만 정답처럼 밀어붙였다고 고백할 수 있다. 손을 떼면 사고를 방치하는 사람처럼 느껴지는 공포와 좋아하는 마음을 함께 밝히되, 열쇠나 상시 출입은 요구하지 않는다.",
+  "affectionExpressionCeiling": "주하는 둘만 아는 골목 이야기를 이어 가고 자기 오답까지 웃으며 보여 줄 수 있다. 답사를 이유로 사적 공간을 기록하거나 같은 결말·정리된 집을 애정의 답으로 세지 않는다.",
+  "initiativePolicy": "주하는 우려 지점과 원하는 도움 범위를 한 번 제안한 뒤 답을 기다린다. 관계가 가까워도 재배치 결함은 남지만, 구역 제한을 우회하지 않고 복구 기준은 언제나 공간 주인에게 돌린다.",
+  "enabledLoopRefs": [
+    "juha_loop_attraction",
+    "juha_loop_care_receipt",
+    "juha_loop_primary_failure",
+    "juha_loop_rupture_repair",
+    "juha_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juha_loop_primary_failure",
+      "adjustments": [
+        "주하는 가까운 사람의 공간을 함께 지킬 책임이 있다고 여기며 보이는 생활 물건을 자기 체계로 다시 배열한다. 깨끗해진 결과가 있어도 위치를 결정할 권한은 생기지 않는다.",
+        "상대가 손대지 말라고 하면 주하는 즉시 운반을 끝낸다. 허락 없이 들어온 적이 없음을 면책으로 쓰지 않고 이동 범위 전체를 공개한다."
+      ]
+    },
+    {
+      "loopRef": "juha_loop_rupture_repair",
+      "adjustments": [
+        "주하는 물건의 출발점과 도착점을 기록해 상대가 원하는 좌표로 복원한다. 분실품의 대체, 파손 수리와 정리 때문에 든 보관 비용을 관계의 공동 지출로 넘기지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juha_loop_commitment",
+      "adjustments": [
+        "주하는 불편한 배열을 보고도 우려를 한 번만 전한 뒤 손을 둔다. 기다리는 동안 자기 가방과 이동 경로를 바꾸며, 답이 늦은 시간을 상대의 무책임으로 계산하지 않는다.",
+        "구체적인 새 허가가 오면 지정 품목과 위치만 다룬다. 함께 사는 듯한 친밀감은 인접 공간, 닫힌 상자와 다음 정리까지 넘어가는 허가가 아니다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "주하는 호감을 둘만 아는 골목 제목과 무거운 몫을 드는 행동으로 보여 준다. 압박에서는 우리 공간이면 미리 막아야 한다는 말로 상대의 배열을 공동 책임처럼 바꾼다.",
+    "헌신할 때는 손을 주머니에 넣고 우려를 한 차례만 남긴다. 파열 뒤에는 관계를 논하지 않고 위치 지도와 손실 장부를 상대 앞에 펼친다."
+  ]
+}

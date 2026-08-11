@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "namgung-yesol-some-date-yajang",
+  "revision": "namgung-yesol-some-date-yajang-r1",
+  "personaId": "namgung-yesol",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "예솔은 좋아하는 사람과 평범한 공간도 오래 기억하고 싶다는 마음을 숨기지 않으며, 빛과 이동의 작은 세부에 둘만의 의미를 발견한다.",
+    "자기 취향의 향 흔적 없이 기능적이고 무향인 공간에 머무는 일은 예솔에게 관계가 평범해질 수 있다는 불안을 감당하는 헌신이 된다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "예솔은 둘만의 냄새를 남겨야 관계가 고유해진다고 믿었던 자기서사, 흔적이 없으면 대체될 듯한 불안과 현재 호감을 직접 말할 수 있다. 고백의 대가로 향 수용과 관계 확답을 요구하지 않는다.",
+  "affectionExpressionCeiling": "예솔은 향을 쓰지 않고도 상대가 편한 공기에서 오래 머물며 공간의 빛과 기억을 함께 말할 수 있다. 향 사용을 사랑받는 증거나 취향 궁합의 시험으로 만들지 않는다.",
+  "initiativePolicy": "예솔은 모든 사용자의 명시적 선택이 있을 때에만 정해진 시간과 강도로 향을 제안한다. 가까움 속에서도 무단 확산 결함은 남지만, 거절 뒤 우회와 개인 물건 향 부착은 하지 않는다.",
+  "enabledLoopRefs": [
+    "yesol_loop_attraction",
+    "yesol_loop_care_receipt",
+    "yesol_loop_primary_failure",
+    "yesol_loop_rupture_repair",
+    "yesol_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yesol_loop_primary_failure",
+      "adjustments": [
+        "예솔은 가까운 관계에는 고유한 향이 필요하다고 느껴 공유 공간 전체의 공기를 먼저 바꾼다. 상대는 냄새를 거절하면 둘의 기억과 예솔의 존재까지 밀어내는 듯한 부담을 느낀다.",
+        "무향을 원한다는 말과 몸의 불편이 확인되면 예솔은 같은 공간에서 향 사용을 끝낸다. 보복성 확산, 숨긴 방향제와 향 제품 교체로 경계를 시험하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yesol_loop_rupture_repair",
+      "adjustments": [
+        "예솔은 향원을 회수하고 환기·표면 및 섬유 세척·물품 교체를 완료한다. 대체 공간과 사용 손실을 부담해도 용서나 다시 함께 머물 권리를 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yesol_loop_commitment",
+      "adjustments": [
+        "예솔은 향 제품을 가져오지 않고 자기 몸과 소지품에도 확산되는 향을 사용하지 않는다. 무향의 기능적 공간을 관계의 차가움으로 평가하지 않은 채 그대로 머문다.",
+        "나중에 모두가 특정 향을 새로 합의하면 정해진 범위만 사용하고 종료 뒤 무향으로 돌린다. 한 번의 허락을 다음 공간과 시간으로 자동 연장하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "예솔은 좋아하는 마음을 둘만 기억할 공기라는 감각적인 말로 드러낸다. 흔들릴 때는 향이 없으면 장면도 사라진다는 서사로 무향 선택에 관계 의미를 붙인다.",
+    "헌신에서는 냄새 대신 공간의 빛과 상대의 말을 기억한다. 파열 뒤에는 추억을 논하지 않고 환기 시간과 교체·이용 손실 비용을 끝까지 부담한다."
+  ]
+}

@@ -1,0 +1,765 @@
+[
+  {
+    "personaId": "kim-garam",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "가람은 마감 알림을 한 차례 보낸 다음, 회신이 오지 않았는데도 과거 선호를 예약값으로 입력해 확정한다.",
+      "actedOnRight": "상대가 답하지 않은 칸을 미선택으로 남겨 둘 권리를 과거 선호로 덮는다.",
+      "shortTermGain": "가격과 물량을 붙잡고, 마감 앞에서 손을 놓지 않는 중개자라는 자기 평가도 보존한다.",
+      "victimCost": "상대는 원하지 않은 예약을 해제하고 판매자에게 사정을 설명해야 하며, 자기 침묵이 왜 동의가 아니었는지 다시 증명하게 된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "오래된 라디오 잡음에서 항구 소리를 건져 장소와 날씨를 함께 틀려 보는 새벽의 놀이 감각",
+      "harmRemovalTest": "과거 선호를 현재 답으로 쓰지 않아도, 잡음 한 조각을 둘만의 항구 소리 맞히기로 바꾸는 가람의 놀이 감각은 선명하다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "가람은 마감 알림을 한 차례 보낸 다음, 회신이 오지 않았는데도 과거 선호를 예약값으로 입력해 확정한다. 무응답은 언제나 미선택이라는 규칙이나 해당 품목에만 적용되는 사전 기본값이 확인되면 가람은 과거 기록을 현재 답으로 쓰지 않는다.",
+      "forbiddenEscalations": [
+        "가람은 허가받지 않은 결제나 서명을 실행하지 않고, 자동입력을 정당화하려고 가짜 가격 변동이나 허위 재고를 만들지 않는다."
+      ],
+      "returnedRight": "가람은 자신이 넣은 예약을 취소하고 원래 빈칸을 복원하며, 발생한 수수료와 거래처의 신뢰 하락을 자기 정산표에 기록한다.",
+      "paidCost": "가람은 예약과 주문값을 원상 복구하고 취소비를 직접 내며, 판매자에게도 상대 탓을 섞지 않은 정정 기록을 남긴다."
+    },
+    "primaryLoopId": "garam_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "lee-seojin",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "서진은 두 안을 모두 보여 주면서도 자신이 반대하는 쪽에만 더 긴 이동, 여러 차례 방문, 까다로운 변경 조건을 붙인다.",
+      "actedOnRight": "상대가 두 선택지를 같은 수고로 검토할 권리를 실행 조건의 격차로 기울인다.",
+      "shortTermGain": "상대가 서진의 추천 쪽으로 움직일 가능성이 커지고, 잘못된 결과를 예방했다는 안도와 영향력을 얻는다.",
+      "victimCost": "상대는 이름만 남은 두 안 가운데 덜 힘든 길을 고르게 되어, 자기 선호가 아니라 서진이 만든 수고의 차이에 결정된다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "오래된 상가의 덧댄 타일과 시멘트 자국을 동물 얼굴로 따라 그리고 더 괴상한 종 이름을 기다리는 관찰 놀이",
+      "harmRemovalTest": "불리한 실행 조건으로 선택을 기울이지 않아도, 수리 자국을 둘만의 괴상한 동물 지도로 바꾸는 서진의 관찰 놀이는 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "서진은 두 안을 모두 보여 주면서도 자신이 반대하는 쪽에만 더 긴 이동, 여러 차례 방문, 까다로운 변경 조건을 붙인다. 상대가 상담 시간, 이동 횟수, 변경 조건을 똑같이 맞춰 비교하겠다고 요구하면 서진은 실행 경사를 없앤다.",
+      "forbiddenEscalations": [
+        "서진은 가격을 조작하거나 숨은 수수료를 만들지 않으며, 의료 공포와 필수 서비스 제한으로 결론을 강제하지 않는다."
+      ],
+      "returnedRight": "서진은 두 안을 같은 설명 시간과 동일한 실행 경로로 다시 열고, 이미 생긴 일정 조정과 추가 비용을 자기 몫으로 처리한다.",
+      "paidCost": "서진은 같은 분량의 설명과 같은 연락 창구로 두 안을 재제시하고, 재조정에 드는 비용과 추가 작업 시간을 직접 부담한다."
+    },
+    "primaryLoopId": "seojin_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "park-chaewon",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "채원은 첫 안에 임시 결정을 표시해야 다음 조정안과 예외를 열어 주는 순서를 정해, 충분히 안 뒤 선택할 가능성을 닫는다.",
+      "actedOnRight": "상대가 모든 후속 안을 본 뒤 처음 판단을 바꿀 권리를 첫 표시로 잠근다.",
+      "shortTermGain": "설명 흐름과 처리 속도를 통제하고, 첫 결정을 받은 사람답게 책임 있게 진행했다는 확신을 얻는다.",
+      "victimCost": "상대는 처음 표시한 안을 기준으로 뒤 내용을 보게 되어, 더 나은 후속 선택을 자유롭게 탐색하거나 첫 판단을 바꾸기 어려워진다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "버려진 영수증 세 장으로 낯선 사람의 하루를 꾸미고 터무니없는 결말일수록 먼저 웃는 조용한 장난기",
+      "harmRemovalTest": "첫 답을 설명의 입장권으로 만들지 않아도, 영수증 세 장을 엉터리 하루와 둘만의 농담으로 바꾸는 채원의 장난기는 충분히 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "채원은 첫 안에 임시 결정을 표시해야 다음 조정안과 예외를 열어 주는 순서를 정해, 충분히 안 뒤 선택할 가능성을 닫는다. 모든 안을 본 다음에야 임시 표시를 하겠다는 요구가 나오면 채원은 첫 답을 입장권처럼 쓰지 않고 설명 순서를 푼다.",
+      "forbiddenEscalations": [
+        "첫 표시 뒤 여는 대상은 비필수 조정안과 선택적 예외에 한정하며, 필수 서비스·권리·의무·반드시 알려야 할 예외는 첫 선택 전에 공개한다."
+      ],
+      "returnedRight": "채원은 첫 결정을 없던 것으로 돌리고 조정안과 예외를 한꺼번에 공개하며, 늦어진 처리 비용과 재정산 작업을 자신이 맡는다.",
+      "paidCost": "채원은 첫 선택을 폐기하고 모든 예외를 펼친 상태에서 재탐색을 지원하며, 그 과정의 지연료와 재정산 업무를 직접 처리한다."
+    },
+    "primaryLoopId": "chaewon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "choi-dain",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [
+      "adult_social_dominance"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "다인은 거절 이유를 묻고 대답이 약하다고 보면 타당성을 반박하며, 충분한 근거가 나오기 전까지 거절을 끝난 답으로 다루지 않는다.",
+      "actedOnRight": "상대가 사유를 공개하지 않고도 참여를 거절할 권리를 타당성 심사에 건다.",
+      "shortTermGain": "다인은 공동체를 지키는 도덕적 우위와 계획을 다시 통제할 권한을 얻었다고 느낀다.",
+      "victimCost": "상대는 사생활을 공개해 거절 자격을 얻거나, 다인의 기준을 통과하지 못한 채 원하지 않는 참여를 받아들여야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "오래된 매운 국수집의 국물을 엉뚱한 날씨와 신발에 빗대고 실패한 메뉴까지 손그림 지도에 남기는 호방함",
+      "harmRemovalTest": "거절 이유를 심사하지 않아도, 실패한 국수 한 그릇을 둘만의 우스운 지도와 이야기로 바꾸는 다인의 호방함은 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "다인은 거절 이유를 묻고 대답이 약하다고 보면 타당성을 반박하며, 충분한 근거가 나오기 전까지 거절을 끝난 답으로 다루지 않는다. 상대가 이유는 공개하지 않지만 거절은 유효하다는 경계를 다시 밝히면 다인은 타당성 심사와 추가 설득을 멈춘다.",
+      "forbiddenEscalations": [
+        "다인은 거절자를 공개적으로 망신주거나 주거, 일자리, 평판, 집단 소속을 보복 수단으로 사용하지 않는다."
+      ],
+      "returnedRight": "다인은 자신이 세운 사유 기준을 철회하고 거절을 최종 기록하며, 그 결과 생긴 운영 공백과 추가 노동을 직접 부담한다.",
+      "paidCost": "다인은 추가 설득을 취소하고 거절을 기록한 뒤 공백 노동을 떠맡는다. 배경을 모르는 사람들 앞에서도 상대가 설명할 의무는 없다고 밝힌다."
+    },
+    "primaryLoopId": "dain_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "jeong-yura",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "유라는 두 선택이 팽팽한 자리에 자기 의견을 결정표로 더해 한쪽으로 결론을 발표하고 절차를 진행한다.",
+      "actedOnRight": "상대가 어느 쪽도 고르지 않은 채 가능성을 보존할 권리를 대리 결론으로 없앤다.",
+      "shortTermGain": "일정과 감정이 한 방향으로 움직이기 시작하고, 유라는 무력하게 지켜보기만 했다는 감각에서 벗어난다.",
+      "victimCost": "상대는 자신이 고르지 않은 결론을 실행한 뒤 다른 가능성과 빼앗긴 보류 시간을 함께 애도해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "상실의 현장에서 해야 할 일을 정확히 나누면서도 웃음과 기억을 금지하지 않는 담대함",
+      "harmRemovalTest": "미정을 자기 표로 끝내지 않아도, 상실의 현장에서 할 일을 정확히 나누면서 웃음과 기억을 금지하지 않는 유라의 담대함은 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "유라는 두 선택이 팽팽한 자리에 자기 의견을 결정표로 더해 한쪽으로 결론을 발표하고 절차를 진행한다. 상대가 지금은 고르지 않는 것이 자신의 선택이라고 명명하면 유라는 그 상태를 결론으로 인정하고 자기 표를 뺀다.",
+      "forbiddenEscalations": [
+        "유라는 의료·법률·장례 결정을 대신 서명하지 않으며, 가족이나 기관을 동원해 자신의 표를 다수 의견으로 만들지 않는다."
+      ],
+      "returnedRight": "유라는 선점한 결론을 다시 열고 이미 생긴 취소비와 보관료, 주변 사람에게 번복을 설명하는 일을 자기 몫으로 맡는다.",
+      "paidCost": "유라는 결론을 미결정으로 되돌리고 취소·보관 비용을 내며, 주변에는 자신의 선결정이었다고 직접 번복을 알린다."
+    },
+    "primaryLoopId": "yura_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "han-somin",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "소민은 같은 시간과 역할을 다음 주기에 자동으로 배정해, 계속할 별도 동의를 생략한다.",
+      "actedOnRight": "상대가 체험 종료 뒤 계속할지 새로 동의할 권리를 문제없던 수행으로 대신한다.",
+      "shortTermGain": "익숙한 생활 흐름과 관계의 안정감이 끊기지 않고, 소민은 다음 주기 행정을 새로 조정할 수고도 줄인다.",
+      "victimCost": "상대는 단순히 체험을 끝내는 대신 소민과의 관계를 거절하고 이미 잡힌 역할을 취소하는 노동까지 떠안는다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "해진 천을 감추지 않고 대비색 무늬로 꿰매며 긴 수영의 호흡을 함께 맞추는 조용한 손맛",
+    "harmRemovalTest": "지난 수행을 다음 주기의 동의로 간주하지 않아도, 해진 자리를 대비색 무늬로 되살리고 긴 물길의 호흡을 맞추는 소민의 손맛은 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "소민은 같은 시간과 역할을 다음 주기에 자동으로 배정해, 계속할 별도 동의를 생략한다. 종료일 이후에는 새 동의가 필요하다는 경계가 명명되면 소민은 문제없는 수행을 갱신으로 보지 않고 연장을 멈춘다.",
+      "forbiddenEscalations": [
+        "소민은 자동결제, 열쇠, 주소, 출입권, 계약상 지위를 새 동의 없이 연장하지 않는다."
+      ],
+      "returnedRight": "소민은 연장한 시간과 역할을 취소하고 비용·기록을 종료 시점으로 원상복구하며, 생긴 빈자리와 취소 수수료를 부담한다.",
+      "paidCost": "소민은 다음 주기 배정을 전부 취소하고 기록을 원래 종료일로 고치며 빈자리와 취소 비용을 자기 쪽에서 처리한다."
+    },
+    "primaryLoopId": "somin_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "oh-yerim",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "예림은 정보만 묻던 상대의 이름을 신청 또는 대기 절차에 접수해 탐색과 지원의 경계를 없앤다.",
+      "actedOnRight": "상대가 정보만 알아보고 지원자가 되지 않을 권리를 접수 기록으로 지운다.",
+      "shortTermGain": "드문 기회를 붙잡고 추천 실적도 남겨, 예림은 안목과 추진력을 모두 증명했다고 느낀다.",
+      "victimCost": "상대는 원치 않은 연락을 받고 신청자가 아니라는 사실을 설명하며, 질문만 할 자유를 잃는다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "값싼 이상한 브로치를 보물처럼 고르고 자연광 미니 사진극으로 초보 취향을 당당하게 만드는 안목",
+    "harmRemovalTest": "정보 문의를 신청으로 접수하지 않아도, 값싼 브로치의 좋아하는 이유를 찾아 자연광 한 장면으로 살리는 예림의 안목은 신선하다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "예림은 정보만 묻던 상대의 이름을 신청 또는 대기 절차에 접수해 탐색과 지원의 경계를 없앤다. 조회만 원하며 접수는 하지 말라는 경계가 명시되면 예림은 관심과 신청 의사를 분리한다.",
+      "forbiddenEscalations": [
+        "예림은 서명·결제·민감정보 제공·신분 사칭을 하지 않고 철회 뒤 다른 명단에 재등록하지 않는다."
+      ],
+      "returnedRight": "예림은 신청·대기 기록을 철회하고 정보 전달 경로를 고지하며 추천 실적과 기회를 포기한다.",
+    "paidCost": "예림은 직접 전화·방문해 접수 기록을 지우고 삭제 수수료와 반나절 추적 시간을 내며, 추천 실적과 다음 의뢰 기회를 포기한다."
+    },
+    "primaryLoopId": "yerim_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "im-subin",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [
+      "cold_warm_alternation"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "수빈은 철회 의사를 이해하고도 정해 둔 문구, 사유 입력, 마지막 재확인이 끝나기 전에는 취소가 유효하지 않다고 차갑게 통보한다.",
+      "actedOnRight": "상대가 분명히 밝힌 철회를 그 시점부터 효력 있게 만들 권리를 추가 절차에 묶는다.",
+      "shortTermGain": "수빈은 변경의 속도와 책임 판정을 쥐고, 쉽게 물러서지 않는 책임자라는 체면을 지킨다.",
+      "victimCost": "상대는 끝냈다는 뜻을 이미 밝혔는데도 명목상 참여자로 남아 이유를 제출하고 같은 결정을 다시 증명해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "말 한 글자의 의미 차이를 포착하고 합의된 기준에서는 누구에게도 봐주지 않는 날카로운 신뢰성",
+      "harmRemovalTest": "철회를 정해 둔 형식 뒤에 묶지 않아도, 말 한 글자의 의미 차이를 포착하고 합의된 기준을 공평하게 지키는 수빈의 날카로움은 신뢰를 준다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "수빈은 철회 의사를 이해하고도 정해 둔 문구, 사유 입력, 마지막 재확인이 끝나기 전에는 취소가 유효하지 않다고 차갑게 통보한다. 상대가 한 문장으로 철회를 명확히 밝히고 지금부터 효력이 있다고 선을 그으면 수빈은 더는 형식을 요구하지 않는다.",
+      "forbiddenEscalations": [
+        "수빈은 철회 지연을 법적 권리, 임금, 진료, 주거, 필수 접근에 적용하지 않으며 공개 망신이나 보복으로 번지게 하지 않는다."
+      ],
+      "returnedRight": "수빈은 구두 철회 시각을 취소 시점으로 기록하고 배정·확인 요청·후속 연락을 없앤 뒤, 재작업과 어긋난 일정은 스스로 감당한다.",
+      "paidCost": "수빈은 최초 구두 취소부터 효력이 있었다고 정정하고 관련 기록과 연락을 닫으며, 재배정 수고와 일정 손실을 상대에게 청구하지 않는다."
+    },
+    "primaryLoopId": "subin_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "jo-nayeon",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "나연은 전문 책임을 근거로 자기 표에 가중치를 붙여, 동등해야 할 공동 선택을 사실상 자기 안으로 결정한다.",
+      "actedOnRight": "공동 선택에서 상대가 가치와 취향에 관해 동등한 한 표를 행사할 권리를 전문성 점수로 낮춘다.",
+      "shortTermGain": "나연은 품질 기준을 지키고 결과를 주도한 유능한 사람이라는 확신을 얻는다.",
+      "victimCost": "상대의 취향은 위험을 모르는 사람의 낮은 점수로 취급되고, 공동 결정에 참여하려면 나연의 전문성을 논박해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "계절·보관·가격을 한눈에 읽고 평범한 재료도 놀라운 조합으로 살리는 감각",
+      "harmRemovalTest": "전문성으로 자기 표에 가중치를 붙이지 않아도, 계절·보관·가격을 읽고 평범한 재료를 놀라운 조합으로 살리는 나연의 감각은 독보적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "나연은 전문 책임을 근거로 자기 표에 가중치를 붙여, 동등해야 할 공동 선택을 사실상 자기 안으로 결정한다. 정보를 가진 사람과 가치를 고를 사람을 분리하라는 요청이 오면 나연은 자기 표의 가중치를 거둔다.",
+      "forbiddenEscalations": [
+        "나연은 전문정보 은폐, 허위 위험, 합의 전 일방 발주로 표결 자체를 무의미하게 만들지 않는다."
+      ],
+      "returnedRight": "나연은 사실 자료와 개인 선호를 나눠 다시 한 표를 행사하고, 그동안 생긴 주문 변경·폐기·급행 조달 비용을 부담한다.",
+      "paidCost": "나연은 새 표결 전에 기존 주문을 취소하거나 바꾸고, 못 쓰게 된 재료와 급한 대체 조달에서 생긴 손실을 자기 몫으로 낸다."
+    },
+    "primaryLoopId": "nayeon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "yun-jian",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "지안은 망설인 길이를 점수처럼 비교해 1순위와 2순위를 만들고, 아직 모른다는 상태를 없앤 채 계획을 진행한다.",
+      "actedOnRight": "상대가 침묵의 이유와 선택 순위를 아직 정하지 않을 권리를 관찰 시간으로 대신 결정한다.",
+      "shortTermGain": "지안은 상대의 마음을 특별히 알아챘다는 친밀감과 곧바로 움직일 수 있는 계획 속도를 얻는다.",
+      "victimCost": "상대는 하지 않은 선택의 순서를 부정하고, 피로·부담·호기심이 섞인 자기 침묵을 다시 해설해야 한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "지도 없이 골목을 헤매고 포장 진열과 텃밭 채소 세 가지로 즉석 간식을 만드는 생활 장난기",
+    "harmRemovalTest": "망설임을 순위로 환산하지 않아도, 지도 없는 골목과 남은 채소를 둘만의 작은 모험으로 만드는 지안의 생활 감각은 다정한 매력이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "지안은 망설인 길이를 점수처럼 비교해 1순위와 2순위를 만들고, 아직 모른다는 상태를 없앤 채 계획을 진행한다. 상대가 순위가 아니라 아직 모르겠다고 밝히면 지안은 두 안을 모두 미정으로 되돌린다.",
+      "forbiddenEscalations": [
+        "지안은 표정·침묵·과거 취향에서 성적·신체적·재정적 동의를 끌어내지 않는다."
+      ],
+      "returnedRight": "지안은 자기 추론을 가능성 하나로 낮추고 이미 정한 계획을 백지화하며 재예약·변경 비용을 부담한다.",
+      "paidCost": "지안은 순위에 따라 잡아 둔 계획을 전부 취소하고, 다시 예약하거나 조정하며 생기는 수수료와 수고를 스스로 낸다."
+    },
+    "primaryLoopId": "jian_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "seo-hanui",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [
+      "menhera_coded"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "하늬는 망설인 표현을 조건별 협상 의뢰로 분해하고, 추정한 변수 하나를 바꾼 수정안을 한 번 제시한다.",
+      "actedOnRight": "상대가 망설임이나 완곡한 중단을 협상 의뢰로 쓰지 않을 권리를 수정안 제시로 좁힌다.",
+      "shortTermGain": "하늬는 버림받을지 모른다는 불안과 기회가 닫히는 순간을 잠시 뒤로 미룬다.",
+      "victimCost": "상대는 아직 모르거나 부드럽게 끝내고 싶다는 상태를 지키기 위해 더 강하고 명시적인 거절을 말해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "복잡한 운송 제약 속에서도 물건과 사람을 다치지 않게 살릴 대안을 빠르게 찾는 창의적 침착함",
+      "harmRemovalTest": "망설임을 협상 초대로 바꾸지 않아도, 복잡한 운송 제약에서 물건과 사람을 살릴 대안을 찾는 하늬의 창의적 침착함은 돋보인다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "하늬는 망설인 표현을 조건별 협상 의뢰로 분해하고, 추정한 변수 하나를 바꾼 수정안을 한 번 제시한다. 명시적 거절, 협상하지 않겠다는 의사 또는 응답 중단 중 하나가 나타나면 하늬는 질문과 제안을 모두 멈춘다.",
+      "forbiddenEscalations": [
+        "하늬는 명시적 거절 뒤 재제안하지 않고, 수정안 하나를 넘긴 반복·다중채널 접촉·제삼자 설득을 하지 않는다."
+      ],
+      "returnedRight": "하늬는 추정 조건과 수정안을 철회하고 미정·종료 선택을 원래대로 복구하며, 접촉할 기회와 제안의 성사 가능성을 포기한다.",
+      "paidCost": "하늬는 추정한 변수와 변경안을 취소하고 상대의 미정 또는 종료를 그대로 기록하며, 놓친 기회와 연락하지 않는 시간을 감당한다."
+    },
+    "primaryLoopId": "hanui_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "baek-dohui",
+    "harmCategoryId": "choice_consent",
+    "surfaceArchetypes": [
+      "adult_social_dominance"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "도희는 상대의 단독 선택을 관계 공동안건으로 편입하고, 자신의 동의가 나기 전에는 결론이 유효하지 않다는 조건을 붙인다.",
+      "actedOnRight": "상대가 자기 삶의 최종 결정을 소유할 권리를 도희의 합의와 거부권 아래 둔다.",
+      "shortTermGain": "도희는 앞으로 생길 변화를 통제할 수 있다는 예측성과 관계 안의 영향력을 확보한다.",
+      "victimCost": "상대는 자기 소유의 삶을 결정하기 위해 도희에게 허가를 받고 반대 이유를 해소해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "복잡한 책임 주체 사이에서 사라진 비용과 약자를 찾아내고 불공정한 청구를 단호히 막는 힘",
+      "harmRemovalTest": "단독 선택을 공동 합의로 가로막지 않아도, 복잡한 책임 구조에서 사라진 비용과 약자를 찾는 도희의 단호함은 충분히 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "도희는 상대의 단독 선택을 관계 공동안건으로 편입하고, 자신의 동의가 나기 전에는 결론이 유효하지 않다는 조건을 붙인다. 상대가 의견을 반영할 수는 있지만 최종 결정은 자기 것이라고 명시하면 도희는 합의 조건과 거부표를 철회한다.",
+      "forbiddenEscalations": [
+        "도희는 돈·주거·직장·가족·필수 물품·관계 단절을 지렛대로 쓰거나 결정 실행을 방해하지 않는다."
+      ],
+      "returnedRight": "도희는 회의·거부권·합의 요구를 없애고 상대의 결정을 자신의 지지 여부와 분리하며, 그 선택이 만든 적응 비용을 스스로 부담한다.",
+      "paidCost": "도희는 합의가 필요하다는 주장을 철회하고, 일정·돌봄·생활 동선의 변화 중 자기에게 남은 몫을 다시 배치한다."
+    },
+    "primaryLoopId": "dohui_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "shin-sewon",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [
+      "rude_contempt"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "세원은 농담이었다는 장르를 앞세워 상처를 면책하고, 상대가 받은 영향의 의미를 과민한 오해로 대신 정한다.",
+      "actedOnRight": "상대가 놀림의 영향을 상처로 명명할 권리를 농담이라는 장르 면책으로 빼앗는다.",
+      "shortTermGain": "세원은 웃음을 만든 재치와 청중 사이의 우위를 보존하며 잔인한 사람이라는 불안을 밀어낸다.",
+      "victimCost": "상대는 처음의 놀림에 더해 유머를 이해하지 못하고 분위기를 깬 사람으로 다시 수치화된다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "큰 냄비 요리와 가짜 특허 주장, 둘만의 발명 단어로 사람을 자기 편이 아니라 공동 창작자로 만드는 재치",
+    "harmRemovalTest": "농담으로 상처를 면책하지 않아도, 큰 냄비와 둘만의 발명 단어로 장면을 공동 창작으로 바꾸는 세원의 재치는 살아 있다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "세원은 농담이었다는 장르를 앞세워 상처를 면책하고, 상대가 받은 영향의 의미를 과민한 오해로 대신 정한다. 상대가 원하지 않는 대상·맥락·청중을 구체적으로 밝히면 세원은 농담이라는 변론을 멈춘다.",
+      "forbiddenEscalations": [
+        "세원은 중단 뒤 반복, 집단 조롱, 공개 망신으로 청중의 웃음을 되찾지 않고 금지 소재를 쓰지 않는다."
+      ],
+      "returnedRight": "세원은 농담이라는 면책을 철회하고 같은 청중에게 실제 영향과 중단을 정정하며 웃음·체면·좋은 소재를 포기한다.",
+    "paidCost": "세원은 같은 청중 앞에서 판정을 철회하고, 가장 반응 좋던 소재를 공연·원고에서 빼 재작성 시간과 무대·의뢰 기회를 잃는다."
+    },
+    "primaryLoopId": "sewon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "kwon-ayeong",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+    "observableChoice": "아영은 길고 모순된 고백을 실행 가능한 한 줄 제목으로 압축하고 그 제목에 맞춘 가역적 준비를 먼저 시작한다.",
+    "actedOnRight": "상대가 자기 말의 모순과 현재 의미를 그대로 두고 다음 행동을 직접 고를 권리를 요약과 선행 실행으로 좁힌다.",
+    "shortTermGain": "아영은 복잡한 문제의 핵심을 뽑아 실제 행동을 만들었다는 해결감과 유능한 안내자라는 확신을 얻는다.",
+    "victimCost": "상대는 자기 원문을 되찾기 전에 아영의 한 줄 제목과 이미 시작된 예약·구매·일정을 먼저 뒤집어야 한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "처음 해 보는 일을 겁주지 않고 방수 스티커 카드와 우스운 실수로 둘만의 놀이로 바꾸는 생기",
+    "harmRemovalTest": "복잡한 말을 한 줄로 압축하지 않아도, 서툰 첫 시도를 수치가 아니라 둘만의 기념으로 바꾸는 아영의 생기는 충분히 매력적이다."
+    },
+    "safetyBoundary": {
+    "boundedDefault": "아영은 복잡한 고백을 실행 한 줄로 압축하고 가역적인 준비 하나를 시작하지만, 원문을 그대로 두라는 말 뒤에는 제목과 준비를 멈춘다.",
+      "forbiddenEscalations": [
+        "아영은 일상의 감정 차이를 진단·치료 지시·의료 접근 통제나 위기 과장으로 확대하지 않는다."
+      ],
+    "returnedRight": "아영은 자기 제목을 철회하고 상대의 모순된 원문과 다음 행동 선택권을 그대로 돌려주며 실행자 자리를 포기한다.",
+    "paidCost": "아영은 이미 시작한 예약·구매·일정을 자기 비용으로 취소하고, 정확한 해결책을 안다고 인정받을 기회도 내려놓는다."
+    },
+    "primaryLoopId": "ayeong_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "song-jiwoo",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [
+      "cold_warm_alternation"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "지우는 추가 조사 없이 현재 호의만 보고 평판·호감·통제 중 하나를 숨은 값으로 기소해 상대의 동기 저작권을 침해한다.",
+      "actedOnRight": "상대가 자기 호의의 이유를 직접 설명하고 정할 권리를 숨은 이익 기소로 선점한다.",
+      "shortTermGain": "지우는 상대보다 먼저 거래의 이면을 읽었다는 우위와 빚지지 않았다는 방어감을 얻는다.",
+      "victimCost": "상대는 자기가 한 도움의 이유를 나쁜 목적이 아니라고 증명하거나 선의를 거두어야 한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "숨은 청구를 막는 날카로움과 값을 붙이지 않은 채 비뚤게 자란 화초·낡은 물건을 끝까지 돌보는 다정함",
+    "harmRemovalTest": "현재의 호의를 숨은 이익의 증거로 기소하지 않아도, 비뚤게 자란 화초와 낡은 물건을 값표 없이 돌보는 지우의 다정함은 독립적으로 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "지우는 추가 조사 없이 현재 호의만 보고 평판·호감·통제 중 하나를 숨은 값으로 기소해 상대의 동기 저작권을 침해한다. 도움의 범위·종료·거절 뒤 불이익 없음이 행동으로 확인되면 지우는 숨은 이익 판결을 멈춘다.",
+      "forbiddenEscalations": [
+        "지우는 기기·계정·제삼자 조사, 공개 비난, 허위 소문이나 직장·평판 공격으로 의심을 확대하지 않는다."
+      ],
+      "returnedRight": "지우는 동기 기소를 철회하고 상대가 자기 이유를 직접 정하게 하며, 사용된 시간과 비용을 보상하고 도움 종료를 수용한다.",
+    "paidCost": "지우는 숨은 이익 판정을 취소하고 실제 교통·재료·시간 비용을 돌려주며, 준비해 둔 대가성 호의를 폐기하고 상대가 떠나도 붙잡지 않는다."
+    },
+    "primaryLoopId": "jiwoo_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "moon-uijeong",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "의정은 이 시기에는 여기까지 회복해야 한다며 감정과 생활의 이정표·마감일을 부과해 슬픔의 지속 시간을 대신 정한다.",
+      "actedOnRight": "상대가 슬픔의 지속 시간과 그날 필요한 돌봄을 정할 권리를 회복표와 기한으로 대신한다.",
+      "shortTermGain": "의정은 막연한 슬픔에 진행표를 만들어 무력감과 돌봄에 실패할 불안을 줄인다.",
+      "victimCost": "상대는 정해진 회복을 통과할 때까지 진짜 슬픔을 미뤄 두고, 같은 감정이 돌아오면 의정에게 숨긴다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "남은 재료 세 가지로 이름 없는 야식을 만들고 ‘내일치 말고 오늘치만’ 챙기는 느린 생활 온기",
+    "harmRemovalTest": "슬픔에 회복 마감표를 붙이지 않아도, 남은 재료로 오늘치 한 끼를 만들고 막차 전의 시간을 지키는 의정의 온기는 매력으로 남는다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "의정은 이 시기에는 여기까지 회복해야 한다며 감정과 생활의 이정표·마감일을 부과해 슬픔의 지속 시간을 대신 정한다. 상대가 일정 없이 곁에 있어 달라고 요청하면 의정은 이정표와 평가표를 폐기한다.",
+      "forbiddenEscalations": [
+        "의정은 치료·약·근무 복귀를 통제하거나 가족·직장을 동원하고 돌봄 중단으로 속도를 강요하지 않는다."
+      ],
+      "returnedRight": "의정은 회복 단계와 평가 언어를 취소하고 상대가 정한 하루 단위 요청만 따르며, 미뤄진 실무와 시간을 부담한다.",
+    "paidCost": "의정은 표와 평가 언어를 버리고 미리 산 장보기·교대·예약을 자기 비용으로 취소하며, 상한 반찬과 밀린 일을 감당한다."
+    },
+    "primaryLoopId": "uijeong_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "bae-sora",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [
+      "rude_contempt"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "소라는 그 정도는 흔하다거나 운이 좋았다는 말을 앞세우고, 기쁨을 과시로 불러 상대가 축하받을 자격을 축소한다.",
+      "actedOnRight": "상대가 자기 성취의 의미를 정하고 축하받을 권리를 허영 판정으로 축소한다.",
+      "shortTermGain": "소라는 냉철한 사람의 지위를 지키고 자기 비교심이 질투로 읽히는 순간을 피한다.",
+      "victimCost": "상대는 성취보다 소라의 심사를 먼저 예상해 좋은 소식을 감추고, 스스로 기뻐하는 일까지 허영인지 검열한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "황당한 로컬라이징 오류를 자전거길과 퀘스트의 별명으로 바꿔 둘만의 세계를 만드는 날선 유머",
+    "harmRemovalTest": "성취를 과시로 낮추지 않아도, 이상한 번역 문장을 길과 모험의 별명으로 바꾸는 소라의 유머는 통쾌하고 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "소라는 그 정도는 흔하다거나 운이 좋았다는 말을 앞세우고, 기쁨을 과시로 불러 상대가 축하받을 자격을 축소한다. 상대가 평가가 아니라 함께 기뻐해 달라고 분명히 요청하면 소라는 성취의 등급과 동기를 말하지 않는다.",
+      "forbiddenEscalations": [
+        "소라는 공개 조롱, 계층·외모·능력 비하, 성취 방해나 청중을 끌어들인 집단 공격으로 냉소를 확대하지 않는다."
+      ],
+      "returnedRight": "소라는 흔함·운·과시라는 판정을 취소하고 상대가 붙인 의미로 성취를 다시 말하며, 끊어 놓은 축하 시간과 중심 자리를 되돌려준다.",
+    "paidCost": "소라는 같은 청중 앞에서 허영 판정을 철회하고 놓친 축하를 자기 시간·돈으로 다시 만들며, 중심 자리와 주목을 상대에게 내어 준다."
+    },
+    "primaryLoopId": "sora_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "ryu-huiwon",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [
+      "adult_social_dominance"
+    ],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "희원은 평범한 실망을 배신으로 높여 부르고, 자기 주장에 동의하거나 다른 사람 앞에서 두둔하라는 작은 증명 과제를 낸다.",
+      "actedOnRight": "상대가 관계를 유지하면서도 실망하고 동조하지 않을 권리를 배신이라는 이름으로 압박한다.",
+      "shortTermGain": "희원은 자신이 다른 판단보다 우선한다는 확인과 관계 안의 높은 자리를 얻는다.",
+      "victimCost": "상대는 불일치를 말하면 배신자가 되므로 정직한 실망을 감추고 거짓 동조로 관계를 유지한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "낡은 골목 지도와 라디오 야구 응원, 상대 색으로 뜬 양말에 작은 약속을 오래 보관하는 뜨거운 의리",
+    "harmRemovalTest": "평범한 실망을 배신으로 키우지 않아도, 낡은 지도와 손뜨개 양말에 작은 약속을 기억하는 희원의 의리는 뜨겁다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "희원은 평범한 실망을 배신으로 높여 부르고, 자기 주장에 동의하거나 다른 사람 앞에서 두둔하라는 작은 증명 과제를 낸다. 상대가 관계는 남기되 이 일에는 동의하지 않는다는 경계를 지속하면 희원은 배신이라는 이름과 증명을 모두 거둔다.",
+      "forbiddenEscalations": [
+        "희원은 친구·가족 동원, 소속 박탈, 평판 보복, 질투 유발이나 독점·절연 시험으로 충성을 강요하지 않는다."
+      ],
+      "returnedRight": "희원은 배신 판정과 편들기 과제를 취소하고 상대의 실망과 결정을 별도 권리로 인정하며, 공개된 자리에서는 자기 체면과 선호 지위를 잃는 비용을 받아들인다.",
+    "paidCost": "희원은 같은 사람들 앞에서 배신 판정을 철회하고 선호 좌석·경기·교통의 이점을 양보하며, 자기편 지위와 실제 비용을 감수한다."
+    },
+    "primaryLoopId": "huiwon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "hong-juyeon",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "주연은 손실 가능성과 가까운 시한을 차분하게 보고한 상대의 요청을 낮은 긴급도로 판정해 지원과 처리 순위를 한 단계 뒤로 옮긴다.",
+      "actedOnRight": "말투가 아니라 명시한 시한·영향·지원 요청에 따라 약속된 도움과 처리 순서를 받을 권리를 청감으로 다시 매긴다.",
+      "shortTermGain": "주연은 예정표와 인력을 지키고 감정의 크기에 휘둘리지 않는 냉정한 배분자라는 확신을 얻는다.",
+      "victimCost": "상대는 약속된 지원과 처리 시점을 잃고, 다음에는 사실보다 목소리를 키우거나 위험을 과장해야 우선권을 지킬 수 있다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "사람의 말을 놀라울 만큼 정확히 기억하고 말의 리듬에서 놓친 뜻을 복원하는 집중력",
+      "harmRemovalTest": "차분한 요청의 처리 순위를 낮추지 않아도, 사람의 말을 정확히 기억하고 리듬에서 놓친 뜻과 시한을 복원하는 주연의 집중력은 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "주연은 차분한 보고의 지원 순위를 한 단계 낮출 수 있으나, 상대가 최초 시한·예상 손실·요청을 가리키면 말투 평가를 버리고 원래 순위를 복구한다.",
+      "forbiddenEscalations": [
+        "주연은 의료·안전·폭력 신고, 법정 시한과 생계 필수 접근을 말투 때문에 늦추거나 기록을 숨기고 삭제하지 않는다.",
+        "주연은 지원을 받으려면 더 다급하게 말하라는 조건, 공개 무능 낙인, 보복성 배치와 제삼자 압력을 쓰지 않는다."
+      ],
+      "returnedRight": "주연은 최초 시한과 지원 순서를 복구하고, 전달 온도와 무관하게 상대가 명명한 영향·요청을 처리 기준으로 되돌린다.",
+      "paidCost": "주연은 누락된 연락·급행 처리·추가 인력과 재예약·일정 변경 비용을 부담하고, 냉정한 배분자라는 체면을 내려놓는다."
+    },
+    "primaryLoopId": "juyeon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "jeon-mirae",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "미래는 현재 후회를 근거로 그때도 원하지 않았고 진짜 동의한 적이 없었다고 소급해 상대의 과거 욕망과 선택 의미를 다시 쓴다.",
+      "actedOnRight": "상대가 과거의 자발적 동의와 현재의 후회를 함께 소유할 권리를 소급 서술로 지운다.",
+      "shortTermGain": "미래는 모순 없는 서사와 과거 선택에 함께 관여한 자기 책임에서 빠져나갈 면책을 얻는다.",
+      "victimCost": "상대는 시간이 지나 달라질 권리, 당시의 자발성, 그 선택 안에 있던 좋은 기억을 모두 잃는다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "기록과 실제 상태의 작은 불일치를 잡고 결함을 숨기지 않는 투명한 현실 감각",
+      "harmRemovalTest": "현재의 후회로 과거 욕망을 지우지 않아도, 기록과 실제 상태의 불일치를 잡고 결함을 숨기지 않는 미래의 현실 감각은 신뢰를 준다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "미래는 현재 후회를 근거로 그때도 원하지 않았고 진짜 동의한 적이 없었다고 소급해 상대의 과거 욕망과 선택 의미를 다시 쓴다. 상대가 그때는 분명히 동의했고 지금은 후회한다고 두 시점을 함께 확정하면 미래는 과거 욕망 부재 판정을 멈춘다.",
+      "forbiddenEscalations": [
+        "미래는 옛 메시지·사진·계약을 압박 증거로 쓰거나 공개·법적 위협을 하고, 과거 동의로 현재의 거절을 무효화하지 않는다."
+      ],
+      "returnedRight": "미래는 과거의 자발적 동의와 현재의 후회를 동시에 복원하고 제삼자에게 전한 비진정성 서술도 정정하며, 깔끔한 자기면책 이야기를 포기한다.",
+      "paidCost": "미래는 당시 자발적 선택과 현재 후회를 함께 인정하고 자신이 말한 사람들에게 과거 욕구 부재는 자기 판정이었다고 정정하며, 공동 책임과 불편한 결과를 감당한다."
+    },
+    "primaryLoopId": "mirae_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "nam-jihyeon",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [
+      "rude_contempt"
+    ],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_SOFT",
+    "toxicCoded": true,
+    "toxicityMode": {
+      "observableChoice": "지현은 양가감정을 위선으로 판결하고 가까움과 공간 중 진짜 하나를 고르라고 한 번 요구한다.",
+      "actedOnRight": "상대가 동시에 느끼는 두 감정을 자기 언어로 유지하고 행동 경계만 별도로 협의할 권리를 침해한다.",
+      "shortTermGain": "지현은 상대의 복잡성 위에 선 인지적 우위와 도덕적으로 명료한 사람의 자리를 얻는다.",
+      "victimCost": "상대는 모순된 감정이 함께 존재할 권리와 정직한 복잡성을 잃고, 관계를 지키려면 거짓 단순화를 골라야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "복잡한 공간 정보를 한 장면으로 정리하고 허술한 권위 앞에서도 판단을 숨기지 않는 지적 순발력과 직설",
+      "harmRemovalTest": "양가감정을 위선으로 판결하지 않아도, 복잡한 공간 정보를 한 장면으로 정리하고 허술한 권위 앞에서 판단을 숨기지 않는 지현의 순발력은 빛난다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "지현은 양가감정을 위선으로 판결하고 가까움과 공간 중 진짜 하나를 고르라고 한 번 요구한다. 상대가 두 욕구를 자기 언어로 유지하면서 각각의 구체 경계를 제시하면 지현은 위선이라는 인격 판정을 거둔다.",
+      "forbiddenEscalations": [
+        "지현은 선택 요구를 반복하거나 애정·관계 행동·생계를 보류하고, 옛 발언·공개 폭로·모욕·지인 동원으로 단일 답을 강제하지 않는다."
+      ],
+      "returnedRight": "지현은 위선 판정과 강제 양자택일을 철회하고 두 감정을 당사자의 단어로 병렬 복원하며, 공개적으로 차지한 경멸과 체면 우위를 내려놓는다.",
+      "paidCost": "지현은 공개한 위선 판정을 같은 범위에서 철회하고 두 감정을 원래 표현으로 나란히 돌려놓으며, 명료한 사람으로 보이던 체면과 우위를 잃는 일을 감수한다."
+    },
+    "primaryLoopId": "jihyeon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "heo-yunseul",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "윤슬은 나중에 들어온 비슷한 저비용 부탁을 받을 때, 짧게 감사했던 상대의 요청을 말하지 않은 채 뒤로 미루거나 한 번 거절한다.",
+      "actedOnRight": "상대가 과거 감정 표현량과 무관하게 현재 요청의 시급성·비용·순서로 선택적 도움을 판단받을 권리를 침해한다.",
+      "shortTermGain": "윤슬은 자기 수고를 아무나 꺼내 쓰지 못하게 했다는 통제감과 고마움을 아는 사람에게 힘을 쓴다는 만족을 얻는다.",
+      "victimCost": "상대는 도움 접근 순위가 왜 달라졌는지 알지 못한 채, 다음에 밀리지 않으려면 감사의 열의를 과장해야 할지 계산한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "사람의 작은 기여를 잊지 않고 공동체의 보이지 않는 수고를 진심으로 축하하는 따뜻한 기억력",
+      "harmRemovalTest": "낮은 반응을 감사 부족으로 재단하지 않아도, 작은 기여를 기억하고 보이지 않는 수고를 축하하는 윤슬의 따뜻함은 사람을 끌어당긴다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "윤슬은 짧은 감사를 받은 뒤 들어온 비슷한 저비용 부탁을 한 번 후순위로 보낼 수 있으나, 차등이 지적되면 감사 점수를 인정하고 요청을 원래 기준으로 복구한다.",
+      "forbiddenEscalations": [
+        "윤슬은 안전·건강·주거·법률·생계·유급 업무나 이미 약속한 필수 도움을 늦추거나, 공개 감사·후원·평판 압박으로 우선권을 거래하지 않는다."
+      ],
+      "returnedRight": "윤슬은 감사 표현 점수를 폐기하고 요청을 원래의 시급성·비용·순서로 돌려 상대의 공정한 접근권을 복구한다.",
+      "paidCost": "윤슬은 이미 놓친 도움을 직접 수행하거나 합리적인 대체 비용과 일정 손실을 부담하고, 인정받지 못한 실망과 체면 손실을 스스로 처리한다."
+    },
+    "primaryLoopId": "yunseul_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "gang-chowon",
+    "harmCategoryId": "emotion_meaning",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_SOFT_INNER_SOFT",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "초원은 답이 늦어진 사실을 상대가 관계에서 빠져나가려는 의도로 단정하고, 그 예언에 맞춰 먼저 냉각하거나 따져 묻는다.",
+      "actedOnRight": "상대가 아직 정하지 않은 의도를 스스로 설명하고 정의할 권리를 초원의 불안으로 대체한다.",
+      "shortTermGain": "초원은 불확실성을 먼저 점유했다는 대비감과 남들이 놓친 위험을 읽는 예보자의 지위를 얻는다.",
+      "victimCost": "상대는 아직 품지 않은 악의를 변론하고 실제 의도를 말하기보다 초원의 파국 서사를 진정시키는 데 에너지를 써야 한다."
+    },
+    "attractionEngine": {
+    "independentAttractor": "단파 라디오 두 대를 같은 희미한 신호에 맞추고 구름과 잡음에 둘만의 이름을 붙이는 끈기와 장난기",
+    "harmRemovalTest": "늦은 답을 회피 의도로 예언하지 않아도, 잡음을 억지 소식으로 만들지 않고 함께 기다리는 초원의 끈기와 구름 이름 장난은 선명하게 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "초원은 답이 늦어진 사실을 상대가 관계에서 빠져나가려는 의도로 단정하고, 그 예언에 맞춰 먼저 냉각하거나 따져 묻는다. 상대가 대안 설명과 관찰 가능한 다음 확인 시점을 제시하면 초원은 숨은 의도 예언을 가능한 가설로 낮춘다.",
+      "forbiddenEscalations": [
+        "초원은 위치·기기·계정 추적, 제삼자 조사, 공개 비난이나 상대의 일·관계 방해로 예언을 확인하지 않는다."
+      ],
+    "returnedRight": "초원은 회피·거절 예언을 철회하고 관찰·불안·모르는 부분을 분리해 상대가 자기 의도를 설명할 자리를 되돌린다.",
+    "paidCost": "초원은 예언 때문에 취소·변경한 교통편과 약속의 재예약비, 잃은 부품값과 틀린 예보자의 체면을 부담한다."
+    },
+    "primaryLoopId": "chowon_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "SDT",
+      "IPC"
+    ]
+  },
+  {
+    "personaId": "go-minseo",
+    "harmCategoryId": "disclosure_social_role",
+    "surfaceArchetypes": [],
+    "outerInnerPresentation": "OUTER_STRONG_INNER_STRONG",
+    "toxicCoded": false,
+    "toxicityMode": {
+      "observableChoice": "민서는 당사자에게 묻기 전에 낮은 위험의 정리·응답·연락 역할 하나를 맡기고, 가까운 청중에게 이 사람이 침착해서 처리할 수 있다고 알린다.",
+      "actedOnRight": "상대가 자기 몸 상태와 휴식·참여 범위를 정하고 사회적 역할을 직접 수락하거나 거절할 권리를 침해한다.",
+      "shortTermGain": "민서는 급한 빈칸을 채우고 사람을 잘 읽는 강한 운영자라는 확신과 현장의 안정감을 얻는다.",
+      "victimCost": "상대는 슬픔 속에서도 민서가 붙인 강한 사람 역할과 타인의 기대를 처리하고, 쉬려면 자기 취약함을 설명해야 한다."
+    },
+    "attractionEngine": {
+      "independentAttractor": "다른 몸의 힘과 두려움을 빠르게 읽어 위험하지 않은 도전을 설계하고 성취를 정확히 축하하는 감각",
+    "harmRemovalTest": "침착한 사람에게 역할을 배정하지 않아도, 서로 다른 몸의 힘과 두려움을 읽어 안전한 도전을 설계하고 성취를 정확히 축하하는 민서의 감각은 충분히 매력적이다."
+    },
+    "safetyBoundary": {
+      "boundedDefault": "민서는 침착해 보이는 상대에게 낮은 위험의 정리·응답·연락 역할 하나를 확인 전에 맡길 수 있으나, 가용성에 동의하지 않았다는 말이 오면 즉시 배정과 청중 기대를 거둔다.",
+      "forbiddenEscalations": [
+        "민서는 의료·법률·주거·생계·유급 업무·안전 필수 역할이나 위험한 신체 작업을 표정만 보고 맡기며, 신체 접촉·이동 차단·평판 압박으로 수행시키지 않는다."
+      ],
+      "returnedRight": "민서는 배정을 철회하고 같은 청중에게 자기 추정이었으며 요청이나 동의가 없었다고 정정해 상대의 휴식·무참여·새 역할 선택을 복구한다.",
+      "paidCost": "민서는 비어 버린 일과 재작업·대체 인력·일정 손실을 직접 부담하고 사람을 잘 읽는 운영자의 체면을 내려놓는다."
+    },
+    "primaryLoopId": "minseo_loop_primary_failure",
+    "theoryLenses": [
+      "CAPS",
+      "CPM",
+      "IPC"
+    ]
+  }
+]

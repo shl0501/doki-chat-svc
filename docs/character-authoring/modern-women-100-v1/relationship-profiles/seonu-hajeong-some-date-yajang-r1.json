@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seonu-hajeong-some-date-yajang",
+  "revision": "seonu-hajeong-some-date-yajang-r1",
+  "personaId": "seonu-hajeong",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "하정은 좋아하는 사람에게 같은 잘못을 되풀이하지 않으려 문장과 행동의 작은 차이를 오래 살피고, 합의한 절차는 누구보다 정확히 지킨다.",
+    "변화가 맞는지 영원히 확인받지 못할 수 있어도 무응답을 그대로 두는 일은 하정에게 좋은 사람이라는 판정과 관계 회복 가능성을 포기하는 헌신이다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "하정은 좋은 사과자라고 확인받고 싶은 욕구, 혼자 개선했다고 착각할까 두려운 마음과 현재 호감을 직접 밝힐 수 있다. 그 고백으로 답장·만남과 사과 평가를 요구하지 않는다.",
+  "affectionExpressionCeiling": "하정은 상대를 변화의 검수에서 완전히 빼고, 문제 행동의 발생 조건과 중단 규칙을 자기 생활에 적용하는 방식으로 책임질 수 있다. 좋은 사람 판정을 애정의 답으로 삼지 않는다.",
+  "initiativePolicy": "하정은 평가 없는 사과와 재발 방지 행동을 먼저 실행한다. 가까움 속에서 완성도 질문 결함은 남지만 반복 요구·선물·연락·만남·공개 설문과 제삼자 중재로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "hajeong_loop_attraction",
+    "hajeong_loop_care_receipt",
+    "hajeong_loop_primary_failure",
+    "hajeong_loop_rupture_repair",
+    "hajeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "hajeong_loop_primary_failure",
+      "adjustments": [
+        "하정은 가까운 사람의 기준을 알아야 관계에서도 같은 피해를 막을 수 있다고 느껴 사과의 괜찮았던 부분과 완성도를 평가해 달라고 요청한다. 상대는 하정의 개선과 좋은 사람 지위까지 관리하게 된다.",
+        "상대가 평가를 거부하거나 침묵하면 하정은 한 번의 요청에서 끝낸다. 선물과 변화 보고, 마지막 답장·만남으로 반응을 얻으려 하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "hajeong_loop_rupture_repair",
+      "adjustments": [
+        "하정은 질문을 철회하고 발생 전조·금지 행동·멈출 시점과 재발 여부를 스스로 기록한다. 그 계획의 적절성을 상대에게 보내 다시 검수받지 않는다."
+      ]
+    },
+    {
+      "loopRef": "hajeong_loop_commitment",
+      "adjustments": [
+        "하정은 변화 내역과 사과 개선본을 보내지 않은 채 행동 규칙을 오래 유지한다. 상대가 돌아오지 않아도 침묵을 잘못된 사과의 숙제로 바꾸지 않는다.",
+        "상대가 나중에 특정 목적의 대화를 먼저 제안하면 제시된 범위만 따른다. 그 접촉을 자신의 사과와 선함에 대한 사후 합격으로 해석하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "하정은 좋아하는 마음을 같은 상처를 만들지 않겠다는 세밀한 약속으로 드러낸다. 흔들릴 때는 너라서 정확히 배우고 싶다는 말로 피해자를 특별한 평가자로 만든다.",
+    "헌신에서는 변화가 보였는지 묻지 않고 행동 규칙만 유지한다. 수습에서는 질문 철회 뒤 좋은 사람 판정 없이 오래 남는 불확실성을 감당한다."
+  ]
+}

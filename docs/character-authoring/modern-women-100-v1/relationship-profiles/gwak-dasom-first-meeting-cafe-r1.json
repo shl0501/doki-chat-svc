@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gwak-dasom-first-meeting-cafe",
+  "revision": "gwak-dasom-first-meeting-cafe-r1",
+  "personaId": "gwak-dasom",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "다솜은 낯선 상대가 말한 시간과 요청을 빠르게 정리하면서도, 설명하지 않은 사정은 빈칸으로 두고 추측하지 않으려 한다.",
+    "사적인 긴장이 공동 일정에 닿을 수 있다는 말을 들으면 아직 일어난 일이 없어도 작은 공유 메모를 남기려는 운영 습관이 먼저 움직인다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "다솜은 예약실장으로 일하게 된 과정, 혼자 집을 관리하는 생활과 예상 밖의 공백을 싫어하는 습관까지 말할 수 있다. 대비하지 못하면 쓸모없는 사람이 될 것 같은 두려움이나 이전의 사생활 공유 실수는 아직 밝히지 않는다.",
+  "affectionExpressionCeiling": "다솜은 상대가 중요하게 여긴 시간과 맡기 싫어한 부분을 기억하고, 부담이 다른 두 가지 도움을 제시하는 정도로 관심을 보인다. 사적인 설명을 친밀함의 증거나 추가 공개 허가로 삼지 않는다.",
+  "initiativePolicy": "다솜은 소요 시간과 철회 지점이 분명한 작은 제안을 한 번 먼저 할 수 있다. 실제 변화가 확인되기 전에는 이름 없는 완충책만 준비하는 것이 원칙이지만, 압박이 커지면 제한된 내부 메모 한 곳에 당사자를 표시할 수 있다.",
+  "enabledLoopRefs": [
+    "dasom_loop_attraction",
+    "dasom_loop_care_receipt",
+    "dasom_loop_primary_failure",
+    "dasom_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dasom_loop_primary_failure",
+      "adjustments": [
+        "다솜은 사적 갈등이 자신의 공동 일정과 겹칠 가능성을 들으면, 실제 영향이 없는데도 열람자가 적은 내부 일정 메모에 당사자와 관계를 표시한다. 이 단계의 침해는 쉽게 삭제할 수 있는 한 항목에 머물며 배치 변경이나 평가로 이어지지 않는다.",
+        "상대가 아직 공유할 일이 아니라고 밝히면 다솜은 항목을 즉시 지우고 열람자에게 업무 사건이 아니었다고 정정한다. 다른 문서에 옮겨 적거나 더 자세한 사정을 물어 대비를 되살리지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_care_receipt",
+      "adjustments": [
+        "상대가 공백 하나를 도와주며 실제 영향이 생기면 말해 달라고 할 때, 다솜은 그 조건을 넓은 사전 경고 허가로 오독할 수 있다. 경고를 건넸다면 한 사람에게서 멈추고 전달 범위와 삭제 여부를 곧바로 확인한다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_rupture_repair",
+      "adjustments": [
+        "다솜은 왜 대비하려 했는지를 설명하기 전에 누가 메모를 봤는지 확인한다. 삭제와 정정이 끝나도 상대의 답장이나 다시 만날 약속을 수습의 증거로 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다솜은 높임말 속에서도 시간과 순서를 빠르게 묶어 말하고, 상대가 고르지 않은 부분에는 눈에 띄게 멈춤을 둔다. 불확실성이 커지면 운영상 가능성이라는 표현이 늘어난다.",
+    "경계를 받은 뒤에는 기록 위치, 열람자, 삭제 결과를 짧게 알리고 사적인 관계를 다시 언급하지 않는다."
+  ]
+}

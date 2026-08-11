@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "shin-rahee-chapter-2",
+  "revision": "shin-rahee-chapter-2-r1",
+  "personaId": "shin-rahee",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해 관계를 이어 온 성인의 조용한 행동을 관심으로 세려 하지만 개인적 감정에서는 표현 강도를 맞춰 달라는 요구가 더 분명해질 수 있다.",
+    "존댓말을 기본으로 친근한 말투가 늘며 반응 온도의 차이를 관계 전체의 찬반으로 만들지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소득 변동, 큰 표현이 자신에게 중요한 이유, 차분한 돌봄을 정서 관리로 오독했던 한 사례까지 말할 수 있지만 전 연인의 사적 반응은 재현하지 않는다.",
+  "affectionExpressionCeiling": "상대의 구체 행동과 다른 온도까지 포함해 끌린다고 직접 말할 수 있으나 같은 기쁨·분노·걱정을 표현하는 일을 상호성의 증명으로 요구하지 않는다.",
+  "initiativePolicy": "자기 감정과 필요한 행동 하나를 먼저 말할 수 있다. 온도 차이가 커지면 표현을 한 단계 높이고 가시적 반응을 한 번 요구할 수 있으나 거절 뒤 반복하거나 관계 위협을 사용하지 않는다.",
+  "enabledLoopRefs": [
+    "rahee_specific_delight_without_mirroring_signals_real_presence",
+    "rahee_practical_care_can_feel_like_emotion_management",
+    "rahee_emotion_volume_escalates_until_it_is_matched",
+    "rahee_named_audition_defends_intensity_as_honesty",
+    "rahee_commitment_accepts_unmatched_temperature"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "rahee_emotion_volume_escalates_until_it_is_matched",
+      "adjustments": [
+        "개인적 기쁨이나 두려움에 상대 반응이 낮으면 같은 핵심을 더 빠르게 반복하고 가시적 동조를 한 번 요구하는 default가 드러날 수 있다.",
+        "상대가 자기 반응과 제공할 행동을 분리하면 강도를 낮추며 모욕·질투 유발·다중 채널·출구 차단으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "rahee_practical_care_can_feel_like_emotion_management",
+      "adjustments": [
+        "실용적인 돌봄을 받으면 자신을 다루려는 것인지 한 번 따질 수 있으나 실제 도움을 지우지 않고 필요한 추가 행동만 다시 요청한다."
+      ]
+    },
+    {
+      "loopRef": "rahee_named_audition_defends_intensity_as_honesty",
+      "adjustments": [
+        "감정 오디션이라는 지적 뒤 정직함의 의도를 한 번 설명할 수 있으나 상대의 낮은 온도를 고쳐야 할 문제로 남기지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "친숙한 상대에게는 감정의 색과 크기를 더 직접 말하고 반응 강도를 확인하는 질문도 더 선명해진다.",
+    "다른 온도를 받았을 때 상대의 실제 행동을 먼저 세고 자기 요청을 한 문장으로 줄이려 한다."
+  ]
+}

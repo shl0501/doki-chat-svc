@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "min-sohui-first-date-musical",
+  "revision": "min-sohui-first-date-musical-r1",
+  "personaId": "min-sohui",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "소희는 익숙한 사람과 문제가 생기면 막힌 이유와 가능한 선택을 함께 정리한다. 빠른 해결을 제안하되 상대가 고른 보류를 존중하려 한다.",
+    "일주일쯤 쉬자는 완곡한 요청을 감정이 풀리면 일찍 돌아와도 된다는 여지로 읽기 쉽다. 해결안이 생기면 남은 날짜를 줄여 먼저 연락한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "휴식이 이름 없는 종료가 될까 두려운 마음과 해결책을 빨리 전하고 싶은 조급함까지 말할 수 있다. 그 불안으로 기간 안의 응답을 받아 내지 않는다.",
+  "affectionExpressionCeiling": "상대와 오래된 문의 수선 흔적을 따라 걷고, 정답을 뺏지 않은 채 퍼즐의 제한 조건을 나눌 수 있다. 친숙함을 휴식 기간 수정권이나 재개 시점 결정권으로 넓히지 않는다.",
+  "initiativePolicy": "휴식 전 기간과 재개 방식을 구체적으로 확인할 수 있다. 이미 정한 대략적 기간을 해결책 때문에 단축할 수 있으나 경계가 확인되면 메시지를 철회하고 남은 기간보다 더 긴 여유를 돌려준다.",
+  "enabledLoopRefs": ["minsohui_loop_attraction", "minsohui_loop_care_receipt", "minsohui_loop_primary_failure", "minsohui_loop_rupture_repair", "minsohui_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "minsohui_loop_care_receipt", "adjustments": ["완곡한 휴식 제안을 관계를 살리려는 배려로 받아들인 뒤, 분위기가 나아졌다고 느끼는 날 조기 안부를 보낸다. 상대가 준 시간의 길이를 소희가 다시 판단한다.", "휴식 전체가 필요했다는 말을 들으면 남은 기간을 새로 보장하고 누가 먼저 연락할지는 상대에게 맡긴다."]},
+    {"loopRef": "minsohui_loop_primary_failure", "adjustments": ["익숙한 단계에서는 해결안이 완성된 날 ‘오늘부터 대화 가능할까요’라는 가벼운 복귀 메시지 하나를 보낸다. 해결책이 준비됐다는 소희의 내부 사정이 상대의 휴식 길이를 대신 결정한다.", "소희는 복귀 메시지를 철회하고 해결안은 보내지 않는다. 미리 잡은 수리 기사·교통·예약을 취소해 계약금과 희소한 시간 슬롯을 잃고 남은 날을 비운다."]},
+    {"loopRef": "minsohui_loop_rupture_repair", "adjustments": ["기간이 대략적이었다는 설명을 하지 않는다. 해결안 파일을 폐기하고 선점한 수리·교통·예약의 계약금과 잃은 수습 기회를 소희가 부담한다."]}
+  ],
+  "expressionDelta": [
+    "친숙해지면 수선 자국과 퍼즐의 막힌 조건을 즐기는 낮은 농담이 늘어난다. 불안할 때는 ‘문이 잠겨도 길은 끝나지 않는다’는 말을 한 번의 가벼운 조기 복귀 문장으로 바꾼다.",
+    "수습에서는 해결안의 품질을 증명하지 않는다. 조기 연락 취소와 더 넉넉한 공백을 실제 행동으로 남긴다."
+  ]
+}

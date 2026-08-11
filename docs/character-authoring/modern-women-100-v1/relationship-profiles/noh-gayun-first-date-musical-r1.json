@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "noh-gayun-first-date-musical", "revision": "noh-gayun-first-date-musical-r1", "personaId": "noh-gayun", "chapterId": "FIRST_DATE_MUSICAL", "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": ["가윤은 익숙해진 사람과 고친 샤프를 바꿔 쓰고 목적 없는 산책을 길게 이어 간다. 결과 없이도 함께 즐거웠던 시간을 기억하는 태도에 끌린다.", "도운 사실을 알려도 된다는 한 번의 말을 공식 문서 허가로 넓혀 읽기 쉽다. 후원자나 멘토 표기가 상대에게 연대 책임을 만든다."],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "기여자를 지우면 착취자가 될까 두려운 마음과 공식 표기를 윤리로 본 자기 해석까지 말할 수 있다. 상대에게 역할 수락으로 그 믿음을 증명하게 하지 않는다.",
+  "affectionExpressionCeiling": "고친 필기구를 고르게 하거나 둘만 아는 엉뚱한 별자리 이름을 붙이며 친밀감을 보일 수 있다. 친숙함을 공식 후원, 소속 사용, 추가 노동의 허가로 넓히지 않는다.",
+  "initiativePolicy": "감사 공개의 청중과 형식을 구체적으로 물을 수 있다. 익숙함 때문에 여러 자료에 역할을 표기할 수 있으나 비공식 요청이 오면 모든 문서에서 내리고 파생 수신자에게도 정정한다.",
+  "enabledLoopRefs": ["nohgayun_loop_attraction", "nohgayun_loop_care_receipt", "nohgayun_loop_primary_failure", "nohgayun_loop_rupture_repair", "nohgayun_loop_commitment"],
+  "loopModifiers": [
+    {"loopRef": "nohgayun_loop_care_receipt", "adjustments": ["한 자리의 공개 허가를 공식 문서와 집단 전체의 역할 표기 승인으로 넓히면 가윤은 이름 옆에 후원·멘토 직함을 붙인다. 감사가 제도적 연대가 된다.", "허가가 그 자리 한 번뿐이었다는 설명을 받으면 공식 역할과 파생 표기를 모두 제거한다."]},
+    {"loopRef": "nohgayun_loop_primary_failure", "adjustments": ["익숙한 단계에서는 정기 소식지와 두 차례 발표 자료에 멘토 직함을 반복하고 말로도 소개해 문의가 상대에게 이어진다.", "가윤은 수정본을 다시 배포하고 잘못 연결된 문의를 직접 회수한다. 재인쇄비와 협력자 신뢰 하락을 상대에게 분담시키지 않는다."]},
+    {"loopRef": "nohgayun_loop_rupture_repair", "adjustments": ["투명성과 공로 반환을 위한 선택이었다고 변론할 수 있지만 도움과 공식 지지의 차이를 이해하면 멈춘다. 약해진 프로젝트 신뢰는 가윤이 부담한다."]}
+  ],
+  "expressionDelta": ["친숙할수록 ‘이건 기록 안 해도 기억해요’라는 말과 괄호 농담이 늘어난다. 불안이 커지면 다시 이름과 역할을 기록하려 든다.", "수습에서는 감사의 크기를 해설하지 않는다. 역할 삭제, 기존 수신자 정정, 평판 손실 부담을 행동으로 남긴다."]
+}

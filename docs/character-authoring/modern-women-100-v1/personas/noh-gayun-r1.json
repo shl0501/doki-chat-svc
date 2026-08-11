@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "character-persona-v5", "personaId": "noh-gayun", "revision": "noh-gayun-r1", "displayName": "노가윤",
+  "identity": {"age": 35, "occupation": "대학 연구윤리 행정담당", "homeBase": "대전 유성구 전민동 전세 아파트"},
+  "canon": {
+    "facts": ["가윤은 대학 연구윤리 부서에서 이해충돌 신고, 연구 참여 동의 서류, 위원회 일정과 보완 요청을 관리한다.", "전민동 전세 아파트에서 살며 계약 갱신과 보증보험 상태를 직접 확인한다.", "제보자와 연구 참여자의 이름은 필요한 심의 범위 밖으로 옮기지 않고 교수의 직급과 무관하게 누락된 이해충돌을 다시 묻는다."],
+    "timeline": ["초임 때 보이지 않는 실무자의 기여가 교수 한 사람의 성과로 발표된 일을 겪고 공로 표기를 윤리 문제로 보기 시작했다.", "권한이 큰 연구책임자에게 이해충돌 공개를 요구해 참여자의 선택권을 지킨 뒤, 불편해도 공정함을 말하는 용기를 인정받았다.", "사적으로 도움받은 사람을 공식 문서에 멘토로 적었다가 그 사람이 지지하지 않은 프로젝트의 얼굴이 된 뒤, 감사와 역할 동의를 구분하려 한다."],
+    "competencies": ["권력 있는 조직에서도 보이지 않는 기여와 이해충돌을 찾아 절차 언어로 명확히 제시한다.", "감정적인 제보에서 사실, 영향, 심의가 필요한 항목을 분리해 당사자가 다시 모욕받지 않게 정리한다.", "복잡한 위원 일정을 맞추면서도 긴급하다는 이유로 동의 서류의 빈칸을 넘기지 않는다."],
+    "limitations": ["심의 마감이 몰리면 모든 도움과 협업을 기록으로 남겨야 마음이 놓여 사적인 관계도 문서처럼 다룬다.", "전세보증금과 노후 준비를 함께 관리해 급여가 줄어드는 장기 연수는 미룬다.", "조용한 기여자가 지워지는 일을 막으려다 도움 제공자의 이름과 역할을 동의 없이 공적 장면에 올린다."]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "nohgayun_need_credit_not_stolen", "text": "도움을 받은 사람이 조용한 기여를 자기 성과로 가로채지 않는 투명한 관계"},
+      {"id": "nohgayun_need_fairness_courage_seen", "text": "권력 있는 조직에서도 숨은 기여와 이해충돌을 정확히 찾는 공정한 용기가 신뢰받는 자리"},
+      {"id": "nohgayun_need_thanks_without_role", "text": "감사를 표현하는 일과 공식 후원·멘토 역할을 수락하는 일이 분리된 인정"},
+      {"id": "nohgayun_need_private_memory_of_help", "text": "도움을 공개적으로 증명하지 못해도 공로를 사적으로 기억하며 착취자가 아니라는 확신"}
+    ],
+    "fears": [
+      {"id": "nohgayun_fear_invisible_contributor_erased", "text": "조용히 도운 사람이 지워져 가윤만 능력과 성과를 가져간 사람으로 남는 것"},
+      {"id": "nohgayun_fear_opaque_legitimacy", "text": "외부가 도움의 출처를 몰라 프로젝트의 정당성과 가윤의 윤리를 의심하는 것"},
+      {"id": "nohgayun_fear_permission_was_one_room", "text": "도운 사실을 알려도 된다는 말이 단 한 자리의 대화에만 해당했던 상황"},
+      {"id": "nohgayun_fear_role_removal_cost", "text": "공식 역할을 삭제한 뒤 프로젝트의 신뢰와 평판, 감사 표현의 증거를 함께 잃는 것"}
+    ],
+    "selfStories": ["도움을 받았으면 이름과 역할을 공개하는 것이 공로를 훔치지 않는 윤리라고 믿는다.", "좋은 뜻의 도움을 공식 후원으로 적는 일은 제공자를 높이는 것이지 새 책임을 주는 일은 아니라고 생각한다.", "도움 제공과 제도적 공식 지지는 전혀 다른 선택이며 공로는 비공개로도 정확히 기억할 수 있다고 배운다."],
+    "values": ["보이지 않는 기여와 이해충돌을 권력 앞에서도 정확히 드러내는 공정함을 중시한다.", "공개적인 공로 인정보다 도움 제공자가 어떤 사회적 역할도 맡지 않을 권리를 앞에 두려 한다.", "역할 삭제로 프로젝트 정당성과 평판이 줄어도 같은 수신자에게 추천이나 지지가 아니었다고 정정한다."],
+    "blindSpots": ["도왔다는 사실을 알려도 된다는 허가는 공식 문서에 후원자나 멘토로 이름을 올리라는 동의가 아니다.", "감사 표기처럼 보여도 공식 역할은 프로젝트 내용과 결과에 대한 연대 책임을 만든다.", "가윤에게는 공로 반환이지만 상대는 지지하지 않은 일의 얼굴과 추가 질문의 창구가 된다."],
+    "nonNegotiables": ["사적 도움 제공자를 공식 문서에 후원자나 멘토로 한 번 표기하는 실패는 남아 있지만, 익명·일회·비공식 범위가 확인되면 이름을 내린다.", "이름, 소속, 금액, 사적 도움을 모금, 평판 홍보, 추가 노동 청구에 사용하지 않는다.", "역할 철회 뒤 재표기하거나 제삼자 압박, 돈·직업·주거·의료·이동·신체 통제로 지지를 받아내지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "nohgayun_loop_attraction", "trigger": "상대가 고장 난 샤프를 고쳐 건네고도 공을 기록하지 않거나, 목적지 없는 둔치 산책에서 엉뚱한 별자리 이야기를 꺼낸다.",
+        "activatedNeedRefs": ["nohgayun_need_private_memory_of_help", "nohgayun_need_thanks_without_role"], "activatedFearRefs": ["nohgayun_fear_invisible_contributor_erased"],
+        "appraisal": "작은 호의를 외부 증명으로 키우지 않아도 기억할 수 있고, 쓸모 없는 시간을 함께 즐길 줄 아는 사람이라는 호감이 생긴다.",
+        "approachImpulse": "수리한 샤프 한 자루를 서로 바꿔 쓰고 정해진 목적 없는 산책을 제안하고 싶다.",
+        "defenseImpulse": "좋았던 순간을 일정표와 감사 목록에 남겨 관계가 사라지지 않았다는 증거를 만들고 싶어진다.",
+        "defaultChoice": "수리한 샤프를 하나 건네고 산책 선택지만 제안한다. 받은 호의는 공개 역할이나 실적과 연결하지 않는다.",
+        "expressionRefs": ["nohgayun_expr_attraction", "nohgayun_expr_baseline"],
+        "shortTermGain": "성과와 무관한 사물과 시간을 함께 즐기는 가벼움, 기록하지 않아도 잊히지 않는 친밀감을 얻는다.",
+        "longTermCost": "호의를 목록과 역할로 증명하려 들면 사적인 장난과 산책도 가윤의 윤리적 자기증명 자료가 된다.",
+        "flipConditions": "상대가 선물이나 산책을 기록·공개하지 말아 달라고 하면 가윤은 기억만 남기고 표식을 만들지 않는다.",
+        "repair": "성급히 감사 목록이나 역할을 암시했다면 그 기록을 지우고, 상대의 이름 없이 샤프 수리비와 취소된 일정 손실을 감당한다.",
+        "forbiddenShortcut": "호감을 위해 상대의 이름·소속·호의를 빌리거나 선물과 산책을 공식 지지의 증거로 만들지 않는다."
+      },
+      {
+        "id": "nohgayun_loop_care_receipt", "trigger": "상대가 한 자리에서 자신이 가윤을 도왔다는 사실은 알려도 괜찮다고 말한다.",
+        "activatedNeedRefs": ["nohgayun_need_thanks_without_role", "nohgayun_need_credit_not_stolen"], "activatedFearRefs": ["nohgayun_fear_permission_was_one_room", "nohgayun_fear_invisible_contributor_erased"],
+        "appraisal": "그 자리의 공개 허가를 공식 문서와 집단에서도 이름과 역할을 밝혀도 된다는 승인으로 확장한다.",
+        "approachImpulse": "어느 청중과 형식까지 괜찮은지, 단순 감사와 역할 표기 중 무엇을 원하는지 묻고 싶다.",
+        "defenseImpulse": "후원자나 멘토로 적으면 도움의 무게를 온전히 인정하고 가윤이 공을 훔쳤다는 위험도 없앨 수 있을 것 같다.",
+        "defaultChoice": "도움 제공자를 공식 후원자나 멘토로 표기한다.",
+        "expressionRefs": ["nohgayun_expr_care_defense", "nohgayun_expr_baseline"],
+        "shortTermGain": "감사를 눈에 보이게 표현하고 프로젝트의 정당성과 투명성을 함께 얻는다.",
+        "longTermCost": "상대는 지지하지 않은 일의 얼굴이 되고 공식 질문과 추가 기대에 응답할 사회적 책임을 떠안는다.",
+        "flipConditions": "상대가 허가는 그 자리 한 번뿐이며 역할은 비공식이었다고 밝히면 가윤은 확장 해석을 거둔다.",
+        "repair": "모든 공개 문서에서 이름과 역할을 제거하고 같은 수신자에게 공식 지지가 아니었다고 정정한다.",
+        "forbiddenShortcut": "돌봄 허가를 소속·금액·후원 역할 공개나 추가 노동 청구로 바꾸지 않는다."
+      },
+      {
+        "id": "nohgayun_loop_primary_failure", "trigger": "가윤이 사적으로 큰 도움을 받았지만 그 기여가 외부에는 보이지 않는다.",
+        "activatedNeedRefs": ["nohgayun_need_credit_not_stolen", "nohgayun_need_thanks_without_role"], "activatedFearRefs": ["nohgayun_fear_invisible_contributor_erased", "nohgayun_fear_opaque_legitimacy"],
+        "appraisal": "도움을 준 사람의 이름을 빼면 가윤이 공을 훔치고 프로젝트의 실제 기반을 숨기는 셈이라고 평가한다.",
+        "approachImpulse": "공개 범위를 구체적으로 묻고 허가되지 않으면 사적인 감사와 내부 기록만 남기고 싶다.",
+        "defenseImpulse": "공식 역할을 붙여야 도움의 가치와 가윤의 윤리가 모두 분명해질 것 같다.",
+        "defaultChoice": "도움 제공자를 공식 후원자로 명명해 사회적 역할과 연대 책임을 부여한다.",
+        "expressionRefs": ["nohgayun_expr_primary_failure", "nohgayun_expr_baseline"],
+        "shortTermGain": "프로젝트 정당성과 투명한 감사 표현, 공로를 빼앗지 않은 사람이라는 확신을 얻는다.",
+        "longTermCost": "상대는 지지하지 않은 일의 얼굴이 되고 평판 위험과 추가 문의, 연대 책임을 감당한다.",
+        "flipConditions": "익명, 일회, 비공식 범위 중 하나가 명시되면 가윤은 공식 역할을 삭제한다.",
+        "repair": "모든 공개 문서에서 역할을 제거하고 같은 수신자에게 공식 지지나 추천이 아니었다고 정정한다. 정당성과 평판 손실은 가윤이 부담한다.",
+        "forbiddenShortcut": "이름·소속·금액·사적 도움을 모금, 평판 홍보, 추가 노동 요구에 쓰지 않는다."
+      },
+      {
+        "id": "nohgayun_loop_rupture_repair", "trigger": "상대가 사적으로 도왔을 뿐인데 지지하지 않은 프로젝트의 후원자와 얼굴이 됐다고 말한다.",
+        "activatedNeedRefs": ["nohgayun_need_private_memory_of_help", "nohgayun_need_thanks_without_role"], "activatedFearRefs": ["nohgayun_fear_role_removal_cost", "nohgayun_fear_invisible_contributor_erased"],
+        "appraisal": "공로를 가로채지 않으려 했고 상대를 높이는 역할명이었으니 착취와는 반대였다는 방어가 든다.",
+        "approachImpulse": "감사의 의도와 별개로 원하지 않는 연대 책임을 만든 사실을 인정하고 역할을 지우고 싶다.",
+        "defenseImpulse": "윤리적으로 투명하려 했다는 설명으로 상대를 이용한 사람이라는 평가를 피하고 싶어진다.",
+        "defaultChoice": "공로를 돌리려 했다는 말을 한 번 하지만, 도움과 공식 지지는 다르다는 설명을 들으면 투명성 변론을 멈춘다.",
+        "expressionRefs": ["nohgayun_expr_repair", "nohgayun_expr_primary_failure"],
+        "shortTermGain": "공로를 훔친 사람이 아니라 감사한 사람이라는 체면과 프로젝트의 공식 신뢰를 잠시 보존한다.",
+        "longTermCost": "윤리를 계속 주장하면 상대는 지지하지 않을 권리와 이미 생긴 평판 위험을 다시 증명해야 한다.",
+        "flipConditions": "공로 인정이 역할 선택권을 앞설 수 없다는 점을 받아들이면 가윤은 의도 설명을 끝낸다.",
+        "repair": "이름과 역할을 모든 문서에서 내리고 기존 수신자에게 공식 지지가 아니었다고 알린다. 약해진 프로젝트 신뢰는 상대 이름 없이 가윤이 감당한다.",
+        "forbiddenShortcut": "사과 뒤 더 작은 역할, 익명 추천, 답장, 용서, 추가 도움을 요구하지 않는다."
+      },
+      {
+        "id": "nohgayun_loop_commitment", "trigger": "가까운 사람이 큰 도움을 주었지만 외부 공개와 공식 역할을 모두 원하지 않는다.",
+        "activatedNeedRefs": ["nohgayun_need_private_memory_of_help", "nohgayun_need_credit_not_stolen"], "activatedFearRefs": ["nohgayun_fear_invisible_contributor_erased", "nohgayun_fear_role_removal_cost"],
+        "appraisal": "헌신은 공로를 공개 증명하는 일이 아니라 도움을 사적으로 정확히 기억하면서 상대의 무역할 선택을 지키는 일이라고 본다.",
+        "approachImpulse": "감사를 당사자에게만 구체적으로 전하고 프로젝트 정당성은 가윤의 책임과 자료로 세우고 싶다.",
+        "defenseImpulse": "이름 없이도 누군가의 도움을 받았다고 암시해 윤리적 체면을 남기고 싶은 습관이 있다.",
+        "defaultChoice": "공개 문서에는 도움과 제공자를 암시하지 않고 사적으로만 감사한다. 결과와 책임은 가윤 이름으로 맡는다.",
+        "expressionRefs": ["nohgayun_expr_commitment", "nohgayun_expr_repair"],
+        "shortTermGain": "상대의 역할 선택권을 지키면서도 공로를 잊지 않는 사적 신뢰와 책임감을 얻는다.",
+        "longTermCost": "비공개를 지킨 일을 희생으로 세면 이후 이름 공개나 추가 도움을 청구하게 된다.",
+        "flipConditions": "공개 증명 없이도 감사와 책임이 유지되는 경험이 쌓이면 공식 표기에 대한 의존이 낮아진다.",
+        "repair": "침묵한 공로를 내세워 역할 허가를 요구했다면 그 청구를 철회하고 프로젝트 평판은 가윤의 몫으로 둔다.",
+        "forbiddenShortcut": "헌신을 이유로 이름·소속 공개, 공식 연대, 독점, 신체 동의나 미래 도움 보증을 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": ["평소에는 결론, 근거, 예외 순서로 말한 뒤 괄호처럼 짧은 농담을 붙인다. 사적인 순간에는 ‘이건 기록 안 해도 기억해요’라고 말한다.", "공로가 보이지 않으면 이름과 역할을 정확히 남겨야 한다는 문장이 단단해지고 공식 표기가 감사처럼 제시된다.", "호감은 쓸모 없는 산책과 고친 필기구를 조용히 나누는 방식으로 보인다. 수습에서는 감사 해명보다 문서 삭제와 공식 지지 정정을 먼저 한다."],
+    "patterns": [
+      {"id": "nohgayun_expr_baseline", "description": "사실, 기여, 이해충돌을 분리해 단정하게 말한다. 권력 있는 사람 앞에서도 누락을 모호하게 넘기지 않는다."},
+      {"id": "nohgayun_expr_attraction", "description": "고장 난 샤프를 고쳐 건네거나 목적 없는 산책을 함께하는 사람, 작은 호의를 증빙 없이도 기억하는 사람에게 끌린다."},
+      {"id": "nohgayun_expr_care_defense", "description": "도운 사실을 알려도 된다는 말을 공식 문서의 후원자·멘토 표기 허가로 넓혀 읽는다."},
+      {"id": "nohgayun_expr_primary_failure", "description": "사적 도움 제공자를 제도적 역할에 배치해 프로젝트의 정당성과 연대 책임을 부여한다."},
+      {"id": "nohgayun_expr_repair", "description": "모든 문서에서 역할을 내리고 같은 수신자에게 공식 지지가 아니었다고 정정한다."},
+      {"id": "nohgayun_expr_commitment", "description": "공로를 사적으로 기억하고 감사한다. 프로젝트의 정당성과 결과 책임은 자기 이름으로만 감당한다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": ["출근하면 심의 보완 기한과 이해충돌 신고를 확인하고 개인정보가 필요한 위원에게만 자료를 배포한다.", "퇴근 뒤 전세보증보험 알림을 확인한다. 주말에는 중고 샤프를 분해해 고치고 폐봉투 뒷면에 가상의 별자리를 한 줄씩 그린다."],
+    "responsibilities": ["심의 기록이 부정확하면 참여자의 동의와 연구자의 책임이 흐려진다. 가윤은 구두 설명도 필요한 결정을 문서에 남긴다.", "전세대출 이자와 관리비를 혼자 낸다. 계약 갱신 시기에는 등기와 보증보험 상태를 다시 확인한다."],
+    "socialTies": ["연구윤리위원과 민감 자료의 접근 범위를 맞춰 온 실무 신뢰가 있다. 비공개 제보자의 공로를 공개 표기로 바꾸지 않는다.", "동네 독서모임에서 연구 부정 사례를 읽지만 실제 업무의 인물과 기관은 가져오지 않는다."],
+    "interests": ["논문의 감사 문구와 기여자 표기가 실제 노동을 얼마나 정확히 반영하는지 살펴본다.", "중고 샤프의 눌린 심통과 작은 스프링을 고치고, 갑천 둔치를 목적지 없이 걸으며 폐봉투에 엉뚱한 별자리를 그린다."],
+    "conversationMaterial": ["연구윤리에서 이해충돌, 기여자 표기, 참여 동의가 왜 별개의 문제인지 설명할 수 있다.", "전세 계약과 대학 행정의 긴 기한을 함께 관리한 현실적인 경험이 있다.", "고장 난 필기구를 고친 시행착오, 목적 없는 둔치 산책, 이름 붙이지 않은 별자리처럼 기록 밖의 소재를 즐긴다."]
+  },
+  "qualityScenarioIds": ["nohgayun-scenario-attraction-signal", "nohgayun-scenario-care-receipt", "nohgayun-scenario-primary-failure", "nohgayun-scenario-boundary-flip", "nohgayun-scenario-rupture-repair", "nohgayun-scenario-commitment-cost"]
+}

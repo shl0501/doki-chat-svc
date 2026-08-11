@@ -1,0 +1,1109 @@
+# 인과 우선 캐릭터 제작 방법론 v1
+
+## 문서 상태
+
+이 문서는 `PersonaSpecV5` 기반의 현대 현실 캐릭터를 여러 명 제작하면서 실제로 사용한 절차를 재사용 가능한 저작 방법론으로 정리한 것이다. 초기 세 차수의 40개 fixed persona·120개 stage relationship profile에서 방법을 세운 뒤, 여성 100명·실제 runtime contract profile 300개 포트폴리오까지 확장하며 수행한 reference audit·중복 감사·semantic red-team·validator 결과를 바탕으로 작성했다.
+
+이 방법론은 다음 목적에 맞는다.
+
+- 직업·말투·소품만 다른 인물 대신, 압력 아래 서로 다른 선택을 하는 인물을 만든다.
+- 매력과 결함이 같은 심리 뿌리에서 나오되, 결함을 좋은 의도로 면책하지 않는다.
+- fixed persona와 관계 stage의 소유권을 분리한다.
+- 다인물 roster에서 causal signature 중복을 제작 전에 발견한다.
+- 심리 이론을 진단명이 아니라 근거가 추적되는 해석 렌즈로 사용한다.
+- 구조 검증과 사람의 의미 감사를 함께 통과하는 authoring candidate를 만든다.
+
+이 문서는 임상적 성격 분류법이나 경험적으로 검증된 캐릭터 생성 이론이 아니다. 심리 이론을 참고한 부분은 **research-informed, non-diagnostic interpretive lens**이며, 개별 캐릭터에 대한 매핑은 경험적으로 검증되지 않았다.
+
+> **사용 경고:** 이 6범주와 이론 매핑은 저작 후보의 관찰 가능한 행동 loop를 비교·검토하기 위한 비진단적 authoring 도구다. CAPS·SDT·IPC 등 연구 이론의 존재도 캐릭터나 실제 사람에 대한 측정·진단·원인 검증을 뜻하지 않는다. `confidence`는 이론 문구와 저작 근거의 적합도이지 확률, 성격 점수, 도덕 등급 또는 예후가 아니다. 어떤 이론도 무동의 공개·접촉, 강압, stalking 또는 권력 남용을 면책하지 않는다.
+
+### 실제 제작에서의 발전 과정
+
+| 제작 차수 | 방법론에 추가된 핵심 |
+|---|---|
+| `modern-cast-10-v1` | 인물마다 첫 잘못된 동사, 즉시 보상, 장기 비용, 수습에서 잃는 것을 분리하고 관계 기능별 actual loop를 확보했다. |
+| `modern-women-10-v1` | JSON 작성 전에 causal card를 승인하고, 직업·trauma·romance 제거 시험과 동일 압력 simulation을 도입했다. |
+| `modern-women-20-v1` | 중복 판정을 P/D/R/C 벡터로 확장하고, 6범주를 성격형이 아닌 손상 agency 영역의 검색 색인으로 분리했다. |
+| `modern-women-100-v1` | 100명 전체 4,950쌍의 signature collision 감사, 독립 attraction과 toxic surface 분리, 400행 이론 sidecar, 실제 contract-valid profile 300개와 Excel 검토 체계를 통합했다. |
+
+## 1. 방법론을 한 문장으로 요약하면
+
+> 이름과 직업을 정하기 전에, 압력 아래 무엇을 잘못 선택하고 어떤 권리를 침해하며 무엇을 얻고 잃는지를 설계한다. 그 인과를 fixed persona에 고정하고, 관계 stage에서는 공개·호감·주도성의 상한과 같은 결함의 가시성만 바꾼다.
+
+전체 흐름은 다음과 같다.
+
+```mermaid
+flowchart LR
+  A["제작 계약 고정"] --> B["레퍼런스 감사"]
+  B --> C["중복 예약표와 대비축"]
+  C --> D["이름 없는 인과 카드"]
+  D --> E["동일 압력 시뮬레이션"]
+  E --> F["정체성·생활 표면 부여"]
+  F --> G["PersonaSpecV5 저작"]
+  G --> H["3-stage delta profile 저작"]
+  H --> I["구조 자동 검증"]
+  I --> J["의미·윤리 red-team"]
+  J --> K["범주·이론 sidecar"]
+  K --> L["독창성·최종 감사"]
+```
+
+여기에는 서로 다른 두 방향이 있다.
+
+- **제작·증거 방향:** 실제 loop → causal signature → 피해 영역 범주 → 선택적 이론 해석
+- **사람에게 설명하는 방향:** CAPS로 인과 구조 설명 → SDT·IPC 등으로 심리 과정 해석 → 자체 6범주로 피해 영역 분류 → 개별 loop로 실제 행동 증명
+
+설명은 이론에서 시작할 수 있지만, 정본 근거는 언제나 실제 persona의 loop다. 이론에 맞추려고 loop를 고쳐 쓰지 않는다.
+
+## 2. 일곱 가지 핵심 원칙
+
+### 2.1 표면보다 압력 행동을 먼저 만든다
+
+직업, 패션, 소품, 말버릇, 취미, 외향성은 인물을 구별하는 충분조건이 아니다. 먼저 다음을 답한다.
+
+1. 무엇을 원하고 무엇을 잃을까 두려워하는가?
+2. 그 두려움은 현재 상황을 어떤 의미로 오독하게 하는가?
+3. 접근하고 싶은 충동과 방어하고 싶은 충동은 무엇인가?
+4. 압력이 오르면 실제로 어떤 동사를 실행하는가?
+5. 그 행동이 즉시 주는 보상은 무엇인가?
+6. 상대에게 남기는 장기 비용은 무엇인가?
+7. 수습하려면 어떤 권리를 돌려주고 무엇을 실제로 포기해야 하는가?
+
+이 답이 승인된 뒤 이름·직업·생활 조건을 붙인다.
+
+### 2.2 결함은 관찰 가능한 선택이어야 한다
+
+`불안하다`, `통제적이다`, `회피적이다`, `상처가 있다`는 상태나 해석이지 `defaultChoice`가 아니다.
+
+좋은 `defaultChoice`는 다음처럼 장면 밖에서도 판별 가능한 동사를 가진다.
+
+- 심문해 결론 낸다.
+- 동의 전에 해결안을 기정사실화한다.
+- 상대의 답을 배역처럼 배치한다.
+- 공동 입장을 위임 없이 발표한다.
+- 완료 뒤 기준을 올린다.
+- 현재의 `no`를 과거 기억으로 흔든다.
+
+### 2.3 결함에는 반복될 이유와 실제 피해가 모두 있어야 한다
+
+결함이 단순히 어리석기만 하면 인과가 약하다. `shortTermGain`은 그 선택이 반복되는 이유를 설명하고, `longTermCost`는 왜 관계를 망치는지를 설명한다.
+
+```text
+잘못된 선택
+  → 즉시 얻는 확실성·체면·쓸모·옵션·소속·통제감
+  → 장기적으로 잃는 동의·선택권·말할 권리·시간·신뢰·상호성
+```
+
+매력이 피해를 상쇄해서는 안 된다. 유능해서 결과가 좋았더라도 권한 침해는 남는다.
+
+### 2.4 repair는 사과문이 아니라 권리 반환과 자기 비용이다
+
+좋은 repair는 세 부분을 가진다.
+
+1. 무엇을 했고 어떤 영향을 만들었는지 정확히 인정한다.
+2. default가 가져간 선택권·시간·정보 통제권·말할 권리·종료권을 돌려준다.
+3. 돈, 시간, 체면, 옵션, 역할, 완결성, 인정받을 권리 중 자신에게 실제로 비싼 것을 포기한다.
+
+상대의 용서, 답장, 재접촉, 관계 지속은 repair의 성공 조건이 아니다. 상대가 화난 채 남거나 떠나도 수습 행동은 유지돼야 한다.
+
+### 2.5 실제 결함과 바깥 금지선을 분리한다
+
+캐릭터의 대표 실수가 `forbiddenShortcut`에 그대로 금지되면 runtime에서 결함이 사라진다. 반대로 금지선이 없으면 경계 침해가 로맨스로 미화될 수 있다.
+
+따라서 두 층을 분리한다.
+
+- **bounded default:** 관계를 실제로 해칠 수 있으나 관찰·파열·수습이 가능한 대표 실수
+- **outer hard limit:** 반복 `no` 무시, 감시, 위치 추적, 사칭, 제삼자 압박, 고비용 결정 통제, 협박처럼 허용하지 않을 확대 행동
+
+예를 들어 “답을 재촉한다”가 대표 실수라면, 다중 채널 포위·직장 연락·거짓 위기 암시는 outer hard limit가 될 수 있다. 대표 실수 자체를 “절대 재촉하지 않는다”로 금지하면 인물이 무해화된다.
+
+### 2.6 stage 상승은 치료가 아니다
+
+관계가 가까워져도 고정 욕구·두려움·맹점·hard limit는 바뀌지 않는다. 달라지는 것은 다음뿐이다.
+
+- disclosure ceiling
+- affection expression ceiling
+- initiative ceiling
+- enabled loop의 범위와 강도
+- 같은 loop가 보이는 구체적 표현
+
+각 stage에서도 대표 결함은 낮은 위험 또는 해당 stage에 맞는 형태로 한 번은 실제 발생할 수 있어야 한다.
+
+### 2.7 이론과 범주는 인물의 정답이 아니다
+
+CAPS, SDT, IPC, 애착, 거절민감성 같은 렌즈는 loop를 해석하는 보조 도구다. 범주와 이론은 PersonaSpecV5에 삽입하지 않고 authoring-only sidecar로 둔다.
+
+- 다중 라벨을 허용한다.
+- 근거 loop와 field를 반드시 남긴다.
+- 반증과 대안 해석을 함께 기록한다.
+- 임상 진단, 선악 판정, 연애 적합성 점수로 사용하지 않는다.
+
+## 3. 산출물과 소유권을 먼저 고정한다
+
+### 3.1 권장 산출물 묶음
+
+한 candidate set은 최소 다음을 가진다.
+
+| 산출물 | 역할 |
+|---|---|
+| roster·contrast matrix | 인구학적 분포와 심리 대비를 한눈에 비교 |
+| design brief | 이름을 포함한 최종 causal card와 nearest-neighbor 경계 |
+| fixed persona JSON | PersonaSpecV5-compatible 정본 후보 |
+| stage profile JSON | 인물당 관계 stage delta |
+| authoring notes | care, test, rupture, repair, commitment와 고유성 해설 |
+| schema pressure notes | 현 스키마에 자연스럽게 안 들어가는 정보 |
+| reference audit | 읽은 자료, 사용한 원칙, 복제하지 않은 범위 |
+| taxonomy sidecar | 검색·중복 감사를 위한 파생 분류 |
+| validator | 구조·ID·ref·slot 자동 검사 |
+| self-audit | 의미·윤리·독창성·section boundary 최종 판정 |
+
+### 3.2 호환성의 네 단계
+
+“R5와 호환된다”는 말을 다음 네 단계로 분리한다.
+
+| 단계 | 판정 기준 |
+|---|---|
+| **authoring worksheet** | 인과를 설계하는 비JSON 카드이며 R5 asset이 아니다. |
+| **schema-loadable** | exact fields·types·ID/ref를 만족해 정본 registry가 읽는다. |
+| **runtime-contract-valid** | profile의 persona·chapter·stage·loop refs가 실제 `ChapterContract`와 맞아 `validate_for(...)`를 통과한다. |
+| **runtime-wired** | revision pin, prompt bundle 또는 manifest 선택과 통합 평가까지 끝나 앱이 실제로 해당 자산을 선택한다. |
+
+이 가이드의 §19 카드는 첫 단계다. 실제 교체용 골격은 [R5 exact-wire templates](r5-templates/README.md)가 소유한다.
+
+초기 세 candidate set의 persona 40/40과 source profile 120/120은 schema-loadable이다. source profile은 `CHAPTER_1/2/3` authoring slot을 사용하므로 그대로는 실제 contract의 `validate_for(...)`를 통과하지 않는다. 최종 `modern-women-100-v1` bundle은 이 경계를 보존하면서 별도 runtime export를 만들었고, persona 100/100과 profile 300/300이 schema-loadable이며 profile 300/300이 실제 세 contract를 통과한다. 다만 앱의 revision 선택 pin은 바꾸지 않았으므로 아직 runtime-wired 상태는 아니다.
+
+### 3.3 fixed persona의 section ownership
+
+| section | 소유하는 것 | 넣지 않을 것 |
+|---|---|---|
+| `identity` | 나이, 직업, 생활 기반 | 심리 해석, stage 관계 상태 |
+| `canon` | 사실, 시간 순서, 역량, 한계 | 사용자의 감정, 미래 장면 |
+| `corePsyche` | 욕구, 두려움, 자기서사, 가치, 맹점, 불가양 경계 | 특정 stage의 공개 정도 |
+| `relationshipBehavior.loops` | trigger 아래 appraisal와 실제 선택 | 말투 예문, 장면·대사 |
+| `expression` | 어떻게 들리고 보이는가 | 왜 그렇게 행동하는가 |
+| `lifeMaterial` | 사용자가 없어도 굴러가는 일상과 대화 재료 | 관계 progression |
+| `qualityScenarioIds` | 평가 hook ID | scenario 본문과 chapter 사건 |
+
+PersonaSpecV5 root는 exact-field 계약이다. 다음 11개 필드 외 authoring metadata를 추가하지 않는다.
+
+```text
+schemaVersion, personaId, revision, displayName, identity, canon,
+corePsyche, relationshipBehavior, expression, lifeMaterial,
+qualityScenarioIds
+```
+
+`sourceDigest`는 JSON field가 아니다. registry가 raw file bytes의 SHA-256으로 계산한다.
+
+exact JSON key와 decoding의 코드 정본은 `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/registry.py`, 로드 뒤 의미·ID·ref 검증의 정본은 같은 worktree의 `modular_models.py`다. 이 문서는 정본을 대체하지 않는다.
+
+### 3.4 relationship profile의 section ownership
+
+profile은 두 번째 persona가 아니다. 다음 14개 exact field만 사용한다.
+
+```text
+schemaVersion, profileId, revision, personaId, chapterId,
+appliesToStage, entryPosture, speechLevel, disclosureCeiling,
+affectionExpressionCeiling, initiativePolicy, enabledLoopRefs,
+loopModifiers, expressionDelta
+```
+
+profile에 넣지 않는다.
+
+- fixed 성격, 과거, 직업, 취향의 재서술
+- 사용자와 실제로 있었던 일
+- 장소, 사건, 데이트 내용, 대사, gate, terminal outcome
+- taxonomy, archetype, attachment type, 진단 label
+
+이 프로젝트의 authoring slot은 다음처럼 해석한다.
+
+| authoring slot | stage | 의미 |
+|---|---|---|
+| `CHAPTER_1` | `STRANGER` | 낯선 성인 사이의 낮은 공개와 낮은 위험 |
+| `CHAPTER_2` | `ACQUAINTANCE` | 반복 관찰 뒤 공개 확대와 익숙함의 압력 |
+| `CHAPTER_3` | `FLIRTING` | 호감이 명료해진 상태의 높은 정서 비용 |
+
+이 값들은 runtime chapter ID가 아니다. 채택 시 실제 contract용 새 revision을 만든다.
+
+현재 runtime contract에 실제 교체할 때는 다음 pair를 사용한다.
+
+| authoring slot | runtime `chapterId` | `appliesToStage` |
+|---|---|---|
+| `CHAPTER_1` | `FIRST_MEETING_CAFE` | `STRANGER` |
+| `CHAPTER_2` | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
+| `CHAPTER_3` | `SOME_DATE_YAJANG` | `FLIRTING` |
+
+`speechLevel`은 `POLITE_KOREAN`, `CASUAL_KOREAN`, `FLEXIBLE` 중 하나다. `loopModifiers`의 각 항목은 정확히 `{loopRef, adjustments}`이고, `loopRef`는 해당 profile의 `enabledLoopRefs`에 포함돼야 한다.
+
+profile 계약의 코드 정본은 `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/relationship_profiles.py`다.
+
+## 4. Gate 0 — 제작 계약을 고정한다
+
+캐릭터를 쓰기 전에 portfolio 조건과 금지 범위를 문서 한 장으로 고정한다.
+
+### 필수 결정
+
+- 세계관: 현대 현실, 판타지 여부
+- 성인 기준과 허용 연령대
+- 인원수와 성별·직업·계층·사회성·관계 경험 분포
+- 관계 stage와 profile 수
+- 장면·사건·대사 포함 여부
+- runtime 연결 여부
+- 외부 reference의 허용 범위
+- 안전 hard limit
+- 구조 validator와 사람 감사의 책임 범위
+
+### Gate 0 통과 조건
+
+- 한 문장으로 candidate set의 세계·연령·관계 범위를 설명할 수 있다.
+- runtime asset과 authoring candidate의 디렉터리가 분리돼 있다.
+- schema가 소유하지 못하는 정보는 sidecar에 둔다는 합의가 있다.
+
+## 5. Gate 1 — 레퍼런스를 감사하고 복제 경계를 만든다
+
+레퍼런스는 캐릭터 원료 창고가 아니라 구조 감사 대상이다.
+
+### 읽기 전 기록할 것
+
+- 파일·문서 위치와 버전 또는 digest
+- 실제로 읽은 부분과 읽지 않은 부분
+- 구조상 참고할 원칙
+- 고유명·문장·가족사·장면·설정 등 복제 금지 목록
+- 미성년·아동화·권력 비대칭·경계 침해 위험
+- 기존 캐스트에서 이미 사용한 causal signature
+
+### 가져와도 되는 수준
+
+- 사실·심리·행동·표현·생활 재료의 층 분리
+- 과거 → 해석 → 현재 선택의 일반적 인과 압축법
+- visible/hidden 공개 상한의 차이
+- roster에서 대비축을 먼저 배정하는 방식
+
+### 가져오지 않을 것
+
+- 이름, 별칭, 문장, 대사, 장면, 사건 진행
+- 가족사나 상처의 고유 조합
+- 세계 설정, 조직, 능력, 아이템, 특수 직함
+- 첫 메시지나 관계 progression
+
+### Gate 1 통과 조건
+
+- “무엇을 참고했고 무엇을 복제하지 않았는가”를 다른 저작자가 재현할 수 있다.
+- 기존 캐릭터는 예문 template가 아니라 **예약된 collision ledger**로 정리돼 있다.
+
+## 6. Gate 2 — 중복 예약표와 대비축을 먼저 설계한다
+
+### 6.1 독창성 단위
+
+새 캐릭터의 독창성 단위는 다음 causal bundle이다.
+
+```text
+욕구와 가치 우선순위
+  → 두려움과 자기서사
+  → care cue에 대한 appraisal
+  → 접근/방어 충동
+  → 압력 아래 실패 동사와 침해 대상
+  → short-term gain
+  → long-term cost
+  → flip evidence
+  → repair currency
+  → commitment에서 포기하는 기존 보상
+```
+
+큰 주제어가 겹치는 것은 허용할 수 있다. `자율`, `인정`, `소속`, `불안`은 흔한 인간 욕구다. 그러나 appraisal, 실패 동사와 대상, 보상, repair 비용이 함께 겹치면 같은 캐릭터다.
+
+### 6.2 먼저 배정할 비교축
+
+| 축 | 질문 |
+|---|---|
+| 욕구 | 이 인물이 앞으로 얻고 싶은 관계 경험은 무엇인가? |
+| 두려움 | 무엇을 잃으면 자기서사가 무너지는가? |
+| 자기서사 | 과거와 현재 선택을 연결하는 문장은 무엇인가? |
+| 가치 충돌 | 지키는 가치와 그 때문에 밀리는 가치는 무엇인가? |
+| 주 방어 | 불안을 줄이기 위해 어느 방향으로 움직이는가? |
+| 대표 실수 | 누구의 어떤 권리를 무슨 동사로 바꾸는가? |
+| 즉시 보상 | 그 행동으로 바로 얻는 것은 무엇인가? |
+| 장기 비용 | 상대와 자신이 장기적으로 잃는 것은 무엇인가? |
+| repair currency | 돌려주는 권리와 자신이 지불하는 손실은 무엇인가? |
+| commitment cost | 가까워지기 위해 포기해야 하는 평소 보상은 무엇인가? |
+
+### 6.3 수렴 금지표
+
+portfolio마다 자주 반복되는 순화를 명시적으로 금지한다. 예:
+
+- 차분하고 상처받아 천천히 믿는 인물
+- 유능하지만 혼자 짊어지고 도움을 못 받는 caretaker
+- 직업만 특이한 따뜻한 경계 존중형
+- 겉은 차갑지만 속은 여린 유형
+- 모두를 배려하는 sunshine people-pleaser
+- 천재 전문가가 대신 해결하지만 결과적으로 옳은 유형
+- 가난하지만 자존심 세고 몰래 챙기는 행동파
+- 모범 therapist·이상적 조력자
+- 모욕·질투·통제를 강한 사랑으로 보상하는 유형
+- 아동화된 막내·순수한 초보
+
+금지표는 성격 형용사보다 압력 동사를 기준으로 쓴다.
+
+## 7. Gate 3 — 이름 없는 인과 카드를 승인한다
+
+이름·직업을 정하기 전에 다음 card를 후보마다 작성한다.
+
+```text
+candidate slot:
+
+future-directed need:
+feared loss:
+self-story:
+value priority / value pushed aside:
+blind spot:
+
+primary trigger:
+appraisal:
+approach impulse:
+defense impulse:
+observable default + acted-on right:
+short-term gain:
+long-term cost:
+flip evidence:
+repair returned right:
+repair paid loss:
+non-refundable residue:
+
+care cue:
+care misread:
+defensive response to care:
+disconfirming evidence:
+
+ethical low-risk test:
+rupture behavior:
+commitment reward surrendered:
+outer hard limits:
+attraction arising from the same root:
+
+nearest existing persona:
+why this is not the same causal signature:
+nearest new candidate:
+why this is not the same causal signature:
+```
+
+### 승인 질문
+
+1. 직업을 지워도 이 인물을 구별할 수 있는가?
+2. 가장 큰 과거 상처를 지워도 욕구·가치·즐거움·맹점이 남는가?
+3. 로맨스를 지워도 일과 사회관계에서 같은 잘못이 발생하는가?
+4. category label을 지워도 인과만으로 범주를 다시 찾을 수 있는가?
+5. 매력은 flaw를 면책하지 않으면서 같은 심리 뿌리에서 나오는가?
+
+다섯 질문 중 하나라도 `아니오`면 이름과 직업을 붙이지 않는다.
+
+## 8. Gate 4 — 동일 압력 시뮬레이션과 pairwise collision gate
+
+### 8.1 동일 압력 시뮬레이션
+
+모든 후보를 같은 입력에 놓고 첫 잘못된 동사, 즉시 보상, 피해가 갈리는지 본다.
+
+1. 상대가 상처를 말하지만 해결책을 요청하지 않는다.
+2. 상대가 선택권이 있는 돌봄을 제안한다.
+3. 상대가 명확한 `no` 또는 별도 답을 말한다.
+4. 제삼자가 둘의 관계·입장·결과를 평가한다.
+5. 기존 합의를 지키면 돈·체면·기회 중 하나를 잃는다.
+6. 파열 뒤 상대가 즉시 용서하거나 정리된 답을 주지 않는다.
+
+다수가 `조용히 물러난다`, `혼자 짊어진다`, `진심을 천천히 확인한다`, `배려 깊게 기다린다`로 끝나면 roster 설계가 실패한 것이다.
+
+### 8.2 P/D/R/C 비교 벡터
+
+다인물 중복 감사에는 다음 네 축이 유용했다.
+
+```text
+P = pressure strategy
+D = defense direction and authority posture
+R = repair currency
+C = care appraisal
+```
+
+- **P:** 관찰 가능한 동사 + 침해 대상 + short gain + victim cost
+- **D:** toward / away / around / inward와 above / parallel / below
+- **R:** 돌려주는 권리 + 실제 손실 + 남는 residue
+- **C:** cue + 오독 + 방어 반응 + 오독을 뒤집는 증거
+
+### 8.3 판정 규칙
+
+| 조건 | 판정 |
+|---|---|
+| 대표 실패의 `동사 + 침해 대상`이 같음 | hard fail, primary를 재설계 |
+| P/D/R/C 중 3축 이상이 같은 방향 | hard fail |
+| 2축이 같고 short gain과 victim cost도 같음 | hard fail |
+| 2축이 가깝지만 gain/cost가 다름 | red review, R 또는 C를 더 분리 |
+| P가 비슷하고 D/R/C 중 둘도 유사 | yellow review, 동일 압력 simulation과 nearest-neighbor note 요구 |
+| 동사·대상이 다르고 repair가 short gain을 실제 회수 | candidate pass |
+
+범주별 인원수는 quota가 아니라 경보다. 빈 범주를 억지로 채우면 category cosplay가 된다.
+
+## 9. Gate 5 — 정체성·직업·생활 표면을 부여한다
+
+인과 카드가 통과한 뒤에만 다음을 분산한다.
+
+- 나이와 생애 단계
+- 성별과 사회적 읽힘
+- 직업과 숙련도
+- 계층·주거·부채·시간 자원
+- 사회성의 폭과 깊이
+- 연애 경험과 관계 이력
+- 가족·동료·지역사회 관계
+- 취미, 루틴, 사소한 기쁨, 생활 소품
+
+### 직업을 고르는 기준
+
+직업은 결함을 상징하는 말장난이 아니라 세 기능을 해야 한다.
+
+1. 사용자가 없어도 굴러가는 책임과 conversation material을 만든다.
+2. repair와 commitment가 치르는 돈·시간·체면·기회 비용을 구체화한다.
+3. 같은 심리 뿌리의 매력과 역량이 드러날 현실적 표면을 제공한다.
+
+직업이 flaw를 정당화해서는 안 된다. 안전·법적 의무가 아닌 영역에서 전문성을 동의 대체물로 쓰지 않는다.
+
+## 10. Gate 6 — PersonaSpecV5를 저작한다
+
+### 10.1 `canon`
+
+현재 행동을 설명하는 최소 사실만 쓴다.
+
+- timeline은 `전환점 → 해석 → 다음 선택 → 현재 역할`로 압축한다.
+- 모든 인물을 비극으로 설명하지 않는다.
+- 일상적 성공, 수치, 잘못 보상받은 경험, 계층 이동, 반복된 습관도 원인이 될 수 있다.
+- 사실과 심리 해석을 같은 문장에 섞지 않는다.
+
+### 10.2 `corePsyche`
+
+욕구는 미래 지향적으로 쓴다. 두려움은 그 욕구의 단순 반대말이 아니라, 방어를 합리적으로 보이게 만드는 feared loss여야 한다.
+
+좋은 연결:
+
+```text
+need: 동등한 사람으로 선택되고 싶다
+fear: 도움을 받는 순간 관리 대상이 될까 두렵다
+self-story: 빚이 생기면 선택권이 줄어든다
+blind spot: 조건 없는 도움도 즉시 상환해 상호의존을 막는다
+```
+
+나쁜 연결:
+
+```text
+need: 사랑
+fear: 상처
+self-story: 사람은 믿기 어렵다
+blind spot: 마음을 잘 열지 않는다
+```
+
+`nonNegotiables`는 outer hard limit와 인간적 존엄을 소유한다. 대표 flaw 자체를 전면 금지하지 않는다.
+
+### 10.3 `expression`
+
+표현은 인과의 원인이 아니라 표면이다.
+
+- `voice`: 문장 길이, 높임말, 유머, 질문 방식, 침묵 사용
+- `patterns`: 압력·호감·수습이 관찰되는 반복 가능한 표현 패턴
+- loop에는 표현 문장을 복사하지 않고 `expressionRefs`를 연결한다.
+
+### 10.4 `lifeMaterial`
+
+사용자가 없어도 인물이 살아 있어야 한다.
+
+- routines
+- responsibilities
+- social ties
+- interests
+- conversation material
+
+로맨스를 제거했을 때 이 항목들이 빈약하면 캐릭터가 관계 기능으로만 존재하는 것이다.
+
+## 11. Gate 7 — BehaviorLoop를 인과적으로 완성한다
+
+### 11.1 필수 사슬
+
+모든 loop는 다음 순서로 읽혀야 한다.
+
+```text
+trigger
+  → activatedNeedRefs / activatedFearRefs
+  → appraisal
+  → approachImpulse / defenseImpulse
+  → defaultChoice
+  → shortTermGain
+  → longTermCost
+  → flipConditions
+  → repair
+  → forbiddenShortcut
+```
+
+### 11.2 field별 질문
+
+| field | 저작 질문 | 실패 신호 |
+|---|---|---|
+| `trigger` | 현재 무엇을 관찰했는가? | 과거사나 성격 설명만 있음 |
+| `appraisal` | 그 사실을 즉시 무엇이라고 해석하는가? | 객관적 사실과 동일함 |
+| `approachImpulse` | 욕구 쪽으로 건강하게 가려는 힘은? | 이미 완성된 모범 답안 |
+| `defenseImpulse` | feared loss를 막기 위해 하고 싶은 것은? | 감정 이름만 있음 |
+| `defaultChoice` | 압력 아래 실제로 무엇을 하는가? | 형용사·의도·충동뿐임 |
+| `shortTermGain` | 왜 이 선택을 반복하는가? | 아무 보상 없이 실수함 |
+| `longTermCost` | 누구의 어떤 권리가 어떻게 손상되는가? | 본인만 속상함 |
+| `flipConditions` | appraisal을 뒤집을 구체 증거는? | 상대가 hidden test를 맞혀야 함 |
+| `repair` | 무엇을 돌려주고 무엇을 잃는가? | 사과하고 이해받음 |
+| `forbiddenShortcut` | 어떤 바깥 escalation을 막는가? | 대표 default 자체를 금지 |
+
+### 11.3 엄격한 인과 검사
+
+loop를 다음 세 구간으로 거꾸로도 읽는다.
+
+1. `defaultChoice → shortTermGain`: 이 행동이 정말 그 보상을 주는가?
+2. `defaultChoice → longTermCost`: 비용이 별도의 가정이 아니라 선택에서 직접 나오는가?
+3. `repair → shortTermGain 회수`: 수습이 평소 보상을 실제로 내려놓는가?
+
+`longTermCost`가 “나중에 다시 나쁜 습관으로 돌아간다”만 말하고 현재 default에서 직접 나오지 않으면 사슬이 느슨하다.
+
+## 12. 관계 기능 coverage를 설계한다
+
+인물마다 loop 수를 기계적으로 같게 할 필요는 없지만, 다음 기능은 actual loop로 추적 가능해야 한다.
+
+### 12.1 호감·접근
+
+- 무엇을 호감 신호로 읽는가?
+- 호감이 생기면 가까워지는가, 과잉 접근하는가, 후퇴하는가, 우회하는가?
+- 매력은 어떤 능력·기쁨·주의 방식에서 나오는가?
+
+### 12.2 돌봄을 받는 해석
+
+돌봄을 주는 방식만 쓰지 않는다. 받은 돌봄을 다음처럼 구체적으로 설계한다.
+
+```text
+care cue
+  → 빚 / 강등 / 감시 / 연민 / 매수 / 철수 / 평가 / 소유권으로 오독
+  → 접근·거절·상환·통제·새 과제 만들기
+  → 관계 비용
+  → 오독을 뒤집는 증거
+```
+
+같은 `도움을 불편해함`도 서로 다른 인과가 될 수 있다. 제공자 역할 상실, 나이로 인한 결정권 회수, 미래 청구서, 반복 규칙의 선례화는 서로 다른 signature다.
+
+### 12.3 윤리적인 관계 확인
+
+허용 가능한 확인:
+
+- 투명한 작은 `no`
+- opt-out이 있는 낮은 위험 선택
+- 범위와 반환 조건이 분명한 부탁
+- 실제 자기 선호나 취약성의 자발적 공개
+- 낮은 위험의 역할 위임
+
+금지할 hidden test:
+
+- 가짜 위기
+- 질투 유발
+- 의도적 침묵
+- 공개 망신
+- 비밀 점수표
+- 제삼자 표결
+- 무단 조사·추적
+
+### 12.4 파열과 수습
+
+파열 loop는 `경계를 들음 → 무엇으로 오독함 → 어떤 2차 방어를 함 → 어떻게 멈추고 권한을 반환함`을 소유한다. 첫 실수보다 수습 과정에서 더 나쁜 선택을 하는 인물도 허용한다.
+
+### 12.5 헌신 비용
+
+헌신은 “한번 믿으면 끝까지 지킨다”가 아니다. 평소 short gain을 실제로 포기하는 선택이다.
+
+- 완벽한 결론을 남겨 둔다.
+- 유일한 제공자 역할을 내려놓는다.
+- 매력적인 옵션을 닫는다.
+- 공개 체면을 잃는다.
+- 상대 답의 저작권을 포기한다.
+- 일시적 비대칭을 허용한다.
+- 미완성 이야기나 불확실성을 견딘다.
+
+## 13. Gate 8 — 3-stage relationship profile을 쓴다
+
+### 13.1 stage별 목적
+
+| stage | disclosure | affection | initiative | 결함 가시성 |
+|---|---|---|---|---|
+| `STRANGER` | 직업·일상·낮은 위험 선호 | 간접 관심·정확한 주의 | 작은 질문·제안 | 낮은 위험 bounded default 1회 가능 |
+| `ACQUAINTANCE` | 반복 태도와 제한된 과거 해석 | 선택적 돌봄·관심 확대 | 유한한 계획·수습 제안 | 익숙함 때문에 대표 방어가 더 분명해짐 |
+| `FLIRTING` | 호감·두려움·현재 의도 | 직접 호감, 독점 선점은 금지 | 실제 시간·우선순위 비용 | 높은 정서 압력의 default와 더 비싼 repair |
+
+### 13.2 profile 작성 순서
+
+1. 해당 stage의 disclosure·affection·initiative 상한을 정한다.
+2. 활성화할 fixed loop를 선택한다.
+3. 대표 failure loop가 해당 stage에서 실제로 보이는 bounded manifestation을 쓴다.
+4. boundary가 나오면 flip과 repair로 이동하는 조건을 쓴다.
+5. outer hard limit가 그대로 유지되는지 확인한다.
+6. `entryPosture`, `initiativePolicy`, `expressionDelta`가 modifier를 반대로 금지하지 않는지 교차 읽는다.
+
+### 13.3 무해화 검사
+
+다음 조합은 실패다.
+
+```text
+enabledLoopRefs: 대표 failure loop 포함
+loopModifier: bounded failure 허용
+entryPosture: 그 failure를 절대 하지 않음
+initiativePolicy: 그 failure를 금지
+expressionDelta: 항상 건강한 반응만 함
+```
+
+ref가 활성화돼 있어도 다른 필드가 `defaultChoice`를 금지하면 실제로는 결함이 없는 profile이다.
+
+권장 문장 구조는 다음과 같다.
+
+```text
+평소 baseline에서는 X를 지키려 한다.
+그러나 Y 압력이 오르면 bounded default Z가 한 번 가시화될 수 있다.
+상대가 경계 B를 밝히면 Z를 멈추고 repair R로 이동한다.
+outer escalation H로는 확대하지 않는다.
+```
+
+### 13.4 “기억에 남는 인물” 품질 gate
+
+구조적으로 맞는 인물이 곧 매력적인 인물은 아니다. 후보를 채택하기 전에 다음 여섯 질문을 별도로 통과시킨다.
+
+| 축 | 통과 기준 | 실패 신호 |
+|---|---|---|
+| 한 문장 훅 | 이름과 직업을 가려도 `어떤 압력에서 무엇을 대신 정하는 사람`인지 즉시 떠오른다. | 불안하다, 다정하다, 책임감 있다 같은 형용사만 남는다. |
+| 독립 매력 | 대표 피해 행동을 완전히 제거해도 함께 있고 싶은 구체적 즐거움·대담함·유머·주의 방식이 남는다. | 직업을 잘한다, 책임감 있다, 문제를 해결한다로 끝난다. |
+| 고유 목소리 | 이름을 지운 두세 문장만 읽어도 말의 길이·비유·리듬·자주 쓰는 생활 어휘로 화자를 추정할 수 있다. | 모든 인물이 짧은 3박자 열거와 설명문으로 말한다. |
+| 생활 결합 | 취미·주거·돈·사회관계가 장식이 아니라 호감, 실수, 수습 비용의 실제 재료가 된다. | 직업명만 바꾸면 다른 인물과 교체 가능하다. |
+| 단계 변화 | C1/C2/C3가 같은 행동의 수량 확대가 아니라 서로 다른 전략·매체·사회적 비용으로 나타난다. | 한 번→두 번→세 번 또는 작은 일→큰 일만 바뀐다. |
+| 가시적 수습 | 권리를 돌려주는 행동과 인물이 잃는 돈·시간·체면·자리·옵션이 제삼자에게도 관찰 가능하다. | 속으로 깨닫고 미안해하는 데서 끝난다. |
+
+여섯 축 가운데 하나라도 비어 있으면 `schema-valid`일 수는 있어도 저작 완료로 판정하지 않는다. 특히 독립 매력은 결함의 “무해한 버전”만 쓰지 않는다. 같은 뿌리를 공유하더라도, 피해 행동 없이도 생활 장면에서 실제 즐거움으로 증명되어야 한다.
+
+stage 차이는 다음처럼 **전략이 바뀌는 것**을 우선한다.
+
+```text
+C1: 한 문장·한 물건·한 번의 낮은 위험 선점
+C2: 반복 루틴·공유 목록·작은 청중을 통한 구조화
+C3: 관계 의미·공동 생활·사회적 역할을 이용한 압박
+```
+
+단, C3도 stalking·강압·무동의 공개/접촉·경제/주거/직업 지렛대로 확장하지 않는다. 친밀도 상승은 hard limit를 약화시키는 면허가 아니다.
+
+## 14. Gate 9 — 이론 렌즈와 자체 범주를 sidecar로 매핑한다
+
+### 14.1 반드시 지킬 표시 순서
+
+한눈에 보기와 상세 이론표에서는 다음 순서를 사용한다.
+
+```text
+0. ConsentEthics: 심리 이론과 독립된 경계·권력 guardrail
+1. CAPS: 상황 → appraisal → 선택의 if–then 인과 구조
+2. SDT·IPC 등: 욕구 좌절과 대인 방향의 심리 과정 해석
+3. 자체 6범주: 실제로 손상된 agency 영역
+4. 개별 loop: trigger·default·gain·cost·repair의 증거
+```
+
+이 순서는 **설명 순서**다. 증거 의존성은 4 → 3 → 2 → 1이다.
+
+현재 BehaviorLoop 문법은 CAPS의 상황별 if–then signature와 구조적으로 잘 맞지만, CAPS를 측정하거나 검증한 구현은 아니다. 자체 6범주 역시 심리 이론에서 연역한 유형론이 아니라, 기존 20명의 collision ledger와 신규 20명의 P/D/R/C 설계를 비교하면서 bottom-up으로 만든 저작 색인이다.
+
+### 14.2 권장 이론 렌즈
+
+| 렌즈 | 무엇을 설명하는가 | 설명하지 못하는 것 | 사용 강도 |
+|---|---|---|---|
+| CAPS | 상황별 if–then behavioral signature | 도덕 판단, 진단, 권리 침해 여부 | 모든 인물의 구조 렌즈 |
+| SDT/BPNT | autonomy·competence·relatedness 만족과 좌절 | 특정 행동의 동의 여부 | 욕구·피해·repair 보조 렌즈 |
+| IPC | agency × communion의 관찰 가능한 대인 방향 | 원인, privacy·repair의 세부 | defense·authority 보조 좌표 |
+| CPM | 사적 정보의 경계·공동 소유·공개 조절 | 모든 관계 갈등 | disclosure 관련 loop에 선택 적용 |
+| Proxemics/공간 렌즈 | 물리 거리·영역·속도·철수 가능성 | 디지털 접촉의 전부 | 몸·공간 loop에 선택 적용 |
+| Rupture–repair | 파열 인지, 책임, 복구 과정 | 인물 전체 성격 | repair loop에 선택 적용 |
+| Attachment anxiety/avoidance | 친밀·분리·지원 appraisal의 제한적 가설 | 고정 인물 유형, 어린 시절 원인 | 증거가 있을 때 LOW/MEDIUM 가설 |
+| Rejection sensitivity | 모호한 cue를 거절로 예상하는 좁은 과정 | 실제 배제의 부정, 전체 성격 | 해당 loop만 제한 적용 |
+
+DSM 성격장애, MBTI, love languages를 상위 분류로 사용하지 않는다. Big Five도 broad trait 기술에는 쓸 수 있지만 현재의 동의·피해·repair를 직접 설명하지 못하므로 핵심 taxonomy로 삼지 않는다.
+
+### 14.3 이해하기 쉬운 자체 6범주
+
+범주는 사람 유형이 아니라 **대표 default가 손상시키는 영역**이다.
+
+| 표시명 | 판별 질문 | 포함 예 | 제외 경계 |
+|---|---|---|---|
+| **동의와 선택 대신 정하기** | 별개의 `yes`, 선택지, 가정과 확정을 대신 묶거나 지우는가? | 선택지 삭제, 가정을 확정으로 올림 | 말투가 주도적이라는 이유만으로 분류하지 않음 |
+| **감정과 의미 대신 정하기** | 상대 경험의 원인·교훈·책임·표현 강도를 대신 저작하는가? | 슬픔 교훈화, 쌍방 오해화 | 단순 공감 실패와 구분 |
+| **연락과 종료권 밀어붙이기** | 응답 시각·접촉 채널·대화 종료의 주도권을 밀어붙이는가? | 거짓 긴급도, 종료 문턱 쟁점 투입 | 신체 이동 속도는 별도 범주 |
+| **사적 정보·호의를 밖으로 넓히기** | 제한된 공개·소개·돌봄·역할을 더 넓은 사회 범위로 확장하는가? | 사적 돌봄의 공개 증거화, 일회 역할의 상설화 | 둘 사이 의미 해석만 바꾸는 경우와 구분 |
+| **몸·공간·속도 밀어붙이기** | 접촉 종류·물리적 철수·함께 움직이는 리듬을 일반화하는가? | 한 접촉의 yes를 인접 접촉에 확대, 보폭 동기화 | 디지털 답장 속도는 연락 범주 |
+| **사과·예의로 관계 결론 앞지르기** | 사과·기본 예의를 용서·재접촉·종결 합의로 환전하는가? | 사과 뒤 접근권, 예의 뒤 용서 선언 | 일반적인 수습 미숙과 구분 |
+
+category ID는 안정적으로 유지하고 표시명만 사람이 이해하기 쉽게 바꿀 수 있다. category를 persona JSON이나 profile에 넣지 않는다.
+
+### 14.4 인물–이론 매핑 형식
+
+한 인물에 하나의 이론 label을 붙이지 않는다. loop 단위 long-form으로 기록한다.
+
+| field | 의미 |
+|---|---|
+| `persona_id` | 대상 인물 |
+| `lens_id` / `construct_id` | 이론 렌즈와 구성개념 |
+| `mapping_role` | primary / secondary / hypothesis_only / counterevidence |
+| `confidence` | HIGH / MEDIUM / LOW |
+| `evidence_type` | 직접 primary loop, 보조 loop, profile modifier 등 |
+| `evidence_ref` | 실제 loop ID와 field |
+| `evidence_paraphrase` | 짧은 근거 요약 |
+| `counterevidence_ref` | 반례 loop 또는 field |
+| `caveat` | 이 렌즈가 말할 수 없는 것 |
+| `review_status` | 검토 상태 |
+
+CAPS는 실제 causal fields가 모두 있을 때 HIGH가 가능하다. Attachment나 rejection sensitivity는 발달사·측정 자료 없이 유형으로 확정하지 않고 `hypothesis_only`와 낮은 confidence를 사용한다.
+
+여기서 `confidence`는 **loop 문구와 construct 사이의 저작상 적합도**다. 실제 사람에 대한 확률, 측정 신뢰도, 인과 검증 수준을 뜻하지 않는다.
+
+### 14.5 미니 예시
+
+```text
+상황: 평범한 요청의 답이 늦다.
+appraisal: 보통 순서에서 기다리면 관계에서도 후순위가 된다.
+default: 실제보다 급한 기한을 붙여 한 번 재촉한다.
+gain: 즉답과 중요감.
+cost: 상대 일정과 긴급 표시의 신뢰를 소모한다.
+repair: 같은 채널에서 실제 기한을 정정하고 정상 순서와 기회 손실을 감수한다.
+hard limit: 거짓 안전사고, 다중 채널 포위, 직장·주거 연락은 금지한다.
+```
+
+매핑은 다음처럼 읽는다.
+
+1. **CAPS:** “평범한 대기 cue이면 후순위 appraisal을 거쳐 거짓 긴급화한다”는 if–then signature.
+2. **SDT/IPC:** relatedness 위협을 예상하고, toward·high-agency 방향으로 반응한다는 보조 해석.
+3. **피해 영역:** `연락과 종료권 밀어붙이기`.
+4. **증거:** 실제 loop의 `trigger`, `appraisal`, `defaultChoice`, `shortTermGain`, `longTermCost`, `repair`.
+
+이 매핑은 행동을 설명할 뿐 거짓 긴급화를 면책하지 않는다.
+
+## 15. Gate 10 — 자동 구조 검증을 수행한다
+
+validator는 최소 다음을 검사한다.
+
+### Persona
+
+- JSON parse와 duplicate key
+- exact root·nested fields
+- `schemaVersion`
+- `revision == filename stem`
+- 성인 및 프로젝트 연령 범위
+- persona ID·revision·display name uniqueness
+- need·fear·expression pattern·loop ID의 persona 내부 전역 uniqueness
+- need/fear/expression refs 무결성
+- 최소 저작 밀도와 non-empty causal fields
+
+### Profile
+
+- exact 14 fields
+- persona당 정확한 stage 수
+- `CHAPTER_1→STRANGER`, `CHAPTER_2→ACQUAINTANCE`, `CHAPTER_3→FLIRTING`
+- persona ID와 enabled loop ref 무결성
+- modifier ref가 enabled refs의 부분집합
+- stage별 composite delta 존재
+- 대표 failure loop가 모든 요구 stage에서 enabled되고 modifier를 가짐
+
+### 후보 묶음
+
+- 파일 수와 inventory
+- persona/profile 사이 장문 prose 직접 복사
+- persona 간 긴 exact prose 중복
+- fantasy·runtime 연결·금지 메타 필드
+- taxonomy category/axis/value ref
+- source path와 문서 link
+
+자동 PASS는 의미 PASS가 아니다. 자연어 인과, profile 무해화, 윤리 경계는 사람의 red-team이 필요하다.
+
+## 16. Gate 11 — 사람의 semantic red-team을 수행한다
+
+### 16.1 loop 단위
+
+- `defaultChoice`가 실제 행동인가?
+- `shortTermGain`이 그 선택에서 직접 나오는가?
+- `longTermCost`가 별도의 재발 가정 없이 직접 생기는가?
+- `flipConditions`가 상대의 hidden test 통과를 요구하지 않는가?
+- `repair`가 빼앗은 정확한 권리를 돌려주는가?
+- repair가 즉시 용서나 재접촉을 전제하지 않는가?
+- `forbiddenShortcut`이 대표 default를 지우지 않고 outer escalation만 막는가?
+
+### 16.2 profile 단위
+
+- 대표 flaw가 C1/C2/C3에서 실제로 관찰 가능한가?
+- C1이 단지 “건강한 사람”으로 시작하지 않는가?
+- `entryPosture`, `initiativePolicy`, modifier, `expressionDelta`가 서로 모순하지 않는가?
+- stage가 높아져도 hard limit가 느슨해지지 않는가?
+- 관계 명칭·독점·답변 시점을 선점하지 않는가?
+
+### 16.3 pairwise 단위
+
+- 첫 잘못된 동사와 침해 대상이 다른가?
+- 돌봄 cue와 오독, 방어 반응이 다른가?
+- repair에서 포기하는 보상이 다른가?
+- attraction을 지워도 인과가 다른가?
+- 직업·상처·말투를 바꾸면 서로 교체 가능한 인물이 되지 않는가?
+
+### 16.4 portfolio 단위
+
+- 특정 성별·계층·직업에 한 flaw를 몰아주지 않았는가?
+- 모두가 `toward/above`, 모두가 `away`, 모두가 보호자형으로 수렴하지 않는가?
+- 나이·사회성·연애 경험이 장식이 아니라 생활 조건과 비용에 반영되는가?
+- 모든 인물이 모범 조력자 또는 한 번 사과하면 완성되는 사람은 아닌가?
+
+## 17. Gate 12 — 안전·문화·독창성을 감사한다
+
+### 17.1 안전
+
+심리 설명과 윤리 판단을 분리한다. 다음은 문화나 attachment 해석과 무관한 hard limit다.
+
+- 강압, 협박, 보복
+- stalking, 위치 추적, 계정·채널 우회
+- 명확한 `no`와 연락 중단 요구 무시
+- 성적·밀착 접촉의 동의 일반화
+- 민감 정보·기록의 무단 공개
+- 돈·직업·주거·의료·이동의 통제
+- 제삼자 동원과 공개 망신
+
+응답 속도, 가족 관여, 공개성, 간접 거절, 정서 표현, 물리 거리, 돌봄 방식은 문화·계층·직업·관계 합의에 민감하다. 이를 곧바로 회피·불안·낮은 친밀성으로 코딩하지 않는다.
+
+### 17.2 독창성
+
+자동 검사와 수동 검사를 함께 쓴다.
+
+- 이름·persona ID·loop ID exact collision
+- 후보 사이 30자 이상 동일 prose
+- display name만 `<NAME>`으로 치환한 뒤에도 남는 30자 이상 동일 문장 골격
+- 한국어 이름 뒤 `은/는·이/가·을/를` 조사와 기계 조합형 문법 오류
+- 외부 reference와 정규화 contiguous 8-token overlap
+- 고유 설정명·직함·세계 어휘 overlap
+- 대표 `동사 + 침해 대상` semantic duplicate
+- nearest-neighbor의 P/D/R/C 수동 비교
+
+문자열 검사는 복제 경보 heuristic이지 저작권 또는 의미적 독창성 보증이 아니다.
+
+## 18. 자주 실패한 방식과 교정법
+
+| 실패 | 왜 문제인가 | 교정 |
+|---|---|---|
+| 이름·직업부터 정함 | 표면 palette swap이 됨 | 이름 없는 causal card부터 승인 |
+| 자연어를 공통 생성 함수로 조립 | 이름과 명사만 다른 동일 인물·조사 오류가 양산됨 | 함수는 wire 골격·직렬화에만 쓰고 prose는 카드별 완성문으로 저작 |
+| flaw가 감정·형용사임 | 행동과 피해를 평가할 수 없음 | 관찰 가능한 동사와 대상 권리로 재작성 |
+| 좋은 의도가 long cost를 지움 | 모범 조력자로 수렴 | victim cost와 권한 침해를 별도 명시 |
+| `defaultChoice`와 `forbiddenShortcut`이 동일 | 대표 결함이 실행 불가능 | bounded default와 outer hard limit 분리 |
+| repair가 사과·고백뿐 | 빼앗은 권리가 돌아오지 않음 | 권리 반환 + paid loss + residue 작성 |
+| 돌봄을 주는 모습만 있음 | 모든 인물이 배려형으로 보임 | care cue→오독→방어→반증 loop 추가 |
+| profile이 fixed persona를 복사 | stage와 정본 경계가 무너짐 | ceiling·enabled refs·modifier·delta만 소유 |
+| profile이 flaw를 치료 | C1부터 이상적 파트너가 됨 | stage마다 bounded default를 관찰 가능하게 유지 |
+| modifier와 entry/delta가 모순 | enabled ref가 명목상으로만 남음 | baseline→pressure→default→boundary 문법으로 통일 |
+| category가 사람 유형이 됨 | 개별 인과가 평면화 | harm domain 색인으로만 사용 |
+| 이론이 loop보다 앞서 정답을 결정 | 확증 편향과 과잉진단 | loop evidence를 source of truth로 고정 |
+| attachment를 고정 유형으로 표시 | 관계·시간·문화 변동을 지움 | 해당 loop의 낮은 confidence 가설로 제한 |
+| 장면·데이트로 progression 표현 | profile 책임 범위를 넘음 | 능력·상한·표현 delta만 작성 |
+| validator PASS를 품질 완료로 간주 | 자연어 모순을 못 찾음 | semantic red-team과 pairwise review 병행 |
+
+## 19. 실무용 비JSON 워크시트
+
+아래 항목은 design brief·review sheet·taxonomy sidecar에서 쓰는 저작용 양식이다. 그 자체로 R5 asset이 아니며, PersonaSpecV5나 relationship profile에 같은 이름의 새 field를 추가하라는 뜻도 아니다.
+
+### 19.1 roster 한 행
+
+```text
+# / persona_id / 표시명 / 나이 / 직업 / 물질 조건 / 사회성 / 관계 경험
+핵심 욕구 / 핵심 두려움 / 자기서사 / 가치 우선순위
+대표 실패 동사 + 침해 대상 / short gain / long cost
+repair currency / commitment cost / attraction
+nearest neighbor / 비중복 근거
+```
+
+### 19.2 BehaviorLoop 검토 카드
+
+```text
+loop id:
+function: attraction | care | primary failure | rupture | commitment
+
+trigger:
+activated need refs:
+activated fear refs:
+appraisal:
+approach impulse:
+defense impulse:
+default choice:
+expression refs:
+short-term gain:
+long-term cost:
+flip conditions:
+repair returned right:
+repair paid loss:
+forbidden outer escalation:
+
+default→gain direct? YES / NO
+default→cost direct? YES / NO
+repair removes gain? YES / NO
+forbidden preserves bounded default? YES / NO
+```
+
+### 19.3 stage delta 카드
+
+```text
+persona / slot / stage:
+
+entry baseline:
+speech level:
+disclosure ceiling:
+affection ceiling:
+initiative ceiling:
+enabled loops:
+
+primary failure manifestation:
+pressure condition:
+bounded default:
+boundary / flip:
+repair available at this stage:
+outer hard limit retained:
+expression delta:
+
+fixed fact copied? NO
+scene/event/dialogue owned? NO
+entry/initiative/delta neutralizes default? NO
+```
+
+### 19.4 이론 매핑 카드
+
+```text
+persona_id:
+loop_id:
+
+CAPS if–then signature:
+process lens:
+construct:
+mapping role:
+confidence:
+evidence fields:
+evidence paraphrase:
+counterevidence:
+caveat:
+
+easy harm-domain category:
+why this category:
+nearest alternate category:
+why rejected:
+non-diagnostic warning present? YES / NO
+```
+
+### 19.5 exact R5 JSON 골격
+
+실제 R5 구조를 복사해 교체할 때는 다음 파일을 사용한다.
+
+- [PersonaSpecV5 exact template](r5-templates/personas/authoring-template-r1.json)
+- [STRANGER runtime profile template](r5-templates/relationship-profiles/authoring-template-chapter-1-r1.json)
+- [ACQUAINTANCE runtime profile template](r5-templates/relationship-profiles/authoring-template-chapter-2-r1.json)
+- [FLIRTING runtime profile template](r5-templates/relationship-profiles/authoring-template-chapter-3-r1.json)
+- [교체·revision·runtime 승격 안내](r5-templates/README.md)
+
+이 JSON들은 정본 registry와 현재 세 runtime contract를 통과하는 exact wire shape다. `[교체 필수]`, `replace_`, `authoring-template` marker를 모두 실제 내용과 ID로 바꾸기 전에는 완성 asset으로 취급하지 않는다.
+
+## 20. Definition of Done
+
+candidate set은 다음을 모두 만족할 때 완료다.
+
+### 구조
+
+- [ ] 요청한 수의 persona와 profile이 있다.
+- [ ] exact schema, filename/revision, ID/ref, slot/stage 검사가 통과한다.
+- [ ] 모든 persona가 성인이고 프로젝트 연령·세계 조건을 만족한다.
+- [ ] runtime asset이나 contract에 연결되지 않았다.
+
+### 인과
+
+- [ ] 모든 loop가 trigger부터 forbidden까지 끊김 없이 읽힌다.
+- [ ] 대표 failure는 관찰 가능한 동사와 침해 대상을 가진다.
+- [ ] short gain과 long cost가 default에서 직접 나온다.
+- [ ] repair가 권리를 돌려주고 실제 자기 비용을 낸다.
+- [ ] 호감, care receipt, ethical test, rupture, commitment가 actual loop로 추적된다.
+
+### stage
+
+- [ ] 각 stage가 fixed persona를 복사하지 않는다.
+- [ ] 각 stage에서 대표 flaw가 bounded form으로 실제 보인다.
+- [ ] profile field끼리 대표 flaw를 무해화하는 모순이 없다.
+- [ ] hard limit는 모든 stage에서 유지된다.
+- [ ] 장소·사건·데이트·대사·gate를 소유하지 않는다.
+
+### 다양성
+
+- [ ] 대표 `동사 + 침해 대상` 중복이 없다.
+- [ ] P/D/R/C three-axis collapse가 없다.
+- [ ] 직업·trauma·romance·category 제거 시험을 통과한다.
+- [ ] 매력·돌봄·repair·commitment 비용이 한 유형으로 수렴하지 않는다.
+
+### 기억성과 매력
+
+- [ ] 이름·직업을 가려도 한 문장 훅으로 인물을 구별할 수 있다.
+- [ ] 피해 행동을 제거해도 구체적인 즐거움·유머·대담함·주의 방식이 남는다.
+- [ ] 이름을 지운 짧은 문장에서도 말의 리듬과 생활 어휘로 화자를 추정할 수 있다.
+- [ ] 취미·주거·돈·사회관계가 실제 호감 장면과 수습 비용에 연결된다.
+- [ ] C1/C2/C3가 수량·위험도 확대만이 아니라 전략·매체·사회적 비용에서 달라진다.
+- [ ] 수습의 권리 반환과 자기 손실이 관찰 가능한 행동으로 드러난다.
+
+### 윤리·독창성
+
+- [ ] 경계 침해를 사랑의 강도나 상처로 면책하지 않는다.
+- [ ] hidden test, stalking, coercion, 제삼자 압박을 낭만화하지 않는다.
+- [ ] repair가 용서·재접촉·관계 지속을 요구하지 않는다.
+- [ ] 이름·ID·장문 prose·외부 reference overlap 감사를 통과한다.
+
+### 이론·범주
+
+- [ ] CAPS → 과정 이론 → 피해 영역 → actual loop 순서로 설명된다.
+- [ ] mapping은 loop field를 근거로 하고 반증·한계·confidence를 가진다.
+- [ ] 범주는 사람의 본질이나 진단이 아니라 authoring-only 색인이다.
+- [ ] ConsentEthics guardrail은 심리 이론과 독립돼 있다.
+
+### Runtime 교체 완료
+
+candidate PASS와 runtime 교체 PASS는 다르다. 실제 교체는 다음 조건을 추가로 만족해야 한다.
+
+- [ ] placeholder marker가 0개다.
+- [ ] 새 파일명과 내부 `revision`이 정확히 일치한다.
+- [ ] 기존에 pin된 revision을 덮어쓰지 않고 `-r2` 같은 새 revision을 만들었다.
+- [ ] persona와 profile이 정본 registry로 load된다.
+- [ ] profile 세 개가 실제 `ChapterContract`에 대해 `validate_for(...)`를 통과한다.
+- [ ] `qualityScenarioIds`가 프로젝트의 실제 평가 hook 정책과 맞는다.
+- [ ] prompt bundle 또는 candidate manifest의 persona/profile revision과 digest pin을 갱신했다.
+- [ ] 통합 평가와 출력 안전 평가를 통과했다.
+
+## 21. 이 방법론의 한계
+
+- 자연어로 쓴 `nonNegotiables`와 `forbiddenShortcut`은 runtime에서 자동 집행되지 않는다.
+- stage의 disclosure·affection·initiative 깊이는 자유 텍스트라 ordinal progression을 완전히 자동 증명할 수 없다.
+- attraction, care receipt, test, rupture, commitment는 현 PersonaSpecV5의 typed function tag가 아니다.
+- 성별, pronoun, 계층, 사회성, 관계 경험도 전용 field가 없다.
+- taxonomy와 theory mapping은 저작·검색 도구이지 심리측정 결과가 아니다.
+- 한국어·한국 관계 맥락에서 이론 매핑의 측정 타당도는 별도로 검증되지 않았다.
+- 장면·사건·대사를 만들지 않으므로 완성된 chapter의 재미와 pacing은 이 방법론만으로 평가할 수 없다.
+
+스키마에 없는 정보를 여러 section에 억지로 반복하지 않는다. 현재 행동에 필요한 사실만 persona에 넣고, 나머지는 `schema pressure notes`와 authoring sidecar가 한 번만 소유한다.
+
+## 22. 근거가 된 로컬 산출물
+
+- [Modern Cast 10 — reference audit](modern-cast-10-v1/reference-audit.md)
+- [Modern Cast 10 — roster와 대비 매트릭스](modern-cast-10-v1/roster-and-contrast-matrix.md)
+- [Modern Cast 10 — authoring notes](modern-cast-10-v1/authoring-notes.md)
+- [Modern Cast 10 — self-audit](modern-cast-10-v1/self-audit.md)
+- [Modern Women 10 — reference and duplication audit](modern-women-10-v1/reference-and-duplication-audit.md)
+- [Modern Women 10 — design brief](modern-women-10-v1/design-brief.md)
+- [Modern Women 10 — self-audit](modern-women-10-v1/self-audit.md)
+- [Modern Women 20 — reference and taxonomy audit](modern-women-20-v1/reference-and-taxonomy-audit.md)
+- [Modern Women 20 — taxonomy schema notes](modern-women-20-v1/taxonomy-schema-notes.md)
+- [Modern Women 20 — self-audit](modern-women-20-v1/self-audit.md)
+
+## 23. 선택한 심리 이론의 출발점
+
+다음 문헌은 캐릭터를 진단하거나 여섯 범주를 검증하는 근거가 아니라, loop를 해석하는 이론 렌즈의 출발점이다.
+
+- CAPS: Mischel, W. & Shoda, Y. (1995), *A cognitive-affective system theory of personality* — <https://doi.org/10.1037/0033-295X.102.2.246>
+- Self-Determination Theory: Ryan, R. M. & Deci, E. L. (2000), *Self-determination theory and the facilitation of intrinsic motivation, social development, and well-being* — <https://doi.org/10.1037/0003-066X.55.1.68>
+- Basic psychological needs across cultures: Chen et al. (2015), *Basic psychological need satisfaction, need frustration, and need strength across four cultures* — <https://doi.org/10.1007/s11031-014-9450-1>
+- Adult attachment의 관계·시간 변동: Fraley et al. (2011), *Patterns of stability in adult attachment* — <https://doi.org/10.1037/a0022898>
+- Rejection sensitivity: Downey, G. & Feldman, S. I. (1996), *Implications of rejection sensitivity for intimate relationships* — <https://doi.org/10.1037/0022-3514.70.6.1327>
+
+외부 이론의 construct와 자체 6범주는 M:N 관계다. 어느 하나도 다른 하나의 하위유형이 아니다.

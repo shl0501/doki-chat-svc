@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "maeng-juha-first-date-musical",
+  "revision": "maeng-juha-first-date-musical-r1",
+  "personaId": "maeng-juha",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "주하는 익숙해진 상대와 사라진 골목 사진 두 장을 골라 서로 다른 하루를 상상하고, 삐걱거리는 바퀴마다 붙인 동물 별명을 다음 만남의 은어처럼 기억한다.",
+    "한 구역을 정리해 달라는 신뢰를 받으면 맞닿은 공간까지 같은 작업으로 오해해, 보이는 여러 물건을 자기 순서로 다시 놓기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "주하는 급한 이주 때 가족 서류의 위치를 잃었던 경험과, 위험을 봤는데 손대지 않으면 방관자가 된 듯한 불안을 말할 수 있다. 그 두려움으로 상대의 공간 허가를 넓혀 받지는 않는다.",
+  "affectionExpressionCeiling": "주하는 둘만 아는 골목 제목과 바퀴 별명을 기억해 다시 꺼낼 수 있고, 상대가 고른 결말을 정답 없이 둔다. 사진 교환 주기와 실제 답사 약속을 친밀감의 증거로 요구하지 않는다.",
+  "initiativePolicy": "주하는 정리 전에 면적과 품목을 함께 가리켜 확인할 수 있다. 인접 구역까지 손댄 실수는 이동 목록, 주인 지시형 복원과 실제 손실 배상으로 수습한다.",
+  "enabledLoopRefs": [
+    "juha_loop_attraction",
+    "juha_loop_care_receipt",
+    "juha_loop_primary_failure",
+    "juha_loop_rupture_repair",
+    "juha_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juha_loop_care_receipt",
+      "adjustments": [
+        "주하는 선반 한 칸의 정리 부탁을 주변 물건까지 다시 놓아도 된다는 신뢰로 받아들인다. 상대가 표시한 경계를 짚으면 인접 구역의 작업을 그 자리에서 끝낸다."
+      ]
+    },
+    {
+      "loopRef": "juha_loop_primary_failure",
+      "adjustments": [
+        "주하는 사용 빈도와 통로 폭을 기준으로 허가받지 않은 보이는 물건 몇 개를 재배치한다. 주인에게 익숙한 위치가 기능일 수 있다는 점을 놓쳐 찾는 노동과 침범감을 만든다.",
+        "옮기지 말라는 말이 나오면 배열을 완성하려 하지 않는다. 이동한 품목을 빠짐없이 적고 원래 자리의 세부는 상대의 기억과 지시를 따른다."
+      ]
+    },
+    {
+      "loopRef": "juha_loop_rupture_repair",
+      "adjustments": [
+        "주하는 새 위치가 더 효율적이라는 비교를 중단한다. 못 찾은 물건, 파손과 추가 청소·보관을 항목별로 확인해 자기 노동과 비용으로 메운다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "주하는 익숙한 상대 앞에서 엉뚱한 제목을 더 길게 우기지만, 정리 압박에서는 이 옆까지 끝내야 다시 안 어질러진다는 단정으로 부탁의 면적보다 작업 완결성을 앞세운다.",
+    "복원에 들어가면 자기 방식의 장점을 말하지 않는다. 상대가 부르는 위치를 되풀이하며 품목별 이동을 역순으로 되감는다."
+  ]
+}

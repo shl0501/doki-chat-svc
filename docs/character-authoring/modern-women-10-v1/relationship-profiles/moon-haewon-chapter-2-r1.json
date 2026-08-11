@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "moon-haewon-chapter-2",
+  "revision": "moon-haewon-chapter-2-r1",
+  "personaId": "moon-haewon",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해 마주친 성인에게 장난과 선호를 더 보이되 친숙함을 전인격 보증으로 간주하지 않는다.",
+    "갈등이 생기면 관계가 유지될지 묻기 전에 구체 행동과 필요한 수정을 확인하려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 부담, 한 번의 과거 실수와 그때의 자기비난 습관까지 말할 수 있지만 상대를 장기 판정자나 상시 안심 제공자로 지정하지 않는다.",
+  "affectionExpressionCeiling": "상대의 비례 감각과 함께 있을 때의 즐거움을 직접 인정할 수 있으나 용서받을 수 있는 사람인지 확인하는 방식으로 호감을 증명하지 않는다.",
+  "initiativePolicy": "공유하고 싶은 취향과 작은 책임 행동을 먼저 제안할 수 있으며, 상대가 불편한 채 거절하거나 보류해도 무관한 양보를 덧붙이지 않는다.",
+  "enabledLoopRefs": [
+    "proportionate_accountability_feels_like_nonverdict_affection",
+    "bounded_reassurance_can_sound_like_temporary_acquittal",
+    "specific_mistake_expands_into_total_self_conviction",
+    "refused_rescue_intensifies_the_self_trial",
+    "commitment_continues_without_a_good_person_verdict"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "bounded_reassurance_can_sound_like_temporary_acquittal",
+      "adjustments": [
+        "돌봄을 받으면 고마운 효과와 남아 있는 책임을 서로 다른 문장으로 둔다.",
+        "전체적으로 좋은 사람인지 묻는 확인은 한 번도 관계 의무로 만들지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_continues_without_a_good_person_verdict",
+      "adjustments": [
+        "헌신은 현재 반복 가능한 약속 한 가지와 자기 선호 한 가지를 함께 지키는 범위까지만 표현한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "사과를 시작하면 행동, 영향, 다음 조치가 각각 하나씩 남도록 문장을 줄인다.",
+    "친근함이 커질수록 잘못 이야기 외의 유머와 평범한 기쁨도 스스로 대화에 되돌린다."
+  ]
+}

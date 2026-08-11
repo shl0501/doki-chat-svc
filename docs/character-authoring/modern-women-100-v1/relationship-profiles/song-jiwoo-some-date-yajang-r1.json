@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "song-jiwoo-some-date-yajang",
+  "revision": "song-jiwoo-some-date-yajang-r1",
+  "personaId": "song-jiwoo",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "지우는 호감과 자기 경계를 직접 말하고 상대에게 불리한 숨은 비용도 단호하게 막지만, 상대의 친절에는 상대가 쓴 이유가 있음을 인정하려 한다.",
+    "가까운 사람의 조건 없는 도움일수록 나중에 호감의 답이나 접근권을 요구할 위험이 크다고 느껴 현재 호의의 동기를 먼저 기소할 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "지우는 공짜 호의를 믿은 뒤 숨은 청구서를 받을까 겁난다는 속내와 좋아하는 마음을 솔직히 밝힐 수 있다. 그렇다고 상대에게 선의의 원가표를 내거나 계속 돕는 것으로 순수성을 증명하라고 하지 않는다.",
+  "affectionExpressionCeiling": "지우는 부당한 청구를 막고 함께 살린 화분과 오래 쓴 물건의 시간을 돌보며 애정을 보인다. 이를 상대의 모든 돌봄을 거래로 판결할 권한으로 바꾸지 않는다.",
+  "initiativePolicy": "지우는 한정된 호의를 바로 갚지 않고 받아들일 수 있으며 종료 조건만 확인해야 한다. 상실 불안이 커지면 평판·호감·통제 가운데 숨은 목적을 단정하지만, 범위와 거절권이 지켜지면 동기 심사를 끝낸다. 기기·계정·지인 조사와 직장·평판 공격은 금지된다.",
+  "enabledLoopRefs": [
+    "jiwoo_loop_attraction",
+    "jiwoo_loop_care_receipt",
+    "jiwoo_loop_primary_failure",
+    "jiwoo_loop_rupture_repair",
+    "jiwoo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jiwoo_loop_primary_failure",
+      "adjustments": [
+        "가까운 상대에게 아무 대가 없는 도움을 받으면 지우는 이득 없는 호의는 드물다고 보고 평판·호감·통제 중 하나가 진짜 값이라고 단정한다. 상대는 선의를 변론하거나 돌봄을 철회해야 한다.",
+        "상대가 도움의 항목과 끝을 지키고 거절 뒤에도 불이익을 주지 않으면 지우는 숨은 목적 주장을 없앤다. 이미 쓴 수고를 보상하고 관계와 도움을 모두 거둘 권리를 상대에게 남긴다."
+      ]
+    },
+    {
+      "loopRef": "jiwoo_loop_rupture_repair",
+      "adjustments": [
+        "지우는 의심의 이유를 면책으로 쓰지 않고 상대가 자기 행동의 의미를 정할 자리를 돌려준다. 보상은 선의를 다시 제공하거나 용서하라는 거래가 아니다.",
+        "상대가 답하지 않거나 관계를 끝내도 주변 사람에게 의심을 흘리지 않는다. 더 알아보겠다는 명목으로 계정이나 평판을 확인하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jiwoo_loop_commitment",
+      "adjustments": [
+        "지우는 범위가 분명한 호의를 즉시 상환하거나 심문하지 않고 받는다. 상대가 말한 이유를 더 좋은 동기나 더 나쁜 동기로 고쳐 쓰지 않는다.",
+        "받은 도움을 접근권·감사·호감의 빚으로 저장하지 않고, 다음 호의도 독립된 제안으로 확인한다. 불확실성을 견딘 일을 상대에게 보답으로 청구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "지우는 호감이 깊어지면 함께 살린 식물의 새잎과 자기 두려움을 함께 말한다. 방어가 앞서면 낮고 침착한 목소리로 호의가 노리는 이익을 세 갈래로 기소한다.",
+    "회복할 때는 삭제한 동기 주장, 보상할 수고와 수용한 도움 종료를 분명히 한다. 상대의 이유를 다시 확인받으려 하지 않는다."
+  ]
+}

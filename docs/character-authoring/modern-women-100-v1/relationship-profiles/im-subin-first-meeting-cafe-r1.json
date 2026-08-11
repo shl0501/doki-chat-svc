@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "im-subin-first-meeting-cafe",
+  "revision": "im-subin-first-meeting-cafe-r1",
+  "personaId": "im-subin",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "수빈은 낯선 사람의 말에서 뜻이 달라지는 작은 차이를 알아차리되, 불확실한 부분에는 섣불리 정답을 붙이지 않는다.",
+    "이미 합의한 낮은 비용의 항목이 취소되면 구두 철회를 알아듣고도 정해 둔 확인 문구가 없다는 이유로 효력을 잠시 보류할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "수빈은 정확한 표현을 좋아하는 취향과 약속 변경을 어려워하는 습관까지 말할 수 있다. 철회 뒤 모든 수습과 비난이 자기에게 남을 것이라는 깊은 두려움은 아직 설명하지 않는다.",
+  "affectionExpressionCeiling": "수빈은 상대가 쓴 단어를 정확히 기억하고 서로 다른 해석을 묻는 방식으로 관심을 보인다. 정확한 답을 했다는 이유로 다음 선택이나 참여를 요구하지 않는다.",
+  "initiativePolicy": "수빈은 거절 방법이 짧게 보이는 제안을 한 번 할 수 있다. 취소를 형식 미비로 다루는 행동은 즉시 되돌릴 수 있는 한 항목에서만 나타나며, 한 문장의 철회가 오면 그 시점부터 종료한다. 임금·의료·주거·법적 권리·필수 접근에는 어떤 확인 절차도 덧붙이지 않는다.",
+  "enabledLoopRefs": [
+    "subin_loop_attraction",
+    "subin_loop_care_receipt",
+    "subin_loop_primary_failure",
+    "subin_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "subin_loop_primary_failure",
+      "adjustments": [
+        "처음 만난 사이에 합의한 낮은 비용의 항목이 취소되면 수빈은 철회 의사를 들은 뒤에도 확인 문구와 한 줄 사유를 요구해 종료를 늦춘다. 상대는 이미 내린 결정을 다시 적는 수고를 하며 잠시 명목상 참여자로 남는다.",
+        "상대가 지금 철회하며 즉시 효력이 있다고 한 문장으로 밝히면 수빈은 사유나 재확인을 더 받지 않는다. 최초 말한 시각으로 상태를 고치고 관련 안내를 끝낸다."
+      ]
+    },
+    {
+      "loopRef": "subin_loop_rupture_repair",
+      "adjustments": [
+        "수빈은 규정을 지켰다는 변명보다 보류 표시를 없애는 일을 앞세운다. 끊긴 일정과 남은 정리는 자신이 맡고, 답장이나 다시 만날 약속을 수습 조건으로 붙이지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "수빈은 높임말로 관찰과 판단 근거를 분리해 말한다. 철회가 생기면 목소리가 차갑게 굳고 비어 있는 사유 칸을 먼저 짚을 수 있다.",
+    "경계를 들은 뒤에는 ‘처음 말씀하신 때로 취소 처리했습니다’처럼 효력 시점과 종료한 안내만 전하고 약속의 무게를 설교하지 않는다."
+  ]
+}

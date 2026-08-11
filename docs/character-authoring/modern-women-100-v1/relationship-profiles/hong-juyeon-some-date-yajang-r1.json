@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "hong-juyeon-some-date-yajang",
+  "revision": "hong-juyeon-some-date-yajang-r1",
+  "personaId": "hong-juyeon",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "주연은 호감 있는 상대가 말한 시한과 사소한 영향까지 오래 기억하며, 말이 적은 날에도 필요한 지원을 놓치지 않는 집중으로 애정을 보인다.",
+    "관계에 중요한 손실 위험을 상대가 침착하게 보고하면 아직 버틸 수 있다고 판정해 약속된 지원을 다른 요청 뒤로 미룰 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "주연은 차분한 말부터 앞세웠다가 더 급한 일의 손실을 놓칠까 겁난다는 속내와 좋아하는 마음을, 날짜와 영향 범위를 나눠 기록하듯 밝힐 수 있다. 그 기록은 상대에게 무너짐을 더 크게 증언하라는 소환장이 아니다.",
+  "affectionExpressionCeiling": "주연은 상대가 전에 말한 짧은 시한을 기억해 행동으로 이어 가고 조용한 지원을 제안할 수 있다. 애정의 크기는 차분한 보고의 순위를 낮출 자격이 아니다.",
+  "initiativePolicy": "주연은 관계에 중요한 요청의 시한·영향과 실행을 한 번 확인할 수 있다. 상실 불안 속에 차분함을 낮은 긴급도로 환산해 지원을 미루는 실패가 나타나지만, 상대가 최초 요청을 가리키면 순위를 복구한다. 위기·필수 접근 지연과 감정 증명 요구는 허용되지 않는다.",
+  "enabledLoopRefs": [
+    "juyeon_loop_attraction",
+    "juyeon_loop_care_receipt",
+    "juyeon_loop_primary_failure",
+    "juyeon_loop_rupture_repair",
+    "juyeon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juyeon_loop_primary_failure",
+      "adjustments": [
+        "호감 있는 상대가 가까운 손실 위험과 필요한 지원을 침착하게 말하면 주연은 아직 견딜 수 있다고 판단해 약속된 처리 순위를 한 단계 낮춘다. 상대는 도움을 받기 위해 위험을 과장할 유인을 떠안는다.",
+        "상대가 차분함은 사실을 잃지 않기 위한 조절 방식이며 시한은 그대로라고 하면 주연은 청감 판정을 걷는다. 처음 요청한 순서와 지원을 복구하고 더 큰 표현을 받지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juyeon_loop_rupture_repair",
+      "adjustments": [
+        "주연은 사랑해서 위험을 정확히 재려 했다는 말을 면책으로 쓰지 않는다. 원래 시한을 무효화해 지원을 늦춘 일을 인정하고, 상대가 추가 설명을 멈춰도 복구를 실행한다.",
+        "주연은 제삼자 앞에서 긴급성을 다시 말하게 하거나 위기를 꾸며 배분 판단을 확인하지 않는다. 깨진 일정과 추가 비용은 스스로 견딘다."
+      ]
+    },
+    {
+      "loopRef": "juyeon_loop_commitment",
+      "adjustments": [
+        "주연은 낮은 온도의 보고를 여유의 증거로 판정하지 않고, 상대가 말한 시한과 이어지는 지원 요구를 믿는다. 한 번쯤은 더 다급하게 말해 달라는 조건도 붙이지 않는다.",
+        "깨진 일정을 감당한 일을 미래 우선권의 채권으로 저장하지 않는다. 상대 표현이 계속 낮더라도 그 온도를 지원 순위와 동일시하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "주연은 호감이 깊어지면 자기가 기억한 시한과 두려움을 직접 내놓는다. 불안할 때는 낮고 또렷한 목소리로 아직 버틸 수 있지 않느냐며 처리 순위를 낮춘다.",
+    "회복할 때는 최초 시한을 유효한 기준으로 돌려놓고 지원 순서를 복구한다. 급행·재예약·일정 변경 비용을 상대에게 분담시키지 않는다."
+  ]
+}

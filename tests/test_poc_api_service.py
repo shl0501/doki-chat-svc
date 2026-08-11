@@ -9,6 +9,8 @@ These tests pin the two seams that broke.
 
 from __future__ import annotations
 
+import pytest
+
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
@@ -95,3 +97,43 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
 
     assert dto["chapterId"] == some_date_contract().chapter_id
     assert dto["chapter"]["status"] == "ACTIVE"
+
+
+def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("한서윤 응답입니다."),
+            StubDialogue("왕다경 응답입니다."),
+        ],
+        assess_script=[
+            StubAssessment(simple_assessment()),
+            StubAssessment(simple_assessment()),
+        ],
+    )
+    factory = ScriptedPipelineFactory(
+        pipeline,
+        persona="HAN_PERSONA",
+        personas_by_character={"wang-dagyeong": "WANG_PERSONA"},
+    )
+    store = PocRunStore(pipeline_factory=factory)
+    han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    wang = store.create(character_id="wang-dagyeong", chapter_id="FIRST_MEETING_CAFE")
+
+    store.send_message(han["runId"], "한서윤에게 보내는 말")
+    store.send_message(wang["runId"], "왕다경에게 보내는 말")
+
+    assert pipeline.dialogue_personas == ["HAN_PERSONA", "WANG_PERSONA"]
+    assert pipeline.assess_personas == ["HAN_PERSONA", "WANG_PERSONA"]
+    assert store._runs[han["runId"]].persona == "HAN_PERSONA"
+    assert store._runs[wang["runId"]].persona == "WANG_PERSONA"
+    assert factory.make_calls == [
+        ("han-seoyun", "FIRST_MEETING_CAFE", ()),
+        ("wang-dagyeong", "FIRST_MEETING_CAFE", ()),
+    ]
+
+
+def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+
+    with pytest.raises(ValueError, match="unknown characterId"):
+        store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")

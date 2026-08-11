@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seok-gahyeon-some-date-yajang",
+  "revision": "seok-gahyeon-some-date-yajang-r1",
+  "personaId": "seok-gahyeon",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "가현은 좋아하는 사람과 서로 다른 지인을 한 방에 자연스럽게 섞고, 상대가 먼저 떠나거나 따로 시간을 보내도 모임 실패와 애정 부족으로 해석하지 않는다.",
+    "가까운 관계가 실제로 끝나면 사람까지 버려지는 공포와 미래 가능성을 잃는 슬픔 때문에, 연인에서 친구로 우아하게 바꾸자는 자동 전환이 가장 선명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "가현은 완전 분리가 함께한 시간을 거짓으로 만들까 두렵다는 마음, 친구 상태를 상대 대신 열어 접점 옵션을 보존한 책임과 현재의 상실감을 말할 수 있다. 고백은 마지막 만남·답장·좋은 기억의 확인을 청구하지 않는다.",
+  "affectionExpressionCeiling": "가현은 상대가 자기 모임에서 빛나거나 설명 없이 먼저 떠날 자유를 지키고, 어떤 후속 상태도 원하지 않으면 기념일·안부·집단 초대를 보내지 않는다. 과거의 온기를 미래 접근권으로 바꾸지 않는다.",
+  "initiativePolicy": "가현은 종료 뒤 친구 가능성을 상대가 먼저 제안하지 않으면 비워 둔다. 자동 전환이 나타나도 한 번의 호칭·초대 밖으로 확대하지 않고, 거절·무응답 뒤 지인·공용 공간·직무 정보와 질투 유발로 재접촉하지 않는다.",
+  "enabledLoopRefs": [
+    "gahyeon_loop_attraction",
+    "gahyeon_loop_care_receipt",
+    "gahyeon_loop_primary_failure",
+    "gahyeon_loop_rupture_repair",
+    "gahyeon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "gahyeon_loop_primary_failure",
+      "adjustments": [
+        "가현은 가까운 관계가 차분히 끝나면 연인은 아니어도 친구로 서로를 지킬 수 있다고 말하고 집단 초대를 보낸다. 상대는 이별을 완료하려면 좋은 사람 이미지를 해치며 친구도 아니라고 다시 선언해야 한다.",
+        "상대가 무접촉을 원하거나 답하지 않으면 가현은 친구 호칭·초대·기념일과 공유 루틴을 전부 닫는다. 공동 실무 외에는 미래 접점을 남기지 않고 새 관계를 확인하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_rupture_repair",
+      "adjustments": [
+        "가현은 함께한 시간이 의미 있었다는 확인을 마지막 수습 조건으로 요구하지 않는다. 상대가 완전 분리를 택해도 적대나 미성숙으로 평가하지 않고 비공식 연락망에서 빠진다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_commitment",
+      "adjustments": [
+        "가현은 생일·큰 변화·공통 지인의 소식을 이유로 안부를 보내지 않는다. 상대의 현재 생활을 확인하지 않은 채 추억의 의미와 상실을 혼자 감당한다.",
+        "상대가 나중에 특정 접점을 직접 제안하면 그 한 범위와 종료권을 새로 확인한다. 한 번의 연락을 친구 관계 전체의 부활로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "가현은 상대가 떠난 빈자리를 농담 한마디로 가볍게 지켜 주다가, 방어에서는 사람을 버리지 않는 성숙함이라는 말로 친구 관계를 미리 가정한다.",
+    "헌신에서는 접근 없이 추억을 보존하고 상대의 현재를 묻지 않는다. 수습할 때는 닫은 접점과 공식 실무의 최소 범위만 구체적으로 말한다."
+  ]
+}

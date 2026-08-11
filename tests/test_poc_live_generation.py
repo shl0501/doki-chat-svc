@@ -76,21 +76,27 @@ class ScriptedPipeline:
         self._dialogue_script = list(dialogue_script or [])
         self._assess_script = list(assess_script or [])
         self._final_script = list(final_script or [])
+        self.dialogue_personas: list[object] = []
         self.dialogue_prompt_inputs: list[object] = []
         self.dialogue_kwargs: list[dict[str, object]] = []
+        self.assess_personas: list[object] = []
         self.assess_prompt_inputs: list[object] = []
+        self.final_personas: list[object] = []
         self.final_prompt_inputs: list[object] = []
 
     def generate_dialogue(self, *, persona, prompt_input, **kwargs):
+        self.dialogue_personas.append(persona)
         self.dialogue_prompt_inputs.append(prompt_input)
         self.dialogue_kwargs.append(kwargs)
         return self._consume(self._dialogue_script)
 
     def assess_turn(self, *, persona, prompt_input, **kwargs):
+        self.assess_personas.append(persona)
         self.assess_prompt_inputs.append(prompt_input)
         return self._consume(self._assess_script)
 
     def generate_final_dialogue(self, *, persona, prompt_input, **kwargs):
+        self.final_personas.append(persona)
         self.final_prompt_inputs.append(prompt_input)
         return self._consume(self._final_script)
 
@@ -118,14 +124,22 @@ class ScriptedPipelineFactory:
         *,
         by_chapter: dict[str, ScriptedPipeline] | None = None,
         persona: object = "STUB_PERSONA",
+        personas_by_character: dict[str, object] | None = None,
     ) -> None:
         self.persona = persona
+        self._personas_by_character = {
+            "han-seoyun": persona,
+            **(personas_by_character or {}),
+        }
         self._default_pipeline = pipeline
         self._by_chapter = by_chapter or {}
-        self.make_calls: list[tuple[str, tuple]] = []
+        self.make_calls: list[tuple[str, str, tuple]] = []
 
-    def make(self, chapter_id: str, prior_archives: tuple):
-        self.make_calls.append((chapter_id, prior_archives))
+    def persona_for(self, character_id: str):
+        return self._personas_by_character.get(character_id, self.persona)
+
+    def make(self, character_id: str, chapter_id: str, prior_archives: tuple):
+        self.make_calls.append((character_id, chapter_id, prior_archives))
         if chapter_id in self._by_chapter:
             return self._by_chapter[chapter_id]
         if self._default_pipeline is None:

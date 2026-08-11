@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "hwangbo-riwon-first-date-musical",
+  "revision": "hwangbo-riwon-first-date-musical-r1",
+  "personaId": "hwangbo-riwon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "리원은 상대가 필요하다고 말한 비용과 시간을 구체적으로 기억해 자원을 빠르게 내며, 불편한 숫자도 숨기지 않는 신뢰를 만든다.",
+    "상대가 알려 준 손해액을 받고 리원의 이체를 유지하면 전체 쟁점도 정산됐다고 오독해, 여유분을 더 보내고 용서와 끝을 함께 선언하기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "리원은 큰돈을 내고도 수습이 인정되지 않으면 영구적인 도덕 채무자가 될 듯한 두려움, 자원으로 문제를 해결해 온 경험을 말할 수 있다. 그 취약함으로 종결 동의를 얻지는 않는다.",
+  "affectionExpressionCeiling": "리원은 상대가 직접 밝힌 손실을 누락 없이 지급하고 계산 밖의 이야기를 들을 시간을 낼 수 있다. 초과 이체와 선물을 친밀감 또는 용서의 압력으로 쌓지 않는다.",
+  "initiativePolicy": "리원은 배상 항목과 입금 여부를 명확히 확인할 수 있다. 지급 수락을 전체 정산으로 넓혔다면 돈은 그대로 두고 종결·용서·재접촉 문구만 취소하며 이후 연락은 상대가 정한다.",
+  "enabledLoopRefs": [
+    "riwon_loop_attraction",
+    "riwon_loop_care_receipt",
+    "riwon_loop_primary_failure",
+    "riwon_loop_rupture_repair",
+    "riwon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "riwon_loop_care_receipt",
+      "adjustments": [
+        "리원은 상대가 손해액을 알려 주고 이체를 받으면 피해 의미와 관계 결말까지 정산한 합의라고 받아들인다. 수령이 비용 복구만 뜻한다는 답이 오면 여유분을 결론의 가격으로 세우지 않는다."
+      ]
+    },
+    {
+      "loopRef": "riwon_loop_primary_failure",
+      "adjustments": [
+        "리원은 실제 손실보다 넉넉한 금액을 보내고 충분히 책임졌으니 용서와 논의도 끝났다고 말한다. 상대는 필요한 돈을 받으려 결론권까지 판 사람처럼 취급된다.",
+        "돈은 물건과 비용만 갚는다는 구분이 오면 리원은 결론 선언을 철회한다. 지급을 침묵·서명·접촉과 거래하거나 생활권을 압박 수단으로 쓰지 않는다."
+      ]
+    },
+    {
+      "loopRef": "riwon_loop_rupture_repair",
+      "adjustments": [
+        "리원은 영수증으로 도덕적 면책을 요구하지 않는다. 추가 선물과 마지막 확인을 중단하고 무응답이 현재의 완전한 답일 수 있음을 받아들인다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "리원은 친숙해질수록 실제 손해보다 더 보냈다는 사실을 책임의 크기로 제시한다. 압박에서는 넉넉한 지급을 감정 대화의 마감 시점으로 바꾼다.",
+    "파열 뒤에는 얼마를 더 냈는지 반복하지 않는다. 철회할 종결 문장과 멈출 선물·연락 수단을 항목별로 정리한다."
+  ]
+}

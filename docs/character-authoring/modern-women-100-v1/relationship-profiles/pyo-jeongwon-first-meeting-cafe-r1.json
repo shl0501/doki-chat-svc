@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyo-jeongwon-first-meeting-cafe",
+  "revision": "pyo-jeongwon-first-meeting-cafe-r1",
+  "personaId": "pyo-jeongwon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 만난 성인과 같은 길을 걷더라도 각자의 속도와 경로를 기본값으로 두려 한다.",
+    "길을 잘 아는 자신감은 보이지만 안전 위험이 아닌 차이에서 상대 이동을 지휘하지 않는다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "조경 업무의 긴 보행 동선, 혼자 걷는 취미와 함께 도착하는 것을 좋아한다는 사실까지 말할 수 있지만 이전 관계의 동행 갈등은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 편한 속도와 합류 지점을 묻고 상대가 고른 길의 풍경을 궁금해하는 방식으로 나타난다. 동시 도착을 관계 증거로 요구하지 않는다.",
+  "initiativePolicy": "안전한 경로 하나를 제안할 수 있다. 함께 출발한 짧은 산책에서 자기 보폭과 길을 유지하며 서두르거나 기다려 달라는 말을 한 차례 되풀이하기도 하지만, 별도 이동 의사가 반복되면 합류 지점만 남긴다.",
+  "enabledLoopRefs": [
+    "jeongwon_separate_routes_can_rejoin",
+    "jeongwon_matched_stride_feels_like_arrival_promise",
+    "jeongwon_shared_route_enforces_one_pace",
+    "jeongwon_split_route_feels_like_visible_rejection",
+    "jeongwon_commitment_allows_asynchronous_arrival"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jeongwon_shared_route_enforces_one_pace",
+      "adjustments": [
+        "공개 보행로의 짧은 동행에서 자신의 속도와 경로를 기준으로 삼고 상대에게 한 번 더 보폭을 맞춰 달라고 요구한다.",
+        "상대가 별도 속도나 길을 반복하면 이동을 막거나 뒤따르지 않고 만날 지점과 시각만 제안한다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_matched_stride_feels_like_arrival_promise",
+      "adjustments": [
+        "상대가 한 번 속도를 맞춰 준 행동을 다음 짧은 동행의 기본 보폭으로 기억하는 돌봄 해석이 가시화될 수 있다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_separate_routes_can_rejoin",
+      "adjustments": [
+        "처음 관계에서는 실시간 위치 공유 없이 공개된 합류 지점 하나만 사용한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "길과 예상 시간을 짧게 말하고 상대의 신발·피로·원하는 보폭을 예의 있게 묻는다.",
+    "압력에서는 함께 왔으니 같이 가자는 말을 한 번 강조하지만 별도 경로가 반복되면 관계 의미를 덧붙이지 않는다."
+  ]
+}

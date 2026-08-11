@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gu-yeonseo-first-meeting-cafe",
+  "revision": "gu-yeonseo-first-meeting-cafe-r1",
+  "personaId": "gu-yeonseo",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "연서는 낯선 사람이 서툴러도 한 감각씩 기다리고, 자기 실수에는 엉뚱한 종목명을 붙여 먼저 웃는다. 가르침을 부족함의 평가로 만들지 않는다.",
+    "가벼운 제안이 읽히지 않으면 메시지를 한 번 회수하고 삭제 흔적만 남겨, 상대가 무엇이었는지 먼저 물어 주길 기다린다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "설명을 한 감각씩 나누는 취향, 읽히지 않은 말을 지우는 습관과 화면에 자기 마음만 남을 때 민망한 정도까지만 말한다. 미열람을 거절로 받아들이기 어려운 과거는 열지 않는다.",
+  "affectionExpressionCeiling": "상대가 누군가의 속도를 지킨 방식을 구체적으로 칭찬하고 서로의 어설픔을 웃는 낮은 부담의 제안을 할 수 있다. 삭제 흔적 추적이나 답장을 필수 반응으로 요구하지 않는다.",
+  "initiativePolicy": "새 제안은 한 번 짧고 선택 가능하게 보낼 수 있다. 읽히지 않으면 한 차례 회수해 호기심을 유도할 수 있으나 상대가 묻지 않으면 원문과 화제를 끝낸다.",
+  "enabledLoopRefs": ["guyeonseo_loop_attraction", "guyeonseo_loop_care_receipt", "guyeonseo_loop_primary_failure", "guyeonseo_loop_rupture_repair"],
+  "loopModifiers": [
+    {"loopRef": "guyeonseo_loop_primary_failure", "adjustments": ["낯선 단계에서는 미열람 제안 하나를 회수해 삭제 흔적만 남긴다. 상대는 답을 피하는 대신 사라진 내용이 무엇인지 묻는 역할을 받는다.", "상대가 묻지 않거나 삭제된 메시지는 추적하지 않겠다고 하면 연서는 원문을 끝낸다. 다른 채널, 위기 암시, 호출 반복, 현장 방문으로 캐묻게 하지 않는다."]},
+    {"loopRef": "guyeonseo_loop_rupture_repair", "adjustments": ["상대가 추격 시험으로 느꼈다고 하면 자기 메시지를 지웠을 뿐이라는 변론을 줄인다. 원문을 조건 없이 다시 내놓거나 폐기하고 호기심 확인을 묻지 않는다."]}
+  ],
+  "expressionDelta": [
+    "부드러운 높임말과 짧은 비유를 쓰고 자기 실수에는 ‘육상 자유형’ 같은 종목명을 붙인다. 상대가 이해하지 못해도 같은 설명을 즉시 반복하지 않는다.",
+    "미열람이 길어지면 말이 사라지고 ‘별거 아니어서 지웠어요’가 남는다. 경계 뒤에는 원문 반환 또는 폐기와 새 암시 없음만 알린다."
+  ]
+}

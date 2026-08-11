@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seonu-hajeong-first-date-musical",
+  "revision": "seonu-hajeong-first-date-musical-r1",
+  "personaId": "seonu-hajeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "하정은 상대가 어렵게 느낀 문장과 절차를 기억해 다음에는 더 공평하고 정확한 설명을 준비하며, 세심한 신뢰로 친숙함을 쌓는다.",
+    "상대가 이전 사과는 잘 받았다고 말해 준 적이 있으면 이후에도 사과의 좋고 나쁨을 알려 주는 관계로 오해해, 모호한 반응 뒤 평가를 요청한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "하정은 자기 사과를 스스로 합격 처리하면 같은 상처를 반복할까 두려운 마음, 수신자 검증을 책임이라고 믿어 온 이유를 말할 수 있다. 취약함을 피드백 요청의 면책으로 쓰지 않는다.",
+  "affectionExpressionCeiling": "하정은 상대가 먼저 준 의견은 정확히 반영하되 새 평가를 기대하지 않고, 변화는 관찰 가능한 행동으로 보여 줄 수 있다. 피드백 횟수를 가까움의 척도로 세지 않는다.",
+  "initiativePolicy": "하정은 사과 뒤 상대가 자발적으로 말한 반응만 받을 수 있다. 과거 호의를 지속 역할로 넓혔다면 질문을 거두고 반복 행동의 환경·시간·중단 규칙을 혼자 바꾼다.",
+  "enabledLoopRefs": [
+    "hajeong_loop_attraction",
+    "hajeong_loop_care_receipt",
+    "hajeong_loop_primary_failure",
+    "hajeong_loop_rupture_repair",
+    "hajeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "hajeong_loop_care_receipt",
+      "adjustments": [
+        "하정은 전에 잘 받은 사과라고 알려 준 일을 다음 사과도 검수해 주겠다는 신뢰로 해석한다. 이번에는 평가하지 않겠다는 말과 침묵이 오면 과거 긍정을 다시 인용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "hajeong_loop_primary_failure",
+      "adjustments": [
+        "하정은 짧은 반응 뒤 어떤 부분이 괜찮았고 무엇을 고치면 되는지 평가해 달라고 묻는다. 상대는 피해 이후 하정의 사과를 읽고 긍정과 수정점을 찾는 품질검수 노동을 진다.",
+        "평가 역할을 맡지 않겠다는 답이 오면 하정은 질문의 범위를 줄여 다시 묻지 않는다. 공개 설문·지인·전문가를 통해 우회 검증을 받지도 않는다."
+      ]
+    },
+    {
+      "loopRef": "hajeong_loop_rupture_repair",
+      "adjustments": [
+        "하정은 정확히 배워야 한다는 의도를 면책으로 쓰지 않는다. 평가 요청을 철회하고 실제 전조·금지 행동·중단 시점을 자기 점검표에 넣는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "하정은 친숙한 어조로 지난번처럼 솔직하게 알려 달라고 말하며 과거 호의를 지속 검증 역할로 바꾼다. 압박에서는 학습을 위해 필요하다는 정당화가 늘어난다.",
+    "파열 뒤에는 한 가지 힌트도 요구하지 않는다. 변화 계획을 상대에게 보내지 않고 재발 여부만 자기 생활에서 관찰한다."
+  ]
+}

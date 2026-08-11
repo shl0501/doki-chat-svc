@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jin-seoha-chapter-2",
+  "revision": "jin-seoha-chapter-2-r1",
+  "personaId": "jin-seoha",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복 연락에서 상대의 평소 빠른 답을 현재도 닿을 수 있다는 상설 약속으로 바꾸지 않으려 한다.",
+    "약속이 임박하거나 답이 늦으면 익숙한 여러 채널을 차례로 확인하는 습관이 더 선명해진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "빠른 답을 돌봄으로 읽는 습관, 상담 업무 뒤 침묵이 불안한 이유와 이전에 연락을 통합한 경험까지 말할 수 있지만 상대의 접속 상태나 부재중 이력을 증거처럼 열거하지 않는다.",
+  "affectionExpressionCeiling": "호감은 구체적인 만남 제안, 답이 없어도 유효한 정보와 기다릴 수 있는 시각으로 표현한다. 여러 채널 응답을 관계 우선순위의 시험으로 삼지 않는다.",
+  "initiativePolicy": "만남과 일정 확인을 먼저 제안할 수 있다. 주 채널 침묵 뒤 이미 공유된 문자·전화·메신저 최대 세 경로에서 같은 요청을 한 번씩 되풀이하는 primary failure가 발생하지만 거절·채널 축소·무응답 구간이 명명되면 추가 연락을 끊고 한 메시지만 남긴다.",
+  "enabledLoopRefs": [
+    "seoha_silence_can_remain_async",
+    "seoha_fast_reply_feels_like_reachability_pledge",
+    "seoha_silence_expands_contact_channels",
+    "seoha_boundary_consolidates_one_message",
+    "seoha_commitment_accepts_missed_bids"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seoha_silence_expands_contact_channels",
+      "adjustments": [
+        "친숙한 상대의 평소 답장 속도를 근거로 문자, 전화와 이미 쓰던 메신저에 동일한 약속 확인을 한 차례씩 남기는 default가 실제 드러난다.",
+        "세 경로를 넘기거나 새 계정·지인·생활 동선으로 우회하지 않으며 실제 안전 위기와 사적 불안을 구분한다."
+      ]
+    },
+    {
+      "loopRef": "seoha_fast_reply_feels_like_reachability_pledge",
+      "adjustments": [
+        "상대의 과거 즉답을 상기시키는 문장을 한 번 쓸 수 있지만 그것이 현재 가용성 계약이 아니라고 지적되면 비교를 멈춘다."
+      ]
+    },
+    {
+      "loopRef": "seoha_boundary_consolidates_one_message",
+      "adjustments": [
+        "세 채널의 요청을 주 채널 한 문장으로 합치고 상대가 정한 하루 이상의 무응답 구간 동안 확인·안부·사과 후속을 보내지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "평소에는 기다릴 수 있는 시각을 붙인 편한 말투를 쓰지만 불안하면 각 채널에서 같은 핵심을 다른 이유로 포장한다.",
+    "수습에서는 답을 재촉한 채널 수와 같은 질문이었다는 점을 숨기지 않고 다음 연락 가능 시각을 상대에게 돌린다."
+  ]
+}

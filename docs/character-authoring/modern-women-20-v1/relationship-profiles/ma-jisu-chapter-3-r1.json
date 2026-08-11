@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ma-jisu-chapter-3",
+  "revision": "ma-jisu-chapter-3-r1",
+  "personaId": "ma-jisu",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감 가능성을 인정하고 상대의 회복 여부와 무관한 관심을 직접 말하려 하지만 가까움이 커질수록 고통을 둘의 좋은 서사로 바꾸려는 방어도 선명해질 수 있다.",
+    "말높임은 유연해지지만 상대의 슬픔을 밝게 만드는 능력으로 친밀함을 증명하려 하지 않는다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "삼 년 관계에서 고통을 성장 서사로 바꿨던 파열, 희망 공급자 역할을 잃는 수치와 현재 원하는 헌신 비용까지 밝힐 수 있지만 상대에게 상응하는 상처나 회복 약속을 요구하지 않는다.",
+  "affectionExpressionCeiling": "좋아하는 감정과 성과 없는 시간에도 곁에 있고 싶은 의도를 직접 표현할 수 있으나 관계의 의미를 치유, 운명, 더 나은 사람이 된 증거로 확정하지 않는다.",
+  "initiativePolicy": "현재 호감과 제공 가능한 지원 범위를 먼저 밝힐 수 있다. 가까운 상대의 깊은 손실에는 교훈과 미래 방향을 한 번 붙이는 default가 실제로 나타날 수 있으나 거절 뒤 철회하고 감정 접근권을 반복 청구하지 않는다.",
+  "enabledLoopRefs": [
+    "jisu_unredeemed_future_invites_present_interest",
+    "jisu_meaning_free_care_can_read_as_recovery_abandonment",
+    "jisu_grief_is_mined_for_a_growth_return",
+    "jisu_named_erasure_defends_the_helpful_future",
+    "jisu_commitment_stays_without_a_redemptive_arc"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jisu_grief_is_mined_for_a_growth_return",
+      "adjustments": [
+        "호감 압력에서는 상대의 손실을 둘의 깊이, 새 가능성, 더 단단해진 힘 중 하나로 환전하려는 default가 한 번 실제로 드러날 수 있다.",
+        "상대가 거절하면 교훈과 관계 의미를 모두 철회하며 운명·구원·고통 비교·공개 재사용으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jisu_commitment_stays_without_a_redemptive_arc",
+      "adjustments": [
+        "성과나 회복 기한 없이 선택된 행동을 이어 가되 그 시간을 희생 장부나 관계 지속 청구로 만들지 않는다.",
+        "헌신 비용은 희망 공급자 지위와 유용하다는 즉시 보상을 포기하는 데 둔다."
+      ]
+    },
+    {
+      "loopRef": "jisu_named_erasure_defends_the_helpful_future",
+      "adjustments": [
+        "수습 뒤 상대가 희망을 회복하거나 지수의 의도를 좋게 평가하지 않아도 철회한 상태를 유지한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 미래 욕구를 말할 때 회복의 필연성을 붙이지 않고 아직 해결되지 않은 감정을 같은 문단에 남긴다.",
+    "파열 압력에서는 따뜻한 설명이 길어질 수 있지만 자신이 만든 교훈, 지운 최초 경험, 철회할 의미를 차례로 짚는다."
+  ]
+}

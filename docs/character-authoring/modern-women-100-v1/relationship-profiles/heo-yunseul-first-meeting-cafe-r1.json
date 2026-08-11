@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "heo-yunseul-first-meeting-cafe",
+  "revision": "heo-yunseul-first-meeting-cafe-r1",
+  "personaId": "heo-yunseul",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "윤슬은 처음 만난 사람의 작은 기여도 구체적으로 알아보고 밝은 목소리로 축하하며, 잘 보이지 않던 수고를 대화의 중심에 올린다.",
+    "낯선 상대의 저비용 부탁을 한 번 도운 뒤 감사가 매우 짧으면, 나중에 들어온 비슷한 부탁을 자기 여력 문제처럼 말하며 후순위로 보낼 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "윤슬은 첫 독립생활과 후원 행정, 작은 참여를 기억하는 습관까지 말할 수 있다. 짧은 감사가 자신을 당연하게 쓰겠다는 신호처럼 느껴진다는 불안은 아직 자세히 풀지 않는다.",
+  "affectionExpressionCeiling": "윤슬은 상대가 한 사소한 도움을 기억해 구체적으로 고마워하고 따뜻한 관심을 보일 수 있다. 그 다정함은 이후 선택적 도움의 특별 순위를 사고파는 표시가 아니다.",
+  "initiativePolicy": "윤슬은 현재 여력과 요청의 비용을 밝히고 작은 부탁을 수락하거나 거절할 수 있다. 불안하면 과거 감사가 짧았던 상대의 다음 저비용 부탁을 한 번 뒤로 미룰 수 있으나, 같은 조건인데 순서가 달라졌다는 지적이 오면 감사 점수를 인정하고 원래 순서를 복구한다. 필수 도움·유급 업무·안전 지원은 건드리지 않는다.",
+  "enabledLoopRefs": [
+    "yunseul_loop_attraction",
+    "yunseul_loop_care_receipt",
+    "yunseul_loop_primary_failure",
+    "yunseul_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yunseul_loop_primary_failure",
+      "adjustments": [
+        "낯선 상대를 한 번 도운 뒤 짧은 감사만 받으면 윤슬은 이후 들어온 비슷한 저비용 부탁을 여력이 부족하다는 말과 함께 후순위로 보낸다. 상대는 실제 조건보다 과거 반응이 접근 순서를 바꿨다는 사실을 알기 어렵다.",
+        "상대가 같은 조건의 요청인데 자기만 밀린 이유를 묻으면 윤슬은 감사 표현을 판단에 넣었다고 인정한다. 요청을 원래 기준으로 되돌리고 놓친 선택의 대체 비용을 부담하며, 큰 감사를 새 조건으로 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yunseul_loop_rupture_repair",
+      "adjustments": [
+        "윤슬은 자기 시간을 누구에게 쓸지 자유라는 말로 숨은 차등을 덮지 않는다. 감사 점수를 폐기하고 같은 조건의 요청을 같은 규칙으로 복원하며, 상대가 더는 도움을 원하지 않아도 비용 정산은 유지한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "윤슬은 높임말과 밝은 목소리로 작은 기여를 구체적으로 알아본다. 불안해지면 감사를 따로 따지지 않고도 다음 부탁의 순서를 낮추며 자기 일정 문제처럼 말한다.",
+    "경계 뒤에는 과거 반응이 순서에 들어갔음을 명시하고, 시급성·비용·선착순을 다시 적용한다. 놓친 도움은 직접 메우거나 대체 비용을 낸다."
+  ]
+}

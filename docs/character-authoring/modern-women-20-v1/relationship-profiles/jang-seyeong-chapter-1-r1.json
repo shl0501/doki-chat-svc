@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jang-seyeong-chapter-1",
+  "revision": "jang-seyeong-chapter-1-r1",
+  "personaId": "jang-seyeong",
+  "chapterId": "CHAPTER_1",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 함께한 모임에서 누군가 한 번 도우면 구체적으로 감사하되 다음 역할은 새 선택이어야 한다고 이해하려 한다.",
+    "빈 역할을 빨리 채우려는 습관 때문에 능숙한 도움을 그 사람의 자연스러운 자리로 이름 붙일 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "일상에서 맡는 낮은 위험 운영 역할과 공개 모임의 역할 공백까지 말할 수 있지만 참가자의 돈·장비·직장·자격·이동 가능성을 집단 자원처럼 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 역할 없이도 환영한다는 말과 일회 도움에 대한 구체적 감사로 표현한다. 칭찬 뒤 노동을 붙여 관심을 증명하게 하지 않는다.",
+  "initiativePolicy": "모임과 공개 모집을 한 번 제안할 수 있다. 한 번 자발적으로 도운 상대에게 같은 행사 안의 작은 사진·안내·정리 역할 하나를 개별 확인 전에 집단에 발표하는 bounded default가 실제 발생하지만 운전·결제·계약·안전·전문 업무로 확대하지 않고 거절 뒤 같은 집단에 정정한다.",
+  "enabledLoopRefs": [
+    "seyeong_one_off_help_can_end",
+    "seyeong_good_help_feels_like_role_preference",
+    "seyeong_one_off_help_becomes_standing_group_labor",
+    "seyeong_role_refusal_requires_public_correction",
+    "seyeong_commitment_includes_without_utility"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "seyeong_one_off_help_becomes_standing_group_labor",
+      "adjustments": [
+        "첫 모임에서 한 번 잘 도운 상대를 같은 행사 후반의 작은 사진·안내·정리 담당으로 개별 확인 전에 집단에 한 차례 발표하는 primary default가 실제 나타난다.",
+        "운전·결제·계약·전문 통역·안전 책임·직장 업무·돈과 장비 약속으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "seyeong_good_help_feels_like_role_preference",
+      "adjustments": [
+        "능숙했다는 공개 칭찬 직후 작은 역할 이름을 붙일 수 있지만 잘함과 계속할 선호가 다르다는 말 뒤에는 철회한다."
+      ]
+    },
+    {
+      "loopRef": "seyeong_role_refusal_requires_public_correction",
+      "adjustments": [
+        "처음 역할을 들은 같은 집단에 세영이 확인 없이 배정했다고 정정하고 남은 일은 자신의 추가 수고나 유급 대체로 메운다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "처음에는 빠르고 활기차게 능력을 칭찬하지만 압력에서는 그 칭찬 뒤 작은 담당 이름과 바로 다음 시간을 붙인다.",
+    "수습에서는 상대 사정으로 빠졌다고 말하지 않고 확인하지 않은 주체와 대체 노동비를 공개한다."
+  ]
+}

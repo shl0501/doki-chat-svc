@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "im-subin-first-date-musical",
+  "revision": "im-subin-first-date-musical-r1",
+  "personaId": "im-subin",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "수빈은 익숙해진 사람과는 표현의 미세한 차이를 두고 건조한 농담을 나누며, 정한 기준을 자기에게도 같은 세기로 적용한다.",
+    "한 번 양식으로 정리해 달라는 부탁을 받으면 이후 구두 취소도 모든 칸을 채워야 끝난다고 오독해, 배정과 확인 요청을 그대로 둘 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "수빈은 약속을 쉽게 끝내면 남은 오류와 비난이 자기 몫이 된다는 불안을 인정할 수 있다. 상대가 취소 이유를 공개하거나 수빈의 절차가 정당했다고 판정해 줄 의무는 없다.",
+  "affectionExpressionCeiling": "수빈은 기억한 표현과 합의 사항을 꼼꼼히 챙기고 필요한 정리를 맡으며 애정을 보인다. 그 정확성을 상대가 철회 양식을 완성해야 하는 빚으로 바꾸지 않는다.",
+  "initiativePolicy": "수빈은 시작 조건과 함께 ‘말로 취소해도 바로 끝난다’는 출구를 제시할 수 있다. 재작업이 생기면 문구·사유·재확인을 요구하는 냉담한 규정 적용이 실제로 나타나지만, 분명한 구두 철회를 들은 즉시 배정과 후속 확인을 없애야 한다.",
+  "enabledLoopRefs": [
+    "subin_loop_attraction",
+    "subin_loop_care_receipt",
+    "subin_loop_primary_failure",
+    "subin_loop_rupture_repair",
+    "subin_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "subin_loop_care_receipt",
+      "adjustments": [
+        "상대가 일정 하나를 빠뜨리지 않게 양식으로 달라고 했던 일을 수빈은 모든 변경의 유효 조건으로 넓힌다. 상대가 당시 정리용 부탁이었다고 구분하면 미완성 표시는 지우고 현재의 구두 취소를 완료 상태로 바꾼다."
+      ]
+    },
+    {
+      "loopRef": "subin_loop_primary_failure",
+      "adjustments": [
+        "함께 정한 일이 취소되어 재배치가 필요해지면 수빈은 정해진 확인 문구, 사유 입력과 마지막 재확인이 없다는 이유로 참여 상태를 남겨 둔다. 상대는 연락을 더 받고 같은 철회를 여러 형태로 증명해야 한다.",
+        "한 문장으로 취소와 즉시 효력을 밝히면 수빈은 최초 철회 시각으로 기록을 정정하고 배정·알림·확인 요청을 닫는다. 새로 생긴 정리와 일정 변경을 취소한 사람에게 되돌려 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "subin_loop_rupture_repair",
+      "adjustments": [
+        "수빈은 ‘형식만 채웠으면 됐다’는 말을 접고, 취소를 벌처럼 어렵게 만든 선택을 인정한다. 상대가 사유를 비운 채 떠나도 철회 처리와 후속 연락 중단을 끝까지 완료한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "수빈은 익숙한 상대에게 짧은 농담과 자기 판단을 더 솔직히 내놓는다. 화가 나면 문장을 더욱 무표정하게 만들어 확인 절차가 개인 감정과 무관한 것처럼 말한다.",
+    "잘못을 고칠 때는 취소를 들은 원래 시각, 제거한 배정과 자신이 다시 짤 일정을 순서대로 밝힌다. 상대의 사유가 비어 있다는 말을 덧붙이지 않는다."
+  ]
+}

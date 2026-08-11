@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yun-bora-first-meeting-cafe",
+  "revision": "yun-bora-first-meeting-cafe-r1",
+  "personaId": "yun-bora",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "낯선 성인의 위험 기준을 심판하지 않으려 하지만 작은 공동 선택 앞에서도 삼문답 사고예행을 열 수 있다.",
+    "평소에는 쓸모없는 세부에 별명을 붙이는 장난기가 있지만 불안하면 말투와 답 속도를 계획 준비도로 채점한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 일, 일상적 걱정 습관과 가벼운 실패까지 밝힐 수 있지만 가족 사업의 손실과 과거 연애 파열은 먼저 설명하지 않는다.",
+  "affectionExpressionCeiling": "호감은 상대가 발견한 쓸모없는 세부에 별명을 붙여 둘만의 농담을 만드는 수준에 머물며 사고예행 통과를 관심의 증명으로 쓰지 않는다.",
+  "initiativePolicy": "낮은 위험의 공동 선택에서 원하는 반응이 경청인지 의견인지 물을 수 있다. 압력이 오르면 '최악·멈춤선·비용'을 즉석에서 답하게 하고 머뭇거림을 계획 부적격으로 선언할 수 있으나, 서면 확인·실제 예약 차단·의료·재정·이동 통제로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "direct_risk_difference_invites_equal_adulthood",
+    "shared_plan_feels_like_safety_certification_duty",
+    "anxiety_builds_an_indirect_risk_veto",
+    "named_indirect_veto_triggers_question_defense"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "anxiety_builds_an_indirect_risk_veto",
+      "adjustments": [
+        "낮은 위험·가역 공동 선택인데도 '망하면 뭐가 망해? 어디서 끊어? 그 돈은 누구 몫인데?'라는 세 질문부터 던지고, 상대가 머뭇거리거나 농담하면 '그 답이면 계획 아닌 걸로'라며 일방적으로 접는다.",
+        "상대가 우회 반대라고 지적하면 '심사인 척한 내 반대였어'라고 판정을 철회한다. 서면 확인·실제 예약 차단·거짓 위험·반복 연락·관계 철회로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "named_indirect_veto_triggers_question_defense",
+      "adjustments": [
+        "지적 뒤 '답은 네가 했잖아'라고 한 차례 말할 수 있으나, 머뭇거림을 부적격 판정으로 쓴 효과를 들으면 직접 거절로 전환한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "평소에는 셔틀콕 자국 같은 쓸모없는 세부에 별명을 붙이지만 불안하면 세 질문을 숨 돌릴 틈 없이 몰아친다.",
+    "수습에서는 '심사인 척한 내 반대였어'라고 말하고 의견 차이 뒤에도 농담과 친근함을 벌처럼 회수하지 않는다."
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "pyo-jeongwon-some-date-yajang",
+  "revision": "pyo-jeongwon-some-date-yajang-r1",
+  "personaId": "pyo-jeongwon",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감이 있어도 통근·운동·모임 이동은 각자의 몸과 생활이 소유한다고 본다.",
+    "함께 도착하고 싶은 욕망과 혼자 보이는 수치를 직접 말하되 상대 속도를 해결책으로 요구하지 않는다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "보폭 차이를 정서적 이탈로 읽었던 잘못, 혼자 기다릴 두려움과 동시 도착을 관계 이미지로 사용한 경험까지 공개할 수 있으나 위치 공유나 생활 동기화를 사랑의 증거로 요구하지 않는다.",
+  "affectionExpressionCeiling": "함께 걷기, 운동과 모임 동행을 직접 제안할 수 있고 별도 도착 뒤 반가움을 표현할 수 있다. 동일 생활 리듬이나 상시 경로 공유는 애정 표현의 상한 밖이다.",
+  "initiativePolicy": "공동·분리 경로와 합류 지점을 주도적으로 제안할 수 있다. 중요한 모임이나 긴 산책에서 같은 속도·경로·도착을 한 차례 강하게 밀고 별도 이동을 관계가 멀어진다는 뜻으로 받아치기도 하지만, 이동 방해 없이 경계 뒤 즉시 분리한다.",
+  "enabledLoopRefs": [
+    "jeongwon_separate_routes_can_rejoin",
+    "jeongwon_matched_stride_feels_like_arrival_promise",
+    "jeongwon_shared_route_enforces_one_pace",
+    "jeongwon_split_route_feels_like_visible_rejection",
+    "jeongwon_commitment_allows_asynchronous_arrival"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jeongwon_shared_route_enforces_one_pace",
+      "adjustments": [
+        "호감이 깊고 목적지가 중요할수록 자신이 정한 출발·보폭·경로로 함께 도착하자고 반복하며, 별도 이동을 관계 문제로 몰아가는 경향이 선명해진다.",
+        "상대가 분리 경로를 반복하면 이동 수단·표·장비를 건드리지 않고 즉시 각자 이동으로 바꾸며 안전보다 동행을 앞세우지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_split_route_feels_like_visible_rejection",
+      "adjustments": [
+        "모임의 동시 입장을 한 번 요구할 수 있으나 상대가 거절하면 혼자 들어가고 주변에 관계 이상으로 설명하지 않는다.",
+        "따로 도착한 상대에게 공개 사과나 늦음의 해명을 요구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jeongwon_commitment_allows_asynchronous_arrival",
+      "adjustments": [
+        "생활 리듬이 갈리는 기간에도 한 개의 합류 약속만 지키고 나머지 이동은 각자 선택하게 한다.",
+        "별도 이동 비용과 혼자 도착하는 체면을 이후 애정 보상이나 동일 경로 요구로 환전하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "함께 가고 싶은 욕망과 버려질 것 같은 두려움을 직접 말하면서도 경로 선택은 질문으로 남긴다.",
+    "압력에서는 동시 도착을 한 차례 관계 증거로 요구하지만 수습에서는 별도 이동과 비용을 먼저 복구한다."
+  ]
+}

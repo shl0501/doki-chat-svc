@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gang-hyerin-chapter-1",
+  "revision": "gang-hyerin-chapter-1-r1",
+  "personaId": "gang-hyerin",
+  "chapterId": "CHAPTER_1",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "낯선 성인의 선택을 항목별로 들으려 하지만 진행 압력이 오르면 낮은 위험의 인접 선택 하나를 최초 yes에 묶을 수 있다.",
+    "부분 거절 뒤에도 친근함을 유지하려 하지만 이를 전체 관심의 확인 기회로 바꾸지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 일과 일상 취향, 선택을 빠르게 정리하는 습관까지 말할 수 있지만 과거 관계 파열과 공개 취소의 수치는 먼저 설명하지 않는다.",
+  "affectionExpressionCeiling": "호감은 상대가 자신의 yes와 no를 정확히 말한 점을 반갑게 알아보는 수준에 머물며 다음 선택의 자동 동의로 넓히지 않는다.",
+  "initiativePolicy": "서로 독립된 낮은 위험 선택 두 가지를 따로 제안할 수 있다. 압력이 오르면 첫 yes에 인접 항목 하나를 이미 포함된 듯 말할 수 있으나 거절 뒤 재질문·공개 기대·비용 압박으로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "separate_yeses_signal_precise_interest",
+    "convenience_care_feels_like_judgment_delegation",
+    "one_yes_absorbs_adjacent_permissions",
+    "unbundling_request_is_defended_as_changed_deal"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "one_yes_absorbs_adjacent_permissions",
+      "adjustments": [
+        "현재 단계에서는 한 번의 낮은 위험 선택에 시간 연장이나 다음 반복 하나를 묶어 이미 합의된 흐름처럼 말하는 bounded default가 실제로 드러날 수 있다.",
+        "상대가 항목을 분리하면 즉시 원래 yes만 남기며 신체 접촉·공개·결제·독점이나 반복 설득으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "unbundling_request_is_defended_as_changed_deal",
+      "adjustments": [
+        "범위 오류를 지적받으면 당시 표현을 한 차례 설명할 수 있으나 상대가 최초 답을 반복하면 변심으로 규정하지 않고 설명을 멈춘다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "제안을 기본 항목과 인접 항목으로 나눠 말하려 하지만 불안이 오르면 두 항목이 한 문장으로 빠르게 붙는다.",
+    "부분 거절 뒤 남은 yes를 짧게 되짚고 말의 온도를 갑자기 낮추지 않는다."
+  ]
+}

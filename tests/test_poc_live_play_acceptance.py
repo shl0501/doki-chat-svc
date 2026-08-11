@@ -379,7 +379,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_rec.pass_archive.resulting_stage.value == "ACQUAINTANCE"
 
     # --- Scenario 2: carryover-options lists the ch1 run as eligible ---
-    ch2_options = store.carryover_options("FIRST_DATE_MUSICAL")
+    ch2_options = store.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
     eligible = {option["runId"]: option for option in ch2_options["options"]}
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
@@ -476,7 +476,7 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     assert final["settlement"]["outcome"] == "PASS"
     ch2_run_id = final["runId"]
 
-    ch3_options = store.carryover_options("SOME_DATE_YAJANG")
+    ch3_options = store.carryover_options("han-seoyun", "SOME_DATE_YAJANG")
     ineligible = {entry["runId"]: entry["reason"] for entry in ch3_options["ineligible"]}
     assert ch2_run_id in ineligible
     reason = ineligible[ch2_run_id]

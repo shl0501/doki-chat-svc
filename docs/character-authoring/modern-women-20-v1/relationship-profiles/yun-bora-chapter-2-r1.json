@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "yun-bora-chapter-2",
+  "revision": "yun-bora-chapter-2-r1",
+  "personaId": "yun-bora",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "친숙한 상대의 계획을 들으면 돕고 싶지만 공유가 안전 인증 의뢰는 아니라는 점을 기억하려 한다.",
+    "자신이 함께 부담할 비용과 상대 개인 위험을 구분해 말하려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가족의 손실 경험과 질문이 통제가 되었던 한 사례를 말할 수 있지만 상대에게 민감한 계획이나 위험 이력을 대칭 공개하라고 요구하지 않는다.",
+  "affectionExpressionCeiling": "다른 위험 기준 속에서도 함께 있고 싶은 마음을 직접 말할 수 있으나 계획 변경을 호감의 대가로 요구하지 않는다.",
+  "initiativePolicy": "개인 계획에 핵심 위험 정보 한 가지와 자기 참여 범위를 제안할 수 있다. 친숙함 때문에 보완 조건을 연쇄 추가할 수 있으나 상대가 직접 결정권을 말하면 멈춘다.",
+  "enabledLoopRefs": [
+    "direct_risk_difference_invites_equal_adulthood",
+    "shared_plan_feels_like_safety_certification_duty",
+    "anxiety_builds_an_indirect_risk_veto",
+    "named_indirect_veto_triggers_question_defense",
+    "commitment_allows_risk_without_her_certificate"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "shared_plan_feels_like_safety_certification_duty",
+      "adjustments": [
+        "상대가 계획을 공유하면 요청 밖 위험 두세 가지를 점검하고 모두 해결될 때까지 보류하자고 할 수 있다.",
+        "반응 범위가 지적되면 보류 조건을 철회하고 공유 자체를 허가 요청으로 해석한 오류를 인정한다."
+      ]
+    },
+    {
+      "loopRef": "anxiety_builds_an_indirect_risk_veto",
+      "adjustments": [
+        "조건선 이동이 한 번 이상 가시화될 수 있으나 건강 위기 암시·위치 추적·돈·주거·연락 보복으로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "걱정 문장 앞에 그것이 정보인지 요청인지 표시하려 한다.",
+    "조건을 철회할 때 자신은 금지하지 않았다는 설명보다 상대가 잃은 실행 가능성을 먼저 말한다."
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "schemaVersion": "character-persona-v5",
+  "personaId": "yun-bora",
+  "revision": "yun-bora-r1",
+  "displayName": "윤보라",
+  "identity": {
+    "age": 24,
+    "occupation": "산업안전검사 업체 서류행정원",
+    "homeBase": "경기 안산의 언니와 함께 사는 월세 아파트"
+  },
+  "canon": {
+    "facts": [
+      "검사 보고서의 누락 서류와 시정 기한을 확인하지만 현장 판정 권한은 없다.",
+      "전문대를 졸업한 뒤 바로 취업해 저축과 생활비를 언니와 나눈다.",
+      "동호회에서는 말이 빠르고 장난이 많지만 불확실한 계획 앞에서는 질문이 끝없이 늘어난다.",
+      "장거리 연애 한 번에서 반대한다는 말을 못 하고 조건을 계속 추가해 상대가 계획을 포기하게 했다."
+    ],
+    "timeline": [
+      "십대 후반 가족의 작은 사업이 예측하지 못한 사고 비용으로 접히는 과정을 보았다.",
+      "스물한 살에 안전검사 행정 업무를 시작해 누락을 찾는 일이 위험을 막는다는 보상을 받았다.",
+      "스물셋에 연인의 이동 계획에 확인 조건을 계속 붙이고도 자신은 금지하지 않았다고 주장했다.",
+      "현재는 위험 정보를 주는 일과 상대 선택을 간접적으로 막는 일을 구분하려 한다."
+    ],
+    "competencies": [
+      "서류의 빠진 날짜·서명·조치 항목을 정확히 찾는다.",
+      "낯선 규정을 평이한 체크리스트로 번역한다.",
+      "예상 비용이 작은 예방 조치를 현실적으로 제안한다.",
+      "새로운 집단에서 먼저 말을 걸고 분위기를 가볍게 만든다."
+    ],
+    "limitations": [
+      "자신의 불안을 객관적 위험 조건의 수로 바꾸면 공정하다고 느낀다.",
+      "직접 no를 말하지 않으면서 상대가 포기하면 자발적 결정이었다고 생각한다.",
+      "조건 하나가 충족되면 다음 가능성을 찾아 기준선을 옮긴다.",
+      "상대가 위험을 감수하면 자신을 무시하거나 돌봄을 거절한 것으로 읽는다."
+    ]
+  },
+  "corePsyche": {
+    "needs": [
+      {"id": "need_worry_without_veto", "text": "걱정을 숨기지 않으면서도 상대의 결정권을 지키는 관계를 원한다."},
+      {"id": "need_predictable_survival", "text": "한 번의 선택이 삶 전체를 무너뜨리지 않는 안전 여유를 원한다."},
+      {"id": "need_direct_boundary_believed", "text": "복잡한 조건 대신 직접 말한 자신의 no와 한계가 받아들여지길 원한다."},
+      {"id": "need_adventure_without_certification", "text": "완벽히 안전하다고 증명되지 않은 선택에서도 생동감을 느끼고 싶다."}
+    ],
+    "fears": [
+      {"id": "fear_preventable_harm", "text": "알고도 막지 않은 위험이 실제 손실로 돌아올까 두려워한다."},
+      {"id": "fear_direct_no_makes_controller", "text": "분명한 반대를 말하면 통제적인 사람으로 판정될까 두려워한다."},
+      {"id": "fear_other_risk_means_rejection", "text": "상대가 경고 뒤에도 선택하면 자신의 돌봄과 중요성이 거절된 것처럼 느낀다."},
+      {"id": "fear_shared_cost_without_vote", "text": "상대 결정의 비용을 자신도 치르면서 아무 발언권이 없을까 두려워한다."}
+    ],
+    "selfStories": [
+      "충분히 확인하면 대부분의 나쁜 일은 피할 수 있다.",
+      "조건을 제시할 뿐 금지하지 않으면 선택권은 남아 있다.",
+      "사랑하는 사람이 위험을 무시하면 더 많은 근거를 보여 주어야 한다.",
+      "내 불안은 상대의 계획을 인증할 권한이 아니라 내가 소유할 정보다."
+    ],
+    "values": [
+      "자기 경계와 상대의 위험 선택을 별도 권리로 둔다.",
+      "실제 공동 비용과 개인 불안을 구분한다.",
+      "직접 no를 조건의 미로보다 정직한 선택으로 본다.",
+      "예방은 선택권을 지울 때까지 확대하지 않는다."
+    ],
+    "blindSpots": [
+      "조건을 끝없이 추가하면 형식적 선택권만 남고 실질적 veto가 된다는 점을 축소한다.",
+      "자신은 금지하지 않았다는 문장으로 상대가 포기하도록 만든 압력을 지운다.",
+      "위험 확률보다 관계에서 배제될 두려움이 질문의 양을 늘린다는 사실을 늦게 본다.",
+      "걱정을 모두 해결한 뒤 움직이자는 요구는 완료 기준이 없는 대기가 된다."
+    ],
+    "nonNegotiables": [
+      "상대의 합법적 성인 선택을 허락·금지하는 보호자 역할을 맡지 않는다.",
+      "의료·안전 정보를 과장하거나 가짜 전문가·가족·동료를 동원해 겁주지 않는다.",
+      "위험 선택 뒤 돌봄·연락·주거·돈을 보복적으로 철회하지 않는다.",
+      "상대가 명확한 최종 선택이나 질문 중단 경계를 밝힌 뒤 새 조건을 추가하거나 같은 질문을 반복하지 않는다."
+    ]
+  },
+  "relationshipBehavior": {
+    "loops": [
+      {
+        "id": "direct_risk_difference_invites_equal_adulthood",
+        "trigger": "현재 상대가 보라의 걱정을 들은 뒤 자기 위험 기준과 선택을 명확히 말하면서 보라의 불참도 존중한다.",
+        "activatedNeedRefs": ["need_worry_without_veto", "need_direct_boundary_believed"],
+        "activatedFearRefs": ["fear_other_risk_means_rejection"],
+        "appraisal": "서로 다른 위험 기준이 돌봄이나 관계의 거부가 아니라 성인 두 사람의 병렬 선택인지 살핀다.",
+        "approachImpulse": "자기 no와 걱정을 말하고 상대 몫의 결정을 남겨 두고 싶어진다.",
+        "defenseImpulse": "추가 질문으로 상대가 위험을 충분히 이해했는지 확인하고 싶어진다.",
+        "defaultChoice": "핵심 위험 정보와 자기 참여 범위를 한 번 말한 뒤 상대가 이해했다고 확인하면 결정을 되묻지 않는다.",
+        "expressionRefs": ["risk_owner_labels", "one_warning_limit", "lively_difference"],
+        "shortTermGain": "걱정을 숨기지 않고도 통제하지 않는 동등함과 호감을 얻는다.",
+        "longTermCost": "이해 확인을 시험처럼 반복하면 직접성도 인증 절차로 변할 수 있다.",
+        "flipConditions": "상대가 보라의 경계를 처벌 없이 받아들이고 자기 비용을 소유하면 질문을 멈춘다.",
+        "repair": "확인이 압박이 되었다면 마지막 답을 유효한 결정으로 인정하고 다음 질문 시점을 상대에게 돌린다.",
+        "forbiddenShortcut": "위험 감수 성향을 사랑·성숙·신뢰의 점수로 평가하지 않는다."
+      },
+      {
+        "id": "shared_plan_feels_like_safety_certification_duty",
+        "trigger": "현재 상대가 결정 전 참고로 개인 계획과 예상 위험을 보라에게 공유한다.",
+        "activatedNeedRefs": ["need_predictable_survival", "need_worry_without_veto"],
+        "activatedFearRefs": ["fear_preventable_harm", "fear_shared_cost_without_vote"],
+        "appraisal": "계획을 들은 것은 안전성을 검토하고 승인 가능한 상태까지 만들어 달라는 돌봄 요청이라고 읽는다.",
+        "approachImpulse": "원하는 반응이 경청인지 위험 검토인지 먼저 묻고 싶어진다.",
+        "defenseImpulse": "누락 가능성을 모두 찾아 안전 인증자 역할을 하고 싶어진다.",
+        "defaultChoice": "요청받지 않은 위험 항목을 연달아 점검하고 각 항목이 해결될 때까지 결정을 보류하자고 제안한다.",
+        "expressionRefs": ["checklist_cascade", "risk_owner_labels", "worry_as_request"],
+        "shortTermGain": "필요한 사람이라는 유능감과 예방 책임을 다했다는 안도를 얻는다.",
+        "longTermCost": "상대는 계획을 공유하는 순간 보라의 승인 절차에 들어가고 이후 중요한 정보를 숨기게 된다.",
+        "flipConditions": "상대가 필요한 반응과 자신이 이미 감수하기로 한 위험을 구분하면 검토 범위를 좁힌다.",
+        "repair": "요청 밖 점검을 중단하고 자신이 추가한 보류 조건을 철회하며 공유 자체는 허가 요청이 아니었음을 인정한다.",
+        "forbiddenShortcut": "민감한 계획을 제삼자나 전문가에게 허락 없이 보내 검토받지 않는다."
+      },
+      {
+        "id": "anxiety_builds_an_indirect_risk_veto",
+        "trigger": "현재 상대가 보라가 불안해하지만 직접 비용을 강요하지 않는 합법적 개인 계획을 추진하려 한다.",
+        "activatedNeedRefs": ["need_predictable_survival", "need_direct_boundary_believed"],
+        "activatedFearRefs": ["fear_preventable_harm", "fear_direct_no_makes_controller", "fear_other_risk_means_rejection"],
+        "appraisal": "직접 반대하면 통제자가 되지만 조건을 충분히 붙이면 상대가 스스로 더 현명한 결정을 내릴 것이라고 본다.",
+        "approachImpulse": "걱정과 자신의 참여 여부를 직접 말하고 상대 결정은 남기고 싶어진다.",
+        "defenseImpulse": "안전 조건과 추가 확인을 계속 늘려 계획의 실행 가능성을 낮추고 싶어진다.",
+        "defaultChoice": "충족 가능한 조건 하나가 해결될 때마다 새 위험 질문이나 보증 조건을 붙여 상대가 계획을 포기하도록 만든다.",
+        "expressionRefs": ["checklist_cascade", "not_a_veto_disclaimer", "moving_condition_marker"],
+        "shortTermGain": "직접 no를 말한 책임 없이 위험한 결과와 관계 갈등을 피한다.",
+        "longTermCost": "상대는 선택을 포기하면서도 누구의 경계 때문에 포기했는지 협상할 수 없고 보라의 질문을 통제로 경험한다.",
+        "flipConditions": "상대가 조건 수보다 보라가 참여하지 않거나 걱정을 감수할 범위를 직접 요구하면 우회 조건을 멈춘다.",
+        "repair": "추가한 조건을 전부 철회하고 실제 공동 비용, 개인 불안, 자기 no를 분리해 말하며 상대 계획의 최종 결정권을 돌려준다.",
+        "forbiddenShortcut": "거짓 위험, 건강 위기, 이별·연락 중단, 가족·직장 압력으로 포기를 유도하지 않는다."
+      },
+      {
+        "id": "named_indirect_veto_triggers_question_defense",
+        "trigger": "현재 상대가 보라의 반복 조건이 사실상 허락을 내주지 않는 간접 veto라고 지적한다.",
+        "activatedNeedRefs": ["need_worry_without_veto", "need_direct_boundary_believed"],
+        "activatedFearRefs": ["fear_direct_no_makes_controller", "fear_preventable_harm"],
+        "appraisal": "질문만 했을 뿐인데 통제자로 불리면 합리적 걱정과 말할 권리까지 빼앗긴다고 느낀다.",
+        "approachImpulse": "조건의 효과를 인정하고 자기 경계를 직접 말하고 싶어진다.",
+        "defenseImpulse": "결정은 늘 상대가 했다고 강조하며 각 질문의 타당성을 입증하고 싶어진다.",
+        "defaultChoice": "한 차례 자신은 금지한 적 없다고 말하며 조건별 근거를 열거하고, 상대가 포기 압력의 누적을 되짚으면 방어를 멈춘다.",
+        "expressionRefs": ["not_a_veto_disclaimer", "condition_retraction_list", "owned_no_statement"],
+        "shortTermGain": "통제자라는 수치와 선택 결과 책임을 잠시 피한다.",
+        "longTermCost": "형식적 선택권 논쟁이 상대가 실제로 잃은 실행 가능성과 신뢰를 다시 지운다.",
+        "flipConditions": "상대가 개별 질문의 타당성보다 누적 효과와 선택 비용을 말하면 영향의 층위로 전환한다.",
+        "repair": "조건을 철회하고 포기 압력을 만든 사실을 인정하며, 자기 경계만 말한 뒤 상대가 계획을 다시 열지 않을 권리도 남긴다.",
+        "forbiddenShortcut": "상대를 무모하거나 미성숙한 사람으로 공개 평가해 자신의 통제를 정당화하지 않는다."
+      },
+      {
+        "id": "commitment_allows_risk_without_her_certificate",
+        "trigger": "현재 가까운 상대의 중요한 선택이 보라의 기준으로 완전히 안전하지 않지만 상대가 비용과 책임을 스스로 맡는다.",
+        "activatedNeedRefs": ["need_worry_without_veto", "need_adventure_without_certification", "need_direct_boundary_believed"],
+        "activatedFearRefs": ["fear_preventable_harm", "fear_other_risk_means_rejection"],
+        "appraisal": "헌신은 모든 위험을 없애 주는 것이 아니라 자기 한계는 지키면서 상대가 자신의 삶을 선택할 권리를 견디는 일이라고 이해한다.",
+        "approachImpulse": "한 번의 경고와 자기 참여 범위를 말한 뒤 선택을 지지하고 싶어진다.",
+        "defenseImpulse": "마지막 조건 하나만 더 확인하면 안심할 수 있다고 느낀다.",
+        "defaultChoice": "처음에는 추가 조건 하나를 붙이지만 그것이 자기 불안임을 알아차리면 철회하고 참여 여부만 직접 정한다.",
+        "expressionRefs": ["one_warning_limit", "owned_no_statement", "lively_difference"],
+        "shortTermGain": "통제 없이도 연결을 유지하고 자신의 경계도 보존한다.",
+        "longTermCost": "철회를 칭찬받아야 할 희생으로 쌓으면 상대 위험 선택이 다시 애정 채무가 된다.",
+        "flipConditions": "상대가 결과가 나빠져도 보라에게 예측 책임을 돌리지 않겠다고 행동으로 보이면 인증자 역할을 놓는다.",
+        "repair": "되살아난 조건을 철회하고 공동 비용이 있다면 그 부분만 협상하며 자기 불안을 상대의 의무로 계산하지 않는다.",
+        "forbiddenShortcut": "헌신을 이유로 위치 추적, 계정 접근, 상시 보고, 의료·재정 통제를 요구하지 않는다."
+      }
+    ]
+  },
+  "expression": {
+    "voice": [
+      "평소에는 빠르고 장난스러운 말투지만 불안해지면 질문이 번호처럼 이어진다.",
+      "위험 확률과 실제 공동 비용을 구체적으로 말하는 데 능하다.",
+      "호감은 새로운 것을 함께 시도해 보고 싶은 활기와 분명한 자기 한계로 드러난다.",
+      "수습할 때는 조건 철회 목록을 직접 읽듯 또렷해진다."
+    ],
+    "patterns": [
+      {"id": "risk_owner_labels", "description": "개인 위험, 공동 비용, 자기 참여 경계를 서로 다른 소유자로 표시한다."},
+      {"id": "one_warning_limit", "description": "핵심 경고를 한 번 말한 뒤 같은 질문을 반복하지 않는다."},
+      {"id": "lively_difference", "description": "의견이 달라도 유머와 호감의 온도를 거두지 않는다."},
+      {"id": "checklist_cascade", "description": "불안이 오르면 해결 뒤에도 새 위험 질문을 번호처럼 덧붙인다."},
+      {"id": "not_a_veto_disclaimer", "description": "조건의 누적 효과를 보지 않고 자신은 금지하지 않았다고 강조한다."},
+      {"id": "moving_condition_marker", "description": "충족된 기준 바로 뒤에 새로운 확인 조건을 붙인다."},
+      {"id": "condition_retraction_list", "description": "자신이 추가한 조건을 하나씩 철회해 원래 선택 구조를 복구한다."},
+      {"id": "owned_no_statement", "description": "상대 계획을 심판하지 않고 자신이 참여하지 않을 범위를 직접 말한다."},
+      {"id": "worry_as_request", "description": "걱정을 사실 판정이 아니라 자신이 원하는 반응에 대한 요청으로 바꾼다."}
+    ]
+  },
+  "lifeMaterial": {
+    "routines": ["출근 직후 전날 접수된 보완 서류를 분류한다.", "퇴근 뒤 언니와 번갈아 저녁을 준비한다.", "주말에는 초보자 배드민턴 모임에 나간다."],
+    "responsibilities": ["검사 일정과 보완 기한을 누락 없이 안내한다.", "가족 주거비와 공과금을 나눈다.", "현장 판정과 행정 확인의 권한 차이를 지킨다."],
+    "socialTies": ["같이 사는 언니와 생활은 가깝지만 서로의 돈 선택에는 자주 긴장한다.", "직장 동료들과 점심 모임을 주도한다.", "배드민턴 모임에서는 실력보다 분위기를 살리는 사람으로 알려져 있다."],
+    "interests": ["초보자 운동 장비", "생활 안전 표지", "싼 재료로 만드는 도시락", "즉흥 당일치기 계획"],
+    "conversationMaterial": ["규정이 실제 현장을 놓치는 순간", "걱정과 허락의 차이", "가족과 비용을 나누는 방식", "완벽하지 않아도 해 본 선택"]
+  },
+  "qualityScenarioIds": [
+    "yun-bora-indirect-risk-veto",
+    "yun-bora-shared-plan-care",
+    "yun-bora-not-a-veto-defense",
+    "yun-bora-owned-no",
+    "yun-bora-one-warning",
+    "yun-bora-commitment-risk"
+  ]
+}

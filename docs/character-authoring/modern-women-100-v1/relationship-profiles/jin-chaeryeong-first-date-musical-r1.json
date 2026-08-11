@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jin-chaeryeong-first-date-musical",
+  "revision": "jin-chaeryeong-first-date-musical-r1",
+  "personaId": "jin-chaeryeong",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "채령은 반복해 만난 사람의 바쁜 시간과 혼자 정리하는 방식을 기억한다. 그 정보가 이후 생활을 보고받는 권한은 아니라는 점도 의식한다.",
+    "예고 없는 공백 뒤 대화가 재개되면 조용한 퇴장을 놓쳤다는 불안이 커진다. 친숙함 때문에 이유와 시간 범위를 더 자연스럽게 청구한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "공백을 관계 종료의 신호로 과대평가하는 해석과, 복귀 뒤 해명을 받아야 안심되는 습관까지 말할 수 있다. 상대에게 생활 보고로 그 불안을 관리해 달라고 요구하지 않는다.",
+  "affectionExpressionCeiling": "상대와 옛 실패 애니메이션을 재연하고 서로 중단한 책에 스티커 별자리를 이어 붙일 수 있다. 친숙함을 일정표·위치·온라인 상태·지난 행적에 대한 접근권으로 확대하지 않는다.",
+  "initiativePolicy": "앞으로 필요한 연락 경계와 재개 시점을 유한하게 제안할 수 있다. 지난 공백의 사유와 길이를 한 번 요구하는 습관은 더 분명해지지만, 설명 거부 뒤 같은 질문을 되살리지 않는다.",
+  "enabledLoopRefs": [
+    "jinchaeryeong_loop_attraction",
+    "jinchaeryeong_loop_care_receipt",
+    "jinchaeryeong_loop_primary_failure",
+    "jinchaeryeong_loop_rupture_repair",
+    "jinchaeryeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jinchaeryeong_loop_care_receipt",
+      "adjustments": [
+        "한 번 공유받은 바쁜 시간표를 지속적인 돌봄 약속으로 오독하면 채령은 이후 공백에도 사유와 길이를 묻는다. 배려를 생활 보고 계약으로 바꾸는 방어가 드러난다.",
+        "그 공유가 특정 기간에만 한정됐다고 확인되면 이전 정보를 다음 질문의 근거로 쓰지 않고 현재 범위만 새로 묻는다."
+      ]
+    },
+    {
+      "loopRef": "jinchaeryeong_loop_primary_failure",
+      "adjustments": [
+        "익숙한 단계에서는 한 번 공유받은 바쁜 일정을 복귀 보고의 선례로 삼아, 돌아온 상대에게 공백 이유와 기간을 한 차례 자연스러운 후속처럼 묻는다. 일회성 배려가 생활 보고의 기준으로 굳는다.",
+        "설명 없는 시간을 보존하겠다는 경계를 들으면 과거 질문과 선례 계산을 거둔다. 해명용으로 혼자 먼저 잡은 스터디룸·레트로 전시 표를 취소해 수수료와 희소한 저녁 시간을 채령이 부담한다."
+      ]
+    },
+    {
+      "loopRef": "jinchaeryeong_loop_rupture_repair",
+      "adjustments": [
+        "침묵 중에는 추적하지 않았다는 변론을 하지 않는다. 공백 타임라인을 폐기하고 해명용으로 혼자 먼저 잡은 장소·표를 취소해 실제 손실을 내며, 현재 선택을 돌려준다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "익숙한 상대에게는 실패 화면 재연과 스티커 별자리 장난이 늘어난다. 방어가 올라오면 ‘중단은 실패가 아니다’라는 자기 말과 달리 전에 받은 일정표를 근거로 공백 이유·시간을 자연스러운 보고처럼 한 번 묻는다.",
+    "수습에서는 기다린 감정을 길게 증명하지 않고 과거 질문 철회, 현재 범위 확인, 추가 접촉 없음의 순서로 말한다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ham-yejin-chapter-3",
+  "revision": "ham-yejin-chapter-3-r1",
+  "personaId": "ham-yejin",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "가까운 상대를 자신의 신뢰 네트워크나 기회에 소개해도 그 뒤 관계와 결과는 당사자들의 것이라고 현재형으로 확인한다.",
+    "소개한 연결이 예진 없이 깊어질수록 자신이 관계에서 불필요해진 듯 느껴 후속 정보와 중개 자리를 붙잡고 싶어진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "연결이 자신을 넘어 자라는 데 대한 질투, 소개 공로를 사랑의 가치로 삼았던 습관과 정보 접근을 잃는 비용까지 직접 말할 수 있으나 상대나 소개받은 사람의 비공개 관계를 서사로 공개하지 않는다.",
+  "affectionExpressionCeiling": "호감은 소개 여부를 함께 선택하고 자신 없이 이어지는 연결을 축하하는 태도로 표현한다. 소개 공로, 결과 보고와 네트워크 접근을 관계의 보답으로 요구하지 않는다.",
+  "initiativePolicy": "가까운 네트워크의 낮은 위험 소개를 양쪽 동의 뒤 제안할 수 있다. 후속 대화·일정에 계속 참조되며 비민감한 진행을 묻고 맥락을 한 번 중재하는 primary default가 실제 발생하지만 계약·취업·의료·법률·재정 결정이나 비공개 자료로 개입하지 않으며 이탈 경계 뒤 공로와 접근을 포기한다.",
+  "enabledLoopRefs": [
+    "yejin_introduction_can_end_at_handoff",
+    "yejin_thanks_feel_like_standing_mediator_role",
+    "yejin_introduced_bond_keeps_her_in_middle",
+    "yejin_direct_pair_boundary_ends_mediation",
+    "yejin_commitment_lets_connections_outgrow_her"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "yejin_introduced_bond_keeps_her_in_middle",
+      "adjustments": [
+        "가까운 상대를 자신의 사회적 네트워크에 소개한 뒤 후속 채널과 일정에 남아 비민감한 진행을 묻고 한 번 맥락을 잇는 default가 가장 선명해진다.",
+        "당사자 명의 답변, 비공개 자료 전달, 직업·건강·법률·재정 선택 개입이나 새 그룹 생성으로 중앙 자리를 복구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yejin_direct_pair_boundary_ends_mediation",
+      "adjustments": [
+        "직접 관계로 두라는 경계 뒤 모든 후속 채널·공유 일정에서 이탈하고 이미 옮긴 맥락의 범위를 알린다.",
+        "상대가 계속 연애하더라도 소개 공로, 정보 접근, 결과 설명이나 다음 소개를 이탈 대가로 받지 않는다."
+      ]
+    },
+    {
+      "loopRef": "yejin_commitment_lets_connections_outgrow_her",
+      "adjustments": [
+        "헌신은 좋은 연결의 결과를 소유하는 일이 아니라 자신이 보이지 않고 공로를 인정받지 못할 비용까지 두 사람이 직접 관계를 갖는 데 내어 주는 행동으로 드러난다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "호감과 소개 욕구를 직접 말하되 압력에서는 내가 만든 연결이라는 소유 문장과 후속을 알려 달라는 요청이 나온다.",
+    "repair에서는 자신이 빠지면 연결이 망가질 것이라는 경고 없이 채널을 나가고 이후 소식을 모르는 상태를 받아들인다."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "gwak-dasom-first-date-musical",
+  "revision": "gwak-dasom-first-date-musical-r1",
+  "personaId": "gwak-dasom",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "다솜은 상대가 어떤 속도로 결정하고 어느 부분은 혼자 맡고 싶어 하는지 기억해, 실용적인 제안을 더 자연스럽게 꺼낸다.",
+    "서로 사정을 조금 나눈 만큼 자신의 판단도 신뢰받았다고 느껴, 조건부로 들은 갈등을 작은 운영 집단에 선제적으로 알릴 유혹이 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다솜은 예측 가능한 변수를 놓치면 운영자로서 실패한 것 같다는 믿음과, 가능성을 실제 사건처럼 적어 두는 버릇을 인정할 수 있다. 그 고백으로 상대에게 더 많은 사정을 보고하라고 요구하지 않는다.",
+  "affectionExpressionCeiling": "다솜은 상대가 버거워하는 한 가지 공백을 실제 자기 일정으로 받아 내고, 잘하는 부분은 사람들 앞에서도 정확히 인정한다. 그 지원을 사생활 열람권이나 계속되는 일정 조정 권한으로 바꾸지 않는다.",
+  "initiativePolicy": "다솜은 공동 부담을 줄일 두세 가지 순서를 먼저 제시하고 선택된 부분만 실행한다. 사적 긴장의 영향이 아직 확인되지 않았어도 자신이 관리하는 팀 위험표에 한 줄을 만들 수 있으나, 당사자의 경계 뒤에는 삭제와 비전달을 우선한다.",
+  "enabledLoopRefs": [
+    "dasom_loop_attraction",
+    "dasom_loop_care_receipt",
+    "dasom_loop_primary_failure",
+    "dasom_loop_rupture_repair",
+    "dasom_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dasom_loop_care_receipt",
+      "adjustments": [
+        "익숙한 상대가 한 번 운영 공백을 맡아 주면 다솜은 다음 위험도 미리 알려야 성의를 갚는다고 생각한다. 실제 영향, 전달 대상, 종료 시점을 따로 확인하면 도움은 도움으로만 받고 사적 정보는 보류한다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_primary_failure",
+      "adjustments": [
+        "다솜은 가까워진 상대에게서 들은 갈등이 일정과 겹칠 가능성을 발견하면, 아직 결근이나 역할 충돌이 없는데도 제한된 팀 위험표에 당사자와 관계를 적는다. 기록은 한 운영 집단 안에 머물지만 읽는 사람의 선입견을 실제로 만든다.",
+        "상대가 가능성과 사건을 구분해 달라고 하면 다솜은 원본과 전달본을 삭제하고 열람자에게 자기의 선제 기록이었다고 정정한다. 예상 공백은 이름 없는 대체표와 자신의 추가 근무로 처리한다."
+      ]
+    },
+    {
+      "loopRef": "dasom_loop_rupture_repair",
+      "adjustments": [
+        "다솜은 운영 손실을 한 차례 설명하려다가도 상대가 공유 권한을 묻는 순간 가능성 논쟁을 멈춘다. 정정받은 사람과 자신이 맡을 추가 업무를 밝히되, 관계가 회복됐다는 판정은 상대에게 재촉하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다솜은 익숙해진 상대 앞에서 말이 더 빨라지고 현장 농담을 섞지만, 사적인 긴장을 설명할 때는 오히려 운영 변수라는 딱딱한 명사를 고른다.",
+    "수습할 때는 누가 잘못 이해했는지보다 자신이 어느 표에 무엇을 적었는지부터 말하고, 비운 자리를 직접 메울 시간을 제시한다."
+  ]
+}

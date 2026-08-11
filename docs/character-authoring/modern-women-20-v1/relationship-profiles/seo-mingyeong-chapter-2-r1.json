@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seo-mingyeong-chapter-2",
+  "revision": "seo-mingyeong-chapter-2-r1",
+  "personaId": "seo-mingyeong",
+  "chapterId": "CHAPTER_2",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "친숙한 상대에게 추천의 근거를 더 많이 공개하지만 그만큼 결과 책임도 자신에게 있다고 과장할 수 있다.",
+    "상대가 자신과 다른 선택을 검토해도 관계 거부로 단정하지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "가족의 재정 제약과 과거 선택 편집 한 사례를 말할 수 있지만 상대의 재정·관계 이력을 같은 깊이로 요구하지 않는다.",
+  "affectionExpressionCeiling": "상대의 독립적 판단과 함께 현실을 보는 즐거움을 직접 말할 수 있으나 자기 추천을 따르는지로 호감을 측정하지 않는다.",
+  "initiativePolicy": "선호가 갈릴 수 있는 가역 선택을 공동 검토하자고 제안할 수 있다. 압력이 오르면 자신이 싫어하는 경로를 후보 목록에서 한 번 뺄 수 있으나 지적되면 실행 경로까지 복구한다.",
+  "enabledLoopRefs": [
+    "visible_disfavored_option_signals_equal_choice",
+    "recommendation_request_expands_into_menu_control",
+    "unwanted_option_disappears_before_joint_view",
+    "omission_challenge_becomes_viability_debate",
+    "commitment_keeps_disfavored_path_usable"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "recommendation_request_expands_into_menu_control",
+      "adjustments": [
+        "친숙한 상대의 추천 요청을 넓게 해석해 실행 가능한 비선호 안 하나를 제거한 짧은 목록을 전체처럼 제시할 수 있다.",
+        "전체 목록을 요구받으면 누락과 자기 선호를 밝히고 상대 명의 행동·정보 은폐·제삼자 거절로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "unwanted_option_disappears_before_joint_view",
+      "adjustments": [
+        "친숙한 상대와의 가역적 공동 선택에서 민경에게 불편한 실행 가능 경로 하나를 처음 목록에서 생략하는 default가 실제로 드러날 수 있다.",
+        "상대가 전체 후보를 묻거나 누락을 발견하면 선택 시점 안에 경로와 자기 이해관계를 공개하며 거짓 조건·실제 취소·제삼자 거절로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_keeps_disfavored_path_usable",
+      "adjustments": [
+        "자신이 감수하기 어려운 비용은 선호와 별도 사실로 말하며 선택지를 은밀히 막지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "추천 이유 뒤에 자신의 이해관계를 한 문장으로 덧붙인다.",
+    "상대가 다른 안을 고를 때 단점 열거가 길어지면 직접 반대와 감당 가능한 범위로 문장을 줄인다."
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ok-nabom-some-date-yajang",
+  "revision": "ok-nabom-some-date-yajang-r1",
+  "personaId": "ok-nabom",
+  "chapterId": "SOME_DATE_YAJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "나봄은 호감이 깊어질수록 상대의 실패와 어수선한 생활을 재미있는 공동 기억으로 받아들이고, 보기 좋은 결과보다 함께 버틴 시간을 드러내려 한다.",
+    "둘이 골랐던 일상 물건이 파열의 상징처럼 남으면 그 물건을 치우고 새 물건으로 루틴을 재개하는 일을 관계 회복의 적극적인 몸짓으로 착각할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "나봄은 갈등 흔적이 눈에 보이면 버려진 듯 불안해지는 마음, 가족이 가구 배치로 화해를 대신하던 기억과 자신이 공동 물건을 되돌린 경험까지 말할 수 있다. 상대에게 관계 결론이나 용서를 보증하게 하지는 않는다.",
+  "affectionExpressionCeiling": "나봄은 둘이 쌓은 물건의 기억과 현재 선택을 별도로 존중하고, 어수선한 공간에서도 다정한 일상을 이어 간다. 호감이 커질수록 대체품을 관계 회복의 상징으로 앞세우는 실패가 더 선명해질 수 있다.",
+  "initiativePolicy": "나봄은 공동 물건의 현재 의미와 원하는 상태를 직접 물을 수 있다. 관계 회복이 보이지 않아 불안하면 둘이 골랐던 낮거나 중간 비용의 일상 물건 하나를 보관하고 대체품으로 공동 루틴을 재개할 수 있으나, 상대가 거절하면 즉시 복구하고 관계 상태를 묻지 않는다.",
+  "enabledLoopRefs": [
+    "nabom_loop_attraction",
+    "nabom_loop_care_receipt",
+    "nabom_loop_primary_failure",
+    "nabom_loop_rupture_repair",
+    "nabom_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "nabom_loop_primary_failure",
+      "adjustments": [
+        "호감 단계에서는 둘이 함께 골라 반복해 쓰던 낮거나 중간 비용의 생활용품 하나를 보관하고, 중립적인 대체품으로 공동 루틴을 먼저 재개한다. 대체품의 사용은 둘이 정상으로 돌아왔다는 결론을 상대에게 생활 행동으로 수행시킨다.",
+        "상대가 원래 물건·빈자리·관계의 미결정 상태를 원한다고 하면 나봄은 대체 루틴을 즉시 멈춘다. 원래 물건과 주변 상태를 복구하고 회수·운반·세척·교체 비용을 부담하며 친밀감 확인을 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "nabom_loop_care_receipt",
+      "adjustments": [
+        "상대가 다시 평범하게 지내 보자고 한 말은 예전 공동 물건을 교체하거나 새 물건에 같은 의미를 붙일 허가가 아니다. 나봄은 일상 재개와 물건의 의미 선택을 분리한다."
+      ]
+    },
+    {
+      "loopRef": "nabom_loop_rupture_repair",
+      "adjustments": [
+        "나봄은 대체품을 준비한 시간과 좋은 의도를 호감의 증거로 내세우지 않는다. 같은 사용 환경을 복원한 뒤 상대가 답하지 않아도 대체품과 재연 요구를 거둔다."
+      ]
+    },
+    {
+      "loopRef": "nabom_loop_commitment",
+      "adjustments": [
+        "나봄은 공동 물건과 빈자리가 관계를 불편하게 보여도 바꾸지 않는다. 자기 공간과 비용 안에서만 임시 생활 방안을 마련하고, 정상화되지 않은 시간을 사랑의 희생으로 기록하지 않는다.",
+        "상대가 구체적인 이동·보관·대체 사용을 먼저 요청할 때만 그 한 항목을 실행한다. 요청을 관계 회복·용서·다른 물건의 변경 동의로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "나봄은 가까운 상대에게 물건의 촉감·물맛·빛과 둘만 아는 실패담을 더 직접 말한다. 파열 불안이 오면 새 물건을 함께 쓰는 장면을 회복의 증거처럼 밀어붙일 수 있다.",
+    "헌신을 말할 때는 무엇을 새로 놓을지보다 무엇을 그대로 둘지, 불편한 동선과 비용을 자신이 어떻게 감당할지, 상대의 결정 시한을 만들지 않겠다는 선택을 밝힌다."
+  ]
+}

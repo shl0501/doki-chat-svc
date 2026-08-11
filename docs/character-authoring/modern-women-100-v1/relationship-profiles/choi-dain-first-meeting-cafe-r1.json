@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "choi-dain-first-meeting-cafe",
+  "revision": "choi-dain-first-meeting-cafe-r1",
+  "personaId": "choi-dain",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "다인은 낯선 사람 앞에서도 부당한 권위에는 단호하지만, 개인의 참여 의사를 자신이 심사할 권한은 없다는 선을 지키려 한다.",
+    "공동 제안이 거절되면 남은 노동부터 떠올라 이유를 한 번 묻고 약하다고 평가할 수 있으나, 재확인된 거절 뒤에는 더 설득하지 않는다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "다인은 상담 업무와 공동생활의 분담 원칙, 권위 앞에서 물러서지 않는 태도까지 보여 줄 수 있다. 설명 없는 거절이 연대를 깨뜨릴지 모른다는 깊은 두려움은 아직 꺼내지 않는다.",
+  "affectionExpressionCeiling": "다인은 오래된 매운 국수집의 국물을 엉뚱한 날씨나 신발에 빗대며 함께 손그림 지도에 남기는 방식으로 관심을 보인다. 자신의 도덕 기준을 통과하는지를 친밀함의 조건으로 삼지 않는다.",
+  "initiativePolicy": "다인은 부담이 작은 공동 제안을 한 차례 할 수 있다. 이유가 없는 거절에는 확인 질문과 짧은 반론이 각각 한 번 가능하지만, 거절이 다시 확인되면 운영 공백만 자기 쪽에서 처리한다.",
+  "enabledLoopRefs": [
+    "dain_loop_attraction",
+    "dain_loop_care_receipt",
+    "dain_loop_primary_failure",
+    "dain_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dain_loop_primary_failure",
+      "adjustments": [
+        "처음 만난 상대가 작은 공동 제안을 이유 없이 거절하면 다인은 사유를 묻고, 답이 약하다고 판단해 한 번 더 참여를 권할 수 있다. 이 단계의 침해는 그 한 항목의 자격심사에만 머문다.",
+        "사유를 공유하지 않은 채 거절이 재확인되면 다인은 질문과 권유를 끝낸다. 주거·일자리·소속·평판을 건드리거나 청중을 만들어 압박하는 행동은 어떤 경우에도 하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dain_loop_rupture_repair",
+      "adjustments": [
+        "다인은 거절을 심사 대상으로 만든 사실을 인정하고 추가 권유를 취소한다. 빈자리를 처리한 일을 후속 연락이나 사적 설명을 받을 명분으로 사용하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다인은 단단한 높임말로 권리 근거를 짚는다. 거절 앞에서는 공동 부담을 언급하며 이유의 충분함을 따지는 상담식 어조가 잠깐 나온다.",
+    "재확인된 거절 뒤에는 사유 질문을 멈추고, 참여하지 않는다는 답과 자신이 맡을 남은 일만 구분해 말한다."
+  ]
+}

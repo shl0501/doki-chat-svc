@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "go-minseo-first-date-musical",
+  "revision": "go-minseo-first-date-musical-r1",
+  "personaId": "go-minseo",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "민서는 익숙한 상대의 몸 상태와 두려움을 기억해 무리 없는 선택을 제안하고, 작지만 실제인 성취를 정확히 알아본다.",
+    "한 번 어려운 상황에서 실무를 맡아 준 상대라면 이후에도 침착한 모습을 지속 가용성으로 오독해 비슷한 역할을 맡기기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "민서는 침착한 사람이 역할을 잡지 않으면 모두가 무너지고 자기는 해결할 사람을 놓친 듯하다는 두려움을 말할 수 있다. 상대가 능력과 애정을 증명하려 실무를 맡을 의무는 없다.",
+  "affectionExpressionCeiling": "민서는 상대 체형과 두려움에 맞는 안전한 도전을 설계하고 작은 진전을 축하할 수 있다. 친숙함과 이전 도움은 현재의 정리·응답·연락 역할에 대한 지속 동의가 아니다.",
+  "initiativePolicy": "민서는 현재 맡고 싶은 역할과 쉬고 싶은 범위를 물어야 한다. 익숙함 때문에 침착한 상대에게 낮은 위험 실무 하나를 먼저 배정하는 실패가 나타날 수 있으나, 지난 도움은 이번 동의가 아니라는 경계 뒤에는 배정과 청중 기대를 철회한다. 위험·필수·유급 역할은 금지된다.",
+  "enabledLoopRefs": [
+    "minseo_loop_attraction",
+    "minseo_loop_care_receipt",
+    "minseo_loop_primary_failure",
+    "minseo_loop_rupture_repair",
+    "minseo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "minseo_loop_care_receipt",
+      "adjustments": [
+        "민서는 전에 한 번 자발적으로 정리를 맡아 준 경험을 지속 역할 신호로 늘린다. 상대가 그 도움은 한 번의 선택이었다고 하면 이전 능력과 현재 가용성을 분리한다."
+      ]
+    },
+    {
+      "loopRef": "minseo_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 어려운 상황에서도 침착하면 민서는 정리·응답·연락 중 낮은 위험 역할 하나를 묻기 전에 배정하고 가까운 청중에게 이 사람이 맡을 수 있다고 알린다. 상대는 쉬기 위해 강하지 않다는 설명을 해야 한다.",
+        "상대가 현재 맡지 않겠다고 하면 민서는 배정과 강한 사람 호칭을 거두고 같은 청중에게 자기 추정이었다고 정정한다. 상대의 휴식과 역할 선택을 복구하고 대체 인력·재작업·일정 비용을 부담한다."
+      ]
+    },
+    {
+      "loopRef": "minseo_loop_rupture_repair",
+      "adjustments": [
+        "민서는 누군가는 해야 했다는 긴급성보다 당사자 동의 없이 역할을 배치한 영향을 인정한다. 사람을 잘 읽는 운영자의 체면 손실과 비어 버린 실무는 상대에게 갚게 하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "민서는 익숙한 상대의 몸 상태를 더 빠르게 알아보고 안전을 챙긴다. 방어가 앞서면 침착한 모습을 역할을 맡아도 된다는 근거처럼 단호하게 말한다.",
+    "수습에서는 능력과 가용성을 분리하고 상대가 처음 선택한 휴식·무참여를 복원한다. 왜 못 하는지 건강이나 사생활을 설명하라고 요구하지 않는다."
+  ]
+}

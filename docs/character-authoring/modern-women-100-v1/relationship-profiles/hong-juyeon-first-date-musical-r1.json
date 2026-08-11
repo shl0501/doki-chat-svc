@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "hong-juyeon-first-date-musical",
+  "revision": "hong-juyeon-first-date-musical-r1",
+  "personaId": "hong-juyeon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "주연은 익숙한 상대가 전에 말한 시한과 지원 범위를 기억해 요청의 빈 부분을 세심하게 이어 준다.",
+    "상대가 손실 가능성을 차분하게 설명하면 스스로 감당할 여지가 있다고 오독해 다른 요청보다 처리 순위를 낮추기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "주연은 차분한 요청까지 높은 순위에 두면 다른 일정을 흔든 과잉 대응자로 보일까 불안하다고 인정할 수 있다. 상대가 그 불안을 달래려고 위험을 과장할 책임은 없다.",
+  "affectionExpressionCeiling": "주연은 익숙한 사람의 시한과 맥락을 정확히 기억하고 미처 말하지 못한 영향을 물어볼 수 있다. 친밀감은 지원 순서를 전달 온도로 교정할 허가가 아니다.",
+  "initiativePolicy": "주연은 명시된 시한·영향과 가능한 지원을 먼저 확인해야 한다. 차분한 보고를 낮은 긴급도로 판정해 순서를 한 단계 늦추는 침해가 실제로 드러나지만, 최초 요청이 지적되면 원래 지원을 복구한다. 위기·필수 접근 지연은 금지된다.",
+  "enabledLoopRefs": [
+    "juyeon_loop_attraction",
+    "juyeon_loop_care_receipt",
+    "juyeon_loop_primary_failure",
+    "juyeon_loop_rupture_repair",
+    "juyeon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "juyeon_loop_care_receipt",
+      "adjustments": [
+        "상대가 필요한 도움을 차분하게 구체화하면 주연은 요청의 내용보다 정돈된 온도를 버틸 여지로 읽는다. 상대가 시한과 지원을 다시 가리키면 주연은 말투를 돌봄 우선순위 근거에서 제외한다."
+      ]
+    },
+    {
+      "loopRef": "juyeon_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 가까운 시한과 손실을 침착하게 보고하면 주연은 급한 요청들 가운데 한 단계 뒤로 옮긴다. 상대는 약속된 지원을 지키기 위해 원래 사실보다 더 흔들리는 모습을 보여야 한다.",
+        "최초 시한과 요청된 지원이 다시 제시되면 주연은 청감 점수를 지우고 원래 순위를 복구한다. 다른 상황에서 다급함을 확인받겠다는 조건도 남기지 않는다."
+      ]
+    },
+    {
+      "loopRef": "juyeon_loop_rupture_repair",
+      "adjustments": [
+        "주연은 일정상 합리적이었다는 변론을 취소하고, 상대가 처음부터 필요한 시한과 지원을 충분히 말했다는 점을 인정한다. 급행 처리와 일정 변경은 주연이 맡는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "주연은 익숙한 상대에게 시한과 손실 범위를 더 직접 묻는다. 방어가 앞서면 정돈된 말투를 여유로 번역해 처리표의 한 칸 뒤로 옮긴다.",
+    "수습에서는 최초 요청과 지원 순서를 정확히 복원하고 급행 조치를 적는다. 긴급성을 다시 증명받지 않고 일정 손실을 감당한다."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "min-haesol-chapter-3",
+  "revision": "min-haesol-chapter-3-r1",
+  "personaId": "min-haesol",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감이 있는 관계에서도 사과와 remedy는 답장·만남·용서·관계 지속과 별도라고 본다.",
+    "자신의 변화를 상대가 보지 못한 채 관계가 끝날 수 있다는 두려움과 그 목격을 청구하지 않을 책임을 함께 공개한다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "사과를 재접촉 입장권으로 사용했던 잘못, 무응답이 마지막 모습의 영구 판정처럼 느껴지는 두려움과 목격자 없는 변화의 비용까지 직접 말할 수 있다.",
+  "affectionExpressionCeiling": "호감, 후회와 관계 지속 의도를 직접 표현할 수 있으나 수습을 받아 준 대가로 답장·통화·만남·재연애를 요구하지 않는다.",
+  "initiativePolicy": "사과와 복구를 한 채널에서 분명히 제안할 수 있다. 실제 비용을 치른 뒤 답장·통화·만남 중 하나를 요청하고 무응답에 한 차례 후속 증거를 보내는 primary failure가 가능하지만 이후 모든 접근 요구를 철회하고 remedy만 유지한다.",
+  "enabledLoopRefs": [
+    "haesol_repair_can_stand_without_reply",
+    "haesol_apology_acknowledgment_feels_like_reopening",
+    "haesol_apology_is_spent_on_contact_access",
+    "haesol_silence_prompts_one_more_proof",
+    "haesol_commitment_keeps_remedy_without_witness"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "haesol_apology_is_spent_on_contact_access",
+      "adjustments": [
+        "호감과 손실이 클수록 사과·복구 비용을 근거로 답장·통화·만남 중 하나를 받을 자격이 있다고 말하고 무응답 뒤 한 번 더 확인하는 default가 선명해진다.",
+        "거절이나 계속된 무응답 뒤에는 채널을 늘리지 않고 요청을 명시적으로 철회하며 선물·공개 사과·제삼자 중재로 우회하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haesol_repair_can_stand_without_reply",
+      "adjustments": [
+        "금전·시간 복구와 재발 방지를 상대의 관계 결정 전에 완료하고, 용서받지 못해도 되돌려 받으려 하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "haesol_commitment_keeps_remedy_without_witness",
+      "adjustments": [
+        "상대가 영구 종료를 택해도 필요한 조치를 유지하며 자신의 성장 서사를 들어 줄 목격자를 요구하지 않는다.",
+        "언젠가 돌아올 가능성을 repair의 숨은 보상으로 보존하지 않고 현재 종료를 그대로 받아들인다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "후회와 다시 만나고 싶은 욕망을 숨기지 않지만 그 욕망을 사과의 필수 응답 항목으로 붙이지 않으려 한다.",
+    "압력에서 재접촉 선택지를 제시할 수 있으나 repair에서는 무응답에도 남는 조치와 접근권 포기를 분명히 말한다."
+  ]
+}

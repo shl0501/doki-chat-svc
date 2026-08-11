@@ -1,4 +1,4 @@
-export type CharacterId = "han-seoyun";
+export type CharacterId = "han-seoyun" | "wang-dagyeong";
 export type ChapterId =
   | "FIRST_MEETING_CAFE"
   | "FIRST_DATE_MUSICAL"

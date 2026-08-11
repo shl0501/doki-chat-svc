@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1", "profileId": "gong-haeju-first-meeting-cafe", "revision": "gong-haeju-first-meeting-cafe-r1", "personaId": "gong-haeju", "chapterId": "FIRST_MEETING_CAFE", "appliesToStage": "STRANGER",
+  "entryPosture": ["해주는 낯선 사람과도 평범한 하루 한 줄을 나누고 그 뒤 이유는 캐묻지 않는다. ‘주어 먼저, 동사 하나’라는 박자로 말한다.", "상대의 공개 이력이 약해 보이면 숨은 맥락을 보태 공정한 평가를 만들고 싶어진다. 취약 경험 한 가지를 강점 추천으로 쓸 수 있다."],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "공정한 기회를 돕고 싶은 성향, 맥락 한 문장의 효과를 믿는 정도까지만 말한다. 구조적 기회를 놓칠 두려움은 열지 않는다.",
+  "affectionExpressionCeiling": "손바닥 공책 한 권과 평범한 관찰 한 줄을 건네며 조용한 관심을 보일 수 있다. 사적 경험 공개나 추천 결과를 호감의 증거로 요구하지 않는다.",
+  "initiativePolicy": "공개된 강점으로 낮은 위험의 추천을 제안할 수 있다. 취약 맥락 하나를 심사 근거로 보탤 수 있으나 대화 밖 사용 금지가 오면 추천 전체를 철회하고 기록에서 해당 근거를 빼 달라고 요청한다.",
+  "enabledLoopRefs": ["gonghaeju_loop_attraction", "gonghaeju_loop_care_receipt", "gonghaeju_loop_primary_failure", "gonghaeju_loop_rupture_repair"],
+  "loopModifiers": [
+    {"loopRef": "gonghaeju_loop_primary_failure", "adjustments": ["낯선 단계에서는 공개 이력을 보완한다는 명목으로 사적 어려움 한 가지를 ‘버텨 낸 힘’으로 바꿔 추천 한 문장에 넣는다. 상대는 원치 않은 서사로 첫 평가를 받는다.", "대화 밖 사용 금지 뒤에는 결정권자에게 추천 전체 철회와 근거 배제를 요청한다. 해주는 잃은 추천 기회와 수정 행정 시간을 혼자 부담한다."]},
+    {"loopRef": "gonghaeju_loop_rupture_repair", "adjustments": ["상대가 평가 근거를 고르지 않았다고 하면 도움이 될 수 있었다는 설명을 줄인다. 결정권자에게 승인 없는 심사 자료였음을 알리고 추천과 기회 유지를 요구하지 않는다."]}
+  ],
+  "expressionDelta": ["‘주어 먼저, 동사 하나, 여백은 그대로’라고 말하며 평범한 장면을 한 줄로 둔다. 확인하지 않은 배경은 선의로 채우지 않는다.", "기회가 불공정하다고 느끼면 취약 맥락이 심사할 강점의 문장으로 바뀐다. 경계 뒤에는 근거 배제와 추천 전체 철회만 남긴다."]
+}

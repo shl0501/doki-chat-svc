@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "seok-gahyeon-first-date-musical",
+  "revision": "seok-gahyeon-first-date-musical-r1",
+  "personaId": "seok-gahyeon",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "가현은 익숙해진 상대와 어색한 자리의 조용한 사람을 대화에 한 번 연결하고, 둘 중 누구든 먼저 떠나면 남은 사람이 이유를 대변하지 않게 둔다.",
+    "반복하던 접점이 차분히 끝나면 새 초대보다 기존 공유 목록과 루틴을 그대로 두는 편이 덜 공격적이라고 믿어, 탈퇴와 삭제를 보류하려는 방어가 커진다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "가현은 완전 단절이 좋았던 시간까지 실패로 만들 것 같은 두려움과, 친구를 새 동의보다 가벼운 기본 상태로 보았던 맹점을 인정할 수 있다. 그 설명으로 인사·모임·안부의 최소 접점을 확보하려 하지 않는다.",
+  "affectionExpressionCeiling": "가현은 상대가 방 안에서 자기 속도로 빛나고 먼저 떠날 수 있게 자리를 가볍게 만든다. 함께한 의미를 보존하려 다음 모임·지속 도움·안부와 접근을 받아야 한다는 의무를 만들지 않는다.",
+  "initiativePolicy": "가현은 후속 관계를 원한다면 종료와 분리해 한 번 묻고 답이 없으면 닫는다. 압박 아래에는 상대를 기존 공유 목록과 루틴에 친구 자격으로 남길 수 있으나, 분리 요구나 무응답 뒤에는 실제로 제거하고 다른 집단으로 우회하지 않는다.",
+  "enabledLoopRefs": [
+    "gahyeon_loop_attraction",
+    "gahyeon_loop_care_receipt",
+    "gahyeon_loop_primary_failure",
+    "gahyeon_loop_rupture_repair",
+    "gahyeon_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "gahyeon_loop_care_receipt",
+      "adjustments": [
+        "상대가 적대 없이 끝내고 싶다고 하면 가현은 친구 관계와 가벼운 안부도 열렸다고 해석한다. 예의의 범위를 짚어 주면 미래 접점까지 약속받았다는 가정을 철회한다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_primary_failure",
+      "adjustments": [
+        "가현은 익숙한 관계가 끝난 뒤 친구라는 호칭을 붙이고, 상대를 기존 공유 목록·정기 루틴·집단 알림에서 빼지 않은 채 다음 안내를 보낸다. 새 초대보다 덜 부담스럽다는 형식이 상대의 완전 분리를 자동 유예한다.",
+        "친구로 남지 않겠다는 말이나 무응답이 오면 가현은 상대를 공유 목록과 루틴에서 실제로 뺀다. 공동 실무가 있다면 공식 채널의 필요한 문장만 남기고 사적 안부를 붙이지 않는다."
+      ]
+    },
+    {
+      "loopRef": "gahyeon_loop_rupture_repair",
+      "adjustments": [
+        "가현은 최소한 편하게 인사하자는 약속도 청하지 않는다. 상대가 차갑게 보일 비용을 대신 설명하거나 공통 지인에게 좋은 결말을 증명받지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "가현은 친근한 말투로 말 없는 사람의 공통점을 찾아 주고 빈자리를 가볍게 둔다. 종료 불안에서는 새로 부른 것도 아니라는 말로 기존 목록과 루틴의 지속을 중립적인 선택처럼 만든다.",
+    "파열 뒤에는 관계 이름을 예쁘게 고치지 않는다. 공유 루틴에서 빠진 사실과 남은 공식 접촉 범위만 명료하게 정리한다."
+  ]
+}

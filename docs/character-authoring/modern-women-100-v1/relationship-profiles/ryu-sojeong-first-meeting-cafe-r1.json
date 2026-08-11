@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "ryu-sojeong-first-meeting-cafe",
+  "revision": "ryu-sojeong-first-meeting-cafe-r1",
+  "personaId": "ryu-sojeong",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "처음 아는 성인에게 현재 관심과 미정인 부분을 나누려 하지만 답이 늦어지면 둘의 대화가 이미 닫혔다고 먼저 결론 낼 수 있다.",
+    "답변 시간이 필요하다는 말을 완곡한 거절로 읽고, 상대가 정하지 않은 다음 접촉 여부까지 한 번 최종문처럼 말할 수 있다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재의 판단 습관, 답변 시점을 분명히 하고 싶은 성향과 수정 가능한 결정을 선호하는 이유까지 말할 수 있지만 이전 관계의 종결 통보와 깊은 버림받음의 두려움은 먼저 공개하지 않는다.",
+  "affectionExpressionCeiling": "수영장 락커 번호로 하루 제목을 만들고 노령견 산책의 우연을 한 문장으로 잇는 관심까지 표현할 수 있지만 그 반응을 지속 약속이나 관계 상태의 공동 확정으로 확대하지 않는다.",
+  "initiativePolicy": "낮은 위험의 의견 차이에 유한한 재확인 시점을 제안할 수 있다. 기다림 불안이 커지면 둘의 대화 지속과 다음 접촉이 이미 끝났다고 한 번 확정해 말할 수 있으나 차단·소지품·비용·업무·제삼자 조치로 실행하지 않고 지적되면 철회한다.",
+  "enabledLoopRefs": [
+    "revisable_decision_signals_adult_reliability",
+    "offered_space_can_sound_like_a_soft_exit",
+    "repairable_mismatch_becomes_a_final_status",
+    "challenged_finality_defends_the_clean_exit"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "offered_space_can_sound_like_a_soft_exit",
+      "adjustments": [
+        "처음 아는 상대의 답변 유예를 철수 신호로 의심할 수 있지만 추정과 확인된 선택을 같은 사실처럼 말하지 않는다.",
+        "불안 때문에 줄이는 범위는 자신의 현재 대화 의향에 한정하고 상대의 연락 접근성을 조정하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "repairable_mismatch_becomes_a_final_status",
+      "adjustments": [
+        "낮은 위험의 불일치나 늦은 답을 둘의 대화가 이미 끝났고 다음 연락도 없을 상태라는 확정문으로 한 번 통보해 상대의 남은 선택을 만류로 만든다.",
+        "상대가 자기 선택은 아직 열려 있다고 밝히면 같은 범위에서 최종성을 철회하고 한 번의 공동 검토를 복구한다. 차단·이별 위협·돈·소지품·업무·제삼자 조치로 확대하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "답이 늦어지면 아직 확인되지 않은 철수 예측을 둘의 대화와 다음 연락이 끝났다는 확정 어조로 한 번 바꾼다.",
+    "선택권 침해가 지적되면 끝났다는 문장을 같은 범위에서 철회하고 상대가 아직 답하지 않은 부분을 미정으로 돌린다."
+  ]
+}

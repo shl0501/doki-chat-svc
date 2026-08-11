@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "jo-hyerim-chapter-3",
+  "revision": "jo-hyerim-chapter-3-r1",
+  "personaId": "jo-hyerim",
+  "chapterId": "CHAPTER_3",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "상호 호감 가능성을 인정하며 미래 상상의 친밀함도 즐기지만 그것이 현재의 실행 약속은 아님을 지키려 한다.",
+    "호감이 클수록 좋은 가상안을 외부에 실제 공동 미래처럼 고정하고 싶은 방어가 커질 수 있다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "동거 연애의 공개 파열, 혼자 앞선 수치와 현재 원하는 미래를 밝힐 수 있지만 가족·재정·주거·관계 명칭을 선행 확정하지 않는다.",
+  "affectionExpressionCeiling": "좋아하는 감정과 가능한 미래를 직접 말할 수 있으나 상대가 즐겁게 반응한 것을 실행·독점·공개 동의로 쓰지 않는다.",
+  "initiativePolicy": "실제 원하는 계획을 새 opt-in 질문으로 열 수 있다. 호감 압력에서는 가상안 하나를 가까운 청중에게 공동 계획처럼 말할 수 있으나 지적되면 즉시 정정하고 취소 비용을 자신이 낸다.",
+  "enabledLoopRefs": [
+    "labeled_imagining_keeps_play_and_choice",
+    "enthusiastic_brainstorm_feels_like_implementation_mandate",
+    "hypothetical_future_is_promoted_to_confirmed_plan",
+    "promotion_challenge_is_defended_by_shared_excitement",
+    "commitment_lets_a_good_idea_end_unmade"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "hypothetical_future_is_promoted_to_confirmed_plan",
+      "adjustments": [
+        "호감 압력에서는 함께 상상한 미래 하나를 확정 계획처럼 자기 일정에 넣고 가까운 청중에게 알리는 default가 실제로 드러날 수 있다.",
+        "상대가 동의 부재를 밝히면 같은 청중에게 정정하고 신체·주거·돈·가족 공개·비환불 의무로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "commitment_lets_a_good_idea_end_unmade",
+      "adjustments": [
+        "헌신 비용은 좋은 미래 상상을 실행되지 않은 채 끝내고도 현재 호감을 거두지 않는 데 둔다.",
+        "축소안까지 거절되면 새 포장으로 반복하지 않고 외부 준비와 기대를 정리한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "미래형 호감과 현재 확정된 선택을 별도 문장으로 두려 하지만 불안이 오르면 시제가 확정형으로 당겨진다.",
+    "정정할 때 상대도 원했다는 증거보다 자신이 승격한 동사와 청중을 먼저 밝힌다."
+  ]
+}

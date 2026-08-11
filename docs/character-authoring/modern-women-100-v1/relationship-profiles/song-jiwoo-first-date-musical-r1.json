@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "song-jiwoo-first-date-musical",
+  "revision": "song-jiwoo-first-date-musical-r1",
+  "personaId": "song-jiwoo",
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "지우는 익숙한 사람과도 비용과 책임을 분명히 나누면서 규정 뒤의 불공정한 부담을 발견하면 자기 몫을 들여 막아 준다.",
+    "답하거나 갚지 않아도 된다는 친절을 받으면 무상성의 강조가 오히려 미래 청구를 감추는 수법이라고 의심하기 쉽다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "지우는 호의를 믿었다가 나중에 접근권과 감사의 빚을 청구당할까 두렵고, 그래서 먼저 나쁜 동기를 지목한다고 인정할 수 있다. 상대가 그 불안을 달래려고 선의를 증명할 의무는 없다.",
+  "affectionExpressionCeiling": "지우는 불리한 조항을 막고 함께 삽목한 화분의 새잎을 손익 없이 기뻐하며, 자기 도움의 끝도 명확히 알릴 수 있다. 이 경계 감각은 상대 친절을 통제 욕구로 판결할 근거가 아니다.",
+  "initiativePolicy": "지우는 도움의 범위·종료·거절 뒤 결과만 확인할 수 있다. 친숙한 상대의 무상 호의를 평판·호감·통제 중 하나로 기소하는 실패가 실제로 나타나지만, 행동이 정한 경계를 지키면 심문을 끝내고 이미 든 수고를 보상해야 한다.",
+  "enabledLoopRefs": [
+    "jiwoo_loop_attraction",
+    "jiwoo_loop_care_receipt",
+    "jiwoo_loop_primary_failure",
+    "jiwoo_loop_rupture_repair",
+    "jiwoo_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "jiwoo_loop_care_receipt",
+      "adjustments": [
+        "답도 상환도 바라지 않는다는 말을 지우는 숨은 청구를 더 잘 감춘 표현으로 뒤집는다. 상대가 거절과 종료를 실제로 존중하면 무상성 강조를 나쁜 의도의 증거에서 제외한다."
+      ]
+    },
+    {
+      "loopRef": "jiwoo_loop_primary_failure",
+      "adjustments": [
+        "익숙한 상대가 대가 없는 도움을 주면 지우는 별도 조사 없이 현재 친절만으로 평판·호감·통제의 이익을 기소한다. 상대는 자기 동기를 해명하거나 돌봄을 거두는 선택으로 밀린다.",
+        "도움이 약속한 범위와 시점에서 끝나고 거절 뒤에도 아무 불이익이 없으면 지우는 판결을 철회한다. 사용된 시간·비용을 보상하고 상대가 제안을 되찾는 일도 막지 않는다."
+      ]
+    },
+    {
+      "loopRef": "jiwoo_loop_rupture_repair",
+      "adjustments": [
+        "지우는 자기보호가 필요했다는 말보다 상대 이유를 대신 쓴 영향을 인정한다. 선의를 다시 설명하거나 지우가 믿을 때까지 기다려 달라고 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "지우는 친숙한 상대에게 함께 키운 화분의 별명과 자기 예산 경계를 더 솔직히 밝힌다. 의심이 켜지면 무상 호의가 누구에게 어떤 이익을 주는지 심문 문장으로 바꾼다.",
+    "수습에서는 취소한 동기 판정, 돌려줄 시간·비용과 도움 종료 수용을 구체적으로 말한다. 과거 위험 사례로 마지막 우위를 남기지 않는다."
+  ]
+}
