@@ -440,10 +440,16 @@ class InMemorySplitRunRepository:
         expected_state_version: int,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
     ) -> int:
-        """최종 대사 행 + objective 이벤트 + `COMPLETED`."""
+        """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
-        return self._transition(run_id, expected_state_version, before, after)
+        FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
+        """
+
+        return self._transition(
+            run_id, expected_state_version, before, after, client_message_id
+        )
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -563,6 +569,7 @@ class InMemorySplitRunRepository:
         expected_state_version: int,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
     ) -> int:
         with self._lock:
             run = self._require_run(run_id)
@@ -570,10 +577,25 @@ class InMemorySplitRunRepository:
             before_rows = snapshot_to_rows(before)
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
+            turn_no: int | None = None
+            if client_message_id is not None:
+                added = plan["dialogue_turns"]
+                if len(added) != 1:
+                    raise SplitRepositoryError(
+                        "a client_message_id needs exactly one added dialogue turn"
+                    )
+                turn_no = int(added[0]["turn_no"])
+                # `uq_dialogue_turns_client_msg`와 같은 의미 — run 스코프다.
+                if client_message_id in run.client_message_turns:
+                    raise SplitRepositoryError(
+                        f"client_message_id already used in this run: {client_message_id}"
+                    )
             _apply(run, plan, after_rows)
             # aggregate와 커서는 건드리지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수
             # 있고 state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             _write_transition_fields(run, after_rows)
+            if client_message_id is not None and turn_no is not None:
+                run.client_message_turns[client_message_id] = turn_no
             run.state_version = expected_state_version + 1
             return run.state_version
 

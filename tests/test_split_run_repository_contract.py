@@ -749,6 +749,98 @@ def test_find_client_message_turn_round_trips(repository) -> None:
     assert repository.find_client_message_turn("run_cmid00002", "cm-1") is None
 
 
+def test_record_completion_stores_the_final_turns_client_message_id(repository) -> None:
+    """종단 턴의 멱등 키는 `record_completion`이 쓰는 FINAL 행이 싣는다.
+
+    일반 턴의 키는 `commit_turn`이 쓰지만 종단 턴에는 `commit_turn`이 없다 — proposal은
+    `begin_final`, 대사 행은 완료 차분이 만든다. 이 키가 없으면 재전송된 proposal이
+    저장된 정산 결과를 되받지 못한다(스펙 §4.1).
+    """
+
+    run_id = "run_cmidfin01"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    # proposal만 커밋된 시점에는 FINAL 행이 아직 없으므로 키도 없다.
+    assert repository.find_client_message_turn(run_id, "cm-final") is None
+    before = snapshot
+    snapshot = runtime.settle(before)
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+
+    before = snapshot
+    snapshot = runtime.complete(before, final_character_dialogue="좋아요. 작품은 같이 골라요.")
+    version = repository.record_completion(
+        run_id,
+        expected_state_version=version,
+        before=before,
+        after=snapshot,
+        client_message_id="cm-final",
+    )
+
+    assert snapshot.final_proposal is not None
+    assert repository.find_client_message_turn(run_id, "cm-final") == (
+        snapshot.final_proposal.turn_no
+    )
+    # 일반 턴의 키와 공존한다(run 스코프 부분 유니크 인덱스).
+    assert repository.find_client_message_turn(run_id, "cm-1") == 1
+
+
+def test_a_retried_completion_stores_the_final_client_message_id_once(repository) -> None:
+    """실패한 최종 대사 생성 뒤 **같은 키로** 재완료해도 충돌하지 않는다.
+
+    store의 `_retry_final`이 정확히 이 형태다: 첫 시도는 `record_completion`에 닿기 전에
+    (대사 생성에서) 죽으므로 FINAL 행도 키도 남지 않는다. 그래서 재시도가 같은
+    clientMessageId를 다시 실어도 `uq_dialogue_turns_client_msg`와 부딪히지 않아야 하고,
+    성공한 뒤에는 그 키가 정확히 한 번만 저장돼 있어야 한다.
+    """
+
+    run_id = "run_cmidfin02"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    before = snapshot
+    settled = runtime.settle(before)
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=settled
+    )
+    # ← 첫 최종 대사 생성이 실패한 지점. `record_completion`은 호출되지 않았다.
+    assert repository.load_run(run_id).snapshot.final_character_dialogue is None
+    assert repository.find_client_message_turn(run_id, "cm-final") is None
+
+    completed = runtime.complete(settled, final_character_dialogue="좋아요. 그때 봐요.")
+    version = repository.record_completion(
+        run_id,
+        expected_state_version=version,
+        before=settled,
+        after=completed,
+        client_message_id="cm-final",
+    )
+
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot.status is ChapterStatus.COMPLETED
+    assert persisted.snapshot == completed
+    assert completed.final_proposal is not None
+    assert repository.find_client_message_turn(run_id, "cm-final") == (
+        completed.final_proposal.turn_no
+    )
+
+
 def test_reusing_a_client_message_id_for_another_turn_is_rejected(repository) -> None:
     run_id = "run_cmid00003"
     runtime, snapshot, version = _created(repository, run_id)

@@ -494,10 +494,16 @@ class PostgresSplitRunRepository:
         expected_state_version: int,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
     ) -> int:
-        """최종 대사 행 + objective 이벤트 + `COMPLETED`."""
+        """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
-        return self._transition(run_id, expected_state_version, before, after)
+        FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
+        """
+
+        return self._transition(
+            run_id, expected_state_version, before, after, client_message_id
+        )
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -820,15 +826,29 @@ class PostgresSplitRunRepository:
         expected_state_version: int,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
     ) -> int:
         before_rows = snapshot_to_rows(before)
         after_rows = snapshot_to_rows(after)
         plan = _added_rows(before_rows, after_rows)
 
+        if client_message_id is not None and len(plan["dialogue_turns"]) != 1:
+            raise SplitRepositoryError(
+                "a client_message_id needs exactly one added dialogue turn"
+            )
+
         with self._engine.begin() as conn:
             header = self._header(conn, run_id)
             version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
-            self._append(conn, run_id, plan, assessor_version=header.assessor_version)
+            # 키 중복은 `uq_dialogue_turns_client_msg`가 잡는다 — `_append`가 IntegrityError를
+            # `SplitRepositoryError`로 바꾸고, 트랜잭션째 롤백되므로 완료도 함께 취소된다.
+            self._append(
+                conn,
+                run_id,
+                plan,
+                assessor_version=header.assessor_version,
+                client_message_id=client_message_id,
+            )
             # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
             return version

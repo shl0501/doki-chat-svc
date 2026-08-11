@@ -514,8 +514,10 @@ class PocRunStore:
             # the final dialogue generation itself failed. Re-sending ANY message
             # (its content is irrelevant) retries only that generation — the chapter
             # is RESOLVING, not ACTIVE, so routing/turn-limit checks below must not
-            # run for this call.
-            return self._retry_final(rec)
+            # run for this call. The retry's own `client_message_id` (if any) is what
+            # the completed FINAL row will carry: the failed attempt never reached
+            # `record_completion`, so no key was stored and this one is free to land.
+            return self._retry_final(rec, client_message_id=client_message_id)
         if rec.pending_no_proposal_settlement:
             # The exhausted-turn-budget sibling of the branch above: the RESOLVING
             # transition landed but its settlement write did not. Both entry points
@@ -536,14 +538,17 @@ class PocRunStore:
         prev = _axes(snap.state)
 
         if route_decision.route is ProposalRoute.FINAL_PROPOSAL:
-            # `client_message_id` stops here: the terminal turn's `dialogue_turns` row is
-            # written by `record_completion`'s diff, and that port method takes no
-            # idempotency key (only `commit_turn` does), so there is nothing to record
-            # it against. A resent proposal is still never charged twice — the run is
-            # RESOLVING/COMPLETED by then, so it lands on `pending_final` (resume) or
-            # the not-ACTIVE guard (409), never on a second proposal. What it does not
-            # get is this method's 200 replay body. See the task report.
-            return self._handle_final(rec, message, route_decision.evidence or message, prev)
+            # The terminal turn carries the key too, but through a different port
+            # method: its `dialogue_turns` row is written by `record_completion`'s diff
+            # (`commit_turn` never runs for a proposal), so the key travels down to
+            # `_complete_final`.
+            return self._handle_final(
+                rec,
+                message,
+                route_decision.evidence or message,
+                prev,
+                client_message_id=client_message_id,
+            )
 
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
         assert rec.pipeline is not None
@@ -779,6 +784,8 @@ class PocRunStore:
         message: str,
         evidence: str,
         prev: dict[str, int],
+        *,
+        client_message_id: str | None = None,
     ) -> dict[str, Any]:
         before = rec.snapshot
         try:
@@ -809,9 +816,11 @@ class PocRunStore:
             after=snap,
         )
         rec.snapshot = snap
-        return self._complete_final(rec, prev)
+        return self._complete_final(rec, prev, client_message_id=client_message_id)
 
-    def _retry_final(self, rec: RunRecord) -> dict[str, Any]:
+    def _retry_final(
+        self, rec: RunRecord, *, client_message_id: str | None = None
+    ) -> dict[str, Any]:
         prev = _axes(rec.snapshot.state)
         if rec.snapshot.settlement is None:
             # The proposal was committed but its settlement write never landed.
@@ -819,7 +828,7 @@ class PocRunStore:
             # all of which the proposal froze, so the decision is byte-identical to the
             # one the failed attempt would have produced.
             self._resume_settlement(rec)
-        return self._complete_final(rec, prev)
+        return self._complete_final(rec, prev, client_message_id=client_message_id)
 
     def _resume_no_proposal_settlement(self, rec: RunRecord) -> dict[str, Any]:
         """Settle an exhausted, proposal-less chapter whose settlement write was lost.
@@ -854,11 +863,22 @@ class PocRunStore:
         )
         rec.snapshot = settled
 
-    def _complete_final(self, rec: RunRecord, prev: dict[str, int]) -> dict[str, Any]:
+    def _complete_final(
+        self,
+        rec: RunRecord,
+        prev: dict[str, int],
+        *,
+        client_message_id: str | None = None,
+    ) -> dict[str, Any]:
         """Generate the final chapter dialogue for an already-settled proposal and
         complete the chapter. Shared by the first attempt (`_handle_final`) and any
         later retry (`_retry_final`) so a retried final also builds the PASS
-        archive."""
+        archive.
+
+        `client_message_id` is stored on the FINAL dialogue row this completion writes,
+        which is what lets a resent proposal replay. A retry can reuse the same key
+        safely: an attempt that failed here never reached `record_completion`, so no row
+        — and no key — was written."""
         snap = rec.snapshot
         completed_before = snap
         assert rec.pipeline is not None
@@ -909,6 +929,12 @@ class PocRunStore:
             expected_state_version=rec.state_version,
             before=completed_before,
             after=snap,
+            # Only when this completion actually writes a FINAL dialogue row: the
+            # no-act branch above adds no row, and a key without a row has nothing to
+            # attach to (the adapters reject that pairing rather than drop the key).
+            client_message_id=(
+                client_message_id if snap.final_character_dialogue is not None else None
+            ),
         )
         rec.pass_archive = _pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
@@ -1188,10 +1214,9 @@ def _pass_archive_of(
 def _stored_dialogue(snapshot: SplitChapterSnapshot, turn_no: int) -> str | None:
     """The character line committed for `turn_no`, normal turn or terminal turn.
 
-    The terminal turn is not in `dialogue_turns` — it is the proposal plus the final
-    line — so it is matched separately here. That arm is currently unreachable (no port
-    method records an idempotency key for the final turn) but it is the same lookup, and
-    writing it any other way would make the replay silently normal-turn-only.
+    The terminal turn is not in the snapshot's `dialogue_turns` — it is the proposal
+    plus the final line — so it is matched separately here. Its key is written by
+    `record_completion` rather than `commit_turn`, but the lookup is the same one.
     """
 
     for turn in snapshot.dialogue_turns:

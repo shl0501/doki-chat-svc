@@ -196,6 +196,45 @@ def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> N
     assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-b"}).status_code == 404
 
 
+def test_duplicate_final_proposal_replays_the_settled_result(monkeypatch, repository) -> None:
+    """종단 턴도 같은 규약이다 — 재전송된 proposal은 새 정산도 provider 호출도 만들지
+    않고 저장된 최종 대사와 **정산이 끝난 챕터 상태**를 되돌려준다.
+
+    (이 배선 전에는 두 번째 요청이 409 `CHAPTER_NOT_ACTIVE`로 끝났다: run이 이미
+    COMPLETED라 not-ACTIVE 가드에 걸린다.)
+    """
+
+    pipeline = _ch1_pass_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    url = f"/v1/runs/{run_id}/messages"
+    for message in _CH1_PASS_MESSAGES:
+        client.post(url, json={"userMessage": message}, headers=headers)
+    body = {"userMessage": _CH1_PROPOSAL, "clientMessageId": "cmid-final"}
+
+    first = client.post(url, json=body, headers=headers).json()
+    second = client.post(url, json=body, headers=headers).json()
+
+    assert first["settlement"]["outcome"] == "PASS"
+    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    assert second["characterDialogue"] == first["characterDialogue"]
+    assert second["settlement"] == first["settlement"]
+    assert second["unlockedChapterId"] == first["unlockedChapterId"]
+    assert second["chapter"]["status"] == "COMPLETED"
+    assert second["messages"] == first["messages"]
+    # 최종 대사 생성은 첫 요청분 1회뿐 — 재전송은 provider를 다시 부르지 않는다.
+    assert len(pipeline.final_prompt_inputs) == 1
+
+    # 재기동해도 같다(멱등 키는 FINAL 행에 있다).
+    restarted = _client(monkeypatch, repository, pipeline)
+    third = restarted.post(url, json=body, headers=headers).json()
+    assert third["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    assert third["characterDialogue"] == first["characterDialogue"]
+    assert third["settlement"]["outcome"] == "PASS"
+    assert len(pipeline.final_prompt_inputs) == 1
+
+
 def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     """계보 후보 목록은 호출자 소유의 run만 본다 — 남의 PASS run은 `options`에도
     `ineligible`에도 나타나지 않는다(runId 자체가 존재 은닉 대상)."""
