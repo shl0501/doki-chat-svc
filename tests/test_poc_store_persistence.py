@@ -207,13 +207,20 @@ def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor
     assert persisted.carryover_from_run_id is None
 
 
-def test_assessment_mode_rejects_unknown_and_defers_enqueue() -> None:
+def test_assessment_mode_rejects_unknown_and_accepts_enqueue() -> None:
+    """태스크 7에서 `enqueue`가 실제 모드가 됐다 — 더 이상 `NotImplementedError`가 아니다.
+
+    태스크 5 시점의 이 테스트는 두 번째 단언으로 "아직 outbox 워커가 없다"를 고정하고
+    있었다. 그 유예 자체가 이번 태스크의 구현 대상이므로 같은 자리에서 뒤집는다 —
+    거동은 `tests/test_chat_worker.py`가 전부 고정한다.
+    """
+
     factory = ScriptedPipelineFactory(ScriptedPipeline())
 
     with pytest.raises(ValueError, match="unknown assessment mode"):
         PocRunStore(pipeline_factory=factory, assessment_mode="whatever")
-    with pytest.raises(NotImplementedError, match="outbox worker"):
-        PocRunStore(pipeline_factory=factory, assessment_mode="enqueue")
+    store = PocRunStore(pipeline_factory=factory, assessment_mode="enqueue")
+    assert store is not None
 
 
 def test_carryover_after_restart(repository) -> None:

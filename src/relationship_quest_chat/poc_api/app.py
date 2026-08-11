@@ -31,8 +31,10 @@ from relationship_quest_chat.application.split_generation import SplitModelPipel
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
 from relationship_quest_chat.poc_api.service import (
+    ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
     DEFAULT_POC_USER_ID,
+    PocFinalBarrierTimeout,
     PocGenerationFailure,
     PocRunStore,
 )
@@ -99,15 +101,27 @@ def _build_default_store() -> PocRunStore:
     SQLAlchemy engine (connections are opened lazily, per call), so importing this
     module still touches no network."""
 
+    database_url = os.environ.get("RQC_DATABASE_URL")
+    assessment_mode = os.environ.get("RQC_ASSESSMENT_MODE", ASSESSMENT_MODE_INLINE)
+    if assessment_mode == ASSESSMENT_MODE_ENQUEUE and not database_url:
+        # Refuse to start rather than silently downgrade to inline. The outbox worker
+        # is a separate process reading `assessment_jobs` from PostgreSQL; with the
+        # in-memory repository nothing would ever drain the jobs this API enqueues, and
+        # every run would stall at its settlement barrier with no visible cause.
+        raise RuntimeError(
+            "RQC_ASSESSMENT_MODE=enqueue requires RQC_DATABASE_URL — the assessment "
+            "outbox is a database table drained by the chat-worker process. Set "
+            "RQC_DATABASE_URL, or run the API in inline mode."
+        )
     repository = (
         PostgresSplitRunRepository.from_environment()
-        if os.environ.get("RQC_DATABASE_URL")
+        if database_url
         else None  # PocRunStore falls back to its in-memory repository
     )
     return PocRunStore(
         pipeline_factory=_LazyPipelineFactory(),
         repository=repository,
-        assessment_mode=os.environ.get("RQC_ASSESSMENT_MODE", ASSESSMENT_MODE_INLINE),
+        assessment_mode=assessment_mode,
     )
 
 
@@ -246,6 +260,19 @@ def send_message(
                 "retryable": False,
                 "runId": run_id,
                 "turnUnchanged": True,
+            }
+        }) from exc
+    except PocFinalBarrierTimeout as exc:
+        # Enqueue mode only. The proposal is committed and the chapter is RESOLVING;
+        # what is missing is the assessment the settlement must read. Retrying resumes
+        # at the barrier (the proposal is not re-consumed), so this is retryable and
+        # the turn did change — must precede the `RuntimeError` catch below, which
+        # would otherwise report it as a 400.
+        raise HTTPException(status_code=503, detail={
+            "error": {
+                "code": "FINAL_BARRIER_TIMEOUT",
+                "retryable": True,
+                "turnUnchanged": False,
             }
         }) from exc
     except PocGenerationFailure as exc:

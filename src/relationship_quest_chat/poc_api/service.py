@@ -12,6 +12,7 @@ baseline. Swap the repository for the PostgreSQL adapter and runs outlive the pr
 
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -93,6 +94,11 @@ DEFAULT_POC_USER_ID = "local-dev-user"
 ASSESSMENT_MODE_INLINE = "inline"
 ASSESSMENT_MODE_ENQUEUE = "enqueue"
 
+# Final-proposal assessment barrier (spec §6). Only enqueue mode ever waits: inline
+# mode has already projected every turn by the time a proposal is routed.
+DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS = 10.0
+FINAL_BARRIER_POLL_SECONDS = 0.25
+
 # The POC's fixed r5 wire: `PocPipelineFactory` compiles every prompt with
 # `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
 # The two knobs are handed to the compiler's own version resolver below rather than
@@ -125,6 +131,34 @@ class PocGenerationFailure(RuntimeError):
         self.turn_unchanged = turn_unchanged
         super().__init__(
             f"POC split generation failed at stage={stage} (turn_unchanged={turn_unchanged})"
+        )
+
+
+class PocFinalBarrierTimeout(RuntimeError):
+    """The final-proposal assessment barrier gave up waiting for the outbox worker.
+
+    Spec §6's barrier discipline (and CLAUDE.md §9.4's older pitfall): when the
+    assessments a settlement depends on have not landed, the chapter is **not** settled
+    from an estimated state. The proposal itself is already durable (the run stays
+    RESOLVING), so this is retryable and `turnUnchanged` is False — a re-request resumes
+    at the barrier rather than re-consuming the proposal.
+    """
+
+    def __init__(
+        self,
+        *,
+        run_id: str,
+        cutoff_turn: int,
+        assessed_through_turn: int,
+        waited_seconds: float,
+    ) -> None:
+        self.run_id = run_id
+        self.cutoff_turn = cutoff_turn
+        self.assessed_through_turn = assessed_through_turn
+        self.waited_seconds = waited_seconds
+        super().__init__(
+            f"assessment barrier timed out for {run_id} after {waited_seconds:.1f}s "
+            f"(assessed through {assessed_through_turn}, cutoff {cutoff_turn})"
         )
 
 
@@ -248,6 +282,19 @@ class PocRunStore:
 
     `repository=None` builds an `InMemorySplitRunRepository`, so a store constructed
     the old way behaves exactly as before (state lives only in this process).
+
+    **Assessment mode** (`assessment_mode`, spec §6):
+
+    * `"inline"` (default) — the assessor runs inside `send_message`, before it
+      returns. The turn's `reaction` and the relationship axes it reports are this
+      turn's.
+    * `"enqueue"` — `commit_turn` writes a PENDING outbox job in the same transaction
+      as the dialogue and `send_message` returns immediately. The DTO then carries **no
+      `reaction`** (nothing was assessed in this call) and its `relationship` block is
+      as of the last projected turn, which may lag the turn just committed
+      (`debug.pendingAssessmentTurns` names the gap). A separate `chat_worker` process
+      drains the jobs; the terminal proposal waits for it at the assessment barrier
+      (`_await_assessment_barrier`).
     """
 
     def __init__(
@@ -256,6 +303,7 @@ class PocRunStore:
         pipeline_factory: PocPipelineFactory | None = None,
         repository: SplitRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
+        final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -265,13 +313,9 @@ class PocRunStore:
             )
         if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
             raise ValueError(f"unknown assessment mode: {assessment_mode}")
-        if assessment_mode == ASSESSMENT_MODE_ENQUEUE:
-            raise NotImplementedError(
-                "assessment_mode='enqueue' requires the outbox worker; until it lands, "
-                "run the store in 'inline' mode"
-            )
         self._pipeline_factory = pipeline_factory
         self._assessment_mode = assessment_mode
+        self._final_barrier_timeout_seconds = final_barrier_timeout_seconds
         if repository is None:
             repository = InMemorySplitRunRepository()
         self._repository = repository
@@ -282,10 +326,10 @@ class PocRunStore:
         self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
         # A committed dialogue turn whose inline assessment call failed, keyed by run.
         # Deliberately NOT persisted (spec §3's "잃어버려도 되는 상태"): a restart drops
-        # the retry, and that turn's assessment is then lost for good. That exact defect
-        # class is what the durable assessment outbox (task 7) removes — it replaces
-        # this dict, and `commit_turn(..., enqueue_assessment=True)` replaces the
-        # inline call below.
+        # the retry, and that turn's assessment is then lost for good. **Inline mode
+        # only** — that exact defect class is what the durable assessment outbox
+        # removes, so in enqueue mode this dict stays empty and the jobs table owns
+        # every retry (`AssessmentWorker`'s backoff/attempts).
         self._pending_assessments: dict[str, PendingAssessment] = {}
 
     def create(
@@ -504,10 +548,15 @@ class PocRunStore:
             replay = self._replay(rec, client_message_id)
             if replay is not None:
                 return replay
-        if run_id in self._pending_assessments:
+        if (
+            self._assessment_mode == ASSESSMENT_MODE_INLINE
+            and run_id in self._pending_assessments
+        ):
             # A prior send left a committed-but-unassessed turn. Retry it first — if
             # it fails again, the same failure is re-raised and this call's own
             # `user_message` is never consumed (send it again once the retry works).
+            # Enqueue mode never populates this dict (the jobs table owns retries), and
+            # the mode check states that rather than leaving it to be inferred.
             self._retry_pending_assessment(rec)
         if rec.pending_final:
             # A prior send already committed the final proposal and settled it, but
@@ -615,20 +664,22 @@ class PocRunStore:
             # Stored with the turn (partial-unique per run), so the replay lookup at the
             # top of this method can find it — including after a restart.
             client_message_id=client_message_id,
-            # Inline mode assesses in this same call, so no outbox row is queued.
-            enqueue_assessment=False,
+            # Inline mode assesses in this same call, so no outbox row is queued;
+            # enqueue mode writes the job in this same transaction instead (spec §6:
+            # the job is born with the dialogue, so "committed but never assessed" is
+            # not a reachable state).
+            enqueue_assessment=self._assessment_mode == ASSESSMENT_MODE_ENQUEUE,
         )
         rec.snapshot = snap
+        if self._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
+            return self._enqueued_turn_dto(rec, dialogue=dialogue, prev=prev)
         assessed_before = snap
 
-        assessment_input = AssessmentPromptInput(
-            chapter_id=snap.contract.chapter_id,
-            scene_key=snap.contract.scene_key,
+        assessment_input = build_assessment_prompt_input(
+            snap,
+            turn_no=turn_no,
             meeting_context=rec.meeting_context,
-            history=history,
-            current_user_message=message,
-            character_dialogue=dialogue,
-            prior_chapter_transcripts=rec.prior_archives,
+            prior_archives=rec.prior_archives,
         )
         try:
             generated_assessment = rec.pipeline.assess_turn(
@@ -686,6 +737,69 @@ class PocRunStore:
         rec.prev_axes = _axes(snap.state)
         return dto
 
+    def _enqueued_turn_dto(
+        self, rec: RunRecord, *, dialogue: str, prev: dict[str, int]
+    ) -> dict[str, Any]:
+        """The answer to an enqueue-mode normal turn: dialogue now, assessment later.
+
+        `reaction=None` is the whole point — this call assessed nothing, and inventing a
+        reaction from the last projected turn would report another turn's movement as
+        this one's. `prev` is this call's own baseline, so every delta reads 0 until the
+        worker projects the turn.
+
+        The 15-turn exhaustion path still settles here, but only after the barrier: the
+        turn budget is spent, so nothing else would ever drive `settle()` for this run,
+        and settling before the outbox drains would judge the chapter on a partial
+        ledger. `_resume_settlement` is the shared barrier+settle+persist step, so a
+        barrier timeout here leaves exactly the state its recovery branch
+        (`pending_no_proposal_settlement`) resumes from.
+        """
+
+        snap = rec.snapshot
+        if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
+            self._resume_settlement(rec)
+            snap = rec.snapshot
+        dto = self._dto(
+            rec,
+            character_dialogue=dialogue,
+            route="NORMAL_CHAT",
+            reaction=None,
+            prev_axes=prev,
+        )
+        rec.prev_axes = _axes(snap.state)
+        return dto
+
+    def _await_assessment_barrier(self, rec: RunRecord, *, cutoff: int) -> None:
+        """Block until this run's assessments reach `cutoff`, or raise.
+
+        Inline mode returns immediately: `send_message` assesses each turn before it
+        returns, so `assessed_through_turn` is never behind. Enqueue mode polls the
+        repository (the worker is another process — there is nothing in-process to
+        await) and, on timeout, refuses to settle rather than settling on an estimate.
+
+        Every iteration re-reads the run **before** deciding, so an already-drained run
+        costs one load and no sleep, and the caller's `rec` is left holding the same
+        snapshot the settlement will be judged from.
+        """
+
+        if self._assessment_mode != ASSESSMENT_MODE_ENQUEUE:
+            return
+        started = time.monotonic()
+        deadline = started + self._final_barrier_timeout_seconds
+        while True:
+            self._sync(self._repository.load_run(rec.run_id, user_id=rec.user_id))
+            if rec.snapshot.assessed_through_turn >= cutoff:
+                return
+            now = time.monotonic()
+            if now >= deadline:
+                raise PocFinalBarrierTimeout(
+                    run_id=rec.run_id,
+                    cutoff_turn=cutoff,
+                    assessed_through_turn=rec.snapshot.assessed_through_turn,
+                    waited_seconds=now - started,
+                )
+            time.sleep(min(FINAL_BARRIER_POLL_SECONDS, deadline - now))
+
     def _replay(self, rec: RunRecord, client_message_id: str) -> dict[str, Any] | None:
         """The stored answer for an already-committed `client_message_id`, or None.
 
@@ -723,17 +837,11 @@ class PocRunStore:
         assert rec.pipeline is not None
         snap = rec.snapshot
         assessed_before = snap
-        history = _history_from_turns(
-            tuple(turn for turn in snap.dialogue_turns if turn.turn_no < pending.turn_no)
-        )
-        assessment_input = AssessmentPromptInput(
-            chapter_id=snap.contract.chapter_id,
-            scene_key=snap.contract.scene_key,
+        assessment_input = build_assessment_prompt_input(
+            snap,
+            turn_no=pending.turn_no,
             meeting_context=rec.meeting_context,
-            history=history,
-            current_user_message=pending.user_message,
-            character_dialogue=pending.character_dialogue,
-            prior_chapter_transcripts=rec.prior_archives,
+            prior_archives=rec.prior_archives,
         )
         try:
             generated_assessment = rec.pipeline.assess_turn(
@@ -787,6 +895,10 @@ class PocRunStore:
         *,
         client_message_id: str | None = None,
     ) -> dict[str, Any]:
+        if self._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
+            return self._handle_final_enqueued(
+                rec, message, evidence, prev, client_message_id=client_message_id
+            )
         before = rec.snapshot
         try:
             proposed = self._runtime.begin_final_proposal(
@@ -816,6 +928,51 @@ class PocRunStore:
             after=snap,
         )
         rec.snapshot = snap
+        return self._complete_final(rec, prev, client_message_id=client_message_id)
+
+    def _handle_final_enqueued(
+        self,
+        rec: RunRecord,
+        message: str,
+        evidence: str,
+        prev: dict[str, int],
+        *,
+        client_message_id: str | None = None,
+    ) -> dict[str, Any]:
+        """The proposal turn in enqueue mode: persist RESOLVING, wait, then settle.
+
+        The write order is deliberately the reverse of inline mode's. Inline mode runs
+        `begin_final_proposal` **and** `settle` before writing either, so a settlement
+        violation leaves the run untouched. Here `settle` cannot run yet — the
+        assessments it judges are still in the outbox — and the wait must happen with
+        the proposal already durable, for three reasons:
+
+        * the claim query prioritises jobs of RESOLVING runs (spec §6), which is only
+          true once the RESOLVING row is written;
+        * a barrier timeout must leave a resumable run rather than discard the
+          proposal (`turnUnchanged=False`);
+        * further input must be frozen while we wait — RESOLVING is what does that.
+
+        From `_resume_settlement` on, this is the same code the recovery branches run,
+        so a run stranded here by a timeout, a crash, or a failed settlement write is
+        picked up by exactly one path.
+        """
+
+        before = rec.snapshot
+        try:
+            proposed = self._runtime.begin_final_proposal(
+                before, user_message=message, evidence=evidence
+            )
+        except SplitRuntimeViolation as exc:
+            raise RuntimeError(str(exc)) from exc
+        rec.state_version = self._repository.begin_final(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=proposed,
+        )
+        rec.snapshot = proposed
+        self._resume_settlement(rec)  # barrier → settle → persist
         return self._complete_final(rec, prev, client_message_id=client_message_id)
 
     def _retry_final(
@@ -850,6 +1007,23 @@ class PocRunStore:
         )
 
     def _resume_settlement(self, rec: RunRecord) -> None:
+        """Settle a RESOLVING run from committed state — after the barrier, if any.
+
+        The barrier belongs here rather than at each caller because every path that
+        settles goes through this one method: the proposal turn itself
+        (`_handle_final_enqueued`), the 15-turn exhaustion turn, and both derived
+        recovery branches (`_retry_final` with a missing settlement,
+        `_resume_no_proposal_settlement`). In enqueue mode all four must wait for the
+        same cutoff, and a resumed run has no other way to learn it is still waiting —
+        `RESOLVING + proposal + settlement is None` is both the stranded-write state
+        those branches recover and the ordinary state of a run parked at the barrier.
+        In inline mode `_await_assessment_barrier` returns without doing anything, so
+        this method behaves exactly as it did before enqueue mode existed.
+        """
+
+        cutoff = rec.snapshot.settlement_cutoff_turn
+        if cutoff is not None:
+            self._await_assessment_barrier(rec, cutoff=cutoff)
         before = rec.snapshot
         try:
             settled = self._runtime.settle(before)
@@ -936,7 +1110,7 @@ class PocRunStore:
                 client_message_id if snap.final_character_dialogue is not None else None
             ),
         )
-        rec.pass_archive = _pass_archive_of(snap, rec.quest_session_id)
+        rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
         dto = self._dto(
             rec,
@@ -1002,7 +1176,7 @@ class PocRunStore:
         rec.snapshot = persisted.snapshot
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
-            rec.pass_archive = _pass_archive_of(persisted.snapshot, rec.quest_session_id)
+            rec.pass_archive = pass_archive_of(persisted.snapshot, rec.quest_session_id)
         return rec
 
     def _rehydrate(self, persisted: PersistedRun) -> RunRecord:
@@ -1047,7 +1221,7 @@ class PocRunStore:
             # `get` reports between turns.
             prev_axes=_axes(persisted.snapshot.state),
             prior_archives=prior_archives,
-            pass_archive=_pass_archive_of(
+            pass_archive=pass_archive_of(
                 persisted.snapshot, persisted.quest_session_id
             ),
             carryover_from_run_id=persisted.carryover_from_run_id,
@@ -1195,7 +1369,49 @@ class PocRunStore:
         return body
 
 
-def _pass_archive_of(
+def build_assessment_prompt_input(
+    snapshot: SplitChapterSnapshot,
+    *,
+    turn_no: int,
+    meeting_context: MeetingContext | None,
+    prior_archives: tuple[ChapterDialogueArchive, ...] = (),
+) -> AssessmentPromptInput:
+    """The assessor input for one **already committed** turn of `snapshot`.
+
+    Reads everything from the persisted transcript rather than from whatever the
+    caller happens to hold: the turn's own user message and character line come from
+    the committed `DialogueTurn`, and `history` is every turn before it. That is what
+    lets the same builder serve both callers — `PocRunStore.send_message`, which has
+    just committed the turn inline, and the outbox worker, which only ever sees the
+    run as the repository stored it (spec §6: the assessor call happens outside the
+    transaction that committed the dialogue, possibly in another process).
+    """
+
+    turn = next(
+        (turn for turn in snapshot.dialogue_turns if turn.turn_no == turn_no), None
+    )
+    if turn is None:
+        raise ValueError(
+            f"run {snapshot.run_id} has no committed dialogue turn {turn_no}"
+        )
+    return AssessmentPromptInput(
+        chapter_id=snapshot.contract.chapter_id,
+        scene_key=snapshot.contract.scene_key,
+        meeting_context=meeting_context,
+        history=_history_from_turns(
+            tuple(
+                earlier
+                for earlier in snapshot.dialogue_turns
+                if earlier.turn_no < turn_no
+            )
+        ),
+        current_user_message=turn.user_message,
+        character_dialogue=turn.character_dialogue,
+        prior_chapter_transcripts=prior_archives,
+    )
+
+
+def pass_archive_of(
     snapshot: SplitChapterSnapshot, quest_session_id: str
 ) -> ChapterDialogueArchive | None:
     """This run's own PASS archive, or None if it did not complete with PASS.

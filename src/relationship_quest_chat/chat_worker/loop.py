@@ -1,0 +1,403 @@
+"""assessment outbox를 비우는 폴링 루프 (스펙 §6).
+
+한 바퀴(`run_once`)는 세 걸음이다.
+
+```text
+recover_expired_leases()            # 죽은 워커의 잡 회수(스윕은 별도 프로세스가 아니다)
+claim_assessment_jobs(batch, lease) # RESOLVING 우선 + created FIFO, SKIP LOCKED
+잡마다: load_run → assessor 호출 → submit_assessment → record_assessment → complete
+```
+
+**assessor 호출은 트랜잭션 밖이다.** 저장소 호출은 claim / record / complete 세 개의 짧은
+트랜잭션으로 나뉘고, 그 사이의 긴 provider 호출은 lease가 지킨다. 워커를 몇 개 띄워도 같은
+잡을 두 번 배달하지 않으며(`SKIP LOCKED`), 중복 실행이 나더라도 `(run_id, turn_no,
+assessor_version)` 멱등 키와 ordered projector가 흡수한다.
+
+**커서는 만지지 않는다.** `assessed_through_turn`을 전진시키는 것은 `record_assessment`
+하나뿐이고, 워커는 런타임의 `submit_assessment`가 만든 after 스냅샷을 그대로 넘길 뿐이다.
+out-of-order 도착(6턴이 5턴보다 먼저)은 런타임이 이미 처리한다 — 제출만 저장되고 projector는
+`assessed_through_turn + 1`이 생겼을 때만 순서대로 전진한다.
+
+실패 분류(스펙 §6 "조용한 오판정 없음"):
+
+* `SplitOutputInvalidAfterRepair` / `AuthorClientError` / 예기치 못한 예외 —
+  `attempts+1 < max_attempts`면 지수 backoff 재시도, 소진하면 FAILED.
+* `ConflictingAssessment` — 즉시 FAILED. 같은 멱등 키에 다른 payload가 이미 있으므로
+  다시 불러도 통과할 수 없다.
+* `ConcurrentRunUpdate` — 같은 assessment로 새 스냅샷 위에서 재시도한다(attempts 불변,
+  provider 재호출 없음). 이미 저장돼 있으면 그때만 완료로 본다.
+* `UnknownRun` / `SplitRuntimeViolation` — 즉시 FAILED. 상태에서 오는 거부라 재시도가
+  바꿀 수 없다(잡은 FK로 run에 묶여 있으므로 방어적 분기다).
+
+FAILED가 된 잡은 그 run의 커서를 영원히 그 턴 앞에 세워 둔다. 정산은 barrier에서 멈추고,
+사람이 볼 수 있게 남는다 — 추정 state로 통과시키는 것보다 낫다는 것이 스펙의 선택이다.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from relationship_quest_chat.application.split_generation import (
+    SplitModelPipeline,
+    SplitOutputInvalidAfterRepair,
+)
+from relationship_quest_chat.application.split_runtime import (
+    SplitChapterRuntime,
+    SplitRuntimeViolation,
+)
+from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory
+from relationship_quest_chat.poc_api.service import (
+    build_assessment_prompt_input,
+    pass_archive_of,
+)
+from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.split_run_repository import (
+    AssessmentJob,
+    ConcurrentRunUpdate,
+    ConflictingAssessment,
+    PersistedRun,
+    SplitRunRepository,
+    UnknownRun,
+)
+
+LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
+
+# `record_assessment`의 CAS가 밀렸을 때 **같은 assessment로** 다시 시도하는 횟수.
+# provider를 다시 부르지 않으므로 싸고, 커서를 옮긴 다른 워커의 결과를 읽고 그 위에
+# 얹는 것이 유일하게 옳은 동작이다. 이 횟수를 넘기는 경합은 병리적 상황이므로 backoff로
+# 넘긴다(그때는 attempts가 는다).
+MAX_CURSOR_RETRIES = 3
+
+# `run_forever`가 유휴일 때 대기 적체를 남기는 주기(§6.1의 "PENDING 잡 최고 대기 시간").
+STATS_LOG_INTERVAL_SECONDS = 60.0
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerConfig:
+    """한 워커 프로세스의 손잡이 전부.
+
+    `batch_size`가 프로세스당 동시 assessor 호출 상한이고(이 루프는 순차 처리라 정확히는
+    한 바퀴에 부르는 최대 횟수다), 프로세스 수 × 그것이 전체 상한이다 — provider rate
+    limit을 통제하는 유일한 손잡이(§6.1).
+    """
+
+    poll_interval_seconds: float = 0.5
+    batch_size: int = 4
+    lease_seconds: float = 120.0
+    max_attempts: int = 3
+    backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
+
+
+class AssessmentWorker:
+    """`assessment_jobs`를 비우는 폴링 워커.
+
+    상태를 들고 있지 않다(파이프라인 캐시만 프로세스-로컬). 어떻게 죽여도 안전하다 —
+    graceful이면 진행분만 끝내고 나가고, 강제 종료면 lease 스윕이 회수한다.
+    """
+
+    def __init__(
+        self,
+        *,
+        repository: SplitRunRepository,
+        pipeline_factory: PocPipelineFactory,
+        # B008 is a false positive for a frozen dataclass: the default is an immutable
+        # value, not per-call mutable state, and every worker shares it harmlessly.
+        config: WorkerConfig = WorkerConfig(),  # noqa: B008
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._repository = repository
+        self._pipeline_factory = pipeline_factory
+        self._config = config
+        self._clock = clock
+        self._runtime = SplitChapterRuntime()
+        self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
+        self._last_stats_log = 0.0
+
+    # -- 루프 --------------------------------------------------------------
+
+    def run_once(self) -> int:
+        """스윕 → claim → 처리. 반환값은 이번 바퀴에 **집은** 잡 수다.
+
+        실패로 끝난 잡도 센다: 이 수는 "얼마나 일했나"이지 "얼마나 성공했나"가 아니며,
+        `run_forever`는 이 값이 0일 때만 잠든다.
+        """
+
+        recovered = self._repository.recover_expired_leases()
+        if recovered:
+            LOGGER.warning("recovered %d expired assessment lease(s)", recovered)
+        jobs = self._repository.claim_assessment_jobs(
+            batch=self._config.batch_size, lease_seconds=self._config.lease_seconds
+        )
+        for job in jobs:
+            self._process(job)
+        return len(jobs)
+
+    def run_forever(self, *, stop: threading.Event) -> None:
+        """`stop`이 설정될 때까지 폴링한다.
+
+        graceful 종료의 정의가 여기 있다 — 신호는 새 claim을 멈출 뿐이고, 이미 집은
+        배치는 `run_once`가 끝까지 처리한 뒤에 루프를 빠져나간다. 한 바퀴가 통째로
+        실패해도(예: DB 재기동) 프로세스를 죽이지 않고 다음 주기에 다시 시도한다 —
+        잡은 DB에 있으므로 사라지지 않는다.
+        """
+
+        LOGGER.info(
+            "chat-worker started (batch=%d, poll=%.2fs, lease=%.0fs, max_attempts=%d)",
+            self._config.batch_size,
+            self._config.poll_interval_seconds,
+            self._config.lease_seconds,
+            self._config.max_attempts,
+        )
+        while not stop.is_set():
+            try:
+                processed = self.run_once()
+            except Exception:  # noqa: BLE001 - 감독 루프는 어떤 이유로도 죽지 않는다
+                LOGGER.exception("assessment sweep failed; retrying after the poll interval")
+                stop.wait(self._config.poll_interval_seconds)
+                continue
+            if processed:
+                continue
+            self._log_backlog()
+            stop.wait(self._config.poll_interval_seconds)
+        LOGGER.info("chat-worker stopped")
+
+    # -- 잡 처리 -----------------------------------------------------------
+
+    def _process(self, job: AssessmentJob) -> None:
+        started = self._clock()
+        try:
+            persisted = self._repository.load_run(job.run_id)
+        except UnknownRun:
+            # 잡은 FK로 run에 묶여 있으므로 정상 경로에서는 불가능하다. 재시도해도 같은
+            # 결과이므로 조용히 반복하지 않고 FAILED로 남긴다.
+            LOGGER.error("assessment job references an unknown run: %s", job.run_id)
+            self._fail(job, retry_delay_seconds=None)
+            return
+
+        try:
+            assessment = self._assess(persisted, job.turn_no)
+        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
+            # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
+            # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
+            self._backoff_or_fail(job, exc)
+            return
+        except Exception as exc:  # noqa: BLE001 - 잡 하나의 사고가 루프를 멈추지 않는다
+            # 예기치 못한 실패는 같은 정책으로 다루되 traceback을 남긴다 — 알려진 클래스가
+            # 아니라는 사실 자체가 조사 대상이다.
+            LOGGER.exception("unexpected failure assessing %s turn %d", job.run_id, job.turn_no)
+            self._backoff_or_fail(job, exc)
+            return
+
+        try:
+            self._record(persisted, job, assessment)
+        except ConflictingAssessment as exc:
+            # 같은 (run, turn, assessor_version)에 다른 payload가 이미 있다. 멱등 키가
+            # 충돌한 것이므로 다시 불러도 통과할 수 없다.
+            LOGGER.error("conflicting assessment for %s turn %d: %s", job.run_id, job.turn_no, exc)
+            self._fail(job, retry_delay_seconds=None)
+            return
+        except SplitRuntimeViolation as exc:
+            # 런타임이 이 제출을 거부했다(완료된 챕터, 없는 턴 등). 상태에서 오는 거부라
+            # 재시도가 바꿀 수 없다.
+            LOGGER.error(
+                "runtime rejected assessment for %s turn %d: %s",
+                job.run_id,
+                job.turn_no,
+                exc,
+            )
+            self._fail(job, retry_delay_seconds=None)
+            return
+        except UnknownRun:
+            LOGGER.error("run disappeared while assessing %s turn %d", job.run_id, job.turn_no)
+            self._fail(job, retry_delay_seconds=None)
+            return
+        except Exception as exc:  # noqa: BLE001
+            # 저장 단계의 예기치 못한 실패(예: DB 단절)는 재시도 가치가 있다. assessment는
+            # 다시 생성되지만, 그래도 유실보다 낫다.
+            LOGGER.exception("unexpected failure recording %s turn %d", job.run_id, job.turn_no)
+            self._backoff_or_fail(job, exc)
+            return
+
+        self._repository.complete_assessment_job(job.run_id, job.turn_no)
+        LOGGER.info(
+            "assessed %s turn %d in %.2fs (attempt %d)",
+            job.run_id,
+            job.turn_no,
+            self._clock() - started,
+            job.attempts + 1,
+        )
+
+    def _record(
+        self, persisted: PersistedRun, job: AssessmentJob, assessment: TurnAssessment
+    ) -> None:
+        """제출 → projection → 영속. CAS가 밀리면 새 스냅샷 위에서 다시 얹는다.
+
+        `ConcurrentRunUpdate`는 "누가 커서를 옮겼다"는 뜻이지 "내 턴이 반영됐다"는 뜻이
+        아니다(내 턴이 이미 저장돼 있었다면 `record_assessment`가 payload 동등 no-op으로
+        먼저 돌아온다). 그래서 여기서 완료 처리해 버리면 이 턴의 assessment를 영영 잃는다 —
+        새로 읽어서 다시 얹되, 이미 저장돼 있으면 그때만 완료로 본다.
+        """
+
+        current = persisted
+        for _ in range(MAX_CURSOR_RETRIES):
+            snapshot = current.snapshot
+            if any(
+                submission.turn_no == job.turn_no
+                for submission in snapshot.assessment_submissions
+            ):
+                # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 멱등 키의 승자는 먼저 쓴
+                # 쪽이고, 이 잡의 일은 끝났다.
+                LOGGER.info(
+                    "assessment for %s turn %d already stored; completing job",
+                    job.run_id,
+                    job.turn_no,
+                )
+                return
+            after = self._runtime.submit_assessment(
+                snapshot, turn_no=job.turn_no, assessment=assessment
+            )
+            try:
+                self._repository.record_assessment(
+                    job.run_id, turn_no=job.turn_no, before=snapshot, after=after
+                )
+                return
+            except ConcurrentRunUpdate:
+                LOGGER.info(
+                    "assessment cursor moved under %s turn %d; retrying on a fresh snapshot",
+                    job.run_id,
+                    job.turn_no,
+                )
+                current = self._repository.load_run(job.run_id)
+        raise ConcurrentRunUpdate(
+            f"assessment cursor kept moving under {job.run_id} turn {job.turn_no}"
+        )
+
+    def _assess(self, persisted: PersistedRun, turn_no: int) -> TurnAssessment:
+        # 계보는 한 번만 걷는다 — prompt input과 파이프라인 키가 같은 아카이브를 쓴다.
+        prior_archives = self._prior_archives(persisted)
+        prompt_input = build_assessment_prompt_input(
+            persisted.snapshot,
+            turn_no=turn_no,
+            meeting_context=(
+                MeetingContext(persisted.meeting_context)
+                if persisted.meeting_context is not None
+                else None
+            ),
+            prior_archives=prior_archives,
+        )
+        pipeline = self._pipeline_for(persisted, prior_archives)
+        generated = pipeline.assess_turn(
+            persona=self._pipeline_factory.persona_for(persisted.character_id),
+            prompt_input=prompt_input,
+        )
+        return generated.assessment
+
+    # -- 실패 처리 ---------------------------------------------------------
+
+    def _backoff_or_fail(self, job: AssessmentJob, exc: BaseException) -> None:
+        attempts = job.attempts + 1
+        if attempts >= self._config.max_attempts:
+            LOGGER.error(
+                "assessment for %s turn %d failed on attempt %d/%d — marking FAILED "
+                "(the run will halt at its settlement barrier): %s",
+                job.run_id,
+                job.turn_no,
+                attempts,
+                self._config.max_attempts,
+                exc,
+            )
+            self._fail(job, retry_delay_seconds=None)
+            return
+        delay = self._config.backoff_base_seconds * (2 ** (attempts - 1))
+        LOGGER.warning(
+            "assessment for %s turn %d failed on attempt %d/%d; retrying in %.1fs: %s",
+            job.run_id,
+            job.turn_no,
+            attempts,
+            self._config.max_attempts,
+            delay,
+            exc,
+        )
+        self._fail(job, retry_delay_seconds=delay)
+
+    def _fail(self, job: AssessmentJob, *, retry_delay_seconds: float | None) -> None:
+        self._repository.fail_assessment_job(
+            job.run_id, job.turn_no, retry_delay_seconds=retry_delay_seconds
+        )
+
+    # -- 재수화 -----------------------------------------------------------
+
+    def _pipeline_for(
+        self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]
+    ) -> SplitModelPipeline:
+        """`(character, chapter, 계보)`당 파이프라인 하나 — store의 캐시와 같은 키.
+
+        살아 있는 provider 클라이언트는 저장 대상이 아니라 재구성 대상이다.
+        """
+
+        key = (
+            persisted.character_id,
+            persisted.chapter_id,
+            tuple(f"{a.run_id}:{a.chapter_id}:{len(a.messages)}" for a in archives),
+        )
+        pipeline = self._pipelines.get(key)
+        if pipeline is None:
+            pipeline = self._pipeline_factory.make(
+                persisted.character_id, persisted.chapter_id, archives
+            )
+            self._pipelines[key] = pipeline
+        return pipeline
+
+    def _prior_archives(
+        self, persisted: PersistedRun
+    ) -> tuple[ChapterDialogueArchive, ...]:
+        """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
+
+        `PocRunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가
+        없는 워커 버전이다 — store 쪽은 캐시와 계보 전용 레코드까지 함께 봐야 해서 그대로
+        재사용할 수 없다. 공유하는 것은 실제 계산인 `pass_archive_of`(전사에서 아카이브를
+        투영하는 함수)다.
+        """
+
+        chain: list[ChapterDialogueArchive] = []
+        seen: set[str] = set()
+        ancestor_id = persisted.carryover_from_run_id
+        owner = persisted.user_id
+        while ancestor_id is not None:
+            if ancestor_id in seen:
+                raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
+            seen.add(ancestor_id)
+            ancestor = self._repository.load_run(ancestor_id, user_id=owner)
+            archive = pass_archive_of(ancestor.snapshot, ancestor.quest_session_id)
+            if archive is None:
+                raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
+            chain.append(archive)
+            ancestor_id = ancestor.carryover_from_run_id
+        return tuple(reversed(chain))
+
+    # -- 관측 -------------------------------------------------------------
+
+    def _log_backlog(self) -> None:
+        """유휴일 때 적체를 남긴다 — 워커에는 HTTP 헬스가 없다(§6.1)."""
+
+        now = self._clock()
+        if now - self._last_stats_log < STATS_LOG_INTERVAL_SECONDS:
+            return
+        self._last_stats_log = now
+        pending, oldest_wait = self._repository.pending_assessment_stats()
+        if pending:
+            LOGGER.info(
+                "assessment backlog: %d pending, oldest waiting %.1fs",
+                pending,
+                oldest_wait or 0.0,
+            )
+
+
+__all__ = ["AssessmentWorker", "WorkerConfig"]
