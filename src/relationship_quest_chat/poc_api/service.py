@@ -135,13 +135,22 @@ class PocGenerationFailure(RuntimeError):
 
 
 class PocFinalBarrierTimeout(RuntimeError):
-    """The final-proposal assessment barrier gave up waiting for the outbox worker.
+    """An assessment barrier gave up waiting for the outbox worker.
 
     Spec §6's barrier discipline (and CLAUDE.md §9.4's older pitfall): when the
-    assessments a settlement depends on have not landed, the chapter is **not** settled
-    from an estimated state. The proposal itself is already durable (the run stays
-    RESOLVING), so this is retryable and `turnUnchanged` is False — a re-request resumes
-    at the barrier rather than re-consuming the proposal.
+    assessments a decision depends on have not landed, the decision is **not** made
+    from an estimated state.
+
+    `turn_unchanged` says what the client's message did before the wait, and the two
+    barriers differ:
+
+    * final proposal (default, `False`) — the proposal is already durable and the run
+      stays RESOLVING, so a re-request resumes at the barrier rather than re-consuming
+      the proposal;
+    * beat resolution (`True`) — nothing was committed and the beat was deliberately
+      **not** pinned (pinning is forward-only, so pinning on a lagging projection would
+      permanently discard the user's selection). The same message may simply be sent
+      again.
     """
 
     def __init__(
@@ -151,11 +160,13 @@ class PocFinalBarrierTimeout(RuntimeError):
         cutoff_turn: int,
         assessed_through_turn: int,
         waited_seconds: float,
+        turn_unchanged: bool = False,
     ) -> None:
         self.run_id = run_id
         self.cutoff_turn = cutoff_turn
         self.assessed_through_turn = assessed_through_turn
         self.waited_seconds = waited_seconds
+        self.turn_unchanged = turn_unchanged
         super().__init__(
             f"assessment barrier timed out for {run_id} after {waited_seconds:.1f}s "
             f"(assessed through {assessed_through_turn}, cutoff {cutoff_turn})"
@@ -618,6 +629,33 @@ class PocRunStore:
         todays_activity: ActivityCandidate | None = None
         for beat in snap.contract.beats:
             if beat.trigger_response_no == turn_no:
+                if self._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
+                    # The second barrier, and it is not optional. `resolve_beat` reads
+                    # only *projected* OPTION_SELECTED events and pins once,
+                    # forward-only — a selection that is still sitting in the outbox
+                    # when the trigger turn arrives is discarded permanently, not
+                    # applied late. In enqueue mode that is the common case, not a rare
+                    # race: ch2's window closes on turn 4 and its trigger is turn 5,
+                    # so a user typing faster than the assessor (2-4s) reaches this
+                    # point with the window unprojected. The wait happens **before**
+                    # anything is committed, so a timeout leaves the turn unconsumed
+                    # and the beat unpinned — the client resends the same message.
+                    self._await_assessment_barrier(
+                        rec,
+                        # The window never extends past the committed transcript
+                        # (contracts put it strictly before the trigger turn); the min
+                        # keeps a mis-authored contract from waiting for a turn that
+                        # cannot exist yet.
+                        cutoff=min(
+                            beat.selection_window_last_turn, len(snap.dialogue_turns)
+                        ),
+                        turn_unchanged=True,
+                    )
+                    # The barrier reloaded the run: re-read both the working snapshot
+                    # (whose topic ledger now carries the selection) and the diff base
+                    # `commit_turn` will be given.
+                    snap = rec.snapshot
+                    persisted_before = snap
                 snap = self._runtime.resolve_beat(snap, beat_id=beat.beat_id)
                 resolution = snap.beat_resolution(beat.beat_id)
                 assert resolution is not None
@@ -744,8 +782,10 @@ class PocRunStore:
 
         `reaction=None` is the whole point — this call assessed nothing, and inventing a
         reaction from the last projected turn would report another turn's movement as
-        this one's. `prev` is this call's own baseline, so every delta reads 0 until the
-        worker projects the turn.
+        this one's. `prev` is this call's own baseline (the axes as the call started),
+        so deltas read 0 for an ordinary turn; the one case they do not is a beat turn
+        whose barrier drained earlier turns while this call waited, and reporting that
+        movement is honest — it did become visible during this call.
 
         The 15-turn exhaustion path still settles here, but only after the barrier: the
         turn budget is spent, so nothing else would ever drive `settle()` for this run,
@@ -769,17 +809,22 @@ class PocRunStore:
         rec.prev_axes = _axes(snap.state)
         return dto
 
-    def _await_assessment_barrier(self, rec: RunRecord, *, cutoff: int) -> None:
+    def _await_assessment_barrier(
+        self, rec: RunRecord, *, cutoff: int, turn_unchanged: bool = False
+    ) -> None:
         """Block until this run's assessments reach `cutoff`, or raise.
 
         Inline mode returns immediately: `send_message` assesses each turn before it
         returns, so `assessed_through_turn` is never behind. Enqueue mode polls the
         repository (the worker is another process — there is nothing in-process to
-        await) and, on timeout, refuses to settle rather than settling on an estimate.
+        await) and, on timeout, refuses to decide rather than deciding on an estimate.
 
         Every iteration re-reads the run **before** deciding, so an already-drained run
-        costs one load and no sleep, and the caller's `rec` is left holding the same
-        snapshot the settlement will be judged from.
+        costs one load and no sleep, and the caller's `rec` is left holding the exact
+        snapshot the decision will be made from.
+
+        `turn_unchanged` is passed straight to the timeout error — it belongs to the
+        caller (which knows whether anything has been committed yet), not to the wait.
         """
 
         if self._assessment_mode != ASSESSMENT_MODE_ENQUEUE:
@@ -797,6 +842,7 @@ class PocRunStore:
                     cutoff_turn=cutoff,
                     assessed_through_turn=rec.snapshot.assessed_through_turn,
                     waited_seconds=now - started,
+                    turn_unchanged=turn_unchanged,
                 )
             time.sleep(min(FINAL_BARRIER_POLL_SECONDS, deadline - now))
 

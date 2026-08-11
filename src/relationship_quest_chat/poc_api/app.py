@@ -263,16 +263,17 @@ def send_message(
             }
         }) from exc
     except PocFinalBarrierTimeout as exc:
-        # Enqueue mode only. The proposal is committed and the chapter is RESOLVING;
-        # what is missing is the assessment the settlement must read. Retrying resumes
-        # at the barrier (the proposal is not re-consumed), so this is retryable and
-        # the turn did change — must precede the `RuntimeError` catch below, which
-        # would otherwise report it as a 400.
+        # Enqueue mode only: an assessment barrier gave up waiting for the worker.
+        # Always retryable, but `turnUnchanged` depends on which barrier — the
+        # proposal barrier has already committed the proposal (False, resume at the
+        # barrier), the beat barrier has committed nothing (True, resend the same
+        # message). The error carries that; do not hardcode it here. Must precede the
+        # `RuntimeError` catch below, which would otherwise report it as a 400.
         raise HTTPException(status_code=503, detail={
             "error": {
                 "code": "FINAL_BARRIER_TIMEOUT",
                 "retryable": True,
-                "turnUnchanged": False,
+                "turnUnchanged": exc.turn_unchanged,
             }
         }) from exc
     except PocGenerationFailure as exc:
