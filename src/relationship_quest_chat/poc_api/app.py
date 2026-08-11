@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -32,6 +32,7 @@ from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArc
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_INLINE,
+    DEFAULT_POC_USER_ID,
     PocGenerationFailure,
     PocRunStore,
 )
@@ -125,19 +126,35 @@ class SendMessageBody(BaseModel):
     clientMessageId: str | None = None
 
 
+def _resolve_user(x_user_id: str | None) -> str:
+    """The caller's owner id for this request.
+
+    Spec §2 assumes a gateway fills `X-User-Id`; the POC has none, so an absent (or
+    empty) header resolves to the single local user every pre-identity run was stored
+    under. That keeps `apps/poc-web` and every existing client working unchanged while
+    the ownership checks below are real for anyone who does send the header.
+    """
+
+    return x_user_id or DEFAULT_POC_USER_ID
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
+    # No `X-User-Id`: a liveness probe touches no run and has no owner.
     return {"status": "ok"}
 
 
 @app.post("/v1/runs")
-def create_run(body: CreateRunBody) -> dict[str, Any]:
+def create_run(
+    body: CreateRunBody, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
         return _store.create(
             character_id=body.characterId,
             chapter_id=body.chapterId,
             meeting_context=body.meetingContext,
             carryover_from_run_id=body.carryoverFromRunId,
+            user_id=_resolve_user(x_user_id),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
@@ -163,10 +180,14 @@ def create_run(body: CreateRunBody) -> dict[str, Any]:
 
 @app.get("/v1/carryover-options")
 def carryover_options(
-    chapterId: str, characterId: str = "han-seoyun"
+    chapterId: str,
+    characterId: str = "han-seoyun",
+    x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     try:
-        return _store.carryover_options(characterId, chapterId)
+        return _store.carryover_options(
+            characterId, chapterId, user_id=_resolve_user(x_user_id)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {
@@ -178,9 +199,13 @@ def carryover_options(
 
 
 @app.get("/v1/runs/{run_id}")
-def get_run(run_id: str) -> dict[str, Any]:
+def get_run(
+    run_id: str, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
-        return _store.get(run_id)
+        # A run owned by someone else raises the same `KeyError` a missing run does —
+        # 404, not 403 (existence hiding).
+        return _store.get(run_id, user_id=_resolve_user(x_user_id))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={
             "error": {
@@ -193,9 +218,16 @@ def get_run(run_id: str) -> dict[str, Any]:
 
 
 @app.post("/v1/runs/{run_id}/messages")
-def send_message(run_id: str, body: SendMessageBody) -> dict[str, Any]:
+def send_message(
+    run_id: str, body: SendMessageBody, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
-        return _store.send_message(run_id, body.userMessage)
+        return _store.send_message(
+            run_id,
+            body.userMessage,
+            user_id=_resolve_user(x_user_id),
+            client_message_id=body.clientMessageId,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={
             "error": {

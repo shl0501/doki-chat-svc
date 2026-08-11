@@ -83,9 +83,11 @@ OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
 # 반드시 도메인 오류(ValueError → 400)로 바꿔서 내보낸다.
 CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 
-# POC has no user identity yet — owner checks and per-user run listing land with the
-# `X-User-Id` task. Every store-internal repository call pins this single local owner
-# so the column is honest (never NULL/empty) and the later switch is one seam.
+# The owner a request is attributed to when it carries no identity. The POC has no
+# gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
+# to this fixed local user and every store entry point defaults its `user_id` to it —
+# which is also what keeps every pre-identity call site (tests, scripts) working
+# unchanged. Runs created before this task were stored under exactly this id.
 DEFAULT_POC_USER_ID = "local-dev-user"
 
 ASSESSMENT_MODE_INLINE = "inline"
@@ -159,6 +161,13 @@ class RunRecord:
     pipeline: SplitModelPipeline | None
     persona: PersonaSpecV5
     meeting_context: MeetingContext | None
+    # The run's owner, as persisted in `chapter_runs.user_id`. Held here so the
+    # process-local cache can be filtered by owner too — `_record`'s fallback and
+    # `_records_for` both read `_runs` directly, and without this a second user could be
+    # handed a cached record the repository would have hidden. Defaulted (rather than
+    # required) for the same backward-compatibility reason the store's `user_id`
+    # parameters are: a hand-built bookkeeping record belongs to the local user.
+    user_id: str = DEFAULT_POC_USER_ID
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
     # completed, and — once this run itself completes with PASS — its own archive.
@@ -286,13 +295,16 @@ class PocRunStore:
         chapter_id: str,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
+        user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
         pins = character_pins(character_id)
         spec = chapter_spec(chapter_id)
 
         if carryover_from_run_id is not None:
+            # Carryover is owner-scoped too: another user's PASS run is not found
+            # (existence hiding), so it cannot be used to open a chapter here.
             quest_session_id, prior_archives = self._resolve_carryover(
-                character_id, chapter_id, carryover_from_run_id
+                character_id, chapter_id, carryover_from_run_id, user_id=user_id
             )
         else:
             quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
@@ -310,7 +322,7 @@ class PocRunStore:
         )
         new_run = NewRun(
             run_id=run_id,
-            user_id=DEFAULT_POC_USER_ID,
+            user_id=user_id,
             quest_session_id=quest_session_id,
             # A carryover run joins its predecessor's lineage; a fresh run opens one.
             new_quest_session=carryover_from_run_id is None,
@@ -335,6 +347,7 @@ class PocRunStore:
             raise ValueError(CARRYOVER_LINEAGE_OPEN) from exc
         rec = RunRecord(
             run_id=run_id,
+            user_id=user_id,
             character_id=character_id,
             chapter_id=chapter_id,
             quest_session_id=quest_session_id,
@@ -370,12 +383,17 @@ class PocRunStore:
         return pipeline
 
     def _resolve_carryover(
-        self, character_id: str, chapter_id: str, from_run_id: str
+        self,
+        character_id: str,
+        chapter_id: str,
+        from_run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
         required = required_predecessor_chapter_ids(chapter_id)
         if not required:
             raise ValueError("this chapter does not accept carryover")
-        rec = self._record(from_run_id)
+        rec = self._record(from_run_id, user_id=user_id)
         if rec is None:
             raise ValueError("carryover run not found")
         if rec.character_id != character_id:
@@ -395,13 +413,16 @@ class PocRunStore:
         return rec.quest_session_id, chain
 
     def _lineage_has_open_run(self, rec: RunRecord) -> bool:
-        """Whether this run's quest session already holds an ACTIVE/RESOLVING run."""
+        """Whether this run's quest session already holds an ACTIVE/RESOLVING run.
+
+        Scoped to the run's own owner, which is the whole population that can share a
+        quest session — `quest_sessions` is keyed by (user, character)."""
 
         return any(
             run.quest_session_id == rec.quest_session_id
             and run.snapshot.status in OPEN_STATUSES
             for run in self._repository.list_runs(
-                user_id=DEFAULT_POC_USER_ID, character_id=rec.character_id
+                user_id=rec.user_id, character_id=rec.character_id
             )
         )
 
@@ -413,23 +434,32 @@ class PocRunStore:
             raise ValueError("carryover run is not a PASS run")
         return (*rec.prior_archives, rec.pass_archive)
 
-    def carryover_options(self, character_id: str, chapter_id: str) -> dict[str, Any]:
-        """List which existing runs' quest sessions could carry over into ``chapter_id``.
+    def carryover_options(
+        self,
+        character_id: str,
+        chapter_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+    ) -> dict[str, Any]:
+        """List which of ``user_id``'s runs' quest sessions could carry over into
+        ``chapter_id``.
 
         Reuses `_resolve_carryover`'s validation per run rather than duplicating the
         eligibility checks — a run lands in `options` iff that call succeeds. The
         repository returns every status, so which runs are eligible stays this store's
-        decision, unchanged.
+        decision, unchanged. Ownership is applied by `_records_for` (which lists only
+        this user's runs) rather than by filtering afterwards: another user's run must
+        not surface in `ineligible` either, since that leaks its existence and runId.
         """
         character_pins(character_id)  # raises ValueError for an unknown characterId
         chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
-        for run_id, rec in self._records_for(character_id).items():
+        for run_id, rec in self._records_for(character_id, user_id=user_id).items():
             if rec.character_id != character_id:
                 continue
             try:
-                self._resolve_carryover(character_id, chapter_id, run_id)
+                self._resolve_carryover(character_id, chapter_id, run_id, user_id=user_id)
             except ValueError as exc:
                 ineligible.append({"runId": run_id, "reason": str(exc)})
                 continue
@@ -448,12 +478,32 @@ class PocRunStore:
             )
         return {"chapterId": chapter_id, "options": options, "ineligible": ineligible}
 
-    def get(self, run_id: str) -> dict[str, Any]:
-        rec = self._require(run_id)
+    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
+        rec = self._require(run_id, user_id=user_id)
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
-    def send_message(self, run_id: str, user_message: str) -> dict[str, Any]:
-        rec = self._require(run_id)
+    def send_message(
+        self,
+        run_id: str,
+        user_message: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_message_id: str | None = None,
+    ) -> dict[str, Any]:
+        rec = self._require(run_id, user_id=user_id)
+        if client_message_id is not None:
+            # 스펙 §4.1: 같은 run에서 같은 clientMessageId 재요청은 새 턴을 만들지 않고
+            # 저장된 결과를 재반환한다. This check is **first** — ahead of the
+            # pending-assessment retry and both derived-recovery branches below —
+            # because a duplicate request must consume nothing at all, and each of
+            # those branches spends a provider call (and can raise a 502 the client
+            # would then see for a turn that already succeeded). A resend is the
+            # client telling us it never saw the answer, not new work; whatever the
+            # run still owes itself is driven by the *next* distinct message, which
+            # re-enters those branches unchanged.
+            replay = self._replay(rec, client_message_id)
+            if replay is not None:
+                return replay
         if run_id in self._pending_assessments:
             # A prior send left a committed-but-unassessed turn. Retry it first — if
             # it fails again, the same failure is re-raised and this call's own
@@ -486,6 +536,13 @@ class PocRunStore:
         prev = _axes(snap.state)
 
         if route_decision.route is ProposalRoute.FINAL_PROPOSAL:
+            # `client_message_id` stops here: the terminal turn's `dialogue_turns` row is
+            # written by `record_completion`'s diff, and that port method takes no
+            # idempotency key (only `commit_turn` does), so there is nothing to record
+            # it against. A resent proposal is still never charged twice — the run is
+            # RESOLVING/COMPLETED by then, so it lands on `pending_final` (resume) or
+            # the not-ACTIVE guard (409), never on a second proposal. What it does not
+            # get is this method's 200 replay body. See the task report.
             return self._handle_final(rec, message, route_decision.evidence or message, prev)
 
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
@@ -550,8 +607,9 @@ class PocRunStore:
             expected_state_version=rec.state_version,
             before=persisted_before,
             after=snap,
-            # Client-supplied idempotency keys arrive with the owner-identity task.
-            client_message_id=None,
+            # Stored with the turn (partial-unique per run), so the replay lookup at the
+            # top of this method can find it — including after a restart.
+            client_message_id=client_message_id,
             # Inline mode assesses in this same call, so no outbox row is queued.
             enqueue_assessment=False,
         )
@@ -622,6 +680,38 @@ class PocRunStore:
         )
         rec.prev_axes = _axes(snap.state)
         return dto
+
+    def _replay(self, rec: RunRecord, client_message_id: str) -> dict[str, Any] | None:
+        """The stored answer for an already-committed `client_message_id`, or None.
+
+        Consumes nothing: no provider call, no turn, no state transition. The body is
+        the run's **current** state plus that turn's stored character line, so a resend
+        of a turn that has been assessed (or of a proposal whose chapter has since
+        settled) reports what the run looks like now rather than replaying a stale
+        snapshot — the client asked "what happened to my message", and this is it.
+        `prev_axes` is pinned to the current axes, so every delta reads 0: nothing moved
+        in this call.
+        """
+
+        turn_no = self._repository.find_client_message_turn(rec.run_id, client_message_id)
+        if turn_no is None:
+            return None
+        dialogue = _stored_dialogue(rec.snapshot, turn_no)
+        if dialogue is None:
+            # The mapping names a turn the snapshot does not have. Not reachable through
+            # this store (the key is written in the same `commit_turn` that appends the
+            # turn), so proceeding would be guesswork on inconsistent storage — refuse
+            # instead of committing a second turn for the same client message.
+            raise RuntimeError(
+                f"client_message_id {client_message_id} maps to unknown turn {turn_no}"
+            )
+        return self._dto(
+            rec,
+            character_dialogue=dialogue,
+            route="IDEMPOTENT_REPLAY",
+            reaction=None,
+            prev_axes=_axes(rec.snapshot.state),
+        )
 
     def _retry_pending_assessment(self, rec: RunRecord) -> None:
         pending = self._pending_assessments[rec.run_id]
@@ -845,25 +935,36 @@ class PocRunStore:
         except Exception:
             return self._ch1_router.route(message)
 
-    def _require(self, run_id: str) -> RunRecord:
-        rec = self._record(run_id)
+    def _require(
+        self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+    ) -> RunRecord:
+        rec = self._record(run_id, user_id=user_id)
         if rec is None:
             raise KeyError(run_id)
         return rec
 
-    def _record(self, run_id: str) -> RunRecord | None:
+    def _record(
+        self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+    ) -> RunRecord | None:
         """This run's process-local handle, refreshed from the repository.
 
         Every request re-reads the run, so a store that never saw it (a restart, a
         second process) is indistinguishable from the one that created it. A run that
         the repository does not know is only ever a lineage-bookkeeping record placed
         directly into `_runs`; it is returned as is.
+
+        `load_run` raises `UnknownRun` for both "no such run" and "not this user's run",
+        so the `_runs` fallback must re-apply the owner check itself — otherwise a run
+        this process happens to have cached would be visible to everyone, which is
+        exactly what the repository refused. The caller sees the same `None` either way
+        (→ `KeyError` → 404): ownership is existence hiding, not a 403.
         """
 
         try:
-            persisted = self._repository.load_run(run_id, user_id=DEFAULT_POC_USER_ID)
+            persisted = self._repository.load_run(run_id, user_id=user_id)
         except UnknownRun:
-            return self._runs.get(run_id)
+            cached = self._runs.get(run_id)
+            return cached if cached is not None and cached.user_id == user_id else None
         return self._sync(persisted)
 
     def _sync(self, persisted: PersistedRun) -> RunRecord:
@@ -889,13 +990,18 @@ class PocRunStore:
 
         prior_archives: tuple[ChapterDialogueArchive, ...] = ()
         if persisted.carryover_from_run_id is not None:
-            predecessor = self._record(persisted.carryover_from_run_id)
+            # The predecessor is read as this run's own owner, not as the caller: a run
+            # is rehydrated by whoever it belongs to, and its lineage is theirs.
+            predecessor = self._record(
+                persisted.carryover_from_run_id, user_id=persisted.user_id
+            )
             if predecessor is None:
                 raise ValueError("carryover run not found")
             prior_archives = self._lineage_chain(predecessor)
         character_id = persisted.character_id
         return RunRecord(
             run_id=persisted.run_id,
+            user_id=persisted.user_id,
             character_id=character_id,
             chapter_id=persisted.chapter_id,
             quest_session_id=persisted.quest_session_id,
@@ -922,18 +1028,26 @@ class PocRunStore:
             state_version=persisted.state_version,
         )
 
-    def _records_for(self, character_id: str) -> dict[str, RunRecord]:
-        """Every known run of one character, repository first.
+    def _records_for(
+        self, character_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+    ) -> dict[str, RunRecord]:
+        """Every known run of one character **owned by `user_id`**, repository first.
 
         `list_runs` returns all statuses; eligibility filtering stays in
-        `carryover_options`/`_resolve_carryover`.
+        `carryover_options`/`_resolve_carryover`. The returned dict is still the
+        process-local cache (not just the listing) so lineage-bookkeeping-only records —
+        the ones the repository does not know — keep taking part, but it is filtered by
+        owner: the cache holds every run this process has touched, including other
+        users', and handing those back would undo the filter `list_runs` just applied.
         """
 
         for persisted in self._repository.list_runs(
-            user_id=DEFAULT_POC_USER_ID, character_id=character_id
+            user_id=user_id, character_id=character_id
         ):
             self._sync(persisted)
-        return dict(self._runs)
+        return {
+            run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id
+        }
 
     def _dto(
         self,
@@ -1069,6 +1183,27 @@ def _pass_archive_of(
     if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
         return None
     return build_successful_chapter_archive(snapshot, quest_session_id)
+
+
+def _stored_dialogue(snapshot: SplitChapterSnapshot, turn_no: int) -> str | None:
+    """The character line committed for `turn_no`, normal turn or terminal turn.
+
+    The terminal turn is not in `dialogue_turns` — it is the proposal plus the final
+    line — so it is matched separately here. That arm is currently unreachable (no port
+    method records an idempotency key for the final turn) but it is the same lookup, and
+    writing it any other way would make the replay silently normal-turn-only.
+    """
+
+    for turn in snapshot.dialogue_turns:
+        if turn.turn_no == turn_no:
+            return turn.character_dialogue
+    if (
+        snapshot.final_proposal is not None
+        and snapshot.final_proposal.turn_no == turn_no
+        and snapshot.final_character_dialogue is not None
+    ):
+        return snapshot.final_character_dialogue
+    return None
 
 
 def _archive_digest(archive: ChapterDialogueArchive) -> str:
