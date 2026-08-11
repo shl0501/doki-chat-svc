@@ -3,23 +3,38 @@
 Run:
   uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
 
-Do NOT pass `--reload`: `_store` is an in-memory `PocRunStore` module singleton,
-so a reload restarts the process and silently wipes every in-flight run/session
-and carryover lineage.
+Persistence is chosen by `RQC_DATABASE_URL`:
+
+* **set** (e.g. `postgresql+psycopg://rqc:rqc@localhost:54329/rqc`) — runs, transcripts,
+  ledgers and settlements live in PostgreSQL, so restarting the process (including
+  `--reload`) resumes every run exactly where it was. The only thing a restart drops is
+  the in-flight retry for a turn whose assessment call failed; that turn's assessment is
+  then lost (the durable assessment outbox is what removes this).
+* **unset** — the store falls back to an in-memory repository. Then do NOT pass
+  `--reload`: a reload restarts the process and silently wipes every in-flight
+  run/session and carryover lineage.
 """
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresSplitRunRepository,
+)
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
-from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.poc_api.service import (
+    ASSESSMENT_MODE_INLINE,
+    PocGenerationFailure,
+    PocRunStore,
+)
 
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
@@ -77,9 +92,22 @@ def _build_default_store() -> PocRunStore:
     module-level statement) so the *construction* of the default store — and the
     lazy factory it's wired with — is a named, re-callable unit. `_LazyPipelineFactory`
     still defers `GEMINI_API_KEY`/`.env` access to the store's first actual `create`
-    call, not to import time."""
+    call, not to import time.
 
-    return PocRunStore(pipeline_factory=_LazyPipelineFactory())
+    `RQC_DATABASE_URL` selects the repository. `from_environment()` only builds a
+    SQLAlchemy engine (connections are opened lazily, per call), so importing this
+    module still touches no network."""
+
+    repository = (
+        PostgresSplitRunRepository.from_environment()
+        if os.environ.get("RQC_DATABASE_URL")
+        else None  # PocRunStore falls back to its in-memory repository
+    )
+    return PocRunStore(
+        pipeline_factory=_LazyPipelineFactory(),
+        repository=repository,
+        assessment_mode=os.environ.get("RQC_ASSESSMENT_MODE", ASSESSMENT_MODE_INLINE),
+    )
 
 
 _store = _build_default_store()

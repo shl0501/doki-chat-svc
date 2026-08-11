@@ -34,7 +34,6 @@ from relationship_quest_chat.domain.relationship.models import (
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
-    Stage,
 )
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -44,7 +43,6 @@ from relationship_quest_chat.domain.topic.models import (
 )
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.author import AuthorClientError
-from tests.test_poc_generation import make_pass_archive
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,7 +502,18 @@ def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
 
 
 def test_prior_archives_flow_into_prompt_input() -> None:
-    pipeline_ch1 = ScriptedPipeline()
+    # Setup requirement (since the store persists runs): carryover needs a **settled
+    # PASS predecessor**, so ch1 is played to a real PASS here instead of having its
+    # `pass_archive` fabricated on a live ACTIVE run. A quest session may hold only one
+    # open (ACTIVE/RESOLVING) run — the lineage occupancy rule the persistence schema
+    # enforces (`uq_chapter_runs_open`) — so opening ch2 while ch1 is still ACTIVE is
+    # rejected outright, and an archive on a non-COMPLETED run is a state production
+    # can never reach anyway.
+    pipeline_ch1 = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
     pipeline_ch2 = ScriptedPipeline(
         dialogue_script=[StubDialogue("오늘 공연 정말 좋았어요.")],
         assess_script=[StubAssessment(simple_assessment())],
@@ -518,9 +527,10 @@ def test_prior_archives_flow_into_prompt_input() -> None:
     store = PocRunStore(pipeline_factory=factory)
 
     ch1 = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    ch1_rec = store._runs[ch1["runId"]]
-    ch1_rec.pass_archive = make_pass_archive(
-        "FIRST_MEETING_CAFE", Stage.ACQUAINTANCE, quest_session_id=ch1_rec.quest_session_id
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(ch1["runId"], message)
+    assert store.send_message(ch1["runId"], _CH1_PASS_PROPOSAL)["settlement"]["outcome"] == (
+        "PASS"
     )
 
     ch2 = store.create(

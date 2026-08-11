@@ -1,4 +1,14 @@
-"""In-memory chapter runs for POC — real SplitChapterRuntime + real split pipeline."""
+"""POC chapter runs — real SplitChapterRuntime + real split pipeline, persisted
+through the `SplitRunRepository` port.
+
+`PocRunStore` owns no run state of its own anymore: every request loads the run's
+`SplitChapterSnapshot` from the repository, and every runtime transition is written
+back through the port method that owns it (the table in `PocRunStore`'s docstring).
+`RunRecord` survives as a **process-local handle** over that persisted state — it
+carries only what must not (or cannot) be stored: the live provider pipeline, the
+resolved persona, the reconstructed lineage archives, and the request-scoped axes
+baseline. Swap the repository for the PostgreSQL adapter and runs outlive the process.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +16,9 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from relationship_quest_chat.adapters.storage.split_in_memory import (
+    InMemorySplitRunRepository,
+)
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
@@ -16,6 +29,7 @@ from relationship_quest_chat.application.split_runtime import (
     SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     ChapterStatus,
@@ -40,11 +54,47 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    _r5_prompt_version_for,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory, character_pins
+from relationship_quest_chat.poc_api.generation import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    PocPipelineFactory,
+    character_pins,
+)
 from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.split_run_repository import (
+    NewRun,
+    PersistedRun,
+    SplitRunRepository,
+    UnknownRun,
+)
+
+# POC has no user identity yet — owner checks and per-user run listing land with the
+# `X-User-Id` task. Every store-internal repository call pins this single local owner
+# so the column is honest (never NULL/empty) and the later switch is one seam.
+DEFAULT_POC_USER_ID = "local-dev-user"
+
+ASSESSMENT_MODE_INLINE = "inline"
+ASSESSMENT_MODE_ENQUEUE = "enqueue"
+
+# The POC's fixed r5 wire: `PocPipelineFactory` compiles every prompt with
+# `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
+# The two knobs are handed to the compiler's own version resolver below rather than
+# re-typing the resulting names here — a run's stored pin cannot drift from the wire
+# that actually compiled its prompts.
+POC_WRITER_REGISTER = "v2"
+POC_ASSESSOR_VOCABULARY = "v2"
+
+# Role → model config id, from the three POC constants the role clients are built from.
+POC_MODEL_CONFIGS: dict[str, str] = {
+    "dialogue": DIALOGUE_MODEL_CONFIG_VERSION,
+    "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
+    "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+}
 
 
 class PocGenerationFailure(RuntimeError):
@@ -54,7 +104,8 @@ class PocGenerationFailure(RuntimeError):
     and `turn_unchanged` tells the caller whether anything was committed to the run's
     transcript before the failure — `True` for a dialogue-stage failure (nothing
     committed), `False` for an assessment-stage failure (the dialogue turn is already
-    committed; the run now has a `pending_assessment` retried on the next `send_message`).
+    committed; the store now holds a `PendingAssessment` for the run, retried on the
+    next `send_message`).
     """
 
     def __init__(self, *, stage: str, turn_unchanged: bool) -> None:
@@ -77,10 +128,20 @@ class PendingAssessment:
 
 @dataclass
 class RunRecord:
+    """A process-local handle over one persisted run.
+
+    Everything here is either rebuilt from `character_id`/`chapter_id` (pipeline,
+    persona), reconstructed from the repository (snapshot, lineage archives), or
+    deliberately not persisted (`prev_axes`). Losing the whole dict costs nothing but
+    a rebuild — `_record` re-creates any entry from `repository.load_run`.
+    """
+
     run_id: str
     character_id: str
     chapter_id: str
     quest_session_id: str
+    # Authoritative copy lives in the repository; this field is the value loaded for
+    # the current request, advanced in step with each successful port write.
     snapshot: SplitChapterSnapshot
     # Required (no default) so every construction site — app and test — states its
     # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
@@ -91,29 +152,90 @@ class RunRecord:
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
     # completed, and — once this run itself completes with PASS — its own archive.
+    # Neither is stored: both are pure projections of the runs' own transcripts
+    # (`build_successful_chapter_archive`), rebuilt when a record is rehydrated.
     prior_archives: tuple[ChapterDialogueArchive, ...] = ()
     pass_archive: ChapterDialogueArchive | None = None
     carryover_from_run_id: str | None = None
-    pending_assessment: PendingAssessment | None = None
-    # Set when a final-proposal turn's `generate_final_dialogue` call fails after
-    # `begin_final_proposal`/`settle` already committed — the proposal must not be
-    # resubmitted, so the next `send_message` (with ANY message) retries only the
-    # final dialogue generation via `_retry_final`.
-    pending_final: bool = False
+    # `chapter_runs.state_version` as of the last load/write — passed back as
+    # `expected_state_version` on the next transition (optimistic lock).
+    state_version: int = 0
+
+    @property
+    def pending_final(self) -> bool:
+        """Whether a settled final proposal is still missing its character line.
+
+        Derived, not stored: a run reaches this state when `generate_final_dialogue`
+        fails after `begin_final_proposal`/`settle` already committed. The proposal
+        must not be resubmitted, so the next `send_message` (with ANY message) retries
+        only the final dialogue generation via `_retry_final`. Because it reads the
+        persisted snapshot, a restarted process picks the retry up unchanged.
+        """
+
+        snapshot = self.snapshot
+        if snapshot is None:  # carryover-bookkeeping-only record
+            return False
+        return (
+            snapshot.status is ChapterStatus.RESOLVING
+            and snapshot.settlement is not None
+            and snapshot.final_character_dialogue is None
+        )
 
 
 class PocRunStore:
-    def __init__(self, *, pipeline_factory: PocPipelineFactory | None = None) -> None:
+    """Chapter runs over the `SplitRunRepository` port.
+
+    Runtime transition → port method (the port docstring's write partition):
+
+    | 전이 | 포트 호출 |
+    |---|---|
+    | 일반 턴 대사 커밋 (`commit_dialogue`) | `commit_turn` |
+    | assessment projection (`submit_assessment`) | `record_assessment` |
+    | proposal (`begin_final_proposal`) | `begin_final` |
+    | 정산 (`settle`) — proposal 경로·15턴 무제안 경로 모두 | `record_settlement` |
+    | 완료 (`complete`) | `record_completion` |
+
+    `repository=None` builds an `InMemorySplitRunRepository`, so a store constructed
+    the old way behaves exactly as before (state lives only in this process).
+    """
+
+    def __init__(
+        self,
+        *,
+        pipeline_factory: PocPipelineFactory | None = None,
+        repository: SplitRunRepository | None = None,
+        assessment_mode: str = ASSESSMENT_MODE_INLINE,
+    ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
                 "PocRunStore requires a pipeline_factory — the synthetic dialogue/"
                 "assessment path is removed; inject a real PocPipelineFactory "
                 "(or a test double shaped like one)"
             )
+        if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
+            raise ValueError(f"unknown assessment mode: {assessment_mode}")
+        if assessment_mode == ASSESSMENT_MODE_ENQUEUE:
+            raise NotImplementedError(
+                "assessment_mode='enqueue' requires the outbox worker; until it lands, "
+                "run the store in 'inline' mode"
+            )
         self._pipeline_factory = pipeline_factory
+        self._assessment_mode = assessment_mode
+        if repository is None:
+            repository = InMemorySplitRunRepository()
+        self._repository = repository
         self._runtime = SplitChapterRuntime()
         self._ch1_router = FinalProposalRouter()
+        # Process-local caches only — see `RunRecord` and `_pending_assessments`.
         self._runs: dict[str, RunRecord] = {}
+        self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
+        # A committed dialogue turn whose inline assessment call failed, keyed by run.
+        # Deliberately NOT persisted (spec §3's "잃어버려도 되는 상태"): a restart drops
+        # the retry, and that turn's assessment is then lost for good. That exact defect
+        # class is what the durable assessment outbox (task 7) removes — it replaces
+        # this dict, and `commit_turn(..., enqueue_assessment=True)` replaces the
+        # inline call below.
+        self._pending_assessments: dict[str, PendingAssessment] = {}
 
     def create(
         self,
@@ -123,7 +245,7 @@ class PocRunStore:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
     ) -> dict[str, Any]:
-        character_pins(character_id)
+        pins = character_pins(character_id)
         spec = chapter_spec(chapter_id)
 
         if carryover_from_run_id is not None:
@@ -136,13 +258,34 @@ class PocRunStore:
 
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
         persona = self._pipeline_factory.persona_for(character_id)
-        pipeline = self._pipeline_factory.make(character_id, chapter_id, prior_archives)
+        pipeline = self._pipeline_for(character_id, chapter_id, prior_archives)
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
             contract=spec.contract_factory(),
             initial_state=spec.initial_state,
+        )
+        self._repository.create_run(
+            NewRun(
+                run_id=run_id,
+                user_id=DEFAULT_POC_USER_ID,
+                quest_session_id=quest_session_id,
+                # A carryover run joins its predecessor's lineage; a fresh run opens one.
+                new_quest_session=carryover_from_run_id is None,
+                character_id=character_id,
+                chapter_id=chapter_id,
+                meeting_context=(
+                    resolved_meeting_context.value
+                    if resolved_meeting_context is not None
+                    else None
+                ),
+                carryover_from_run_id=carryover_from_run_id,
+                persona_revision=pins.persona_revision,
+                prompt_versions=_prompt_version_pins(snapshot.contract),
+                model_configs=POC_MODEL_CONFIGS,
+            ),
+            initial_snapshot=snapshot,
         )
         rec = RunRecord(
             run_id=run_id,
@@ -160,20 +303,38 @@ class PocRunStore:
         self._runs[run_id] = rec
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
+    def _pipeline_for(
+        self,
+        character_id: str,
+        chapter_id: str,
+        prior_archives: tuple[ChapterDialogueArchive, ...],
+    ) -> SplitModelPipeline:
+        """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
+
+        Live provider clients are not persistable state, they are rebuildable state —
+        every rehydrated record reconstructs its pipeline through here instead of
+        asking the factory again per request.
+        """
+
+        key = (character_id, chapter_id, tuple(_archive_digest(a) for a in prior_archives))
+        pipeline = self._pipelines.get(key)
+        if pipeline is None:
+            pipeline = self._pipeline_factory.make(character_id, chapter_id, prior_archives)
+            self._pipelines[key] = pipeline
+        return pipeline
+
     def _resolve_carryover(
         self, character_id: str, chapter_id: str, from_run_id: str
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
         required = required_predecessor_chapter_ids(chapter_id)
         if not required:
             raise ValueError("this chapter does not accept carryover")
-        rec = self._runs.get(from_run_id)
+        rec = self._record(from_run_id)
         if rec is None:
             raise ValueError("carryover run not found")
         if rec.character_id != character_id:
             raise ValueError("carryover run belongs to a different characterId")
-        if rec.pass_archive is None:
-            raise ValueError("carryover run is not a PASS run")
-        chain = (*rec.prior_archives, rec.pass_archive)
+        chain = self._lineage_chain(rec)
         if tuple(a.chapter_id for a in chain) != required:
             raise ValueError(
                 "carryover chain does not satisfy required predecessors: "
@@ -181,17 +342,27 @@ class PocRunStore:
             )
         return rec.quest_session_id, chain
 
+    @staticmethod
+    def _lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
+        """This run's predecessors plus its own PASS archive."""
+
+        if rec.pass_archive is None:
+            raise ValueError("carryover run is not a PASS run")
+        return (*rec.prior_archives, rec.pass_archive)
+
     def carryover_options(self, character_id: str, chapter_id: str) -> dict[str, Any]:
         """List which existing runs' quest sessions could carry over into ``chapter_id``.
 
         Reuses `_resolve_carryover`'s validation per run rather than duplicating the
-        eligibility checks — a run lands in `options` iff that call succeeds.
+        eligibility checks — a run lands in `options` iff that call succeeds. The
+        repository returns every status, so which runs are eligible stays this store's
+        decision, unchanged.
         """
         character_pins(character_id)  # raises ValueError for an unknown characterId
         chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
-        for run_id, rec in self._runs.items():
+        for run_id, rec in self._records_for(character_id).items():
             if rec.character_id != character_id:
                 continue
             try:
@@ -220,7 +391,7 @@ class PocRunStore:
 
     def send_message(self, run_id: str, user_message: str) -> dict[str, Any]:
         rec = self._require(run_id)
-        if rec.pending_assessment is not None:
+        if run_id in self._pending_assessments:
             # A prior send left a committed-but-unassessed turn. Retry it first — if
             # it fails again, the same failure is re-raised and this call's own
             # `user_message` is never consumed (send it again once the retry works).
@@ -249,6 +420,11 @@ class PocRunStore:
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
         assert rec.pipeline is not None
         turn_no = len(snap.dialogue_turns) + 1
+        # The state the repository currently holds. A beat resolution below advances
+        # `snap` before anything is committed, and that intermediate snapshot is never
+        # persisted on its own (a beat is stored on its trigger turn's row), so the
+        # `commit_turn` diff must be taken from here.
+        persisted_before = snap
 
         # Contract-driven beat resolution (e.g. ch2's `SHOW_BEGINS`): pin the
         # dialogue variant right before generating this turn's dialogue, once, the
@@ -298,7 +474,18 @@ class PocRunStore:
             raise RuntimeError(str(exc)) from exc
         # The dialogue turn is committed from here on — an assessment failure below
         # must not roll this back.
+        rec.state_version = self._repository.commit_turn(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=persisted_before,
+            after=snap,
+            # Client-supplied idempotency keys arrive with the owner-identity task.
+            client_message_id=None,
+            # Inline mode assesses in this same call, so no outbox row is queued.
+            enqueue_assessment=False,
+        )
         rec.snapshot = snap
+        assessed_before = snap
 
         assessment_input = AssessmentPromptInput(
             chapter_id=snap.contract.chapter_id,
@@ -315,7 +502,7 @@ class PocRunStore:
                 prompt_input=assessment_input,
             )
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
-            rec.pending_assessment = PendingAssessment(
+            self._pending_assessments[rec.run_id] = PendingAssessment(
                 turn_no=turn_no, user_message=message, character_dialogue=dialogue
             )
             raise PocGenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
@@ -327,11 +514,22 @@ class PocRunStore:
             )
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
+        self._repository.record_assessment(
+            rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
+        )
+        rec.snapshot = snap
 
         # Turn limit exhaustion without proposal → settle HOLD path
         if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
+            settled_before = snap
             snap = self._runtime.settle(snap)
             # no final dialogue on no-proposal HOLD
+            rec.state_version = self._repository.record_settlement(
+                rec.run_id,
+                expected_state_version=rec.state_version,
+                before=settled_before,
+                after=snap,
+            )
             rec.snapshot = snap
             dto = self._dto(
                 rec,
@@ -355,10 +553,10 @@ class PocRunStore:
         return dto
 
     def _retry_pending_assessment(self, rec: RunRecord) -> None:
-        pending = rec.pending_assessment
-        assert pending is not None
+        pending = self._pending_assessments[rec.run_id]
         assert rec.pipeline is not None
         snap = rec.snapshot
+        assessed_before = snap
         history = _history_from_turns(
             tuple(turn for turn in snap.dialogue_turns if turn.turn_no < pending.turn_no)
         )
@@ -382,18 +580,31 @@ class PocRunStore:
             snap = self._runtime.submit_assessment(
                 snap, turn_no=pending.turn_no, assessment=generated_assessment.assessment
             )
-            # The retried assessment may be the chapter's last turn — if the retry is
-            # what catches assessedThroughTurn up to the exhausted turn budget with no
-            # proposal, settle right here. Nothing else drives `settle()` afterward:
-            # the caller's own message (if any) hits CHAPTER_NOT_ACTIVE once status is
-            # no longer ACTIVE, so a RESOLVING chapter left unsettled here would never
-            # settle at all.
-            if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
-                snap = self._runtime.settle(snap)
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
+        self._repository.record_assessment(
+            rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
+        )
         rec.snapshot = snap
-        rec.pending_assessment = None
+        # The retried assessment may be the chapter's last turn — if the retry is what
+        # catches assessedThroughTurn up to the exhausted turn budget with no proposal,
+        # settle right here. Nothing else drives `settle()` afterward: the caller's own
+        # message (if any) hits CHAPTER_NOT_ACTIVE once status is no longer ACTIVE, so a
+        # RESOLVING chapter left unsettled here would never settle at all.
+        if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
+            settled_before = snap
+            try:
+                snap = self._runtime.settle(snap)
+            except SplitRuntimeViolation as exc:
+                raise RuntimeError(str(exc)) from exc
+            rec.state_version = self._repository.record_settlement(
+                rec.run_id,
+                expected_state_version=rec.state_version,
+                before=settled_before,
+                after=snap,
+            )
+            rec.snapshot = snap
+        del self._pending_assessments[rec.run_id]
         rec.prev_axes = _axes(snap.state)
 
     def _handle_final(
@@ -403,20 +614,34 @@ class PocRunStore:
         evidence: str,
         prev: dict[str, int],
     ) -> dict[str, Any]:
-        snap = rec.snapshot
+        before = rec.snapshot
         try:
-            snap = self._runtime.begin_final_proposal(
-                snap, user_message=message, evidence=evidence
+            proposed = self._runtime.begin_final_proposal(
+                before, user_message=message, evidence=evidence
             )
             # The pending-assessment retry at the top of `send_message` already ran
             # unconditionally before routing, so every turn up to this proposal is
             # already projected — `settle` needs nothing further drained here.
-            snap = self._runtime.settle(snap)
+            snap = self._runtime.settle(proposed)
         except SplitRuntimeViolation as exc:
+            # Both runtime steps run before either is written, so a violation in
+            # `settle` leaves the run exactly as it was — no half-committed proposal.
             raise RuntimeError(str(exc)) from exc
         # Persist the RESOLVING+settled state now: if final dialogue generation
         # below fails, the retry must resume from here (proposal already
         # committed) rather than re-running `begin_final_proposal`.
+        rec.state_version = self._repository.begin_final(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=proposed,
+        )
+        rec.state_version = self._repository.record_settlement(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=proposed,
+            after=snap,
+        )
         rec.snapshot = snap
         return self._complete_final(rec, prev)
 
@@ -430,6 +655,7 @@ class PocRunStore:
         later retry (`_retry_final`) so a retried final also builds the PASS
         archive."""
         snap = rec.snapshot
+        completed_before = snap
         assert rec.pipeline is not None
         assert snap.settlement is not None
         assert snap.final_proposal is not None
@@ -455,7 +681,8 @@ class PocRunStore:
                     prompt_input=final_input,
                 )
             except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
-                rec.pending_final = True
+                # No flag to raise: the persisted RESOLVING+settled+no-final-line
+                # state IS the retry marker (`RunRecord.pending_final`).
                 raise PocGenerationFailure(
                     stage="FINAL_DIALOGUE", turn_unchanged=False
                 ) from exc
@@ -472,14 +699,13 @@ class PocRunStore:
             # settle a proposal-present HOLD with no act. No final dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
-        rec.pending_final = False
-        if (
-            snap.status is ChapterStatus.COMPLETED
-            and snap.settlement is not None
-            and snap.settlement.outcome is ChapterOutcome.PASS
-        ):
-            rec.pass_archive = build_successful_chapter_archive(snap, rec.quest_session_id)
-
+        rec.state_version = self._repository.record_completion(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=completed_before,
+            after=snap,
+        )
+        rec.pass_archive = _pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
         dto = self._dto(
             rec,
@@ -505,10 +731,94 @@ class PocRunStore:
             return self._ch1_router.route(message)
 
     def _require(self, run_id: str) -> RunRecord:
-        rec = self._runs.get(run_id)
+        rec = self._record(run_id)
         if rec is None:
             raise KeyError(run_id)
         return rec
+
+    def _record(self, run_id: str) -> RunRecord | None:
+        """This run's process-local handle, refreshed from the repository.
+
+        Every request re-reads the run, so a store that never saw it (a restart, a
+        second process) is indistinguishable from the one that created it. A run that
+        the repository does not know is only ever a lineage-bookkeeping record placed
+        directly into `_runs`; it is returned as is.
+        """
+
+        try:
+            persisted = self._repository.load_run(run_id, user_id=DEFAULT_POC_USER_ID)
+        except UnknownRun:
+            return self._runs.get(run_id)
+        return self._sync(persisted)
+
+    def _sync(self, persisted: PersistedRun) -> RunRecord:
+        rec = self._runs.get(persisted.run_id)
+        if rec is None:
+            rec = self._rehydrate(persisted)
+            self._runs[persisted.run_id] = rec
+            return rec
+        rec.snapshot = persisted.snapshot
+        rec.state_version = persisted.state_version
+        if rec.pass_archive is None:
+            rec.pass_archive = _pass_archive_of(persisted.snapshot, rec.quest_session_id)
+        return rec
+
+    def _rehydrate(self, persisted: PersistedRun) -> RunRecord:
+        """Rebuild a run's handle from its persisted row + snapshot.
+
+        Nothing here is read from a cache of the previous process: the pipeline and
+        persona come from `character_id`, the chapter facts from `chapter_id`, and the
+        lineage from walking `carryover_from_run_id` and re-projecting each ancestor's
+        PASS archive out of its own transcript.
+        """
+
+        prior_archives: tuple[ChapterDialogueArchive, ...] = ()
+        if persisted.carryover_from_run_id is not None:
+            predecessor = self._record(persisted.carryover_from_run_id)
+            if predecessor is None:
+                raise ValueError("carryover run not found")
+            prior_archives = self._lineage_chain(predecessor)
+        character_id = persisted.character_id
+        return RunRecord(
+            run_id=persisted.run_id,
+            character_id=character_id,
+            chapter_id=persisted.chapter_id,
+            quest_session_id=persisted.quest_session_id,
+            snapshot=persisted.snapshot,
+            pipeline=self._pipeline_for(
+                character_id, persisted.chapter_id, prior_archives
+            ),
+            persona=self._pipeline_factory.persona_for(character_id),
+            meeting_context=(
+                MeetingContext(persisted.meeting_context)
+                if persisted.meeting_context is not None
+                else None
+            ),
+            # Request-scoped baseline: the axes as of this load. A turn's own deltas are
+            # still exact (`send_message` captures `prev` before generating), but the
+            # first `get` after a restart reports zeroes — the same thing a live store's
+            # `get` reports between turns.
+            prev_axes=_axes(persisted.snapshot.state),
+            prior_archives=prior_archives,
+            pass_archive=_pass_archive_of(
+                persisted.snapshot, persisted.quest_session_id
+            ),
+            carryover_from_run_id=persisted.carryover_from_run_id,
+            state_version=persisted.state_version,
+        )
+
+    def _records_for(self, character_id: str) -> dict[str, RunRecord]:
+        """Every known run of one character, repository first.
+
+        `list_runs` returns all statuses; eligibility filtering stays in
+        `carryover_options`/`_resolve_carryover`.
+        """
+
+        for persisted in self._repository.list_runs(
+            user_id=DEFAULT_POC_USER_ID, character_id=character_id
+        ):
+            self._sync(persisted)
+        return dict(self._runs)
 
     def _dto(
         self,
@@ -628,6 +938,61 @@ class PocRunStore:
             "carryover": carryover_debug,
         }
         return body
+
+
+def _pass_archive_of(
+    snapshot: SplitChapterSnapshot, quest_session_id: str
+) -> ChapterDialogueArchive | None:
+    """This run's own PASS archive, or None if it did not complete with PASS.
+
+    A pure projection of the run's transcript, so it is rebuilt on rehydration rather
+    than stored — the archive can never disagree with the dialogue rows it comes from.
+    """
+
+    if snapshot.status is not ChapterStatus.COMPLETED:
+        return None
+    if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
+        return None
+    return build_successful_chapter_archive(snapshot, quest_session_id)
+
+
+def _archive_digest(archive: ChapterDialogueArchive) -> str:
+    """Identity of one carried-over archive for the pipeline cache key.
+
+    `run_id` alone already identifies the transcript (one run produces one archive);
+    the chapter id and message count make a stale key impossible to hide.
+    """
+
+    return f"{archive.run_id}:{archive.chapter_id}:{len(archive.messages)}"
+
+
+def _prompt_version_pins(contract: ChapterContract) -> dict[str, dict[str, str]]:
+    """The three prompt versions this run's generation will actually compile with.
+
+    Resolved through the compiler's own version resolver from the chapter's dialogue
+    policy id plus the POC's two fixed knobs, so the stored pin cannot name a wire the
+    POC does not run. The `hash` key the port allows is deliberately absent: compile-time
+    prompt hashes are observability work this task does not do.
+    """
+
+    policy_id = contract.dialogue_policy_id
+    return {
+        "dialogue": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="dialogue", writer_register=POC_WRITER_REGISTER
+            )
+        },
+        "assessor": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="assessment", vocabulary=POC_ASSESSOR_VOCABULARY
+            )
+        },
+        "final": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="final", writer_register=POC_WRITER_REGISTER
+            )
+        },
+    }
 
 
 def _axes(state: RelationshipState) -> dict[str, int]:
