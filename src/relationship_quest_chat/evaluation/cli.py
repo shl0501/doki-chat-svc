@@ -73,15 +73,21 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
+    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
+    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
+    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
+    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     SplitPromptCompiler,
@@ -413,6 +419,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     r5_prompt_sync.add_argument(
         "--assessor-prompt-version", default=SOME_DATE_ASSESSOR_PROMPT_VERSION
+    )
+    # Task W3 requirement 2, same shape as --assessor-vocabulary above: "v1" is the
+    # current r5-v1 DIALOGUE/FINAL_DIALOGUE wire, "v2" is the spoken-register writer
+    # wire (writer-spoken-register-username design, Task W1). Candidate (r5 modular)
+    # side only — the baseline (ch3-only r4 mirror) side has no writer_register
+    # parameter at all, mirroring how it has no vocabulary parameter either.
+    r5_prompt_sync.add_argument(
+        "--writer-register", choices=("v1", "v2"), default="v1"
     )
     r5_prompt_sync.add_argument(
         "--execute",
@@ -962,6 +976,26 @@ _R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2 = {
     "FIRST_DATE_MUSICAL": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     "SOME_DATE_YAJANG": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 }
+# writer-lineage counterpart (Task W3, 2026-08-12): `--writer-register v2` swaps in the
+# spoken-register writer body (writer-spoken-register-username design, Task W1) for the
+# candidate arm's DIALOGUE/FINAL_DIALOGUE roles only — ASSESSOR has no writer_register
+# variant, so this table (unlike the one above) never touches that role. Disjoint from
+# `_R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2`: a run can select v3 assessor vocabulary and
+# v2 writer register independently, or either alone.
+_R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2 = {
+    "FIRST_MEETING_CAFE": {
+        "DIALOGUE": R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+    },
+    "FIRST_DATE_MUSICAL": {
+        "DIALOGUE": R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+    "SOME_DATE_YAJANG": {
+        "DIALOGUE": R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
+        "FINAL_DIALOGUE": R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+    },
+}
 # chapter_id -> (SplitPromptCompiler ctor kwarg that selects this chapter's legacy
 # assessor body, that kwarg's own vocabulary-independent default, the version string
 # --assessor-vocabulary v3 resolves to on the baseline arm, and the argparse attribute
@@ -1108,24 +1142,39 @@ def _resolve_writer_register(args: argparse.Namespace) -> str:
     `_resolve_assessor_vocabulary`, kept as its own minimal function rather than a
     field folded into `_AssessorVocabularyPlan` because the two knobs are genuinely
     independent axes (writer-spoken-register-username design spec vs
-    assessor-v3-reason-axis-rebalance design spec) with no shared branching: unlike
-    assessor vocabulary, writer register has no baseline-arm legacy equivalent — only
-    the r5/modular compile path (`_compile_modular_dialogue`/
-    `_compile_modular_final_dialogue` in domain/prompting/split.py) ever reads
-    `SplitPromptCompiler`'s `writer_register` ctor kwarg. Passing it through
-    unconditionally on the baseline arm is therefore a harmless no-op there, not a
-    silently divergent path — exactly how `_resolve_assessor_vocabulary` already
-    passes `assessor_vocabulary` into the baseline arm's own `compiler_kwargs`
-    even though the legacy assessor compile branch never reads that knob either.
+    assessor-v3-reason-axis-rebalance design spec) with no shared branching: only the
+    r5/modular compile path (`_compile_modular_dialogue`/`_compile_modular_final_dialogue`
+    in domain/prompting/split.py) ever reads `SplitPromptCompiler`'s `writer_register`
+    ctor kwarg.
+
+    Unlike assessor vocabulary, writer register has no baseline-arm legacy body at
+    all — Task W1 deliberately left the legacy (non-r5) dialogue/final compile
+    branches and `render_author_frame` untouched, so `writer_register="v2"` would be
+    a *silent* no-op on the baseline arm (always the legacy r4 persona), not a
+    harmless one: dry-run/provenance would claim "v2" while the compiled wire stayed
+    v1 byte-for-byte. Task W3 requirement 4 closes that the same way
+    `_resolve_assessor_vocabulary`'s own reverse-direction guard (Finding A,
+    2026-08-11 review) closed its class of bug — reject the combination outright,
+    naming both flags, rather than silently keeping the v1 body under a v2 label.
 
     A single named function — not an inline `getattr` repeated at each call site —
     is what keeps dry-run display (`_chapter_arm_summary`) and `--execute`
-    construction (every `_run_*_live`) reading the same value: the exact
-    display/execution drift `_resolve_assessor_vocabulary`'s own docstring warns
-    against re-introducing.
+    construction (every `_run_*_live`) reading the same value (and the same reject
+    decision): the exact display/execution drift `_resolve_assessor_vocabulary`'s own
+    docstring warns against re-introducing.
     """
 
-    return getattr(args, "writer_register", "v1")
+    register = getattr(args, "writer_register", "v1")
+    arm = getattr(args, "arm", "baseline")
+    if register == "v2" and arm != "candidate":
+        raise ValueError(
+            f"--writer-register=v2 has no legacy body to pair with --arm {arm!r} — "
+            "the non-r5 dialogue/final compile path never reads the writer register "
+            "knob at all, so this combination would silently keep compiling the v1 "
+            "wire while claiming v2; drop --writer-register or switch to --arm "
+            "candidate"
+        )
+    return register
 
 
 def _baseline_binding_resolve_kwargs(plan: _AssessorVocabularyPlan) -> dict[str, str]:
@@ -1155,6 +1204,7 @@ def _r5_chapter_arm_context(
     chapter_id: str,
     model_config_versions: tuple[tuple[str, str], ...],
     assessor_vocabulary: str = "v2",
+    writer_register: str = "v1",
 ) -> EvaluationArmRuntimeContext:
     """Build the controlled per-chapter r5 arm with memory pinned off.
 
@@ -1180,6 +1230,8 @@ def _r5_chapter_arm_context(
             role,
             _R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2[chapter_id]
             if role == "ASSESSOR" and assessor_vocabulary == "v3"
+            else _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2[chapter_id][role]
+            if role in ("DIALOGUE", "FINAL_DIALOGUE") and writer_register == "v2"
             else _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role],
         )
         for role, _ in model_config_versions
@@ -1192,6 +1244,7 @@ def _r5_chapter_arm_context(
         model_config_versions=model_config_versions,
         r5_generation_context=generation_context,
         assessor_vocabulary=assessor_vocabulary,
+        writer_register=writer_register,
     )
 
 
@@ -1244,6 +1297,7 @@ def _chapter_arm_summary(
         chapter_id=chapter_id,
         model_config_versions=_CHAPTER_MODEL_CONFIG_VERSIONS[chapter_id],
         assessor_vocabulary=getattr(args, "assessor_vocabulary", "v2"),
+        writer_register=writer_register,
     )
     assert context.r5_generation_context is not None
     plan = _resolve_assessor_vocabulary(args, chapter_id=chapter_id, arm_context=context)
@@ -1282,10 +1336,11 @@ def _r5_prompt_definitions(
 ) -> tuple[dict[str, object], ...]:
     """Build the 12 new local definitions, rejecting bad labels before any client.
 
-    `getattr(..., default)` for the two vocabulary flags below (req 4, A/B-stage
-    binding-wiring park item): `plan-r5-langfuse-evaluation` shares this function for
-    its dry-run preview but exposes neither flag on its own subparser, so it must keep
-    resolving both builders' byte-identical defaults rather than raising AttributeError.
+    `getattr(..., default)` for the vocabulary/writer-register flags below (req 4,
+    A/B-stage binding-wiring park item; Task W3 requirement 2 for writer_register):
+    `plan-r5-langfuse-evaluation` shares this function for its dry-run preview but
+    exposes none of these three flags on its own subparser, so it must keep resolving
+    every builder's byte-identical default rather than raising AttributeError.
     """
 
     baseline = build_repository_some_date_prompt_definitions(
@@ -1299,6 +1354,7 @@ def _r5_prompt_definitions(
         project_root=project_root,
         primary_label=args.candidate_label,
         vocabulary=getattr(args, "assessor_vocabulary", "v2"),
+        writer_register=getattr(args, "writer_register", "v1"),
     )
     return (
         *(
@@ -1464,6 +1520,7 @@ def _sync_r5_langfuse_prompts(args: argparse.Namespace, project_root: Path) -> i
             project_root=project_root,
             label=args.candidate_label,
             vocabulary=args.assessor_vocabulary,
+            writer_register=args.writer_register,
         ),
     )
     print(
@@ -1834,6 +1891,14 @@ def _chapter_prompt_bindings(
         # always resolved vocabulary="v2" (the parameter's own default), silently
         # keeping candidate+v3 on the r5-v1 mirror regardless of --assessor-vocabulary.
         vocabulary=arm_context.assessor_vocabulary,
+        # Task W3 requirement 1, same class of gap as the vocabulary parameter right
+        # above: `LangfuseModularPromptGateway.resolve_all` has accepted
+        # `writer_register` since Task W1's mirror commit, but nothing here passed it,
+        # so candidate+`--writer-register v2` would silently resolve the r5-v1
+        # (writer_register="v1" default) mirror bindings while the compiler compiled
+        # the r5-v2 body locally — `verify_dialogue`/`verify_final_dialogue` would
+        # reject that mismatch against a real managed prompt.
+        writer_register=arm_context.writer_register,
     )
     return client, {
         kind: modular[ArmPromptKey("candidate", chapter_id, kind)]

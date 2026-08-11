@@ -162,6 +162,21 @@ class EvaluationArmRuntimeContext:
     # value, arm-independently — this field alone cannot drive that pairing because the
     # baseline arm never carries an `EvaluationArmRuntimeContext` at all).
     assessor_vocabulary: str = "v2"
+    # writer-lineage-only knob (Task W3, 2026-08-12): which writer register this arm's
+    # DIALOGUE/FINAL_DIALOGUE prompts were compiled against ("v1" or "v2"). Disjoint
+    # from `assessor_vocabulary` above — ASSESSOR never reads this field, and
+    # DIALOGUE/FINAL_DIALOGUE never read `assessor_vocabulary`. Consumed by cli.py's
+    # `_chapter_prompt_bindings` (threads it into `LangfuseModularPromptGateway.
+    # resolve_all` so the managed-prompt binding fetch matches whatever
+    # `SplitPromptCompiler(writer_register=...)` just compiled locally) and by
+    # `_r5_chapter_arm_context`'s `prompt_versions` construction (swaps in the r5-v2
+    # DIALOGUE/FINAL_DIALOGUE names for `_prompt_versions()` provenance when this is
+    # "v2" — see `_R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2`). Unlike `assessor_vocabulary`,
+    # there is no baseline-arm counterpart to keep in sync: the legacy (non-r5) compile
+    # path has no v2 writer body at all, so cli.py's `_resolve_writer_register` rejects
+    # `--writer-register v2` outright for `--arm baseline` instead of silently no-op'ing
+    # it the way an unread ctor kwarg normally would.
+    writer_register: str = "v1"
 
     def __post_init__(self) -> None:
         if self.arm not in {"baseline", "candidate"}:
@@ -170,6 +185,8 @@ class EvaluationArmRuntimeContext:
             raise ValueError("evaluation arm chapter_id must not be empty")
         if self.assessor_vocabulary not in {"v2", "v3"}:
             raise ValueError("evaluation arm assessor vocabulary must be v2 or v3")
+        if self.writer_register not in {"v1", "v2"}:
+            raise ValueError("evaluation arm writer register must be v1 or v2")
         expected_roles = ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
         if tuple(role for role, _ in self.prompt_versions) != expected_roles:
             raise ValueError("evaluation arm prompt version coverage differs")
