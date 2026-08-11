@@ -118,8 +118,14 @@ class ScriptedPipelineFactory:
         *,
         by_chapter: dict[str, ScriptedPipeline] | None = None,
         persona: object = "STUB_PERSONA",
+        # Task W2: `PocPipelineFactory`'s user-profile-name seam. Defaults to `None`
+        # so every pre-existing call site (none of which know about this feature)
+        # keeps building `DialoguePromptInput(user_display_name=None)` — byte-
+        # identical to before this parameter existed.
+        user_display_name: object = None,
     ) -> None:
         self.persona = persona
+        self.user_display_name = user_display_name
         self._default_pipeline = pipeline
         self._by_chapter = by_chapter or {}
         self.make_calls: list[tuple[str, tuple]] = []
@@ -969,3 +975,60 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
 
     rec = store._runs[run_id]
     assert rec.pass_archive is not None
+
+
+# ---------------------------------------------------------------------------
+# Task W2 — writer r5-v2 register + POC placeholder user profile name: the store
+# must thread `pipeline_factory.user_display_name` into every dialogue/final
+# `PromptInput` it builds, not just hold the value on the factory unread.
+# ---------------------------------------------------------------------------
+
+
+def test_dialogue_prompt_input_carries_pipeline_factory_user_display_name() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("반가워요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    store.send_message(run["runId"], "안녕하세요.")
+
+    assert pipeline.dialogue_prompt_inputs[0].user_display_name == "차성우"
+
+
+def test_dialogue_prompt_input_user_display_name_is_none_when_factory_has_none() -> None:
+    """Invariance pin: a factory double that never sets the field (every
+    pre-existing test in this module) keeps building a `None`-named prompt input —
+    the pre-W2 default, unchanged."""
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("반가워요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    store.send_message(run["runId"], "안녕하세요.")
+
+    assert pipeline.dialogue_prompt_inputs[0].user_display_name is None
+
+
+def test_final_prompt_input_carries_pipeline_factory_user_display_name() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    store.send_message(run_id, _CH1_PASS_PROPOSAL)
+
+    assert pipeline.final_prompt_inputs[0].user_display_name == "차성우"

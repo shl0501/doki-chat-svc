@@ -39,6 +39,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
     LocalRelationshipProfileRegistry,
 )
+from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.ports.author import StructuredAuthorClient
 
@@ -54,6 +55,17 @@ R5_CHAPTER_PROFILE_REVISIONS: dict[str, str] = {
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
+
+# writer-spoken-register-username design spec (2026-08-11): POC always compiles the r5
+# dialogue/final writer in its v2 register (spoken-register norm — see
+# `domain.prompting.split.SplitPromptCompiler`'s `writer_register` knob) and threads a
+# partner display name into every dialogue/final prompt input. POC has no real
+# user-profile lookup yet, so this constant stands in for it. It is the single seam a
+# later real-profile lookup replaces: `PocPipelineFactory.__init__`'s
+# `user_profile_display_name` parameter below defaults to it, and every call site reads
+# the factory's `user_display_name` property rather than the literal — nothing
+# downstream changes shape when the source of the value changes.
+DEFAULT_USER_PROFILE_DISPLAY_NAME = "차성우"
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,8 +115,14 @@ class PocPipelineFactory:
     archives.
     """
 
-    def __init__(self, clients: PocRoleClients) -> None:
+    def __init__(
+        self,
+        clients: PocRoleClients,
+        *,
+        user_profile_display_name: str = DEFAULT_USER_PROFILE_DISPLAY_NAME,
+    ) -> None:
         self._clients = clients
+        self._user_display_name = user_profile_display_name
         self._persona: PersonaSpecV5 = LocalPersonaRegistry(
             _REPO_ROOT / "data" / "personas"
         ).resolve(R5_PERSONA_REVISION)
@@ -119,10 +137,22 @@ class PocPipelineFactory:
             chapter_id: load_chapter_assets(chapter_id)
             for chapter_id in R5_CHAPTER_PROFILE_REVISIONS
         }
+        # writer-spoken-register-username design spec: POC always compiles the r5
+        # writer in its v2 register. One compiler instance is reused across every
+        # chapter's `make()` call, exactly like `self._persona`/`self._profiles`/
+        # `self._assets` above — `SplitPromptCompiler` dispatches per-chapter
+        # internally from `contract.dialogue_policy_id`, so it needs no per-chapter
+        # construction. Every other ctor kwarg (assessor prompt versions/vocabulary)
+        # stays at its default — this task does not touch assessor wiring.
+        self._compiler = SplitPromptCompiler(writer_register="v2")
 
     @property
     def persona(self) -> PersonaSpecV5:
         return self._persona
+
+    @property
+    def user_display_name(self) -> str:
+        return self._user_display_name
 
     def make(
         self,
@@ -140,6 +170,7 @@ class PocPipelineFactory:
             final_dialogue_client=self._clients.final,
             contract=chapter_spec(chapter_id).contract_factory(),
             assets=self._assets[chapter_id],
+            prompt_compiler=self._compiler,
             r5_context=R5SplitGenerationContext(
                 persona=self._persona,
                 relationship_profile=self._profiles[chapter_id],

@@ -137,3 +137,29 @@ def test_default_role_clients_requires_api_key_lazily(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         generation.default_role_clients()
+
+
+# ---------------------------------------------------------------------------
+# Task W2 — writer r5-v2 register + POC placeholder user profile name.
+# ---------------------------------------------------------------------------
+
+
+def test_default_user_profile_display_name_is_the_poc_placeholder():
+    """The factory's user-profile source defaults to the POC placeholder "차성우"
+    (docs/superpowers/specs/2026-08-11-writer-spoken-register-username-design.md)
+    — a single named constant, not a literal buried at each call site, so a later
+    real-profile lookup only has to replace this one default."""
+    factory = generation.PocPipelineFactory(_never_called_clients())
+
+    assert factory.user_display_name == "차성우"
+    assert factory.user_display_name == generation.DEFAULT_USER_PROFILE_DISPLAY_NAME
+
+
+def test_custom_user_profile_display_name_overrides_the_default():
+    """The single seam swaps cleanly: a caller-supplied name replaces the default
+    without touching any other construction site."""
+    factory = generation.PocPipelineFactory(
+        _never_called_clients(), user_profile_display_name="테스트유저"
+    )
+
+    assert factory.user_display_name == "테스트유저"
