@@ -1,0 +1,103 @@
+"""Persistence port for split chapter runs (spec §5/§6).
+
+Transaction boundaries mirror spec §6: each method is one atomic unit.
+Adapters own the mapping; domain objects never learn about rows.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Protocol
+
+from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+
+
+class SplitRepositoryError(RuntimeError):
+    """Base class for persistence failures."""
+
+
+class UnknownRun(SplitRepositoryError):
+    """run_id does not exist (or is not owned by the requesting user)."""
+
+
+class ConcurrentRunUpdate(SplitRepositoryError):
+    """chapter_runs.state_version or aggregate.assessed_through_turn CAS failed."""
+
+
+class ConflictingAssessment(SplitRepositoryError):
+    """Same (run_id, turn_no, assessor_version) with a different payload."""
+
+
+class OpenRunExists(SplitRepositoryError):
+    """The quest session already has an ACTIVE/RESOLVING run (partial unique index)."""
+
+
+@dataclass(frozen=True, slots=True)
+class NewRun:
+    run_id: str
+    user_id: str
+    quest_session_id: str
+    new_quest_session: bool          # True → quest_sessions row도 INSERT
+    character_id: str
+    chapter_id: str
+    meeting_context: str | None
+    carryover_from_run_id: str | None
+    persona_revision: str
+    prompt_versions: Mapping[str, Mapping[str, str]]   # role → {"version": ..., "hash": ...}
+    model_configs: Mapping[str, str]                   # role → model config id
+
+
+@dataclass(frozen=True, slots=True)
+class PersistedRun:
+    run_id: str
+    user_id: str
+    quest_session_id: str
+    character_id: str
+    chapter_id: str
+    meeting_context: str | None
+    carryover_from_run_id: str | None
+    state_version: int               # chapter_runs 낙관 잠금 카운터
+    # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
+    assessor_version: str
+    snapshot: SplitChapterSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentJob:
+    run_id: str
+    turn_no: int
+    attempts: int
+
+
+class SplitRunRepository(Protocol):
+    # --- 생성·조회 ---
+    def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None: ...
+    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
+    def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
+    def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
+
+    # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
+    def commit_turn(self, run_id: str, *, expected_state_version: int,
+                    before: SplitChapterSnapshot, after: SplitChapterSnapshot,
+                    client_message_id: str | None,
+                    enqueue_assessment: bool) -> int: ...
+    def record_assessment(self, run_id: str, *, turn_no: int,
+                          before: SplitChapterSnapshot,
+                          after: SplitChapterSnapshot) -> None: ...
+    def begin_final(self, run_id: str, *, expected_state_version: int,
+                    before: SplitChapterSnapshot, after: SplitChapterSnapshot) -> int: ...
+    def record_settlement(self, run_id: str, *, expected_state_version: int,
+                          before: SplitChapterSnapshot, after: SplitChapterSnapshot) -> int: ...
+    def record_completion(self, run_id: str, *, expected_state_version: int,
+                          before: SplitChapterSnapshot, after: SplitChapterSnapshot) -> int: ...
+
+    # --- assessment jobs (outbox) ---
+    def claim_assessment_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[AssessmentJob, ...]: ...
+    def complete_assessment_job(self, run_id: str, turn_no: int) -> None: ...
+    def fail_assessment_job(
+        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+    ) -> None: ...
+    def recover_expired_leases(self) -> int: ...
+    def pending_assessment_stats(self) -> tuple[int, float | None]: ...   # (건수, 최고 대기 초)

@@ -1,0 +1,813 @@
+"""`SplitRunRepository` 공용 계약 스위트 — adapter 매개화.
+
+여기 있는 테스트는 **어느 adapter를 끼워도 같은 의미**여야 한다. `repository` fixture만
+`params`로 늘리면 태스크 4의 PostgreSQL adapter가 같은 스위트를 그대로 통과해야 한다
+(`params=["memory", "postgres"]`).
+
+시나리오는 손으로 조립하지 않고 전부 실제 `SplitChapterRuntime` 산출 스냅샷이다
+(`tests/test_split_serde.py`의 빌더 재사용) — in-memory adapter가 직렬형만 저장하므로
+이 스위트는 serde 왕복까지 함께 관통한다.
+
+시계에 의존하는 잡 테스트는 fixture가 시계를 주입할 수 없다는 전제(PG adapter는 DB 시계를
+쓴다)에서 **실 wall clock으로도 결정적인 값**만 쓴다 — lease 0초, backoff 0초/60초.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.ports.split_run_repository import (
+    ConcurrentRunUpdate,
+    ConflictingAssessment,
+    NewRun,
+    OpenRunExists,
+    SplitRepositoryError,
+    UnknownRun,
+)
+from tests.conftest import impact
+from tests.test_split_serde import (
+    _MUSICAL_LINE,
+    SCENARIOS,
+    _musical_disclosure,
+    _start,
+)
+
+ASSESSOR_VERSION = "first-meeting-turn-assessor-v2"
+
+
+# ---------------------------------------------------------------------------
+# adapter 매개화
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(params=["memory"])
+def repository(request):
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.split_in_memory import (
+            InMemorySplitRunRepository,
+        )
+
+        return InMemorySplitRunRepository()
+    raise AssertionError(request.param)
+
+
+# ---------------------------------------------------------------------------
+# 공용 헬퍼
+# ---------------------------------------------------------------------------
+
+
+def _new_run(
+    run_id: str,
+    *,
+    user_id: str = "user_alice",
+    quest_session_id: str | None = None,
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    new_quest_session: bool = True,
+    meeting_context: str | None = "BLIND_DATE",
+    carryover_from_run_id: str | None = None,
+) -> NewRun:
+    return NewRun(
+        run_id=run_id,
+        user_id=user_id,
+        quest_session_id=quest_session_id or f"quest_{run_id}",
+        new_quest_session=new_quest_session,
+        character_id=character_id,
+        chapter_id=chapter_id,
+        meeting_context=meeting_context,
+        carryover_from_run_id=carryover_from_run_id,
+        persona_revision="han-seoyun-musical-r4",
+        prompt_versions={
+            "dialogue": {"version": "first-meeting-dialogue-writer-v1", "hash": "d1"},
+            "assessor": {"version": ASSESSOR_VERSION, "hash": "a2"},
+            "final": {"version": "first-meeting-final-dialogue-writer-v1", "hash": "f1"},
+        },
+        model_configs={
+            "dialogue": "dialogue-gemini-3-6-flash-minimal-v1",
+            "assessor": "assessor-gemini-3-6-flash-low-v1",
+            "final": "final-dialogue-gemini-3-6-flash-minimal-v1",
+        },
+    )
+
+
+def _assessment(axis: RelationshipAxis, reason: str, **kwargs) -> TurnAssessment:
+    return TurnAssessment(impacts=(impact(axis, reason),), meaningful=True, **kwargs)
+
+
+# `_ch1_ready`(serde 빌더)와 같은 4턴 — 다만 여기서는 매 턴 repository를 거쳐야 하므로
+# 중간 스냅샷이 필요해 단계 테이블로 편다. PASS까지 가는 이유는 `record_completion`의
+# objective_events append 경로를 실제로 태우기 위해서다.
+_READY_STEPS = (
+    (
+        "안녕하세요, 저도 뮤지컬 좋아해요.",
+        _MUSICAL_LINE,
+        TurnAssessment(
+            impacts=(
+                impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+                impact(RelationshipAxis.COMFORT, "SHARED_INTEREST"),
+            ),
+            flag_candidates=frozenset({"SHARED_INTEREST_DISCOVERED"}),
+            topic_event_candidates=(_musical_disclosure(),),
+            meaningful=True,
+        ),
+    ),
+    (
+        "어떤 작품이 제일 좋았어요?",
+        "가장 최근에 본 소극장 공연이 오래 남았어요.",
+        _assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+    ),
+    (
+        "저는 사실 공연을 잘 몰라서 늘 혼자 봤어요.",
+        "혼자 보는 것도 저는 좋아해요. 편하잖아요.",
+        TurnAssessment(
+            impacts=(
+                impact(RelationshipAxis.TRUST, "THOUGHTFUL_SELF_DISCLOSURE"),
+                impact(RelationshipAxis.FAMILIARITY, "THOUGHTFUL_SELF_DISCLOSURE"),
+            ),
+            meaningful=True,
+        ),
+    ),
+    (
+        "오늘 많이 피곤하셨을 텐데 나와주셔서 고마워요.",
+        "그렇게 말해주니 마음이 좀 놓이네요.",
+        _assessment(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),
+    ),
+)
+
+
+def _created(
+    repository, run_id: str = "run_contract01", *, chapter_id: str = "FIRST_MEETING_CAFE", **kwargs
+):
+    """빈 ACTIVE run 하나를 만들고 (runtime, snapshot, state_version)을 돌려준다."""
+
+    runtime, snapshot = _start(run_id, chapter_id)
+    repository.create_run(
+        _new_run(run_id, chapter_id=chapter_id, **kwargs), initial_snapshot=snapshot
+    )
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    return runtime, snapshot, persisted.state_version
+
+
+def _commit(
+    repository,
+    runtime: SplitChapterRuntime,
+    run_id: str,
+    snapshot,
+    version: int,
+    *,
+    user_message: str,
+    character_dialogue: str,
+    client_message_id: str | None = None,
+    enqueue: bool = True,
+):
+    after = runtime.commit_dialogue(
+        snapshot, user_message=user_message, character_dialogue=character_dialogue
+    )
+    version = repository.commit_turn(
+        run_id,
+        expected_state_version=version,
+        before=snapshot,
+        after=after,
+        client_message_id=client_message_id,
+        enqueue_assessment=enqueue,
+    )
+    return after, version
+
+
+def _play_ready_turns(repository, run_id: str = "run_contract01", **kwargs):
+    """PASS 직전까지 4턴을 repository를 거쳐 진행한다."""
+
+    runtime, snapshot, version = _created(repository, run_id, **kwargs)
+    for turn_no, (user_message, dialogue, assessment) in enumerate(_READY_STEPS, start=1):
+        snapshot, version = _commit(
+            repository,
+            runtime,
+            run_id,
+            snapshot,
+            version,
+            user_message=user_message,
+            character_dialogue=dialogue,
+            client_message_id=f"cm-{turn_no}",
+        )
+        before = snapshot
+        snapshot = runtime.submit_assessment(before, turn_no=turn_no, assessment=assessment)
+        repository.record_assessment(run_id, turn_no=turn_no, before=before, after=snapshot)
+        repository.complete_assessment_job(run_id, turn_no)
+        assert repository.load_run(run_id).snapshot == snapshot
+    return runtime, snapshot, version
+
+
+# ---------------------------------------------------------------------------
+# 생성·조회
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIOS))
+def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> None:
+    """어느 상태의 run이든 저장→재수화가 도메인 등가여야 한다(ledger digest까지)."""
+
+    snapshot = SCENARIOS[name]()
+    run_id = snapshot.run_id
+    repository.create_run(
+        _new_run(run_id, chapter_id=snapshot.contract.chapter_id),
+        initial_snapshot=snapshot,
+    )
+
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    assert persisted.snapshot.evidence_ledger.digest == snapshot.evidence_ledger.digest
+    assert persisted.snapshot.topic_ledger.digest == snapshot.topic_ledger.digest
+    assert persisted.snapshot.objective_ledger.digest == snapshot.objective_ledger.digest
+    assert persisted.run_id == run_id
+    assert persisted.chapter_id == snapshot.contract.chapter_id
+    assert persisted.assessor_version == ASSESSOR_VERSION
+    assert persisted.state_version == 0
+
+
+def test_load_run_rehydrates_instead_of_handing_back_a_cached_snapshot(repository) -> None:
+    """저장소는 살아있는 도메인 객체를 캐시하지 않는다 — 매 load가 재수화다.
+
+    in-memory adapter가 이 계약을 지켜야 기본 스위트가 serde를 관통한다(PG도 같다).
+    """
+
+    snapshot = SCENARIOS["completed_pass"]()
+    repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
+
+    first = repository.load_run(snapshot.run_id).snapshot
+    second = repository.load_run(snapshot.run_id).snapshot
+    assert first == second == snapshot
+    assert first is not second
+    assert first is not snapshot
+    assert first.evidence_ledger is not second.evidence_ledger
+    assert first.state is not second.state
+
+
+def test_load_run_rejects_an_unknown_run(repository) -> None:
+    with pytest.raises(UnknownRun):
+        repository.load_run("run_missing00")
+
+
+def test_load_run_hides_runs_owned_by_another_user(repository) -> None:
+    """소유자 불일치는 403이 아니라 존재 은닉(404)이다."""
+
+    _created(repository, "run_owner0001", user_id="user_alice")
+
+    assert repository.load_run("run_owner0001", user_id="user_alice").user_id == "user_alice"
+    # user_id를 주지 않으면 소유자 검사를 하지 않는다(워커 경로).
+    assert repository.load_run("run_owner0001").user_id == "user_alice"
+    with pytest.raises(UnknownRun):
+        repository.load_run("run_owner0001", user_id="user_mallory")
+
+
+def test_list_runs_returns_this_owner_and_character_only(repository) -> None:
+    _created(repository, "run_list00001", user_id="user_alice", character_id="han-seoyun")
+    _created(repository, "run_list00002", user_id="user_alice", character_id="wang-dagyeong")
+    _created(repository, "run_list00003", user_id="user_bob", character_id="han-seoyun")
+
+    runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    assert [run.run_id for run in runs] == ["run_list00001"]
+    assert runs[0].snapshot.status is ChapterStatus.ACTIVE
+    assert repository.list_runs(user_id="user_nobody", character_id="han-seoyun") == ()
+
+
+def test_list_runs_includes_finished_runs(repository) -> None:
+    """carryover 자격 판단은 호출자 몫이므로 저장소는 상태로 거르지 않는다."""
+
+    snapshot = SCENARIOS["completed_pass"]()
+    repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
+    _created(repository, "run_list00004")
+
+    runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
+    assert {run.snapshot.status for run in runs} == {
+        ChapterStatus.COMPLETED,
+        ChapterStatus.ACTIVE,
+    }
+
+
+def test_a_second_open_run_in_the_same_session_is_rejected(repository) -> None:
+    runtime, snapshot, version = _created(repository, "run_open00001")
+    session_id = "quest_run_open00001"
+
+    _, second = _start("run_open00002", "FIRST_MEETING_CAFE")
+    with pytest.raises(OpenRunExists):
+        repository.create_run(
+            _new_run(
+                "run_open00002",
+                quest_session_id=session_id,
+                new_quest_session=False,
+            ),
+            initial_snapshot=second,
+        )
+    # 거부된 run은 아무것도 남기지 않는다.
+    with pytest.raises(UnknownRun):
+        repository.load_run("run_open00002")
+
+
+def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> None:
+    completed = SCENARIOS["completed_pass"]()
+    repository.create_run(
+        _new_run(completed.run_id, quest_session_id="quest_reuse01"),
+        initial_snapshot=completed,
+    )
+
+    _, follow_up = _start("run_reuse00001", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run(
+            "run_reuse00001",
+            quest_session_id="quest_reuse01",
+            new_quest_session=False,
+            chapter_id="FIRST_DATE_MUSICAL",
+            meeting_context=None,
+            carryover_from_run_id=completed.run_id,
+        ),
+        initial_snapshot=follow_up,
+    )
+    persisted = repository.load_run("run_reuse00001")
+    assert persisted.carryover_from_run_id == completed.run_id
+    assert persisted.meeting_context is None
+    assert persisted.snapshot == follow_up
+
+
+def test_a_run_cannot_join_a_quest_session_that_does_not_exist(repository) -> None:
+    _, snapshot = _start("run_nosess0001", "FIRST_MEETING_CAFE")
+    with pytest.raises(SplitRepositoryError):
+        repository.create_run(
+            _new_run(
+                "run_nosess0001",
+                quest_session_id="quest_unknown",
+                new_quest_session=False,
+            ),
+            initial_snapshot=snapshot,
+        )
+
+
+def test_duplicate_run_ids_are_rejected(repository) -> None:
+    _created(repository, "run_dupe00001")
+    _, other = _start("run_dupe00001", "FIRST_MEETING_CAFE")
+    with pytest.raises(SplitRepositoryError):
+        repository.create_run(
+            _new_run("run_dupe00001", quest_session_id="quest_other01"),
+            initial_snapshot=other,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 상태 전이
+# ---------------------------------------------------------------------------
+
+
+def test_full_lifecycle_is_persisted_at_every_step(repository) -> None:
+    run_id = "run_life00001"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    # 4번의 commit_turn만 state_version을 올린다(assessment는 올리지 않는다).
+    assert version == 4
+    assert repository.load_run(run_id).state_version == 4
+
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    assert version == 5
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    assert persisted.snapshot.status is ChapterStatus.RESOLVING
+
+    before = snapshot
+    snapshot = runtime.settle(before)
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    assert version == 6
+    assert repository.load_run(run_id).snapshot == snapshot
+
+    before = snapshot
+    snapshot = runtime.complete(
+        before, final_character_dialogue="좋아요. 대신 제가 작품은 고를게요."
+    )
+    version = repository.record_completion(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    assert version == 7
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    assert persisted.snapshot.status is ChapterStatus.COMPLETED
+    assert len(persisted.snapshot.objective_ledger.records) == 2
+    assert persisted.snapshot.evidence_ledger.digest == snapshot.evidence_ledger.digest
+
+
+def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> None:
+    run_id = "run_cas000001"
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="안녕하세요.",
+        character_dialogue="안녕하세요, 반가워요.",
+    )
+
+    stale = runtime.commit_dialogue(
+        snapshot, user_message="한 번 더요.", character_dialogue="네?"
+    )
+    with pytest.raises(ConcurrentRunUpdate):
+        repository.commit_turn(
+            run_id,
+            expected_state_version=version - 1,
+            before=snapshot,
+            after=stale,
+            client_message_id="cm-stale",
+            enqueue_assessment=True,
+        )
+
+    persisted = repository.load_run(run_id)
+    assert persisted.state_version == version
+    assert persisted.snapshot == snapshot
+    assert repository.find_client_message_turn(run_id, "cm-stale") is None
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+@pytest.mark.parametrize("method", ["begin_final", "record_settlement", "record_completion"])
+def test_transitions_reject_a_stale_state_version(repository, method: str) -> None:
+    run_id = "run_cas000002"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    after = runtime.begin_final_proposal(
+        snapshot,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    with pytest.raises(ConcurrentRunUpdate):
+        getattr(repository, method)(
+            run_id, expected_state_version=version + 3, before=snapshot, after=after
+        )
+    assert repository.load_run(run_id).snapshot == snapshot
+
+
+def test_unknown_runs_are_rejected_by_transitions(repository) -> None:
+    runtime, snapshot = _start("run_ghost0001", "FIRST_MEETING_CAFE")
+    after = runtime.commit_dialogue(
+        snapshot, user_message="누구세요?", character_dialogue="여긴 없는 run이에요."
+    )
+    with pytest.raises(UnknownRun):
+        repository.commit_turn(
+            "run_ghost0001",
+            expected_state_version=0,
+            before=snapshot,
+            after=after,
+            client_message_id=None,
+            enqueue_assessment=False,
+        )
+
+
+# ---------------------------------------------------------------------------
+# assessment 멱등·CAS
+# ---------------------------------------------------------------------------
+
+
+def _one_assessed_turn(repository, run_id: str = "run_assess001"):
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    before = snapshot
+    assessed = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    repository.record_assessment(run_id, turn_no=1, before=before, after=assessed)
+    return runtime, before, assessed, version
+
+
+def test_record_assessment_replays_the_same_payload_as_a_no_op(repository) -> None:
+    """워커 재시도는 조용히 no-op이어야 한다 — CAS가 이미 지나갔어도 마찬가지다."""
+
+    run_id = "run_assess001"
+    _, before, assessed, version = _one_assessed_turn(repository, run_id)
+    stored = repository.load_run(run_id)
+
+    repository.record_assessment(run_id, turn_no=1, before=before, after=assessed)
+
+    replayed = repository.load_run(run_id)
+    assert replayed.snapshot == stored.snapshot
+    assert replayed.snapshot == assessed
+    assert replayed.state_version == version
+
+
+def test_record_assessment_rejects_a_different_payload_for_the_same_turn(repository) -> None:
+    run_id = "run_assess002"
+    runtime, before, assessed, _ = _one_assessed_turn(repository, run_id)
+    other = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+    )
+
+    with pytest.raises(ConflictingAssessment):
+        repository.record_assessment(run_id, turn_no=1, before=before, after=other)
+    assert repository.load_run(run_id).snapshot == assessed
+
+
+def test_record_assessment_uses_the_aggregate_cursor_for_cas(repository) -> None:
+    """CAS는 state_version이 아니라 aggregate의 assessed_through_turn이다."""
+
+    run_id = "run_assess003"
+    runtime, stale_before, assessed, version = _one_assessed_turn(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        assessed,
+        version,
+        user_message="어떤 작품이 좋았어요?",
+        character_dialogue="소극장 공연이 오래 남았어요.",
+    )
+    # 턴 1을 아직 반영하지 않은(assessed_through_turn=0) 갈래에서 만든 턴 2 반영 시도.
+    stale_committed = runtime.commit_dialogue(
+        stale_before,
+        user_message="어떤 작품이 좋았어요?",
+        character_dialogue="소극장 공연이 오래 남았어요.",
+    )
+    stale_after = runtime.submit_assessment(
+        stale_committed,
+        turn_no=2,
+        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+    )
+    with pytest.raises(ConcurrentRunUpdate):
+        repository.record_assessment(
+            run_id, turn_no=2, before=stale_committed, after=stale_after
+        )
+    assert repository.load_run(run_id).snapshot == snapshot
+
+
+def test_record_assessment_does_not_bump_the_state_version(repository) -> None:
+    run_id = "run_assess004"
+    _, _, _, version = _one_assessed_turn(repository, run_id)
+    persisted = repository.load_run(run_id)
+    assert persisted.state_version == version == 1
+    assert persisted.snapshot.assessed_through_turn == 1
+
+
+# ---------------------------------------------------------------------------
+# clientMessageId 멱등 조회
+# ---------------------------------------------------------------------------
+
+
+def test_find_client_message_turn_round_trips(repository) -> None:
+    run_id = "run_cmid00001"
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="안녕하세요.",
+        character_dialogue="반가워요.",
+        client_message_id="cm-1",
+    )
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="여기 자주 오세요?",
+        character_dialogue="가끔요.",
+        client_message_id=None,
+    )
+
+    assert repository.find_client_message_turn(run_id, "cm-1") == 1
+    assert repository.find_client_message_turn(run_id, "cm-unknown") is None
+    # 같은 clientMessageId라도 run이 다르면 별개다.
+    _created(repository, "run_cmid00002")
+    assert repository.find_client_message_turn("run_cmid00002", "cm-1") is None
+
+
+def test_reusing_a_client_message_id_for_another_turn_is_rejected(repository) -> None:
+    run_id = "run_cmid00003"
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="안녕하세요.",
+        character_dialogue="반가워요.",
+        client_message_id="cm-1",
+    )
+
+    after = runtime.commit_dialogue(
+        snapshot, user_message="또 왔어요.", character_dialogue="또 오셨네요."
+    )
+    with pytest.raises(SplitRepositoryError):
+        repository.commit_turn(
+            run_id,
+            expected_state_version=version,
+            before=snapshot,
+            after=after,
+            client_message_id="cm-1",
+            enqueue_assessment=True,
+        )
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    assert persisted.state_version == version
+
+
+# ---------------------------------------------------------------------------
+# assessment jobs (outbox)
+# ---------------------------------------------------------------------------
+
+
+def _enqueue_turns(repository, run_id: str, count: int, **kwargs) -> None:
+    runtime, snapshot, version = _created(repository, run_id, **kwargs)
+    for turn_no in range(1, count + 1):
+        snapshot, version = _commit(
+            repository,
+            runtime,
+            run_id,
+            snapshot,
+            version,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=f"캐릭터 대사 {turn_no}",
+            client_message_id=f"{run_id}-cm-{turn_no}",
+        )
+
+
+def test_jobs_are_claimed_in_fifo_order_and_completed(repository) -> None:
+    run_id = "run_jobs00001"
+    _enqueue_turns(repository, run_id, 3)
+
+    first = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
+    assert [(job.run_id, job.turn_no) for job in first] == [(run_id, 1), (run_id, 2)]
+    assert all(job.attempts == 0 for job in first)
+
+    # claim된 잡은 다른 claim에 보이지 않는다.
+    second = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
+    assert [(job.run_id, job.turn_no) for job in second] == [(run_id, 3)]
+    assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
+
+    for job in (*first, *second):
+        repository.complete_assessment_job(job.run_id, job.turn_no)
+    assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
+    assert repository.pending_assessment_stats() == (0, None)
+
+
+def test_no_job_is_enqueued_when_the_caller_opts_out(repository) -> None:
+    run_id = "run_jobs00002"
+    runtime, snapshot, version = _created(repository, run_id)
+    _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="인라인 모드예요.",
+        character_dialogue="네, 바로 처리할게요.",
+        enqueue=False,
+    )
+    assert repository.pending_assessment_stats() == (0, None)
+    assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
+
+
+def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None:
+    """final barrier가 기다리는 run의 잡이 FIFO를 앞지른다."""
+
+    _enqueue_turns(repository, "run_jobs00003", 2)
+    runtime, snapshot, version = _play_barrier_run(repository, "run_jobs00004")
+
+    claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
+    assert [(job.run_id, job.turn_no) for job in claimed] == [("run_jobs00004", 1)]
+    # 그 다음은 다시 created 순서.
+    rest = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
+    assert [(job.run_id, job.turn_no) for job in rest] == [
+        ("run_jobs00003", 1),
+        ("run_jobs00003", 2),
+    ]
+
+
+def _play_barrier_run(repository, run_id: str):
+    """턴 1 미평가 상태로 proposal까지 간 RESOLVING run."""
+
+    runtime, snapshot, version = _created(repository, run_id)
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+        client_message_id=f"{run_id}-cm-1",
+    )
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    assert repository.load_run(run_id).snapshot.status is ChapterStatus.RESOLVING
+    return runtime, snapshot, version
+
+
+def test_failed_jobs_back_off_and_are_reclaimed(repository) -> None:
+    run_id = "run_jobs00005"
+    _enqueue_turns(repository, run_id, 2)
+
+    first, second = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
+    # backoff가 끝나기 전에는 보이지 않는다.
+    repository.fail_assessment_job(first.run_id, first.turn_no, retry_delay_seconds=60.0)
+    # 만료된 lease가 아니라 backoff 중인 PENDING이므로 회수 대상도 아니다.
+    assert repository.recover_expired_leases() == 0
+
+    repository.fail_assessment_job(second.run_id, second.turn_no, retry_delay_seconds=0.0)
+    (retried,) = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
+    assert (retried.run_id, retried.turn_no) == (run_id, 2)
+    assert retried.attempts == 1
+    # backoff 중인 잡은 여전히 대기 집계에는 잡힌다(워커 지연 관측용).
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_a_job_failed_without_a_delay_is_terminal(repository) -> None:
+    run_id = "run_jobs00006"
+    _enqueue_turns(repository, run_id, 1)
+
+    (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
+    repository.fail_assessment_job(job.run_id, job.turn_no, retry_delay_seconds=None)
+
+    assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
+    assert repository.recover_expired_leases() == 0
+    assert repository.pending_assessment_stats() == (0, None)
+
+
+def test_expired_leases_are_recovered_to_pending(repository) -> None:
+    run_id = "run_jobs00007"
+    _enqueue_turns(repository, run_id, 2)
+
+    claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=0.0)
+    assert len(claimed) == 1
+    long_lease = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
+    assert len(long_lease) == 1
+
+    # 만료된 것만 돌아온다.
+    assert repository.recover_expired_leases() == 1
+    assert repository.recover_expired_leases() == 0
+
+    reclaimed = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
+    assert [(job.run_id, job.turn_no) for job in reclaimed] == [(run_id, 1)]
+    # 임대 회수는 재시도이지 실패가 아니다 — attempts는 그대로다.
+    assert reclaimed[0].attempts == 0
+
+
+def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
+    assert repository.pending_assessment_stats() == (0, None)
+
+    run_id = "run_jobs00008"
+    _enqueue_turns(repository, run_id, 3)
+    count, oldest = repository.pending_assessment_stats()
+    assert count == 3
+    assert oldest is not None and oldest >= 0.0
+
+    # RUNNING은 대기 중이 아니다.
+    claimed = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
+    count, oldest = repository.pending_assessment_stats()
+    assert count == 1
+    assert oldest is not None
+
+    # DONE도 마찬가지.
+    for job in claimed:
+        repository.complete_assessment_job(job.run_id, job.turn_no)
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_pending_stats_age_is_monotonic(repository) -> None:
+    run_id = "run_jobs00009"
+    _enqueue_turns(repository, run_id, 1)
+    first = repository.pending_assessment_stats()[1]
+    second = repository.pending_assessment_stats()[1]
+    assert first is not None and second is not None
+    assert second >= first
