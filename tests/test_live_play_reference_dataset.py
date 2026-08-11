@@ -585,16 +585,11 @@ def test_gateway_sync_detects_item_content_drift_and_raises(tmp_path: Path) -> N
 
 
 # ---------------------------------------------------------------------------
-# CLI registration — deferred. `cli.py` is being edited concurrently by
-# another agent on this branch; registering the subparser here would create a
-# merge collision. This test documents the intended contract and will be
-# un-skipped in the follow-up commit that adds the subparser + dispatch
-# branch (thin wiring: build_reference_mirror -> dry-run plan or
-# LangfuseLivePlayReferenceGateway(...).sync(mirror)).
+# CLI registration — thin wiring: build_reference_mirror -> dry-run plan, or
+# LangfuseLivePlayReferenceGateway(...).sync(mirror) under --execute.
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="cli registration deferred — concurrent edit of cli.py by another agent")
 def test_cli_registers_sync_langfuse_live_play_reference_subcommand() -> None:
     from relationship_quest_chat.evaluation.cli import _parser
 
@@ -605,3 +600,94 @@ def test_cli_registers_sync_langfuse_live_play_reference_subcommand() -> None:
     assert args.source_dir == gw.DEFAULT_SOURCE_DIR
     assert args.dataset_name == gw.DEFAULT_DATASET_NAME
     assert args.execute is False
+
+
+def test_cli_parses_source_dir_dataset_name_and_execute_overrides(tmp_path: Path) -> None:
+    from relationship_quest_chat.evaluation.cli import _parser
+
+    parser = _parser()
+    args = parser.parse_args(
+        [
+            "sync-langfuse-live-play-reference",
+            "--source-dir",
+            str(tmp_path),
+            "--dataset-name",
+            "ref-custom-dev",
+            "--execute",
+        ]
+    )
+
+    assert args.source_dir == tmp_path
+    assert args.dataset_name == "ref-custom-dev"
+    assert args.execute is True
+
+
+def test_cli_dry_run_prints_plan_and_never_constructs_the_gateway(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    from relationship_quest_chat.evaluation.cli import main
+
+    _write_dump(tmp_path, "run_a.json", _sample_dump(runId="run_a"))
+
+    from_environment_calls: list[None] = []
+
+    class _UnreachableGateway:
+        @classmethod
+        def from_environment(cls):
+            from_environment_calls.append(None)
+            raise AssertionError("dry run must not construct the Langfuse gateway")
+
+    # Same spy pattern as tests/test_evaluation_cli.py's judge-report dotenv/network
+    # ordering test: patching the gateway class out (rather than only asserting on
+    # exit code / output shape) is what actually distinguishes "never touched the
+    # network" from "touched it and happened to still produce dry-run-shaped output."
+    monkeypatch.setattr(
+        "relationship_quest_chat.evaluation.cli.LangfuseEvaluationGateway",
+        _UnreachableGateway,
+    )
+
+    exit_code = main(
+        [
+            "sync-langfuse-live-play-reference",
+            "--source-dir",
+            str(tmp_path),
+            "--dataset-name",
+            "ref-cli-test-dev",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert from_environment_calls == []
+    assert output["runStatus"] == "DRY_RUN"
+    assert output["executionAuthorized"] is False
+    assert output["remoteAccessAttempted"] is False
+    assert output["datasetName"] == "ref-cli-test-dev"
+    assert output["totalItemCount"] == 3
+    assert output["totalSkippedCount"] == 1
+    assert output["runs"] == [{"runId": "run_a", "itemCount": 3, "skippedTurns": [4]}]
+
+
+def test_cli_rejects_golden_dataset_name_before_any_dry_run_output(
+    tmp_path: Path, capsys
+) -> None:
+    from relationship_quest_chat.evaluation.cli import main
+
+    _write_dump(tmp_path, "run_a.json", _sample_dump(runId="run_a"))
+
+    exit_code = main(
+        [
+            "sync-langfuse-live-play-reference",
+            "--source-dir",
+            str(tmp_path),
+            "--dataset-name",
+            "ref-live-play-golden-dev",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    # LivePlayReferenceError subclasses ValueError, so it lands in main()'s existing
+    # catch-all — no new except clause needed in cli.py for this guard to surface.
+    assert exit_code == 2
+    assert output["runStatus"] == "INVALID"
+    assert "golden" in output["error"].lower()

@@ -152,6 +152,13 @@ from relationship_quest_chat.evaluation.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,
 )
+from relationship_quest_chat.evaluation.live_play_reference_gateway import (
+    DEFAULT_DATASET_NAME,
+    DEFAULT_SOURCE_DIR,
+    LangfuseLivePlayReferenceGateway,
+    build_reference_dry_run_plan,
+    build_reference_mirror,
+)
 from relationship_quest_chat.evaluation.loader import GoldenDatasetError, GoldenDatasetLoader
 from relationship_quest_chat.evaluation.local_prompt_blueprint import ArmPromptKey
 from relationship_quest_chat.evaluation.model_ab import (
@@ -339,6 +346,26 @@ def _parser() -> argparse.ArgumentParser:
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
+    live_play_reference_sync = subparsers.add_parser(
+        "sync-langfuse-live-play-reference"
+    )
+    live_play_reference_sync.add_argument(
+        "--source-dir",
+        type=Path,
+        default=DEFAULT_SOURCE_DIR,
+    )
+    live_play_reference_sync.add_argument(
+        "--dataset-name",
+        default=DEFAULT_DATASET_NAME,
+    )
+    live_play_reference_sync.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize creating the hosted live-play REFERENCE dataset mirror. "
+            "Without this flag the command is a dry run."
+        ),
+    )
     subparsers.add_parser("sync-langfuse-score-configs")
     queue_sync = subparsers.add_parser("sync-langfuse-annotation-queue")
     queue_sync.add_argument("--queue-name", default=TRANSCRIPT_REVIEW_QUEUE_NAME)
@@ -631,6 +658,9 @@ def main(argv: list[str] | None = None) -> int:
             ).sync_dev_dataset(split_snapshot)
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
+
+        if args.command == "sync-langfuse-live-play-reference":
+            return _sync_live_play_reference_dataset(args, project_root)
 
         if args.command == "sync-langfuse-prompts":
             load_dotenv(project_root / ".env")
@@ -1440,6 +1470,32 @@ def _sync_r5_journey_dataset(args: argparse.Namespace, project_root: Path) -> in
 
     gateway = _r5_langfuse_gateway(project_root)
     result = R5JourneyDatasetGateway(gateway.client).sync(mirror)
+    print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _sync_live_play_reference_dataset(args: argparse.Namespace, project_root: Path) -> int:
+    """Preserved live-play run dumps -> a Langfuse REFERENCE dataset (never Golden).
+
+    Building the mirror is local file I/O only (`build_reference_mirror` reads
+    `--source-dir`/run_*.json); a dry run stops there and never loads dotenv or
+    constructs a client. `--execute` is the only branch that touches the network.
+    """
+
+    mirror = build_reference_mirror(args.source_dir, args.dataset_name)
+    if not args.execute:
+        print(
+            json.dumps(
+                build_reference_dry_run_plan(mirror),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    load_dotenv(project_root / ".env")
+    langfuse = LangfuseEvaluationGateway.from_environment()
+    result = LangfuseLivePlayReferenceGateway(langfuse.client).sync(mirror)
     print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
     return 0
 
