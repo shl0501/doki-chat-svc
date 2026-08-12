@@ -13,7 +13,17 @@ from typing import Any
 
 import pytest
 
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
+from relationship_quest_chat.domain.chapter import contract as contract_module
+from relationship_quest_chat.domain.chapter import template_assets
+from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.domain.prompting import split as split_prompting
+from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.poc_api import generation
 from relationship_quest_chat.poc_api.service import PocRunStore
 from relationship_quest_chat.ports.content_registry import (
@@ -319,3 +329,101 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     store.get(run["runId"])
 
     assert factory.make_calls[-1]["profile_revision"] == "han-seoyun-first-meeting-r1"
+
+
+_DIALOGUE_PAYLOAD = {
+    "schemaVersion": "character-dialogue-v1",
+    "dialogue": "안녕하세요. 저도 이 카페는 처음이에요.",
+}
+_ASSESSMENT_PAYLOAD = {
+    "schemaVersion": "turn-assessment-v1",
+    "impacts": [
+        {
+            "axis": "FAMILIARITY",
+            "direction": "UP",
+            "magnitude": "SMALL",
+            "reasonCode": "RESPECTFUL_CURIOSITY",
+            "evidence": "오늘 날씨가 좋네요",
+        }
+    ],
+    "flagCandidates": [],
+    "blockerCandidates": [],
+    "topicEventCandidates": [],
+    "meaningful": True,
+}
+# 뮤지컬 취향 공개가 없으므로 정산은 FAIL/DECLINE이다 — 이 테스트가 보는 것은
+# outcome이 아니라 "정산까지 도달하는 동안 파일이 열리지 않는가"다.
+_FINAL_PAYLOAD = {
+    "schemaVersion": "final-chapter-dialogue-v1",
+    "requiredCharacterAct": "DECLINE",
+    "dialogue": "죄송하지만 오늘은 여기까지만 할게요. 마음 써 주신 건 고마워요.",
+}
+
+
+def _forbid_file_content(monkeypatch) -> None:
+    """publish 대상 5개 kind의 파일 로더를 전부 막는다.
+
+    `LocalPromptRegistry`는 제외한다 — 프롬프트 번들은 publish kind가 아니라 코드와
+    함께 배포되는 자산이다(D1의 범위 한정, D7).
+    """
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("serving path must not read content files")
+
+    for module in (
+        template_assets,
+        contract_module,
+        split_runtime,
+        split_generation,
+        split_prompting,
+    ):
+        monkeypatch.setattr(module, "load_chapter_assets", _boom, raising=True)
+    monkeypatch.setattr(LocalPersonaRegistry, "resolve", _boom, raising=True)
+    monkeypatch.setattr(LocalRelationshipProfileRegistry, "resolve", _boom, raising=True)
+    monkeypatch.setattr(LocalModelConfigRegistry, "resolve", _boom, raising=True)
+
+
+def test_serving_reads_no_files(monkeypatch) -> None:
+    """§9.2: run 생성 → 일반 턴 → 정산 → load_run이 콘텐츠 파일 없이 완주한다.
+
+    콘텐츠 source는 테스트 셋업에서 한 번 만든 메모리 구현이고, 그 뒤로는 다섯 개
+    파일 로더가 전부 폭발한다. 자산 주입 seam 세 곳(`runtime.start`,
+    `snapshot_from_rows`, 계약 빌더)이 없으면 이 테스트는 반드시 실패한다.
+    """
+
+    source = dict_source_from_data()
+    _forbid_file_content(monkeypatch)
+    monkeypatch.setattr(generation, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    stubs = {
+        "dialogue": StubStructuredAuthorClient([_DIALOGUE_PAYLOAD]),
+        "assessor": StubStructuredAuthorClient([_ASSESSMENT_PAYLOAD]),
+        "final": StubStructuredAuthorClient([_FINAL_PAYLOAD]),
+    }
+    roles = iter(("dialogue", "assessor", "final"))
+
+    def _stub_client(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
+        assert api_key == "test-key"
+        return stubs[next(roles)]
+
+    monkeypatch.setattr(generation, "build_author_client", _stub_client)
+
+    factory = generation.PocPipelineFactory(
+        generation.build_role_clients(source), content_source=source
+    )
+    store = PocRunStore(pipeline_factory=factory, content_source=source)
+
+    run = store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        meeting_context="ARRANGED_INTRODUCTION",
+    )
+    store.send_message(run["runId"], "안녕하세요, 오늘 날씨가 좋네요.")
+    settled = store.send_message(run["runId"], "다음에 같이 뮤지컬 보러 가실래요?")
+    reloaded = store.get(run["runId"])
+
+    assert settled["settlement"]["outcome"] == "FAIL"
+    assert settled["settlement"]["requiredCharacterAct"] == "DECLINE"
+    assert reloaded["chapter"]["status"] == "COMPLETED"
+    assert reloaded["debug"]["contractChapterId"] == "FIRST_MEETING_CAFE"
