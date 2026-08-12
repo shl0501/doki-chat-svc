@@ -17,7 +17,10 @@ from relationship_quest_chat.domain.chapter.settlement import (
     ChapterSettlementJudge,
     FinalSettlementJudge,
 )
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import (
@@ -380,3 +383,47 @@ def test_chapter_settlement_judge_passes_ch2_gate_when_affection_disclosed() -> 
     assert decision.outcome is ChapterOutcome.PASS
     assert decision.required_character_act is ObjectiveAct.ACCEPT
     assert decision.reason_codes == contract.gate_table.pass_codes
+
+
+def _injected_assets() -> ChapterPromptAssets:
+    """서빙 경로가 콘텐츠 source에서 해석해 넘길 자산의 대역."""
+
+    return ChapterPromptAssets(
+        chapter_asset_id="injected-context-v1",
+        chapter_id="INJECTED_CHAPTER",
+        scene_facts=("주입된 장면 사실",),
+        relationship_canon=("주입된 관계 정본",),
+        activity_candidates=(),
+    )
+
+
+def test_contract_builders_accept_an_injected_assets_keyword() -> None:
+    """세 빌더가 같은 시그니처를 갖는다 — 모듈 registry의 `contract_factory`가 챕터를
+    분기하지 않으려면 이것이 전제다(설계 §9.1·§9.2).
+
+    ch1은 계약에 자산을 싣지 않으므로 주입값을 무시하고, ch2·ch3는 주입된
+    `relationship_canon`을 그대로 싣는다.
+    """
+
+    injected = _injected_assets()
+
+    assert first_meeting_contract(assets=injected) == first_meeting_contract()
+    assert first_date_contract(assets=injected).starting_relationship_canon == (
+        "주입된 관계 정본",
+    )
+    assert some_date_contract(assets=injected).starting_relationship_canon == (
+        "주입된 관계 정본",
+    )
+
+
+def test_contract_builders_without_assets_still_read_the_asset_files() -> None:
+    """기존 무인자 호출(src/tests 298행)은 파일 로더 경로를 그대로 탄다 — 거동 불변."""
+
+    assert (
+        first_date_contract().starting_relationship_canon
+        == load_chapter_assets("FIRST_DATE_MUSICAL").relationship_canon
+    )
+    assert (
+        some_date_contract().starting_relationship_canon
+        == load_chapter_assets("SOME_DATE_YAJANG").relationship_canon
+    )
