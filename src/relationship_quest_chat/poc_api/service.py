@@ -52,7 +52,6 @@ from relationship_quest_chat.domain.chapter.template_assets import (
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
-    required_predecessor_chapter_ids,
 )
 from relationship_quest_chat.domain.content.resolvers import (
     chapter_assets_for_chapter,
@@ -540,7 +539,11 @@ class PocRunStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
-        required = required_predecessor_chapter_ids(chapter_id)
+        # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
+        # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
+        # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
+        quest = self._quest(character_id)
+        required = self._binding(quest, chapter_id) and quest.predecessors(chapter_id)
         if not required:
             raise ValueError("this chapter does not accept carryover")
         rec = self._record(from_run_id, user_id=user_id)

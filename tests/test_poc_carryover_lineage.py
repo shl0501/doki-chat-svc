@@ -22,6 +22,7 @@ from tests.test_poc_live_generation import (
     musical_preference_disclosed,
     simple_assessment,
 )
+from tests.test_poc_quest_wiring import dict_source_from_data
 
 # 결정론적 스크립트로 ch1 PASS를 유도하는 시퀀스. 홀수 턴 RESPECTFUL_CURIOSITY/
 # FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST를 배정하므로 4턴이면
@@ -226,3 +227,28 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     # just carries no predecessor memory, so the chain is short of what ch3 needs.
     assert incomplete_chain_reason != not_pass_reason
     assert "predecessors" in incomplete_chain_reason
+
+
+def test_carryover_requirements_come_from_the_quest_sequence() -> None:
+    """ch2 carryover 요구는 quest 배열의 앞쪽 전부다 — 글로벌 테이블이 아니라."""
+
+    source = dict_source_from_data()
+    quest, digest = source.raw("quest", "han-seoyun-quest-v1")
+    # ch1을 뺀 quest: ch2가 시퀀스의 첫 항목이 되므로 선행이 없어져야 한다.
+    trimmed = {
+        **quest,
+        "questRevision": "fixture-han-seoyun-quest-ch2-first",
+        "chapters": quest["chapters"][1:],
+    }
+    source = source.with_definition(
+        "quest", "fixture-han-seoyun-quest-ch2-first", trimmed, digest
+    ).with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-ch2-first")
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        content_source=source,
+    )
+
+    with pytest.raises(ValueError, match="this chapter does not accept carryover"):
+        store._resolve_carryover(
+            "han-seoyun", "FIRST_DATE_MUSICAL", "run_whatever"
+        )

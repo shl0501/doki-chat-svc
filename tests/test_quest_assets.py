@@ -86,3 +86,22 @@ def test_real_data_tree_passes_every_cross_reference_rule() -> None:
     실제 `data/` 트리에 그대로 돌린다."""
 
     validate_tree(load_data_tree(DATA))
+
+
+def test_quest_sequences_agree_with_the_legacy_predecessor_table() -> None:
+    """§9.4: 선행 정본이 두 곳으로 갈라지지 않게 못 박는다.
+
+    `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자를 위해 남지만, 현행
+    두 quest에서 유도한 선행 목록과 **반드시** 같아야 한다. 새 챕터를 quest에만
+    끼워 넣고 이 테이블을 잊으면 여기서 걸린다.
+    """
+
+    from relationship_quest_chat.domain.chapter.transcript import (
+        required_predecessor_chapter_ids,
+    )
+
+    for quest in list_quests(_source()):
+        for binding in quest.chapters:
+            assert quest.predecessors(binding.chapter_id) == (
+                required_predecessor_chapter_ids(binding.chapter_id)
+            ), (quest.character_id, binding.chapter_id)
