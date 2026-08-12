@@ -57,6 +57,15 @@ React + Vite + TypeScript(`apps/poc-web`).
   (Phase 1 Task 5는 이 규칙이 생기기 전에 실행돼 `chapter_progression.py`와
   `tests/test_cross_chapter_carryover.py`를 한 커밋에 편입했다 — 사용자 승인 후 그대로 둔다.)
 - **`.env`의 키를 로그·artifact·커밋에 출력하지 않는다.**
+- **워킹 트리를 되돌리는 git 명령을 쓰지 않는다.** `git stash`(push/pop 모두), `git checkout --`,
+  `git restore`, `git clean`, `git reset --hard`는 전부 금지다. 이 저장소에는 병행 세션의
+  미커밋 변경 70여 건과 **다른 브랜치에서 만든 오래된 stash**가 있어서, 이 명령들은 남의
+  작업을 조용히 덮어쓰거나 엉뚱한 stash를 꺼낸다. (2026-08-12 Phase 2 Task 2에서 실제로
+  발생했다 — 구현자가 이미 커밋된 파일에 `git stash push`를 걸었고 "저장할 변경 없음"으로
+  아무것도 쌓이지 않은 상태에서 `git stash pop`을 실행해, 2026-08-09 `codex/persona-r5-carryover`
+  브랜치의 stash를 꺼내려다 병행 세션 파일과 충돌해 거부됐다. 다행히 적용 전 거부라 피해는
+  없었다.) 실패 테스트(RED)를 재현하려고 파일을 일시적으로 치워야 하면 `mv`로 옮겼다가
+  되돌린다.
 
 ## 태스크 번호 규약
 
