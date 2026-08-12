@@ -44,6 +44,7 @@ from relationship_quest_chat.application.split_runtime import (
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -907,6 +908,50 @@ def test_rehydration_needs_only_run_id_and_chapter_id() -> None:
     assert rebuilt.assets == snapshot.assets
     assert rebuilt.template == snapshot.template
     assert rebuilt.state.stage is snapshot.state.stage
+
+
+# ---------------------------------------------------------------------------
+# 자산 주입 seam (§9.2)
+# ---------------------------------------------------------------------------
+
+
+def test_snapshot_from_rows_uses_injected_assets() -> None:
+    """§9.2의 자산 주입 seam — 재수화가 파일 폴백이 아니라 넘겨받은 자산으로
+    계약과 스냅샷을 만든다. ch2 계약은 `assets.relationship_canon`을
+    `starting_relationship_canon`으로 그대로 싣기 때문에, 주입이 실제로 계약까지
+    닿았는지를 이 한 필드로 관측할 수 있다."""
+
+    _, snapshot = _start("run_injected_assets", "FIRST_DATE_MUSICAL")
+    rows = snapshot_to_rows(snapshot)
+    injected = replace(
+        load_chapter_assets("FIRST_DATE_MUSICAL"),
+        chapter_asset_id="fixture-first-date-musical-context-v9",
+        relationship_canon=("픽스처 관계 정본 한 줄",),
+    )
+
+    rebuilt = snapshot_from_rows(
+        run_id="run_injected_assets",
+        chapter_id="FIRST_DATE_MUSICAL",
+        rows=rows,
+        assets=injected,
+    )
+
+    assert rebuilt.assets == injected
+    assert rebuilt.contract.starting_relationship_canon == ("픽스처 관계 정본 한 줄",)
+
+
+def test_snapshot_from_rows_without_assets_keeps_the_file_fallback() -> None:
+    """평가·테스트 경로는 자산을 주입하지 않는다 — 기본값 폴백이 그대로 남아야
+    기존 스위트 전체가 영향을 받지 않는다(§9.2 마지막 문단)."""
+
+    _, snapshot = _start("run_fallback_assets", "FIRST_DATE_MUSICAL")
+    rows = snapshot_to_rows(snapshot)
+
+    rebuilt = snapshot_from_rows(
+        run_id="run_fallback_assets", chapter_id="FIRST_DATE_MUSICAL", rows=rows
+    )
+
+    assert rebuilt.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
 
 
 def test_split_serde_does_not_import_the_poc_api_layer() -> None:
