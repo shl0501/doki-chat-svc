@@ -1,19 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { fetchCarryoverOptions } from "../api/runs";
-import { CHAPTERS, CHARACTERS } from "../config/catalog";
+import { useCatalog } from "../state/CatalogContext";
 import { useProgress } from "../state/ProgressContext";
 import type { CarryoverOptionsResponse, ChapterId } from "../types/api";
 
-// Chapters whose runtime supports memory carryover from a prior PASS run —
-// keep in sync with `_REQUIRED_PREDECESSOR_CHAPTER_IDS` in
-// `domain/chapter/transcript.py` (FIRST_MEETING_CAFE has no predecessor, so it's
-// not in this list — the same route call for it would 400).
-const CARRYOVER_CHAPTER_IDS: ChapterId[] = ["FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG"];
-
 export function ChapterSelectPage() {
   const { characterId } = useParams();
-  const character = CHARACTERS.find((candidate) => candidate.id === characterId);
+  const { characters, loading, error, reload } = useCatalog();
+  const character = characters.find(
+    (candidate) => candidate.characterId === characterId,
+  );
   const { statusOf, setActiveRun } = useProgress();
   const nav = useNavigate();
 
@@ -31,7 +28,7 @@ export function ChapterSelectPage() {
     setCarryoverError(null);
     setCarryoverData(null);
     setSelectedRunId(undefined);
-    fetchCarryoverOptions(character.id, expandedChapterId)
+    fetchCarryoverOptions(character.characterId, expandedChapterId)
       .then((res) => {
         if (!cancelled) setCarryoverData(res);
       })
@@ -46,6 +43,25 @@ export function ChapterSelectPage() {
     };
   }, [character, expandedChapterId]);
 
+  if (loading) {
+    return (
+      <div className="page">
+        <p className="muted">챕터 목록 불러오는 중…</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="page">
+        <div className="error-banner">챕터 목록을 불러오지 못했어요: {error}</div>
+        <button type="button" className="btn ghost" onClick={reload}>
+          다시 시도
+        </button>
+      </div>
+    );
+  }
+
   if (!character) {
     return (
       <div className="page">
@@ -57,6 +73,9 @@ export function ChapterSelectPage() {
     );
   }
 
+  // 진행 순서 정본은 이 캐릭터의 quest 배열이다(서버가 준 순서 그대로).
+  const chapterOrder = character.chapters.map((chapter) => chapter.chapterId);
+
   return (
     <div className="page">
       <header className="page-header row">
@@ -66,19 +85,21 @@ export function ChapterSelectPage() {
         <h1>{character.name} · 챕터 선택</h1>
       </header>
       <div className="chapter-grid">
-        {CHAPTERS.map((ch) => {
-          const status = statusOf(character.id, ch.id);
+        {character.chapters.map((ch) => {
+          const status = statusOf(character.characterId, ch.chapterId, chapterOrder);
           const locked = status === "LOCKED" || !ch.kernelReady;
-          const needsCarryover = CARRYOVER_CHAPTER_IDS.includes(ch.id as ChapterId);
-          const expanded = needsCarryover && expandedChapterId === ch.id;
+          // 첫 챕터를 뺀 모든 챕터가 선행 PASS 기억을 이어받을 수 있다 —
+          // 하드코딩된 chapterId 목록 대신 카탈로그가 준 번호에서 파생한다.
+          const needsCarryover = ch.number > 1;
+          const expanded = needsCarryover && expandedChapterId === ch.chapterId;
 
           return (
             <article
-              key={ch.id}
+              key={ch.chapterId}
               className={`card chapter-card float ${status.toLowerCase()}`}
               onClick={() => {
                 if (locked || !needsCarryover) return;
-                setExpandedChapterId(ch.id as ChapterId);
+                setExpandedChapterId(ch.chapterId);
               }}
             >
               <div className="badge">{status}</div>
@@ -101,7 +122,7 @@ export function ChapterSelectPage() {
                       <label className="carryover-option">
                         <input
                           type="radio"
-                          name={`carryover-${ch.id}`}
+                          name={`carryover-${ch.chapterId}`}
                           checked={selectedRunId === undefined}
                           onChange={() => setSelectedRunId(undefined)}
                         />
@@ -111,7 +132,7 @@ export function ChapterSelectPage() {
                         <label key={opt.runId} className="carryover-option">
                           <input
                             type="radio"
-                            name={`carryover-${ch.id}`}
+                            name={`carryover-${ch.chapterId}`}
                             checked={selectedRunId === opt.runId}
                             onChange={() => setSelectedRunId(opt.runId)}
                           />
@@ -136,10 +157,13 @@ export function ChapterSelectPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setActiveRun(character.id, ch.id, null);
-                  nav(`/characters/${character.id}/chapters/${ch.id}/chat`, {
-                    state: expanded ? { carryoverFromRunId: selectedRunId } : undefined,
-                  });
+                  setActiveRun(character.characterId, ch.chapterId, null);
+                  nav(
+                    `/characters/${character.characterId}/chapters/${ch.chapterId}/chat`,
+                    {
+                      state: expanded ? { carryoverFromRunId: selectedRunId } : undefined,
+                    },
+                  );
                 }}
               >
                 {status === "CLEARED" ? "다시 하기" : "시작"}

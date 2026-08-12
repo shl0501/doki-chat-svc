@@ -6,7 +6,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CHAPTER_ORDER } from "../config/catalog";
 import { env } from "../config/env";
 import type { CharacterId, ChapterId, ChapterUiStatus } from "../types/api";
 
@@ -23,7 +22,11 @@ type ProgressState = {
 
 type Ctx = {
   progress: ProgressState;
-  statusOf: (characterId: CharacterId, id: ChapterId) => ChapterUiStatus;
+  statusOf: (
+    characterId: CharacterId,
+    id: ChapterId,
+    chapterOrder: readonly ChapterId[],
+  ) => ChapterUiStatus;
   markCleared: (
     characterId: CharacterId,
     id: ChapterId,
@@ -69,14 +72,21 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<ProgressState>(load);
 
   const statusOf = useCallback(
-    (characterId: CharacterId, id: ChapterId): ChapterUiStatus => {
+    (
+      characterId: CharacterId,
+      id: ChapterId,
+      // 잠금 판정의 "직전 챕터"는 이 캐릭터의 quest 배열 순서다 — 전역 상수가 아니다.
+      // 캐릭터마다 챕터 시퀀스가 다를 수 있으므로 호출자가 카탈로그에서 넘긴다.
+      chapterOrder: readonly ChapterId[],
+    ): ChapterUiStatus => {
       const characterProgress = scopedProgress(progress, characterId);
       if (characterProgress.activeRunByChapter[id]) return "IN_PROGRESS";
       if (characterProgress.clearedChapterIds.includes(id)) return "CLEARED";
-      const idx = CHAPTER_ORDER.indexOf(id);
+      const idx = chapterOrder.indexOf(id);
+      // idx <= 0 은 "첫 챕터" 와 "이 시퀀스에 없는 챕터(-1)" 를 함께 덮는다 — 종전과 같다.
       if (
         idx <= 0 ||
-        characterProgress.clearedChapterIds.includes(CHAPTER_ORDER[idx - 1]!)
+        characterProgress.clearedChapterIds.includes(chapterOrder[idx - 1]!)
       ) {
         return "AVAILABLE";
       }
