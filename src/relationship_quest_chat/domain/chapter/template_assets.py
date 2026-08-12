@@ -88,6 +88,29 @@ def _load_json(path: Path) -> tuple[dict[str, Any], str]:
     return payload, hashlib.sha256(raw).hexdigest()
 
 
+def parse_chapter_assets(
+    key: str, payload: dict[str, Any], digest: str
+) -> ChapterPromptAssets:
+    """`(key, payload, digest)` 순수 파서 — 파일 source든 DB source든 같은 스펙을 만든다.
+
+    `key`는 파일 adapter에서는 payload의 `chapterAssetId`, DB adapter에서는
+    `(kind, revision)`의 revision이다. 둘의 일치를 여기서 검증하는 이유는 이것이 DB
+    경로에서 revision 오타를 잡는 유일한 방어선이기 때문이다(설계 §8.1·§14-4).
+
+    `digest`는 다른 kind의 파서와 시그니처를 맞추기 위해 받되 스펙에 싣지 않는다 —
+    `ChapterPromptAssets`에 `source_digest` 필드가 없고, 이 kind의 digest 동일성은
+    포트 반환값 레벨에서만 비교한다(설계 §5.2).
+    """
+
+    assets = _parse_chapter_assets(payload)
+    if key != assets.chapter_asset_id:
+        raise ValueError(
+            f"chapter asset key {key!r} differs from chapterAssetId "
+            f"{assets.chapter_asset_id!r}"
+        )
+    return assets
+
+
 def _parse_chapter_assets(payload: dict[str, Any]) -> ChapterPromptAssets:
     actual = frozenset(payload)
     if actual != _CHAPTER_ASSET_FIELDS:
@@ -126,4 +149,5 @@ __all__ = [
     "ActivityCandidate",
     "ChapterPromptAssets",
     "load_chapter_assets",
+    "parse_chapter_assets",
 ]

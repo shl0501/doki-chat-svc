@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.domain.chapter.template_assets import (
+    load_chapter_assets,
+    parse_chapter_assets,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+_UNUSED_DIGEST = "0" * 64
 
 
 def test_load_chapter_assets_raises_for_unknown_chapter_id(tmp_path: Path) -> None:
@@ -83,3 +89,45 @@ def test_load_chapter_assets_matches_by_chapter_id_field_not_filename(tmp_path: 
     assert resolved.relationship_canon == ("synthetic canon fact",)
     assert len(resolved.activity_candidates) == 1
     assert resolved.activity_candidates[0].candidate_id == "synthetic-candidate"
+
+
+def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() -> None:
+    """파일 IO를 벗긴 순수 파서가 로더와 같은 스펙을 만든다 — Phase 2의 pg adapter가
+    같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
+
+    paths = sorted((REPO / "data" / "chapters").glob("*.json"))
+    assert len(paths) == 3
+    for path in paths:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        parsed = parse_chapter_assets(payload["chapterAssetId"], payload, _UNUSED_DIGEST)
+        assert parsed == load_chapter_assets(payload["chapterId"])
+
+
+def test_parse_chapter_assets_rejects_a_key_that_is_not_the_chapter_asset_id() -> None:
+    """`chapterAssetId`는 이 설계에서 처음으로 revision 식별자가 된다 — 오타를 잡는
+    방어선이 이 검사뿐이다(설계 §5.3·§14-4)."""
+
+    payload = {
+        "chapterAssetId": "first-date-musical-context-v1",
+        "chapterId": "FIRST_DATE_MUSICAL",
+        "sceneFacts": ["장면 사실"],
+        "relationshipCanon": ["관계 정본"],
+        "activityCandidates": [],
+    }
+
+    with pytest.raises(ValueError, match="chapter asset key"):
+        parse_chapter_assets("first-date-musical-context-v2", payload, _UNUSED_DIGEST)
+
+
+def test_parse_chapter_assets_still_enforces_the_exact_field_set() -> None:
+    payload = {
+        "chapterAssetId": "synthetic-context-v1",
+        "chapterId": "SYNTHETIC",
+        "sceneFacts": ["장면 사실"],
+        "relationshipCanon": [],
+        "activityCandidates": [],
+        "unexpectedField": 1,
+    }
+
+    with pytest.raises(ValueError, match="chapter asset fields differ"):
+        parse_chapter_assets("synthetic-context-v1", payload, _UNUSED_DIGEST)
