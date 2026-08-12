@@ -1,4 +1,3 @@
-import { CHAPTER_ORDER } from "../config/catalog";
 import type {
   ChapterId,
   ChapterOutcome,
@@ -36,7 +35,12 @@ export function initialProgress(): ProgressState {
   };
 }
 
-export function normalizeProgress(value: unknown): ProgressState {
+export function normalizeProgress(
+  value: unknown,
+  // 레거시 v1(“cleared만 있고 unlocked가 없는”) 진행도를 해석할 때만 필요한 순서다.
+  // 정본은 이 캐릭터의 quest 배열이므로 호출자가 카탈로그에서 넘긴다.
+  chapterOrder: readonly ChapterId[],
+): ProgressState {
   const initial = initialProgress();
   if (!isRecord(value)) return initial;
 
@@ -44,7 +48,7 @@ export function normalizeProgress(value: unknown): ProgressState {
   const hasExplicitUnlocked = Array.isArray(value.unlockedChapterIds);
   const unlockedChapterIds = hasExplicitUnlocked
     ? chapterIds(value.unlockedChapterIds)
-    : inferredLegacyUnlocks(clearedChapterIds);
+    : inferredLegacyUnlocks(clearedChapterIds, chapterOrder);
 
   return {
     questSessionId:
@@ -166,12 +170,15 @@ function authoritativeUnlocks(
   return progress.unlockedChapterIds;
 }
 
-function inferredLegacyUnlocks(clearedChapterIds: ChapterId[]): ChapterId[] {
+function inferredLegacyUnlocks(
+  clearedChapterIds: ChapterId[],
+  chapterOrder: readonly ChapterId[],
+): ChapterId[] {
   const unlocked = new Set<ChapterId>(["FIRST_MEETING_CAFE"]);
   for (const cleared of clearedChapterIds) {
-    const index = CHAPTER_ORDER.indexOf(cleared);
-    if (index >= 0 && index + 1 < CHAPTER_ORDER.length) {
-      unlocked.add(CHAPTER_ORDER[index + 1]!);
+    const index = chapterOrder.indexOf(cleared);
+    if (index >= 0 && index + 1 < chapterOrder.length) {
+      unlocked.add(chapterOrder[index + 1]!);
     }
   }
   return orderedUnique([...unlocked]);
@@ -179,26 +186,30 @@ function inferredLegacyUnlocks(clearedChapterIds: ChapterId[]): ChapterId[] {
 
 function chapterIds(value: unknown): ChapterId[] {
   if (!Array.isArray(value)) return [];
-  return orderedUnique(value.filter(isChapterId));
+  return orderedUnique(value.filter(isStoredChapterId));
 }
 
 function activeRuns(value: unknown): Partial<Record<ChapterId, string>> {
   if (!isRecord(value)) return {};
   const result: Partial<Record<ChapterId, string>> = {};
-  for (const chapterId of CHAPTER_ORDER) {
-    const runId = value[chapterId];
-    if (typeof runId === "string" && runId.trim()) result[chapterId] = runId;
+  // localStorage에 남아 있는 모르는 키는 그냥 지나간다 — 챕터 목록이 서버 소유가
+  // 된 이상 클라이언트가 "아는 키"만 훑는 방식은 조용한 유실을 만든다.
+  for (const [chapterId, runId] of Object.entries(value)) {
+    if (typeof runId === "string" && runId.trim()) {
+      result[chapterId as ChapterId] = runId;
+    }
   }
   return result;
 }
 
+// 정렬이 아니라 **최초 등장 순서 유지 중복 제거**다. 표준 순서는 서버가 준
+// 배열이고, 여기 들어오는 배열들은 이미 그 순서를 갖고 있다.
 function orderedUnique(ids: ChapterId[]): ChapterId[] {
-  const wanted = new Set(ids);
-  return CHAPTER_ORDER.filter((id) => wanted.has(id));
+  return [...new Set(ids)];
 }
 
-function isChapterId(value: unknown): value is ChapterId {
-  return typeof value === "string" && CHAPTER_ORDER.includes(value as ChapterId);
+function isStoredChapterId(value: unknown): value is ChapterId {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

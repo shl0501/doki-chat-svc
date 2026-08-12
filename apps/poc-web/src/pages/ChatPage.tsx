@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createRun, sendMessage } from "../api/runs";
 import { ApiError } from "../api/client";
-import { CHAPTERS, CHARACTERS } from "../config/catalog";
 import { env } from "../config/env";
+import { useCatalog } from "../state/CatalogContext";
 import { useProgress } from "../state/ProgressContext";
+import { isChapterId } from "../types/api";
 import type {
   ChapterOutcome,
   ChatMessageDto,
@@ -20,8 +21,12 @@ export function ChatPage() {
   const nav = useNavigate();
   const location = useLocation();
   const { markCleared, setActiveRun } = useProgress();
-  const ch = CHAPTERS.find((c) => c.id === chapterId);
-  const character = CHARACTERS.find((c) => c.id === characterId);
+  const { characters } = useCatalog();
+  // 부팅은 카탈로그를 기다리지 않는다 — 라우트 파라미터만으로 run을 만들 수 있어야
+  // 새로고침 직후 첫 프레임에서 대화가 시작된다. 카탈로그는 헤더 표시에만 쓴다.
+  const routeChapterId = isChapterId(chapterId) ? chapterId : null;
+  const character = characters.find((c) => c.characterId === characterId);
+  const ch = character?.chapters.find((c) => c.chapterId === routeChapterId);
   // Passed from ChapterSelectPage's radio selection via nav state — undefined
   // means "기억 없이 시작" (no carryover), same as the ChapterSelectPage default.
   const carryoverFromRunId = (location.state as { carryoverFromRunId?: string } | null)
@@ -45,7 +50,7 @@ export function ChatPage() {
   const bootingRef = useRef(false);
 
   const boot = useCallback(async () => {
-    if (!character || !ch) return;
+    if (!characterId || !routeChapterId) return;
     if (bootingRef.current) return;
     bootingRef.current = true;
     setError(null);
@@ -56,19 +61,19 @@ export function ChatPage() {
     setStatus("ACTIVE");
     try {
       const res = await createRun({
-        characterId: character.id,
-        chapterId: ch.id,
+        characterId,
+        chapterId: routeChapterId,
         meetingContext: "CHANCE_ENCOUNTER",
         carryoverFromRunId,
       });
       applyCreate(res);
-      setActiveRun(character.id, ch.id, res.runId);
+      setActiveRun(characterId, routeChapterId, res.runId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       bootingRef.current = false;
     }
-  }, [character, ch, setActiveRun, carryoverFromRunId]);
+  }, [characterId, routeChapterId, setActiveRun, carryoverFromRunId]);
 
   // Only re-create run when route chapter changes — not when progress context updates.
   useEffect(() => {
@@ -116,10 +121,10 @@ export function ChatPage() {
       setEvaluation(res.evaluation);
       setSettlement(res.settlement);
       setStatus(res.chapter.status);
-      if (res.evaluation.outcome === "PASS" && character && ch) {
-        markCleared(character.id, ch.id, res.unlockedChapterId);
-      } else if (res.evaluation.outcome && character && ch) {
-        setActiveRun(character.id, ch.id, null);
+      if (res.evaluation.outcome === "PASS" && characterId && routeChapterId) {
+        markCleared(characterId, routeChapterId, res.unlockedChapterId);
+      } else if (res.evaluation.outcome && characterId && routeChapterId) {
+        setActiveRun(characterId, routeChapterId, null);
       }
     } catch (e) {
       setLatency(Math.round(performance.now() - t0));
@@ -151,7 +156,7 @@ export function ChatPage() {
         <div className="grow">
           <strong>{character?.name ?? characterId}</strong>
           <div className="muted small">
-            {ch?.title} · {relationship?.stage ?? "—"} · 턴{" "}
+            {ch?.title ?? routeChapterId} · {relationship?.stage ?? "—"} · 턴{" "}
             {turn ? `${turn.remaining}/${turn.maximum}` : "—"}
           </div>
         </div>

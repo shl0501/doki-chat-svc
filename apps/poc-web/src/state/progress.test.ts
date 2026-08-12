@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { CHAPTERS } from "../config/catalog";
 import {
   chapterStatus,
   decideChapterLaunch,
@@ -8,6 +7,12 @@ import {
   recordRunCreated,
   recordRunTerminal,
 } from "./progress";
+
+const CHAPTER_ORDER = [
+  "FIRST_MEETING_CAFE",
+  "FIRST_DATE_MUSICAL",
+  "SOME_DATE_YAJANG",
+] as const;
 
 describe("quest progress policy", () => {
   it("starts with only the first chapter card unlocked", () => {
@@ -22,7 +27,7 @@ describe("quest progress policy", () => {
     const progress = normalizeProgress({
       clearedChapterIds: ["FIRST_MEETING_CAFE"],
       activeRunByChapter: {},
-    });
+    }, CHAPTER_ORDER);
 
     expect(progress.questSessionId).toBeNull();
     expect(progress.unlockedChapterIds).toEqual([
@@ -37,7 +42,7 @@ describe("quest progress policy", () => {
       unlockedChapterIds: [],
       clearedChapterIds: ["FIRST_MEETING_CAFE"],
       activeRunByChapter: {},
-    });
+    }, CHAPTER_ORDER);
 
     expect(progress.unlockedChapterIds).toEqual([]);
   });
@@ -104,7 +109,7 @@ describe("quest progress policy", () => {
       unlockedChapterIds: ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
       clearedChapterIds: ["FIRST_MEETING_CAFE"],
       activeRunByChapter: { FIRST_DATE_MUSICAL: "run-2" },
-    });
+    }, CHAPTER_ORDER);
     const passed = recordRunTerminal(progress, "FIRST_DATE_MUSICAL", "PASS", {
       questSessionId: "quest-1",
       unlockedChapterIds: [
@@ -131,7 +136,7 @@ describe("quest progress policy", () => {
         unlockedChapterIds: ["FIRST_MEETING_CAFE"],
         clearedChapterIds: [],
         activeRunByChapter: { FIRST_MEETING_CAFE: "run-1" },
-      });
+      }, CHAPTER_ORDER);
       const completed = recordRunTerminal(
         active,
         "FIRST_MEETING_CAFE",
@@ -159,7 +164,7 @@ describe("quest progress policy", () => {
       unlockedChapterIds: ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
       clearedChapterIds: ["FIRST_MEETING_CAFE"],
       activeRunByChapter: {},
-    });
+    }, CHAPTER_ORDER);
 
     expect(decideChapterLaunch(cleared, "FIRST_MEETING_CAFE", true)).toEqual({
       kind: "CREATE",
@@ -189,7 +194,7 @@ describe("quest progress policy", () => {
       unlockedChapterIds: ["FIRST_MEETING_CAFE"],
       clearedChapterIds: [],
       activeRunByChapter: { FIRST_MEETING_CAFE: "run-1" },
-    });
+    }, CHAPTER_ORDER);
     const passed = recordRunTerminal(progress, "FIRST_MEETING_CAFE", "PASS", {
       questSessionId: "quest-1",
       activeRunId: null,
@@ -200,16 +205,5 @@ describe("quest progress policy", () => {
       "FIRST_MEETING_CAFE",
       "FIRST_DATE_MUSICAL",
     ]);
-  });
-});
-
-describe("chapter catalog", () => {
-  it("uses the canonical Ch3 yajang id and theme", () => {
-    expect(CHAPTERS[2]).toMatchObject({
-      id: "SOME_DATE_YAJANG",
-      title: "야장 술자리",
-      entryStage: "FLIRTING",
-      kernelReady: true,
-    });
   });
 });
