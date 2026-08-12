@@ -47,6 +47,15 @@ React + Vite + TypeScript(`apps/poc-web`).
   무관한 untracked 파일이므로 고치지 않는다. **새 오류 0건**이 게이트다.
 - **커밋은 태스크 단위로 한다.** 커밋 메시지 본문은 저장소 템플릿(`[왜]`/`[무엇을]`/`[영향]`)을
   따른다. `git add -A`를 쓰지 않는다 — 워킹 트리에 병행 세션 소유의 미커밋 변경이 다수 있다.
+- **untracked 대상 파일은 두 커밋으로 나눈다.** 이 저장소에는 git에 없는 이전 세션의 미커밋
+  작업이 많고, 그중 일부를 이 계획이 수정 대상으로 삼는다. 그런 파일을 건드릴 때는 (1) 먼저
+  손대지 않은 상태 그대로 `chore: track <파일>` 커밋으로 편입하고, (2) 그다음 태스크의 실제
+  변경을 별도 커밋으로 올린다. 한 커밋에 섞으면 리뷰어가 수백 줄의 남의 코드 속에서 몇 줄을
+  찾아야 하고, 무엇이 편입됐는지도 기록에 남지 않는다.
+  현재 남은 untracked 대상: `apps/poc-web/src/state/{progress.ts,useProgress.ts,progress.test.ts}`,
+  `apps/poc-web/src/api/mock/handlers.test.ts` (전부 Phase 4).
+  (Phase 1 Task 5는 이 규칙이 생기기 전에 실행돼 `chapter_progression.py`와
+  `tests/test_cross_chapter_carryover.py`를 한 커밋에 편입했다 — 사용자 승인 후 그대로 둔다.)
 - **`.env`의 키를 로그·artifact·커밋에 출력하지 않는다.**
 
 ## 태스크 번호 규약
