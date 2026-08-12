@@ -68,9 +68,13 @@ def test_list_pointers_is_sorted_by_key(source: FileContentSource) -> None:
     )
 
 
-def test_missing_quest_directory_yields_no_pointers(source: FileContentSource) -> None:
-    # Phase 2에는 `data/quests/`가 없다 — 저작은 Phase 3이다. 없는 디렉토리는 빈 목록이다.
-    assert source.list_pointers("quest") == ()
+def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -> None:
+    """`data/quests/`가 생긴 뒤에는 pointer가 실제 두 캐릭터를 가리킨다(설계 §7.2-4c)."""
+
+    assert source.list_pointers("quest") == (
+        ("han-seoyun", "han-seoyun-quest-v1"),
+        ("wang-dagyeong", "wang-dagyeong-quest-v1"),
+    )
 
 
 def test_unknown_pointer_raises(source: FileContentSource) -> None:

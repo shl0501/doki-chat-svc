@@ -22,13 +22,21 @@ from tests.content_fixtures import (
 
 
 def test_loads_the_repository_data_tree_and_validates_it() -> None:
-    # `data/quests/`는 Phase 2에 없다 — 없는 디렉토리는 0개 정의로 지나가야 한다.
+    # `data/quests/`는 Phase 3에서 저작됐다 — quest 2개가 이제 정의 집합에 들어온다.
     tree = load_data_tree(REAL_DATA)
     validate_tree(tree)
 
     kinds = {definition.kind for definition in tree.definitions}
-    assert kinds == {"persona", "relationship_profile", "chapter_asset", "model_config"}
+    assert kinds == {
+        "persona",
+        "relationship_profile",
+        "quest",
+        "chapter_asset",
+        "model_config",
+    }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
+    assert ("quest", "han-seoyun", "han-seoyun-quest-v1") in tree.pointers
+    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v1") in tree.pointers
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:
