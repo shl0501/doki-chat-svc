@@ -19,13 +19,16 @@ import signal
 import sys
 import threading
 
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.poc_api.generation import (
     PocPipelineFactory,
-    default_role_clients,
+    build_role_clients,
 )
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
@@ -65,10 +68,14 @@ def main(argv: list[str] | None = None) -> int:
         print(_MISSING_DATABASE_URL, file=sys.stderr)
         return EXIT_MISCONFIGURED
     try:
-        repository = PostgresSplitRunRepository.from_environment()
-        # `default_role_clients()`가 `.env`/`GEMINI_API_KEY`를 읽는다 — 키가 없으면
+        # app.py의 _build_default_store()와 같은 모양이다 — content_source 하나를
+        # repository와 role client 배선 양쪽에 공유한다(§9.6).
+        engine = sa.create_engine(os.environ["RQC_DATABASE_URL"], future=True)
+        content_source = PostgresContentSource(engine)
+        repository = PostgresSplitRunRepository(engine, content_source=content_source)
+        # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
-        pipeline_factory = PocPipelineFactory(default_role_clients())
+        pipeline_factory = PocPipelineFactory(build_role_clients(content_source))
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_MISCONFIGURED

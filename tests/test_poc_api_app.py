@@ -167,15 +167,16 @@ def test_carryover_options_passes_explicit_character_id(monkeypatch) -> None:
 
 
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
-    """`_LazyPipelineFactory._ensure()` -> `default_role_clients()` raises a bare
-    `RuntimeError` ("GEMINI_API_KEY is required...") when the key is unset.
+    """`_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises a bare
+    `RuntimeError` naming the missing `apiKeyEnv` variable when it is unset.
     `create_run` previously caught only `ValueError`, so that RuntimeError fell
     through to FastAPI's unhandled-exception path (a bare 500 with no error
     body). This pins the same `RuntimeError` -> 503 `PROVIDER_UNCONFIGURED`
     mapping, offline, via a stub store whose `create()` raises it directly."""
     client, store = _client_with_stub_store(monkeypatch)
     store.provider_unconfigured = RuntimeError(
-        "GEMINI_API_KEY is required; copy .env.example to .env and set the key"
+        "model config dialogue-gemini-3-6-flash-minimal-v1 requires environment "
+        "variable GEMINI_API_KEY; copy .env.example to .env and set it"
     )
 
     response = client.post(
@@ -186,7 +187,10 @@ def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
     assert response.status_code == 503
     assert response.json()["detail"]["error"] == {
         "code": "PROVIDER_UNCONFIGURED",
-        "message": "GEMINI_API_KEY is required; copy .env.example to .env and set the key",
+        "message": (
+            "model config dialogue-gemini-3-6-flash-minimal-v1 requires environment "
+            "variable GEMINI_API_KEY; copy .env.example to .env and set it"
+        ),
         "retryable": False,
     }
 

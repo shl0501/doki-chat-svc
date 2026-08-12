@@ -6,9 +6,8 @@ copied, not imported — runtime code under `poc_api` must not depend on
 `relationship_quest_chat.evaluation.*`). `tests/test_poc_generation.py` pins
 the profile-revision map against the CLI's copy.
 
-`build_role_clients(source)` (§9.6, the current serving path) and the legacy
-`default_role_clients()` both read `.env`/environment only when called, never at
-import time, so importing this module never touches the environment.
+`build_role_clients(source)` (§9.6) reads `.env`/environment only when called, never
+at import time, so importing this module never touches the environment.
 """
 
 from __future__ import annotations
@@ -35,7 +34,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -144,43 +142,6 @@ def _role_client(
             f"{config.api_key_env}; copy .env.example to .env and set it"
         )
     return build_author_client(config=config, api_key=api_key, langfuse_tracing=False)
-
-
-def _build_role_clients_from_api_key(api_key: str) -> PocRoleClients:
-    """레거시 단일 `GEMINI_API_KEY` 경로 — `default_role_clients()`만 쓴다.
-
-    `build_role_clients(source)`(위)가 §9.6의 현행 경로다. 이 헬퍼는 병행 세션이
-    소유한 `tests/test_poc_generation.py`(및 `chat_worker/__main__.py`)의
-    `default_role_clients()` 회귀를 건드리지 않기 위해 이름만 바꿔 남긴다.
-    """
-
-    registry = LocalModelConfigRegistry(_REPO_ROOT / "data" / "models")
-    dialogue_config = registry.resolve(DIALOGUE_MODEL_CONFIG_VERSION)
-    assessor_config = registry.resolve(ASSESSOR_MODEL_CONFIG_VERSION)
-    final_config = registry.resolve(FINAL_DIALOGUE_MODEL_CONFIG_VERSION)
-    return PocRoleClients(
-        dialogue=build_author_client(
-            config=dialogue_config, api_key=api_key, langfuse_tracing=False
-        ),
-        assessor=build_author_client(
-            config=assessor_config, api_key=api_key, langfuse_tracing=False
-        ),
-        final=build_author_client(
-            config=final_config, api_key=api_key, langfuse_tracing=False
-        ),
-    )
-
-
-def default_role_clients() -> PocRoleClients:
-    """Build role clients from `.env`/environment, read lazily at call time."""
-
-    load_dotenv(_REPO_ROOT / ".env")
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY is required; copy .env.example to .env and set the key"
-        )
-    return _build_role_clients_from_api_key(api_key)
 
 
 class PocPipelineFactory:
