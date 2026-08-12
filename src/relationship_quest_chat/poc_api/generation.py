@@ -6,8 +6,9 @@ copied, not imported — runtime code under `poc_api` must not depend on
 `relationship_quest_chat.evaluation.*`). `tests/test_poc_generation.py` pins
 the profile-revision map against the CLI's copy.
 
-`default_role_clients()` reads `.env`/`GEMINI_API_KEY` only when called, never
-at import time, so importing this module never touches the environment.
+`build_role_clients(source)` (§9.6, the current serving path) and the legacy
+`default_role_clients()` both read `.env`/environment only when called, never at
+import time, so importing this module never touches the environment.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -43,6 +45,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.ports.author import StructuredAuthorClient
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -111,8 +114,45 @@ def character_pins(character_id: str) -> PocCharacterPins:
         raise ValueError("unknown characterId") from exc
 
 
-def build_role_clients(api_key: str) -> PocRoleClients:
-    """Build the three role clients from the fixed POC model configs."""
+def build_role_clients(source: ContentDefinitionSource) -> PocRoleClients:
+    """세 역할 클라이언트를 콘텐츠 registry의 모델 설정으로 만든다.
+
+    §9.6: revision 문자열은 코드 상수로 남고(quest는 모델을 소유하지 않는다) 본문만
+    콘텐츠에서 온다. 키도 더 이상 `GEMINI_API_KEY` 하나가 아니다 — 각 설정의
+    `apiKeyEnv`가 지목하는 변수를 읽으므로, 콘텐츠만으로 vendor를 갈아끼워도
+    잘못된 키로 호출되지 않는다.
+
+    `.env` 적재는 여기서(호출 시점에) 한다. import는 환경을 건드리지 않는다.
+    """
+
+    load_dotenv(_REPO_ROOT / ".env")
+    return PocRoleClients(
+        dialogue=_role_client(source, DIALOGUE_MODEL_CONFIG_VERSION),
+        assessor=_role_client(source, ASSESSOR_MODEL_CONFIG_VERSION),
+        final=_role_client(source, FINAL_DIALOGUE_MODEL_CONFIG_VERSION),
+    )
+
+
+def _role_client(
+    source: ContentDefinitionSource, config_version: str
+) -> StructuredAuthorClient:
+    config = resolve_model_config(source, config_version)
+    api_key = os.environ.get(config.api_key_env)
+    if not api_key:
+        raise RuntimeError(
+            f"model config {config.config_version} requires environment variable "
+            f"{config.api_key_env}; copy .env.example to .env and set it"
+        )
+    return build_author_client(config=config, api_key=api_key, langfuse_tracing=False)
+
+
+def _build_role_clients_from_api_key(api_key: str) -> PocRoleClients:
+    """레거시 단일 `GEMINI_API_KEY` 경로 — `default_role_clients()`만 쓴다.
+
+    `build_role_clients(source)`(위)가 §9.6의 현행 경로다. 이 헬퍼는 병행 세션이
+    소유한 `tests/test_poc_generation.py`(및 `chat_worker/__main__.py`)의
+    `default_role_clients()` 회귀를 건드리지 않기 위해 이름만 바꿔 남긴다.
+    """
 
     registry = LocalModelConfigRegistry(_REPO_ROOT / "data" / "models")
     dialogue_config = registry.resolve(DIALOGUE_MODEL_CONFIG_VERSION)
@@ -140,7 +180,7 @@ def default_role_clients() -> PocRoleClients:
         raise RuntimeError(
             "GEMINI_API_KEY is required; copy .env.example to .env and set the key"
         )
-    return build_role_clients(api_key)
+    return _build_role_clients_from_api_key(api_key)
 
 
 class PocPipelineFactory:

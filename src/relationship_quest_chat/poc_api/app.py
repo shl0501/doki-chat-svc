@@ -31,7 +31,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory, build_role_clients
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -55,14 +55,14 @@ app.add_middleware(
 
 class _LazyPipelineFactory:
     """`PocPipelineFactory`-shaped proxy that defers the real factory's
-    construction — and therefore its `GEMINI_API_KEY`/`.env` access via
-    `default_role_clients()` — until the store's first actual use.
+    construction — and therefore its provider-key `.env` access via
+    `build_role_clients(source)` (§9.6) — until the store's first actual use.
 
     `import relationship_quest_chat.poc_api.app` must not touch the environment
     (global POC constraint); a plain `PocRunStore(pipeline_factory=
-    PocPipelineFactory(default_role_clients()))` at module scope would build the
-    real factory eagerly at import time, which is what this class avoids. This
-    module (`app.py`) is the app assembly; `_LazyPipelineFactory` is its
+    PocPipelineFactory(build_role_clients(content_source)))` at module scope would
+    build the real factory eagerly at import time, which is what this class avoids.
+    This module (`app.py`) is the app assembly; `_LazyPipelineFactory` is its
     permanent lazy-construction seam, not a placeholder for a later task.
     """
 
@@ -72,7 +72,7 @@ class _LazyPipelineFactory:
 
     def _ensure(self) -> PocPipelineFactory:
         if self._factory is None:
-            self._factory = PocPipelineFactory(default_role_clients())
+            self._factory = PocPipelineFactory(build_role_clients(self._content_source))
         return self._factory
 
     @property
@@ -99,7 +99,7 @@ def _build_default_store() -> PocRunStore:
     """The module-global store's factory. Deliberately a function (not an inline
     module-level statement) so the *construction* of the default store — and the
     lazy factory it's wired with — is a named, re-callable unit. `_LazyPipelineFactory`
-    still defers `GEMINI_API_KEY`/`.env` access to the store's first actual `create`
+    still defers the provider-key `.env` access to the store's first actual `create`
     call, not to import time.
 
     `RQC_DATABASE_URL` selects the repository. `sa.create_engine()` only builds a
@@ -188,9 +188,9 @@ def create_run(
             }
         }) from exc
     except RuntimeError as exc:
-        # `_LazyPipelineFactory._ensure()` -> `default_role_clients()` raises this
-        # helpful `RuntimeError` when `GEMINI_API_KEY` is unset — without this
-        # catch it falls through to FastAPI's unhandled-exception 500, which
+        # `_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises this
+        # helpful `RuntimeError` naming the missing `apiKeyEnv` variable — without
+        # this catch it falls through to FastAPI's unhandled-exception 500, which
         # hides the actionable message from the client.
         raise HTTPException(status_code=503, detail={
             "error": {
