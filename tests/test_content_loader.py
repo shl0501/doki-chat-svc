@@ -107,6 +107,28 @@ def test_rejects_two_files_claiming_the_same_revision(tmp_path: Path) -> None:
         load_data_tree(data_dir)
 
 
+def test_rejects_two_chapter_assets_sharing_a_chapter_asset_id_across_different_chapters(
+    tmp_path: Path,
+) -> None:
+    """gap 케이스(브리프 context): 두 chapter_asset 파일이 서로 다른 `chapterId`를 갖지만
+    같은 `chapterAssetId`(revision)를 선언하면, `chapterId`(pointer key) 기준 중복 검사로는
+    감지되지 않는다 — revision 기준 검사(`by_revision`)만 이를 잡는다.
+
+    위 `test_rejects_two_files_claiming_the_same_revision`은 `chapterId`와 `chapterAssetId`가
+    둘 다 같은 파일을 복제하므로 `by_key`(`chapterId` 기준) 검사만으로도 통과해, `by_revision`
+    검사가 삭제돼도 그 테스트는 계속 통과한다 — 이 테스트가 그 구분을 닫는다.
+    """
+
+    data_dir = build_fixture_data_tree(tmp_path)
+    payload = json.loads((data_dir / "chapters" / "first-date-musical-v1.json").read_text())
+    assert payload["chapterAssetId"] == "first-date-musical-context-v1"
+    payload["chapterId"] = "OTHER_CHAPTER_ID_FOR_GAP_TEST"  # chapterAssetId는 그대로 둔다
+    write_json(data_dir / "chapters" / "same-chapter-asset-id-different-chapter.json", payload)
+
+    with pytest.raises(ContentLoadError, match="first-date-musical-context-v1"):
+        load_data_tree(data_dir)
+
+
 def test_rejects_two_quests_for_the_same_character(tmp_path: Path) -> None:
     data_dir = build_fixture_data_tree(tmp_path)
     second = dict(FIXTURE_QUEST_PAYLOAD)

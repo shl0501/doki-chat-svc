@@ -77,7 +77,19 @@ def test_changing_a_published_revision_aborts_everything(pg_content_clean, tree:
     payload = json.loads(profile_path.read_text(encoding="utf-8"))
     payload["disclosureCeiling"] = "changed in place"
     write_json(profile_path, payload)
-    # 같은 실행에 신규 revision도 하나 섞어 "전체 중단"을 관측 가능하게 만든다.
+    # `CONTENT_KINDS` 순서는 (persona, relationship_profile, quest, chapter_asset,
+    # model_config)다 — persona가 relationship_profile보다 먼저 처리되므로, 여기서 신규
+    # persona revision을 하나 섞으면 그 INSERT는 위 hash 불일치를 만나기 **전에** 실제로
+    # 실행된다. 이게 없으면(quest만 섞으면) quest는 profile보다 뒤에 있는 kind라서 예외가
+    # quest 처리에 도달하기도 전에 이미 발생한다 — Python 제어 흐름만으로도 통과하는
+    # assertion이 되어 트랜잭션 롤백을 전혀 증명하지 못한다.
+    new_persona_revision = "fixture-han-seoyun-rollback-check-r1"
+    write_json(
+        tree / "personas" / f"{new_persona_revision}.json",
+        {"revision": new_persona_revision},
+    )
+    # quest도 함께 섞어 두지만, 이건 참고용이다 — profile보다 뒤 kind라 애초에 처리되지
+    # 않으므로 이 assertion만으로는 롤백을 증명하지 못한다(위 persona assertion이 그 역할).
     new_quest = dict(FIXTURE_QUEST_PAYLOAD)
     new_quest["questRevision"] = "fixture-han-seoyun-quest-v9"
     write_json(tree / "quests" / "fixture-han-seoyun-quest-v9.json", new_quest)
@@ -87,13 +99,23 @@ def test_changing_a_published_revision_aborts_everything(pg_content_clean, tree:
         publish(data_dir=tree, engine=pg_content_clean)
 
     with pg_content_clean.connect() as conn:
-        rows = conn.execute(
+        persona_rows = conn.execute(
+            sa.text(
+                "SELECT count(*) FROM content_definitions "
+                "WHERE kind = 'persona' AND revision = :revision"
+            ),
+            {"revision": new_persona_revision},
+        ).scalar_one()
+        quest_rows = conn.execute(
             sa.text(
                 "SELECT count(*) FROM content_definitions "
                 "WHERE revision = 'fixture-han-seoyun-quest-v9'"
             )
         ).scalar_one()
-    assert rows == 0  # 롤백 — 신규 행도 남지 않는다
+    # 이 assertion이 실제로 롤백을 증명한다 — persona INSERT는 예외 전에 실행됐었다.
+    assert persona_rows == 0
+    # 참고용 — quest는 애초에 도달하지 않으므로 이 assertion은 롤백과 무관하게 항상 0이다.
+    assert quest_rows == 0
 
 
 def test_cross_reference_failure_writes_nothing(pg_content_clean, tmp_path: Path) -> None:
