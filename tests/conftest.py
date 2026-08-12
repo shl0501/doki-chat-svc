@@ -211,3 +211,28 @@ def pg_clean(pg_engine):
         tables = ", ".join(table.name for table in metadata.sorted_tables)
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
     return pg_engine
+
+
+def truncate_content_tables(engine) -> None:
+    """콘텐츠 저장소만 비운다 — `content_pointers` → `content_definitions`(FK 방향).
+
+    설계 §5.1의 "UPDATE·DELETE 없음"은 **애플리케이션과 publish 경로의 규약**이며 테스트
+    하네스에는 적용되지 않는다(§11.3).
+    """
+
+    import sqlalchemy as sa
+
+    with engine.begin() as conn:
+        conn.execute(sa.text("DELETE FROM content_pointers"))
+        conn.execute(sa.text("DELETE FROM content_definitions"))
+
+
+@pytest.fixture()
+def pg_content_clean(pg_engine):
+    """`pg_engine` with the content store emptied before the test body runs.
+
+    `pg_clean`(chat metadata)과 담당이 겹치지 않으므로 함께 요청해도 된다.
+    """
+
+    truncate_content_tables(pg_engine)
+    return pg_engine
