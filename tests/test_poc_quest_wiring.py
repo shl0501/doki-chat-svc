@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from relationship_quest_chat.adapters.content import file_source
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
@@ -366,6 +367,14 @@ def _forbid_file_content(monkeypatch) -> None:
 
     `LocalPromptRegistry`는 제외한다 — 프롬프트 번들은 publish kind가 아니라 코드와
     함께 배포되는 자산이다(D1의 범위 한정, D7).
+
+    다섯 개 module-level `load_chapter_assets` 참조와 세 `Local*Registry.resolve`만
+    막으면 실제 최고 확률 회귀는 여전히 통과한다 — `content_source=` 인자가 빠지거나
+    `RQC_DATABASE_URL` 배선이 바뀌어 `PocRunStore`가 `default_content_source()`(=
+    `FileContentSource`)로 조용히 폴백하는 경로다. 이 폴백은 위 8개 seam 중 어느 것도
+    거치지 않고 `FileContentSource.raw`/`list_pointers`/`pointer`가 공유하는
+    `file_source._load_json`으로 직접 디스크를 연다. 그래서 그 함수도 함께 막아야
+    폴백이 이 guard를 뚫고 조용히 통과하지 않는다.
     """
 
     def _boom(*args, **kwargs):
@@ -382,6 +391,7 @@ def _forbid_file_content(monkeypatch) -> None:
     monkeypatch.setattr(LocalPersonaRegistry, "resolve", _boom, raising=True)
     monkeypatch.setattr(LocalRelationshipProfileRegistry, "resolve", _boom, raising=True)
     monkeypatch.setattr(LocalModelConfigRegistry, "resolve", _boom, raising=True)
+    monkeypatch.setattr(file_source, "_load_json", _boom, raising=True)
 
 
 def test_serving_reads_no_files(monkeypatch) -> None:
