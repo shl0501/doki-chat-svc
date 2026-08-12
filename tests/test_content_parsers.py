@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 DATA = Path(__file__).parents[1] / "data"
 R5 = DATA / "personas" / "han-seoyun-musical-r5.json"
 R4 = DATA / "personas" / "han-seoyun-musical-r4.json"
+R3 = DATA / "personas" / "han-seoyun-musical-r3.json"
 PROFILE = DATA / "relationship_profiles" / "han-seoyun-first-meeting-r1.json"
 MODEL = DATA / "models" / "dialogue-gemini-3-6-flash-minimal-v1.json"
 
@@ -53,6 +54,22 @@ def test_parse_persona_still_accepts_legacy_flat_revisions() -> None:
 
     assert not isinstance(parsed, PersonaSpecV5)
     assert parsed.revision == "han-seoyun-musical-r4"
+    assert parsed == LocalPersonaRegistry(DATA / "personas").resolve("han-seoyun-musical-r4")
+    assert parsed.source_digest == digest
+
+
+def test_parse_persona_matches_the_file_registry_for_the_older_flat_schema() -> None:
+    """r1-r3는 `relationshipExpressionPolicy` 단일 필드 스키마라 `_FIELDS_V4`(r4)와는 다른
+    legacy 서브 분기를 탄다 — 이 분기는 `_stage_bullet_map`/`_stage_reaction_rule_map`을 타지
+    않고 `relationship_expression_common`만 채우므로 별도로 field-level parity를 확인한다."""
+
+    payload, digest = _payload_and_digest(R3)
+
+    parsed = parse_persona("han-seoyun-musical-r3", payload, digest)
+
+    assert not isinstance(parsed, PersonaSpecV5)
+    assert parsed == LocalPersonaRegistry(DATA / "personas").resolve("han-seoyun-musical-r3")
+    assert parsed.source_digest == digest
 
 
 def test_parse_persona_rejects_a_key_that_differs_from_the_payload_revision() -> None:
