@@ -367,7 +367,11 @@ class PocRunStore:
         self._ch1_router = FinalProposalRouter()
         # Process-local caches only — see `RunRecord` and `_pending_assessments`.
         self._runs: dict[str, RunRecord] = {}
-        self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
+        # 키에 세 revision이 들어간다(§9.3): pointer 이동 전후에 만들어진 두 run이
+        # 같은 파이프라인을 공유하면 run 행의 pin이 무력화된다.
+        self._pipelines: dict[
+            tuple[str, str, str, str, str, tuple[str, ...]], SplitModelPipeline
+        ] = {}
         # A committed dialogue turn whose inline assessment call failed, keyed by run.
         # Deliberately NOT persisted (spec §3's "잃어버려도 되는 상태"): a restart drops
         # the retry, and that turn's assessment is then lost for good. **Inline mode
@@ -508,7 +512,14 @@ class PocRunStore:
         asking the factory again per request.
         """
 
-        key = (character_id, chapter_id, tuple(_archive_digest(a) for a in prior_archives))
+        key = (
+            character_id,
+            chapter_id,
+            persona_revision,
+            profile_revision,
+            asset_revision,
+            tuple(_archive_digest(a) for a in prior_archives),
+        )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(

@@ -159,3 +159,72 @@ def test_factory_resolves_personas_lazily_by_revision() -> None:
     assert factory.persona_for("wang-dagyeong-r1").revision == "wang-dagyeong-r1"
     with pytest.raises(UnknownContentRevision):
         factory.persona_for("no-such-persona-r9")
+
+
+def _quest_v2_source(source: DictContentSource) -> DictContentSource:
+    """한서윤 quest의 ch1 프로필만 픽스처 revision으로 바꾼 v2를 발행하고
+    pointer를 옮긴다 — publish 한 번을 그대로 재현한 단일 변수다."""
+
+    profile, profile_digest = source.raw(
+        "relationship_profile", "han-seoyun-first-meeting-r1"
+    )
+    fixture_profile = {**profile, "revision": "fixture-han-seoyun-first-meeting-r2"}
+    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v1")
+    fixture_quest = {
+        **quest,
+        "questRevision": "fixture-han-seoyun-quest-v2",
+        "chapters": [
+            {
+                "chapterId": "FIRST_MEETING_CAFE",
+                "profileRevision": "fixture-han-seoyun-first-meeting-r2",
+            },
+            *quest["chapters"][1:],
+        ],
+    }
+    return (
+        source.with_definition(
+            "relationship_profile",
+            "fixture-han-seoyun-first-meeting-r2",
+            fixture_profile,
+            profile_digest,
+        )
+        .with_definition(
+            "quest", "fixture-han-seoyun-quest-v2", fixture_quest, quest_digest
+        )
+        .with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-v2")
+    )
+
+
+def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
+    """pin이 권위이려면 파이프라인 캐시 키도 revision을 봐야 한다(§9.3 마지막 문단).
+    캐시 키가 (character, chapter, 계보)뿐이면 pointer를 옮긴 뒤 만든 run이
+    앞선 run의 파이프라인을 그대로 물려받아 pin이 무력화된다."""
+
+    source = dict_source_from_data()
+    factory = ScriptedPipelineFactory(ScriptedPipeline())
+    store = _store(factory, source)
+    store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    store._content_source = _quest_v2_source(source)
+    store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    assert [call["profile_revision"] for call in factory.make_calls] == [
+        "han-seoyun-first-meeting-r1",
+        "fixture-han-seoyun-first-meeting-r2",
+    ]
+
+
+def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
+    """반대 방향 — 이미 만들어진 run은 pointer가 옮겨져도 자기 pin으로 재수화된다."""
+
+    source = dict_source_from_data()
+    factory = ScriptedPipelineFactory(ScriptedPipeline())
+    store = _store(factory, source)
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    store._content_source = _quest_v2_source(source)
+    store._runs.clear()          # 프로세스 재시작과 같은 조건 — 캐시 없이 재수화한다
+    store._pipelines.clear()
+    store.get(run["runId"])
+
+    assert factory.make_calls[-1]["profile_revision"] == "han-seoyun-first-meeting-r1"
