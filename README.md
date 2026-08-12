@@ -84,6 +84,38 @@ uv run alembic upgrade head            # 스키마 생성(멱등 — 재실행�
 uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
 ```
 
+콘텐츠 정의(persona·관계 프로필·quest·챕터 자산·모델 설정)는 서버가 파일에서 읽지 않고
+DB에서 서빙합니다. 저작 정본은 계속 git `data/`이고, publish CLI가 DB로 밀어 넣습니다.
+
+```bash
+uv run alembic upgrade head                  # 0002까지 (콘텐츠 테이블 포함)
+uv run relationship-quest-content publish    # data/ → content_definitions/content_pointers
+uv run relationship-quest-content verify     # 드리프트 검사(무기록). 드리프트 있으면 exit 1
+```
+
+`publish`는 멱등입니다. 두 번 실행하면 전부 `unchanged`이고, **이미 발행된 revision의 내용이
+바뀌었으면 아무것도 쓰지 않고 실패**합니다. 롤백은 git에서 파일을 되돌린 뒤 `publish`를 다시
+실행하는 것입니다 — 옛 revision 행은 이미 DB에 있으므로 pointer만 되돌아갑니다.
+
+캐릭터 추가는 코드 변경이 아니라 콘텐츠 릴리스입니다. `data/quests/<character>-quest-v1.json`
+1개와 그 quest가 pin하는 persona·챕터별 관계 프로필을 저작하고 `publish`하면
+`GET /v1/characters`에 즉시 나타납니다(서버 재시작 불필요).
+
+```bash
+curl -s localhost:8010/v1/characters | jq '.[].characterId'
+```
+
+프론트(`apps/poc-web`)는 이 카탈로그를 받아 캐릭터·챕터 목록을 그립니다. 하드코딩 카탈로그는
+없습니다.
+
+```bash
+cd apps/poc-web
+npm install
+npm run build                      # 게이트: tsc -b && vite build
+VITE_API_BASE_URL=http://127.0.0.1:8010 npm run dev
+VITE_API_MODE=mock npm run dev     # 백엔드 없이 UI만
+```
+
 assessment는 기본값이 인라인(`RQC_ASSESSMENT_MODE=inline`)이라 턴 응답에 그 턴의 reaction이
 함께 옵니다. outbox 모드는 대사를 먼저 반환하고 assessment는 별도 워커 프로세스가
 `assessment_jobs`를 폴링해 처리합니다. 이 모드는 DB가 필수이며, `RQC_DATABASE_URL` 없이

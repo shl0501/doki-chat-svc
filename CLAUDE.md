@@ -56,6 +56,26 @@
 
 ## 2. 현재 파이프라인
 
+런타임 앞에 콘텐츠 해석 단계가 하나 있다. 서빙 서버는 `data/`를 읽지 않는다 —
+persona·관계 프로필·quest·챕터 자산·모델 설정 5종은 `content_definitions`(불변 revision
+본문)와 `content_pointers`(현재 서빙본)에서 온다.
+
+```text
+POST /v1/runs
+  → quest pointer(characterId) → quest 정의
+  → personaRevision / chapters[chapterId].profileRevision / chapter_asset pointer(chapterId)
+  → 해석된 revision 전부를 chapter_runs.content_revisions 에 pin
+  → 이후 이 run의 rehydration은 pointer가 아니라 pin을 읽는다
+
+GET /v1/characters
+  → list_quests(정렬: display.order → characterId) × chapter_module(chapterId)
+  → number는 quest chapters 배열의 1-기반 인덱스, 챕터 메타 문구는 모듈이 소유
+```
+
+pin이 권위이므로 콘텐츠를 publish해 pointer를 옮겨도 **이미 ACTIVE/RESOLVING인 run은
+도중에 다른 persona·프로필·자산으로 바뀌지 않는다.** 반영 범위는 카탈로그 응답과 이후
+새로 만들어지는 run이다.
+
 ```text
 user message
   → FinalProposalRouter
@@ -90,6 +110,9 @@ assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5
 `router_registry.router_for(contract.terminal_action)`이 조회하는 여러 라우터 중
 `USER_PROPOSE_ACTIVITY`(챕터 1) 하나일 뿐이다. 상세는
 `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` §3·§9.
+
+콘텐츠 정의 설계 정본은
+`docs/superpowers/specs/2026-08-12-content-definitions-db-serving-design.md`다.
 
 ## 3. 정산 규칙
 
@@ -221,6 +244,30 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/poc_api/service.py`
   - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
+- `src/relationship_quest_chat/domain/chapter/module_registry.py`
+  - chapterId → 계약 빌더·시작 관계 정본·표시 메타(`title`/`goal_summary`/`turn_limit`/
+    `entry_stage`/`kernel_ready`). 흩어져 있던 `poc_api/chapters.py:CHAPTERS`와
+    `chapter_progression.py:_CONTRACT_BUILDERS`가 여기로 수렴했다
+- `src/relationship_quest_chat/ports/content_registry.py`,
+  `src/relationship_quest_chat/adapters/content/file_source.py`,
+  `src/relationship_quest_chat/adapters/content/pg_source.py`
+  - 콘텐츠 정의 포트와 파일/pg 이중 adapter. **평가·테스트는 파일, 서빙은 pg**이며
+    두 구현이 같은 revision에 같은 스펙을 돌려주는지를 계약 테스트가 고정한다
+- `src/relationship_quest_chat/domain/quest/models.py`, `data/quests/`
+  - `character-quest-v1` — 캐릭터의 챕터 시퀀스 + 챕터별 profileRevision + personaRevision
+    + display. "연결"의 정본이고 선행 DAG와 카탈로그 `number`가 여기서 파생된다
+- `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
+  - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
+    바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
+- `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`,
+  `migrations/versions/0002_content_definitions.py`
+  - 콘텐츠 테이블 2개(**chat metadata와 분리된 별도 MetaData** — 0001의 `create_all`이
+    건드리지 않는다)와 `chapter_runs.content_revisions` nullable 컬럼
+- `src/relationship_quest_chat/poc_api/service.py`의 `list_characters()`,
+  `src/relationship_quest_chat/poc_api/app.py`의 `GET /v1/characters`,
+  `apps/poc-web/src/api/catalog.ts`
+  - 카탈로그 API와 그 프론트 소비자. `apps/poc-web/src/config/catalog.ts`의 하드코딩
+    카탈로그는 삭제됐고, 캐릭터·챕터 목록·문구·`kernelReady`는 전부 서버에서 온다
 
 ## 6. 현재 검증 상태
 
@@ -559,6 +606,17 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
+16. **콘텐츠 릴리스는 `alembic upgrade head` → `relationship-quest-content publish` 순서다.**
+    publish는 서버 재시작을 요구하지 않지만, 반영 범위는 카탈로그와 **이후 새로 만들어지는
+    run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을 계속 쓴다.
+17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
+    asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
+18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData). "빈 목록" 계열 테스트와
+    픽스처 발행은 `pg_content_clean`을 명시적으로 요구하고, 픽스처 revision에는
+    `fixture-` 접두사를 붙인다.
+19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
+    제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
+    들이면 그 `exclude`를 지운다.
 
 ## 10. 작업 규칙
 
