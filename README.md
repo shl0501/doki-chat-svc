@@ -84,8 +84,11 @@ uv run alembic upgrade head            # 스키마 생성(멱등 — 재실행�
 uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
 ```
 
-콘텐츠 정의(persona·관계 프로필·quest·챕터 자산·모델 설정)는 서버가 파일에서 읽지 않고
-DB에서 서빙합니다. 저작 정본은 계속 git `data/`이고, publish CLI가 DB로 밀어 넣습니다.
+콘텐츠 정의(persona·관계 프로필·quest·챕터 자산·모델 설정)는 (이 섹션의 전제인)
+`RQC_DATABASE_URL`이 설정된 상태에서는 서버가 파일에서 읽지 않고 DB에서 서빙합니다.
+`RQC_DATABASE_URL`이 없으면 POC는 파일 adapter로 폴백해 git `data/`를 직접 읽습니다
+(`poc_api/app.py`의 `default_content_source()` 분기). 저작 정본은 두 경우 모두 git
+`data/`이고, publish CLI가 DB로 밀어 넣습니다.
 
 ```bash
 uv run alembic upgrade head                  # 0002까지 (콘텐츠 테이블 포함)
@@ -107,6 +110,11 @@ curl -s localhost:8010/v1/characters | jq '.[].characterId'
 
 프론트(`apps/poc-web`)는 이 카탈로그를 받아 캐릭터·챕터 목록을 그립니다. 하드코딩 카탈로그는
 없습니다.
+
+새 **챕터** 추가는 반대로 코드 변경입니다 — 챕터의 계약 골격·시작 상태·표시 메타는
+`src/relationship_quest_chat/domain/chapter/module_registry.py`의 항목 하나가 소유합니다.
+그 registry에 챕터를 등록하고 `data/chapters/`에 그 챕터의 `chapter_asset` 콘텐츠를
+저작한 뒤 `publish`합니다 — 캐릭터/챕터의 이 비대칭이 이 설계의 핵심 구분입니다.
 
 ```bash
 cd apps/poc-web

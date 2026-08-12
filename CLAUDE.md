@@ -56,9 +56,12 @@
 
 ## 2. 현재 파이프라인
 
-런타임 앞에 콘텐츠 해석 단계가 하나 있다. 서빙 서버는 `data/`를 읽지 않는다 —
-persona·관계 프로필·quest·챕터 자산·모델 설정 5종은 `content_definitions`(불변 revision
-본문)와 `content_pointers`(현재 서빙본)에서 온다.
+런타임 앞에 콘텐츠 해석 단계가 하나 있다. **`RQC_DATABASE_URL`이 설정된 배포에서는**
+서빙 서버가 `data/`를 읽지 않는다 — persona·관계 프로필·quest·챕터 자산·모델 설정 5종은
+`content_definitions`(불변 revision 본문)와 `content_pointers`(현재 서빙본)에서 온다.
+`RQC_DATABASE_URL`이 없으면 POC는 의도적으로 파일 adapter(`FileContentSource`, git
+`data/` 트리를 직접 읽음)로 폴백한다 — `poc_api/app.py`의 `default_content_source()`
+분기가 그 지점이고, 무DB 로컬 개발과 기본 테스트 스위트가 실제로 이 경로를 탄다.
 
 ```text
 POST /v1/runs
@@ -247,7 +250,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
   - chapterId → 계약 빌더·시작 관계 정본·표시 메타(`title`/`goal_summary`/`turn_limit`/
     `entry_stage`/`kernel_ready`). 흩어져 있던 `poc_api/chapters.py:CHAPTERS`와
-    `chapter_progression.py:_CONTRACT_BUILDERS`가 여기로 수렴했다
+    `chapter_progression.py:_CONTRACT_BUILDERS`가 여기로 수렴했다. **새 캐릭터와 달리 새
+    챕터는 콘텐츠 릴리스만으로 안 된다** — 이 registry에 항목을 하나 추가하는 코드 변경과
+    `data/chapters/`에 그 챕터의 `chapter_asset` 자산을 저작하는 콘텐츠 변경이 함께
+    필요하고, 후자만 `publish`로 반영된다
 - `src/relationship_quest_chat/ports/content_registry.py`,
   `src/relationship_quest_chat/adapters/content/file_source.py`,
   `src/relationship_quest_chat/adapters/content/pg_source.py`
@@ -611,9 +617,15 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
     run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을 계속 쓴다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
     asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
-18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData). "빈 목록" 계열 테스트와
-    픽스처 발행은 `pg_content_clean`을 명시적으로 요구하고, 픽스처 revision에는
-    `fixture-` 접두사를 붙인다.
+18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData) — 그런데 이걸 "pg 스위트를
+    돌려도 콘텐츠는 안전하다"로 읽으면 안 된다. `pg_content_clean`은 **테스트 본문 앞뒤로
+    둘 다** `content_pointers`/`content_definitions`를 truncate한다(`tests/conftest.py`의
+    `truncate_content_tables`, setup과 teardown 양쪽에서 호출). 그 fixture를 요청하는
+    테스트가 스위트에 하나라도 있으면 `-m pg` 전체 실행이 실제 발행된 콘텐츠 store를 함께
+    비운다(재현됨: pg 스위트 실행 후 `verify`가 `driftCount: 31`을 보고). "빈 목록" 계열
+    테스트와 픽스처 발행은 `pg_content_clean`을 명시적으로 요구하고, 픽스처 revision에는
+    `fixture-` 접두사를 붙인다. **pg 스위트를 돌린 뒤에는 반드시 재발행한다**:
+    `uv run relationship-quest-content publish --data-dir data`.
 19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
     제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
     들이면 그 `exclude`를 지운다.
