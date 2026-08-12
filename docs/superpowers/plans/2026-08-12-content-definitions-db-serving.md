@@ -140,6 +140,43 @@ Run: `uv run ruff check .`
 
 이 절 아래에 `측정 결과(YYYY-MM-DD)` 소제목으로 세 수치를 적고 커밋한다.
 
+### 측정 결과 (2026-08-12, 커밋 `9007d85`)
+
+| 실행 | 결과 |
+| --- | --- |
+| `uv run pytest -q` | **2 failed, 1299 passed, 74 skipped** |
+| `RQC_DATABASE_URL=… uv run pytest -q` | **2 failed, 1373 passed, 0 skipped** |
+| `uv run ruff check .` | 오류 1건 (`docs/character-authoring/modern-women-100-v1/validate_portfolio.py:308` `I001`) |
+
+DB는 병행 세션이 띄운 컨테이너 `chat-db-persistence-postgres-1`(localhost:54329)을 그대로
+쓴다. `alembic_version = 0001_chat_schema`, `chapter_runs` 0행이다.
+
+**⚠️ 베이스라인이 red다. 이 2건은 이 계획과 무관한 병행 세션의 미커밋 작업이다.**
+
+```text
+tests/test_causal_challenge_execution.py::test_completed_subset_manifest_records_pinned_and_observed_judge_identity
+tests/test_causal_challenge_execution.py::test_subset_execution_keeps_quality_and_infrastructure_failure_semantics[failure0-FAIL-1.0-quality_failure]
+tests/test_causal_challenge_execution.py::test_subset_execution_keeps_quality_and_infrastructure_failure_semantics[failure1-INCOMPLETE-0.0-infrastructure_error]
+tests/test_causal_challenge_execution.py::test_execution_requires_zero_temperature_from_the_judge_model_policy
+```
+
+(파라미터화 때문에 실패 노드는 4개로 보이지만 pytest 집계는 2 failed다.)
+
+원인: untracked `tests/test_causal_challenge_execution.py`(2026-08-12 21:53 생성)가 요구하는
+evaluator 모델 정책 `temperature == 0.0`을 `data/models/assessor-openai-gpt-5-6-luna-low-v1.json`이
+만족하지 않는다(`temperature`가 `None`). 둘 다 이 계획의 범위 밖이다.
+
+**따라서 이 계획의 모든 페이즈 게이트는 다음과 같이 판정한다.**
+
+- `pytest`: 위 2건 **외에** 실패가 없으면 통과. passed 수는 위 기준값 + 해당 페이즈의 신규
+  테스트 수여야 한다.
+- 병행 세션이 그 작업을 커밋해 green이 되면 기준값을 갱신하고 이 표에 각주를 남긴다.
+- **`tests/test_causal_challenge_execution.py`와 `src/relationship_quest_chat/evaluation/causal_challenge_*.py`,
+  `data/models/assessor-*.json`을 고치지 않는다.** 병행 세션 소유다. 이 파일들이 실패한다는
+  이유로 손대면 남의 작업을 덮어쓴다.
+- 워킹 트리에 병행 세션의 미커밋 변경 66건이 있다. **`git add -A`·`git commit -a`를 쓰지 않고**
+  각 태스크가 실제로 만든 파일만 이름으로 스테이징한다.
+
 ```bash
 git add docs/superpowers/plans/2026-08-12-content-definitions-db-serving.md
 git commit -m "docs(plan): record the pre-implementation baseline"
