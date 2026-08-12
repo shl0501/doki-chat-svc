@@ -30,7 +30,6 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, build_role_clients
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -72,27 +71,21 @@ class _LazyPipelineFactory:
 
     def _ensure(self) -> PocPipelineFactory:
         if self._factory is None:
-            self._factory = PocPipelineFactory(build_role_clients(self._content_source))
+            self._factory = PocPipelineFactory(
+                build_role_clients(self._content_source),
+                content_source=self._content_source,
+            )
         return self._factory
-
-    @property
-    def persona(self):
-        return self._ensure().persona
 
     @property
     def user_display_name(self):
         return self._ensure().user_display_name
 
-    def persona_for(self, character_id: str):
-        return self._ensure().persona_for(character_id)
+    def persona_for(self, persona_revision: str):
+        return self._ensure().persona_for(persona_revision)
 
-    def make(
-        self,
-        character_id: str,
-        chapter_id: str,
-        prior_archives: tuple[ChapterDialogueArchive, ...],
-    ) -> SplitModelPipeline:
-        return self._ensure().make(character_id, chapter_id, prior_archives)
+    def make(self, **kwargs) -> SplitModelPipeline:
+        return self._ensure().make(**kwargs)
 
 
 def _build_default_store() -> PocRunStore:
@@ -179,6 +172,14 @@ def create_run(
             carryover_from_run_id=body.carryoverFromRunId,
             user_id=_resolve_user(x_user_id),
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "CHARACTER_NOT_FOUND",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {
@@ -211,6 +212,14 @@ def carryover_options(
         return _store.carryover_options(
             characterId, chapterId, user_id=_resolve_user(x_user_id)
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "CHARACTER_NOT_FOUND",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {

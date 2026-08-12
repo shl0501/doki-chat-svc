@@ -23,6 +23,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.content.resolvers import (
+    chapter_assets_for_chapter,
+    quest_for_character,
+)
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     LocalRelationshipProfileRegistry,
@@ -32,8 +36,8 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.evaluation import cli as evaluation_cli
 from relationship_quest_chat.poc_api import generation
+from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 
 REPO = Path(__file__).resolve().parents[1]
 AUTHORING_ROOT = REPO / "docs" / "character-authoring" / "modern-women-100-v1"
@@ -113,12 +117,28 @@ def _never_called_clients() -> generation.PocRoleClients:
     )
 
 
+def _factory() -> generation.PocPipelineFactory:
+    return generation.PocPipelineFactory(
+        _never_called_clients(), content_source=FileContentSource(REPO / "data")
+    )
+
+
 def test_factory_builds_pipeline_for_each_chapter():
-    factory = generation.PocPipelineFactory(_never_called_clients())
-    for chapter_id in ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG"):
-        pipeline = factory.make("han-seoyun", chapter_id, ())
+    factory = _factory()
+    quest = quest_for_character(FileContentSource(REPO / "data"), "han-seoyun")
+    for binding in quest.chapters:
+        assets, _ = chapter_assets_for_chapter(
+            FileContentSource(REPO / "data"), binding.chapter_id
+        )
+        pipeline = factory.make(
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            chapter_id=binding.chapter_id,
+            assets=assets,
+            prior_archives=(),
+        )
         assert isinstance(pipeline, SplitModelPipeline)
-        assert pipeline.contract.chapter_id == chapter_id
+        assert pipeline.contract.chapter_id == binding.chapter_id
 
 
 @pytest.mark.parametrize(
@@ -138,15 +158,25 @@ def test_wang_runtime_assets_are_exact_authoring_bytes(
 
 
 def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
-    factory = generation.PocPipelineFactory(_never_called_clients())
-    pins = generation.character_pins("wang-dagyeong")
+    source = FileContentSource(REPO / "data")
+    factory = _factory()
+    quest = quest_for_character(source, "wang-dagyeong")
 
-    assert factory.persona_for("wang-dagyeong").revision == "wang-dagyeong-r1"
-    for chapter_id, profile_revision in pins.chapter_profile_revisions.items():
-        pipeline = factory.make("wang-dagyeong", chapter_id, ())
+    assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r1"
+    for binding in quest.chapters:
+        assets, _ = chapter_assets_for_chapter(source, binding.chapter_id)
+        pipeline = factory.make(
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            chapter_id=binding.chapter_id,
+            assets=assets,
+            prior_archives=(),
+        )
         assert pipeline.r5_context is not None
-        assert pipeline.r5_context.persona.revision == pins.persona_revision
-        assert pipeline.r5_context.relationship_profile.revision == profile_revision
+        assert pipeline.r5_context.persona.revision == quest.persona_revision
+        assert pipeline.r5_context.relationship_profile.revision == (
+            binding.profile_revision
+        )
         pipeline.r5_context.relationship_profile.validate_for(
             persona=pipeline.r5_context.persona,
             contract=pipeline.contract,
@@ -154,8 +184,18 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
 
 
 def test_wang_prompt_contains_only_the_selected_character_wire():
-    factory = generation.PocPipelineFactory(_never_called_clients())
-    pipeline = factory.make("wang-dagyeong", "FIRST_MEETING_CAFE", ())
+    source = FileContentSource(REPO / "data")
+    factory = _factory()
+    quest = quest_for_character(source, "wang-dagyeong")
+    binding = quest.binding_for("FIRST_MEETING_CAFE")
+    assets, _ = chapter_assets_for_chapter(source, "FIRST_MEETING_CAFE")
+    pipeline = factory.make(
+        persona_revision=quest.persona_revision,
+        profile_revision=binding.profile_revision,
+        chapter_id="FIRST_MEETING_CAFE",
+        assets=assets,
+        prior_archives=(),
+    )
     context = pipeline.r5_context
     assert context is not None
 
@@ -186,25 +226,33 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
     assert "han-seoyun" not in prompt_text
 
 
-def test_factory_rejects_unknown_character_id():
-    factory = generation.PocPipelineFactory(_never_called_clients())
-
-    with pytest.raises(ValueError, match="unknown characterId"):
-        factory.persona_for("not-a-character")
+def test_factory_rejects_unknown_persona_revision():
+    with pytest.raises(UnknownContentRevision):
+        _factory().persona_for("not-a-persona")
 
 
 def test_memoryless_pipeline_forbids_archives():
-    factory = generation.PocPipelineFactory(_never_called_clients())
-    pipeline = factory.make("han-seoyun", "FIRST_DATE_MUSICAL", ())
+    source = FileContentSource(REPO / "data")
+    factory = _factory()
+    quest = quest_for_character(source, "han-seoyun")
+    binding = quest.binding_for("FIRST_DATE_MUSICAL")
+    assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
+    pipeline = factory.make(
+        persona_revision=quest.persona_revision,
+        profile_revision=binding.profile_revision,
+        chapter_id="FIRST_DATE_MUSICAL",
+        assets=assets,
+        prior_archives=(),
+    )
     assert pipeline.r5_context is not None
     assert pipeline.r5_context.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
 
     profile = LocalRelationshipProfileRegistry(REPO / "data" / "relationship_profiles").resolve(
-        generation.R5_CHAPTER_PROFILE_REVISIONS["FIRST_DATE_MUSICAL"]
+        binding.profile_revision
     )
     with pytest.raises(ValueError):
         R5SplitGenerationContext(
-            persona=factory.persona,
+            persona=factory.persona_for(quest.persona_revision),
             relationship_profile=profile,
             prior_chapter_transcripts=(
                 make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
@@ -214,12 +262,18 @@ def test_memoryless_pipeline_forbids_archives():
 
 
 def test_carryover_pipeline_accepts_matching_chain():
-    factory = generation.PocPipelineFactory(_never_called_clients())
+    source = FileContentSource(REPO / "data")
+    factory = _factory()
+    quest = quest_for_character(source, "han-seoyun")
 
+    ch2_binding = quest.binding_for("FIRST_DATE_MUSICAL")
+    ch2_assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
     ch2_pipeline = factory.make(
-        "han-seoyun",
-        "FIRST_DATE_MUSICAL",
-        (make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
+        persona_revision=quest.persona_revision,
+        profile_revision=ch2_binding.profile_revision,
+        chapter_id="FIRST_DATE_MUSICAL",
+        assets=ch2_assets,
+        prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
     )
     assert ch2_pipeline.r5_context is not None
     assert (
@@ -227,10 +281,14 @@ def test_carryover_pipeline_accepts_matching_chain():
         == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
     )
 
+    ch3_binding = quest.binding_for("SOME_DATE_YAJANG")
+    ch3_assets, _ = chapter_assets_for_chapter(source, "SOME_DATE_YAJANG")
     ch3_pipeline = factory.make(
-        "han-seoyun",
-        "SOME_DATE_YAJANG",
-        (
+        persona_revision=quest.persona_revision,
+        profile_revision=ch3_binding.profile_revision,
+        chapter_id="SOME_DATE_YAJANG",
+        assets=ch3_assets,
+        prior_archives=(
             make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
             make_pass_archive("FIRST_DATE_MUSICAL", Stage.FLIRTING),
         ),
@@ -243,20 +301,19 @@ def test_carryover_pipeline_accepts_matching_chain():
 
 
 def test_carryover_pipeline_rejects_wrong_chain():
-    factory = generation.PocPipelineFactory(_never_called_clients())
+    source = FileContentSource(REPO / "data")
+    factory = _factory()
+    quest = quest_for_character(source, "han-seoyun")
+    binding = quest.binding_for("SOME_DATE_YAJANG")
+    assets, _ = chapter_assets_for_chapter(source, "SOME_DATE_YAJANG")
     with pytest.raises(ValueError):
         factory.make(
-            "han-seoyun",
-            "SOME_DATE_YAJANG",
-            (make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            chapter_id="SOME_DATE_YAJANG",
+            assets=assets,
+            prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
         )
-
-
-def test_profile_revision_map_matches_evaluation_arm():
-    assert (
-        generation.R5_CHAPTER_PROFILE_REVISIONS
-        == evaluation_cli._R5_CHAPTER_PROFILE_REVISIONS
-    )
 
 
 def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch):
@@ -311,7 +368,7 @@ def test_default_user_profile_display_name_is_the_poc_placeholder():
     (docs/superpowers/specs/2026-08-11-writer-spoken-register-username-design.md)
     — a single named constant, not a literal buried at each call site, so a later
     real-profile lookup only has to replace this one default."""
-    factory = generation.PocPipelineFactory(_never_called_clients())
+    factory = _factory()
 
     assert factory.user_display_name == "차성우"
     assert factory.user_display_name == generation.DEFAULT_USER_PROFILE_DISPLAY_NAME
@@ -321,7 +378,9 @@ def test_custom_user_profile_display_name_overrides_the_default():
     """The single seam swaps cleanly: a caller-supplied name replaces the default
     without touching any other construction site."""
     factory = generation.PocPipelineFactory(
-        _never_called_clients(), user_profile_display_name="테스트유저"
+        _never_called_clients(),
+        content_source=FileContentSource(REPO / "data"),
+        user_profile_display_name="테스트유저",
     )
 
     assert factory.user_display_name == "테스트유저"

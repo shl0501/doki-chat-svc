@@ -38,17 +38,27 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     MeetingContext,
 )
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ActivityCandidate,
+    ChapterPromptAssets,
+)
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
     required_predecessor_chapter_ids,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    chapter_assets_for_chapter,
+    quest_for_character,
+    resolve_chapter_assets,
+    resolve_quest,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -59,6 +69,11 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     _r5_prompt_version_for,
 )
+from relationship_quest_chat.domain.quest.models import (
+    QuestChapterBinding,
+    QuestSpec,
+    QuestSpecError,
+)
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.generation import (
@@ -66,10 +81,12 @@ from relationship_quest_chat.poc_api.generation import (
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     PocPipelineFactory,
-    character_pins,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_registry import (
+    ContentDefinitionSource,
+    ContentSourceError,
+)
 from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
@@ -368,8 +385,20 @@ class PocRunStore:
         carryover_from_run_id: str | None = None,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
-        pins = character_pins(character_id)
-        spec = chapter_spec(chapter_id)
+        quest = self._quest(character_id)
+        binding = self._binding(quest, chapter_id)
+        module = chapter_module(chapter_id)
+        assets, asset_revision = chapter_assets_for_chapter(
+            self._content_source, chapter_id
+        )
+        # §9.3: 해석한 revision 전부를 run 행에 pin 한다. 이후 이 run의 모든 rehydration은
+        # pointer가 아니라 이 pin을 읽으므로, publish로 pointer를 옮겨도 진행 중인 run이
+        # 도중에 다른 persona·프로필·자산으로 바뀌지 않는다.
+        revisions = {
+            "quest": quest.quest_revision,
+            "relationship_profile": binding.profile_revision,
+            "chapter_asset": asset_revision,
+        }
 
         if carryover_from_run_id is not None:
             # Carryover is owner-scoped too: another user's PASS run is not found
@@ -382,14 +411,23 @@ class PocRunStore:
             prior_archives = ()
 
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
-        persona = self._pipeline_factory.persona_for(character_id)
-        pipeline = self._pipeline_for(character_id, chapter_id, prior_archives)
+        persona = self._pipeline_factory.persona_for(quest.persona_revision)
+        pipeline = self._pipeline_for(
+            character_id=character_id,
+            chapter_id=chapter_id,
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            assets=assets,
+            asset_revision=asset_revision,
+            prior_archives=prior_archives,
+        )
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
-            contract=spec.contract_factory(),
-            initial_state=spec.initial_state,
+            contract=module.contract_factory(assets=assets),
+            initial_state=module.initial_state,
+            assets=assets,
         )
         new_run = NewRun(
             run_id=run_id,
@@ -405,9 +443,10 @@ class PocRunStore:
                 else None
             ),
             carryover_from_run_id=carryover_from_run_id,
-            persona_revision=pins.persona_revision,
+            persona_revision=quest.persona_revision,
             prompt_versions=_prompt_version_pins(snapshot.contract),
             model_configs=POC_MODEL_CONFIGS,
+            content_revisions=revisions,
         )
         try:
             self._repository.create_run(new_run, initial_snapshot=snapshot)
@@ -433,10 +472,33 @@ class PocRunStore:
         self._runs[run_id] = rec
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
+    def _quest(self, character_id: str) -> QuestSpec:
+        """이 캐릭터의 현재 quest. 없으면 404다(존재하지 않는 캐릭터)."""
+
+        try:
+            return quest_for_character(self._content_source, character_id)
+        except ContentSourceError as exc:
+            raise KeyError(f"unknown characterId: {character_id}") from exc
+
+    @staticmethod
+    def _binding(quest: QuestSpec, chapter_id: str) -> QuestChapterBinding:
+        chapter_module(chapter_id)  # 알 수 없는 chapterId는 ValueError → 400
+        try:
+            return quest.binding_for(chapter_id)
+        except QuestSpecError as exc:
+            raise ValueError(
+                f"chapter is not in this character's quest: {chapter_id}"
+            ) from exc
+
     def _pipeline_for(
         self,
+        *,
         character_id: str,
         chapter_id: str,
+        persona_revision: str,
+        profile_revision: str,
+        assets: ChapterPromptAssets,
+        asset_revision: str,
         prior_archives: tuple[ChapterDialogueArchive, ...],
     ) -> SplitModelPipeline:
         """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
@@ -449,7 +511,13 @@ class PocRunStore:
         key = (character_id, chapter_id, tuple(_archive_digest(a) for a in prior_archives))
         pipeline = self._pipelines.get(key)
         if pipeline is None:
-            pipeline = self._pipeline_factory.make(character_id, chapter_id, prior_archives)
+            pipeline = self._pipeline_factory.make(
+                persona_revision=persona_revision,
+                profile_revision=profile_revision,
+                chapter_id=chapter_id,
+                assets=assets,
+                prior_archives=prior_archives,
+            )
             self._pipelines[key] = pipeline
         return pipeline
 
@@ -522,8 +590,8 @@ class PocRunStore:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        character_pins(character_id)  # raises ValueError for an unknown characterId
-        chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
+        quest = self._quest(character_id)  # 알 수 없는 characterId는 KeyError → 404
+        self._binding(quest, chapter_id)  # quest 밖 chapterId는 ValueError → 400
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._records_for(character_id, user_id=user_id).items():
@@ -1274,6 +1342,25 @@ class PocRunStore:
                 raise ValueError("carryover run not found")
             prior_archives = self._lineage_chain(predecessor)
         character_id = persisted.character_id
+        pins = dict(persisted.content_revisions)
+        # pin이 권위다. 비어 있는 행(0002 이전)만 현행 quest/pointer로 폴백한다.
+        pinned_quest_revision = pins.get("quest")
+        quest = (
+            resolve_quest(self._content_source, pinned_quest_revision)
+            if pinned_quest_revision
+            else self._quest(character_id)
+        )
+        persona_revision = quest.persona_revision
+        profile_revision = pins.get("relationship_profile") or quest.binding_for(
+            persisted.chapter_id
+        ).profile_revision
+        asset_revision = pins.get("chapter_asset")
+        if asset_revision:
+            assets = resolve_chapter_assets(self._content_source, asset_revision)
+        else:
+            assets, asset_revision = chapter_assets_for_chapter(
+                self._content_source, persisted.chapter_id
+            )
         return RunRecord(
             run_id=persisted.run_id,
             user_id=persisted.user_id,
@@ -1282,9 +1369,15 @@ class PocRunStore:
             quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
             pipeline=self._pipeline_for(
-                character_id, persisted.chapter_id, prior_archives
+                character_id=character_id,
+                chapter_id=persisted.chapter_id,
+                persona_revision=persona_revision,
+                profile_revision=profile_revision,
+                assets=assets,
+                asset_revision=asset_revision,
+                prior_archives=prior_archives,
             ),
-            persona=self._pipeline_factory.persona_for(character_id),
+            persona=self._pipeline_factory.persona_for(persona_revision),
             meeting_context=(
                 MeetingContext(persisted.meeting_context)
                 if persisted.meeting_context is not None

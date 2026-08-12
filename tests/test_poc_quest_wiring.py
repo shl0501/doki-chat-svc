@@ -1,0 +1,161 @@
+"""quest 기반 서빙 배선 — pin 해석·기록·lazy 팩토리(§9.3, §9.5).
+
+`DictContentSource`는 실 `data/` 트리를 **테스트 셋업 시점에** 한 번 읽어 메모리에
+올린 콘텐츠 source다. 서빙 경로가 도는 동안에는 파일을 열지 않으므로
+`test_serving_reads_no_files`(Task 10)가 이 위에서 성립하고, pointer만 바꿔 끼우면
+publish 이후 상태를 코드 수정 없이 재현할 수 있다.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from relationship_quest_chat.content_cli.loader import load_data_tree
+from relationship_quest_chat.poc_api import generation
+from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.ports.content_registry import (
+    UnknownContentPointer,
+    UnknownContentRevision,
+)
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+DATA = REPO / "data"
+
+
+class DictContentSource:
+    """`ContentDefinitionSource` 프로토콜의 메모리 구현."""
+
+    def __init__(
+        self,
+        definitions: dict[tuple[str, str], tuple[dict[str, Any], str]],
+        pointers: dict[tuple[str, str], str],
+    ) -> None:
+        self._definitions = dict(definitions)
+        self._pointers = dict(pointers)
+
+    def raw(self, kind: str, revision: str) -> tuple[dict[str, Any], str]:
+        try:
+            payload, digest = self._definitions[(kind, revision)]
+        except KeyError as error:
+            raise UnknownContentRevision(f"{kind}/{revision}") from error
+        return dict(payload), digest
+
+    def pointer(self, kind: str, key: str) -> str:
+        try:
+            return self._pointers[(kind, key)]
+        except KeyError as error:
+            raise UnknownContentPointer(f"{kind}/{key}") from error
+
+    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            sorted(
+                (key, revision)
+                for (row_kind, key), revision in self._pointers.items()
+                if row_kind == kind
+            )
+        )
+
+    def with_definition(
+        self, kind: str, revision: str, payload: dict[str, Any], digest: str
+    ) -> DictContentSource:
+        return DictContentSource(
+            {**self._definitions, (kind, revision): (payload, digest)}, self._pointers
+        )
+
+    def with_pointer(self, kind: str, key: str, revision: str) -> DictContentSource:
+        return DictContentSource(
+            self._definitions, {**self._pointers, (kind, key): revision}
+        )
+
+
+def dict_source_from_data() -> DictContentSource:
+    tree = load_data_tree(DATA)
+    definitions = {
+        (d.kind, d.revision): (d.payload, d.content_hash) for d in tree.definitions
+    }
+    pointers = {(kind, key): revision for kind, key, revision in tree.pointers}
+    return DictContentSource(definitions, pointers)
+
+
+def _store(factory: ScriptedPipelineFactory, source: DictContentSource) -> PocRunStore:
+    return PocRunStore(pipeline_factory=factory, content_source=source)
+
+
+def test_create_pins_every_resolved_content_revision() -> None:
+    source = dict_source_from_data()
+    factory = ScriptedPipelineFactory(ScriptedPipeline())
+    store = _store(factory, source)
+
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+
+    persisted = store._repository.load_run(run["runId"])
+    assert dict(persisted.content_revisions) == {
+        "quest": "han-seoyun-quest-v1",
+        "relationship_profile": "han-seoyun-first-date-r1",
+        "chapter_asset": "first-date-musical-context-v1",
+    }
+
+
+def test_create_passes_quest_revisions_to_the_factory() -> None:
+    source = dict_source_from_data()
+    factory = ScriptedPipelineFactory(ScriptedPipeline())
+    store = _store(factory, source)
+
+    store.create(character_id="wang-dagyeong", chapter_id="SOME_DATE_YAJANG")
+
+    assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r1"
+    assert factory.make_calls[0]["profile_revision"] == (
+        "wang-dagyeong-some-date-yajang-r1"
+    )
+    assert factory.make_calls[0]["chapter_id"] == "SOME_DATE_YAJANG"
+    assert factory.make_calls[0]["assets"].chapter_id == "SOME_DATE_YAJANG"
+
+
+def test_unknown_character_is_not_found() -> None:
+    source = dict_source_from_data()
+    store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
+
+    with pytest.raises(KeyError, match="unknown characterId"):
+        store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")
+
+
+def test_chapter_outside_the_quest_is_a_bad_request() -> None:
+    source = dict_source_from_data()
+    quest, digest = source.raw("quest", "han-seoyun-quest-v1")
+    trimmed = {
+        **quest,
+        "questRevision": "fixture-han-seoyun-quest-ch1-only",
+        "chapters": quest["chapters"][:1],
+    }
+    source = source.with_definition(
+        "quest", "fixture-han-seoyun-quest-ch1-only", trimmed, digest
+    ).with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-ch1-only")
+    store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
+
+    with pytest.raises(ValueError, match="chapter is not in this character's quest"):
+        store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+
+
+def test_factory_resolves_personas_lazily_by_revision() -> None:
+    """§9.5: 기동 시 캐릭터를 열거하지 않는다 — publish된 캐릭터가 프로세스
+    수명 동안 안 보이는 결함이 여기서 막힌다."""
+
+    source = dict_source_from_data()
+    factory = generation.PocPipelineFactory(
+        generation.PocRoleClients(
+            dialogue=object(), assessor=object(), final=object()
+        ),
+        content_source=source,
+    )
+
+    assert factory.persona_for("han-seoyun-musical-r5").revision == "han-seoyun-musical-r5"
+    assert factory.persona_for("wang-dagyeong-r1").revision == "wang-dagyeong-r1"
+    with pytest.raises(UnknownContentRevision):
+        factory.persona_for("no-such-persona-r9")

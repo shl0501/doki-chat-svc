@@ -113,11 +113,11 @@ class ScriptedPipeline:
 
 
 class ScriptedPipelineFactory:
-    """A `PocPipelineFactory`-shaped test double.
+    """`PocPipelineFactory`-shaped test double (quest 배선 이후 시그니처).
 
-    `make()` returns the chapter's registered pipeline (`by_chapter`), falling back
-    to `pipeline` when no per-chapter override is given — the common case of one
-    scripted pipeline per test.
+    `make()`는 키워드 전용이며 호출 인자를 `make_calls`에 dict로 그대로 기록한다 —
+    서빙이 quest에서 유도한 revision을 팩토리에 넘겼는지를 테스트가 직접 본다.
+    `persona_for`는 이제 characterId가 아니라 **persona revision**으로 조회한다.
     """
 
     def __init__(
@@ -131,23 +131,36 @@ class ScriptedPipelineFactory:
         # keeps building `DialoguePromptInput(user_display_name=None)` — byte-
         # identical to before this parameter existed.
         user_display_name: object = None,
-        personas_by_character: dict[str, object] | None = None,
+        personas_by_revision: dict[str, object] | None = None,
     ) -> None:
         self.persona = persona
         self.user_display_name = user_display_name
-        self._personas_by_character = {
-            "han-seoyun": persona,
-            **(personas_by_character or {}),
-        }
+        self._personas_by_revision = dict(personas_by_revision or {})
         self._default_pipeline = pipeline
         self._by_chapter = by_chapter or {}
-        self.make_calls: list[tuple[str, str, tuple]] = []
+        self.make_calls: list[dict] = []
 
-    def persona_for(self, character_id: str):
-        return self._personas_by_character.get(character_id, self.persona)
+    def persona_for(self, persona_revision: str):
+        return self._personas_by_revision.get(persona_revision, self.persona)
 
-    def make(self, character_id: str, chapter_id: str, prior_archives: tuple):
-        self.make_calls.append((character_id, chapter_id, prior_archives))
+    def make(
+        self,
+        *,
+        persona_revision: str,
+        profile_revision: str,
+        chapter_id: str,
+        assets,
+        prior_archives: tuple,
+    ):
+        self.make_calls.append(
+            {
+                "persona_revision": persona_revision,
+                "profile_revision": profile_revision,
+                "chapter_id": chapter_id,
+                "assets": assets,
+                "prior_archives": prior_archives,
+            }
+        )
         if chapter_id in self._by_chapter:
             return self._by_chapter[chapter_id]
         if self._default_pipeline is None:

@@ -27,11 +27,15 @@ positiveMeaningfulTurns>=4·distinctReasons>=2, ch3는 >=5·>=3(+THOUGHTFUL_SELF
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.poc_api.service import PocRunStore
+
+REPO = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------------------
 # Payload builders — raw JSON dicts matching the three schemas in
@@ -112,7 +116,10 @@ def _factory(
         assessor=StubStructuredAuthorClient(assess_payloads),
         final=StubStructuredAuthorClient(final_payloads),
     )
-    return PocPipelineFactory(clients), clients
+    return (
+        PocPipelineFactory(clients, content_source=FileContentSource(REPO / "data")),
+        clients,
+    )
 
 
 def _message_texts(request) -> list[str]:
