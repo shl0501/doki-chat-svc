@@ -9,13 +9,13 @@
 **행 dict가 담지 않는 것**: `run_id`(호출자가 이미 안다), `turn_assessments.assessor_version`,
 `dialogue_turns.client_message_id`, 모든 timestamp. 전부 adapter가 채운다.
 
-**재수화 요령**: `snapshot_from_rows`는 `chapter_spec(chapter_id)`로
+**재수화 요령**: `snapshot_from_rows`는 `chapter_module(chapter_id)`로
 `SplitChapterRuntime().start(...)`를 한 번 돌려 빈 스냅샷을 만든 뒤 `dataclasses.replace`로
 덮는다. 그래서 `template`/`contract`/`assets`는 저장하지 않고 생성 경로와 같은 값으로
 재파생된다. 재수화 입력은 `run_id`와 `chapter_id`뿐이다 — `meeting_context`는 프롬프트
-입력이지 런타임 상태가 아니다. `chapter_spec`은 현재 `poc_api.chapters`에 있는 챕터 카탈로그
-정본이라 여기서 그대로 쓴다(그 모듈은 domain만 import하므로 HTTP 의존은 딸려오지 않는다).
-카탈로그가 나중에 domain/ports로 옮겨가면 이 import 한 줄만 따라 움직이면 된다.
+입력이지 런타임 상태가 아니다. `chapter_module`은 `domain/chapter/module_registry.py`의
+챕터 카탈로그 정본이다(설계 §9.1). 이전에는 같은 값을 `poc_api.chapters`에서 읽었는데,
+그것이 `adapters/storage → poc_api` 역방향 결합이라 §8.4의 방향 규약에 따라 끊었다.
 
 **저장하지 않고 파생하는 값**(전부 `snapshot_to_rows`가 스냅샷과 일치하는지 검사하고
 어긋나면 `SplitSerdeError`를 던진다 — 조용히 손실되는 필드를 만들지 않기 위해서다):
@@ -53,6 +53,7 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     CoreChapterTemplate,
 )
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementMetrics,
@@ -89,7 +90,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventLedger,
     TopicEventRecord,
 )
-from relationship_quest_chat.poc_api.chapters import chapter_spec
 
 ROUTE_NORMAL = "NORMAL"
 ROUTE_FINAL = "FINAL"
@@ -162,12 +162,12 @@ def _assert_representable(snapshot: SplitChapterSnapshot) -> None:
     """저장 표현이 되살릴 수 없는 스냅샷을 조용히 통과시키지 않는다."""
 
     contract = snapshot.contract
-    spec = chapter_spec(contract.chapter_id)
+    module = chapter_module(contract.chapter_id)
     if snapshot.template != CoreChapterTemplate.bootstrap():
         raise SplitSerdeError(
             "chapter template is not persisted; only the runtime default is representable"
         )
-    if snapshot.state.stage is not spec.initial_state.stage:
+    if snapshot.state.stage is not module.initial_state.stage:
         raise SplitSerdeError("relationship stage does not match the chapter entry stage")
     if snapshot.state.version != snapshot.assessed_through_turn:
         raise SplitSerdeError("relationship state version must equal assessed_through_turn")
@@ -509,11 +509,11 @@ def turn_assessment_to_payload(assessment: TurnAssessment) -> dict:
 def snapshot_from_rows(
     *, run_id: str, chapter_id: str, rows: RunRows
 ) -> SplitChapterSnapshot:
-    spec = chapter_spec(chapter_id)
+    module = chapter_module(chapter_id)
     base = SplitChapterRuntime().start(
         run_id,
-        contract=spec.contract_factory(),
-        initial_state=spec.initial_state,
+        contract=module.contract_factory(),
+        initial_state=module.initial_state,
     )
     status = ChapterStatus(rows.run_fields["status"])
     assessed_through_turn = int(rows.run_fields["assessed_through_turn"])
@@ -540,7 +540,7 @@ def snapshot_from_rows(
             for row in sorted(rows.turn_assessments, key=lambda row: row["turn_no"])
         ),
         assessed_through_turn=assessed_through_turn,
-        state=_state_from_aggregate(rows.aggregate, stage=spec.initial_state.stage),
+        state=_state_from_aggregate(rows.aggregate, stage=module.initial_state.stage),
         evidence_ledger=_evidence_ledger_from_rows(run_id, rows.relationship_events),
         topic_ledger=_topic_ledger_from_rows(
             run_id, rows.topic_events, processed_turns=assessed_through_turn
