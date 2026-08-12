@@ -30,6 +30,7 @@ from collections.abc import Callable, Mapping
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
+from relationship_quest_chat.adapters.storage.chapter_assets import resolve_run_chapter_assets
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
@@ -38,6 +39,7 @@ from relationship_quest_chat.adapters.storage.split_serde import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
     ConcurrentRunUpdate,
@@ -229,17 +231,25 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
 class PostgresSplitRunRepository:
     """PostgreSQL `SplitRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
-    def __init__(self, engine: sa.Engine) -> None:
+    def __init__(
+        self,
+        engine: sa.Engine,
+        *,
+        content_source: ContentDefinitionSource | None = None,
+    ) -> None:
         self._engine = engine
+        self._content_source = content_source
 
     @classmethod
-    def from_environment(cls) -> PostgresSplitRunRepository:
+    def from_environment(
+        cls, *, content_source: ContentDefinitionSource | None = None
+    ) -> PostgresSplitRunRepository:
         url = os.getenv("RQC_DATABASE_URL")
         if not url:
             raise SplitRepositoryError(
                 "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
             )
-        return cls(sa.create_engine(url, future=True))
+        return cls(sa.create_engine(url, future=True), content_source=content_source)
 
     # -- 생성·조회 ---------------------------------------------------------
 
@@ -703,6 +713,7 @@ class PostgresSplitRunRepository:
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
+        content_revisions = dict(header.content_revisions or {})
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -713,12 +724,17 @@ class PostgresSplitRunRepository:
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=header.assessor_version,
-            content_revisions=dict(header.content_revisions or {}),
+            content_revisions=content_revisions,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
                 chapter_id=header.chapter_id,
                 rows=self._rows(conn, header),
+                assets=resolve_run_chapter_assets(
+                    self._content_source,
+                    chapter_id=header.chapter_id,
+                    content_revisions=content_revisions,
+                ),
             ),
         )
 

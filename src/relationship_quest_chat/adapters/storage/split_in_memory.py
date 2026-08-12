@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from threading import RLock
 
+from relationship_quest_chat.adapters.storage.chapter_assets import resolve_run_chapter_assets
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
     snapshot_from_rows,
@@ -34,6 +35,7 @@ from relationship_quest_chat.adapters.storage.split_serde import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
     ConcurrentRunUpdate,
@@ -223,8 +225,14 @@ def _write_cursor_fields(stored: _StoredRun, after: RunRows) -> None:
 class InMemorySplitRunRepository:
     """개발·테스트용 `SplitRunRepository`. 스레드 안전하고 상태는 프로세스 수명뿐이다."""
 
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.time,
+        *,
+        content_source: ContentDefinitionSource | None = None,
+    ) -> None:
         self._clock = clock
+        self._content_source = content_source
         self._lock = RLock()
         self._runs: dict[str, _StoredRun] = {}
         # quest_session_id → (user_id, character_id)
@@ -562,7 +570,14 @@ class InMemorySplitRunRepository:
             content_revisions=dict(run.content_revisions),
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
-                run_id=run_id, chapter_id=run.chapter_id, rows=run.rows()
+                run_id=run_id,
+                chapter_id=run.chapter_id,
+                rows=run.rows(),
+                assets=resolve_run_chapter_assets(
+                    self._content_source,
+                    chapter_id=run.chapter_id,
+                    content_revisions=run.content_revisions,
+                ),
             ),
         )
 

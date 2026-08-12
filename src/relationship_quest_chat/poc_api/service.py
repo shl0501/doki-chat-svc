@@ -15,8 +15,10 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -67,6 +69,7 @@ from relationship_quest_chat.poc_api.generation import (
     character_pins,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
@@ -318,6 +321,7 @@ class PocRunStore:
         self,
         *,
         pipeline_factory: PocPipelineFactory | None = None,
+        content_source: ContentDefinitionSource | None = None,
         repository: SplitRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -331,10 +335,16 @@ class PocRunStore:
         if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
             raise ValueError(f"unknown assessment mode: {assessment_mode}")
         self._pipeline_factory = pipeline_factory
+        # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
+        # `test_serving_reads_no_files`가 그 경로에서 파일이 안 열리는지 고정한다.
+        self._content_source = (
+            content_source if content_source is not None else default_content_source()
+        )
         self._assessment_mode = assessment_mode
         self._final_barrier_timeout_seconds = final_barrier_timeout_seconds
         if repository is None:
-            repository = InMemorySplitRunRepository()
+            # 폴백 저장소도 같은 콘텐츠 source로 재수화해야 pin이 무력화되지 않는다.
+            repository = InMemorySplitRunRepository(content_source=self._content_source)
         self._repository = repository
         self._runtime = SplitChapterRuntime()
         self._ch1_router = FinalProposalRouter()
@@ -1549,6 +1559,20 @@ def _prompt_version_pins(contract: ChapterContract) -> dict[str, dict[str, str]]
             )
         },
     }
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def default_content_source() -> ContentDefinitionSource:
+    """평가·테스트·로컬 개발의 기본 콘텐츠 source — git `data/` 트리다(D6).
+
+    서빙은 이것을 쓰지 않는다. `app.py`가 `RQC_DATABASE_URL`이 있을 때
+    `PostgresContentSource`를 명시 주입하며, 그 경로에서 파일이 열리지 않음을
+    `tests/test_poc_quest_wiring.py::test_serving_reads_no_files`가 고정한다.
+    """
+
+    return FileContentSource(_REPO_ROOT / "data")
 
 
 def _axes(state: RelationshipState) -> dict[str, int]:

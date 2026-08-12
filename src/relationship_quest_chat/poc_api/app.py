@@ -20,10 +20,12 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import sqlalchemy as sa
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
@@ -37,7 +39,9 @@ from relationship_quest_chat.poc_api.service import (
     PocFinalBarrierTimeout,
     PocGenerationFailure,
     PocRunStore,
+    default_content_source,
 )
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
@@ -62,7 +66,8 @@ class _LazyPipelineFactory:
     permanent lazy-construction seam, not a placeholder for a later task.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, content_source: ContentDefinitionSource) -> None:
+        self._content_source = content_source
         self._factory: PocPipelineFactory | None = None
 
     def _ensure(self) -> PocPipelineFactory:
@@ -97,7 +102,7 @@ def _build_default_store() -> PocRunStore:
     still defers `GEMINI_API_KEY`/`.env` access to the store's first actual `create`
     call, not to import time.
 
-    `RQC_DATABASE_URL` selects the repository. `from_environment()` only builds a
+    `RQC_DATABASE_URL` selects the repository. `sa.create_engine()` only builds a
     SQLAlchemy engine (connections are opened lazily, per call), so importing this
     module still touches no network."""
 
@@ -113,13 +118,17 @@ def _build_default_store() -> PocRunStore:
             "outbox is a database table drained by the chat-worker process. Set "
             "RQC_DATABASE_URL, or run the API in inline mode."
         )
-    repository = (
-        PostgresSplitRunRepository.from_environment()
-        if database_url
-        else None  # PocRunStore falls back to its in-memory repository
-    )
+    if database_url:
+        # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
+        engine = sa.create_engine(database_url, future=True)
+        content_source: ContentDefinitionSource = PostgresContentSource(engine)
+        repository = PostgresSplitRunRepository(engine, content_source=content_source)
+    else:
+        content_source = default_content_source()
+        repository = None  # PocRunStore가 같은 source로 in-memory 저장소를 만든다
     return PocRunStore(
-        pipeline_factory=_LazyPipelineFactory(),
+        pipeline_factory=_LazyPipelineFactory(content_source),
+        content_source=content_source,
         repository=repository,
         assessment_mode=assessment_mode,
     )

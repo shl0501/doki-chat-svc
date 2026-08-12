@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
@@ -1167,3 +1169,106 @@ def test_runs_created_without_pins_read_back_empty(repository) -> None:
     repository.create_run(_new_run("run_unpinned"), initial_snapshot=snapshot)
 
     assert dict(repository.load_run("run_unpinned").content_revisions) == {}
+
+
+# ---------------------------------------------------------------------------
+# pin이 재수화의 chapter_asset을 실제로 해석한다 (§9.3 — 태스크 4)
+# ---------------------------------------------------------------------------
+
+
+class _PinnedAssetSource:
+    """실 `data/`를 그대로 서빙하되 한 revision만 픽스처 자산으로 바꾼 source.
+
+    `chapter_asset` pointer는 손대지 않는다 — pin이 pointer를 이긴다는 것이
+    여기서 검증할 성질이기 때문이다.
+    """
+
+    FIXTURE_REVISION = "fixture-first-date-musical-context-v9"
+
+    def __init__(self, data_dir) -> None:
+        self._inner = FileContentSource(data_dir)
+
+    def raw(self, kind: str, revision: str):
+        if kind == "chapter_asset" and revision == self.FIXTURE_REVISION:
+            payload, digest = self._inner.raw(
+                "chapter_asset", "first-date-musical-context-v1"
+            )
+            return (
+                {
+                    **payload,
+                    "chapterAssetId": self.FIXTURE_REVISION,
+                    "relationshipCanon": ["픽스처 관계 정본 한 줄"],
+                },
+                digest,
+            )
+        return self._inner.raw(kind, revision)
+
+    def pointer(self, kind: str, key: str) -> str:
+        return self._inner.pointer(kind, key)
+
+    def list_pointers(self, kind: str):
+        return self._inner.list_pointers(kind)
+
+
+@pytest.fixture()
+def content_repository(request, tmp_path):
+    from pathlib import Path
+
+    source = _PinnedAssetSource(Path(__file__).resolve().parents[1] / "data")
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.split_in_memory import (
+            InMemorySplitRunRepository,
+        )
+
+        return InMemorySplitRunRepository(content_source=source), source
+    engine = request.getfixturevalue("pg_clean")
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+
+    return PostgresSplitRunRepository(engine, content_source=source), source
+
+
+@pytest.mark.parametrize(
+    "content_repository",
+    ["memory", pytest.param("postgres", marks=pytest.mark.pg)],
+    indirect=True,
+)
+def test_rehydration_resolves_assets_from_the_pinned_revision(content_repository) -> None:
+    repository, source = content_repository
+    _, snapshot = _start("run_asset_pin", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run(
+            "run_asset_pin",
+            chapter_id="FIRST_DATE_MUSICAL",
+            content_revisions={"chapter_asset": source.FIXTURE_REVISION},
+        ),
+        initial_snapshot=snapshot,
+    )
+
+    persisted = repository.load_run("run_asset_pin", user_id="user_alice")
+
+    assert persisted.snapshot.assets.chapter_asset_id == source.FIXTURE_REVISION
+    assert persisted.snapshot.contract.starting_relationship_canon == (
+        "픽스처 관계 정본 한 줄",
+    )
+
+
+@pytest.mark.parametrize(
+    "content_repository",
+    ["memory", pytest.param("postgres", marks=pytest.mark.pg)],
+    indirect=True,
+)
+def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository) -> None:
+    """0002 이전 행(빈 pin)은 현행 pointer로 해석한다(§9.3 기존 행 호환)."""
+
+    repository, _ = content_repository
+    _, snapshot = _start("run_asset_unpinned", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run("run_asset_unpinned", chapter_id="FIRST_DATE_MUSICAL"),
+        initial_snapshot=snapshot,
+    )
+
+    persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")
+
+    assert persisted.snapshot.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
