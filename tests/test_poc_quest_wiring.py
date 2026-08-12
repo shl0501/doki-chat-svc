@@ -143,22 +143,113 @@ def test_chapter_outside_the_quest_is_a_bad_request() -> None:
         store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
 
+class _CallRecordingSource:
+    """다른 source를 감싸 `raw`/`pointer`/`list_pointers` 호출을 그대로 기록한다.
+
+    "construction이 source를 건드리지 않는다"는 주장은 완성된 source를 미리 채워
+    넣고 이후 조회가 성공하는지만 봐서는 증명되지 않는다(eager 구현도 그 조회에
+    똑같이 답할 수 있다). 이 이중은 실제로 **언제** 호출됐는지를 기록해, construction
+    직후 `calls`가 비어 있는지를 직접 확인할 수 있게 한다."""
+
+    def __init__(self, inner: DictContentSource) -> None:
+        self._inner = inner
+        self.calls: list[tuple[str, ...]] = []
+
+    def raw(self, kind: str, revision: str) -> tuple[dict[str, Any], str]:
+        self.calls.append(("raw", kind, revision))
+        return self._inner.raw(kind, revision)
+
+    def pointer(self, kind: str, key: str) -> str:
+        self.calls.append(("pointer", kind, key))
+        return self._inner.pointer(kind, key)
+
+    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        self.calls.append(("list_pointers", kind))
+        return self._inner.list_pointers(kind)
+
+
+class _MutableContentSource:
+    """`ContentDefinitionSource` 프로토콜을 따르되 **제자리에서** publish할 수 있는
+    이중이다.
+
+    `DictContentSource`는 `with_definition`이 매번 새 인스턴스를 돌려주는 불변 값
+    타입이라, "construction 이후 publish된 것이 보이는가"를 증명하려면 factory가
+    들고 있는 바로 그 참조에 데이터를 추가해야 한다 — 새 인스턴스를 만들어 봐야
+    factory는 여전히 옛 참조를 본다."""
+
+    def __init__(self) -> None:
+        self._definitions: dict[tuple[str, str], tuple[dict[str, Any], str]] = {}
+        self._pointers: dict[tuple[str, str], str] = {}
+
+    def raw(self, kind: str, revision: str) -> tuple[dict[str, Any], str]:
+        try:
+            payload, digest = self._definitions[(kind, revision)]
+        except KeyError as error:
+            raise UnknownContentRevision(f"{kind}/{revision}") from error
+        return dict(payload), digest
+
+    def pointer(self, kind: str, key: str) -> str:
+        try:
+            return self._pointers[(kind, key)]
+        except KeyError as error:
+            raise UnknownContentPointer(f"{kind}/{key}") from error
+
+    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            sorted(
+                (key, revision)
+                for (row_kind, key), revision in self._pointers.items()
+                if row_kind == kind
+            )
+        )
+
+    def publish(self, kind: str, revision: str, payload: dict[str, Any], digest: str) -> None:
+        self._definitions[(kind, revision)] = (payload, digest)
+
+
 def test_factory_resolves_personas_lazily_by_revision() -> None:
     """§9.5: 기동 시 캐릭터를 열거하지 않는다 — publish된 캐릭터가 프로세스
-    수명 동안 안 보이는 결함이 여기서 막힌다."""
+    수명 동안 안 보이는 결함이 여기서 막힌다.
+
+    기존 단언(조회가 성공/실패한다)만으로는 __init__이 미리 전부 읽어 두는 구현과
+    구별되지 않는다 — source가 이미 완성돼 있으므로 eager 구현도 똑같이 답한다.
+    `_CallRecordingSource.calls`를 construction 직후에 검사해 실제 호출 시점을
+    증명한다."""
 
     source = dict_source_from_data()
+    recorder = _CallRecordingSource(source)
     factory = generation.PocPipelineFactory(
         generation.PocRoleClients(
             dialogue=object(), assessor=object(), final=object()
         ),
-        content_source=source,
+        content_source=recorder,
     )
+    assert recorder.calls == []
 
     assert factory.persona_for("han-seoyun-musical-r5").revision == "han-seoyun-musical-r5"
     assert factory.persona_for("wang-dagyeong-r1").revision == "wang-dagyeong-r1"
     with pytest.raises(UnknownContentRevision):
         factory.persona_for("no-such-persona-r9")
+
+
+def test_factory_sees_a_persona_published_after_construction() -> None:
+    """post-construction 가시성의 반대쪽 증명 — construction 시점에는 source가
+    비어 있어 eager 구현이라면 아무것도 캐시할 게 없다. 그 뒤에 publish된 persona가
+    바로 조회되면, 매 호출이 실제로 source를 다시 읽는다는 뜻이다."""
+
+    empty = _MutableContentSource()
+    factory = generation.PocPipelineFactory(
+        generation.PocRoleClients(
+            dialogue=object(), assessor=object(), final=object()
+        ),
+        content_source=empty,
+    )
+
+    real_source = dict_source_from_data()
+    payload, digest = real_source.raw("persona", "han-seoyun-musical-r5")
+    empty.publish("persona", "han-seoyun-musical-r5", payload, digest)
+
+    assert factory.persona_for("han-seoyun-musical-r5").revision == "han-seoyun-musical-r5"
 
 
 def _quest_v2_source(source: DictContentSource) -> DictContentSource:
