@@ -18,6 +18,8 @@ pytestmark = pytest.mark.pg
 
 FIXTURE_REVISION = "fixture-pg-clean-quest-v1"
 FIXTURE_KEY = "fixture-pg-clean-character"
+FIXTURE_SESSION_ID = "fixture-pg-clean-session"
+FIXTURE_RUN_ID = "fixture-pg-clean-run"
 
 
 def _seed(engine) -> None:
@@ -47,7 +49,37 @@ def _counts(engine) -> tuple[int, int]:
     return pointers, definitions
 
 
+@pytest.fixture()
+def _dirtied_content_store(pg_engine):
+    """`pg_content_clean`이 관여하지 않는 경로로 콘텐츠 테이블을 먼저 시드해 더럽힌다.
+
+    같은 스코프(function)에서 서로 의존 관계가 없는 fixture는 요청 함수 시그니처에
+    나열된 순서대로 인스턴스화된다(pytest 공식 fixture 순서 규칙 4번째 항목:
+    "Fixtures are executed in the order they are requested in the test function").
+    이 fixture를 `pg_content_clean`보다 앞에 요청하면, `pg_content_clean`의 setup
+    (=`truncate_content_tables` 호출)이 실행되는 시점에 콘텐츠 저장소가 실제로 지저분한
+    상태였음을 보장할 수 있다 — 실행 순서가 우연히 비어 있던 상태에 기대지 않는다.
+    """
+
+    _seed(pg_engine)
+
+
 def test_fixture_starts_from_an_empty_content_store(pg_content_clean) -> None:
+    assert _counts(pg_content_clean) == (0, 0)
+
+
+def test_pg_content_clean_removes_rows_seeded_before_its_setup(
+    _dirtied_content_store, pg_content_clean
+) -> None:
+    """`pg_content_clean`이 setup 시점에 실제로 정리를 수행함을 증명한다.
+
+    위 `test_fixture_starts_from_an_empty_content_store`는 테이블이 애초에 비어 있는
+    상태에서 시작하므로, fixture 본문에서 `truncate_content_tables(pg_engine)` 호출이
+    통째로 사라져도 통과한다 — 리뷰에서 지적된 갭이다. 이 테스트는 `_dirtied_content_store`
+    로 먼저 실제 행을 심어 둔 뒤 `pg_content_clean`을 요청하므로, 정리 호출이 없으면
+    (1, 1)이 그대로 남아 assertion이 실패한다.
+    """
+
     assert _counts(pg_content_clean) == (0, 0)
 
 
@@ -69,8 +101,47 @@ def test_truncate_helper_empties_both_tables(pg_content_clean) -> None:
     assert _counts(pg_content_clean) == (0, 0)
 
 
-def test_chat_tables_are_untouched_by_the_content_cleanup(pg_clean, pg_content_clean) -> None:
-    # 두 fixture는 서로 다른 metadata를 담당한다 — 함께 요청해도 충돌하지 않는다.
+@pytest.fixture()
+def _seeded_chapter_run(pg_clean):
+    """`pg_content_clean`이 아닌 chat 스키마 경로로 `chapter_runs` 행을 하나 심는다.
+
+    `chapter_runs.quest_session_id`가 `quest_sessions.id`를 참조하는 FK라 부모 행부터
+    넣는다. `pg_clean`이 먼저 chat 테이블 전체를 TRUNCATE하므로 이 fixture가 실행될 때
+    시작 상태는 항상 비어 있고, 여기서 심은 한 행만 존재하게 된다. `_dirtied_content_store`
+    와 같은 순서 규칙으로 `pg_content_clean`보다 앞서 요청되면 시딩이 콘텐츠 정리보다
+    먼저 끝난다.
+    """
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO quest_sessions (id, user_id, character_id) "
+                "VALUES (:id, 'fixture-user', 'fixture-character')"
+            ),
+            {"id": FIXTURE_SESSION_ID},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO chapter_runs "
+                "(id, quest_session_id, user_id, chapter_id, persona_revision, "
+                "prompt_versions, model_configs) "
+                "VALUES (:id, :session_id, 'fixture-user', 'FIRST_MEETING_CAFE', "
+                "'fixture-r0', '{}'::jsonb, '{}'::jsonb)"
+            ),
+            {"id": FIXTURE_RUN_ID, "session_id": FIXTURE_SESSION_ID},
+        )
+
+
+def test_chat_tables_are_untouched_by_the_content_cleanup(
+    _seeded_chapter_run, pg_content_clean
+) -> None:
+    """콘텐츠 정리가 chat 테이블에 손대지 않음을, "애초에 비어 있었다"와 구분해 검증한다.
+
+    seed 없이 count == 0만 보면 "정리가 건드리지 않았다"와 "chapter_runs가 원래
+    비어 있었다"를 구분할 수 없다(리뷰 지적, Minor). `_seeded_chapter_run`으로 실제 행을
+    먼저 심고, `pg_content_clean`의 콘텐츠 정리가 끝난 뒤에도 그 행이 살아남는지 확인한다.
+    """
+
     with pg_content_clean.connect() as conn:
         runs = conn.execute(sa.text("SELECT count(*) FROM chapter_runs")).scalar_one()
-    assert runs == 0
+    assert runs == 1
