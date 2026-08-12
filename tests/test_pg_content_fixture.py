@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from tests.conftest import truncate_content_tables
+from tests.conftest import pg_content_clean, truncate_content_tables
 
 pytestmark = pytest.mark.pg
 
@@ -81,6 +81,29 @@ def test_pg_content_clean_removes_rows_seeded_before_its_setup(
     """
 
     assert _counts(pg_content_clean) == (0, 0)
+
+
+def test_pg_content_clean_also_truncates_after_the_test_body(pg_engine) -> None:
+    """`pg_content_clean`이 setup뿐 아니라 teardown에서도 정리함을 고정한다.
+
+    `@pytest.fixture`를 통해서만 요청하면 pytest가 teardown 시점을 알아서 정하므로, 대상
+    fixture가 setup만 정리하고 teardown에서는 아무것도 안 해도(수정 전 실제 상태) 다음에
+    실행되는 테스트가 우연히 빈 상태에서 시작하면 이 결함이 드러나지 않는다. 이 테스트는
+    `pg_content_clean`의 원본 제너레이터 함수(`__wrapped__`)를 이 테스트 안에서 직접
+    구동해 setup과 teardown을 모두 관측한다 — teardown에서 `truncate_content_tables` 호출이
+    빠지면(즉 setup 전용 `return`으로 되돌아가면) 이 assertion이 즉시 실패한다.
+    """
+
+    generator = pg_content_clean.__wrapped__(pg_engine)
+    next(generator)  # setup: truncate 이전
+
+    _seed(pg_engine)
+    assert _counts(pg_engine) == (1, 1)
+
+    with pytest.raises(StopIteration):
+        next(generator)  # teardown: truncate 이후
+
+    assert _counts(pg_engine) == (0, 0)
 
 
 def test_deleting_definitions_first_violates_the_foreign_key(pg_content_clean) -> None:
