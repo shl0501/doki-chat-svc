@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.content_cli.loader import (
+    ContentLoadError,
+    load_data_tree,
+    validate_tree,
+)
+from tests.content_fixtures import (
+    FIXTURE_CHARACTER_ID,
+    FIXTURE_QUEST_PAYLOAD,
+    FIXTURE_QUEST_REVISION,
+    REAL_DATA,
+    build_fixture_data_tree,
+    write_json,
+)
+
+
+def test_loads_the_repository_data_tree_and_validates_it() -> None:
+    # `data/quests/`는 Phase 2에 없다 — 없는 디렉토리는 0개 정의로 지나가야 한다.
+    tree = load_data_tree(REAL_DATA)
+    validate_tree(tree)
+
+    kinds = {definition.kind for definition in tree.definitions}
+    assert kinds == {"persona", "relationship_profile", "chapter_asset", "model_config"}
+    assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
+
+
+def test_revision_comes_from_the_kind_specific_field() -> None:
+    tree = load_data_tree(REAL_DATA)
+    by_kind = {(d.kind, d.revision) for d in tree.definitions}
+
+    assert ("model_config", "dialogue-gemini-3-6-flash-minimal-v1") in by_kind
+    assert ("persona", "han-seoyun-musical-r5") in by_kind
+    # 파일 stem은 `first-meeting-cafe-v2`지만 revision은 chapterAssetId다(설계 §5.3).
+    assert ("chapter_asset", "first-meeting-cafe-context-v2") in by_kind
+
+
+def test_content_hash_is_the_raw_file_byte_digest() -> None:
+    tree = load_data_tree(REAL_DATA)
+    persona = next(
+        d for d in tree.definitions if (d.kind, d.revision) == ("persona", "han-seoyun-musical-r5")
+    )
+
+    assert persona.content_hash == hashlib.sha256(persona.path.read_bytes()).hexdigest()
+    assert hashlib.sha256(persona.content_text.encode("utf-8")).hexdigest() == persona.content_hash
+
+
+def test_fixture_tree_pointers_cover_quest_and_chapter_asset(tmp_path: Path) -> None:
+    tree = load_data_tree(build_fixture_data_tree(tmp_path))
+
+    assert ("quest", FIXTURE_CHARACTER_ID, FIXTURE_QUEST_REVISION) in tree.pointers
+    assert sum(1 for kind, _, _ in tree.pointers if kind == "chapter_asset") == 3
+
+
+def test_fixture_tree_passes_cross_reference_validation(tmp_path: Path) -> None:
+    validate_tree(load_data_tree(build_fixture_data_tree(tmp_path)))
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    (
+        (lambda raw: b"\xef\xbb\xbf" + raw, "BOM"),
+        (lambda raw: raw.replace(b"\n", b"\r\n", 1), "LF newlines"),
+        (lambda raw: raw.replace(b"{", b"{\x00", 1), "NUL"),
+    ),
+)
+def test_rejects_encoding_violations(tmp_path: Path, mutate, message: str) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    path = data_dir / "models" / "dialogue-gemini-3-6-flash-minimal-v1.json"
+    path.write_bytes(mutate(path.read_bytes()))
+
+    with pytest.raises(ContentLoadError, match=message):
+        load_data_tree(data_dir)
+
+
+def test_rejects_a_file_name_that_differs_from_its_revision(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    source = data_dir / "personas" / "han-seoyun-musical-r5.json"
+    source.rename(data_dir / "personas" / "han-seoyun-musical-r6.json")
+
+    with pytest.raises(ContentLoadError, match="file name and revision differ"):
+        load_data_tree(data_dir)
+
+
+def test_chapter_assets_are_exempt_from_the_file_name_rule(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    source = data_dir / "chapters" / "first-meeting-cafe-v2.json"
+    source.rename(data_dir / "chapters" / "zz-anything.json")
+
+    tree = load_data_tree(data_dir)
+
+    assert any(d.revision == "first-meeting-cafe-context-v2" for d in tree.definitions)
+
+
+def test_rejects_two_files_claiming_the_same_revision(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    payload = json.loads((data_dir / "chapters" / "first-date-musical-v1.json").read_text())
+    write_json(data_dir / "chapters" / "copy-of-first-date.json", payload)
+
+    with pytest.raises(ContentLoadError, match="declared by two files"):
+        load_data_tree(data_dir)
+
+
+def test_rejects_two_quests_for_the_same_character(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    second = dict(FIXTURE_QUEST_PAYLOAD)
+    second["questRevision"] = "fixture-han-seoyun-quest-v2"
+    write_json(data_dir / "quests" / "fixture-han-seoyun-quest-v2.json", second)
+
+    with pytest.raises(ContentLoadError, match="declared by two files"):
+        load_data_tree(data_dir)
+
+
+def test_rejects_a_quest_chapter_outside_the_module_registry(tmp_path: Path) -> None:
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["chapters"] = [{"chapterId": "NO_SUCH_CHAPTER", "profileRevision": "x"}]
+
+    with pytest.raises(ContentLoadError, match="unknown chapterId"):
+        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+
+
+def test_rejects_a_quest_pinning_a_missing_profile(tmp_path: Path) -> None:
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["chapters"] = [
+        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "fixture-missing-profile-r1"}
+    ]
+
+    with pytest.raises(ContentLoadError, match="unknown profileRevision"):
+        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+
+
+def test_rejects_a_profile_that_does_not_validate_against_the_persona(tmp_path: Path) -> None:
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    # ch2용 프로필을 ch1 슬롯에 꽂으면 `validate_for`가 chapterId 불일치로 막는다(§6.2-2).
+    quest["chapters"] = [
+        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "han-seoyun-first-date-r1"}
+    ]
+
+    with pytest.raises(ContentLoadError, match="chapterId"):
+        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+
+
+def test_rejects_a_quest_pinning_a_legacy_persona(tmp_path: Path) -> None:
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["personaRevision"] = "han-seoyun-musical-r4"
+    data_dir = build_fixture_data_tree(tmp_path, quest=quest)
+    (data_dir / "personas" / "han-seoyun-musical-r4.json").write_bytes(
+        (REAL_DATA / "personas" / "han-seoyun-musical-r4.json").read_bytes()
+    )
+
+    with pytest.raises(ContentLoadError, match="legacy persona"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    # ch1(STRANGER→ACQUAINTANCE) 다음에 ch3(entry FLIRTING)를 두면 체인이 끊긴다(§6.2-4).
+    quest["chapters"] = [
+        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "han-seoyun-first-meeting-r1"},
+        {"chapterId": "SOME_DATE_YAJANG", "profileRevision": "han-seoyun-some-date-r1"},
+    ]
+
+    with pytest.raises(ContentLoadError, match="stage chain"):
+        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
