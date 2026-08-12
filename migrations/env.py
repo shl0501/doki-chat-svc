@@ -11,10 +11,15 @@ import os
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 
 config = context.config
-target_metadata = metadata
+# 두 MetaData를 모두 넘긴다(§11.2-1). 콘텐츠 metadata를 빼면 이후 누군가
+# `alembic revision --autogenerate`를 돌릴 때 콘텐츠 테이블 DROP이 리비전에 찍힌다.
+# 0001의 `create_all`은 여전히 chat metadata만 물질화한다 — 이 목록은 autogenerate 비교
+# 대상일 뿐 마이그레이션 실행에 관여하지 않는다.
+target_metadata = [metadata, content_metadata]
 
 
 def _database_url() -> str:
