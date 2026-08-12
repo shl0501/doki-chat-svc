@@ -1,0 +1,506 @@
+"""태스크 5 — `PocRunStore`가 `SplitRunRepository` 위에서 재기동을 견딘다.
+
+여기서 "재기동"은 **같은 backing repository 위에 store 객체를 새로 만드는 것**이다.
+프로세스를 실제로 죽이지 않고도 같은 결함 클래스를 잡는다 — 새 store는 이전 store의
+프로세스-로컬 캐시(`_runs` 레코드, 파이프라인, `_pending_assessments`)를 하나도
+물려받지 않으므로, 이어서 진행되는 모든 상태는 정의상 repository에서 재수화된 것이다.
+
+stub은 `tests/test_poc_live_generation.py`의 `ScriptedPipeline`/`ScriptedPipelineFactory`를
+그대로 쓴다(실 provider 호출 금지 규율). `repository` fixture는 in-memory adapter와
+(`RQC_DATABASE_URL`이 있으면) PostgreSQL adapter 둘 다에 같은 스위트를 돌린다 —
+`tests/test_split_run_repository_contract.py`와 같은 매개화다.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    assessment_stage_failure,
+    musical_preference_disclosed,
+    simple_assessment,
+)
+
+_MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
+_CH1_PASS_MESSAGES = (
+    "안녕하세요, 만나서 반가워요.",
+    "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
+    "이 동네에는 자주 오시는 편인가요?",
+    "저는 주말마다 이 근처를 산책하곤 해요.",
+)
+_CH1_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
+_CH1_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
+def repository(request):
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.split_in_memory import (
+            InMemorySplitRunRepository,
+        )
+
+        return InMemorySplitRunRepository()
+    if request.param == "postgres":
+        # `pg_clean`(전 테이블 TRUNCATE)을 쓰는 이유는 계약 스위트와 같다 — 아래
+        # 테스트들은 carryover 후보 목록을 세므로 빈 저장소를 전제한다.
+        engine = request.getfixturevalue("pg_clean")
+        from relationship_quest_chat.adapters.storage.postgres.repository import (
+            PostgresSplitRunRepository,
+        )
+
+        return PostgresSplitRunRepository(engine)
+    raise AssertionError(request.param)
+
+
+def _ch1_pass_pipeline() -> ScriptedPipeline:
+    """ch1 PASS를 결정론적으로 유도하는 스크립트(`tests/test_poc_carryover_lineage.py`와 같은 패턴).
+
+    홀수 턴 RESPECTFUL_CURIOSITY/FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST →
+    4턴이면 positiveMeaningfulTurns>=4·distinctPositiveReasons>=2. 3턴째 캐릭터 대사가
+    `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL`을 실어 prerequisite까지 채운다.
+    """
+
+    return ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
+            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
+            StubDialogue(_MUSICAL_LINE),
+            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
+        ],
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            ),
+            StubAssessment(
+                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
+            ),
+            StubAssessment(
+                simple_assessment(
+                    "RESPECTFUL_CURIOSITY",
+                    RelationshipAxis.FAMILIARITY,
+                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
+                )
+            ),
+            StubAssessment(
+                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
+            ),
+        ],
+        final_script=[StubDialogue(_CH1_FINAL_LINE)],
+    )
+
+
+def test_run_survives_store_restart(repository) -> None:
+    """같은 backing repository 위에 store를 새로 만들어도 run이 이어진다."""
+
+    factory = ScriptedPipelineFactory(
+        ScriptedPipeline(
+            dialogue_script=[StubDialogue("반가워요."), StubDialogue("주말엔 산책해요.")],
+            assess_script=[
+                StubAssessment(
+                    simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+                ),
+                StubAssessment(
+                    simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
+                ),
+            ],
+        )
+    )
+    store1 = PocRunStore(pipeline_factory=factory, repository=repository)
+    created = store1.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = created["runId"]
+    store1.send_message(run_id, "안녕하세요, 처음 뵙겠습니다.")
+
+    store2 = PocRunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
+
+    dto = store2.get(run_id)
+    assert dto["turn"]["used"] == 1
+    assert dto["messages"] == store1.get(run_id)["messages"]
+    assert dto["debug"]["assessedThroughTurn"] == 1
+    assert dto["debug"]["questSessionId"] == created["debug"]["questSessionId"]
+    assert dto["relationship"]["axes"] == store1.get(run_id)["relationship"]["axes"]
+    # 재수화 직후 `get`의 deltas는 0이다 — `prev_axes`는 영속 대상이 아니라 요청
+    # 스코프 기준선이고, 재수화 시 로드한 스냅샷의 axes로 초기화된다(살아있던 store의
+    # `get`도 마지막 턴 뒤 0을 돌려주므로 관측상 같다).
+    assert set(dto["relationship"]["deltas"].values()) == {0}
+
+    store2.send_message(run_id, "주말엔 주로 뭐 하세요?")  # 이어서 진행 가능
+    assert store2.get(run_id)["turn"]["used"] == 2
+    assert store2.get(run_id)["debug"]["assessedThroughTurn"] == 2
+
+
+def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
+    """매 턴 store를 갈아끼워도 최종 settlement/digest가 단일 store 실행과 동일하다."""
+
+    factory_a = ScriptedPipelineFactory(_ch1_pass_pipeline())
+    store_a = PocRunStore(pipeline_factory=factory_a, repository=repository)
+    run_a = store_a.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        meeting_context="ARRANGED_INTRODUCTION",
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store_a.send_message(run_a, message)
+    dto_a = store_a.send_message(run_a, _CH1_PROPOSAL)
+
+    factory_b = ScriptedPipelineFactory(_ch1_pass_pipeline())
+    run_b = PocRunStore(pipeline_factory=factory_b, repository=repository).create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        meeting_context="ARRANGED_INTRODUCTION",
+    )["runId"]
+    for message in (*_CH1_PASS_MESSAGES, _CH1_PROPOSAL):
+        # 매 메시지마다 재기동: 이 store는 직전 store의 캐시를 하나도 못 본다.
+        dto_b = PocRunStore(
+            pipeline_factory=factory_b, repository=repository
+        ).send_message(run_b, message)
+
+    assert dto_a["settlement"]["outcome"] == "PASS"
+    # `digest`만 빼고 정산 전체가 같아야 한다 — `EvidenceLedger.digest`가 payload에
+    # `run_id`를 넣고 그것이 `FinalSettlementDecision.digest`로 흘러가므로, 서로 다른
+    # 두 run은 대본이 글자 그대로 같아도 결코 같은 digest를 가질 수 없다(설계상).
+    settlement_a = {k: v for k, v in dto_a["settlement"].items() if k != "digest"}
+    settlement_b = {k: v for k, v in dto_b["settlement"].items() if k != "digest"}
+    assert settlement_b == settlement_a
+    assert len(dto_b["settlement"]["digest"]) == 64
+    # 재기동한 run의 digest는 저장된 값 그대로 다시 읽힌다.
+    reread = PocRunStore(pipeline_factory=factory_b, repository=repository).get(run_b)
+    assert reread["settlement"] == dto_b["settlement"]
+    assert dto_b["unlockedChapterId"] == dto_a["unlockedChapterId"]
+    assert dto_b["messages"] == dto_a["messages"]
+    assert dto_b["debug"]["assessedThroughTurn"] == dto_a["debug"]["assessedThroughTurn"]
+    assert dto_b["chapter"]["status"] == dto_a["chapter"]["status"] == "COMPLETED"
+    assert dto_b["relationship"]["axes"] == dto_a["relationship"]["axes"]
+
+
+@pytest.mark.parametrize(
+    ("chapter_id", "expected_assessor"),
+    [
+        ("FIRST_MEETING_CAFE", "first-meeting-turn-assessor-r5-v1"),
+        ("FIRST_DATE_MUSICAL", "first-date-turn-assessor-r5-v1"),
+        ("SOME_DATE_YAJANG", "some-date-turn-assessor-r5-v1"),
+    ],
+)
+def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor) -> None:
+    """생성된 run 행이 이 POC wire의 persona/prompt/model 버전을 실제로 pin한다.
+
+    `PersistedRun.assessor_version`은 태스크 7 워커가 turn_assessments를 쓸 때 쓰는
+    pin이므로, 여기서 비어 있거나 다른 계보를 가리키면 나중에 조용히 틀린 행이 쌓인다.
+    """
+
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        repository=repository,
+    )
+    run_id = store.create(character_id="han-seoyun", chapter_id=chapter_id)["runId"]
+
+    persisted = repository.load_run(run_id)
+    assert persisted.assessor_version == expected_assessor
+    assert persisted.user_id == "local-dev-user"
+    assert persisted.chapter_id == chapter_id
+    assert persisted.carryover_from_run_id is None
+
+
+def test_assessment_mode_rejects_unknown_and_accepts_enqueue() -> None:
+    """태스크 7에서 `enqueue`가 실제 모드가 됐다 — 더 이상 `NotImplementedError`가 아니다.
+
+    태스크 5 시점의 이 테스트는 두 번째 단언으로 "아직 outbox 워커가 없다"를 고정하고
+    있었다. 그 유예 자체가 이번 태스크의 구현 대상이므로 같은 자리에서 뒤집는다 —
+    거동은 `tests/test_chat_worker.py`가 전부 고정한다.
+    """
+
+    factory = ScriptedPipelineFactory(ScriptedPipeline())
+
+    with pytest.raises(ValueError, match="unknown assessment mode"):
+        PocRunStore(pipeline_factory=factory, assessment_mode="whatever")
+    store = PocRunStore(pipeline_factory=factory, assessment_mode="enqueue")
+    assert store is not None
+
+
+def test_carryover_after_restart(repository) -> None:
+    """PASS 완주 후 재기동한 store에서 carryover_options·ch2 생성이 동작한다."""
+
+    ch2_pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("오늘 공연 정말 좋았어요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    factory = ScriptedPipelineFactory(
+        by_chapter={
+            "FIRST_MEETING_CAFE": _ch1_pass_pipeline(),
+            "FIRST_DATE_MUSICAL": ch2_pipeline,
+        }
+    )
+    store1 = PocRunStore(pipeline_factory=factory, repository=repository)
+    ch1_run_id = store1.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store1.send_message(ch1_run_id, message)
+    assert store1.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
+
+    store2 = PocRunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
+
+    options = store2.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
+    eligible = {option["runId"]: option for option in options["options"]}
+    assert ch1_run_id in eligible
+    assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
+    # 4 일반 턴 쌍 + terminal proposal 쌍 = 5.
+    assert eligible[ch1_run_id]["turnCount"] == 5
+
+    ch2 = store2.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_DATE_MUSICAL",
+        carryover_from_run_id=ch1_run_id,
+    )
+    assert ch2["debug"]["carryover"] == {
+        "fromRunId": ch1_run_id,
+        "priorChapterIds": ["FIRST_MEETING_CAFE"],
+    }
+    assert ch2["debug"]["questSessionId"] == store2.get(ch1_run_id)["debug"]["questSessionId"]
+
+    store2.send_message(ch2["runId"], "오늘 즐거웠어요.")
+
+    # 재구성된 archive가 Python 레벨에서 실려 있기만 한 게 아니라 ch2 프롬프트 입력까지
+    # 도달해야 한다 — 재수화가 계보를 복원했다는 유일한 실증.
+    prior = ch2_pipeline.dialogue_prompt_inputs[0].prior_chapter_transcripts
+    assert [archive.chapter_id for archive in prior] == ["FIRST_MEETING_CAFE"]
+    assert prior[0].messages[-1].content == _CH1_FINAL_LINE
+    assert prior[0].messages[-2].content == _CH1_PROPOSAL
+
+
+def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> None:
+    """이미 진행 중인 계보로 같은 선행 run에서 두 번째 run을 열 수 없다.
+
+    도달 경로: ch1 PASS → ch2 생성(ACTIVE) → 사용자가 챕터 선택 화면으로 돌아가 같은 ch1
+    run에서 ch2를 또 시작. 저장소의 `OpenRunExists`는 RuntimeError라 app.py의 create
+    핸들러가 503 PROVIDER_UNCONFIGURED로 분류해 버린다("provider 미설정"이라는 완전히
+    엉뚱한 응답). 스토어가 먼저 도메인 오류로 잡아 400 경로로 보내야 한다.
+    """
+
+    factory = ScriptedPipelineFactory(
+        by_chapter={
+            "FIRST_MEETING_CAFE": _ch1_pass_pipeline(),
+            "FIRST_DATE_MUSICAL": ScriptedPipeline(),
+        }
+    )
+    store = PocRunStore(pipeline_factory=factory, repository=repository)
+    ch1_run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(ch1_run_id, message)
+    assert store.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
+
+    store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_DATE_MUSICAL",
+        carryover_from_run_id=ch1_run_id,
+    )
+
+    # ValueError는 app.py에서 400 BAD_REQUEST다(503이 아니라).
+    with pytest.raises(ValueError, match="already has an open run"):
+        store.create(
+            character_id="han-seoyun",
+            chapter_id="FIRST_DATE_MUSICAL",
+            carryover_from_run_id=ch1_run_id,
+        )
+
+    # 같은 판정이 목록에도 나타나야 한다 — 화면이 담을 수 없는 선택지를 계속 보여주면
+    # 사용자는 실패할 것이 확정된 버튼을 누르게 된다.
+    options = store.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
+    assert all(option["runId"] != ch1_run_id for option in options["options"])
+    reason = next(
+        entry["reason"] for entry in options["ineligible"] if entry["runId"] == ch1_run_id
+    )
+    assert "already has an open run" in reason
+
+
+class _FlakySettlementRepository:
+    """`record_settlement`을 정확히 한 번 실패시키는 위임 래퍼.
+
+    `begin_final`과 `record_settlement`이 서로 다른 원자 단위라는 사실을 재현하기 위한
+    최소 장치다 — 첫 write는 성공하고 두 번째만 터진다.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.fail_record_settlement_once = False
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def record_settlement(self, *args, **kwargs):
+        if self.fail_record_settlement_once:
+            self.fail_record_settlement_once = False
+            raise SplitRepositoryError("settlement write failed")
+        return self._inner.record_settlement(*args, **kwargs)
+
+
+def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
+    repository,
+) -> None:
+    """proposal은 커밋됐는데 정산 write가 실패한 run이 영구 409로 굳지 않는다.
+
+    이 상태에서 run은 ACTIVE가 아니므로 이후 모든 메시지가 CHAPTER_NOT_ACTIVE를 받는데,
+    proposal은 이미 커밋돼 재제출도 불가능하다 — 사람이 손대지 않으면 빠져나올 수 없는
+    상태였다. 다음 메시지가 정산을 다시 기록하고 최종 대사까지 이어가야 한다.
+    """
+
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        repository=flaky,
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message)
+
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, _CH1_PROPOSAL)
+
+    # 좌초 상태: proposal은 있고 정산은 없으며 상태는 RESOLVING.
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+
+    dto = store.send_message(run_id, "아무 말이나 보내도 재시도만 일어난다")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["characterDialogue"] == _CH1_FINAL_LINE
+    # 재기동한 프로세스가 읽어도 같은 완결 상태여야 한다(정산이 실제로 기록됐다는 증거).
+    reread = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        repository=repository,
+    ).get(run_id)
+    assert reread["settlement"] == dto["settlement"]
+    assert reread["chapter"]["status"] == "COMPLETED"
+
+
+def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
+    repository,
+) -> None:
+    """15턴 무제안 경로의 같은 2-write 창도 영구 409로 굳지 않는다.
+
+    `commit_turn`이 턴 한도 `ACTIVE → RESOLVING` 전이를 먼저 커밋하고 `record_settlement`이
+    두 번째 write다. 두 번째가 실패하면 proposal도 정산도 없는 RESOLVING이 남는데,
+    `pending_final`은 proposal을 요구하므로 False이고 run은 ACTIVE가 아니라 이후 모든
+    메시지가 CHAPTER_NOT_ACTIVE를 받는다. `_complete_final`은 `final_proposal`을 단언하므로
+    `pending_final`을 넓히는 것으로는 덮을 수 없고 별도 복구 갈래가 필요하다.
+    """
+
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+
+    turn_limit = first_meeting_contract().turn_limit
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            )
+            for _ in range(turn_limit)
+        ],
+    )
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for n in range(1, turn_limit):
+        store.send_message(run_id, f"메시지 {n}.")
+
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, f"메시지 {turn_limit}.")
+
+    # 좌초 상태: 턴은 다 썼고 상태는 RESOLVING인데 proposal도 정산도 없다.
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+    assert stranded["turn"]["used"] == turn_limit
+
+    # 수정 전에는 이 호출이 PermissionError(409 CHAPTER_NOT_ACTIVE)였다 — 영구히.
+    dto = store.send_message(run_id, "아무 메시지.")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "HOLD"
+    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]
+    # 이 호출은 턴을 소비하지 않는다 — 대사를 새로 만들지 않았으므로 지어내지도 않는다.
+    assert dto["turn"]["used"] == turn_limit
+    assert "characterDialogue" not in dto
+
+    reread = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
+    ).get(run_id)
+    assert reread["settlement"] == dto["settlement"]
+    assert reread["chapter"]["status"] == "COMPLETED"
+
+
+def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
+    repository,
+) -> None:
+    """두 번째 진입점(`_retry_pending_assessment` 안의 같은 정산)도 같은 갈래로 복구된다.
+
+    마지막 턴 assessment가 provider 실패로 밀린 뒤 재시도에서 정산 write가 실패하는 경로다.
+    복구가 상태 파생이라 `send_message`의 한 갈래가 둘 다 덮는지 실제로 확인한다. 재시도의
+    pending 항목은 assessment가 durable해진 시점에 지워지므로, 복구 호출이 assessor를
+    다시 부르지 않는다(스크립트가 정확히 소진되는 것으로 증명된다).
+    """
+
+    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+
+    turn_limit = first_meeting_contract().turn_limit
+    assess_script: list[object] = [
+        StubAssessment(
+            simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+        )
+        for _ in range(turn_limit - 1)
+    ]
+    assess_script.append(assessment_stage_failure())  # 마지막 턴 assessment 실패
+    assess_script.append(
+        StubAssessment(
+            simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
+        )
+    )
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
+        assess_script=assess_script,
+    )
+    flaky = _FlakySettlementRepository(repository)
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+    for n in range(1, turn_limit):
+        store.send_message(run_id, f"메시지 {n}.")
+    with pytest.raises(PocGenerationFailure):
+        store.send_message(run_id, f"메시지 {turn_limit}.")
+
+    # 다음 메시지가 밀린 assessment를 재시도하고, 그 안의 정산 write가 실패한다.
+    flaky.fail_record_settlement_once = True
+    with pytest.raises(SplitRepositoryError):
+        store.send_message(run_id, "재시도를 유발하는 메시지.")
+
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == "RESOLVING"
+    assert stranded["settlement"] is None
+    assert stranded["debug"]["assessedThroughTurn"] == turn_limit  # assessment는 durable
+
+    dto = store.send_message(run_id, "아무 메시지.")
+
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["settlement"]["outcome"] == "HOLD"
+    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]

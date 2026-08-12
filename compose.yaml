@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rqc
+      POSTGRES_PASSWORD: rqc
+      POSTGRES_DB: rqc
+    ports:
+      - "54329:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rqc -d rqc"]
+      interval: 2s
+      timeout: 2s
+      retries: 15

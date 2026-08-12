@@ -31,9 +31,10 @@ pending assessment를 모두 반영한 뒤 deterministic settlement와 최종 �
 split runtime의 기본 모델은 모두 Gemini OpenAI 호환 adapter의 `gemini-3.6-flash`입니다.
 대사와 최종 대사는 reasoning effort `minimal`, assessor는 `low`입니다.
 평가 명령은 기본 dry-run이며 `--execute`와 `GEMINI_API_KEY`를 함께 제공하기 전에는
-provider를 호출하지 않습니다. 영상, 제품 API, 데이터베이스, 다중 챕터는 아직 연결하지
-않습니다. `seed-character-r1`은 프롬프트 기술 검증용 fixture이며 실제 제품 캐릭터로 승인된
-콘텐츠가 아닙니다.
+provider를 호출하지 않습니다. 영상, 제품 API, 다중 챕터는 아직 연결하지 않습니다.
+데이터베이스는 POC API 경로에 붙어 있고 `RQC_DATABASE_URL`이 있을 때만 활성화됩니다
+(아래 "POC API와 DB 모드"). `seed-character-r1`은 프롬프트 기술 검증용 fixture이며 실제
+제품 캐릭터로 승인된 콘텐츠가 아닙니다.
 
 ## 문서
 
@@ -60,6 +61,43 @@ provider를 호출하지 않습니다. 영상, 제품 API, 데이터베이스, �
 uv run pytest -q
 uv run ruff check .
 ```
+
+DB 게이트 테스트는 pytest marker `pg`이고 `RQC_DATABASE_URL`이 없으면 skip합니다.
+기본 `uv run pytest -q`는 도커 없이 전부 통과합니다.
+
+```bash
+docker compose up -d postgres
+RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc uv run pytest -q -m pg
+```
+
+## POC API와 DB 모드
+
+POC API는 기본적으로 in-memory 저장소로 뜹니다. `RQC_DATABASE_URL`을 주면 run·전사·장부·
+정산이 PostgreSQL에 남아 프로세스를 재기동해도(`--reload` 포함) 각 run이 있던 자리에서
+이어집니다.
+
+```bash
+docker compose up -d postgres          # postgres:17-alpine, 호스트 포트 54329
+export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc
+uv run alembic upgrade head            # 스키마 생성(멱등 — 재실행은 no-op)
+
+uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
+```
+
+assessment는 기본값이 인라인(`RQC_ASSESSMENT_MODE=inline`)이라 턴 응답에 그 턴의 reaction이
+함께 옵니다. outbox 모드는 대사를 먼저 반환하고 assessment는 별도 워커 프로세스가
+`assessment_jobs`를 폴링해 처리합니다. 이 모드는 DB가 필수이며, `RQC_DATABASE_URL` 없이
+켜면 API가 인라인으로 조용히 강등하지 않고 기동을 거부합니다.
+
+```bash
+export RQC_ASSESSMENT_MODE=enqueue
+uv run relationship-quest-chat-worker          # 폴링 루프 (SIGTERM/SIGINT graceful 종료)
+uv run relationship-quest-chat-worker --once   # 한 바퀴만 (스모크·운영 점검)
+```
+
+구현 계획과 스펙 §5 DDL과의 의도적 편차는
+`docs/superpowers/plans/2026-08-12-chat-db-persistence.md`,
+작업일지는 `docs/evaluations/chat-db-persistence-implementation-20260812.md`가 정본입니다.
 
 Golden v1~v4 명령은 결합형 회귀용이고, 현재 제품 검증은 Golden v5 전용 명령을 사용합니다.
 

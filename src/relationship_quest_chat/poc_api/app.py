@@ -3,23 +3,41 @@
 Run:
   uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
 
-Do NOT pass `--reload`: `_store` is an in-memory `PocRunStore` module singleton,
-so a reload restarts the process and silently wipes every in-flight run/session
-and carryover lineage.
+Persistence is chosen by `RQC_DATABASE_URL`:
+
+* **set** (e.g. `postgresql+psycopg://rqc:rqc@localhost:54329/rqc`) — runs, transcripts,
+  ledgers and settlements live in PostgreSQL, so restarting the process (including
+  `--reload`) resumes every run exactly where it was. The only thing a restart drops is
+  the in-flight retry for a turn whose assessment call failed; that turn's assessment is
+  then lost (the durable assessment outbox is what removes this).
+* **unset** — the store falls back to an in-memory repository. Then do NOT pass
+  `--reload`: a reload restarts the process and silently wipes every in-flight
+  run/session and carryover lineage.
 """
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresSplitRunRepository,
+)
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, default_role_clients
-from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.poc_api.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    ASSESSMENT_MODE_INLINE,
+    DEFAULT_POC_USER_ID,
+    PocFinalBarrierTimeout,
+    PocGenerationFailure,
+    PocRunStore,
+)
 
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
@@ -77,9 +95,34 @@ def _build_default_store() -> PocRunStore:
     module-level statement) so the *construction* of the default store — and the
     lazy factory it's wired with — is a named, re-callable unit. `_LazyPipelineFactory`
     still defers `GEMINI_API_KEY`/`.env` access to the store's first actual `create`
-    call, not to import time."""
+    call, not to import time.
 
-    return PocRunStore(pipeline_factory=_LazyPipelineFactory())
+    `RQC_DATABASE_URL` selects the repository. `from_environment()` only builds a
+    SQLAlchemy engine (connections are opened lazily, per call), so importing this
+    module still touches no network."""
+
+    database_url = os.environ.get("RQC_DATABASE_URL")
+    assessment_mode = os.environ.get("RQC_ASSESSMENT_MODE", ASSESSMENT_MODE_INLINE)
+    if assessment_mode == ASSESSMENT_MODE_ENQUEUE and not database_url:
+        # Refuse to start rather than silently downgrade to inline. The outbox worker
+        # is a separate process reading `assessment_jobs` from PostgreSQL; with the
+        # in-memory repository nothing would ever drain the jobs this API enqueues, and
+        # every run would stall at its settlement barrier with no visible cause.
+        raise RuntimeError(
+            "RQC_ASSESSMENT_MODE=enqueue requires RQC_DATABASE_URL — the assessment "
+            "outbox is a database table drained by the chat-worker process. Set "
+            "RQC_DATABASE_URL, or run the API in inline mode."
+        )
+    repository = (
+        PostgresSplitRunRepository.from_environment()
+        if database_url
+        else None  # PocRunStore falls back to its in-memory repository
+    )
+    return PocRunStore(
+        pipeline_factory=_LazyPipelineFactory(),
+        repository=repository,
+        assessment_mode=assessment_mode,
+    )
 
 
 _store = _build_default_store()
@@ -97,19 +140,35 @@ class SendMessageBody(BaseModel):
     clientMessageId: str | None = None
 
 
+def _resolve_user(x_user_id: str | None) -> str:
+    """The caller's owner id for this request.
+
+    Spec §2 assumes a gateway fills `X-User-Id`; the POC has none, so an absent (or
+    empty) header resolves to the single local user every pre-identity run was stored
+    under. That keeps `apps/poc-web` and every existing client working unchanged while
+    the ownership checks below are real for anyone who does send the header.
+    """
+
+    return x_user_id or DEFAULT_POC_USER_ID
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
+    # No `X-User-Id`: a liveness probe touches no run and has no owner.
     return {"status": "ok"}
 
 
 @app.post("/v1/runs")
-def create_run(body: CreateRunBody) -> dict[str, Any]:
+def create_run(
+    body: CreateRunBody, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
         return _store.create(
             character_id=body.characterId,
             chapter_id=body.chapterId,
             meeting_context=body.meetingContext,
             carryover_from_run_id=body.carryoverFromRunId,
+            user_id=_resolve_user(x_user_id),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
@@ -135,10 +194,14 @@ def create_run(body: CreateRunBody) -> dict[str, Any]:
 
 @app.get("/v1/carryover-options")
 def carryover_options(
-    chapterId: str, characterId: str = "han-seoyun"
+    chapterId: str,
+    characterId: str = "han-seoyun",
+    x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     try:
-        return _store.carryover_options(characterId, chapterId)
+        return _store.carryover_options(
+            characterId, chapterId, user_id=_resolve_user(x_user_id)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={
             "error": {
@@ -150,9 +213,13 @@ def carryover_options(
 
 
 @app.get("/v1/runs/{run_id}")
-def get_run(run_id: str) -> dict[str, Any]:
+def get_run(
+    run_id: str, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
-        return _store.get(run_id)
+        # A run owned by someone else raises the same `KeyError` a missing run does —
+        # 404, not 403 (existence hiding).
+        return _store.get(run_id, user_id=_resolve_user(x_user_id))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={
             "error": {
@@ -165,9 +232,16 @@ def get_run(run_id: str) -> dict[str, Any]:
 
 
 @app.post("/v1/runs/{run_id}/messages")
-def send_message(run_id: str, body: SendMessageBody) -> dict[str, Any]:
+def send_message(
+    run_id: str, body: SendMessageBody, x_user_id: str | None = Header(default=None)
+) -> dict[str, Any]:
     try:
-        return _store.send_message(run_id, body.userMessage)
+        return _store.send_message(
+            run_id,
+            body.userMessage,
+            user_id=_resolve_user(x_user_id),
+            client_message_id=body.clientMessageId,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={
             "error": {
@@ -186,6 +260,20 @@ def send_message(run_id: str, body: SendMessageBody) -> dict[str, Any]:
                 "retryable": False,
                 "runId": run_id,
                 "turnUnchanged": True,
+            }
+        }) from exc
+    except PocFinalBarrierTimeout as exc:
+        # Enqueue mode only: an assessment barrier gave up waiting for the worker.
+        # Always retryable, but `turnUnchanged` depends on which barrier — the
+        # proposal barrier has already committed the proposal (False, resume at the
+        # barrier), the beat barrier has committed nothing (True, resend the same
+        # message). The error carries that; do not hardcode it here. Must precede the
+        # `RuntimeError` catch below, which would otherwise report it as a 400.
+        raise HTTPException(status_code=503, detail={
+            "error": {
+                "code": "FINAL_BARRIER_TIMEOUT",
+                "retryable": True,
+                "turnUnchanged": exc.turn_unchanged,
             }
         }) from exc
     except PocGenerationFailure as exc:

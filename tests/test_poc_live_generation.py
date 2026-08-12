@@ -15,6 +15,9 @@ from dataclasses import dataclass
 
 import pytest
 
+from relationship_quest_chat.adapters.storage.split_in_memory import (
+    InMemorySplitRunRepository,
+)
 from relationship_quest_chat.application.split_generation import (
     SplitOutputInvalidAfterRepair,
 )
@@ -34,7 +37,6 @@ from relationship_quest_chat.domain.relationship.models import (
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
-    Stage,
 )
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -44,7 +46,7 @@ from relationship_quest_chat.domain.topic.models import (
 )
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.author import AuthorClientError
-from tests.test_poc_generation import make_pass_archive
+from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,6 +408,73 @@ def test_assessment_transport_error_then_retry_on_next_send() -> None:
     assert dto["messages"][3] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
 
 
+class _FlakyRecordRepository:
+    """포트 위임 래퍼 — `record_assessment`를 처음 한 번만 저장 실패시킨다."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.failures = 0
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def record_assessment(self, run_id, *, turn_no, before, after):
+        if self.failures == 0:
+            self.failures += 1
+            raise SplitRepositoryError("simulated storage failure")
+        return self._inner.record_assessment(
+            run_id, turn_no=turn_no, before=before, after=after
+        )
+
+
+def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -> None:
+    """인라인 모드에서 커밋 **뒤** 저장이 실패해도 턴은 이미 durable하다.
+
+    수정 전에는 `SplitRepositoryError`가 앱의 `(ValueError, RuntimeError)` 핸들러로 떨어져
+    `turnUnchanged: true`인 400이 됐고(턴은 커밋돼 있으므로 거짓), pending 마커도 남지 않아
+    그 턴의 assessment는 그대로 유실됐다. 지금은 provider 실패와 같은 복구다 —
+    `PocGenerationFailure(turn_unchanged=False)`(앱에서 502)와 다음 send에서의 재시도.
+    """
+
+    pipeline = ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("첫 번째 대사입니다."),
+            StubDialogue("두 번째 대사입니다."),
+        ],
+        assess_script=[
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
+        ],
+    )
+    repository = _FlakyRecordRepository(InMemorySplitRunRepository())
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
+    )
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run_id = run["runId"]
+
+    with pytest.raises(PocGenerationFailure) as excinfo:
+        store.send_message(run_id, "첫 메시지입니다.")
+    assert excinfo.value.stage == "ASSESSMENT_PERSISTENCE"
+    # 앱의 502 매핑이 이 값을 그대로 싣는다 — 400 핸들러의 하드코딩된 true가 아니다.
+    assert excinfo.value.turn_unchanged is False
+    assert isinstance(excinfo.value.__cause__, SplitRepositoryError)
+    assert repository.failures == 1
+
+    # 대사 턴은 커밋된 채 남아 있고, 그 턴은 재시도 대상으로 표시돼 있다.
+    mid = store.get(run_id)
+    assert mid["turn"]["used"] == 1
+    assert mid["debug"]["assessedThroughTurn"] == 0
+    assert mid["debug"]["pendingAssessmentTurns"] == [1]
+
+    dto = store.send_message(run_id, "두 번째 메시지입니다.")
+
+    assert dto["turn"]["used"] == 2
+    assert dto["debug"]["assessedThroughTurn"] == 2
+    assert dto["debug"]["pendingAssessmentTurns"] == []
+
+
 def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
     """Regression: turn-limit exhaustion sets the chapter RESOLVING at commit time
     (before assessment runs). If assessment for that exact last turn fails and only
@@ -504,7 +573,18 @@ def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
 
 
 def test_prior_archives_flow_into_prompt_input() -> None:
-    pipeline_ch1 = ScriptedPipeline()
+    # Setup requirement (since the store persists runs): carryover needs a **settled
+    # PASS predecessor**, so ch1 is played to a real PASS here instead of having its
+    # `pass_archive` fabricated on a live ACTIVE run. A quest session may hold only one
+    # open (ACTIVE/RESOLVING) run — the lineage occupancy rule the persistence schema
+    # enforces (`uq_chapter_runs_open`) — so opening ch2 while ch1 is still ACTIVE is
+    # rejected outright, and an archive on a non-COMPLETED run is a state production
+    # can never reach anyway.
+    pipeline_ch1 = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
     pipeline_ch2 = ScriptedPipeline(
         dialogue_script=[StubDialogue("오늘 공연 정말 좋았어요.")],
         assess_script=[StubAssessment(simple_assessment())],
@@ -518,9 +598,10 @@ def test_prior_archives_flow_into_prompt_input() -> None:
     store = PocRunStore(pipeline_factory=factory)
 
     ch1 = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    ch1_rec = store._runs[ch1["runId"]]
-    ch1_rec.pass_archive = make_pass_archive(
-        "FIRST_MEETING_CAFE", Stage.ACQUAINTANCE, quest_session_id=ch1_rec.quest_session_id
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(ch1["runId"], message)
+    assert store.send_message(ch1["runId"], _CH1_PASS_PROPOSAL)["settlement"]["outcome"] == (
+        "PASS"
     )
 
     ch2 = store.create(

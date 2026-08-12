@@ -1,0 +1,259 @@
+"""태스크 6 — `X-User-Id` 소유자 검증과 `clientMessageId` 멱등(스펙 §11 2단계).
+
+HTTP 경계부터 저장소까지 한 번에 지나가는 테스트다: `tests/test_poc_api_app.py`의 stub
+store는 헤더가 store까지 실제로 흘러가는지를 증명하지 못하므로, 여기서는 진짜
+`PocRunStore`를 `app._store`에 꽂고 `TestClient`로 호출한다. provider 호출은 여전히
+없다(스크립트된 더블만).
+
+멱등 검증의 핵심은 "같은 `clientMessageId` 재요청이 **스크립트를 소비하지 않는다**"는
+것이다 — `ScriptedPipeline`은 준비된 스크립트를 넘겨 호출하면 즉시 `AssertionError`를
+내므로, 재요청이 provider를 다시 부르면 이 파일의 테스트는 500으로 무너진다. 그 위에
+호출 횟수까지 직접 고정한다.
+
+소유·멱등의 실질은 저장소 계약이기도 하므로(`uq_dialogue_turns_client_msg` 부분 유니크
+인덱스, `chapter_runs.user_id`) `repository` fixture로 in-memory와 (`RQC_DATABASE_URL`이
+있으면) PostgreSQL 양쪽에 같은 스위트를 돌린다 — `tests/test_poc_store_persistence.py`와
+같은 매개화다.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.service import DEFAULT_POC_USER_ID, PocRunStore
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    simple_assessment,
+)
+from tests.test_poc_store_persistence import (
+    _CH1_PASS_MESSAGES,
+    _CH1_PROPOSAL,
+    _ch1_pass_pipeline,
+)
+
+_CREATE_CH1 = {"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"}
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
+def repository(request):
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.split_in_memory import (
+            InMemorySplitRunRepository,
+        )
+
+        return InMemorySplitRunRepository()
+    if request.param == "postgres":
+        # 빈 저장소 전제(계보 후보 목록을 센다) — 계약 스위트와 같은 `pg_clean`.
+        engine = request.getfixturevalue("pg_clean")
+        from relationship_quest_chat.adapters.storage.postgres.repository import (
+            PostgresSplitRunRepository,
+        )
+
+        return PostgresSplitRunRepository(engine)
+    raise AssertionError(request.param)
+
+
+def _client(monkeypatch, repository, pipeline: ScriptedPipeline) -> TestClient:
+    """`app._store`를 실제 store로 바꾼 `TestClient`."""
+
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
+    )
+    monkeypatch.setattr(app_module, "_store", store)
+    return TestClient(app_module.app)
+
+
+def _one_turn_pipeline() -> ScriptedPipeline:
+    return ScriptedPipeline(
+        dialogue_script=[StubDialogue("반가워요. 오늘 날씨가 참 좋네요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+
+
+def _two_turn_pipeline() -> ScriptedPipeline:
+    return ScriptedPipeline(
+        dialogue_script=[
+            StubDialogue("반가워요. 오늘 날씨가 참 좋네요."),
+            StubDialogue("저도 그런 날이 좋더라고요."),
+        ],
+        assess_script=[
+            StubAssessment(simple_assessment()),
+            StubAssessment(simple_assessment()),
+        ],
+    )
+
+
+def test_other_users_run_is_hidden(monkeypatch, repository) -> None:
+    """소유자가 아닌 사용자에게는 run이 **없는 것으로 보인다**(403이 아니라 404)."""
+
+    client = _client(monkeypatch, repository, _one_turn_pipeline())
+    created = client.post("/v1/runs", json=_CREATE_CH1, headers={"X-User-Id": "user-a"})
+    run_id = created.json()["runId"]
+
+    hidden = client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-b"})
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"]["error"]["code"] == "RUN_NOT_FOUND"
+    assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-a"}).status_code == 200
+
+
+def test_other_users_message_is_hidden_and_consumes_nothing(monkeypatch, repository) -> None:
+    """소유자 검증은 조회뿐 아니라 턴 소비 경로에도 걸린다 — 남의 run에 보낸 메시지는
+    404이고 provider 호출도, 턴 소비도 없다."""
+
+    pipeline = _one_turn_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
+    run_id = client.post(
+        "/v1/runs", json=_CREATE_CH1, headers={"X-User-Id": "user-a"}
+    ).json()["runId"]
+
+    denied = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": "남의 run에 보내는 말"},
+        headers={"X-User-Id": "user-b"},
+    )
+
+    assert denied.status_code == 404
+    assert denied.json()["detail"]["error"]["turnUnchanged"] is True
+    assert pipeline.dialogue_prompt_inputs == []
+    owner_view = client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-a"}).json()
+    assert owner_view["turn"]["used"] == 0
+
+
+def test_duplicate_client_message_id_does_not_consume_a_turn(monkeypatch, repository) -> None:
+    """같은 `clientMessageId` 재요청은 새 턴도 provider 호출도 만들지 않고 저장된
+    결과를 그대로 돌려준다. 다른 id는 정상적으로 다음 턴을 소비한다."""
+
+    pipeline = _two_turn_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    url = f"/v1/runs/{run_id}/messages"
+    body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
+
+    first = client.post(url, json=body, headers=headers).json()
+    second = client.post(url, json=body, headers=headers).json()
+
+    assert second["turn"]["used"] == first["turn"]["used"] == 1
+    assert second["characterDialogue"] == first["characterDialogue"]
+    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    # 재요청은 관계 수치를 다시 움직이지 않는다(delta 전부 0).
+    assert set(second["relationship"]["deltas"].values()) == {0}
+    # provider는 첫 요청분만 호출됐다.
+    assert len(pipeline.dialogue_prompt_inputs) == 1
+    assert len(pipeline.assess_prompt_inputs) == 1
+
+    other = client.post(
+        url,
+        json={"userMessage": "다른 말", "clientMessageId": "cmid-2"},
+        headers=headers,
+    ).json()
+    assert other["turn"]["used"] == 2
+    assert other["debug"]["route"] == "NORMAL_CHAT"
+    assert len(pipeline.dialogue_prompt_inputs) == 2
+
+
+def test_replay_survives_a_store_restart(monkeypatch, repository) -> None:
+    """멱등 키는 프로세스 캐시가 아니라 저장소에 있다 — 같은 repository 위에 store를
+    새로 만들어도(=재기동) 같은 `clientMessageId`는 여전히 재반환이다."""
+
+    pipeline = _one_turn_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    url = f"/v1/runs/{run_id}/messages"
+    body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
+    first = client.post(url, json=body, headers=headers).json()
+
+    restarted = _client(monkeypatch, repository, pipeline)  # ← 재기동
+    second = restarted.post(url, json=body, headers=headers).json()
+
+    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    assert second["characterDialogue"] == first["characterDialogue"]
+    assert second["turn"]["used"] == 1
+    assert len(pipeline.dialogue_prompt_inputs) == 1
+
+
+def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> None:
+    """게이트웨이가 없는 POC에서 헤더 부재는 고정 로컬 사용자다 — 헤더를 모르는 기존
+    클라이언트가 그대로 동작하고, 저장된 소유자 컬럼도 그 값이다."""
+
+    client = _client(monkeypatch, repository, _one_turn_pipeline())
+    run_id = client.post("/v1/runs", json=_CREATE_CH1).json()["runId"]
+
+    assert repository.load_run(run_id).user_id == DEFAULT_POC_USER_ID
+    assert client.get(f"/v1/runs/{run_id}").status_code == 200
+    assert (
+        client.get(
+            f"/v1/runs/{run_id}", headers={"X-User-Id": DEFAULT_POC_USER_ID}
+        ).status_code
+        == 200
+    )
+    assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-b"}).status_code == 404
+
+
+def test_duplicate_final_proposal_replays_the_settled_result(monkeypatch, repository) -> None:
+    """종단 턴도 같은 규약이다 — 재전송된 proposal은 새 정산도 provider 호출도 만들지
+    않고 저장된 최종 대사와 **정산이 끝난 챕터 상태**를 되돌려준다.
+
+    (이 배선 전에는 두 번째 요청이 409 `CHAPTER_NOT_ACTIVE`로 끝났다: run이 이미
+    COMPLETED라 not-ACTIVE 가드에 걸린다.)
+    """
+
+    pipeline = _ch1_pass_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    url = f"/v1/runs/{run_id}/messages"
+    for message in _CH1_PASS_MESSAGES:
+        client.post(url, json={"userMessage": message}, headers=headers)
+    body = {"userMessage": _CH1_PROPOSAL, "clientMessageId": "cmid-final"}
+
+    first = client.post(url, json=body, headers=headers).json()
+    second = client.post(url, json=body, headers=headers).json()
+
+    assert first["settlement"]["outcome"] == "PASS"
+    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    assert second["characterDialogue"] == first["characterDialogue"]
+    assert second["settlement"] == first["settlement"]
+    assert second["unlockedChapterId"] == first["unlockedChapterId"]
+    assert second["chapter"]["status"] == "COMPLETED"
+    assert second["messages"] == first["messages"]
+    # 최종 대사 생성은 첫 요청분 1회뿐 — 재전송은 provider를 다시 부르지 않는다.
+    assert len(pipeline.final_prompt_inputs) == 1
+
+    # 재기동해도 같다(멱등 키는 FINAL 행에 있다).
+    restarted = _client(monkeypatch, repository, pipeline)
+    third = restarted.post(url, json=body, headers=headers).json()
+    assert third["debug"]["route"] == "IDEMPOTENT_REPLAY"
+    assert third["characterDialogue"] == first["characterDialogue"]
+    assert third["settlement"]["outcome"] == "PASS"
+    assert len(pipeline.final_prompt_inputs) == 1
+
+
+def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
+    """계보 후보 목록은 호출자 소유의 run만 본다 — 남의 PASS run은 `options`에도
+    `ineligible`에도 나타나지 않는다(runId 자체가 존재 은닉 대상)."""
+
+    client = _client(monkeypatch, repository, _ch1_pass_pipeline())
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    url = f"/v1/runs/{run_id}/messages"
+    for message in _CH1_PASS_MESSAGES:
+        client.post(url, json={"userMessage": message}, headers=headers)
+    settled = client.post(url, json={"userMessage": _CH1_PROPOSAL}, headers=headers).json()
+    assert settled["settlement"]["outcome"] == "PASS"
+
+    params = {"chapterId": "FIRST_DATE_MUSICAL"}
+    owner = client.get("/v1/carryover-options", params=params, headers=headers).json()
+    other = client.get(
+        "/v1/carryover-options", params=params, headers={"X-User-Id": "user-b"}
+    ).json()
+
+    assert [option["runId"] for option in owner["options"]] == [run_id]
+    assert other["options"] == []
+    assert other["ineligible"] == []

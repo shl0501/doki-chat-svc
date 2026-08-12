@@ -16,14 +16,30 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.service import PocGenerationFailure
+from relationship_quest_chat.poc_api.service import (
+    DEFAULT_POC_USER_ID,
+    PocGenerationFailure,
+)
 
 
 class _StubStore:
+    """A `PocRunStore`-shaped double.
+
+    The `user_id`/`client_message_id` parameters mirror the store's own signatures
+    (Task 6) — every handler now resolves `X-User-Id` and passes it down, so a double
+    that does not accept it fails with a `TypeError` before reaching any route
+    assertion. They are recorded separately (`user_ids`, `client_message_ids`) so the
+    call lists these tests assert on stay exactly what they were; identity and
+    idempotency behaviour itself is covered end-to-end against the real store in
+    `tests/test_poc_identity_idempotency.py`.
+    """
+
     def __init__(self) -> None:
         self.create_calls: list[dict[str, Any]] = []
         self.carryover_calls: list[tuple[str, str]] = []
         self.send_message_calls: list[tuple[str, str]] = []
+        self.user_ids: list[str] = []
+        self.client_message_ids: list[str | None] = []
         self.generation_failure: PocGenerationFailure | None = None
         self.provider_unconfigured: RuntimeError | None = None
 
@@ -34,6 +50,7 @@ class _StubStore:
         chapter_id: str,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
+        user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -43,21 +60,35 @@ class _StubStore:
                 "carryover_from_run_id": carryover_from_run_id,
             }
         )
+        self.user_ids.append(user_id)
         if self.provider_unconfigured is not None:
             raise self.provider_unconfigured
         return {"runId": "run_stub"}
 
-    def get(self, run_id: str) -> dict[str, Any]:
+    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
+        self.user_ids.append(user_id)
         return {"runId": run_id}
 
-    def carryover_options(self, character_id: str, chapter_id: str) -> dict[str, Any]:
+    def carryover_options(
+        self, character_id: str, chapter_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+    ) -> dict[str, Any]:
         self.carryover_calls.append((character_id, chapter_id))
+        self.user_ids.append(user_id)
         if chapter_id == "NOT_A_CHAPTER":
             raise ValueError(f"unknown chapterId: {chapter_id}")
         return {"chapterId": chapter_id, "options": [], "ineligible": []}
 
-    def send_message(self, run_id: str, user_message: str) -> dict[str, Any]:
+    def send_message(
+        self,
+        run_id: str,
+        user_message: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_message_id: str | None = None,
+    ) -> dict[str, Any]:
         self.send_message_calls.append((run_id, user_message))
+        self.user_ids.append(user_id)
+        self.client_message_ids.append(client_message_id)
         if self.generation_failure is not None:
             raise self.generation_failure
         return {"runId": run_id}

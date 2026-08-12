@@ -1,0 +1,970 @@
+"""`SplitRunRepository`의 PostgreSQL adapter.
+
+in-memory adapter(`adapters/storage/split_in_memory.py`)와 **의미가 같아야 한다** —
+`tests/test_split_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
+그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
+직렬형은 `split_serde`가 단독으로 소유한다.
+
+설계 규칙:
+
+* **메서드당 `engine.begin()` 정확히 하나.** 원자 단위가 곧 트랜잭션이고, 중간에 던지는
+  예외는 전부 롤백으로 끝난다("거부된 run은 아무것도 남기지 않는다"가 이렇게 지켜진다).
+* **CAS는 UPDATE의 rowcount로 판정한다.** run 상태 전이는 `chapter_runs.state_version`,
+  projector 경로는 `chapter_run_aggregate.assessed_through_turn`이 잠금 컬럼이다. 두 축을
+  나눈 이유는 워커(assessment)와 턴 경로가 서로를 막지 않게 하기 위해서다.
+* **CAS를 append보다 먼저** 실행한다. 순서를 뒤집으면 같은 턴을 동시에 커밋한 패자가
+  `dialogue_turns` PK 충돌(=일반 `SplitRepositoryError`)로 먼저 죽어서 `ConcurrentRunUpdate`
+  계약이 깨진다. CAS의 UPDATE가 run 행 잠금을 잡으므로 경합은 여기서 직렬화된다.
+* **시계는 DB 시계다.** lease와 backoff는 프로세스 간에 의미를 갖는 값이라 파이썬 시계를
+  섞지 않는다(`now() + make_interval(secs => :n)`).
+* 전사·장부 테이블은 append-only다(스펙 §5 원칙). UPDATE는 `chapter_runs`·
+  `chapter_run_aggregate`·`assessment_jobs`에만 쓴다 — `final_proposals`/`settlements`도
+  "없다가 생길 때"만 INSERT하고 덮어쓰지 않는다.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+
+import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
+
+from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.adapters.storage.split_serde import (
+    RunRows,
+    snapshot_from_rows,
+    snapshot_to_rows,
+)
+from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.ports.split_run_repository import (
+    AssessmentJob,
+    ConcurrentRunUpdate,
+    ConflictingAssessment,
+    NewRun,
+    OpenRunExists,
+    PersistedRun,
+    SplitRepositoryError,
+    UnknownRun,
+)
+
+# `PersistedRun.assessor_version`가 읽는 prompt_versions 역할 키(in-memory와 같은 상수).
+ASSESSOR_ROLE = "assessor"
+
+# 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
+OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
+
+JOB_PENDING = "PENDING"
+JOB_RUNNING = "RUNNING"
+JOB_DONE = "DONE"
+JOB_FAILED = "FAILED"
+
+# 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
+OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
+
+
+def _dialogue_key(row: Mapping) -> tuple:
+    return (row["turn_no"], row["route"])
+
+
+def _turn_seq_key(row: Mapping) -> tuple:
+    return (row["turn_no"], row["seq"])
+
+
+def _seq_key(row: Mapping) -> tuple:
+    return (row["seq"],)
+
+
+def _turn_key(row: Mapping) -> tuple:
+    # run 하나는 assessor pin 하나만 쓰므로 turn_no가 곧 (turn_no, assessor_version)이다.
+    return (row["turn_no"],)
+
+
+# append-only 테이블과 그 자연키. `RunRows` 필드명 = 테이블명.
+_APPEND_TABLES: tuple[tuple[str, sa.Table, Callable[[Mapping], tuple]], ...] = (
+    ("dialogue_turns", schema.dialogue_turns, _dialogue_key),
+    ("turn_assessments", schema.turn_assessments, _turn_key),
+    ("relationship_events", schema.relationship_events, _turn_seq_key),
+    ("topic_events", schema.topic_events, _turn_seq_key),
+    ("objective_events", schema.objective_events, _seq_key),
+)
+
+# 읽기 시 되살릴 컬럼 = `split_serde`가 만드는 행 dict의 키. adapter가 채우는 컬럼
+# (`run_id`·`assessor_version`·`client_message_id`·모든 timestamp)은 일부러 뺀다.
+_DIALOGUE_COLUMNS = (
+    "turn_no",
+    "route",
+    "user_message",
+    "character_dialogue",
+    "emotion",
+    "beat_variant",
+    "beat_id",
+    "beat_candidate_id",
+)
+_ASSESSMENT_COLUMNS = ("turn_no", "payload")
+_RELATIONSHIP_COLUMNS = (
+    "turn_no",
+    "seq",
+    "kind",
+    "axis",
+    "delta",
+    "reason",
+    "evidence",
+    "payload",
+)
+_TOPIC_COLUMNS = ("turn_no", "seq", "event_type", "evidence", "payload")
+_OBJECTIVE_COLUMNS = ("seq", "event_type", "payload")
+_AGGREGATE_COLUMNS = (
+    "familiarity",
+    "trust",
+    "comfort",
+    "attraction",
+    "meaningful_count",
+    "distinct_positive_reasons",
+    "flags",
+    "blockers",
+    "recent_turn_reasons",
+    "assessed_through_turn",
+)
+_FINAL_PROPOSAL_COLUMNS = ("proposal_turn_no", "user_message", "router_evidence")
+_SETTLEMENT_COLUMNS = (
+    "outcome",
+    "character_act",
+    "hold_reason",
+    "axes_snapshot",
+    "decision_digest",
+    "rules_version",
+    "metrics_version",
+    "payload",
+)
+_RUN_FIELD_COLUMNS = ("status", "current_turn_no", "assessed_through_turn")
+# 쓰기 분할(포트 docstring): 전이 경로가 쓰는 run 필드 ↔ assessment 경로가 쓰는 커서.
+_TRANSITION_RUN_FIELDS = ("status", "current_turn_no")
+_CURSOR_RUN_FIELD = "assessed_through_turn"
+
+# 스펙 §5 주석(633~641행)의 워커 claim 패턴 — **D7 한 토큰을 빼고** 그대로다.
+# 더한 것은 lease 길이 파라미터화(`make_interval`)와 `attempts`/`updated_at`뿐이다.
+#
+# D7(`FOR UPDATE` → `FOR UPDATE OF j`): 스펙 SQL은 잠글 테이블을 지정하지 않아 조인된
+# `chapter_runs` 행까지 잠근다. 그러면 같은 run에 다른 claim이나 진행 중인 state_version
+# CAS가 떠 있을 때 `SKIP LOCKED`가 그 run의 **모든** 잡을 건너뛰어 빈 배치가 나온다 —
+# 하필 final barrier drain 중에도 그렇다(liveness 결함). `OF j`는 잡 행 잠금은 그대로
+# 두므로 이중 배달은 여전히 없다. 계획서 "의도적 편차" 표의 D7이 정본이다.
+_CLAIM_SQL = sa.text(
+    """
+    UPDATE assessment_jobs
+       SET status = 'RUNNING',
+           lease_expires_at = now() + make_interval(secs => :lease_seconds),
+           updated_at = now()
+     WHERE (run_id, turn_no) IN (
+       SELECT j.run_id, j.turn_no
+         FROM assessment_jobs j
+         JOIN chapter_runs r ON r.id = j.run_id
+        WHERE j.status = 'PENDING'
+          AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
+        ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
+        LIMIT :batch
+          FOR UPDATE OF j SKIP LOCKED
+     )
+    RETURNING run_id, turn_no, attempts
+    """
+)
+
+
+def _db_now_plus(seconds: float) -> sa.TextClause:
+    """`now() + n초` — 시계는 언제나 DB의 것이다.
+
+    `sa.func.make_interval(secs=...)`는 쓸 수 없다. SQLAlchemy의 `func`는 키워드 인자를
+    SQL 이름 표기(`secs => ?`)로 렌더링하지 않고 `Function` 생성자 인자로 먹기 때문이다.
+    """
+
+    return sa.text("now() + make_interval(secs => :interval_seconds)").bindparams(
+        interval_seconds=float(seconds)
+    )
+
+
+def _assessor_version(prompt_versions: Mapping) -> str:
+    try:
+        return prompt_versions[ASSESSOR_ROLE]["version"]
+    except (KeyError, TypeError) as error:
+        raise SplitRepositoryError("prompt_versions must pin the assessor role") from error
+
+
+def _constraint_name(error: IntegrityError) -> str | None:
+    """psycopg가 실어주는 위반 제약 이름(없으면 None)."""
+
+    diag = getattr(getattr(error, "orig", None), "diag", None)
+    return getattr(diag, "constraint_name", None)
+
+
+def _added_rows(before: RunRows, after: RunRows) -> dict[str, list[dict]]:
+    """append 차분을 계산하고 검증한다 — in-memory `_plan_appends`의 쌍둥이.
+
+    "이미 저장된 행인가" 검사는 여기 없다. PG는 그 역할을 각 테이블의 기본키가 하고,
+    위반은 `IntegrityError` → `SplitRepositoryError`로 올라온다.
+    """
+
+    plan: dict[str, list[dict]] = {}
+    for name, _table, key_of in _APPEND_TABLES:
+        before_keys = {key_of(row) for row in getattr(before, name)}
+        after_rows = getattr(after, name)
+        if not before_keys <= {key_of(row) for row in after_rows}:
+            raise SplitRepositoryError(f"{name} rows disappeared between before and after")
+        plan[name] = [row for row in after_rows if key_of(row) not in before_keys]
+
+    for name in ("final_proposal", "settlement"):
+        if getattr(before, name) is not None and getattr(after, name) is None:
+            raise SplitRepositoryError(f"{name} disappeared between before and after")
+    return plan
+
+
+def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
+    for row in rows.turn_assessments:
+        if row["turn_no"] == turn_no:
+            return row["payload"]
+    raise SplitRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
+
+
+class PostgresSplitRunRepository:
+    """PostgreSQL `SplitRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
+
+    def __init__(self, engine: sa.Engine) -> None:
+        self._engine = engine
+
+    @classmethod
+    def from_environment(cls) -> PostgresSplitRunRepository:
+        url = os.getenv("RQC_DATABASE_URL")
+        if not url:
+            raise SplitRepositoryError(
+                "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
+            )
+        return cls(sa.create_engine(url, future=True))
+
+    # -- 생성·조회 ---------------------------------------------------------
+
+    def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None:
+        if initial_snapshot.run_id != new_run.run_id:
+            raise SplitRepositoryError("initial snapshot belongs to another run")
+        if initial_snapshot.contract.chapter_id != new_run.chapter_id:
+            raise SplitRepositoryError("initial snapshot is not this chapter's run")
+        assessor_version = _assessor_version(new_run.prompt_versions)
+        rows = snapshot_to_rows(initial_snapshot)
+
+        with self._engine.begin() as conn:
+            self._ensure_quest_session(conn, new_run)
+            try:
+                conn.execute(
+                    sa.insert(schema.chapter_runs).values(
+                        id=new_run.run_id,
+                        quest_session_id=new_run.quest_session_id,
+                        user_id=new_run.user_id,
+                        chapter_id=new_run.chapter_id,
+                        meeting_context=new_run.meeting_context,
+                        persona_revision=new_run.persona_revision,
+                        prompt_versions={
+                            role: dict(pins)
+                            for role, pins in new_run.prompt_versions.items()
+                        },
+                        model_configs=dict(new_run.model_configs),
+                        carryover_from_run_id=new_run.carryover_from_run_id,
+                        state_version=0,
+                        **self._initial_run_values(rows.run_fields),
+                    )
+                )
+            except IntegrityError as error:
+                if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
+                    raise OpenRunExists(
+                        f"quest session still has an open run: {new_run.quest_session_id}"
+                    ) from error
+                raise SplitRepositoryError(
+                    f"run cannot be created: {new_run.run_id}"
+                ) from error
+
+            conn.execute(
+                sa.insert(schema.chapter_run_aggregate).values(
+                    run_id=new_run.run_id, **rows.aggregate
+                )
+            )
+            self._append(
+                conn,
+                new_run.run_id,
+                _added_rows(_EMPTY_ROWS, rows),
+                assessor_version=assessor_version,
+            )
+            self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
+
+    @staticmethod
+    def _ensure_quest_session(conn: sa.Connection, new_run: NewRun) -> None:
+        if new_run.new_quest_session:
+            try:
+                conn.execute(
+                    sa.insert(schema.quest_sessions).values(
+                        id=new_run.quest_session_id,
+                        user_id=new_run.user_id,
+                        character_id=new_run.character_id,
+                    )
+                )
+            except IntegrityError as error:
+                raise SplitRepositoryError(
+                    f"quest session already exists: {new_run.quest_session_id}"
+                ) from error
+            return
+
+        owner = conn.execute(
+            sa.select(
+                schema.quest_sessions.c.user_id, schema.quest_sessions.c.character_id
+            ).where(schema.quest_sessions.c.id == new_run.quest_session_id)
+        ).one_or_none()
+        if owner is None:
+            raise SplitRepositoryError(
+                f"unknown quest session: {new_run.quest_session_id}"
+            )
+        if tuple(owner) != (new_run.user_id, new_run.character_id):
+            raise SplitRepositoryError("quest session belongs to another lineage")
+
+    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
+        with self._engine.begin() as conn:
+            header = self._header(conn, run_id, user_id=user_id)
+            return self._persisted(conn, header)
+
+    def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]:
+        with self._engine.begin() as conn:
+            headers = conn.execute(
+                self._header_query()
+                .where(schema.chapter_runs.c.user_id == user_id)
+                .where(schema.quest_sessions.c.character_id == character_id)
+                .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
+            ).all()
+            return tuple(self._persisted(conn, header) for header in headers)
+
+    def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
+        # 없는 run에는 그 clientMessageId로 커밋된 턴도 없다 — 조회는 조용히 None이다.
+        with self._engine.begin() as conn:
+            return conn.execute(
+                sa.select(schema.dialogue_turns.c.turn_no).where(
+                    schema.dialogue_turns.c.run_id == run_id,
+                    schema.dialogue_turns.c.client_message_id == client_message_id,
+                )
+            ).scalar_one_or_none()
+
+    # -- 상태 전이 ---------------------------------------------------------
+
+    def commit_turn(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        client_message_id: str | None,
+        enqueue_assessment: bool,
+    ) -> int:
+        """대사 행 추가 + run 필드 갱신 + (요청 시) PENDING 잡 등록을 한 단위로."""
+
+        before_rows = snapshot_to_rows(before)
+        after_rows = snapshot_to_rows(after)
+        plan = _added_rows(before_rows, after_rows)
+
+        turn_no: int | None = None
+        if client_message_id is not None or enqueue_assessment:
+            added = plan["dialogue_turns"]
+            if len(added) != 1:
+                raise SplitRepositoryError("commit_turn must add exactly one dialogue turn")
+            turn_no = int(added[0]["turn_no"])
+
+        with self._engine.begin() as conn:
+            header = self._header(conn, run_id)
+            version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
+            self._append(
+                conn,
+                run_id,
+                plan,
+                assessor_version=header.assessor_version,
+                client_message_id=client_message_id,
+            )
+            # aggregate는 쓰지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수 있고
+            # state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
+            self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            if enqueue_assessment and turn_no is not None:
+                self._enqueue(conn, run_id, turn_no)
+            return version
+
+    def record_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> None:
+        """assessment UPSERT + 이벤트 append + aggregate 갱신을 한 단위로.
+
+        CAS는 `state_version`이 아니라 aggregate의 `assessed_through_turn`이다 — 워커
+        경로와 턴 경로의 잠금을 분리하기 위한 것이라 `state_version`은 건드리지 않는다.
+
+        커서만으로는 부족하다. out-of-order 제출(N−1이 없는 상태의 턴 N)은 저장만 되고
+        커서를 옮기지 않으므로 **아무의 CAS도 무효화하지 않는다** — 그 사이에 뜬 스냅샷으로
+        N−1을 반영하면 N을 못 본 채 projection이 끝나고, 잡은 둘 다 DONE이라 N은 영영
+        투영되지 않는다(barrier 직전 턴이면 영구 wedge). 그래서 제출 집합의 동일성도 함께
+        건다: 제출은 run당 append-only이고 `before ⊆ 저장분`이므로 개수 일치 ⇔ 집합 일치다.
+        """
+
+        after_rows = snapshot_to_rows(after)
+        payload = _assessment_payload(after_rows, turn_no)
+
+        with self._engine.begin() as conn:
+            header = self._header(conn, run_id)
+            stored = conn.execute(
+                sa.select(schema.turn_assessments.c.payload).where(
+                    schema.turn_assessments.c.run_id == run_id,
+                    schema.turn_assessments.c.turn_no == turn_no,
+                    schema.turn_assessments.c.assessor_version == header.assessor_version,
+                )
+            ).scalar_one_or_none()
+            if stored is not None:
+                # jsonb는 키 순서를 정규화해 저장하므로 byte 비교가 성립하지 않는다.
+                # 로드된 파이썬 값끼리 `==`가 이 계층의 payload 등가 정의다.
+                if stored == payload:
+                    # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다 —
+                    # 그래서 이 검사가 아래 CAS보다 **먼저** 온다.
+                    return
+                raise ConflictingAssessment(
+                    f"turn {turn_no} already has a different assessment "
+                    f"for {header.assessor_version}"
+                )
+
+            updated = conn.execute(
+                sa.update(schema.chapter_run_aggregate)
+                .where(
+                    schema.chapter_run_aggregate.c.run_id == run_id,
+                    schema.chapter_run_aggregate.c.assessed_through_turn
+                    == before.assessed_through_turn,
+                )
+                .values(updated_at=sa.func.now(), **after_rows.aggregate)
+            )
+            if updated.rowcount == 0:
+                raise ConcurrentRunUpdate(
+                    "assessed_through_turn moved while the assessment was in flight"
+                )
+            # 제출 집합 검사는 위 UPDATE **뒤에** 온다. aggregate 행 잠금이 같은 run의
+            # 기록자들을 직렬화하므로, 여기 도달한 시점에는 경합 상대가 이미 커밋됐거나
+            # 아직 자기 UPDATE 앞에 서 있다 — 어느 쪽이든 이 COUNT는 경합 없이 읽힌다.
+            # 재수화(`_rows`)와 같은 범위를 세야 하므로 assessor_version으로 좁히지 않는다
+            # (run 하나는 pin 하나라 실제 값은 같다).
+            stored_submissions = conn.execute(
+                sa.select(sa.func.count())
+                .select_from(schema.turn_assessments)
+                .where(schema.turn_assessments.c.run_id == run_id)
+            ).scalar_one()
+            if stored_submissions != len(before.assessment_submissions):
+                # 트랜잭션 안에서 던지므로 위 UPDATE는 롤백된다 — 아무것도 바뀌지 않는다.
+                raise ConcurrentRunUpdate(
+                    "another assessment was stored while this one was in flight"
+                )
+
+            # `before`의 직렬화는 여기까지 미룬다 — 위 재시도 no-op 경로는 이 일을 아예 하지
+            # 않는다(워커 재시도가 가장 흔한 호출이다).
+            before_rows = snapshot_to_rows(before)
+            self._append(
+                conn,
+                run_id,
+                _added_rows(before_rows, after_rows),
+                assessor_version=header.assessor_version,
+            )
+            self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            # projector 경로는 state_version을 올리지 않고 status·current_turn_no도 쓰지
+            # 않는다 — 그렇지 않으면 proposal 이전 갈래로 반영한 워커가 RESOLVING을 ACTIVE로
+            # 되돌린다. 커서 하나만 따라간다(포트 docstring의 쓰기 분할).
+            conn.execute(
+                sa.update(schema.chapter_runs)
+                .where(schema.chapter_runs.c.id == run_id)
+                .values(
+                    **{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]}
+                )
+            )
+
+    def begin_final(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> int:
+        """proposal 행 기록 + `ACTIVE → RESOLVING`."""
+
+        return self._transition(run_id, expected_state_version, before, after)
+
+    def record_settlement(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> int:
+        """정산 행 기록."""
+
+        return self._transition(run_id, expected_state_version, before, after)
+
+    def record_completion(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
+    ) -> int:
+        """최종 대사 행 + objective 이벤트 + `COMPLETED`.
+
+        FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
+        """
+
+        return self._transition(
+            run_id, expected_state_version, before, after, client_message_id
+        )
+
+    # -- assessment jobs (outbox) -----------------------------------------
+
+    def claim_assessment_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[AssessmentJob, ...]:
+        """PENDING이고 backoff가 끝난 잡을 RESOLVING run 우선 + created FIFO로 집는다."""
+
+        if batch <= 0:
+            return ()
+        jobs = schema.assessment_jobs
+        with self._engine.begin() as conn:
+            claimed = conn.execute(
+                _CLAIM_SQL, {"batch": batch, "lease_seconds": float(lease_seconds)}
+            ).all()
+            if not claimed:
+                return ()
+            # `RETURNING`은 행 순서를 보장하지 않는다. 어느 잡을 집을지는 위 SQL이 정하고,
+            # 어떤 순서로 돌려줄지는 같은 트랜잭션 안에서 **같은 정렬식**으로 다시 읽어 정한다.
+            ordered = conn.execute(
+                sa.select(jobs.c.run_id, jobs.c.turn_no, jobs.c.attempts)
+                .select_from(
+                    jobs.join(
+                        schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id
+                    )
+                )
+                .where(
+                    sa.tuple_(jobs.c.run_id, jobs.c.turn_no).in_(
+                        [(row.run_id, row.turn_no) for row in claimed]
+                    )
+                )
+                .order_by(
+                    sa.desc(schema.chapter_runs.c.status == ChapterStatus.RESOLVING.value),
+                    jobs.c.created_at,
+                )
+            ).all()
+        return tuple(
+            AssessmentJob(run_id=row.run_id, turn_no=row.turn_no, attempts=row.attempts)
+            for row in ordered
+        )
+
+    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
+        self._finish_job(
+            run_id,
+            turn_no,
+            values={
+                "status": JOB_DONE,
+                "lease_expires_at": None,
+                "next_retry_at": None,
+                "updated_at": sa.func.now(),
+            },
+        )
+
+    def fail_assessment_job(
+        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+    ) -> None:
+        """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
+
+        if retry_delay_seconds is None:
+            values: dict = {
+                "status": JOB_FAILED,
+                "lease_expires_at": None,
+                "next_retry_at": None,
+                "updated_at": sa.func.now(),
+            }
+        else:
+            values = {
+                "status": JOB_PENDING,
+                "lease_expires_at": None,
+                "attempts": schema.assessment_jobs.c.attempts + 1,
+                # backoff 기준도 DB 시계다(파이썬 시계를 섞지 않는다).
+                "next_retry_at": _db_now_plus(retry_delay_seconds),
+                "updated_at": sa.func.now(),
+            }
+        self._finish_job(run_id, turn_no, values=values)
+
+    def _finish_job(self, run_id: str, turn_no: int, *, values: Mapping) -> None:
+        # 상태 기계는 lease로 울타리를 치지 않는다 — 집힌 적 없는 PENDING 잡도 완료·실패
+        # 처리할 수 있어야 한다(인라인 모드와 재시도 경로가 그렇게 쓴다).
+        with self._engine.begin() as conn:
+            updated = conn.execute(
+                sa.update(schema.assessment_jobs)
+                .where(
+                    schema.assessment_jobs.c.run_id == run_id,
+                    schema.assessment_jobs.c.turn_no == turn_no,
+                )
+                .values(**values)
+            )
+            if updated.rowcount == 0:
+                raise SplitRepositoryError(
+                    f"unknown assessment job: {run_id} turn {turn_no}"
+                )
+
+    def recover_expired_leases(self) -> int:
+        with self._engine.begin() as conn:
+            recovered = conn.execute(
+                sa.update(schema.assessment_jobs)
+                .where(
+                    schema.assessment_jobs.c.status == JOB_RUNNING,
+                    schema.assessment_jobs.c.lease_expires_at.is_not(None),
+                    schema.assessment_jobs.c.lease_expires_at <= sa.func.now(),
+                )
+                .values(
+                    status=JOB_PENDING,
+                    lease_expires_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+            # 임대 회수는 재시도이지 실패가 아니다 — attempts는 그대로 둔다.
+            return recovered.rowcount
+
+    def pending_assessment_stats(self) -> tuple[int, int, float | None]:
+        """(PENDING 건수, FAILED 건수, 가장 오래 기다린 PENDING 잡의 대기 초).
+
+        backoff 중인 PENDING도 대기로 센다 — 워커 지연을 관측하는 지표라서 "왜 안 도는지"가
+        아니라 "얼마나 밀렸는지"를 봐야 한다. FAILED는 대기가 아니라 좌초이므로 나이를
+        섞지 않고 건수만 따로 센다.
+        """
+
+        jobs = schema.assessment_jobs
+        pending = sa.case((jobs.c.status == JOB_PENDING, 1), else_=None)
+        with self._engine.begin() as conn:
+            count, failed, oldest = conn.execute(
+                sa.select(
+                    sa.func.count(pending),
+                    sa.func.count(sa.case((jobs.c.status == JOB_FAILED, 1), else_=None)),
+                    sa.extract(
+                        "epoch",
+                        sa.func.now()
+                        - sa.func.min(
+                            sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))
+                        ),
+                    ),
+                ).select_from(jobs)
+            ).one()
+        if not count:
+            return (0, int(failed), None)
+        return (int(count), int(failed), float(oldest))
+
+    # -- 내부: 읽기 -------------------------------------------------------
+
+    @staticmethod
+    def _header_query() -> sa.Select:
+        runs = schema.chapter_runs
+        return sa.select(
+            runs.c.id.label("run_id"),
+            runs.c.user_id,
+            runs.c.quest_session_id,
+            schema.quest_sessions.c.character_id,
+            runs.c.chapter_id,
+            runs.c.meeting_context,
+            runs.c.carryover_from_run_id,
+            runs.c.state_version,
+            runs.c.prompt_versions,
+            runs.c.status,
+            runs.c.current_turn_no,
+            runs.c.assessed_through_turn,
+        ).select_from(
+            runs.join(
+                schema.quest_sessions,
+                schema.quest_sessions.c.id == runs.c.quest_session_id,
+            )
+        )
+
+    def _header(self, conn: sa.Connection, run_id: str, *, user_id: str | None = None):
+        header = conn.execute(
+            self._header_query().where(schema.chapter_runs.c.id == run_id)
+        ).one_or_none()
+        # 소유자 불일치는 존재 은닉이다 — 403이 아니라 404.
+        if header is None or (user_id is not None and header.user_id != user_id):
+            raise UnknownRun(f"unknown run: {run_id}")
+        return _Header(header)
+
+    def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
+        header = header if isinstance(header, _Header) else _Header(header)
+        return PersistedRun(
+            run_id=header.run_id,
+            user_id=header.user_id,
+            quest_session_id=header.quest_session_id,
+            character_id=header.character_id,
+            chapter_id=header.chapter_id,
+            meeting_context=header.meeting_context,
+            carryover_from_run_id=header.carryover_from_run_id,
+            state_version=header.state_version,
+            assessor_version=header.assessor_version,
+            # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
+            snapshot=snapshot_from_rows(
+                run_id=header.run_id,
+                chapter_id=header.chapter_id,
+                rows=self._rows(conn, header),
+            ),
+        )
+
+    def _rows(self, conn: sa.Connection, header) -> RunRows:
+        run_id = header.run_id
+        aggregate = self._read_one(
+            conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id
+        )
+        if aggregate is None:
+            # create_run이 언제나 함께 넣는다 — 없으면 재수화가 아니라 데이터 결손이다.
+            raise SplitRepositoryError(f"run has no aggregate row: {run_id}")
+        return RunRows(
+            dialogue_turns=self._read(
+                conn,
+                schema.dialogue_turns,
+                _DIALOGUE_COLUMNS,
+                run_id,
+                order=(schema.dialogue_turns.c.turn_no, schema.dialogue_turns.c.route),
+            ),
+            turn_assessments=self._read(
+                conn,
+                schema.turn_assessments,
+                _ASSESSMENT_COLUMNS,
+                run_id,
+                order=(schema.turn_assessments.c.turn_no,),
+            ),
+            relationship_events=self._read(
+                conn,
+                schema.relationship_events,
+                _RELATIONSHIP_COLUMNS,
+                run_id,
+                order=(
+                    schema.relationship_events.c.turn_no,
+                    schema.relationship_events.c.seq,
+                ),
+            ),
+            topic_events=self._read(
+                conn,
+                schema.topic_events,
+                _TOPIC_COLUMNS,
+                run_id,
+                order=(schema.topic_events.c.turn_no, schema.topic_events.c.seq),
+            ),
+            objective_events=self._read(
+                conn,
+                schema.objective_events,
+                _OBJECTIVE_COLUMNS,
+                run_id,
+                order=(schema.objective_events.c.seq,),
+            ),
+            aggregate=aggregate,
+            final_proposal=self._read_one(
+                conn, schema.final_proposals, _FINAL_PROPOSAL_COLUMNS, run_id
+            ),
+            settlement=self._read_one(
+                conn, schema.settlements, _SETTLEMENT_COLUMNS, run_id
+            ),
+            run_fields={name: getattr(header.row, name) for name in _RUN_FIELD_COLUMNS},
+        )
+
+    @staticmethod
+    def _read(
+        conn: sa.Connection,
+        table: sa.Table,
+        columns: tuple[str, ...],
+        run_id: str,
+        *,
+        order: tuple,
+    ) -> tuple[dict, ...]:
+        rows = conn.execute(
+            sa.select(*(table.c[name] for name in columns))
+            .where(table.c.run_id == run_id)
+            .order_by(*order)
+        ).all()
+        return tuple(dict(zip(columns, row, strict=True)) for row in rows)
+
+    @staticmethod
+    def _read_one(
+        conn: sa.Connection, table: sa.Table, columns: tuple[str, ...], run_id: str
+    ) -> dict | None:
+        row = conn.execute(
+            sa.select(*(table.c[name] for name in columns)).where(table.c.run_id == run_id)
+        ).one_or_none()
+        return None if row is None else dict(zip(columns, row, strict=True))
+
+    # -- 내부: 쓰기 -------------------------------------------------------
+
+    @staticmethod
+    def _initial_run_values(run_fields: Mapping) -> dict:
+        """`create_run`만 세 필드를 한꺼번에 쓴다 — 그 뒤로는 쓰기 분할이 적용된다."""
+
+        values = {name: run_fields[name] for name in _RUN_FIELD_COLUMNS}
+        if run_fields["status"] not in OPEN_STATUSES:
+            values["completed_at"] = sa.func.now()
+        return values
+
+    @staticmethod
+    def _transition_run_values(run_fields: Mapping) -> dict:
+        """전이 경로의 몫: status·current_turn_no(+종결 시각). 커서는 남의 것이다."""
+
+        values = {name: run_fields[name] for name in _TRANSITION_RUN_FIELDS}
+        if run_fields["status"] not in OPEN_STATUSES:
+            values["completed_at"] = sa.func.now()
+        return values
+
+    def _cas(
+        self,
+        conn: sa.Connection,
+        run_id: str,
+        expected_state_version: int,
+        run_fields: Mapping,
+    ) -> int:
+        """run 상태 전이의 낙관 잠금. 여기서 지면 트랜잭션 전체가 롤백된다.
+
+        append보다 **먼저** 실행되는 것이 중요하다 — 같은 턴을 동시에 커밋한 패자가
+        대사 PK 충돌이 아니라 `ConcurrentRunUpdate`로 떨어지도록 run 행 잠금을 여기서 잡는다.
+        """
+
+        updated = conn.execute(
+            sa.update(schema.chapter_runs)
+            .where(
+                schema.chapter_runs.c.id == run_id,
+                schema.chapter_runs.c.state_version == expected_state_version,
+            )
+            .values(
+                state_version=schema.chapter_runs.c.state_version + 1,
+                **self._transition_run_values(run_fields),
+            )
+        )
+        if updated.rowcount == 0:
+            raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
+        return expected_state_version + 1
+
+    def _transition(
+        self,
+        run_id: str,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
+    ) -> int:
+        before_rows = snapshot_to_rows(before)
+        after_rows = snapshot_to_rows(after)
+        plan = _added_rows(before_rows, after_rows)
+
+        if client_message_id is not None and len(plan["dialogue_turns"]) != 1:
+            raise SplitRepositoryError(
+                "a client_message_id needs exactly one added dialogue turn"
+            )
+
+        with self._engine.begin() as conn:
+            header = self._header(conn, run_id)
+            version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
+            # 키 중복은 `uq_dialogue_turns_client_msg`가 잡는다 — `_append`가 IntegrityError를
+            # `SplitRepositoryError`로 바꾸고, 트랜잭션째 롤백되므로 완료도 함께 취소된다.
+            self._append(
+                conn,
+                run_id,
+                plan,
+                assessor_version=header.assessor_version,
+                client_message_id=client_message_id,
+            )
+            # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
+            self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            return version
+
+    @staticmethod
+    def _append(
+        conn: sa.Connection,
+        run_id: str,
+        plan: Mapping[str, list[dict]],
+        *,
+        assessor_version: str,
+        client_message_id: str | None = None,
+    ) -> None:
+        for name, table, _key_of in _APPEND_TABLES:
+            added = plan[name]
+            if not added:
+                continue
+            params = [dict(row, run_id=run_id) for row in added]
+            if name == "turn_assessments":
+                for row in params:
+                    row["assessor_version"] = assessor_version
+            if name == "dialogue_turns":
+                for row in params:
+                    row["client_message_id"] = client_message_id
+            try:
+                conn.execute(sa.insert(table), params)
+            except IntegrityError as error:
+                raise SplitRepositoryError(
+                    f"{name} rejected the appended rows: {_constraint_name(error)}"
+                ) from error
+
+    @staticmethod
+    def _insert_singletons(
+        conn: sa.Connection, run_id: str, *, before: RunRows, after: RunRows
+    ) -> None:
+        """`final_proposals`/`settlements`는 "없다가 생길 때"만 INSERT한다(append-only)."""
+
+        for name, table in (
+            ("final_proposal", schema.final_proposals),
+            ("settlement", schema.settlements),
+        ):
+            row = getattr(after, name)
+            if row is None or getattr(before, name) is not None:
+                continue
+            try:
+                conn.execute(sa.insert(table).values(run_id=run_id, **row))
+            except IntegrityError as error:
+                raise SplitRepositoryError(f"{name} already exists for {run_id}") from error
+
+    @staticmethod
+    def _enqueue(conn: sa.Connection, run_id: str, turn_no: int) -> None:
+        try:
+            conn.execute(
+                sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no)
+            )
+        except IntegrityError as error:
+            raise SplitRepositoryError(
+                f"assessment job already exists: {run_id} turn {turn_no}"
+            ) from error
+
+
+class _Header:
+    """`_header_query()` 한 행의 얇은 래퍼 — assessor pin 파생만 얹는다."""
+
+    __slots__ = ("row",)
+
+    def __init__(self, row) -> None:
+        self.row = row
+
+    def __getattr__(self, name: str):
+        return getattr(self.row, name)
+
+    @property
+    def assessor_version(self) -> str:
+        return _assessor_version(self.row.prompt_versions)
+
+
+_EMPTY_ROWS = RunRows(
+    dialogue_turns=(),
+    turn_assessments=(),
+    relationship_events=(),
+    topic_events=(),
+    objective_events=(),
+    aggregate={},
+    final_proposal=None,
+    settlement=None,
+    run_fields={},
+)
+
+
+__all__ = ["PostgresSplitRunRepository"]

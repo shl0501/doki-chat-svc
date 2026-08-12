@@ -1,0 +1,864 @@
+"""태스크 7 — assessment outbox 워커와 final barrier.
+
+전부 in-memory adapter + 스크립트된 pipeline 더블이다(실 provider 호출 금지 규율).
+마지막 `@pg` 스모크 하나만 PostgreSQL adapter로 같은 흐름을 실제 `SKIP LOCKED` 경로에서 돈다.
+
+`ScriptedPipeline`은 **호출 순서**로 스크립트를 소비하므로 out-of-order 처리를 검증할 수
+없다 — 그래서 이 파일은 사용자 발화를 키로 대사·assessment를 돌려주는 `TurnKeyedPipeline`을
+쓴다. 워커가 턴 2를 먼저 집어도 그 턴의 assessment가 나온다.
+
+시계는 두 개다. 저장소(잡 backoff·lease)는 주입된 `FakeClock`을 쓰고, store의 barrier는
+실제 벽시계를 쓴다(폴링 간격 0.25초). 그래서 backoff/lease 테스트는 시간을 전진시켜 즉시
+끝나고, barrier 테스트만 실제로 0.3~0.5초를 기다린다.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.adapters.storage.split_in_memory import (
+    InMemorySplitRunRepository,
+)
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    DEFAULT_POC_USER_ID,
+    PocFinalBarrierTimeout,
+    PocRunStore,
+)
+from relationship_quest_chat.ports.split_run_repository import ConflictingAssessment
+from tests.test_poc_live_generation import (
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    assessment_stage_failure,
+    musical_preference_disclosed,
+    option_selected,
+    simple_assessment,
+)
+
+_MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
+_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
+_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
+
+# 4턴이면 ch1 PASS 조건(positive meaningful >= 4, distinct reasons >= 2, 3턴째 대사의
+# CHARACTER_PREFERENCE_DISCLOSED:MUSICAL)을 정확히 채운다 —
+# `tests/test_poc_store_persistence.py`의 PASS 스크립트와 같은 구성이다.
+_TURNS: tuple[tuple[str, str], ...] = (
+    ("안녕하세요, 만나서 반가워요.", "아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
+    ("저는 조용한 카페에서 책 읽는 걸 즐겨요.", "음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
+    ("요즘 공연은 자주 보시는 편인가요?", _MUSICAL_LINE),
+    ("저는 주말마다 이 근처를 산책해요.", "그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
+)
+
+
+class FakeClock:
+    """저장소에 주입하는 벽시계 대역 — 잡 backoff와 lease 만료를 결정론적으로 만든다."""
+
+    def __init__(self, now: float = 1_700_000_000.0) -> None:
+        self._now = now
+
+    def __call__(self) -> float:
+        return self._now
+
+    def advance(self, seconds: float) -> None:
+        self._now += seconds
+
+
+class TurnKeyedPipeline:
+    """`SplitModelPipeline` 모양 더블 — 스크립트를 **순서**가 아니라 사용자 발화로 찾는다."""
+
+    def __init__(
+        self,
+        *,
+        dialogue: dict[str, str] | None = None,
+        assessments: dict[str, object] | None = None,
+        final_dialogue: str = _FINAL_LINE,
+        assess_error: BaseException | None = None,
+    ) -> None:
+        self._dialogue = dialogue or {user: line for user, line in _TURNS}
+        self._assessments = assessments or _default_assessments()
+        self._final_dialogue = final_dialogue
+        self._assess_error = assess_error
+        self.assess_calls: list[object] = []
+        self.dialogue_calls: list[object] = []
+        self.dialogue_kwargs: list[dict[str, object]] = []
+        self.final_calls: list[object] = []
+
+    def generate_dialogue(self, *, persona, prompt_input, **kwargs):
+        self.dialogue_calls.append(prompt_input)
+        self.dialogue_kwargs.append(kwargs)
+        return StubDialogue(self._dialogue[prompt_input.current_user_message])
+
+    def assess_turn(self, *, persona, prompt_input, **kwargs):
+        self.assess_calls.append(prompt_input)
+        if self._assess_error is not None:
+            raise self._assess_error
+        return StubAssessment(self._assessments[prompt_input.current_user_message])
+
+    def generate_final_dialogue(self, *, persona, prompt_input, **kwargs):
+        self.final_calls.append(prompt_input)
+        return StubDialogue(self._final_dialogue)
+
+
+def _default_assessments() -> dict[str, object]:
+    users = [user for user, _ in _TURNS]
+    return {
+        users[0]: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY),
+        users[1]: simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
+        users[2]: simple_assessment(
+            "RESPECTFUL_CURIOSITY",
+            RelationshipAxis.FAMILIARITY,
+            topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
+        ),
+        users[3]: simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
+    }
+
+
+def _store(
+    repository,
+    pipeline: TurnKeyedPipeline,
+    *,
+    final_barrier_timeout_seconds: float = 5.0,
+) -> PocRunStore:
+    return PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        repository=repository,
+        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
+        final_barrier_timeout_seconds=final_barrier_timeout_seconds,
+    )
+
+
+def _worker(
+    repository,
+    pipeline: TurnKeyedPipeline,
+    *,
+    config: WorkerConfig | None = None,
+    clock=time.time,
+) -> AssessmentWorker:
+    return AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        config=config or WorkerConfig(),
+        clock=clock,
+    )
+
+
+def _open_run(store: PocRunStore) -> str:
+    created = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    return created["runId"]
+
+
+def _send_turns(store: PocRunStore, run_id: str, count: int) -> dict:
+    dto: dict = {}
+    for user_message, _ in _TURNS[:count]:
+        dto = store.send_message(run_id, user_message)
+    return dto
+
+
+def test_enqueue_mode_returns_before_assessment() -> None:
+    """대사는 즉시 돌려주고 assessment는 잡으로만 남는다 — 커서도 반응도 없다."""
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+
+    dto = store.send_message(run_id, _TURNS[0][0])
+
+    assert dto["characterDialogue"] == _TURNS[0][1]
+    # assessment가 안 돌았으므로 이번 턴의 반응은 존재하지 않는다(추정 금지).
+    assert "reaction" not in dto
+    assert dto["debug"]["assessedThroughTurn"] == 0
+    assert dto["debug"]["pendingAssessmentTurns"] == [1]
+    assert dto["relationship"]["axes"] == store.get(run_id)["relationship"]["axes"]
+    # 인라인 모드였다면 여기서 assessor가 불렸다.
+    assert pipeline.assess_calls == []
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_run_once_processes_job_and_projects() -> None:
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    before = store.send_message(run_id, _TURNS[0][0])["relationship"]["axes"]
+
+    processed = _worker(repository, pipeline).run_once()
+
+    assert processed == 1
+    dto = store.get(run_id)
+    assert dto["debug"]["assessedThroughTurn"] == 1
+    assert dto["debug"]["pendingAssessmentTurns"] == []
+    assert dto["relationship"]["axes"]["familiarity"] > before["familiarity"]
+    assert repository.pending_assessment_stats() == (0, 0, None)
+    # 워커는 assessor만 부른다 — 대사는 이미 커밋됐다.
+    assert len(pipeline.assess_calls) == 1
+    assert pipeline.assess_calls[0].character_dialogue == _TURNS[0][1]
+    assert pipeline.assess_calls[0].current_user_message == _TURNS[0][0]
+    # 빌더는 대상 턴 **앞**의 전사만 history로 싣는다(첫 턴이므로 비어 있다).
+    assert pipeline.assess_calls[0].history == ()
+
+
+def test_out_of_order_jobs_project_contiguously() -> None:
+    """턴 2를 먼저 처리해도 커서는 1이 반영될 때까지 전진하지 않는다."""
+
+    clock = FakeClock()
+    repository = InMemorySplitRunRepository(clock=clock)
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 2)
+
+    # claim 순서 조작: 두 잡을 직접 집었다가 역순으로 풀어 준다(모킹 아님, 포트 호출).
+    claimed = repository.claim_assessment_jobs(batch=2, lease_seconds=120.0)
+    assert [job.turn_no for job in claimed] == [1, 2]
+    repository.fail_assessment_job(run_id, 1, retry_delay_seconds=60.0)  # 1은 나중에
+    repository.fail_assessment_job(run_id, 2, retry_delay_seconds=0.0)  # 2가 먼저
+
+    worker = _worker(repository, pipeline)
+    assert worker.run_once() == 1
+    assert pipeline.assess_calls[0].current_user_message == _TURNS[1][0]
+    dto = store.get(run_id)
+    # 턴 2의 assessment는 저장됐지만 1이 없으므로 커서는 그대로다.
+    assert dto["debug"]["assessedThroughTurn"] == 0
+    assert dto["debug"]["pendingAssessmentTurns"] == [1, 2]
+
+    clock.advance(61.0)
+    assert worker.run_once() == 1
+    dto = store.get(run_id)
+    # 1이 도착하는 순간 1→2가 한 번에, 순서대로 반영된다.
+    assert dto["debug"]["assessedThroughTurn"] == 2
+    assert dto["debug"]["pendingAssessmentTurns"] == []
+    assert len(pipeline.assess_calls) == 2
+
+
+class _RacingRepository:
+    """포트 위임 래퍼 — `record_assessment` 첫 호출에 경합을 끼워 넣는다.
+
+    모킹이 아니라 **실제 저장소 두 개의 순서를 고정하는 장치**다. `on_first_record`는
+    다른 워커가 먼저 쓰는 순간을, `record_error`는 그 결과로 돌아오는 거부를 재현한다.
+    `fail_assessment_job` 호출을 기록하는 이유는 attempts가 늘었는지를 사설 필드가 아니라
+    포트 호출로 보기 위해서다(CAS 재시도는 attempts를 늘리지 않아야 한다).
+    """
+
+    def __init__(self, inner, *, on_first_record=None, record_error=None) -> None:
+        self._inner = inner
+        self._on_first_record = on_first_record
+        self._record_error = record_error
+        self.record_calls = 0
+        self.failed_jobs: list[tuple[str, int, float | None]] = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def record_assessment(self, run_id, *, turn_no, before, after):
+        self.record_calls += 1
+        if self.record_calls == 1:
+            if self._record_error is not None:
+                raise self._record_error
+            if self._on_first_record is not None:
+                self._on_first_record()
+        return self._inner.record_assessment(
+            run_id, turn_no=turn_no, before=before, after=after
+        )
+
+    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds):
+        self.failed_jobs.append((run_id, turn_no, retry_delay_seconds))
+        return self._inner.fail_assessment_job(
+            run_id, turn_no, retry_delay_seconds=retry_delay_seconds
+        )
+
+
+def _record_directly(repository, run_id: str, turn_no: int, user_message: str) -> None:
+    """다른 워커가 이미 이 턴을 기록한 상태를 만든다(파이프라인과 같은 assessment)."""
+
+    runtime = SplitChapterRuntime()
+    before = repository.load_run(run_id).snapshot
+    after = runtime.submit_assessment(
+        before, turn_no=turn_no, assessment=_default_assessments()[user_message]
+    )
+    repository.record_assessment(run_id, turn_no=turn_no, before=before, after=after)
+
+
+def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
+    """중복 배달: 이미 저장된 턴이면 다시 쓰지 않고 잡만 닫는다."""
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    _record_directly(inner, run_id, 1, _TURNS[0][0])
+
+    repository = _RacingRepository(inner)
+    assert _worker(repository, pipeline).run_once() == 1
+
+    # 재기록도 실패 처리도 없다 — 잡은 DONE이고 커서는 먼저 쓴 쪽 그대로다.
+    assert repository.record_calls == 0
+    assert repository.failed_jobs == []
+    assert inner.pending_assessment_stats() == (0, 0, None)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 1
+
+
+def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
+    """같은 멱등 키에 다른 payload — 다시 불러도 통과할 수 없으므로 즉시 FAILED."""
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    repository = _RacingRepository(
+        inner, record_error=ConflictingAssessment("different payload for turn 1")
+    )
+    assert _worker(repository, pipeline).run_once() == 1
+
+    assert repository.failed_jobs == [(run_id, 1, None)]
+    assert inner.pending_assessment_stats() == (0, 1, None)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+
+
+def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
+    """CAS 재시도 경로: 인접 턴을 든 워커가 먼저 써도 이 턴은 유실되지 않는다.
+
+    수정 전에는 이 상황에서 CAS가 통과해 턴 2가 durable한 채 영원히 미투영으로 남았다.
+    지금은 거부 → 재로드 → 재투영이라, 두 턴이 한꺼번에 반영된다.
+    """
+
+    inner = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 2)
+
+    repository = _RacingRepository(
+        inner,
+        # 워커 B가 턴 2를 먼저 쓴다 — 제출만 저장되고 커서는 그대로다.
+        on_first_record=lambda: _record_directly(inner, run_id, 2, _TURNS[1][0]),
+    )
+    # batch=1이면 이 워커는 FIFO 선두인 턴 1만 집는다(워커 A 역할).
+    worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=1))
+    assert worker.run_once() == 1
+
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 2
+    assert store.get(run_id)["debug"]["pendingAssessmentTurns"] == []
+    # 거부 1회 + 새 스냅샷 위 재기록 1회. provider는 다시 부르지 않았고 attempts도 그대로다.
+    assert repository.record_calls == 2
+    assert len(pipeline.assess_calls) == 1
+    assert repository.failed_jobs == []
+    # 턴 1의 잡만 DONE이다(턴 2의 잡은 이 워커가 집지 않았다).
+    assert inner.pending_assessment_stats()[:2] == (1, 0)
+
+
+def test_failed_assessment_backoff_then_failed() -> None:
+    """반복 실패는 backoff 재시도 뒤 FAILED — run은 barrier에서 멈추고 조용히 지나가지 않는다."""
+
+    clock = FakeClock()
+    repository = InMemorySplitRunRepository(clock=clock)
+    pipeline = TurnKeyedPipeline(assess_error=assessment_stage_failure())
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    worker = _worker(
+        repository,
+        pipeline,
+        config=WorkerConfig(max_attempts=3, backoff_base_seconds=2.0),
+    )
+
+    assert worker.run_once() == 1  # 1회차 실패 → 2초 뒤 재시도
+    assert worker.run_once() == 0  # backoff 중이라 아무것도 안 집힌다
+    clock.advance(2.0)
+    assert worker.run_once() == 1  # 2회차 실패 → 4초 뒤
+    assert worker.run_once() == 0
+    clock.advance(3.0)
+    assert worker.run_once() == 0  # 아직 backoff(4초) 중
+    clock.advance(1.0)
+    assert worker.run_once() == 1  # 3회차 = max_attempts → FAILED
+
+    assert worker.run_once() == 0
+    assert len(pipeline.assess_calls) == 3
+    # FAILED 잡은 더 이상 PENDING이 아니고, 그 턴은 영원히 미반영으로 남는다.
+    # 대기 집계는 0이지만 FAILED 건수로 남아 운영 신호가 사라지지 않는다.
+    assert repository.pending_assessment_stats() == (0, 1, None)
+    dto = store.get(run_id)
+    assert dto["debug"]["assessedThroughTurn"] == 0
+    assert dto["debug"]["pendingAssessmentTurns"] == [1]
+
+
+def test_final_barrier_waits_then_settles() -> None:
+    """제안 시 미처리 잡이 남아 있으면 워커가 비울 때까지 기다렸다가 정산한다."""
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline, final_barrier_timeout_seconds=10.0)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 4)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+
+    worker = _worker(repository, pipeline)
+    started = threading.Event()
+
+    def drain() -> None:
+        started.set()
+        time.sleep(0.3)  # barrier가 실제로 기다리도록 늦게 시작한다
+        worker.run_once()
+
+    thread = threading.Thread(target=drain, name="test-worker")
+    thread.start()
+    started.wait(timeout=5.0)
+    elapsed_at_start = time.monotonic()
+    dto = store.send_message(run_id, _PROPOSAL)
+    waited = time.monotonic() - elapsed_at_start
+    thread.join(timeout=10.0)
+
+    assert waited >= 0.3
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["characterDialogue"] == _FINAL_LINE
+    assert dto["debug"]["assessedThroughTurn"] == 4
+    assert store.get(run_id)["settlement"]["metrics"]["prerequisiteSatisfied"] is True
+
+
+def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
+    """워커가 없으면 정산하지 않고 재시도 가능한 timeout — 재요청은 barrier부터 재개한다."""
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 4)
+
+    with pytest.raises(PocFinalBarrierTimeout):
+        store.send_message(run_id, _PROPOSAL)
+
+    stranded = store.get(run_id)
+    # 추정 state로 PASS시키지 않는다 — RESOLVING을 유지한 채 정산은 미완이다.
+    assert stranded["chapter"]["status"] == ChapterStatus.RESOLVING.value
+    assert stranded["settlement"] is None
+    assert pipeline.final_calls == []
+
+    _worker(repository, pipeline).run_once()
+    # 재요청은 어떤 메시지든 상관없이 barrier 뒤부터 재개한다(제안은 다시 소비되지 않는다).
+    resumed = store.send_message(run_id, "아직 거기 계세요?")
+
+    assert resumed["settlement"]["outcome"] == "PASS"
+    assert resumed["chapter"]["status"] == "COMPLETED"
+    assert resumed["characterDialogue"] == _FINAL_LINE
+
+
+def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
+    """15턴 무제안 경로도 barrier 뒤에 정산한다 — 그리고 timeout은 복구 갈래로 이어진다.
+
+    이 경로가 인라인 모드의 파생 복구(`pending_no_proposal_settlement`)와 enqueue 모드의
+    barrier가 만나는 지점이다: 15번째 턴에서 워커가 못 따라오면 RESOLVING·미정산으로 남고,
+    다음 메시지가 그 상태를 그대로 이어받아 barrier부터 재개한다.
+    """
+
+    turns = tuple(
+        (f"{index}번째 이야기를 들려드릴게요.", f"{index}번째 대답이에요.")
+        for index in range(1, 16)
+    )
+    pipeline = TurnKeyedPipeline(
+        dialogue={user: line for user, line in turns},
+        assessments={
+            user: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            for user, _ in turns
+        },
+    )
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
+    run_id = _open_run(store)
+    for user_message, _ in turns[:14]:
+        store.send_message(run_id, user_message)
+
+    worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=16))
+    with pytest.raises(PocFinalBarrierTimeout):
+        store.send_message(run_id, turns[14][0])  # 15번째 턴 — 잡이 아직 안 돌았다
+
+    stranded = store.get(run_id)
+    assert stranded["chapter"]["status"] == ChapterStatus.RESOLVING.value
+    assert stranded["settlement"] is None
+    assert stranded["turn"]["used"] == 15  # 대사는 커밋됐다(턴은 소비됐다)
+
+    worker.run_once()
+    resumed = store.send_message(run_id, "그러면 오늘은 여기까지 할까요?")
+
+    assert resumed["chapter"]["status"] == "COMPLETED"
+    assert resumed["settlement"]["outcome"] == "HOLD"
+    assert "HOLD_NO_USER_PROPOSAL" in resumed["settlement"]["reasonCodes"]
+    assert resumed["debug"]["assessedThroughTurn"] == 15
+
+
+class _BarrierTimeoutStore:
+    """`send_message`가 barrier timeout만 던지는 최소 store 더블(app 매핑 전용)."""
+
+    def __init__(self, *, turn_unchanged: bool = False) -> None:
+        self._turn_unchanged = turn_unchanged
+
+    def send_message(
+        self,
+        run_id: str,
+        user_message: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_message_id: str | None = None,
+    ) -> dict:
+        raise PocFinalBarrierTimeout(
+            run_id=run_id,
+            cutoff_turn=4,
+            assessed_through_turn=2,
+            waited_seconds=10.0,
+            turn_unchanged=self._turn_unchanged,
+        )
+
+
+def test_final_barrier_timeout_maps_to_503(monkeypatch) -> None:
+    monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore())
+    client = TestClient(app_module.app)
+
+    response = client.post("/v1/runs/run_x/messages", json={"userMessage": _PROPOSAL})
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "FINAL_BARRIER_TIMEOUT",
+        "retryable": True,
+        "turnUnchanged": False,
+    }
+
+
+def test_worker_crash_lease_recovery() -> None:
+    """죽은 워커의 lease는 스윕이 회수하고 다른 워커가 같은 잡을 집는다."""
+
+    clock = FakeClock()
+    repository = InMemorySplitRunRepository(clock=clock)
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    # 워커 A가 잡을 집고 죽었다(complete/fail 없이 방치).
+    crashed = repository.claim_assessment_jobs(batch=1, lease_seconds=120.0)
+    assert [job.turn_no for job in crashed] == [1]
+
+    worker_b = _worker(repository, pipeline, config=WorkerConfig(lease_seconds=120.0))
+    assert worker_b.run_once() == 0  # lease가 살아 있는 동안은 아무도 못 집는다
+
+    clock.advance(121.0)
+    assert worker_b.run_once() == 1  # 스윕이 회수 → 재claim → 처리
+
+    dto = store.get(run_id)
+    assert dto["debug"]["assessedThroughTurn"] == 1
+    # 임대 회수는 실패가 아니다 — attempts는 늘지 않았다.
+    assert repository.pending_assessment_stats() == (0, 0, None)
+
+
+# ---------------------------------------------------------------------------
+# beat barrier — ch2 `SHOW_BEGINS`(트리거 5턴, 선택 창 1~4턴)
+# ---------------------------------------------------------------------------
+
+_CH2_SELECTION_TURN = "저는 유리 도시가 더 끌려요."
+_CH2_MESSAGES = (
+    "오늘 공연 정말 기대돼요.",
+    "여기 로비도 예쁘네요.",
+    _CH2_SELECTION_TURN,
+    "표는 제가 미리 받아 뒀어요.",
+    "이제 곧 시작하겠네요.",
+)
+
+
+def _ch2_pipeline() -> TurnKeyedPipeline:
+    """3턴째 사용자 발화가 `유리 도시`(기본값 아닌 후보)를 고르는 ch2 스크립트."""
+
+    assessments = {
+        message: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+        for message in _CH2_MESSAGES
+    }
+    assessments[_CH2_SELECTION_TURN] = simple_assessment(
+        "RESPECTFUL_CURIOSITY",
+        RelationshipAxis.FAMILIARITY,
+        # OPTION_SELECTED의 evidence는 **사용자 발화**의 부분문자열이어야 한다.
+        topics=(option_selected("glass-city", "유리 도시"),),
+    )
+    return TurnKeyedPipeline(
+        dialogue={
+            message: f"{index}번째 대답이에요."
+            for index, message in enumerate(_CH2_MESSAGES)
+        },
+        assessments=assessments,
+    )
+
+
+def _ch2_store(repository, pipeline, *, final_barrier_timeout_seconds: float):
+    return PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(
+            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
+        ),
+        repository=repository,
+        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
+        final_barrier_timeout_seconds=final_barrier_timeout_seconds,
+    )
+
+
+def test_beat_barrier_waits_for_the_selection_window() -> None:
+    """트리거 턴은 선택 창이 project될 때까지 기다린다 — 늦은 선택도 존중된다.
+
+    `resolve_beat`는 pin-once·forward-only라서 밀린 projection 위에서 고정해 버리면
+    사용자의 선택이 영구히 버려진다. enqueue 모드에서 이건 드문 경합이 아니라 기본값이다
+    (창은 4턴에 닫히고 트리거는 5턴, assessor는 2~4초).
+    """
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = _ch2_pipeline()
+    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=10.0)
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(
+            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
+        ),
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
+    )["runId"]
+    for message in _CH2_MESSAGES[:4]:
+        store.send_message(run_id, message)
+    # 선택이 실린 3턴 잡이 아직 안 돌았다 — 지금 고정하면 DEFAULT_PICK이다.
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+
+    started = threading.Event()
+
+    def drain() -> None:
+        started.set()
+        time.sleep(0.3)
+        worker.run_once()
+
+    thread = threading.Thread(target=drain, name="test-beat-worker")
+    thread.start()
+    started.wait(timeout=5.0)
+    store.send_message(run_id, _CH2_MESSAGES[4])  # 트리거 턴
+    thread.join(timeout=10.0)
+
+    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
+    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
+    # 앞선 4턴은 beat 턴이 아니다.
+    for kwargs in pipeline.dialogue_kwargs[:4]:
+        assert kwargs["beat_variant"] is None
+
+
+def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
+    """워커가 없으면 beat을 고정하지 않고 턴도 소비하지 않는다 — 같은 메시지를 다시 보내면 된다."""
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    pipeline = _ch2_pipeline()
+    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=0.5)
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(
+            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
+        ),
+    )
+    run_id = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
+    )["runId"]
+    for message in _CH2_MESSAGES[:4]:
+        store.send_message(run_id, message)
+
+    with pytest.raises(PocFinalBarrierTimeout) as raised:
+        store.send_message(run_id, _CH2_MESSAGES[4])
+
+    assert raised.value.turn_unchanged is True
+    stranded = repository.load_run(run_id).snapshot
+    # 고정은 되돌릴 수 없으므로 아예 하지 않는다.
+    assert stranded.beat_resolutions == ()
+    assert len(stranded.dialogue_turns) == 4  # 턴도 소비되지 않았다
+    assert len(pipeline.dialogue_kwargs) == 4  # 대사 생성조차 하지 않았다
+
+    worker.run_once()
+    store.send_message(run_id, _CH2_MESSAGES[4])  # 같은 메시지 재전송
+
+    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
+    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
+    assert store.get(run_id)["turn"]["used"] == 5
+
+
+def test_beat_barrier_timeout_maps_to_503_with_turn_unchanged(monkeypatch) -> None:
+    monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore(turn_unchanged=True))
+    client = TestClient(app_module.app)
+
+    response = client.post("/v1/runs/run_x/messages", json={"userMessage": "이제 곧 시작하겠네요."})
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "FINAL_BARRIER_TIMEOUT",
+        "retryable": True,
+        "turnUnchanged": True,
+    }
+
+
+def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
+    """워커도 계보를 복원한다 — ch2 assessment 프롬프트에 ch1 전사가 실려야 한다.
+
+    store의 재수화(`_rehydrate`)와 달리 워커에는 프로세스-로컬 캐시가 없으므로, 계보는
+    매번 저장소에서 다시 걷는다. 그 경로가 실제로 도는지는 ch2 assessor 입력으로만
+    확인할 수 있다.
+    """
+
+    repository = InMemorySplitRunRepository(clock=FakeClock())
+    ch1_pipeline = TurnKeyedPipeline()
+    ch2_pipeline = TurnKeyedPipeline(
+        dialogue={"오늘 공연 정말 좋았어요.": "저도요. 2막이 특히 좋았어요."},
+        assessments={
+            "오늘 공연 정말 좋았어요.": simple_assessment(
+                "THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST
+            )
+        },
+    )
+    by_chapter = {
+        "FIRST_MEETING_CAFE": ch1_pipeline,
+        "FIRST_DATE_MUSICAL": ch2_pipeline,
+    }
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
+        repository=repository,
+        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
+        final_barrier_timeout_seconds=5.0,
+    )
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
+    )
+
+    ch1_run_id = _open_run(store)
+    _send_turns(store, ch1_run_id, 4)
+    assert worker.run_once() == 4
+    assert store.send_message(ch1_run_id, _PROPOSAL)["settlement"]["outcome"] == "PASS"
+
+    ch2 = store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_DATE_MUSICAL",
+        carryover_from_run_id=ch1_run_id,
+    )
+    store.send_message(ch2["runId"], "오늘 공연 정말 좋았어요.")
+    assert worker.run_once() == 1
+
+    prior = ch2_pipeline.assess_calls[0].prior_chapter_transcripts
+    assert [archive.chapter_id for archive in prior] == ["FIRST_MEETING_CAFE"]
+    assert prior[0].messages[-1].content == _FINAL_LINE
+    assert store.get(ch2["runId"])["debug"]["assessedThroughTurn"] == 1
+
+
+def test_enqueue_mode_requires_database_url(monkeypatch) -> None:
+    """인라인으로 조용히 강등하지 않는다 — 잘못된 배선은 기동 시 죽는다."""
+
+    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+
+    with pytest.raises(RuntimeError, match="RQC_DATABASE_URL"):
+        app_module._build_default_store()
+
+
+@pytest.mark.pg
+def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
+    """종단 스모크 — 실제 `FOR UPDATE SKIP LOCKED` claim 경로로 4턴 → 제안 → barrier → PASS.
+
+    브리프의 "3턴"을 4턴으로 읽는다: ch1 정산은 positive meaningful turn 4개를 요구하므로
+    3턴으로는 PASS가 성립할 수 없다. 이 테스트가 고정하려는 것은 턴 수가 아니라 잡 등록 →
+    워커 스레드 처리 → barrier → PASS completion 경로 전체다.
+    """
+
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+
+    repository = PostgresSplitRunRepository(pg_clean)
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline, final_barrier_timeout_seconds=20.0)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 4)
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+    assert repository.pending_assessment_stats()[0] == 4
+
+    worker = _worker(repository, pipeline)
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=worker.run_forever, kwargs={"stop": stop}, name="test-pg-worker"
+    )
+    thread.start()
+    try:
+        dto = store.send_message(run_id, _PROPOSAL)
+    finally:
+        stop.set()
+        thread.join(timeout=10.0)
+
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert dto["chapter"]["status"] == "COMPLETED"
+    assert dto["debug"]["assessedThroughTurn"] == 4
+    assert repository.pending_assessment_stats() == (0, 0, None)
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("iteration", range(4))
+def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
+    pg_clean, iteration: int
+) -> None:
+    """워커 두 개가 인접 턴을 동시에 처리해도 좌초가 남지 않는다.
+
+    수정 전 결함의 실제 형태다 — 제출-only 기록은 커서를 옮기지 않으므로 커서 CAS만으로는
+    낡은 스냅샷의 투영을 막지 못했고, 뒤 턴이 durable한 채 영원히 미투영으로 남았다.
+    스케줄링에 의존하는 경합이라 몇 번 반복해서 돌린다.
+    """
+
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+
+    repository = PostgresSplitRunRepository(pg_clean)
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    _send_turns(store, run_id, 2)
+    assert repository.pending_assessment_stats()[:2] == (2, 0)
+
+    # batch=1이면 두 워커가 `SKIP LOCKED`로 서로 다른 턴을 하나씩 집는다.
+    config = WorkerConfig(batch_size=1)
+    workers = [_worker(repository, pipeline, config=config) for _ in range(2)]
+    start = threading.Barrier(len(workers))
+    errors: list[BaseException] = []
+
+    def drive(worker) -> None:
+        try:
+            start.wait(timeout=5.0)
+            worker.run_once()
+        except BaseException as exc:  # noqa: BLE001 - 스레드 실패를 본 스레드로 옮긴다
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=drive, args=(worker,), name=f"test-pg-worker-{i}")
+        for i, worker in enumerate(workers)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20.0)
+        assert not thread.is_alive()
+    assert errors == []
+
+    snapshot = repository.load_run(run_id).snapshot
+    assert snapshot.assessed_through_turn == 2
+    assert {s.turn_no for s in snapshot.assessment_submissions} == {1, 2}
+    # 저장됐는데 투영되지 않은 제출이 없다 = wedge 없음.
+    assert all(
+        s.turn_no <= snapshot.assessed_through_turn
+        for s in snapshot.assessment_submissions
+    )
+    assert repository.pending_assessment_stats() == (0, 0, None)
