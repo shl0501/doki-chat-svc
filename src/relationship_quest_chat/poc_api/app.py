@@ -40,7 +40,10 @@ from relationship_quest_chat.poc_api.service import (
     PocRunStore,
     default_content_source,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_registry import (
+    ContentDefinitionSource,
+    ContentSourceError,
+)
 
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
@@ -158,6 +161,31 @@ def _resolve_user(x_user_id: str | None) -> str:
 def health() -> dict[str, str]:
     # No `X-User-Id`: a liveness probe touches no run and has no owner.
     return {"status": "ok"}
+
+
+@app.get("/v1/characters")
+def list_characters() -> list[dict[str, Any]]:
+    """콘텐츠(quest) × 코드(챕터 모듈)로 조립한 캐릭터·챕터 카탈로그.
+
+    `X-User-Id`를 읽지 않는다 — 카탈로그는 소유자별 상태가 아니라 발행된 콘텐츠다.
+    `_store.list_characters()`는 요청 시점에 pointer를 조회하므로 publish 직후
+    서버 재시작 없이 새 캐릭터가 나타난다(§7.3).
+    """
+
+    try:
+        return _store.list_characters()
+    except (ContentSourceError, ValueError) as exc:
+        # 해석 실패한 캐릭터만 빼고 부분 목록을 주지 않는다(§10.1). publish 검증을
+        # 통과한 상태에서는 불가능한 조건이라, 조용한 부분 성공은 운영에서 원인
+        # 없는 "캐릭터가 사라짐"으로만 관측된다. `ValueError`는 `UnknownChapterModule`·
+        # `QuestSpecError`를 함께 잡는다.
+        raise HTTPException(status_code=500, detail={
+            "error": {
+                "code": "CATALOG_UNRESOLVABLE",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
 
 
 @app.post("/v1/runs")

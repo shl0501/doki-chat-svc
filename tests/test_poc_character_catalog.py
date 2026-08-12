@@ -83,3 +83,138 @@ def test_catalog_chapter_meta_matches_the_run_dto_strings() -> None:
     assert created["chapter"]["goalSummary"] == chapter["goal"]
     assert created["chapter"]["turnLimit"] == chapter["turnLimit"]
     assert created["chapter"]["entryStage"] == chapter["entryStage"]
+
+
+# --- 라우트 계약 (§10.1, §10.3) ---------------------------------------------
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from relationship_quest_chat.adapters.content.pg_source import (  # noqa: E402
+    PostgresContentSource,
+)
+from relationship_quest_chat.poc_api import app as app_module  # noqa: E402
+from relationship_quest_chat.poc_api.app import _LazyPipelineFactory  # noqa: E402
+from relationship_quest_chat.ports.content_registry import (  # noqa: E402
+    UnknownContentPointer,
+)
+
+
+class _CatalogStubStore:
+    """라우트만 검증하는 `PocRunStore` 모양 더블."""
+
+    def __init__(
+        self,
+        payload: list[dict[str, object]] | None = None,
+        failure: Exception | None = None,
+    ) -> None:
+        self._payload = payload if payload is not None else []
+        self._failure = failure
+
+    def list_characters(self) -> list[dict[str, object]]:
+        if self._failure is not None:
+            raise self._failure
+        return self._payload
+
+
+def test_catalog_route_returns_the_store_payload(monkeypatch) -> None:
+    payload = [
+        {
+            "characterId": "han-seoyun",
+            "name": "한서윤",
+            "tagline": "뮤지컬을 좋아하는 북 디자이너",
+            "chapters": [
+                {
+                    "chapterId": "FIRST_MEETING_CAFE",
+                    "number": 1,
+                    "title": "카페 첫 만남",
+                    "goal": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
+                    "turnLimit": 15,
+                    "entryStage": "STRANGER",
+                    "kernelReady": True,
+                }
+            ],
+        }
+    ]
+    monkeypatch.setattr(app_module, "_store", _CatalogStubStore(payload))
+
+    response = TestClient(app_module.app).get("/v1/characters")
+
+    assert response.status_code == 200
+    assert response.json() == payload
+
+
+def test_catalog_route_fails_loudly_when_content_cannot_be_resolved(monkeypatch) -> None:
+    monkeypatch.setattr(
+        app_module,
+        "_store",
+        _CatalogStubStore(failure=UnknownContentPointer("quest pointer missing: ghost")),
+    )
+
+    response = TestClient(app_module.app).get("/v1/characters")
+
+    assert response.status_code == 500
+    assert response.json()["detail"]["error"]["code"] == "CATALOG_UNRESOLVABLE"
+
+
+def test_catalog_route_never_builds_provider_clients(monkeypatch) -> None:
+    """§10.3 — 카탈로그 응답 경로가 `PocPipelineFactory`를 만들면 안 된다.
+
+    `tests/test_poc_app.py:28`이 고정한 import-시점 불변식의 요청-시점 짝이다.
+    이 라우트가 파이프라인을 건드리면 `GEMINI_API_KEY` 없는 환경에서 카탈로그가
+    503으로 죽는다.
+    """
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    lazy = app_module._LazyPipelineFactory(FileContentSource(REPO / "data"))
+    monkeypatch.setattr(
+        app_module,
+        "_store",
+        PocRunStore(
+            pipeline_factory=lazy,
+            content_source=FileContentSource(REPO / "data"),
+        ),
+    )
+
+    response = TestClient(app_module.app).get("/v1/characters")
+
+    assert response.status_code == 200
+    assert [entry["characterId"] for entry in response.json()] == [
+        "han-seoyun",
+        "wang-dagyeong",
+    ]
+    assert lazy._factory is None
+
+
+@pytest.mark.pg
+def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
+    pg_content_clean, monkeypatch
+) -> None:
+    """§12.3 — 발행 전 상태의 관측 가능한 동작을 고정한다.
+
+    배포 순서(`alembic upgrade head` → `publish` → 서빙, §7.3)를 어겼을 때 운영자가 가장
+    먼저 만나는 화면이다. 카탈로그는 500이 아니라 **빈 목록**이어야 한다 — quest pointer가
+    0개인 것은 해석 실패가 아니라 미발행 상태이기 때문이다(§10.1의 500은 pointer가 있는데
+    가리키는 정의를 못 읽는 경우에만 해당한다). run 생성은 원인을 알아볼 수 있는 메시지로
+    실패해야 한다.
+    """
+
+    store = PocRunStore(
+        pipeline_factory=_LazyPipelineFactory(PostgresContentSource(pg_content_clean)),
+        content_source=PostgresContentSource(pg_content_clean),
+    )
+    monkeypatch.setattr(app_module, "_store", store)
+    client = TestClient(app_module.app)
+
+    assert store.list_characters() == []
+    assert client.get("/v1/characters").json() == []
+
+    created = client.post(
+        "/v1/runs", json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"}
+    )
+
+    assert created.status_code == 404
+    # 브리프 원문은 `created.json()["message"]`이지만 실제 응답 바디는
+    # `create_run`의 KeyError 처리기가 만드는 `{"detail": {"error": {"message": ...}}}`
+    # 포맷이다(§FastAPI HTTPException). 실제 JSON 모양에 맞춰 정정.
+    assert "publish" in created.json()["detail"]["error"]["message"]

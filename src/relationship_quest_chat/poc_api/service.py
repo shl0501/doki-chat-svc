@@ -522,7 +522,10 @@ class PocRunStore:
         try:
             return quest_for_character(self._content_source, character_id)
         except ContentSourceError as exc:
-            raise KeyError(f"unknown characterId: {character_id}") from exc
+            raise KeyError(
+                f"unknown characterId: {character_id} "
+                "(has content been published? run relationship-quest-content publish)"
+            ) from exc
 
     @staticmethod
     def _binding(quest: QuestSpec, chapter_id: str) -> QuestChapterBinding:
