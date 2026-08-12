@@ -262,6 +262,7 @@ class PostgresSplitRunRepository:
                         chapter_id=new_run.chapter_id,
                         meeting_context=new_run.meeting_context,
                         persona_revision=new_run.persona_revision,
+                        content_revisions=dict(new_run.content_revisions),
                         prompt_versions={
                             role: dict(pins)
                             for role, pins in new_run.prompt_versions.items()
@@ -678,6 +679,8 @@ class PostgresSplitRunRepository:
             runs.c.meeting_context,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
+            runs.c.persona_revision,
+            runs.c.content_revisions,
             runs.c.prompt_versions,
             runs.c.status,
             runs.c.current_turn_no,
@@ -710,6 +713,7 @@ class PostgresSplitRunRepository:
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=header.assessor_version,
+            content_revisions=dict(header.content_revisions or {}),
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,

@@ -71,6 +71,10 @@ chapter_runs = sa.Table(
     sa.Column("persona_revision", sa.Text, nullable=False),
     sa.Column("prompt_versions", JSONB, nullable=False),
     sa.Column("model_configs", JSONB, nullable=False),
+    # run이 실제로 해석한 콘텐츠 revision pin (설계 §9.3). 키는 quest / relationship_profile /
+    # chapter_asset이며 persona는 위 `persona_revision` 컬럼이 이미 소유한다. nullable인
+    # 이유는 0002 이전에 만들어진 run 때문이다 — 그런 run은 재수화 때 현행 pointer로 해석한다.
+    sa.Column("content_revisions", JSONB),
     sa.Column("carryover_from_run_id", sa.Text, sa.ForeignKey("chapter_runs.id")),
     sa.Column(
         "started_at",

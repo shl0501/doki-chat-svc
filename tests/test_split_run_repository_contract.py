@@ -79,6 +79,7 @@ def _new_run(
     new_quest_session: bool = True,
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
+    content_revisions: dict[str, str] | None = None,
 ) -> NewRun:
     return NewRun(
         run_id=run_id,
@@ -100,6 +101,7 @@ def _new_run(
             "assessor": "assessor-gemini-3-6-flash-low-v1",
             "final": "final-dialogue-gemini-3-6-flash-minimal-v1",
         },
+        content_revisions=content_revisions if content_revisions is not None else {},
     )
 
 
@@ -1128,3 +1130,40 @@ def test_pending_stats_age_is_monotonic(repository) -> None:
     second = repository.pending_assessment_stats()[2]
     assert first is not None and second is not None
     assert second >= first
+
+
+# ---------------------------------------------------------------------------
+# content revision pin (§9.3)
+# ---------------------------------------------------------------------------
+
+
+def test_content_revisions_pin_round_trips(repository) -> None:
+    """§9.3: pin은 감사용이 아니라 권위다 — 저장한 값이 재수화 경로에서 그대로
+    돌아와야 pointer를 옮겨도 진행 중 run이 흔들리지 않는다."""
+
+    pins = {
+        "quest": "han-seoyun-quest-v1",
+        "relationship_profile": "han-seoyun-first-meeting-r1",
+        "chapter_asset": "first-meeting-cafe-context-v2",
+    }
+    runtime, snapshot = _start("run_pinned", "FIRST_MEETING_CAFE")
+    repository.create_run(
+        _new_run("run_pinned", content_revisions=pins), initial_snapshot=snapshot
+    )
+
+    persisted = repository.load_run("run_pinned", user_id="user_alice")
+
+    assert dict(persisted.content_revisions) == pins
+    assert dict(repository.list_runs(
+        user_id="user_alice", character_id="han-seoyun"
+    )[0].content_revisions) == pins
+
+
+def test_runs_created_without_pins_read_back_empty(repository) -> None:
+    """0002 이전에 만들어진 행(컬럼 NULL)과 같은 모양 — 재수화가 죽지 않고 빈
+    매핑으로 돌아온다. pointer 폴백은 이 값이 비었을 때 서비스가 고른다."""
+
+    runtime, snapshot = _start("run_unpinned", "FIRST_MEETING_CAFE")
+    repository.create_run(_new_run("run_unpinned"), initial_snapshot=snapshot)
+
+    assert dict(repository.load_run("run_unpinned").content_revisions) == {}

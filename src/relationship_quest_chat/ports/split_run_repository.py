@@ -6,7 +6,7 @@ Adapters own the mapping; domain objects never learn about rows.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
@@ -45,6 +45,10 @@ class NewRun:
     persona_revision: str
     prompt_versions: Mapping[str, Mapping[str, str]]   # role → {"version": ..., "hash": ...}
     model_configs: Mapping[str, str]                   # role → model config id
+    # §9.3: 이 run이 해석해 고정한 콘텐츠 revision. 키는 "quest" |
+    # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
+    # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +64,7 @@ class PersistedRun:
     # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
     assessor_version: str
     snapshot: SplitChapterSnapshot
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

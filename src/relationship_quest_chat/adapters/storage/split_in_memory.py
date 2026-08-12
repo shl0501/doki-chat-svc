@@ -97,6 +97,7 @@ class _StoredRun:
     persona_revision: str
     prompt_versions: dict[str, dict[str, str]]
     model_configs: dict[str, str]
+    content_revisions: dict[str, str]
     assessor_version: str
     state_version: int
     dialogue_turns: list[dict]
@@ -277,6 +278,7 @@ class InMemorySplitRunRepository:
                     role: dict(pins) for role, pins in new_run.prompt_versions.items()
                 },
                 model_configs=dict(new_run.model_configs),
+                content_revisions=dict(new_run.content_revisions),
                 assessor_version=assessor_version,
                 state_version=0,
                 dialogue_turns=list(rows.dialogue_turns),
@@ -557,6 +559,7 @@ class InMemorySplitRunRepository:
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,
+            content_revisions=dict(run.content_revisions),
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=run_id, chapter_id=run.chapter_id, rows=run.rows()
