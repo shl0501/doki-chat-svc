@@ -18,6 +18,7 @@ from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
+from relationship_quest_chat.domain.content.resolvers import chapter_assets_for_chapter
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting import split as split_prompting
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -387,8 +388,15 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     """§9.2: run 생성 → 일반 턴 → 정산 → load_run이 콘텐츠 파일 없이 완주한다.
 
     콘텐츠 source는 테스트 셋업에서 한 번 만든 메모리 구현이고, 그 뒤로는 다섯 개
-    파일 로더가 전부 폭발한다. 자산 주입 seam 세 곳(`runtime.start`,
-    `snapshot_from_rows`, 계약 빌더)이 없으면 이 테스트는 반드시 실패한다.
+    파일 로더가 전부 폭발한다. 자산 주입 seam 중 `runtime.start`·`snapshot_from_rows`
+    두 곳은 이 테스트가 없으면 반드시 실패한다.
+
+    **계약 빌더 seam은 여기서 검증되지 않는다.** 이 챕터(`FIRST_MEETING_CAFE`)의
+    `first_meeting_contract`는 `assets` 인자를 받기만 하고 읽지 않으므로(inert) —
+    무엇을 넘겨도 이 테스트는 통과한다. 계약 빌더가 `assets.relationship_canon`을
+    실제로 읽는 ch2·ch3 경로는
+    `test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets`가 따로
+    고정한다.
     """
 
     source = dict_source_from_data()
@@ -427,3 +435,31 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     assert settled["settlement"]["requiredCharacterAct"] == "DECLINE"
     assert reloaded["chapter"]["status"] == "COMPLETED"
     assert reloaded["debug"]["contractChapterId"] == "FIRST_MEETING_CAFE"
+
+
+def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
+    monkeypatch,
+) -> None:
+    """계약 빌더 seam 보강 — `test_serving_reads_no_files`가 쓰는 `FIRST_MEETING_CAFE`는
+    `first_meeting_contract`가 `assets`를 받기만 하고 읽지 않아 그 seam이 inert하다(위
+    독스트링 정정 참고). `assets.relationship_canon`을 실제로 읽는 것은 `first_date_contract`
+    (ch2)·`some_date_contract`(ch3)뿐이다.
+
+    이 테스트는 `FIRST_DATE_MUSICAL`로 run을 만들어 그 seam을 실제로 건넌다. beat
+    트리거나 정산은 이 seam과 무관하므로 `create()` 한 번으로 범위를 좁혔다 —
+    `PocRunStore.create()`가 `module.contract_factory(assets=assets)`를 호출하는
+    순간 계약 빌더 seam을 통과하고, 결과 계약의 `starting_relationship_canon`이
+    (파일이 아니라) 주입된 `assets`에서 왔는지를 직접 비교해 증명한다.
+    """
+
+    source = dict_source_from_data()
+    expected_assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
+    _forbid_file_content(monkeypatch)
+    store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
+
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+
+    assert run["chapterId"] == "FIRST_DATE_MUSICAL"
+    resolved_contract = store._runs[run["runId"]].snapshot.contract
+    assert resolved_contract.starting_relationship_canon == expected_assets.relationship_canon
+    assert resolved_contract.starting_relationship_canon != ()
