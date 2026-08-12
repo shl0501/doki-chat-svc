@@ -22,5 +22,10 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* 러너 미도입 상태의 `*.test.ts`는 타입체크 대상이 아니다 — `vitest` 가 devDependency에
+     없어 `tsc -b`가 `Cannot find module 'vitest'`로 죽고, 그러면 `npm run build` 게이트
+     자체가 측정 불가능해진다(설계 §3.2: 러너 도입은 별도 작업). 러너가 들어오면 이 줄을
+     지운다. */
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
 }

@@ -7,7 +7,58 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
 } from "../../types/api";
-import { CHAPTERS } from "../../config/catalog";
+import type { CatalogCharacter, CatalogChapter } from "../catalog";
+
+// mock 모드 전용 하드코딩. 실서버 카탈로그(`src/config/catalog.ts`)와 달리 이건
+// 의도된 가짜다 — mock은 네트워크를 타지 않으므로 자기 자료를 스스로 소유한다.
+const MOCK_CHAPTERS: CatalogChapter[] = [
+  {
+    chapterId: "FIRST_MEETING_CAFE",
+    number: 1,
+    title: "카페 첫 만남",
+    goal: "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
+    turnLimit: 15,
+    entryStage: "STRANGER",
+    kernelReady: true,
+  },
+  {
+    chapterId: "FIRST_DATE_MUSICAL",
+    number: 2,
+    title: "뮤지컬 첫 데이트",
+    goal: "상호 호감을 확인하고 썸 단계로 진입한다",
+    turnLimit: 15,
+    entryStage: "ACQUAINTANCE",
+    kernelReady: true,
+  },
+  {
+    chapterId: "SOME_DATE_YAJANG",
+    number: 3,
+    title: "야장 술자리",
+    goal: "고백으로 연인 관계를 확정한다",
+    turnLimit: 15,
+    entryStage: "FLIRTING",
+    kernelReady: true,
+  },
+];
+
+const MOCK_CHARACTERS: CatalogCharacter[] = [
+  {
+    characterId: "han-seoyun",
+    name: "한서윤",
+    tagline: "뮤지컬을 좋아하는 북 디자이너",
+    chapters: MOCK_CHAPTERS,
+  },
+  {
+    characterId: "wang-dagyeong",
+    name: "왕다경",
+    tagline: "겁 없고 직설적인 객실 방역원",
+    chapters: MOCK_CHAPTERS,
+  },
+];
+
+export async function fetchCatalog(): Promise<CatalogCharacter[]> {
+  return MOCK_CHARACTERS;
+}
 
 type Snap = CreateRunResponse & { _seed: number };
 
@@ -23,7 +74,7 @@ function axes(n: number) {
 }
 
 export async function createRun(body: CreateRunRequest): Promise<CreateRunResponse> {
-  const meta = CHAPTERS.find((c) => c.id === body.chapterId);
+  const meta = MOCK_CHAPTERS.find((c) => c.chapterId === body.chapterId);
   if (!meta?.kernelReady) throw new Error("chapter not ready in mock");
   const runId = `mock_${Math.random().toString(36).slice(2, 10)}`;
   const snap: Snap = {
