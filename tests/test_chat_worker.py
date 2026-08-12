@@ -16,16 +16,19 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.poc_api import app as app_module
 from relationship_quest_chat.poc_api.service import (
@@ -34,7 +37,11 @@ from relationship_quest_chat.poc_api.service import (
     PocFinalBarrierTimeout,
     PocRunStore,
 )
-from relationship_quest_chat.ports.split_run_repository import ConflictingAssessment
+from relationship_quest_chat.ports.split_run_repository import (
+    AssessmentJob,
+    ConflictingAssessment,
+    PersistedRun,
+)
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
@@ -44,6 +51,9 @@ from tests.test_poc_live_generation import (
     option_selected,
     simple_assessment,
 )
+
+REPO = Path(__file__).resolve().parents[1]
+_DATA_CONTENT_SOURCE = FileContentSource(REPO / "data")
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
 _FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
@@ -147,6 +157,7 @@ def _worker(
     return AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=_DATA_CONTENT_SOURCE,
         config=config or WorkerConfig(),
         clock=clock,
     )
@@ -626,6 +637,7 @@ def test_beat_barrier_waits_for_the_selection_window() -> None:
         pipeline_factory=ScriptedPipelineFactory(
             by_chapter={"FIRST_DATE_MUSICAL": pipeline}
         ),
+        content_source=_DATA_CONTENT_SOURCE,
     )
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
@@ -666,6 +678,7 @@ def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
         pipeline_factory=ScriptedPipelineFactory(
             by_chapter={"FIRST_DATE_MUSICAL": pipeline}
         ),
+        content_source=_DATA_CONTENT_SOURCE,
     )
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
@@ -736,6 +749,7 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
+        content_source=_DATA_CONTENT_SOURCE,
     )
 
     ch1_run_id = _open_run(store)
@@ -862,3 +876,114 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
         for s in snapshot.assessment_submissions
     )
     assert repository.pending_assessment_stats() == (0, 0, None)
+
+
+# ---------------------------------------------------------------------------
+# §14-5 — pointer가 옮겨져도 pin된 run은 흔들리지 않는다 (Task 6b)
+# ---------------------------------------------------------------------------
+
+
+def _persisted_run(
+    *,
+    run_id: str = "run_pin_test",
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    content_revisions: dict[str, str] | None = None,
+) -> PersistedRun:
+    """턴 1이 이미 커밋된 최소 `PersistedRun` — `_pins`가 읽을 pin을 자유롭게 override한다."""
+
+    module = chapter_module(chapter_id)
+    runtime = SplitChapterRuntime()
+    snapshot = runtime.start(
+        run_id,
+        contract=module.contract_factory(),
+        initial_state=module.initial_state,
+    )
+    snapshot = runtime.commit_dialogue(
+        snapshot, user_message=_TURNS[0][0], character_dialogue=_TURNS[0][1]
+    )
+    return PersistedRun(
+        run_id=run_id,
+        user_id=DEFAULT_POC_USER_ID,
+        quest_session_id="quest_pin_test",
+        character_id=character_id,
+        chapter_id=chapter_id,
+        meeting_context=None,
+        carryover_from_run_id=None,
+        state_version=1,
+        assessor_version="test",
+        snapshot=snapshot,
+        content_revisions=content_revisions or {},
+    )
+
+
+class _SingleJobRepository:
+    """AssessmentWorker가 요구하는 최소 포트 표면 — 턴 1짜리 잡 하나만 claim된다.
+
+    `record_assessment`/`complete_assessment_job`은 이 테스트에서 도달하지 않는다 —
+    `factory.make_calls`는 `pipeline_factory.make()` 호출 시점에 이미 채워지고,
+    그 뒤 `ScriptedPipelineFactory()`(스크립트 없음)가 던지는 `AssertionError`는
+    `_process`의 일반 예외 처리(`_backoff_or_fail`)가 삼킨다.
+    """
+
+    def __init__(self, persisted: PersistedRun) -> None:
+        self._persisted = persisted
+        self._job: AssessmentJob | None = AssessmentJob(
+            run_id=persisted.run_id, turn_no=1, attempts=0
+        )
+
+    def recover_expired_leases(self) -> int:
+        return 0
+
+    def claim_assessment_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[AssessmentJob, ...]:
+        if self._job is None:
+            return ()
+        job, self._job = self._job, None
+        return (job,)
+
+    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
+        return self._persisted
+
+    def fail_assessment_job(
+        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+    ) -> None:
+        pass
+
+    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
+        pass
+
+
+def _repository_with(persisted: PersistedRun) -> _SingleJobRepository:
+    return _SingleJobRepository(persisted)
+
+
+def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
+    """§14-5 — pointer가 옮겨져도 진행 중 run의 assessment는 pin된 프로필로 만든다.
+
+    `relationship_profile` pin을 **현재 `FIRST_MEETING_CAFE`의 실제 pointer 값과 다른**
+    (그러나 실존하는) revision으로 고정한다 — `quest`/`chapter_asset`은 실제 콘텐츠
+    source로 해석돼야 하므로 진짜 값을 쓴다. pin이 같은 값이었다면 `_pins`가 pin을
+    무시하고 quest에서 매번 새로 계산해도 값이 우연히 같아 테스트가 통과했을 것이다 —
+    일부러 다른 값을 pin해 "pin을 실제로 읽는다"는 사실만 남긴다.
+    """
+
+    factory = ScriptedPipelineFactory()
+    persisted = _persisted_run(
+        content_revisions={
+            "quest": "han-seoyun-quest-v1",
+            "relationship_profile": "han-seoyun-first-date-r1",
+            "chapter_asset": "first-meeting-cafe-context-v2",
+        }
+    )
+    worker = AssessmentWorker(
+        repository=_repository_with(persisted),
+        pipeline_factory=factory,
+        config=WorkerConfig(),
+        content_source=_DATA_CONTENT_SOURCE,
+    )
+
+    worker.run_once()
+
+    assert factory.make_calls[0]["profile_revision"] == "han-seoyun-first-date-r1"

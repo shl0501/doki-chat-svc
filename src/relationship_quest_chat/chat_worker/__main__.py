@@ -75,13 +75,18 @@ def main(argv: list[str] | None = None) -> int:
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
         # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
-        pipeline_factory = PocPipelineFactory(build_role_clients(content_source))
+        pipeline_factory = PocPipelineFactory(
+            build_role_clients(content_source), content_source=content_source
+        )
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_MISCONFIGURED
 
     worker = AssessmentWorker(
-        repository=repository, pipeline_factory=pipeline_factory, config=WorkerConfig()
+        repository=repository,
+        pipeline_factory=pipeline_factory,
+        config=WorkerConfig(),
+        content_source=content_source,
     )
     if args.once:
         processed = worker.run_once()
