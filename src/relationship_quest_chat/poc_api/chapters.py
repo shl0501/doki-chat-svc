@@ -1,61 +1,32 @@
-"""POC chapter catalog — contract, canonical start state, display meta per chapter."""
+"""POC 챕터 카탈로그 — `domain.chapter.module_registry`로 위임하는 얇은 호환 층.
+
+정본은 `domain/chapter/module_registry.py`다(설계 §9.1). 이 모듈은 기존 호출처
+(`poc_api/service.py`, `poc_api/generation.py`, 테스트)가 쓰는 이름 세 개만 남긴다.
+`PocChapterSpec`이 갖던 다섯 필드는 `ChapterModule`의 부분집합이라 별도 dataclass를
+유지하면 같은 사실의 두 번째 정본이 된다 — 그래서 별칭으로 붙인다.
+
+페이즈 4에서 `GET /v1/characters`가 모듈 registry를 직접 읽게 되면 이 파일은 사라진다.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
-
-from relationship_quest_chat.domain.chapter.contract import (
-    ChapterContract,
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
+from relationship_quest_chat.domain.chapter.module_registry import (
+    ChapterModule,
+    chapter_module,
+    chapter_module_ids,
 )
-from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 
+PocChapterSpec = ChapterModule
 
-@dataclass(frozen=True, slots=True)
-class PocChapterSpec:
-    chapter_id: str
-    contract_factory: Callable[[], ChapterContract]
-    initial_state: RelationshipState
-    title: str
-    goal_summary: str
-
-
-# 시작 상태 수치는 현행 Golden pin(ch2 v0.2.0 / ch3 v0.2.0)의 시나리오 정본과
-# 일치해야 하며 tests/test_poc_chapter_catalog.py가 이를 고정한다.
-CHAPTERS: dict[str, PocChapterSpec] = {
-    "FIRST_MEETING_CAFE": PocChapterSpec(
-        chapter_id="FIRST_MEETING_CAFE",
-        contract_factory=first_meeting_contract,
-        initial_state=RelationshipState(),
-        title="카페 첫 만남",
-        goal_summary="사용자가 뮤지컬 애프터를 신청하고 수락받는다",
-    ),
-    "FIRST_DATE_MUSICAL": PocChapterSpec(
-        chapter_id="FIRST_DATE_MUSICAL",
-        contract_factory=first_date_contract,
-        initial_state=RelationshipState(
-            stage=Stage.ACQUAINTANCE, familiarity=35, trust=30, comfort=35, attraction=30
-        ),
-        title="뮤지컬 첫 데이트",
-        goal_summary="상호 호감을 확인하고 썸 단계로 진입한다",
-    ),
-    "SOME_DATE_YAJANG": PocChapterSpec(
-        chapter_id="SOME_DATE_YAJANG",
-        contract_factory=some_date_contract,
-        initial_state=RelationshipState(
-            stage=Stage.FLIRTING, familiarity=55, trust=50, comfort=55, attraction=50
-        ),
-        title="야장 술자리",
-        goal_summary="고백으로 연인 관계를 확정한다",
-    ),
+CHAPTERS: dict[str, ChapterModule] = {
+    chapter_id: chapter_module(chapter_id) for chapter_id in chapter_module_ids()
 }
 
 
-def chapter_spec(chapter_id: str) -> PocChapterSpec:
-    try:
-        return CHAPTERS[chapter_id]
-    except KeyError as exc:
-        raise ValueError(f"unknown chapterId: {chapter_id}") from exc
+def chapter_spec(chapter_id: str) -> ChapterModule:
+    """`chapter_module`의 별칭. 미등록 chapterId는 `UnknownChapterModule`(=`ValueError`)."""
+
+    return chapter_module(chapter_id)
+
+
+__all__ = ["CHAPTERS", "PocChapterSpec", "chapter_spec"]
