@@ -8,11 +8,9 @@
 `content_hash`를 그대로 돌려준다 — 저장된 텍스트를 재직렬화해 다시 계산하면 Langfuse
 managed prompt 왕복 검증이 정상 데이터에서도 전량 깨진다(§5.2, §14-1).
 """
-
 from __future__ import annotations
 
 from typing import Any, Protocol
-
 
 CONTENT_KINDS: tuple[str, ...] = (
     "persona",
