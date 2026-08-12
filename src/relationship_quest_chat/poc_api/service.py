@@ -55,6 +55,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.content.resolvers import (
     chapter_assets_for_chapter,
+    list_quests,
     quest_for_character,
     resolve_chapter_assets,
     resolve_quest,
@@ -378,6 +379,46 @@ class PocRunStore:
         # removes, so in enqueue mode this dict stays empty and the jobs table owns
         # every retry (`AssessmentWorker`'s backoff/attempts).
         self._pending_assessments: dict[str, PendingAssessment] = {}
+
+    def list_characters(self) -> list[dict[str, Any]]:
+        """`GET /v1/characters`의 본문 — quest 정의(콘텐츠) × 챕터 모듈 registry(코드).
+
+        소유권이 갈린다. 캐릭터 표시 문구와 **챕터 순서·`number`**는 quest가, 챕터 메타는
+        모듈이 소유한다(`number`는 quest `chapters` 배열의 1-기반 인덱스이므로 모듈에
+        없다). 정렬은 `list_quests()`가 이미 확정한 것을 그대로 쓴다 — 여기서 다시
+        정렬하면 정본이 둘이 된다.
+
+        해석 실패는 삼키지 않는다. quest pointer가 가리키는 정의를 못 읽거나 챕터 모듈이
+        없으면 그 캐릭터만 빼는 대신 예외가 그대로 올라가 라우트에서 500이 된다 —
+        publish 검증(§6.2)을 통과한 상태에서는 성립할 수 없는 조건이라 조용히 감추면
+        "왜 안 보이지"가 어디서도 관측되지 않는다.
+        """
+
+        catalog: list[dict[str, Any]] = []
+        for quest in list_quests(self._content_source):
+            chapters: list[dict[str, Any]] = []
+            for number, binding in enumerate(quest.chapters, start=1):
+                module = chapter_module(binding.chapter_id)
+                chapters.append(
+                    {
+                        "chapterId": module.chapter_id,
+                        "number": number,
+                        "title": module.title,
+                        "goal": module.goal_summary,
+                        "turnLimit": module.turn_limit,
+                        "entryStage": module.entry_stage.value,
+                        "kernelReady": module.kernel_ready,
+                    }
+                )
+            catalog.append(
+                {
+                    "characterId": quest.character_id,
+                    "name": quest.display_name,
+                    "tagline": quest.tagline,
+                    "chapters": chapters,
+                }
+            )
+        return catalog
 
     def create(
         self,
