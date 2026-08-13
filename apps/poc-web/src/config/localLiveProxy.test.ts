@@ -20,6 +20,28 @@ describe("resolveLocalLiveProxy", () => {
     expect(proxy?.rewrite("/api/v1/characters")).toBe("/v1/characters");
   });
 
+  it("uses the caller target", () => {
+    expect(
+      resolveLocalLiveProxy({
+        VITE_API_MODE: "live",
+        VITE_API_BASE_URL: "/api",
+        RQC_LOCAL_API_PROXY_TARGET: "http://127.0.0.1:18010",
+      })?.target,
+    ).toBe("http://127.0.0.1:18010");
+  });
+
+  it("uses local defaults for Vite-only auth headers", () => {
+    expect(
+      resolveLocalLiveProxy({
+        VITE_API_MODE: "live",
+        VITE_API_BASE_URL: "/api",
+      })?.headers,
+    ).toEqual({
+      "X-User-Id": "local-live-user",
+      "X-RQC-Internal-Token": "local-chat-token",
+    });
+  });
+
   it.each([
     { VITE_API_MODE: "mock", VITE_API_BASE_URL: "/api" },
     { VITE_API_MODE: "live", VITE_API_BASE_URL: "http://127.0.0.1:8010" },
