@@ -26,6 +26,7 @@ from relationship_quest_chat.domain.prompting import split as split_module
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
@@ -264,6 +265,45 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
     )
     assert ch2_compiled.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     assert "장면 운영 질문" in "\n".join(m.content for m in ch2_compiled.messages)
+
+
+def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> None:
+    """Task 3 (assessor model override seam): the ctor knob, not the per-call kwarg,
+    is what `assess_turn` relies on (it calls `compile_assessment` without a
+    `model_config_version` argument), so the override must flow through the instance
+    default."""
+    compiler = SplitPromptCompiler(assessor_model_config_version="assessor-xai-grok-4-5-v1")
+
+    compiled = compiler.compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="쉬는 날엔 주로 뭐 하세요?",
+            character_dialogue="쉬는 날엔 공연을 보러 가요.",
+        ),
+    )
+
+    assert compiled.model_config_version == "assessor-xai-grok-4-5-v1"
+
+
+def test_compiler_default_assessor_model_config_unchanged() -> None:
+    compiled = SplitPromptCompiler().compile_assessment(
+        persona=_persona(),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=_history(),
+            current_user_message="쉬는 날엔 주로 뭐 하세요?",
+            character_dialogue="쉬는 날엔 공연을 보러 가요.",
+        ),
+    )
+
+    assert compiled.model_config_version == ASSESSOR_MODEL_CONFIG_VERSION
+    assert compiled.model_config_version == "assessor-gemini-3-6-flash-low-v1"
 
 
 def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
