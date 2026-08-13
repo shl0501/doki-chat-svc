@@ -9,7 +9,11 @@ from relationship_quest_chat.evaluation.judge_evaluators import (
     load_judge_evaluators,
     verify_judge_evaluators,
 )
-from relationship_quest_chat.evaluation.score_catalog import JUDGE_ELIGIBLE_TRIAGE_CONFIGS
+from relationship_quest_chat.evaluation.score_catalog import (
+    JUDGE_ELIGIBLE_TRIAGE_CONFIGS,
+    JUDGE_SCORE_NAMES,
+    JUDGE_TO_HUMAN_SCORE,
+)
 
 
 class FakeEvaluators:
@@ -42,12 +46,12 @@ def test_definitions_load_from_the_repository() -> None:
     definitions = load_judge_evaluators()
 
     assert [d.name for d in definitions] == [
-        "persona-consistency-judge-v1",
-        "response-grounding-judge-v1",
+        "persona-consistency-judge-v2",
+        "response-grounding-judge-v2",
     ]
     assert [d.score_name for d in definitions] == [
-        "persona_consistency_v2",
-        "response_grounding_v2",
+        "judge_persona_consistency_v2",
+        "judge_response_grounding_v2",
     ]
     for definition in definitions:
         # The reasoning contract is load-bearing: judge_report parses these labels, so a
@@ -59,12 +63,9 @@ def test_definitions_load_from_the_repository() -> None:
         assert definition.model_config["model"]
 
 
-def test_the_evaluator_score_names_are_the_judge_eligible_dimensions() -> None:
-    # judge-report derives its dimension list from scoreName in data/evaluators/*.json,
-    # while score_catalog declares the same list independently and no source file reads it.
-    # Nothing else connects them, so renaming a scoreName would leave the catalog quietly
-    # describing dimensions that no longer exist.
-    assert tuple(d.score_name for d in load_judge_evaluators()) == JUDGE_ELIGIBLE_TRIAGE_CONFIGS
+def test_the_evaluator_scores_are_versioned_and_map_to_human_dimensions() -> None:
+    assert tuple(d.score_name for d in load_judge_evaluators()) == JUDGE_SCORE_NAMES
+    assert tuple(human for _, human in JUDGE_TO_HUMAN_SCORE) == JUDGE_ELIGIBLE_TRIAGE_CONFIGS
 
 
 def test_verify_reports_match_when_remote_prompt_is_identical() -> None:
