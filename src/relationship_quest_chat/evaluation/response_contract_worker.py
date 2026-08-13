@@ -296,7 +296,6 @@ def _judgment_schema(
                         },
                         "sourceIds": {
                             "type": "array",
-                            "uniqueItems": True,
                             "items": (
                                 {"type": "string", "enum": list(source_ids)}
                                 if source_ids
