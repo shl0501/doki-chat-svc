@@ -40,6 +40,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
@@ -75,6 +76,9 @@ from relationship_quest_chat.ports.split_run_repository import (
     UnknownRun,
 )
 
+if TYPE_CHECKING:
+    from relationship_quest_chat.config import RuntimeSettings
+
 LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
 
 # `record_assessment`의 CAS가 밀렸을 때 **같은 assessment로** 다시 시도하는 횟수.
@@ -101,6 +105,18 @@ class WorkerConfig:
     lease_seconds: float = 120.0
     max_attempts: int = 3
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
+
+    @classmethod
+    def from_settings(cls, settings: RuntimeSettings) -> WorkerConfig:
+        """Map the process configuration into the worker's immutable knobs."""
+
+        return cls(
+            poll_interval_seconds=settings.worker_poll_seconds,
+            batch_size=settings.worker_batch_size,
+            lease_seconds=settings.worker_lease_seconds,
+            max_attempts=settings.worker_max_attempts,
+            backoff_base_seconds=settings.worker_backoff_base_seconds,
+        )
 
 
 class AssessmentWorker:

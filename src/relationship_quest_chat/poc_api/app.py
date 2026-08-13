@@ -5,7 +5,7 @@ Run:
 
 Persistence is chosen by `RQC_DATABASE_URL`:
 
-* **set** (e.g. `postgresql+psycopg://rqc:rqc@localhost:54329/rqc`) — runs, transcripts,
+* **set** (e.g. `postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc`) — runs, transcripts,
   ledgers and settlements live in PostgreSQL, so restarting the process (including
   `--reload`) resumes every run exactly where it was. The only thing a restart drops is
   the in-flight retry for a turn whose assessment call failed; that turn's assessment is
@@ -17,24 +17,35 @@ Persistence is chosen by `RQC_DATABASE_URL`:
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import queue
 import threading
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import sqlalchemy as sa
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.domain.content.resolvers import (
+    list_quests,
+    resolve_model_config,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -49,16 +60,16 @@ from relationship_quest_chat.ports.content_registry import (
     ContentDefinitionSource,
     ContentSourceError,
 )
+from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
 
 
 def _cors_origins() -> list[str]:
     raw = os.getenv("RQC_CORS_ORIGINS")
     if raw is None:
         if os.getenv("RQC_ENV") == "production":
-            raise RuntimeError(
-                "RQC_CORS_ORIGINS is required in production; wildcard origins cannot "
-                "be combined safely with OAuth session credentials"
-            )
+            # Browser CORS is owned by Platform API. chat-svc has only internal
+            # endpoints, so production intentionally exposes no browser origins.
+            return []
         return ["http://127.0.0.1:5173", "http://localhost:5173"]
     origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
     if not origins or "*" in origins:
@@ -125,8 +136,10 @@ def _build_default_store() -> PocRunStore:
     SQLAlchemy engine (connections are opened lazily, per call), so importing this
     module still touches no network."""
 
-    database_url = os.environ.get("RQC_DATABASE_URL")
-    assessment_mode = os.environ.get("RQC_ASSESSMENT_MODE", ASSESSMENT_MODE_INLINE)
+    settings = RuntimeSettings.from_env()
+    settings.validate_api()
+    database_url = settings.database_url
+    assessment_mode = settings.assessment_mode or ASSESSMENT_MODE_INLINE
     if assessment_mode == ASSESSMENT_MODE_ENQUEUE and not database_url:
         # Refuse to start rather than silently downgrade to inline. The outbox worker
         # is a separate process reading `assessment_jobs` from PostgreSQL; with the
@@ -139,7 +152,7 @@ def _build_default_store() -> PocRunStore:
         )
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
-        engine = sa.create_engine(database_url, future=True)
+        engine = build_postgres_engine(settings, role="runtime")
         content_source: ContentDefinitionSource = PostgresContentSource(engine)
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
     else:
@@ -150,31 +163,101 @@ def _build_default_store() -> PocRunStore:
         content_source=content_source,
         repository=repository,
         assessment_mode=assessment_mode,
+        include_debug=settings.environment != "production",
     )
 
 
 _store = _build_default_store()
 
 
+def _database_engine() -> sa.Engine | None:
+    """Return the repository engine without creating a connection or provider client."""
+    repository = getattr(_store, "_repository", None)
+    engine = getattr(repository, "_engine", None)
+    return engine if isinstance(engine, sa.Engine) else None
+
+
 class CreateRunBody(BaseModel):
-    characterId: str
-    chapterId: str
-    meetingContext: str | None = None
-    carryoverFromRunId: str | None = None
+    characterId: str = Field(min_length=1, max_length=128)
+    chapterId: str = Field(min_length=1, max_length=128)
+    meetingContext: str | None = Field(default=None, max_length=128)
+    carryoverFromRunId: str | None = Field(default=None, max_length=128)
 
 
 class SendMessageBody(BaseModel):
-    userMessage: str = Field(min_length=1)
-    clientMessageId: str | None = None
+    userMessage: str = Field(min_length=1, max_length=4000)
+    clientMessageId: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class FinalizeRunBody(BaseModel):
-    clientActionId: str = Field(min_length=1)
+    clientActionId: str = Field(min_length=1, max_length=128)
 
 
 class OpenChapterSessionBody(BaseModel):
-    meetingContext: str | None = None
-    carryoverFromRunId: str | None = None
+    meetingContext: str | None = Field(default=None, max_length=128)
+    carryoverFromRunId: str | None = Field(default=None, max_length=128)
+
+
+def _error(
+    status_code: int, code: str, message: str, *, request_id: str | None = None
+) -> JSONResponse:
+    payload: dict[str, Any] = {
+        "detail": {"error": {"code": code, "message": message, "retryable": False}}
+    }
+    if request_id is not None:
+        payload["requestId"] = request_id
+    response = JSONResponse(status_code=status_code, content=payload)
+    if request_id is not None:
+        response.headers["X-Request-Id"] = request_id
+    return response
+
+
+@app.middleware("http")
+async def _platform_identity_and_request_id(request: Request, call_next):
+    """Enforce the Platform-to-chat trust boundary once per request.
+
+    Probes intentionally stay unauthenticated: they are bound to loopback/internal
+    networking by deployment, and must not require a secret in their command line.
+    """
+    request_id = request.headers.get("X-Request-Id", "").strip() or str(uuid.uuid4())
+    if len(request_id) > 128:
+        return _error(400, "REQUEST_ID_INVALID", "X-Request-Id must be at most 128 characters")
+    request.state.request_id = request_id
+    if request.url.path not in {"/live", "/ready", "/health"}:
+        default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
+        mode = os.getenv("RQC_AUTH_MODE", default_mode)
+        if mode == "trusted-header":
+            user_id = request.headers.get("X-User-Id", "").strip()
+            if not 1 <= len(user_id) <= 128:
+                return _error(
+                    401,
+                    "AUTHENTICATION_REQUIRED",
+                    "authenticated user identity is required",
+                    request_id=request_id,
+                )
+            expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
+            supplied = request.headers.get("X-RQC-Internal-Token")
+            if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+                return _error(
+                    401,
+                    "INTERNAL_AUTHENTICATION_REQUIRED",
+                    "valid internal authentication is required",
+                    request_id=request_id,
+                )
+            request.state.user_id = user_id
+        elif mode == "local":
+            request.state.user_id = (
+                request.headers.get("X-User-Id")
+                or os.getenv("RQC_LOCAL_USER_ID")
+                or DEFAULT_POC_USER_ID
+            ).strip()
+        else:
+            return _error(
+                500, "AUTH_MODE_INVALID", "unsupported RQC_AUTH_MODE", request_id=request_id
+            )
+    response = await call_next(request)
+    response.headers["X-Request-Id"] = request_id
+    return response
 
 
 def _resolve_user(x_user_id: str | None) -> str:
@@ -188,29 +271,100 @@ def _resolve_user(x_user_id: str | None) -> str:
     default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
     mode = os.getenv("RQC_AUTH_MODE", default_mode)
     if mode == "trusted-header":
-        if not x_user_id or not x_user_id.strip():
-            raise HTTPException(status_code=401, detail={
-                "error": {
-                    "code": "AUTHENTICATION_REQUIRED",
-                    "message": "authenticated user identity is required",
-                    "retryable": False,
-                }
-            })
-        return x_user_id.strip()
+        user_id = (x_user_id or "").strip()
+        if not 1 <= len(user_id) <= 128:
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "error": {
+                        "code": "AUTHENTICATION_REQUIRED",
+                        "message": "authenticated user identity is required",
+                        "retryable": False,
+                    }
+                },
+            )
+        return user_id
     if mode == "local":
         return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_POC_USER_ID).strip()
-    raise HTTPException(status_code=500, detail={
-        "error": {
-            "code": "AUTH_MODE_INVALID",
-            "message": f"unsupported RQC_AUTH_MODE: {mode}",
-            "retryable": False,
-        }
-    })
+    raise HTTPException(
+        status_code=500,
+        detail={
+            "error": {
+                "code": "AUTH_MODE_INVALID",
+                "message": f"unsupported RQC_AUTH_MODE: {mode}",
+                "retryable": False,
+            }
+        },
+    )
+
+
+@app.get("/live")
+def live() -> dict[str, str]:
+    """Process liveness only; never touches DB/content/provider state."""
+    return {"status": "ok"}
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    # No `X-User-Id`: a liveness probe touches no run and has no owner.
+    """Compatibility alias for /live; scheduled for removal after one release."""
+    return {"status": "ok", "deprecated": "use /live"}
+
+
+def _assert_ready() -> None:
+    engine = _database_engine()
+    if engine is None:
+        raise RuntimeError("database repository is not configured")
+    with engine.connect() as connection:
+        connection.execute(sa.text("SELECT 1"))
+        database_revision = connection.execute(
+            sa.text("SELECT version_num FROM alembic_version")
+        ).scalar_one()
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    if database_revision != script.get_current_head():
+        raise RuntimeError("database migration revision is not at the application head")
+    content_source = _store._content_source
+    pointer_with_release = getattr(content_source, "pointer_with_release", None)
+    if callable(pointer_with_release):
+        # A release head must exist before catalog resolution can be trusted.
+        pointer_with_release("quest", "han-seoyun")
+    quests = list_quests(content_source)
+    if not quests:
+        raise RuntimeError("published quest catalog is empty")
+    model_revisions: set[str] = set()
+    for quest in quests:
+        for binding in quest.chapters:
+            resolved = resolve_quest_chapter(content_source, quest, binding.chapter_id)
+            model_revisions.update(
+                (
+                    resolved.prompt_bundle.dialogue.model_config_revision,
+                    resolved.prompt_bundle.assessment.model_config_revision,
+                    resolved.prompt_bundle.final_dialogue.model_config_revision,
+                )
+            )
+    # Resolve the currently published configuration and check keys only. No provider call.
+    for revision in model_revisions:
+        config = resolve_model_config(content_source, revision)
+        if not os.getenv(config.api_key_env):
+            raise RuntimeError("a provider credential is not configured")
+
+
+@app.get("/ready")
+def ready() -> dict[str, str]:
+    """Readiness validates local dependencies; it must never call an LLM provider."""
+    try:
+        _assert_ready()
+    except Exception as exc:
+        # Deliberately do not leak DSNs, provider config, or content internals.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": {
+                    "code": "NOT_READY",
+                    "message": "service dependencies are not ready",
+                    "retryable": True,
+                }
+            },
+        ) from exc
     return {"status": "ok"}
 
 
@@ -230,19 +384,20 @@ def list_characters() -> list[dict[str, Any]]:
         # 통과한 상태에서는 불가능한 조건이라, 조용한 부분 성공은 운영에서 원인
         # 없는 "캐릭터가 사라짐"으로만 관측된다. `ValueError`는 `UnknownChapterModule`·
         # `QuestSpecError`를 함께 잡는다.
-        raise HTTPException(status_code=500, detail={
-            "error": {
-                "code": "CATALOG_UNRESOLVABLE",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": {
+                    "code": "CATALOG_UNRESOLVABLE",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.post("/v1/runs")
-def create_run(
-    body: CreateRunBody, x_user_id: str | None = Header(default=None)
-) -> dict[str, Any]:
+def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
     try:
         return _store.create(
             character_id=body.characterId,
@@ -252,33 +407,42 @@ def create_run(
             user_id=_resolve_user(x_user_id),
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "CHARACTER_NOT_FOUND",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "CHARACTER_NOT_FOUND",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "BAD_REQUEST",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "BAD_REQUEST",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except RuntimeError as exc:
         # `_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises this
         # helpful `RuntimeError` naming the missing `apiKeyEnv` variable — without
         # this catch it falls through to FastAPI's unhandled-exception 500, which
         # hides the actionable message from the client.
-        raise HTTPException(status_code=503, detail={
-            "error": {
-                "code": "PROVIDER_UNCONFIGURED",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": {
+                    "code": "PROVIDER_UNCONFIGURED",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.get("/v1/carryover-options")
@@ -288,25 +452,29 @@ def carryover_options(
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     try:
-        return _store.carryover_options(
-            characterId, chapterId, user_id=_resolve_user(x_user_id)
-        )
+        return _store.carryover_options(characterId, chapterId, user_id=_resolve_user(x_user_id))
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "CHARACTER_NOT_FOUND",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "CHARACTER_NOT_FOUND",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "BAD_REQUEST",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "BAD_REQUEST",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.get("/v1/me/playthroughs")
@@ -322,13 +490,16 @@ def list_my_playthroughs(
             cursor=cursor,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "BAD_CURSOR",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "BAD_CURSOR",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.get("/v1/me/characters/{character_id}/journey")
@@ -339,13 +510,16 @@ def get_character_journey(
     try:
         return _store.character_journey(character_id, user_id=_resolve_user(x_user_id))
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "CHARACTER_NOT_FOUND",
-                "message": "character not found",
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "CHARACTER_NOT_FOUND",
+                    "message": "character not found",
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.post("/v1/me/characters/{character_id}/chapters/{chapter_id}/session")
@@ -357,13 +531,16 @@ def open_chapter_session(
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     if not idempotency_key or not idempotency_key.strip():
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "IDEMPOTENCY_KEY_REQUIRED",
-                "message": "Idempotency-Key header is required",
-                "retryable": False,
-            }
-        })
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "IDEMPOTENCY_KEY_REQUIRED",
+                    "message": "Idempotency-Key header is required",
+                    "retryable": False,
+                }
+            },
+        )
     try:
         return _store.resume_or_create_session(
             character_id,
@@ -374,37 +551,49 @@ def open_chapter_session(
             idempotency_key=idempotency_key,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "CHARACTER_NOT_FOUND",
-                "message": "character not found",
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "CHARACTER_NOT_FOUND",
+                    "message": "character not found",
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(status_code=409, detail={
-            "error": {
-                "code": "CHAPTER_NOT_AVAILABLE",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "CHAPTER_NOT_AVAILABLE",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "BAD_REQUEST",
-                "message": str(exc),
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "BAD_REQUEST",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail={
-            "error": {
-                "code": "SESSION_CREATE_FAILED",
-                "message": str(exc),
-                "retryable": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": {
+                    "code": "SESSION_CREATE_FAILED",
+                    "message": str(exc),
+                    "retryable": True,
+                }
+            },
+        ) from exc
 
 
 @app.get("/v1/me/playthroughs/{playthrough_id}/runs")
@@ -418,32 +607,36 @@ def list_my_playthrough_runs(
             user_id=_resolve_user(x_user_id),
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "PLAYTHROUGH_NOT_FOUND",
-                "message": "playthrough not found",
-                "retryable": False,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "PLAYTHROUGH_NOT_FOUND",
+                    "message": "playthrough not found",
+                    "retryable": False,
+                }
+            },
+        ) from exc
 
 
 @app.get("/v1/runs/{run_id}")
-def get_run(
-    run_id: str, x_user_id: str | None = Header(default=None)
-) -> dict[str, Any]:
+def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
     try:
         # A run owned by someone else raises the same `KeyError` a missing run does —
         # 404, not 403 (existence hiding).
         return _store.get(run_id, user_id=_resolve_user(x_user_id))
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "RUN_NOT_FOUND",
-                "message": "session not found",
-                "retryable": False,
-                "runId": run_id,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "RUN_NOT_FOUND",
+                    "message": "session not found",
+                    "retryable": False,
+                    "runId": run_id,
+                }
+            },
+        ) from exc
 
 
 @app.post("/v1/runs/{run_id}/messages")
@@ -461,6 +654,7 @@ def send_message(
                 user_message=body.userMessage,
                 user_id=user_id,
                 client_message_id=body.clientMessageId,
+                request_id=request.state.request_id,
             ),
             media_type="text/event-stream",
             headers={
@@ -479,25 +673,31 @@ def send_message(
             allow_terminal_route=False,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "RUN_NOT_FOUND",
-                "message": "session not found",
-                "retryable": False,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "RUN_NOT_FOUND",
+                    "message": "session not found",
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(status_code=409, detail={
-            "error": {
-                "code": "CHAPTER_NOT_ACTIVE",
-                "message": str(exc),
-                "retryable": False,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "CHAPTER_NOT_ACTIVE",
+                    "message": str(exc),
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except PocFinalBarrierTimeout as exc:
         # Enqueue mode only: an assessment barrier gave up waiting for the worker.
         # Always retryable, but `turnUnchanged` depends on which barrier — the
@@ -505,32 +705,54 @@ def send_message(
         # barrier), the beat barrier has committed nothing (True, resend the same
         # message). The error carries that; do not hardcode it here. Must precede the
         # `RuntimeError` catch below, which would otherwise report it as a 400.
-        raise HTTPException(status_code=503, detail={
-            "error": {
-                "code": "FINAL_BARRIER_TIMEOUT",
-                "retryable": True,
-                "turnUnchanged": exc.turn_unchanged,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": {
+                    "code": "FINAL_BARRIER_TIMEOUT",
+                    "retryable": True,
+                    "turnUnchanged": exc.turn_unchanged,
+                }
+            },
+        ) from exc
     except PocGenerationFailure as exc:
-        raise HTTPException(status_code=502, detail={
-            "error": {
-                "code": "GENERATION_FAILED",
-                "stage": exc.stage,
-                "retryable": True,
-                "turnUnchanged": exc.turn_unchanged,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": {
+                    "code": "GENERATION_FAILED",
+                    "stage": exc.stage,
+                    "retryable": True,
+                    "turnUnchanged": exc.turn_unchanged,
+                }
+            },
+        ) from exc
+    except ConcurrentRunUpdate as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "RUN_CONCURRENTLY_MODIFIED",
+                    "message": "run changed concurrently; refresh and retry",
+                    "retryable": True,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "RUNTIME_ERROR",
-                "message": str(exc),
-                "retryable": True,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "RUNTIME_ERROR",
+                    "message": str(exc),
+                    "retryable": True,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
 
 
 @app.post("/v1/runs/{run_id}/finalize")
@@ -546,52 +768,80 @@ def finalize_run(
             client_action_id=body.clientActionId,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail={
-            "error": {
-                "code": "RUN_NOT_FOUND",
-                "message": "session not found",
-                "retryable": False,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "RUN_NOT_FOUND",
+                    "message": "session not found",
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(status_code=409, detail={
-            "error": {
-                "code": "CHAPTER_NOT_ACTIVE",
-                "message": str(exc),
-                "retryable": False,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "CHAPTER_NOT_ACTIVE",
+                    "message": str(exc),
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except PocFinalBarrierTimeout as exc:
-        raise HTTPException(status_code=503, detail={
-            "error": {
-                "code": "FINAL_BARRIER_TIMEOUT",
-                "retryable": True,
-                "turnUnchanged": exc.turn_unchanged,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": {
+                    "code": "FINAL_BARRIER_TIMEOUT",
+                    "retryable": True,
+                    "turnUnchanged": exc.turn_unchanged,
+                }
+            },
+        ) from exc
     except PocGenerationFailure as exc:
-        raise HTTPException(status_code=502, detail={
-            "error": {
-                "code": "GENERATION_FAILED",
-                "stage": exc.stage,
-                "retryable": True,
-                "turnUnchanged": exc.turn_unchanged,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": {
+                    "code": "GENERATION_FAILED",
+                    "stage": exc.stage,
+                    "retryable": True,
+                    "turnUnchanged": exc.turn_unchanged,
+                }
+            },
+        ) from exc
+    except ConcurrentRunUpdate as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "RUN_CONCURRENTLY_MODIFIED",
+                    "message": "run changed concurrently; refresh and retry",
+                    "retryable": True,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
     except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=400, detail={
-            "error": {
-                "code": "RUNTIME_ERROR",
-                "message": str(exc),
-                "retryable": True,
-                "runId": run_id,
-                "turnUnchanged": True,
-            }
-        }) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "RUNTIME_ERROR",
+                    "message": str(exc),
+                    "retryable": True,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
 
 
 def _stream_message(
@@ -600,6 +850,7 @@ def _stream_message(
     user_message: str,
     user_id: str,
     client_message_id: str | None,
+    request_id: str,
 ) -> Iterator[str]:
     """Bridge the blocking provider stream to ordered browser SSE events."""
 
@@ -635,15 +886,18 @@ def _stream_message(
             sentence_index += 1
             yield _encode_sse(
                 "sentence",
-                {"index": sentence_index, "text": value},
+                {"index": sentence_index, "text": value, "requestId": request_id},
                 event_id=str(sentence_index),
             )
             continue
         if event == "turn_result":
-            yield _encode_sse("turn_result", value)
+            assert isinstance(value, dict)
+            yield _encode_sse("turn_result", {**value, "requestId": request_id})
             return
         assert isinstance(value, Exception)
-        yield _encode_sse("error", _stream_error_payload(value, run_id=run_id))
+        yield _encode_sse(
+            "error", _stream_error_payload(value, run_id=run_id, request_id=request_id)
+        )
         return
 
 
@@ -652,13 +906,11 @@ def _encode_sse(event: str, payload: object, *, event_id: str | None = None) -> 
     if event_id is not None:
         parts.append(f"id: {event_id}")
     parts.append(f"event: {event}")
-    parts.append(
-        "data: " + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    )
+    parts.append("data: " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
     return "\n".join(parts) + "\n\n"
 
 
-def _stream_error_payload(exc: Exception, *, run_id: str) -> dict[str, Any]:
+def _stream_error_payload(exc: Exception, *, run_id: str, request_id: str) -> dict[str, Any]:
     if isinstance(exc, KeyError):
         error = {
             "code": "RUN_NOT_FOUND",
@@ -686,6 +938,13 @@ def _stream_error_payload(exc: Exception, *, run_id: str) -> dict[str, Any]:
             "retryable": True,
             "turnUnchanged": exc.turn_unchanged,
         }
+    elif isinstance(exc, ConcurrentRunUpdate):
+        error = {
+            "code": "RUN_CONCURRENTLY_MODIFIED",
+            "message": "run changed concurrently; refresh and retry",
+            "retryable": True,
+            "turnUnchanged": True,
+        }
     elif isinstance(exc, (ValueError, RuntimeError)):
         error = {
             "code": "RUNTIME_ERROR",
@@ -700,4 +959,4 @@ def _stream_error_payload(exc: Exception, *, run_id: str) -> dict[str, Any]:
             "retryable": True,
             "turnUnchanged": True,
         }
-    return {"error": {**error, "runId": run_id}}
+    return {"error": {**error, "runId": run_id}, "requestId": request_id}

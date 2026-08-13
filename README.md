@@ -44,6 +44,9 @@ provider를 호출하지 않습니다. 영상, 제품 API, 다중 챕터는 아�
 - 현재 split runtime SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md`
 - 결합형 레거시 SDD: `docs/specs/01-core-first-meeting-chapter-and-judge-sdd-v1.md`
 - 평가 기준·Langfuse 운영 인덱스: `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
+- chat-svc Docker 배포: `docs/deployment/chat-svc-docker.md`
+- Platform API 내부 계약: `docs/deployment/platform-api-chat-contract.md`
+- 배포/복구/장애 runbook: `docs/runbooks/`
 - 첫 만남 난이도 v2 live 증거: `docs/evaluations/first-meeting-difficulty-v2-live-20260804.md`
 - 캐릭터 선제 제안 반복 live 증거: `docs/evaluations/proactive-character-offer-v2-live-20260804.md`
 - 조기 PASS·즉시 전이 live 증거: `docs/evaluations/early-clear-v3-live-20260804.md`
@@ -66,8 +69,8 @@ DB 게이트 테스트는 pytest marker `pg`이고 `RQC_DATABASE_URL`이 없으�
 기본 `uv run pytest -q`는 도커 없이 전부 통과합니다.
 
 ```bash
-docker compose up -d postgres
-RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc uv run pytest -q -m pg
+docker compose -f compose.yaml -f compose.local.yaml up -d postgres
+RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc uv run pytest -q -m pg
 ```
 
 ## POC API와 DB 모드
@@ -77,8 +80,8 @@ POC API는 기본적으로 in-memory 저장소로 뜹니다. `RQC_DATABASE_URL`�
 이어집니다.
 
 ```bash
-docker compose up -d postgres          # postgres:17-alpine, 호스트 포트 54329
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc
+docker compose -f compose.yaml -f compose.local.yaml up -d postgres
+export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run alembic upgrade head            # 스키마 생성(멱등 — 재실행은 no-op)
 
 uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
@@ -167,6 +170,23 @@ uv run relationship-quest-chat-worker --once   # 한 바퀴만 (스모크·운�
 구현 계획과 스펙 §5 DDL과의 의도적 편차는
 `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`,
 작업일지는 `docs/evaluations/chat-db-persistence-implementation-20260812.md`가 정본입니다.
+
+## chat-svc 컨테이너 배포
+
+운영 배포는 API, worker, migration, content publish가 동일한 backend image digest를 사용합니다.
+`compose.yaml`은 외부 chat DB와 기존 `platform-chat` network를 전제로 하며 host port를 공개하지
+않습니다. 로컬 PostgreSQL과 API port는 `compose.local.yaml`에서만 추가됩니다.
+
+```bash
+docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
+docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker
+./scripts/chat_compose_smoke.sh
+./scripts/chat_restore_smoke.sh
+```
+
+상세 설정과 배포 순서는 `docs/deployment/chat-svc-docker.md`, OAuth를 완료한 Platform API의
+내부 호출 규약은 `docs/deployment/platform-api-chat-contract.md`를 참고합니다. 운영 배포 전
+`docs/runbooks/`의 배포·DB 복구·incident 절차 검증은 P0 release gate입니다.
 
 Golden v1~v4 명령은 결합형 회귀용이고, 현재 제품 검증은 Golden v5 전용 명령을 사용합니다.
 

@@ -171,11 +171,10 @@ def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> Non
     ]
 
 
-def test_production_cors_refuses_missing_or_wildcard_origins(monkeypatch) -> None:
+def test_production_disables_browser_cors_and_refuses_wildcard_origins(monkeypatch) -> None:
     monkeypatch.setenv("RQC_ENV", "production")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
-    with pytest.raises(RuntimeError, match="RQC_CORS_ORIGINS is required"):
-        app_module._cors_origins()
+    assert app_module._cors_origins() == []
 
     monkeypatch.setenv("RQC_CORS_ORIGINS", "*")
     with pytest.raises(RuntimeError, match="explicit origins"):
@@ -197,10 +196,7 @@ def test_character_journey_is_owner_scoped(monkeypatch) -> None:
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
-    path = (
-        "/v1/me/characters/wang-dagyeong/chapters/"
-        "FIRST_MEETING_CAFE/session"
-    )
+    path = "/v1/me/characters/wang-dagyeong/chapters/FIRST_MEETING_CAFE/session"
 
     missing = client.post(path, json={})
     opened = client.post(
@@ -263,9 +259,7 @@ def test_create_run_without_carryover_field_defaults_to_none(monkeypatch) -> Non
 def test_carryover_options_returns_store_payload(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
-    response = client.get(
-        "/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"}
-    )
+    response = client.get("/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"})
 
     assert response.status_code == 200
     assert response.json() == {
@@ -323,9 +317,7 @@ def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
 def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
     client, _store = _client_with_stub_store(monkeypatch)
 
-    response = client.get(
-        "/v1/carryover-options", params={"chapterId": "NOT_A_CHAPTER"}
-    )
+    response = client.get("/v1/carryover-options", params={"chapterId": "NOT_A_CHAPTER"})
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
@@ -333,9 +325,7 @@ def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
 
 def test_generation_failure_maps_to_502(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
-    store.generation_failure = PocGenerationFailure(
-        stage="FINAL_DIALOGUE", turn_unchanged=False
-    )
+    store.generation_failure = PocGenerationFailure(stage="FINAL_DIALOGUE", turn_unchanged=False)
 
     response = client.post("/v1/runs/run_x/messages", json={"userMessage": "안녕하세요"})
 
@@ -374,8 +364,11 @@ def test_message_route_streams_sentence_then_canonical_result(monkeypatch) -> No
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
-    assert 'event: sentence\ndata: {"index":1,"text":"첫 문장입니다."}' in body
-    assert 'event: turn_result\ndata: {"runId":"run_x"}' in body
+    request_id = response.headers["X-Request-Id"]
+    assert (
+        f'event: sentence\ndata: {{"index":1,"text":"첫 문장입니다.","requestId":"{request_id}"}}'
+    ) in body
+    assert (f'event: turn_result\ndata: {{"runId":"run_x","requestId":"{request_id}"}}') in body
     assert store.allow_terminal_routes == [False]
 
 

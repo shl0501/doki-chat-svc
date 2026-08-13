@@ -99,7 +99,9 @@ def test_resolving_priority_orders_a_single_claim_batch(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     _enqueue_turns(repository, "run_pgprio0001", 3)
-    _play_barrier_run(repository, "run_pgprio0002")
+    # canonical ACTIVE invariant: the priority comparison needs two independent
+    # playthroughs, so the barrier run belongs to another opaque platform user.
+    _play_barrier_run(repository, "run_pgprio0002", user_id="user_bob")
 
     claimed = repository.claim_assessment_jobs(batch=4, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in claimed] == [

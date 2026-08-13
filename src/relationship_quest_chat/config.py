@@ -1,0 +1,182 @@
+"""Typed process configuration for the chat service.
+
+Parsing is intentionally side-effect free: importing this module never loads dotenv,
+opens a database connection, or constructs a provider client.  Entrypoints choose the
+validation method for their role immediately before assembling dependencies.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+Environment = Literal["development", "test", "production"]
+DatabaseRole = Literal["runtime", "migration", "content"]
+
+
+class SettingsError(RuntimeError):
+    """An environment value is invalid or insufficient for the selected process role."""
+
+
+def _optional(env: Mapping[str, str], name: str) -> str | None:
+    value = env.get(name)
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def _string(env: Mapping[str, str], name: str, default: str | None = None) -> str | None:
+    return _optional(env, name) or default
+
+
+def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = _optional(env, name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be an integer") from error
+    if value <= 0:
+        raise SettingsError(f"{name} must be greater than zero")
+    return value
+
+
+def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = _optional(env, name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be a number") from error
+    if value <= 0:
+        raise SettingsError(f"{name} must be greater than zero")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSettings:
+    environment: Environment
+    database_url: str | None
+    migration_database_url: str | None
+    content_database_url: str | None
+    auth_mode: str | None
+    internal_auth_token: str | None
+    provider_api_key: str | None
+    assessment_mode: str | None
+    api_host: str
+    api_port: int
+    provider_max_concurrency: int
+    provider_timeout_seconds: float
+    db_pool_size: int
+    db_max_overflow: int
+    db_pool_timeout_seconds: float
+    db_pool_recycle_seconds: int
+    db_connect_timeout_seconds: int
+    db_statement_timeout_ms: int
+    worker_poll_seconds: float
+    worker_batch_size: int
+    worker_lease_seconds: float
+    worker_max_attempts: int
+    worker_backoff_base_seconds: float
+    cors_origins: tuple[str, ...]
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
+        env = os.environ if environ is None else environ
+        raw_environment = _string(env, "RQC_ENV", "development")
+        if raw_environment not in {"development", "test", "production"}:
+            raise SettingsError("RQC_ENV must be development, test, or production")
+        raw_cors = _optional(env, "RQC_CORS_ORIGINS")
+        return cls(
+            environment=raw_environment,
+            database_url=_optional(env, "RQC_DATABASE_URL"),
+            migration_database_url=_optional(env, "RQC_MIGRATION_DATABASE_URL"),
+            content_database_url=_optional(env, "RQC_CONTENT_DATABASE_URL"),
+            auth_mode=_optional(env, "RQC_AUTH_MODE"),
+            internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
+            # Content currently selects Gemini by default but OpenAI remains a supported
+            # explicit model config.  Either credential proves a live provider is wired.
+            provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
+            assessment_mode=_optional(env, "RQC_ASSESSMENT_MODE"),
+            api_host=_string(env, "RQC_API_HOST", "0.0.0.0") or "0.0.0.0",
+            api_port=_positive_int(env, "RQC_API_PORT", 8010),
+            provider_max_concurrency=_positive_int(env, "RQC_PROVIDER_MAX_CONCURRENCY", 4),
+            provider_timeout_seconds=_positive_float(env, "RQC_PROVIDER_TIMEOUT_SECONDS", 60.0),
+            db_pool_size=_positive_int(env, "RQC_DB_POOL_SIZE", 5),
+            db_max_overflow=_positive_int(env, "RQC_DB_MAX_OVERFLOW", 5),
+            db_pool_timeout_seconds=_positive_float(env, "RQC_DB_POOL_TIMEOUT_SECONDS", 30.0),
+            db_pool_recycle_seconds=_positive_int(env, "RQC_DB_POOL_RECYCLE_SECONDS", 1800),
+            db_connect_timeout_seconds=_positive_int(env, "RQC_DB_CONNECT_TIMEOUT_SECONDS", 10),
+            db_statement_timeout_ms=_positive_int(env, "RQC_DB_STATEMENT_TIMEOUT_MS", 30000),
+            worker_poll_seconds=_positive_float(env, "RQC_WORKER_POLL_SECONDS", 0.5),
+            worker_batch_size=_positive_int(env, "RQC_WORKER_BATCH_SIZE", 4),
+            worker_lease_seconds=_positive_float(env, "RQC_WORKER_LEASE_SECONDS", 120.0),
+            worker_max_attempts=_positive_int(env, "RQC_WORKER_MAX_ATTEMPTS", 3),
+            worker_backoff_base_seconds=_positive_float(
+                env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
+            ),
+            cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
+            if raw_cors
+            else (),
+        )
+
+    def _require(self, name: str, value: str | None, expected: str | None = None) -> None:
+        if value is None:
+            raise SettingsError(f"{name} is required when RQC_ENV=production")
+        if expected is not None and value != expected:
+            raise SettingsError(f"{name} must be {expected!r} when RQC_ENV=production")
+
+    def _validate_production_runtime(self) -> None:
+        if self.environment != "production":
+            return
+        self._require("RQC_DATABASE_URL", self.database_url)
+        self._require("RQC_AUTH_MODE", self.auth_mode, "trusted-header")
+        self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
+        self._require("GEMINI_API_KEY or OPENAI_API_KEY", self.provider_api_key)
+        self._require("RQC_ASSESSMENT_MODE", self.assessment_mode, "enqueue")
+
+    def validate_api(self) -> None:
+        self._validate_production_runtime()
+        if self.assessment_mode not in {None, "inline", "enqueue"}:
+            raise SettingsError("RQC_ASSESSMENT_MODE must be inline or enqueue")
+        if self.auth_mode not in {None, "local", "trusted-header"}:
+            raise SettingsError("RQC_AUTH_MODE must be local or trusted-header")
+        if self.environment == "production" and self.cors_origins:
+            raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
+        if self.assessment_mode == "enqueue" and self.database_url is None:
+            raise SettingsError("RQC_DATABASE_URL is required when RQC_ASSESSMENT_MODE=enqueue")
+
+    def validate_worker(self) -> None:
+        self._validate_production_runtime()
+        if self.database_url is None:
+            raise SettingsError("RQC_DATABASE_URL is required for chat-worker")
+        if self.assessment_mode not in {None, "enqueue"}:
+            raise SettingsError("RQC_ASSESSMENT_MODE must be enqueue for chat-worker")
+        if self.worker_lease_seconds <= self.provider_timeout_seconds:
+            raise SettingsError(
+                "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
+            )
+
+    def validate_job(self, role: DatabaseRole) -> None:
+        if role not in {"migration", "content"}:
+            raise SettingsError("job role must be migration or content")
+        url = self.database_url_for(role)
+        if url is None:
+            name = f"RQC_{role.upper()}_DATABASE_URL"
+            raise SettingsError(f"{name} is required for {role} job")
+
+    def database_url_for(self, role: DatabaseRole) -> str | None:
+        if role == "runtime":
+            return self.database_url
+        dedicated = (
+            self.migration_database_url if role == "migration" else self.content_database_url
+        )
+        if dedicated is not None:
+            return dedicated
+        # Privileged credentials may only reuse the runtime DSN outside production.
+        return None if self.environment == "production" else self.database_url

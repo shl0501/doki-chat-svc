@@ -1,9 +1,10 @@
 """chat-worker 엔트리포인트 (스펙 §6.1).
 
 ```bash
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc
+export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run relationship-quest-chat-worker          # 폴링 루프 (SIGTERM/SIGINT로 graceful 종료)
-uv run relationship-quest-chat-worker --once   # 한 바퀴만 (스모크·운영 점검)
+uv run relationship-quest-chat-worker --once   # 실제 잡 한 바퀴 처리
+uv run relationship-quest-chat-worker --check  # DB·schema·content 무변경 점검
 ```
 
 배선은 API와 같은 자산을 쓴다 — 같은 저장소, 같은 `PocPipelineFactory`. 다른 것은 HTTP가
@@ -20,12 +21,27 @@ import sys
 import threading
 
 import sqlalchemy as sa
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    content_release_head,
+)
+from relationship_quest_chat.adapters.storage.postgres.engine import (
+    build_postgres_engine,
+    check_database,
+)
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.domain.content.resolvers import (
+    list_quests,
+    resolve_model_config,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.poc_api.generation import (
     PocPipelineFactory,
 )
@@ -36,14 +52,6 @@ LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
 # 소용없는 실패"를 구별할 수 있다.
 EXIT_MISCONFIGURED = 2
 
-_MISSING_DATABASE_URL = (
-    "RQC_DATABASE_URL is required: the assessment outbox lives in PostgreSQL and the "
-    "worker has nothing to poll without it.\n"
-    "  docker compose up -d postgres\n"
-    "  export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc"
-)
-
-
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="relationship-quest-chat-worker",
@@ -52,9 +60,58 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--once",
         action="store_true",
-        help="run a single sweep and exit (smoke check / operational probe)",
+        help="process a single assessment sweep and exit (mutates jobs)",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check DB, migration head, content and provider configuration without claiming jobs",
     )
     return parser.parse_args(argv)
+
+
+def _check_worker_dependencies(
+    engine: sa.Engine,
+    *,
+    content_source: PostgresContentSource,
+) -> None:
+    """Validate worker dependencies without touching the assessment queue."""
+
+    check_database(engine)
+    expected_head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+    with engine.connect() as connection:
+        current = connection.execute(
+            sa.text("SELECT version_num FROM alembic_version")
+        ).scalar_one()
+        release = connection.execute(
+            sa.select(content_release_head.c.release_id).where(
+                content_release_head.c.singleton == 1
+            )
+        ).scalar_one_or_none()
+    if current != expected_head:
+        raise RuntimeError(
+            f"database migration mismatch: current={current!r}, expected={expected_head!r}"
+        )
+    if release is None:
+        raise RuntimeError("content release head is missing")
+    quests = list_quests(content_source)
+    if not quests:
+        raise RuntimeError("published quest catalog is empty")
+    model_revisions: set[str] = set()
+    for quest in quests:
+        for binding in quest.chapters:
+            resolved = resolve_quest_chapter(content_source, quest, binding.chapter_id)
+            model_revisions.update(
+                (
+                    resolved.prompt_bundle.dialogue.model_config_revision,
+                    resolved.prompt_bundle.assessment.model_config_revision,
+                    resolved.prompt_bundle.final_dialogue.model_config_revision,
+                )
+            )
+    for revision in model_revisions:
+        config = resolve_model_config(content_source, revision)
+        if not os.getenv(config.api_key_env):
+            raise RuntimeError("a provider credential is not configured")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,33 +120,43 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    if not os.environ.get("RQC_DATABASE_URL"):
-        print(_MISSING_DATABASE_URL, file=sys.stderr)
-        return EXIT_MISCONFIGURED
+    engine: sa.Engine | None = None
     try:
+        settings = RuntimeSettings.from_env()
+        settings.validate_worker()
         # app.py의 _build_default_store()와 같은 모양이다 — content_source 하나를
         # repository와 role client 배선 양쪽에 공유한다(§9.6).
-        engine = sa.create_engine(os.environ["RQC_DATABASE_URL"], future=True)
+        engine = build_postgres_engine(settings, role="runtime")
         content_source = PostgresContentSource(engine)
+        if args.check:
+            try:
+                _check_worker_dependencies(engine, content_source=content_source)
+                LOGGER.info("worker dependency check passed")
+                return 0
+            finally:
+                engine.dispose()
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
         # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PocPipelineFactory(
             None, content_source=content_source
         )
-    except RuntimeError as exc:
+    except (RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
+        if engine is not None:
+            engine.dispose()
         print(str(exc), file=sys.stderr)
         return EXIT_MISCONFIGURED
 
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=pipeline_factory,
-        config=WorkerConfig(),
+        config=WorkerConfig.from_settings(settings),
         content_source=content_source,
     )
     if args.once:
         processed = worker.run_once()
         LOGGER.info("single sweep processed %d job(s)", processed)
+        engine.dispose()
         return 0
 
     stop = threading.Event()
@@ -101,7 +168,10 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, _request_stop)
     signal.signal(signal.SIGINT, _request_stop)
-    worker.run_forever(stop=stop)
+    try:
+        worker.run_forever(stop=stop)
+    finally:
+        engine.dispose()
     return 0
 
 

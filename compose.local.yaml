@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: rqc
+      POSTGRES_PASSWORD: rqc-local-only
+      POSTGRES_DB: rqc
+    ports:
+      - "${RQC_LOCAL_DB_PORT:-54329}:5432"
+    volumes:
+      - chat-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rqc -d rqc"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [platform-chat]
+
+  chat-migrate:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  chat-content-publish:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+
+  chat-api:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_AUTH_MODE: trusted-header
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
+      RQC_ASSESSMENT_MODE: enqueue
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
+    ports:
+      - "${RQC_LOCAL_API_PORT:-8010}:8010"
+
+  chat-worker:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_AUTH_MODE: trusted-header
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
+      RQC_ASSESSMENT_MODE: enqueue
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
+
+networks:
+  platform-chat:
+    name: ${RQC_PLATFORM_CHAT_NETWORK:-relationship-quest-chat-local}
+    external: false
+
+volumes:
+  chat-postgres-data:
+

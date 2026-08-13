@@ -360,6 +360,7 @@ class PocRunStore:
         repository: SplitRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+        include_debug: bool = True,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -380,6 +381,7 @@ class PocRunStore:
         )
         self._assessment_mode = assessment_mode
         self._final_barrier_timeout_seconds = final_barrier_timeout_seconds
+        self._include_debug = include_debug
         if repository is None:
             # 폴백 저장소도 같은 콘텐츠 source로 재수화해야 pin이 무력화되지 않는다.
             repository = InMemorySplitRunRepository(content_source=self._content_source)
@@ -2195,14 +2197,15 @@ class PocRunStore:
                 "fromRunId": rec.carryover_from_run_id,
                 "priorChapterIds": [archive.chapter_id for archive in rec.prior_archives],
             }
-        body["debug"] = {
-            "route": route,
-            "assessedThroughTurn": snap.assessed_through_turn,
-            "pendingAssessmentTurns": list(snap.pending_assessment_turns),
-            "contractChapterId": snap.contract.chapter_id,
-            "questSessionId": rec.quest_session_id,
-            "carryover": carryover_debug,
-        }
+        if self._include_debug:
+            body["debug"] = {
+                "route": route,
+                "assessedThroughTurn": snap.assessed_through_turn,
+                "pendingAssessmentTurns": list(snap.pending_assessment_turns),
+                "contractChapterId": snap.contract.chapter_id,
+                "questSessionId": rec.quest_session_id,
+                "carryover": carryover_debug,
+            }
         return body
 
 

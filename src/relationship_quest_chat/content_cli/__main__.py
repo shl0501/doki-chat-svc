@@ -1,7 +1,7 @@
 """`relationship-quest-content` 엔트리포인트 (설계 §7.1).
 
 ```bash
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc
+export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run relationship-quest-content publish          # data/ → DB (멱등)
 uv run relationship-quest-content verify           # 드리프트 검사, 무기록
 ```
@@ -19,19 +19,12 @@ import os
 import sys
 from pathlib import Path
 
-import sqlalchemy as sa
-
+from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
+from relationship_quest_chat.config import RuntimeSettings, SettingsError
 from relationship_quest_chat.content_cli.loader import ContentLoadError
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
 
 EXIT_MISCONFIGURED = 2
-
-_MISSING_DATABASE_URL = (
-    "RQC_DATABASE_URL is required: content definitions live in PostgreSQL.\n"
-    "  docker compose up -d postgres\n"
-    "  export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc@localhost:54329/rqc"
-)
-
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -51,11 +44,19 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    url = args.database_url or os.environ.get("RQC_DATABASE_URL")
-    if not url:
-        print(_MISSING_DATABASE_URL, file=sys.stderr)
+    env = dict(os.environ)
+    if args.database_url:
+        env["RQC_CONTENT_DATABASE_URL"] = args.database_url
+    try:
+        settings = RuntimeSettings.from_env(env)
+        settings.validate_job("content")
+        engine = build_postgres_engine(settings, role="content")
+    except SettingsError as exc:
+        print(
+            f"{exc}; set RQC_CONTENT_DATABASE_URL (or RQC_DATABASE_URL outside production)",
+            file=sys.stderr,
+        )
         return EXIT_MISCONFIGURED
-    engine = sa.create_engine(url, future=True)
     data_dir = Path(args.data_dir)
     try:
         if args.command == "publish":
