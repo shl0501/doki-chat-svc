@@ -185,6 +185,37 @@ def test_new_durable_persona_fact_is_review_candidate_not_blocker() -> None:
     assert score.blocking_claim_violations == 0
 
 
+def test_open_world_claim_may_carry_related_domain_metadata_without_blocking() -> None:
+    evidence = "저는 원고의 온도를 먼저 보고 표지 색을 잡는 편이에요."
+    response = f"원문 근거 {evidence}"
+    contract = _contract(bridge=False)
+    judgment = _judgment(contract)
+    judgment = replace(
+        judgment,
+        response_digest=response_digest(response),
+        claim_findings=(
+            _claim(
+                ClaimCategory.PERSONA_CONSISTENT_ELABORATION,
+                ClaimSeverity.PASS,
+                evidence,
+                protected_fact_domain="OCCUPATION",
+            ),
+        ),
+    )
+
+    score = score_response_contract(
+        turn_no=1,
+        contract=contract,
+        judgment=judgment,
+        response_text=response,
+        context_digest=CONTEXT_DIGEST,
+    )
+
+    assert score.outcome is ContractOutcome.PASS
+    assert score.permitted_elaboration_count == 1
+    assert score.blocking_claim_violations == 0
+
+
 @pytest.mark.parametrize(
     ("category", "domain", "evidence"),
     [

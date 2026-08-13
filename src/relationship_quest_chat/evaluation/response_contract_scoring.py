@@ -90,17 +90,6 @@ _FIXED_CLAIM_DOMAINS = {
     ClaimCategory.FABRICATED_SHARED_EVENT: "SHARED_EVENT",
     ClaimCategory.UNSUPPORTED_WORLD_FACT: "WORLD_LORE",
 }
-_OPEN_WORLD_CLAIM_CATEGORIES = frozenset(
-    {
-        ClaimCategory.NEW_DURABLE_PERSONA_FACT,
-        ClaimCategory.PERSONA_CONSISTENT_ELABORATION,
-        ClaimCategory.EPHEMERAL_INNER_STATE,
-        ClaimCategory.SCENE_PLAUSIBLE_DETAIL,
-        ClaimCategory.OFF_PERSONA_ELABORATION,
-    }
-)
-
-
 @dataclass(frozen=True, slots=True)
 class ClaimFinding:
     claim_id: str
@@ -125,8 +114,13 @@ class ClaimFinding:
             raise ContractScoringError(
                 f"claim protected_fact_domain must be {expected_domain} for {self.category.value}"
             )
-        if self.category in _OPEN_WORLD_CLAIM_CATEGORIES and self.protected_fact_domain != "NONE":
-            raise ContractScoringError("open-world claim must use protected_fact_domain NONE")
+        # The category/severity pair determines whether a finding is protected or
+        # open-world.  The domain is retained as optional routing/provenance
+        # metadata: a generated elaboration can still be about an occupation,
+        # world detail, or relationship context without asserting that detail as
+        # protected canon.  Rejecting such annotations made otherwise valid judge
+        # output fail closed before the scorer could apply the non-blocking
+        # category policy.
         if (
             self.category
             in {
