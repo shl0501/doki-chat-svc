@@ -1,4 +1,4 @@
-"""빈 스키마에서 `upgrade head`가 성공하는가 — 0001/0002 갈래 회귀 (설계 §11.2-3).
+"""빈 스키마에서 `upgrade head`가 성공하는가 — 0001~0003 갈래 회귀 (설계 §11.2-3).
 
 **공유 `pg_engine`(session scope)을 쓰지 않는다.** 이 검증은 처음부터 마이그레이션을 돌려야
 하는데, 공유 엔진에 `downgrade base`를 걸면 같은 세션의 나머지 pg 테스트 74건이 실행 순서에
@@ -100,4 +100,4 @@ def test_fresh_head_stamps_the_latest_revision(fresh_schema) -> None:
         stamped = conn.execute(
             sa.text(f'SELECT version_num FROM "{schema}".alembic_version')
         ).scalar_one()
-    assert stamped == "0002_content_definitions"
+    assert stamped == "0003_status_abandoned"

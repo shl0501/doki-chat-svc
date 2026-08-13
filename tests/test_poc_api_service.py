@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -71,6 +72,7 @@ def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     "(POC 미배선)" suffix) in favor of a single catalog source."""
     pipeline = ScriptedPipeline()
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
     run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
     spec = chapter_spec("SOME_DATE_YAJANG")
@@ -88,6 +90,7 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    seed_chapter_unlock(store, "han-seoyun", some_date_contract().chapter_id)
     run = store.create(
         character_id="han-seoyun",
         chapter_id=some_date_contract().chapter_id,

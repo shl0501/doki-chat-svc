@@ -34,6 +34,7 @@ from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.chapter_unlock import seed_chapter_unlock
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -475,7 +476,8 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     )
     store = PocRunStore(pipeline_factory=factory)
 
-    # No carryover_from_run_id: fresh quest session, no ch1 memory.
+    # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     for message in _CH2_MESSAGES:
         store.send_message(run["runId"], message)

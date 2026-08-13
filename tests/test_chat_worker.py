@@ -42,6 +42,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     ConflictingAssessment,
     PersistedRun,
 )
+from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
@@ -639,6 +640,7 @@ def test_beat_barrier_waits_for_the_selection_window() -> None:
         ),
         content_source=_DATA_CONTENT_SOURCE,
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
     )["runId"]
@@ -680,6 +682,7 @@ def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
         ),
         content_source=_DATA_CONTENT_SOURCE,
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
     )["runId"]

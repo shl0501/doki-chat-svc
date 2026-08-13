@@ -42,3 +42,46 @@ def test_relationship_events_kind_check_includes_turn_envelope(pg_engine):
             )
         ).scalar_one()
     assert "TURN" in row
+
+
+def test_chapter_runs_status_check_matches_domain_enum(pg_engine) -> None:
+    with pg_engine.connect() as conn:
+        definition = conn.execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'chapter_runs'::regclass AND contype = 'c' "
+                "AND conname = 'ck_chapter_runs_status'"
+            )
+        ).scalar_one()
+    assert "ABANDONED" in definition
+    assert "ABORTED" not in definition
+
+
+def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
+    """abandon 쓰기가 CHECK에서 막히지 않는지, 옛 철자는 거부하는지."""
+
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+    from tests.test_split_run_repository_contract import _created
+
+    repository = PostgresSplitRunRepository(pg_clean)
+    _created(repository, "run_abandoned_status")
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text("UPDATE chapter_runs SET status = 'ABANDONED' WHERE id = :id"),
+            {"id": "run_abandoned_status"},
+        )
+        stored = conn.execute(
+            sa.text("SELECT status FROM chapter_runs WHERE id = :id"),
+            {"id": "run_abandoned_status"},
+        ).scalar_one()
+    assert stored == "ABANDONED"
+
+    with pytest.raises(sa.exc.IntegrityError):
+        with pg_clean.begin() as conn:
+            conn.execute(
+                sa.text("UPDATE chapter_runs SET status = 'ABORTED' WHERE id = :id"),
+                {"id": "run_abandoned_status"},
+            )

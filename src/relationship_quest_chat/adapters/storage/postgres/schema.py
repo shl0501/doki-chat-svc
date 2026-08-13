@@ -84,7 +84,7 @@ chapter_runs = sa.Table(
     ),
     sa.Column("completed_at", sa.TIMESTAMP(timezone=True)),
     sa.CheckConstraint(
-        "status IN ('ACTIVE','RESOLVING','COMPLETED','ABORTED')",
+        "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
     sa.Index("idx_chapter_runs_session", "quest_session_id"),

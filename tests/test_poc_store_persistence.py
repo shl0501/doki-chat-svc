@@ -18,6 +18,7 @@ import pytest
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -198,6 +199,7 @@ def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
     )
+    seed_chapter_unlock(store, "han-seoyun", chapter_id)
     run_id = store.create(character_id="han-seoyun", chapter_id=chapter_id)["runId"]
 
     persisted = repository.load_run(run_id)

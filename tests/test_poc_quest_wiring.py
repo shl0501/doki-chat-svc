@@ -32,6 +32,7 @@ from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,
     UnknownContentRevision,
 )
+from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -105,6 +106,7 @@ def test_create_pins_every_resolved_content_revision() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
 
     persisted = store._repository.load_run(run["runId"])
@@ -120,6 +122,7 @@ def test_create_passes_quest_revisions_to_the_factory() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
+    seed_chapter_unlock(store, "wang-dagyeong", "SOME_DATE_YAJANG")
     store.create(character_id="wang-dagyeong", chapter_id="SOME_DATE_YAJANG")
 
     assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r1"
@@ -467,6 +470,7 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
     _forbid_file_content(monkeypatch)
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
 
     assert run["chapterId"] == "FIRST_DATE_MUSICAL"

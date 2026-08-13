@@ -105,6 +105,10 @@ OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
 # 반드시 도메인 오류(ValueError → 400)로 바꿔서 내보낸다.
 CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 
+# 후속 챕터는 선행 PASS가 있을 때만 연다. carryover를 고르지 않은 「기억 없이
+# 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
+CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
+
 # The owner a request is attributed to when it carries no identity. The POC has no
 # gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
 # to this fixed local user and every store entry point defaults its `user_id` to it —
@@ -451,6 +455,13 @@ class PocRunStore:
                 character_id, chapter_id, carryover_from_run_id, user_id=user_id
             )
         else:
+            # 「기억 없이 시작」도 선행 클리어는 필요하다. carryover 검사의 유일한
+            # 호출처가 `_resolve_carryover`였기 때문에, 이 분기는 챕터 3 직행을
+            # 허용하고 있었다.
+            if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
+                character_id, chapter_id, user_id=user_id
+            ):
+                raise ValueError(CHAPTER_LOCKED)
             quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
             prior_archives = ()
 
@@ -608,6 +619,31 @@ class PocRunStore:
         if self._lineage_has_open_run(rec):
             raise ValueError(CARRYOVER_LINEAGE_OPEN)
         return rec.quest_session_id, chain
+
+    def _has_eligible_carryover(
+        self,
+        character_id: str,
+        chapter_id: str,
+        *,
+        user_id: str,
+    ) -> bool:
+        """Whether this owner could attach a legal predecessor chain to `chapter_id`.
+
+        Same eligibility as `carryover_options`'s `options` list — a later chapter
+        is unlocked iff at least one of the owner's runs would be accepted as
+        carryover. Occupied lineages do not count (an in-progress child already
+        holds that chain).
+        """
+
+        for run_id in self._records_for(character_id, user_id=user_id):
+            try:
+                self._resolve_carryover(
+                    character_id, chapter_id, run_id, user_id=user_id
+                )
+            except ValueError:
+                continue
+            return True
+        return False
 
     def _lineage_has_open_run(self, rec: RunRecord) -> bool:
         """Whether this run's quest session already holds an ACTIVE/RESOLVING run.

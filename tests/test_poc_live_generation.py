@@ -47,6 +47,7 @@ from relationship_quest_chat.domain.topic.models import (
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from tests.chapter_unlock import seed_chapter_unlock
 
 
 @dataclass(frozen=True, slots=True)
@@ -705,7 +706,9 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
     )
     store = PocRunStore(pipeline_factory=factory)
 
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
     ch3 = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
     store.send_message(ch2["runId"], "오늘 즐거웠어요.")
@@ -741,6 +744,7 @@ def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
@@ -770,6 +774,7 @@ def test_ch2_beat_turn_without_selection_defaults_to_default_pick() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
@@ -1060,6 +1065,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
