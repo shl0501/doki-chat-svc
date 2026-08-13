@@ -21,7 +21,7 @@ DATA = Path(__file__).parents[1] / "data"
 
 
 def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
+    tables = ", ".join(f'"{table.schema}"."{table.name}"' for table in metadata.sorted_tables)
     with pg_engine.begin() as conn:
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
     truncate_content_tables(pg_engine)
@@ -49,11 +49,11 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
 
         with pg_engine.connect() as conn:
             content_count = conn.execute(
-                sa.text("SELECT count(*) FROM run_content_pins WHERE run_id = :run_id"),
+                sa.text("SELECT count(*) FROM runtime.run_content_pins WHERE run_id = :run_id"),
                 {"run_id": created["runId"]},
             ).scalar_one()
             generation_count = conn.execute(
-                sa.text("SELECT count(*) FROM run_generation_pins WHERE run_id = :run_id"),
+                sa.text("SELECT count(*) FROM runtime.run_generation_pins WHERE run_id = :run_id"),
                 {"run_id": created["runId"]},
             ).scalar_one()
         assert content_count == len(persisted.content_revisions)

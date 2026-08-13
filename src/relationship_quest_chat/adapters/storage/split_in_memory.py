@@ -25,6 +25,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from threading import RLock
 
 from relationship_quest_chat.adapters.storage.chapter_assets import (
@@ -49,6 +50,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
     PersistedRun,
+    PlaythroughSummary,
     SplitRepositoryError,
     UnknownRun,
 )
@@ -161,6 +163,16 @@ class _Job:
     lease_expires_at: float | None = None
 
 
+@dataclass(slots=True)
+class _StoredPlaythrough:
+    user_id: str
+    character_id: str
+    content_release_id: str | None
+    created_at: datetime
+    last_activity_at: datetime
+    status: str = "ACTIVE"
+
+
 def _assessor_version(prompt_versions: Mapping[str, Mapping[str, str]]) -> str:
     try:
         return prompt_versions[ASSESSOR_ROLE]["version"]
@@ -242,8 +254,9 @@ class InMemorySplitRunRepository:
         self._content_source = content_source
         self._lock = RLock()
         self._runs: dict[str, _StoredRun] = {}
-        # quest_session_id → (user_id, character_id)
-        self._sessions: dict[str, tuple[str, str]] = {}
+        # Historical attribute name retained internally; values model playthroughs,
+        # never login/auth sessions.
+        self._sessions: dict[str, _StoredPlaythrough] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
 
@@ -263,7 +276,11 @@ class InMemorySplitRunRepository:
                 raise SplitRepositoryError("initial snapshot belongs to another run")
             if initial_snapshot.contract.chapter_id != new_run.chapter_id:
                 raise SplitRepositoryError("initial snapshot is not this chapter's run")
-            assessor_version = _assessor_version(new_run.prompt_versions)
+            assessor_version = (
+                str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
+                if new_run.content_pin_version == 2
+                else _assessor_version(new_run.prompt_versions)
+            )
             try:
                 validate_run_pin_contract(
                     content_pin_version=new_run.content_pin_version,
@@ -273,7 +290,6 @@ class InMemorySplitRunRepository:
                 )
             except RunPinContractError as error:
                 raise SplitRepositoryError(str(error)) from error
-            owner = (new_run.user_id, new_run.character_id)
             session = self._sessions.get(new_run.quest_session_id)
             if new_run.new_quest_session:
                 if session is not None:
@@ -282,7 +298,15 @@ class InMemorySplitRunRepository:
                     )
             elif session is None:
                 raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
-            elif session != owner:
+            elif (
+                session.user_id,
+                session.character_id,
+                session.content_release_id,
+            ) != (
+                new_run.user_id,
+                new_run.character_id,
+                new_run.content_release_id,
+            ):
                 raise SplitRepositoryError("quest session belongs to another lineage")
             for open_id, run in self._runs.items():
                 if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
@@ -290,7 +314,14 @@ class InMemorySplitRunRepository:
 
             rows = snapshot_to_rows(initial_snapshot)
             if new_run.new_quest_session:
-                self._sessions[new_run.quest_session_id] = owner
+                now = datetime.fromtimestamp(self._clock(), tz=UTC)
+                self._sessions[new_run.quest_session_id] = _StoredPlaythrough(
+                    user_id=new_run.user_id,
+                    character_id=new_run.character_id,
+                    content_release_id=new_run.content_release_id,
+                    created_at=now,
+                    last_activity_at=now,
+                )
             self._runs[new_run.run_id] = _StoredRun(
                 user_id=new_run.user_id,
                 quest_session_id=new_run.quest_session_id,
@@ -338,6 +369,60 @@ class InMemorySplitRunRepository:
                 self._persisted(run_id, run)
                 for run_id, run in self._runs.items()
                 if run.user_id == user_id and run.character_id == character_id
+            )
+
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before: tuple[datetime, str] | None = None,
+    ) -> tuple[PlaythroughSummary, ...]:
+        with self._lock:
+            items = [
+                (playthrough_id, playthrough)
+                for playthrough_id, playthrough in self._sessions.items()
+                if playthrough.user_id == user_id
+                and (
+                    before is None
+                    or (playthrough.last_activity_at, playthrough_id) < before
+                )
+            ]
+            items.sort(key=lambda item: (item[1].last_activity_at, item[0]), reverse=True)
+            summaries: list[PlaythroughSummary] = []
+            for playthrough_id, playthrough in items[:limit]:
+                runs = [
+                    (run_id, run)
+                    for run_id, run in self._runs.items()
+                    if run.quest_session_id == playthrough_id
+                ]
+                latest = runs[-1] if runs else None
+                summaries.append(
+                    PlaythroughSummary(
+                        playthrough_id=playthrough_id,
+                        character_id=playthrough.character_id,
+                        content_release_id=playthrough.content_release_id,
+                        status=playthrough.status,
+                        created_at=playthrough.created_at,
+                        last_activity_at=playthrough.last_activity_at,
+                        run_count=len(runs),
+                        latest_run_id=latest[0] if latest else None,
+                        latest_chapter_id=latest[1].chapter_id if latest else None,
+                    )
+                )
+            return tuple(summaries)
+
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]:
+        with self._lock:
+            playthrough = self._sessions.get(playthrough_id)
+            if playthrough is None or playthrough.user_id != user_id:
+                raise UnknownRun(f"unknown playthrough: {playthrough_id}")
+            return tuple(
+                self._persisted(run_id, run)
+                for run_id, run in self._runs.items()
+                if run.quest_session_id == playthrough_id
             )
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -393,6 +478,7 @@ class InMemorySplitRunRepository:
             if enqueue_assessment and turn_no is not None:
                 self._enqueue(run_id, turn_no)
             run.state_version = expected_state_version + 1
+            self._touch_playthrough(run)
             return run.state_version
 
     def record_assessment(
@@ -445,6 +531,7 @@ class InMemorySplitRunRepository:
             # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
             # 반영한 워커가 RESOLVING을 ACTIVE로 되돌린다(포트 docstring의 쓰기 분할).
             _write_cursor_fields(run, after_rows)
+            self._touch_playthrough(run)
 
     def begin_final(
         self,
@@ -648,7 +735,12 @@ class InMemorySplitRunRepository:
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
             run.state_version = expected_state_version + 1
+            self._touch_playthrough(run)
             return run.state_version
+
+    def _touch_playthrough(self, run: _StoredRun) -> None:
+        playthrough = self._sessions[run.quest_session_id]
+        playthrough.last_activity_at = datetime.fromtimestamp(self._clock(), tz=UTC)
 
     @staticmethod
     def _stored_assessment(run: _StoredRun, turn_no: int) -> dict | None:

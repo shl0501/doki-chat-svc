@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-content_metadata = sa.MetaData()
+CONTENT_SCHEMA = "content"
+content_metadata = sa.MetaData(schema=CONTENT_SCHEMA)
 
 
 content_kinds = sa.Table(
@@ -202,6 +203,7 @@ content_pin_slots = sa.Table(
 
 
 __all__ = [
+    "CONTENT_SCHEMA",
     "content_definitions",
     "content_kinds",
     "content_metadata",

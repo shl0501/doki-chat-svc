@@ -1,15 +1,4 @@
-"""빈 스키마에서 `upgrade head`가 성공하는가 — 0001~0003 갈래 회귀 (설계 §11.2-3).
-
-**공유 `pg_engine`(session scope)을 쓰지 않는다.** 이 검증은 처음부터 마이그레이션을 돌려야
-하는데, 공유 엔진에 `downgrade base`를 걸면 같은 세션의 나머지 pg 테스트 74건이 실행 순서에
-따라 빈 DB를 보고 깨진다. 그래서 매 테스트가 새 스키마를 만들고 `search_path`를 그 스키마로
-고정한 function-scope 연결 위에서 돌린 뒤 스키마째 버린다.
-
-**URL에 `%`를 넣지 마라.** `migrations/env.py:31`의 `config.set_main_option`은 configparser
-보간을 타므로 `?options=-csearch_path%3Dfoo`는 `ValueError: invalid interpolation syntax`로
-죽는다. `parse_qsl`이 첫 `=`만 분리하므로 `?options=-csearch_path=foo`를 인코딩 없이 그대로
-쓴다(실측 확인).
-"""
+"""Fresh-database regression coverage for the complete Alembic chain."""
 
 from __future__ import annotations
 
@@ -25,79 +14,72 @@ from tests.conftest import _REPO_ROOT
 
 pytestmark = pytest.mark.pg
 
-EXPECTED_FRESH_TABLES = {
-    "alembic_version",
-    "chapter_runs",
-    "content_definitions",
-    "content_pointers",
-}
-
 
 @pytest.fixture()
-def fresh_schema(monkeypatch):
+def fresh_database(monkeypatch):
     url = os.environ.get("RQC_DATABASE_URL")
     if not url:
         pytest.skip("RQC_DATABASE_URL is not set; start compose postgres to run pg tests")
-    admin = sa.create_engine(url, future=True)
+    base_url = sa.engine.make_url(url)
+    database = f"rqc_fresh_{uuid.uuid4().hex[:12]}"
+    admin = sa.create_engine(
+        base_url.set(database="postgres"),
+        future=True,
+        isolation_level="AUTOCOMMIT",
+    )
     try:
-        with admin.connect():
-            pass
-    except Exception:  # noqa: BLE001 - unreachable DB must skip, not error
+        with admin.connect() as conn:
+            conn.execute(sa.text(f'CREATE DATABASE "{database}"'))
+    except Exception:  # noqa: BLE001 - missing CREATEDB should skip this isolated test
         admin.dispose()
-        pytest.skip("RQC_DATABASE_URL is set but unreachable")
-    schema = f"fresh_{uuid.uuid4().hex[:8]}"
-    with admin.begin() as conn:
-        conn.execute(sa.text(f'CREATE SCHEMA "{schema}"'))
-    # 이 테스트는 `pg_engine`을 요청하지 않으므로, monkeypatch가 살아 있는 동안 세션 fixture가
-    # 이 스코프 URL로 만들어질 일은 없다(다른 테스트의 setup 시점에는 이미 복원돼 있다).
-    monkeypatch.setenv("RQC_DATABASE_URL", f"{url}?options=-csearch_path={schema}")
+        pytest.skip("PostgreSQL test role cannot create an isolated database")
+
+    target_url = base_url.set(database=database)
+    monkeypatch.setenv("RQC_DATABASE_URL", target_url.render_as_string(hide_password=False))
+    target = sa.create_engine(target_url, future=True)
     try:
-        yield admin, schema
+        yield target
     finally:
-        with admin.begin() as conn:
-            conn.execute(sa.text(f'DROP SCHEMA "{schema}" CASCADE'))
+        target.dispose()
+        with admin.connect() as conn:
+            conn.execute(sa.text(f'DROP DATABASE "{database}"'))
         admin.dispose()
 
 
-def _names(admin: sa.Engine, schema: str, query: str, **params: str) -> set[str]:
-    with admin.connect() as conn:
-        return set(conn.execute(sa.text(query), {"schema": schema, **params}).scalars())
-
-
-def test_upgrade_head_succeeds_on_an_empty_schema(fresh_schema) -> None:
-    admin, schema = fresh_schema
-
+def test_upgrade_head_succeeds_on_an_empty_database(fresh_database) -> None:
     command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
 
-    names = _names(
-        admin,
-        schema,
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = :schema",
+    inspector = sa.inspect(fresh_database)
+    assert {"content_definitions", "content_releases"} <= set(
+        inspector.get_table_names(schema="content")
     )
-    assert EXPECTED_FRESH_TABLES <= names
-
-
-def test_fresh_head_has_the_content_revisions_column(fresh_schema) -> None:
-    admin, schema = fresh_schema
-
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
-
-    columns = _names(
-        admin,
-        schema,
-        "SELECT column_name FROM information_schema.columns "
-        "WHERE table_schema = :schema AND table_name = 'chapter_runs'",
+    assert {"quest_playthroughs", "chapter_runs", "run_content_pins"} <= set(
+        inspector.get_table_names(schema="runtime")
     )
-    assert "content_revisions" in columns
 
 
-def test_fresh_head_stamps_the_latest_revision(fresh_schema) -> None:
-    admin, schema = fresh_schema
-
+def test_fresh_head_has_only_normalized_run_provenance(fresh_database) -> None:
     command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
 
-    with admin.connect() as conn:
-        stamped = conn.execute(
-            sa.text(f'SELECT version_num FROM "{schema}".alembic_version')
-        ).scalar_one()
-    assert stamped == "0004_content_integrity_v2"
+    columns = {
+        column["name"]
+        for column in sa.inspect(fresh_database).get_columns("chapter_runs", schema="runtime")
+    }
+    assert {"playthrough_id", "content_release_id"} <= columns
+    assert {
+        "user_id",
+        "quest_session_id",
+        "persona_revision",
+        "prompt_versions",
+        "model_configs",
+        "content_revisions",
+        "content_pin_version",
+    }.isdisjoint(columns)
+
+
+def test_fresh_head_stamps_the_latest_revision(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    with fresh_database.connect() as conn:
+        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert stamped == "0006_normalized_run_provenance"

@@ -133,45 +133,61 @@ def test_truncate_helper_empties_both_tables(pg_content_clean) -> None:
 
 @pytest.fixture()
 def _seeded_chapter_run(pg_clean):
-    """`pg_content_clean`이 아닌 chat 스키마 경로로 `chapter_runs` 행을 하나 심는다.
-
-    `chapter_runs.quest_session_id`가 `quest_sessions.id`를 참조하는 FK라 부모 행부터
-    넣는다. `pg_clean`이 먼저 chat 테이블 전체를 TRUNCATE하므로 이 fixture가 실행될 때
-    시작 상태는 항상 비어 있고, 여기서 심은 한 행만 존재하게 된다. `_dirtied_content_store`
-    와 같은 순서 규칙으로 `pg_content_clean`보다 앞서 요청되면 시딩이 콘텐츠 정리보다
-    먼저 끝난다.
-    """
+    """Seed a release-owned playthrough and one chapter run."""
 
     with pg_clean.begin() as conn:
+        release_id = conn.execute(
+            sa.text("SELECT release_id FROM content.content_release_head WHERE singleton = 1")
+        ).scalar_one_or_none()
+        if release_id is None:
+            release_id = "fixture-runtime-release"
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.content_releases "
+                    "(id, manifest_hash, published_by) "
+                    "VALUES (:id, repeat('0', 64), 'test') ON CONFLICT (id) DO NOTHING"
+                ),
+                {"id": release_id},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.content_release_head (singleton, release_id) "
+                    "VALUES (1, :id)"
+                ),
+                {"id": release_id},
+            )
         conn.execute(
             sa.text(
-                "INSERT INTO quest_sessions (id, user_id, character_id) "
-                "VALUES (:id, 'fixture-user', 'fixture-character')"
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id) "
+                "VALUES (:id, 'fixture-user', 'fixture-character', :release_id)"
             ),
-            {"id": FIXTURE_SESSION_ID},
+            {"id": FIXTURE_SESSION_ID, "release_id": release_id},
         )
         conn.execute(
             sa.text(
-                "INSERT INTO chapter_runs "
-                "(id, quest_session_id, user_id, chapter_id, persona_revision, "
-                "prompt_versions, model_configs) "
-                "VALUES (:id, :session_id, 'fixture-user', 'FIRST_MEETING_CAFE', "
-                "'fixture-r0', '{}'::jsonb, '{}'::jsonb)"
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, content_release_id, chapter_id) "
+                "VALUES (:id, :playthrough_id, :release_id, 'FIRST_MEETING_CAFE')"
             ),
-            {"id": FIXTURE_RUN_ID, "session_id": FIXTURE_SESSION_ID},
+            {
+                "id": FIXTURE_RUN_ID,
+                "playthrough_id": FIXTURE_SESSION_ID,
+                "release_id": release_id,
+            },
         )
 
 
-def test_chat_tables_are_untouched_by_the_content_cleanup(
-    _seeded_chapter_run, pg_content_clean
+def test_referenced_release_cannot_be_removed_by_content_cleanup(
+    _seeded_chapter_run, pg_engine
 ) -> None:
-    """콘텐츠 정리가 chat 테이블에 손대지 않음을, "애초에 비어 있었다"와 구분해 검증한다.
+    """Runtime provenance makes published content deletion fail closed."""
 
-    seed 없이 count == 0만 보면 "정리가 건드리지 않았다"와 "chapter_runs가 원래
-    비어 있었다"를 구분할 수 없다(리뷰 지적, Minor). `_seeded_chapter_run`으로 실제 행을
-    먼저 심고, `pg_content_clean`의 콘텐츠 정리가 끝난 뒤에도 그 행이 살아남는지 확인한다.
-    """
+    with pytest.raises(sa.exc.IntegrityError):
+        truncate_content_tables(pg_engine)
 
-    with pg_content_clean.connect() as conn:
-        runs = conn.execute(sa.text("SELECT count(*) FROM chapter_runs")).scalar_one()
+    with pg_engine.connect() as conn:
+        runs = conn.execute(
+            sa.text("SELECT count(*) FROM runtime.chapter_runs")
+        ).scalar_one()
     assert runs == 1

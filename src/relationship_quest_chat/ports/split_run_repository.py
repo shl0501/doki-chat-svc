@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
@@ -82,6 +83,19 @@ class AssessmentJob:
     attempts: int
 
 
+@dataclass(frozen=True, slots=True)
+class PlaythroughSummary:
+    playthrough_id: str
+    character_id: str
+    content_release_id: str | None
+    status: str
+    created_at: datetime
+    last_activity_at: datetime
+    run_count: int
+    latest_run_id: str | None
+    latest_chapter_id: str | None
+
+
 class SplitRunRepository(Protocol):
     """분할 런타임의 영속 포트.
 
@@ -99,6 +113,16 @@ class SplitRunRepository(Protocol):
     def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
     def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before: tuple[datetime, str] | None = None,
+    ) -> tuple[PlaythroughSummary, ...]: ...
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---

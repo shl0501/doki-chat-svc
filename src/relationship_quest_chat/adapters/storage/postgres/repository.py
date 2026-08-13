@@ -54,11 +54,12 @@ from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
     PersistedRun,
+    PlaythroughSummary,
     SplitRepositoryError,
     UnknownRun,
 )
 
-# `PersistedRun.assessor_version`가 읽는 prompt_versions 역할 키(in-memory와 같은 상수).
+# `PersistedRun.assessor_version`가 읽는 normalized generation role.
 ASSESSOR_ROLE = "assessor"
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
@@ -162,14 +163,14 @@ _CURSOR_RUN_FIELD = "assessed_through_turn"
 # 두므로 이중 배달은 여전히 없다. 계획서 "의도적 편차" 표의 D7이 정본이다.
 _CLAIM_SQL = sa.text(
     """
-    UPDATE assessment_jobs
+    UPDATE runtime.assessment_jobs
        SET status = 'RUNNING',
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE (run_id, turn_no) IN (
        SELECT j.run_id, j.turn_no
-         FROM assessment_jobs j
-         JOIN chapter_runs r ON r.id = j.run_id
+         FROM runtime.assessment_jobs j
+         JOIN runtime.chapter_runs r ON r.id = j.run_id
         WHERE j.status = 'PENDING'
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
         ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
@@ -253,6 +254,10 @@ class PostgresSplitRunRepository:
         if self._content_source is None:
             self._content_source = source
 
+    @property
+    def content_source(self) -> ContentDefinitionSource | None:
+        return self._content_source
+
     @classmethod
     def from_environment(
         cls, *, content_source: ContentDefinitionSource | None = None
@@ -271,10 +276,13 @@ class PostgresSplitRunRepository:
             raise SplitRepositoryError("initial snapshot belongs to another run")
         if initial_snapshot.contract.chapter_id != new_run.chapter_id:
             raise SplitRepositoryError("initial snapshot is not this chapter's run")
-        assessor_version = _assessor_version(new_run.prompt_versions)
+        try:
+            assessor_version = str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
+        except KeyError as error:
+            raise SplitRepositoryError("generation_pins must pin the assessor role") from error
         try:
             validate_run_pin_contract(
-                content_pin_version=new_run.content_pin_version,
+                content_pin_version=2,
                 content_release_id=new_run.content_release_id,
                 content_revisions=new_run.content_revisions,
                 generation_pins=new_run.generation_pins,
@@ -284,23 +292,15 @@ class PostgresSplitRunRepository:
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
-            self._ensure_quest_session(conn, new_run)
+            self._ensure_playthrough(conn, new_run)
             try:
                 conn.execute(
                     sa.insert(schema.chapter_runs).values(
                         id=new_run.run_id,
-                        quest_session_id=new_run.quest_session_id,
-                        user_id=new_run.user_id,
+                        playthrough_id=new_run.quest_session_id,
                         chapter_id=new_run.chapter_id,
                         meeting_context=new_run.meeting_context,
-                        persona_revision=new_run.persona_revision,
-                        content_revisions=dict(new_run.content_revisions),
-                        content_pin_version=new_run.content_pin_version,
                         content_release_id=new_run.content_release_id,
-                        prompt_versions={
-                            role: dict(pins) for role, pins in new_run.prompt_versions.items()
-                        },
-                        model_configs=dict(new_run.model_configs),
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
                         **self._initial_run_values(rows.run_fields),
@@ -309,12 +309,11 @@ class PostgresSplitRunRepository:
             except IntegrityError as error:
                 if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
                     raise OpenRunExists(
-                        f"quest session still has an open run: {new_run.quest_session_id}"
+                        f"playthrough still has an open run: {new_run.quest_session_id}"
                     ) from error
                 raise SplitRepositoryError(f"run cannot be created: {new_run.run_id}") from error
 
-            if new_run.content_pin_version == 2:
-                self._insert_v2_pins(conn, new_run)
+            self._insert_pins(conn, new_run)
 
             conn.execute(
                 sa.insert(schema.chapter_run_aggregate).values(
@@ -330,13 +329,14 @@ class PostgresSplitRunRepository:
             self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
 
     @staticmethod
-    def _insert_v2_pins(conn: sa.Connection, new_run: NewRun) -> None:
+    def _insert_pins(conn: sa.Connection, new_run: NewRun) -> None:
         try:
             conn.execute(
                 sa.insert(schema.run_content_pins),
                 [
                     {
                         "run_id": new_run.run_id,
+                        "release_id": new_run.content_release_id,
                         "slot": slot,
                         "kind": PIN_SLOT_KINDS[slot],
                         "revision": revision,
@@ -353,35 +353,44 @@ class PostgresSplitRunRepository:
             )
         except IntegrityError as error:
             raise SplitRepositoryError(
-                f"v2 content pins cannot be stored: {new_run.run_id}"
+                f"content pins cannot be stored: {new_run.run_id}"
             ) from error
 
     @staticmethod
-    def _ensure_quest_session(conn: sa.Connection, new_run: NewRun) -> None:
+    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun) -> None:
         if new_run.new_quest_session:
             try:
                 conn.execute(
-                    sa.insert(schema.quest_sessions).values(
+                    sa.insert(schema.quest_playthroughs).values(
                         id=new_run.quest_session_id,
                         user_id=new_run.user_id,
                         character_id=new_run.character_id,
+                        content_release_id=new_run.content_release_id,
                     )
                 )
             except IntegrityError as error:
                 raise SplitRepositoryError(
-                    f"quest session already exists: {new_run.quest_session_id}"
+                    f"playthrough already exists: {new_run.quest_session_id}"
                 ) from error
             return
 
         owner = conn.execute(
-            sa.select(schema.quest_sessions.c.user_id, schema.quest_sessions.c.character_id).where(
-                schema.quest_sessions.c.id == new_run.quest_session_id
-            )
+            sa.select(
+                schema.quest_playthroughs.c.user_id,
+                schema.quest_playthroughs.c.character_id,
+                schema.quest_playthroughs.c.content_release_id,
+            ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
         ).one_or_none()
         if owner is None:
-            raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
-        if tuple(owner) != (new_run.user_id, new_run.character_id):
-            raise SplitRepositoryError("quest session belongs to another lineage")
+            raise SplitRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
+        if tuple(owner) != (
+            new_run.user_id,
+            new_run.character_id,
+            new_run.content_release_id,
+        ):
+            raise SplitRepositoryError(
+                "playthrough belongs to another owner, character, or release"
+            )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -392,10 +401,100 @@ class PostgresSplitRunRepository:
         with self._engine.begin() as conn:
             headers = conn.execute(
                 self._header_query()
-                .where(schema.chapter_runs.c.user_id == user_id)
-                .where(schema.quest_sessions.c.character_id == character_id)
+                .where(schema.quest_playthroughs.c.user_id == user_id)
+                .where(schema.quest_playthroughs.c.character_id == character_id)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
+            return tuple(self._persisted(conn, header) for header in headers)
+
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before=None,
+    ) -> tuple[PlaythroughSummary, ...]:
+        if not 1 <= limit <= 101:
+            raise ValueError("limit must be between 1 and 101")
+        playthroughs = schema.quest_playthroughs
+        runs = schema.chapter_runs
+        latest_run = (
+            sa.select(runs.c.id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        latest_chapter = (
+            sa.select(runs.c.chapter_id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        run_count = (
+            sa.select(sa.func.count())
+            .select_from(runs)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .scalar_subquery()
+        )
+        query = (
+            sa.select(
+                playthroughs.c.id,
+                playthroughs.c.character_id,
+                playthroughs.c.content_release_id,
+                playthroughs.c.status,
+                playthroughs.c.created_at,
+                playthroughs.c.last_activity_at,
+                run_count.label("run_count"),
+                latest_run.label("latest_run_id"),
+                latest_chapter.label("latest_chapter_id"),
+            )
+            .where(playthroughs.c.user_id == user_id)
+            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
+            .limit(limit)
+        )
+        if before is not None:
+            query = query.where(
+                sa.tuple_(playthroughs.c.last_activity_at, playthroughs.c.id)
+                < sa.tuple_(before[0], before[1])
+            )
+        with self._engine.begin() as conn:
+            rows = conn.execute(query).all()
+        return tuple(
+            PlaythroughSummary(
+                playthrough_id=row.id,
+                character_id=row.character_id,
+                content_release_id=row.content_release_id,
+                status=row.status,
+                created_at=row.created_at,
+                last_activity_at=row.last_activity_at,
+                run_count=int(row.run_count),
+                latest_run_id=row.latest_run_id,
+                latest_chapter_id=row.latest_chapter_id,
+            )
+            for row in rows
+        )
+
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]:
+        with self._engine.begin() as conn:
+            headers = conn.execute(
+                self._header_query()
+                .where(schema.quest_playthroughs.c.user_id == user_id)
+                .where(schema.chapter_runs.c.playthrough_id == playthrough_id)
+                .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
+            ).all()
+            if not headers:
+                exists = conn.execute(
+                    sa.select(schema.quest_playthroughs.c.id).where(
+                        schema.quest_playthroughs.c.id == playthrough_id,
+                        schema.quest_playthroughs.c.user_id == user_id,
+                    )
+                ).scalar_one_or_none()
+                if exists is None:
+                    raise UnknownRun(f"unknown playthrough: {playthrough_id}")
             return tuple(self._persisted(conn, header) for header in headers)
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -541,6 +640,7 @@ class PostgresSplitRunRepository:
                 .where(schema.chapter_runs.c.id == run_id)
                 .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
             )
+            self._touch_playthrough(conn, run_id)
 
     def begin_final(
         self,
@@ -719,28 +819,31 @@ class PostgresSplitRunRepository:
     @staticmethod
     def _header_query() -> sa.Select:
         runs = schema.chapter_runs
+        assessor_pins = schema.run_generation_pins.alias("assessor_pins")
         return sa.select(
             runs.c.id.label("run_id"),
-            runs.c.user_id,
-            runs.c.quest_session_id,
-            schema.quest_sessions.c.character_id,
+            schema.quest_playthroughs.c.user_id,
+            runs.c.playthrough_id.label("quest_session_id"),
+            schema.quest_playthroughs.c.character_id,
             runs.c.chapter_id,
             runs.c.meeting_context,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
-            runs.c.persona_revision,
-            runs.c.content_revisions,
-            runs.c.content_pin_version,
             runs.c.content_release_id,
-            runs.c.prompt_versions,
-            runs.c.model_configs,
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
+            assessor_pins.c.prompt_version.label("assessor_version"),
         ).select_from(
             runs.join(
-                schema.quest_sessions,
-                schema.quest_sessions.c.id == runs.c.quest_session_id,
+                schema.quest_playthroughs,
+                schema.quest_playthroughs.c.id == runs.c.playthrough_id,
+            ).join(
+                assessor_pins,
+                sa.and_(
+                    assessor_pins.c.run_id == runs.c.id,
+                    assessor_pins.c.role == ASSESSOR_ROLE,
+                ),
             )
         )
 
@@ -755,48 +858,39 @@ class PostgresSplitRunRepository:
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
-        legacy_revisions = dict(header.content_revisions or {})
-        content_revisions = legacy_revisions
-        generation_pins: dict[str, dict[str, object]] = {}
-        if header.content_pin_version == 2:
-            content_revisions = {
-                row.slot: row.revision
-                for row in conn.execute(
-                    sa.select(
-                        schema.run_content_pins.c.slot,
-                        schema.run_content_pins.c.revision,
-                    ).where(schema.run_content_pins.c.run_id == header.run_id)
-                )
-            }
-            generation_pins = {
-                row.role: {
-                    "prompt_version": row.prompt_version,
-                    "response_schema_version": row.response_schema_version,
-                    "validator_rule_set_version": row.validator_rule_set_version,
-                    "model_config_slot": row.model_config_slot,
-                }
-                for row in conn.execute(
-                    sa.select(schema.run_generation_pins).where(
-                        schema.run_generation_pins.c.run_id == header.run_id
-                    )
-                )
-            }
-            self._verify_dual_written_pins(
-                header,
-                legacy_revisions=legacy_revisions,
-                content_revisions=content_revisions,
-                generation_pins=generation_pins,
+        content_revisions = {
+            row.slot: row.revision
+            for row in conn.execute(
+                sa.select(
+                    schema.run_content_pins.c.slot,
+                    schema.run_content_pins.c.revision,
+                ).where(schema.run_content_pins.c.run_id == header.run_id)
             )
-        assessor_version = (
-            str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
-            if header.content_pin_version == 2
-            else header.assessor_version
+        }
+        generation_pins: dict[str, dict[str, object]] = {
+            row.role: {
+                "prompt_version": row.prompt_version,
+                "response_schema_version": row.response_schema_version,
+                "validator_rule_set_version": row.validator_rule_set_version,
+                "model_config_slot": row.model_config_slot,
+            }
+            for row in conn.execute(
+                sa.select(schema.run_generation_pins).where(
+                    schema.run_generation_pins.c.run_id == header.run_id
+                )
+            )
+        }
+        self._verify_pins(
+            header,
+            content_revisions=content_revisions,
+            generation_pins=generation_pins,
         )
+        assessor_version = str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
         chapter_runtime = resolve_run_chapter_runtime(
             self._content_source,
             chapter_id=header.chapter_id,
             content_revisions=content_revisions,
-            content_pin_version=header.content_pin_version,
+            content_pin_version=2,
             content_release_id=header.content_release_id,
             generation_pins=generation_pins,
         )
@@ -811,7 +905,7 @@ class PostgresSplitRunRepository:
             state_version=header.state_version,
             assessor_version=assessor_version,
             content_revisions=content_revisions,
-            content_pin_version=header.content_pin_version,
+            content_pin_version=2,
             content_release_id=header.content_release_id,
             generation_pins=generation_pins,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
@@ -826,36 +920,23 @@ class PostgresSplitRunRepository:
         )
 
     @staticmethod
-    def _verify_dual_written_pins(
+    def _verify_pins(
         header,
         *,
-        legacy_revisions: dict[str, str],
         content_revisions: dict[str, str],
         generation_pins: dict[str, dict[str, object]],
     ) -> None:
         try:
             validate_run_pin_contract(
-                content_pin_version=header.content_pin_version,
+                content_pin_version=2,
                 content_release_id=header.content_release_id,
                 content_revisions=content_revisions,
                 generation_pins=generation_pins,
             )
         except RunPinContractError as error:
-            raise SplitRepositoryError(f"invalid v2 pins for {header.run_id}: {error}") from error
-        if content_revisions != legacy_revisions:
             raise SplitRepositoryError(
-                f"normalized and legacy content pins differ: {header.run_id}"
-            )
-        for role, pin in generation_pins.items():
-            if header.prompt_versions.get(role, {}).get("version") != pin["prompt_version"]:
-                raise SplitRepositoryError(
-                    f"normalized and legacy prompt pins differ: {header.run_id}/{role}"
-                )
-            model_slot = str(pin["model_config_slot"])
-            if header.model_configs.get(role) != content_revisions[model_slot]:
-                raise SplitRepositoryError(
-                    f"normalized and legacy model pins differ: {header.run_id}/{role}"
-                )
+                f"invalid content pins for {header.run_id}: {error}"
+            ) from error
 
     def _rows(self, conn: sa.Connection, header) -> RunRows:
         run_id = header.run_id
@@ -981,7 +1062,21 @@ class PostgresSplitRunRepository:
         )
         if updated.rowcount == 0:
             raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
+        self._touch_playthrough(conn, run_id)
         return expected_state_version + 1
+
+    @staticmethod
+    def _touch_playthrough(conn: sa.Connection, run_id: str) -> None:
+        conn.execute(
+            sa.update(schema.quest_playthroughs)
+            .where(
+                schema.quest_playthroughs.c.id
+                == sa.select(schema.chapter_runs.c.playthrough_id)
+                .where(schema.chapter_runs.c.id == run_id)
+                .scalar_subquery()
+            )
+            .values(last_activity_at=sa.func.now())
+        )
 
     def _transition(
         self,
@@ -1070,7 +1165,7 @@ class PostgresSplitRunRepository:
 
 
 class _Header:
-    """`_header_query()` 한 행의 얇은 래퍼 — assessor pin 파생만 얹는다."""
+    """Thin wrapper around one `_header_query()` row."""
 
     __slots__ = ("row",)
 
@@ -1079,11 +1174,6 @@ class _Header:
 
     def __getattr__(self, name: str):
         return getattr(self.row, name)
-
-    @property
-    def assessor_version(self) -> str:
-        return _assessor_version(self.row.prompt_versions)
-
 
 _EMPTY_ROWS = RunRows(
     dialogue_turns=(),

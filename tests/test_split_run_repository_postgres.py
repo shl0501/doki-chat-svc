@@ -14,14 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
-)
 from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
 from tests.test_split_run_repository_contract import (
     _created,
     _enqueue_turns,
     _play_barrier_run,
+    postgres_contract_repository,
 )
 
 pytestmark = pytest.mark.pg
@@ -36,14 +34,14 @@ def test_claim_skip_locked_does_not_deliver_a_job_twice(pg_clean) -> None:
     `test_claim_steps_past_a_run_row_locked_by_an_in_flight_transition`이다.
     """
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     run_id = "run_pgskip0001"
     _enqueue_turns(repository, run_id, 6)
 
     barrier = threading.Barrier(2)
 
     def claim() -> tuple[tuple[str, int], ...]:
-        worker = PostgresSplitRunRepository(pg_clean)
+        worker = postgres_contract_repository(pg_clean)
         barrier.wait(timeout=30)
         return tuple(
             (job.run_id, job.turn_no)
@@ -68,7 +66,7 @@ def test_claim_steps_past_a_run_row_locked_by_an_in_flight_transition(pg_clean) 
     나온다. barrier drain 중에 이러면 정산이 영영 안 끝난다. `OF j`가 그것을 끊는다.
     """
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     run_id = "run_pglock001"
     _enqueue_turns(repository, run_id, 3)
 
@@ -99,7 +97,7 @@ def test_resolving_priority_orders_a_single_claim_batch(pg_clean) -> None:
     SQL의 `ORDER BY (r.status='RESOLVING') DESC, j.created_at` 그대로인지를 고정한다.
     """
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     _enqueue_turns(repository, "run_pgprio0001", 3)
     _play_barrier_run(repository, "run_pgprio0002")
 
@@ -115,7 +113,7 @@ def test_resolving_priority_orders_a_single_claim_batch(pg_clean) -> None:
 def test_lease_recovery_after_a_worker_crash(pg_clean) -> None:
     """RUNNING인 채 lease만 지난 잡(=워커 사망)은 회수돼 다시 집힌다."""
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     run_id = "run_pglease01"
     _enqueue_turns(repository, run_id, 2)
 
@@ -150,7 +148,7 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
     패자가 대사 기본키 충돌(일반 `SplitRepositoryError`)로 먼저 죽어 계약이 뒤집힌다.
     """
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     run_id = "run_pgcas0001"
     runtime, snapshot, version = _created(repository, run_id)
     afters = [
@@ -163,7 +161,7 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
     barrier = threading.Barrier(2)
 
     def attempt(index: int) -> int | ConcurrentRunUpdate:
-        writer = PostgresSplitRunRepository(pg_clean)
+        writer = postgres_contract_repository(pg_clean)
         barrier.wait(timeout=30)
         try:
             return writer.commit_turn(

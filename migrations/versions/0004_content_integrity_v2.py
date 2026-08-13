@@ -4,13 +4,13 @@ Revision ID: 0004_content_integrity_v2
 Revises: 0003_status_abandoned
 Create Date: 2026-08-13
 
-The migration is deliberately additive. Existing runs remain pin-contract v1; new code
-dual-writes the legacy JSONB columns and the normalized v2 tables. A bootstrap release
-captures the exact definitions and pointers present at migration time.
+This historical transition is deliberately additive. Existing runs remain pin-contract
+v1; the then-current application dual-wrote legacy JSONB and normalized v2 tables. A
+bootstrap release captures the exact definitions and pointers present at migration time.
 
-0001 materializes the *current* chat metadata on a fresh database, so this revision must
-also tolerate chapter columns/run-pin tables already existing. Every such object is
-inspected before creation; cross-metadata foreign keys are always owned here.
+0001 is a frozen historical snapshot. This revision still uses defensive inspection so
+databases created by the former dynamic-0001 implementation can converge safely. Revisions
+0005 and 0006 later make normalized pins authoritative and remove the legacy columns.
 """
 
 from __future__ import annotations

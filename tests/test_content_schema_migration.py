@@ -7,22 +7,23 @@ pytestmark = pytest.mark.pg
 
 
 def test_migration_creates_content_tables(pg_engine) -> None:
-    names = set(sa.inspect(pg_engine).get_table_names())
+    names = set(sa.inspect(pg_engine).get_table_names(schema="content"))
 
     assert {"content_definitions", "content_pointers"} <= names
 
 
-def test_chapter_runs_gains_nullable_content_revisions(pg_engine) -> None:
+def test_chapter_runs_has_normalized_provenance_only(pg_engine) -> None:
     columns = {
-        column["name"]: column for column in sa.inspect(pg_engine).get_columns("chapter_runs")
+        column["name"]: column
+        for column in sa.inspect(pg_engine).get_columns("chapter_runs", schema="runtime")
     }
 
-    assert "content_revisions" in columns
-    assert columns["content_revisions"]["nullable"] is True
+    assert columns["content_release_id"]["nullable"] is False
+    assert "content_revisions" not in columns
 
 
 def test_content_pointers_foreign_key_targets_definitions(pg_engine) -> None:
-    keys = sa.inspect(pg_engine).get_foreign_keys("content_pointers")
+    keys = sa.inspect(pg_engine).get_foreign_keys("content_pointers", schema="content")
 
     by_columns = {tuple(key["constrained_columns"]): key for key in keys}
     assert by_columns[("kind", "revision")]["referred_table"] == "content_definitions"

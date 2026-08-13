@@ -42,7 +42,7 @@ GENERATION_MODEL_SLOTS = {
 
 
 class RunPinContractError(ValueError):
-    """A v2 run is incomplete or its dual-written pin representations disagree."""
+    """A normalized run has incomplete or internally inconsistent provenance."""
 
 
 def validate_run_pin_contract(

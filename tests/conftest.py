@@ -188,6 +188,14 @@ def pg_engine():
     from alembic.config import Config
 
     engine = sa.create_engine(url, future=True)
+
+    @sa.event.listens_for(engine, "checkout")
+    def _test_search_path(dbapi_connection, _connection_record, _connection_proxy) -> None:
+        # Legacy SQL fixtures can address one table name unqualified while production
+        # code remains schema-qualified. During 0001, nonexistent schemas are skipped
+        # and objects still land in public until 0005 moves them.
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute("SET search_path TO runtime, content, public")
     try:
         with engine.connect():
             pass
@@ -207,7 +215,7 @@ def pg_clean(pg_engine):
 
     from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
+    tables = ", ".join(f'"{table.schema}"."{table.name}"' for table in metadata.sorted_tables)
     with pg_engine.begin() as conn:
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
     yield pg_engine
@@ -225,12 +233,12 @@ def truncate_content_tables(engine) -> None:
     import sqlalchemy as sa
 
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM content_pointers"))
-        conn.execute(sa.text("DELETE FROM content_release_head"))
-        conn.execute(sa.text("DELETE FROM content_release_pointers"))
-        conn.execute(sa.text("DELETE FROM content_release_definitions"))
-        conn.execute(sa.text("DELETE FROM content_releases"))
-        conn.execute(sa.text("DELETE FROM content_definitions"))
+        conn.execute(sa.text("DELETE FROM content.content_pointers"))
+        conn.execute(sa.text("DELETE FROM content.content_release_head"))
+        conn.execute(sa.text("DELETE FROM content.content_release_pointers"))
+        conn.execute(sa.text("DELETE FROM content.content_release_definitions"))
+        conn.execute(sa.text("DELETE FROM content.content_releases"))
+        conn.execute(sa.text("DELETE FROM content.content_definitions"))
 
 
 @pytest.fixture()

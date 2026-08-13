@@ -6,7 +6,7 @@ import sqlalchemy as sa
 pytestmark = pytest.mark.pg
 
 EXPECTED_TABLES = {
-    "quest_sessions",
+    "quest_playthroughs",
     "chapter_runs",
     "dialogue_turns",
     "turn_assessments",
@@ -22,12 +22,14 @@ EXPECTED_TABLES = {
 
 def test_migration_creates_all_tables(pg_engine):
     inspector = sa.inspect(pg_engine)
-    assert EXPECTED_TABLES <= set(inspector.get_table_names())
+    assert EXPECTED_TABLES <= set(inspector.get_table_names(schema="runtime"))
 
 
 def test_open_run_partial_unique_index_exists(pg_engine):
     inspector = sa.inspect(pg_engine)
-    names = {ix["name"] for ix in inspector.get_indexes("chapter_runs")}
+    names = {
+        ix["name"] for ix in inspector.get_indexes("chapter_runs", schema="runtime")
+    }
     assert "uq_chapter_runs_open" in names
 
 
@@ -37,7 +39,7 @@ def test_relationship_events_kind_check_includes_turn_envelope(pg_engine):
         row = conn.execute(
             sa.text(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'relationship_events'::regclass AND contype = 'c' "
+                "WHERE conrelid = 'runtime.relationship_events'::regclass AND contype = 'c' "
                 "AND conname = 'ck_relationship_events_kind'"
             )
         ).scalar_one()
@@ -49,7 +51,7 @@ def test_chapter_runs_status_check_matches_domain_enum(pg_engine) -> None:
         definition = conn.execute(
             sa.text(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'chapter_runs'::regclass AND contype = 'c' "
+                "WHERE conrelid = 'runtime.chapter_runs'::regclass AND contype = 'c' "
                 "AND conname = 'ck_chapter_runs_status'"
             )
         ).scalar_one()
@@ -60,21 +62,43 @@ def test_chapter_runs_status_check_matches_domain_enum(pg_engine) -> None:
 def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
     """abandon 쓰기가 CHECK에서 막히지 않는지, 옛 철자는 거부하는지."""
 
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresSplitRunRepository,
-    )
-    from tests.test_split_run_repository_contract import _created
-
-    repository = PostgresSplitRunRepository(pg_clean)
-    _created(repository, "run_abandoned_status")
-
     with pg_clean.begin() as conn:
+        release_id = conn.execute(
+            sa.text("SELECT release_id FROM content.content_release_head WHERE singleton = 1")
+        ).scalar_one_or_none()
+        if release_id is None:
+            release_id = "fixture-status-release"
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.content_releases "
+                    "(id, manifest_hash, published_by) "
+                    "VALUES (:id, repeat('0', 64), 'test')"
+                ),
+                {"id": release_id},
+            )
         conn.execute(
-            sa.text("UPDATE chapter_runs SET status = 'ABANDONED' WHERE id = :id"),
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id) "
+                "VALUES ('playthrough-status', 'user', 'character', :release_id)"
+            ),
+            {"release_id": release_id},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, content_release_id, chapter_id) "
+                "VALUES ('run_abandoned_status', 'playthrough-status', "
+                ":release_id, 'FIRST_MEETING_CAFE')"
+            ),
+            {"release_id": release_id},
+        )
+        conn.execute(
+            sa.text("UPDATE runtime.chapter_runs SET status = 'ABANDONED' WHERE id = :id"),
             {"id": "run_abandoned_status"},
         )
         stored = conn.execute(
-            sa.text("SELECT status FROM chapter_runs WHERE id = :id"),
+            sa.text("SELECT status FROM runtime.chapter_runs WHERE id = :id"),
             {"id": "run_abandoned_status"},
         ).scalar_one()
     assert stored == "ABANDONED"
@@ -82,6 +106,6 @@ def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
     with pytest.raises(sa.exc.IntegrityError):
         with pg_clean.begin() as conn:
             conn.execute(
-                sa.text("UPDATE chapter_runs SET status = 'ABORTED' WHERE id = :id"),
+                sa.text("UPDATE runtime.chapter_runs SET status = 'ABORTED' WHERE id = :id"),
                 {"id": "run_abandoned_status"},
             )

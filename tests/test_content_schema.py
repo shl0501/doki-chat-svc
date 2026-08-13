@@ -1,10 +1,4 @@
-"""0001 함정 회귀 가드 (설계 §11.1).
-
-`migrations/versions/0001_chat_schema.py:37`은 **호출 시점의 살아있는 chat metadata**를
-`create_all` 한다. 콘텐츠 테이블을 chat metadata에 등록하면 새 DB에서 0001이 그 테이블까지
-만들어 버리고 뒤이은 0002의 `op.create_table`이 DuplicateTable로 죽는다 — 기존 DB는 0002가,
-새 DB는 0001이 만드는 갈래가 생긴다. 이 테스트가 그 갈래를 코드 레벨에서 막는다.
-"""
+"""Content/runtime metadata boundary regression guards."""
 
 from __future__ import annotations
 
@@ -17,12 +11,13 @@ from relationship_quest_chat.adapters.storage.postgres.schema import metadata as
 
 
 def test_content_tables_are_not_registered_in_chat_metadata() -> None:
-    assert "content_definitions" not in chat_metadata.tables
-    assert "content_pointers" not in chat_metadata.tables
+    assert all(table.schema == "runtime" for table in chat_metadata.tables.values())
+    assert "content.content_definitions" not in chat_metadata.tables
+    assert "content.content_pointers" not in chat_metadata.tables
 
 
 def test_content_metadata_holds_the_complete_content_schema() -> None:
-    assert set(content_metadata.tables) == {
+    assert {table.name for table in content_metadata.tables.values()} == {
         "content_kinds",
         "content_pointer_kinds",
         "content_definitions",
@@ -33,6 +28,7 @@ def test_content_metadata_holds_the_complete_content_schema() -> None:
         "content_pointers",
         "content_pin_slots",
     }
+    assert all(table.schema == "content" for table in content_metadata.tables.values())
 
 
 def test_content_definitions_primary_key_is_kind_and_revision() -> None:

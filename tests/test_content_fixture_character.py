@@ -1,4 +1,4 @@
-"""§12.4-2 — 합성 픽스처 캐릭터가 **코드 한 줄 고치지 않고** 카탈로그에 등장하고 run까지 만든다.
+"""Synthetic authored characters appear without application-code registration.
 
 이 파일이 증명하려는 명제는 하나다: 캐릭터 추가가 코드 변경이 아니라 콘텐츠 릴리스다.
 그래서 픽스처는 저장소 `data/`에 넣지 않고 `tmp_path`에 저작해 테스트 DB에만 발행하며
@@ -19,7 +19,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.content_cli.publish import publish
-from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest
+from relationship_quest_chat.domain.content.resolvers import list_quests
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.poc_api.service import PocRunStore
 
@@ -123,7 +123,7 @@ def test_fixture_character_is_not_in_the_repository_tree() -> None:
 
 
 @pytest.mark.pg
-def test_publishing_a_fixture_quest_adds_a_playable_character(
+def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_run(
     pg_clean, pg_content_clean, tmp_path
 ) -> None:
     engine = pg_content_clean
@@ -159,23 +159,10 @@ def test_publishing_a_fixture_quest_adds_a_playable_character(
     # 챕터 메타는 코드가 소유하므로 실 캐릭터와 같은 문자열이다.
     assert entry["chapters"][0]["title"] == "카페 첫 만남"
 
-    # 4) run이 만들어지고 콘텐츠 revision이 pin된다.
-    created = store.create(
-        character_id=FIXTURE_CHARACTER_ID, chapter_id="FIRST_MEETING_CAFE"
-    )
-    assert created["characterId"] == FIXTURE_CHARACTER_ID
-    assert created["chapterId"] == "FIRST_MEETING_CAFE"
-    assert created["chapter"]["turnLimit"] == 15
+    # Legacy quest-v1 has no chapter definition, prompt bundle, model pins, or
+    # release-complete closure. The normalized runtime schema deliberately refuses
+    # to persist such a run; authored content must be upgraded to quest-v2 first.
+    from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 
-    persisted = PostgresSplitRunRepository(engine).load_run(created["runId"])
-    # `PersistedRun`에는 persona_revision 필드가 없다(포트 정의 확인). persona는 pin된
-    # quest를 거쳐 확인한다 — pin이 권위라는 §9.3의 경로를 그대로 밟는 셈이다.
-    assert (
-        resolve_quest(source, persisted.content_revisions["quest"]).persona_revision
-        == FIXTURE_PERSONA_REVISION
-    )
-    assert persisted.content_revisions["quest"] == FIXTURE_QUEST_REVISION
-    assert (
-        persisted.content_revisions["relationship_profile"]
-        == "fixture-yun-harin-first_meeting_cafe-r1"
-    )
+    with pytest.raises(SplitRepositoryError, match="generation_pins"):
+        store.create(character_id=FIXTURE_CHARACTER_ID, chapter_id="FIRST_MEETING_CAFE")

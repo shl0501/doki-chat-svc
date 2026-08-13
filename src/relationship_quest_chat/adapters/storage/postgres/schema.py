@@ -1,4 +1,4 @@
-"""chat DB 스키마 (SQLAlchemy Core) — 스펙 §5 DDL의 단일 정본.
+"""Relationship-chat runtime schema (SQLAlchemy Core).
 
 정본: `docs/superpowers/specs/2026-08-10-llm-service-production-architecture-design.md` §5.
 의도적 편차는 `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`의 "의도적 편차" 절이
@@ -12,8 +12,8 @@
 - D5: `dialogue_turns.beat_id` / `beat_candidate_id`.
 - D6: `objective_events.payload`에 record 재구성용 필드 저장.
 
-Alembic 마이그레이션(`migrations/versions/0001_chat_schema.py`)은 이 `metadata`로
-`create_all` 한다 — DDL을 손으로 이중화하지 않는다.
+`runtime` owns playthroughs, chapter runs, transcript and ledgers. Versioned authored
+assets live in the separate `content` PostgreSQL schema.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
-metadata = sa.MetaData()
+RUNTIME_SCHEMA = "runtime"
+metadata = sa.MetaData(schema=RUNTIME_SCHEMA)
 
 
 def _created_at(name: str = "created_at") -> sa.Column:
@@ -37,15 +38,41 @@ def _empty_json_array() -> sa.TextClause:
     return sa.text("'[]'::jsonb")
 
 
-quest_sessions = sa.Table(
-    "quest_sessions",
+quest_playthroughs = sa.Table(
+    "quest_playthroughs",
     metadata,
     sa.Column("id", sa.Text, primary_key=True),  # D0: text id
     sa.Column("user_id", sa.Text, nullable=False),
     sa.Column("character_id", sa.Text, nullable=False),
+    sa.Column("content_release_id", sa.Text, nullable=False),
+    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     _created_at(),
+    sa.Column(
+        "last_activity_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+    sa.Column("completed_at", sa.TIMESTAMP(timezone=True)),
+    sa.CheckConstraint(
+        "status IN ('ACTIVE','COMPLETED','ABANDONED')",
+        name="ck_quest_playthroughs_status",
+    ),
+    sa.UniqueConstraint(
+        "id", "content_release_id", name="uq_quest_playthroughs_id_release"
+    ),
     # (user_id, character_id) 비유니크: 같은 캐릭터 재도전 계보 허용
-    sa.Index("idx_quest_sessions_user", "user_id", "character_id"),
+    sa.Index(
+        "idx_quest_playthroughs_user_activity",
+        "user_id",
+        sa.text("last_activity_at DESC"),
+    ),
+    sa.Index(
+        "idx_quest_playthroughs_user_character",
+        "user_id",
+        "character_id",
+        "status",
+    ),
 )
 
 chapter_runs = sa.Table(
@@ -53,13 +80,11 @@ chapter_runs = sa.Table(
     metadata,
     sa.Column("id", sa.Text, primary_key=True),  # D0
     sa.Column(
-        "quest_session_id",
+        "playthrough_id",
         sa.Text,
-        sa.ForeignKey("quest_sessions.id"),
         nullable=False,
     ),
-    # 소유자 질의용 복제(정본은 quest_sessions)
-    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("content_release_id", sa.Text, nullable=False),
     sa.Column("chapter_id", sa.Text, nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
     sa.Column("meeting_context", sa.Text),
@@ -68,21 +93,11 @@ chapter_runs = sa.Table(
     sa.Column("assessed_through_turn", sa.Integer, nullable=False, server_default=sa.text("0")),
     # 낙관 잠금: 모든 상태 전이 UPDATE는 WHERE state_version = :expected
     sa.Column("state_version", sa.Integer, nullable=False, server_default=sa.text("0")),
-    sa.Column("persona_revision", sa.Text, nullable=False),
-    sa.Column("prompt_versions", JSONB, nullable=False),
-    sa.Column("model_configs", JSONB, nullable=False),
-    # run이 실제로 해석한 콘텐츠 revision pin (설계 §9.3). 키는 quest / relationship_profile /
-    # chapter_asset이며 persona는 위 `persona_revision` 컬럼이 이미 소유한다. nullable인
-    # 이유는 0002 이전에 만들어진 run 때문이다 — 그런 run은 재수화 때 현행 pointer로 해석한다.
-    sa.Column("content_revisions", JSONB),
-    # v1 reads the legacy JSONB/columns above. v2 reads normalized pin tables and is
-    # fail-closed; migration 0004 backfills only rows whose closure can be proven.
     sa.Column(
-        "content_pin_version", sa.SmallInteger, nullable=False, server_default=sa.text("1")
+        "carryover_from_run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id"),
     ),
-    # Cross-metadata FK to content_releases is installed explicitly by migration 0004.
-    sa.Column("content_release_id", sa.Text),
-    sa.Column("carryover_from_run_id", sa.Text, sa.ForeignKey("chapter_runs.id")),
     sa.Column(
         "started_at",
         sa.TIMESTAMP(timezone=True),
@@ -94,40 +109,46 @@ chapter_runs = sa.Table(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
-    sa.CheckConstraint(
-        "content_pin_version IN (1, 2)", name="ck_chapter_runs_content_pin_version"
+    sa.ForeignKeyConstraint(
+        ["playthrough_id", "content_release_id"],
+        [
+            "runtime.quest_playthroughs.id",
+            "runtime.quest_playthroughs.content_release_id",
+        ],
+        name="fk_chapter_runs_playthrough_release",
+        ondelete="RESTRICT",
     ),
-    sa.CheckConstraint(
-        "content_pin_version = 1 OR content_release_id IS NOT NULL",
-        name="ck_chapter_runs_v2_release",
-    ),
-    sa.Index("idx_chapter_runs_session", "quest_session_id"),
-    sa.Index("idx_chapter_runs_user", "user_id", "status"),
+    sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
+    sa.Index("idx_chapter_runs_playthrough", "playthrough_id", sa.text("started_at DESC")),
     # 한 계보에 비종결 run은 하나만
     sa.Index(
         "uq_chapter_runs_open",
-        "quest_session_id",
+        "playthrough_id",
         unique=True,
         postgresql_where=sa.text("status IN ('ACTIVE','RESOLVING')"),
     ),
 )
 
-# The two normalized run-pin tables live in chat metadata so 0001 can materialize a
-# coherent fresh chat schema. Cross-metadata FKs (definition/slot/release) are added by
-# 0004 after the content tables exist.
 run_content_pins = sa.Table(
     "run_content_pins",
     metadata,
     sa.Column(
         "run_id",
         sa.Text,
-        sa.ForeignKey("chapter_runs.id", ondelete="CASCADE"),
         primary_key=True,
     ),
+    sa.Column("release_id", sa.Text, nullable=False),
     sa.Column("slot", sa.Text, primary_key=True),
     sa.Column("kind", sa.Text, nullable=False),
     sa.Column("revision", sa.Text, nullable=False),
-    sa.Index("idx_run_content_pins_definition", "kind", "revision"),
+    sa.ForeignKeyConstraint(
+        ["run_id", "release_id"],
+        ["runtime.chapter_runs.id", "runtime.chapter_runs.content_release_id"],
+        name="fk_run_content_pins_run_release",
+        ondelete="CASCADE",
+    ),
+    # Cross-schema release-definition and slot-kind FKs are installed by migration.
+    sa.Index("idx_run_content_pins_definition", "release_id", "kind", "revision"),
 )
 
 run_generation_pins = sa.Table(
@@ -136,7 +157,7 @@ run_generation_pins = sa.Table(
     sa.Column(
         "run_id",
         sa.Text,
-        sa.ForeignKey("chapter_runs.id", ondelete="CASCADE"),
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
         primary_key=True,
     ),
     sa.Column("role", sa.Text, primary_key=True),
@@ -146,7 +167,7 @@ run_generation_pins = sa.Table(
     sa.Column("model_config_slot", sa.Text, nullable=False),
     sa.ForeignKeyConstraint(
         ["run_id", "model_config_slot"],
-        ["run_content_pins.run_id", "run_content_pins.slot"],
+        ["runtime.run_content_pins.run_id", "runtime.run_content_pins.slot"],
         name="fk_run_generation_pins_model_slot",
         ondelete="CASCADE",
     ),
@@ -169,7 +190,7 @@ run_generation_pins = sa.Table(
 dialogue_turns = sa.Table(
     "dialogue_turns",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     # 1부터, 사용자 턴 단위
     sa.Column("turn_no", sa.Integer, primary_key=True),
     sa.Column("route", sa.Text, nullable=False),
@@ -197,7 +218,7 @@ dialogue_turns = sa.Table(
 turn_assessments = sa.Table(
     "turn_assessments",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("turn_no", sa.Integer, primary_key=True),
     # 예: first-meeting-turn-assessor-v2
     sa.Column("assessor_version", sa.Text, primary_key=True),
@@ -209,7 +230,7 @@ turn_assessments = sa.Table(
 relationship_events = sa.Table(
     "relationship_events",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("turn_no", sa.Integer, primary_key=True),
     # 턴 내 적용 순서. D1: seq=0은 턴 envelope('TURN')
     sa.Column("seq", sa.Integer, primary_key=True),
@@ -235,7 +256,7 @@ relationship_events = sa.Table(
 topic_events = sa.Table(
     "topic_events",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("turn_no", sa.Integer, primary_key=True),
     sa.Column("seq", sa.Integer, primary_key=True),
     # 예: CHARACTER_PREFERENCE_DISCLOSED:MUSICAL
@@ -249,7 +270,7 @@ topic_events = sa.Table(
 objective_events = sa.Table(
     "objective_events",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("seq", sa.Integer, primary_key=True),
     # D6: f"{actor}/{act}:{activity}" (예: USER/PROPOSE:MUSICAL)
     sa.Column("event_type", sa.Text, nullable=False),
@@ -261,7 +282,7 @@ objective_events = sa.Table(
 chapter_run_aggregate = sa.Table(
     "chapter_run_aggregate",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("familiarity", sa.SmallInteger, nullable=False),
     sa.Column("trust", sa.SmallInteger, nullable=False),
     sa.Column("comfort", sa.SmallInteger, nullable=False),
@@ -299,7 +320,7 @@ chapter_run_aggregate = sa.Table(
 final_proposals = sa.Table(
     "final_proposals",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("proposal_turn_no", sa.Integer, nullable=False),
     sa.Column("user_message", sa.Text, nullable=False),
     # 라우터가 잡은 근거 표현
@@ -311,7 +332,7 @@ final_proposals = sa.Table(
 settlements = sa.Table(
     "settlements",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("outcome", sa.Text, nullable=False),
     # ACCEPT_WITH_CONDITION/DEFER/DECLINE/NO_ACT 등
     sa.Column("character_act", sa.Text, nullable=False),
@@ -334,7 +355,7 @@ settlements = sa.Table(
 assessment_jobs = sa.Table(
     "assessment_jobs",
     metadata,
-    sa.Column("run_id", sa.Text, sa.ForeignKey("chapter_runs.id"), primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
     sa.Column("turn_no", sa.Integer, primary_key=True),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
