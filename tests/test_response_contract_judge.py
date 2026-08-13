@@ -63,7 +63,7 @@ def test_definition_pins_blinding_retry_and_structured_schema() -> None:
     definition = load_response_contract_judge_definition()
 
     assert definition.name == "response-contract-judge-v1"
-    assert definition.temperature == 0
+    assert definition.temperature is None
     assert definition.maximum_attempts == 2
     assert {"referenceMessage", "nextUserMessage"} <= set(definition.blind_fields)
 

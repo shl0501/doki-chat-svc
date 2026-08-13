@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import hashlib
 import json
 import os
 import random
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -108,6 +110,14 @@ from relationship_quest_chat.evaluation.annotation_queue import (
 from relationship_quest_chat.evaluation.causal_challenge_execution import (
     execute_causal_challenge_suite,
 )
+from relationship_quest_chat.evaluation.causal_challenge_langfuse import (
+    CAUSAL_CHALLENGE_TASK_OUTPUT_SCHEMA_VERSION,
+    CausalChallengeLangfuseError,
+    CausalChallengeLangfuseGateway,
+    build_causal_challenge_dataset_mirror,
+    run_causal_challenge_experiment,
+    task_output_digest,
+)
 from relationship_quest_chat.evaluation.causal_challenge_live import (
     causal_challenge_provider_call_budget,
     diagnose_causal_challenge_routes,
@@ -115,6 +125,9 @@ from relationship_quest_chat.evaluation.causal_challenge_live import (
 from relationship_quest_chat.evaluation.causal_challenge_loader import (
     CausalChallengeDatasetError,
     CausalChallengeDatasetLoader,
+)
+from relationship_quest_chat.evaluation.causal_challenge_report import (
+    build_causal_challenge_report,
 )
 from relationship_quest_chat.evaluation.chapter_draft import (
     DEFAULT_CHAPTER_DRAFT_DATASET_NAME,
@@ -240,9 +253,25 @@ def _parser() -> argparse.ArgumentParser:
     run_causal_challenge.add_argument("--repetitions", type=int, default=3)
     run_causal_challenge.add_argument(
         "--judge-model-config",
-        default="response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1",
+        default="response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1",
     )
     run_causal_challenge.add_argument("--output", type=Path)
+    run_causal_challenge.add_argument(
+        "--langfuse",
+        action="store_true",
+        help=(
+            "Mirror the repository dataset to Langfuse and execute each repetition "
+            "as a hosted Dataset Run with nested provider traces and scores."
+        ),
+    )
+    run_causal_challenge.add_argument(
+        "--allow-mutable-model-alias",
+        action="store_true",
+        help=(
+            "DEV-only escape hatch when a provider reports only its configured model "
+            "alias instead of an immutable snapshot. This is never release evidence."
+        ),
+    )
     run_causal_challenge.add_argument(
         "--execute",
         action="store_true",
@@ -986,6 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         JudgeReportError,
         JudgeScoreError,
         CausalChallengeDatasetError,
+        CausalChallengeLangfuseError,
         GoldenDatasetError,
         GoldenChapterDatasetError,
         LangfuseEvaluationError,
@@ -1958,6 +1988,11 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
     )
     if args.repetitions < 1:
         raise ValueError("--repetitions must be positive")
+    if args.allow_mutable_model_alias and (
+        snapshot.manifest.status != "DRAFT_EVALUATION_CANDIDATE"
+        or any(scenario.split.value != "DEV" for scenario in scenarios)
+    ):
+        raise ValueError("--allow-mutable-model-alias is restricted to DRAFT DEV evaluation")
     model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
     judge_config = model_registry.resolve(args.judge_model_config)
     runtime_configs = {
@@ -2014,6 +2049,8 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
         },
         "productionRouterMismatchCount": len(route_mismatches),
         "productionRouterMismatches": route_mismatches,
+        "langfuseEnabled": bool(args.langfuse),
+        "mutableModelAliasAllowed": bool(args.allow_mutable_model_alias),
         "output": str(output),
     }
     if not args.execute:
@@ -2035,6 +2072,7 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
     judge_client = build_author_client(
         config=judge_config,
         api_key=os.environ[judge_config.api_key_env],
+        langfuse_tracing=bool(args.langfuse),
     )
 
     def pipeline_factory(scenario, arm_context):
@@ -2044,6 +2082,7 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
             role: build_author_client(
                 config=config,
                 api_key=os.environ[config.api_key_env],
+                langfuse_tracing=bool(args.langfuse),
             )
             for role, config in configs.items()
         }
@@ -2065,6 +2104,19 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
             prompt_compiler=SplitPromptCompiler(assessor_model_config_version=versions["ASSESSOR"]),
         )
 
+    if args.langfuse:
+        return _execute_causal_challenge_with_langfuse(
+            snapshot=snapshot,
+            scenarios=scenarios,
+            project_root=project_root,
+            output=output,
+            pipeline_factory=pipeline_factory,
+            judge_client=judge_client,
+            judge_config=judge_config,
+            repetitions=tuple(range(1, args.repetitions + 1)),
+            allow_mutable_model_alias=bool(args.allow_mutable_model_alias),
+        )
+
     execution = execute_causal_challenge_suite(
         snapshot=snapshot,
         project_root=project_root,
@@ -2075,6 +2127,7 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
         judge_model_config_digest=judge_config.source_digest,
         repetitions=tuple(range(1, args.repetitions + 1)),
         scenario_ids=tuple(scenario.scenario_id for scenario in scenarios),
+        allow_mutable_model_alias=bool(args.allow_mutable_model_alias),
     )
     print(
         json.dumps(
@@ -2088,6 +2141,224 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
         )
     )
     return 0 if execution.report.status.value == "PASS" else 1
+
+
+def _execute_causal_challenge_with_langfuse(
+    *,
+    snapshot,
+    scenarios,
+    project_root: Path,
+    output: Path,
+    pipeline_factory,
+    judge_client,
+    judge_config,
+    repetitions: tuple[int, ...],
+    allow_mutable_model_alias: bool,
+) -> int:
+    """Run the exact local evaluator inside hosted Langfuse Dataset item traces."""
+
+    if output.exists():
+        raise ValueError(f"causal challenge output already exists: {output}")
+    gateway = LangfuseEvaluationGateway.from_environment()
+    mirror = build_causal_challenge_dataset_mirror(snapshot)
+    sync = CausalChallengeLangfuseGateway(gateway.client).sync(mirror)
+    output.mkdir(parents=True, exist_ok=False)
+    selected_ids = tuple(scenario.scenario_id for scenario in scenarios)
+    all_results = []
+    remote_runs: list[dict[str, object]] = []
+    remote_items: list[dict[str, object]] = []
+    run_prefix = (
+        f"causal-challenge-{snapshot.manifest.version.replace('.', '-')}-"
+        f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}"
+    )
+
+    for repetition in repetitions:
+        run_name = f"{run_prefix}-r{repetition:02d}"
+
+        def task_sync(item, *, _repetition: int) -> dict[str, object]:
+            metadata = item.metadata if isinstance(item.metadata, dict) else {}
+            scenario_id = metadata.get("scenarioId")
+            if not isinstance(scenario_id, str) or scenario_id not in selected_ids:
+                raise CausalChallengeLangfuseError(
+                    "Langfuse item has no selected repository scenario identity"
+                )
+            item_output = output / "items" / f"repetition-{_repetition:02d}" / scenario_id
+            execution = execute_causal_challenge_suite(
+                snapshot=snapshot,
+                project_root=project_root,
+                output_directory=item_output,
+                pipeline_factory=pipeline_factory,
+                judge_client=judge_client,
+                judge_model_config_version=judge_config.config_version,
+                judge_model_config_digest=judge_config.source_digest,
+                repetitions=(_repetition,),
+                scenario_ids=(scenario_id,),
+                require_complete_families=False,
+                allow_mutable_model_alias=allow_mutable_model_alias,
+            )
+            if len(execution.results) != 1 or len(execution.report.scenario_evaluations) != 1:
+                raise CausalChallengeLangfuseError(
+                    "one Langfuse item did not produce exactly one bound scenario result"
+                )
+            result = execution.results[0]
+            evaluation = execution.report.scenario_evaluations[0]
+            all_results.append(result)
+            execution_manifest = item_output / "execution-manifest.json"
+            payload: dict[str, object] = {
+                "schemaVersion": CAUSAL_CHALLENGE_TASK_OUTPUT_SCHEMA_VERSION,
+                "scenarioId": scenario_id,
+                "repetition": _repetition,
+                "datasetManifestHash": snapshot.manifest_hash,
+                "scenarioEvaluation": evaluation.as_dict(),
+                "hasDeterministicFailure": evaluation.has_deterministic_failure,
+                "hasJudgeFailure": evaluation.has_judge_failure,
+                "localArtifactDirectory": str(item_output.relative_to(output)),
+                "localExecutionManifestDigest": hashlib.sha256(
+                    execution_manifest.read_bytes()
+                ).hexdigest(),
+                "judgeEvaluatorDigest": execution.judge_evaluator_digest,
+                "judgeModelConfigDigest": execution.judge_model_config_digest,
+                "completionModelPolicyDigest": execution.completion_model_policy_digest,
+                "mutableConfiguredModelAliasAllowed": allow_mutable_model_alias,
+            }
+            return payload
+
+        async def task(*, item, _repetition=repetition, **_kwargs) -> dict[str, object]:
+            return await asyncio.to_thread(task_sync, item, _repetition=_repetition)
+
+        experiment = run_causal_challenge_experiment(
+            gateway=gateway,
+            mirror=mirror,
+            repetition=repetition,
+            run_name=run_name,
+            task=task,
+            scenario_ids=selected_ids,
+        )
+        if len(experiment.item_results) != len(selected_ids):
+            raise CausalChallengeLangfuseError(
+                "Langfuse Dataset Run did not return every selected scenario; "
+                f"repetition={repetition}, expected={len(selected_ids)}, "
+                f"actual={len(experiment.item_results)}"
+            )
+        if not experiment.dataset_run_id or not experiment.dataset_run_url:
+            raise CausalChallengeLangfuseError(
+                "Langfuse hosted experiment returned no Dataset Run identity"
+            )
+        remote_runs.append(
+            {
+                "repetition": repetition,
+                "runName": run_name,
+                "datasetRunId": experiment.dataset_run_id,
+                "datasetRunUrl": experiment.dataset_run_url,
+            }
+        )
+        for item_result in experiment.item_results:
+            item_output = item_result.output
+            if not isinstance(item_output, dict):
+                raise CausalChallengeLangfuseError(
+                    "Langfuse experiment item returned no structured task output"
+                )
+            scenario_id = item_output.get("scenarioId")
+            if not isinstance(scenario_id, str):
+                raise CausalChallengeLangfuseError(
+                    "Langfuse experiment output lost its scenario identity"
+                )
+            remote_items.append(
+                {
+                    "scenarioId": scenario_id,
+                    "repetition": repetition,
+                    "traceId": item_result.trace_id,
+                    "datasetRunId": item_result.dataset_run_id,
+                    "taskOutputDigest": task_output_digest(item_output),
+                    "localArtifactDirectory": item_output["localArtifactDirectory"],
+                    "localExecutionManifestDigest": item_output["localExecutionManifestDigest"],
+                }
+            )
+        gateway.client.flush()
+        _write_causal_langfuse_progress(
+            output=output,
+            sync=sync,
+            remote_runs=remote_runs,
+            remote_items=remote_items,
+        )
+
+    expected_count = len(selected_ids) * len(repetitions)
+    if len(all_results) != expected_count or len(remote_items) != expected_count:
+        raise CausalChallengeLangfuseError(
+            "causal Langfuse execution coverage is incomplete; "
+            f"expected={expected_count}, local={len(all_results)}, remote={len(remote_items)}"
+        )
+    report_snapshot = replace(snapshot, scenarios=tuple(scenarios))
+    report = build_causal_challenge_report(
+        report_snapshot,
+        all_results,
+        repetitions=repetitions,
+    )
+    report_path = output / "causal-challenge-report.json"
+    report_path.write_text(
+        json.dumps(report.as_dict(), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    langfuse_manifest = {
+        "schemaVersion": "causal-challenge-langfuse-execution-manifest-v1",
+        "dataset": sync.as_dict(),
+        "datasetManifestHash": snapshot.manifest_hash,
+        "selectedScenarioIds": list(selected_ids),
+        "repetitions": list(repetitions),
+        "mutableConfiguredModelAliasAllowed": allow_mutable_model_alias,
+        "datasetRuns": remote_runs,
+        "items": remote_items,
+        "localReport": {
+            "path": report_path.name,
+            "digest": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+            "status": report.status.value,
+        },
+    }
+    manifest_path = output / "langfuse-execution-manifest.json"
+    manifest_path.write_text(
+        json.dumps(langfuse_manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    gateway.client.flush()
+    print(
+        json.dumps(
+            {
+                **report.as_dict(),
+                "runStatus": "COMPLETED",
+                "langfuseDataset": sync.as_dict(),
+                "langfuseDatasetRuns": remote_runs,
+                "langfuseTraceCount": len(remote_items),
+                "outputDirectory": str(output),
+                "langfuseManifest": str(manifest_path),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if report.status.value == "PASS" else 1
+
+
+def _write_causal_langfuse_progress(
+    *,
+    output: Path,
+    sync,
+    remote_runs: list[dict[str, object]],
+    remote_items: list[dict[str, object]],
+) -> None:
+    (output / "langfuse-progress.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": "causal-challenge-langfuse-progress-v1",
+                "dataset": sync.as_dict(),
+                "completedDatasetRuns": remote_runs,
+                "completedItems": remote_items,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def _selected_causal_challenge_scenarios(

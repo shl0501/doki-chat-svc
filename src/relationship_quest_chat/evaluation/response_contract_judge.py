@@ -59,7 +59,7 @@ class ResponseContractJudgeDefinition:
     prompt: str
     output_schema_version: str
     blind_fields: tuple[str, ...]
-    temperature: float
+    temperature: float | None
     maximum_attempts: int
 
 
@@ -123,8 +123,10 @@ def load_response_contract_judge_definition(
         raise ResponseContractJudgeError("judge definition exposes a biasing blind field")
     temperature = policy["temperature"]
     attempts = policy["maximumAttempts"]
-    if not isinstance(temperature, (int, float)) or float(temperature) != 0:
-        raise ResponseContractJudgeError("response-contract judge temperature must be zero")
+    if temperature is not None:
+        raise ResponseContractJudgeError(
+            "response-contract judge temperature must be null for the pinned reasoning model"
+        )
     if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts not in {1, 2}:
         raise ResponseContractJudgeError("response-contract judge retry cap must be one or two")
     return ResponseContractJudgeDefinition(
@@ -133,7 +135,7 @@ def load_response_contract_judge_definition(
         prompt=_text(root["prompt"], "definition.prompt"),
         output_schema_version=str(root["outputSchemaVersion"]),
         blind_fields=blind_fields,
-        temperature=float(temperature),
+        temperature=None,
         maximum_attempts=attempts,
     )
 

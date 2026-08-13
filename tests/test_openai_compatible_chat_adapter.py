@@ -133,7 +133,7 @@ def test_openai_adapter_preserves_wire_and_omits_temperature() -> None:
     assert call["messages"] == [{"role": "user", "content": "이 턴을 평가해."}]
     response_format = call["response_format"]
     assert response_format["type"] == "json_schema"
-    assert response_format["json_schema"]["strict"] is False
+    assert response_format["json_schema"]["strict"] is True
     assert response_format["json_schema"]["schema"] == CORE_TURN_PROPOSAL_JSON_SCHEMA
     assert completion.provider == "openai"
     assert completion.model == "gpt-5.6-luna-2026-08-01"
@@ -161,6 +161,7 @@ def test_xai_adapter_omits_reasoning_effort_when_none() -> None:
     assert call["model"] == "grok-4.5"
     assert "reasoning_effort" not in call
     assert "temperature" not in call
+    assert call["response_format"]["json_schema"]["strict"] is False
     assert completion.provider == "xai"
 
 

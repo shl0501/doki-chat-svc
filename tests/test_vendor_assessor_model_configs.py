@@ -44,15 +44,16 @@ def test_vendor_assessor_configs_resolve_with_pinned_wire(
     assert config.store is False
 
 
-def test_response_contract_judge_config_pins_deterministic_sampling() -> None:
+def test_response_contract_judge_config_uses_luna_supported_default_temperature() -> None:
     config = LocalModelConfigRegistry(_MODELS_DIR).resolve(
-        "response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1"
+        "response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1"
     )
 
     assert config.provider == "openai"
     assert config.endpoint == "openai-chat-completions"
     assert config.model == "gpt-5.6-luna"
     assert config.reasoning_effort == "low"
-    assert config.temperature == 0
+    assert config.temperature is None
+    assert config.max_output_tokens == 4000
     assert config.max_retries == 0
     assert config.store is False

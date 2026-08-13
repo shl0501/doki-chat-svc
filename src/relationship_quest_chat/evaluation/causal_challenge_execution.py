@@ -249,6 +249,7 @@ def _validate_generator_run_config_and_artifacts(
     outcome: SplitChapterLiveEvaluationOutcome,
     project_root: Path,
     identity_policy: CompletionModelIdentityPolicy,
+    allow_mutable_model_alias: bool,
 ) -> None:
     runtime_pin = snapshot.runtime_pin_for(scenario.chapter_id)
     expected_prompts = dict(runtime_pin.prompt_versions)
@@ -333,6 +334,7 @@ def _validate_generator_run_config_and_artifacts(
                 expected_prompt_hash=expected_prompt_hashes[(turn_no, role)][0],
                 expected_prompt_messages=expected_prompt_hashes[(turn_no, role)][1],
                 identity_binding=identity_binding,
+                allow_mutable_model_alias=allow_mutable_model_alias,
                 payload_validator=_generation_payload_validator(
                     role=role,
                     scenario=scenario,
@@ -372,6 +374,7 @@ def _validate_generation_artifact(
     expected_prompt_hash: str,
     expected_prompt_messages: tuple[ChatMessage, ...],
     identity_binding: CompletionModelIdentityBinding,
+    allow_mutable_model_alias: bool,
     payload_validator: Callable[[object], object],
 ) -> object:
     if not isinstance(artifact, dict):
@@ -483,6 +486,7 @@ def _validate_generation_artifact(
             identity_binding,
             model=attempt.get("model"),
             context=f"live turn {turn_no} {role}",
+            allow_mutable_model_alias=allow_mutable_model_alias,
         )
         response_id = attempt.get("responseId")
         if "responseId" not in attempt or (
@@ -903,13 +907,28 @@ def _validate_immutable_completion_model(
     *,
     model: object,
     context: str,
+    allow_mutable_model_alias: bool = False,
 ) -> None:
-    allowed = _immutable_completion_identities(binding)
+    allowed = _effective_completion_identities(
+        binding,
+        allow_mutable_model_alias=allow_mutable_model_alias,
+    )
     if (binding.provider, model) not in allowed:
         raise CompletionModelIdentityPolicyError(
             f"{context} completion must report an immutable resolved model snapshot; "
             f"actual={model!r}, allowed={list(allowed)!r}"
         )
+
+
+def _effective_completion_identities(
+    binding: CompletionModelIdentityBinding,
+    *,
+    allow_mutable_model_alias: bool,
+) -> tuple[tuple[str, str], ...]:
+    immutable = _immutable_completion_identities(binding)
+    if not allow_mutable_model_alias:
+        return immutable
+    return tuple(dict.fromkeys((*immutable, (binding.provider, binding.configured_model))))
 
 
 def score_causal_challenge_live_outcome(
@@ -923,6 +942,7 @@ def score_causal_challenge_live_outcome(
     project_root: Path,
     _completion_model_policy: CompletionModelIdentityPolicy | None = None,
     _judge_model_config: WriterModelConfig | None = None,
+    allow_mutable_model_alias: bool = False,
 ) -> ScoredCausalChallengeRun:
     """Bind every atomic judgment to one completed live run and its canonical sources."""
 
@@ -942,6 +962,7 @@ def score_causal_challenge_live_outcome(
         outcome=outcome,
         project_root=project_root,
         identity_policy=identity_policy,
+        allow_mutable_model_alias=allow_mutable_model_alias,
     )
     rows = tuple(outcome.turn_results)
     history: list[ChatMessage] = []
@@ -981,6 +1002,7 @@ def score_causal_challenge_live_outcome(
             context_digest=context_digest,
             model_config_version=judge_model_config_version,
             completion_identity_binding=judge_identity_binding,
+            allow_mutable_model_alias=allow_mutable_model_alias,
         )
         judge_runs.append(judge_run)
         responses.append((authored.turn_no, response))
@@ -1035,6 +1057,8 @@ def execute_causal_challenge_suite(
     judge_model_config_digest: str,
     repetitions: Sequence[int] = (1,),
     scenario_ids: Sequence[str] | None = None,
+    require_complete_families: bool = True,
+    allow_mutable_model_alias: bool = False,
 ) -> CausalChallengeSuiteExecution:
     """Execute, atomically judge and report a complete selected challenge matrix."""
 
@@ -1048,7 +1072,11 @@ def execute_causal_challenge_suite(
     identity_policy = load_completion_model_identity_policy()
     judge_identity_binding = identity_policy.binding_for(judge_config)
     _validate_judge_client_config(judge_client, expected_config=judge_config)
-    selected = _selected_scenarios(snapshot, scenario_ids)
+    selected = _selected_scenarios(
+        snapshot,
+        scenario_ids,
+        require_complete_families=require_complete_families,
+    )
     repetition_values = _repetitions(repetitions)
     generator_configs_by_chapter = {
         chapter_id: _resolve_generator_model_configs(
@@ -1106,6 +1134,7 @@ def execute_causal_challenge_suite(
                     project_root=project_root,
                     _completion_model_policy=identity_policy,
                     _judge_model_config=judge_config,
+                    allow_mutable_model_alias=allow_mutable_model_alias,
                 )
             except SplitOutputInvalidAfterRepair as error:
                 results.append(
@@ -1180,7 +1209,12 @@ def execute_causal_challenge_suite(
         for run in scored.judge_runs
         for completion in run.completions
     }
-    allowed_completion_identities = set(_immutable_completion_identities(judge_identity_binding))
+    allowed_completion_identities = set(
+        _effective_completion_identities(
+            judge_identity_binding,
+            allow_mutable_model_alias=allow_mutable_model_alias,
+        )
+    )
     unexpected_completion_identities = sorted(completion_identities - allowed_completion_identities)
     if unexpected_completion_identities:
         raise ValueError(
@@ -1238,11 +1272,15 @@ def execute_causal_challenge_suite(
             "configuredProvider": judge_config.provider,
             "configuredModel": judge_config.model,
             "configuredTemperature": judge_config.temperature,
+            "mutableConfiguredModelAliasAllowed": allow_mutable_model_alias,
             "judgmentSchemaVersion": judge_definition.output_schema_version,
             "maximumAttempts": judge_definition.maximum_attempts,
             "allowedCompletionIdentities": [
                 {"provider": provider, "model": model}
-                for provider, model in _immutable_completion_identities(judge_identity_binding)
+                for provider, model in _effective_completion_identities(
+                    judge_identity_binding,
+                    allow_mutable_model_alias=allow_mutable_model_alias,
+                )
             ],
             "observedCompletionIdentities": [
                 {"provider": provider, "model": model}
@@ -1288,6 +1326,7 @@ def _validate_live_identity(
     outcome: SplitChapterLiveEvaluationOutcome,
     project_root: Path,
     identity_policy: CompletionModelIdentityPolicy,
+    allow_mutable_model_alias: bool,
 ) -> None:
     if snapshot.scenario_map().get(scenario.scenario_id) is not scenario:
         raise ResponseContractJudgeError(
@@ -1404,6 +1443,7 @@ def _validate_live_identity(
         outcome=outcome,
         project_root=project_root,
         identity_policy=identity_policy,
+        allow_mutable_model_alias=allow_mutable_model_alias,
     )
 
     responses = tuple(row.get("dialogue") for row in rows)
@@ -1529,6 +1569,7 @@ def _validate_atomic_judge_run(
     context_digest: str,
     model_config_version: str,
     completion_identity_binding: CompletionModelIdentityBinding,
+    allow_mutable_model_alias: bool,
 ) -> None:
     contract = authored_turn.response_contract
     if contract is None:
@@ -1584,6 +1625,7 @@ def _validate_atomic_judge_run(
                 completion_identity_binding,
                 model=completion.model,
                 context=f"atomic judge attempt {attempt}",
+                allow_mutable_model_alias=allow_mutable_model_alias,
             )
         except CompletionModelIdentityPolicyError as error:
             # A judge trust-boundary violation invalidates the whole evaluation, rather
@@ -1692,6 +1734,8 @@ def _write_atomic_score_artifact(scored: ScoredCausalChallengeRun) -> None:
 def _selected_scenarios(
     snapshot: CausalChallengeDatasetSnapshot,
     scenario_ids: Sequence[str] | None,
+    *,
+    require_complete_families: bool = True,
 ) -> tuple[CausalChallengeScenario, ...]:
     if scenario_ids is None:
         return tuple(sorted(snapshot.scenarios, key=lambda item: item.scenario_id))
@@ -1709,7 +1753,7 @@ def _selected_scenarios(
         for family_id in family_ids
         if {item.scenario_id for item in snapshot.family_map()[family_id]} - set(requested)
     }
-    if partial:
+    if partial and require_complete_families:
         raise ValueError(
             f"causal challenge selection must include complete families: {sorted(partial)}"
         )

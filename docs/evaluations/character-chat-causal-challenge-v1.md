@@ -264,6 +264,33 @@ dry-run 출력에서 먼저 검토한다.
 `execution-manifest.json`, `causal-challenge-report.json`을 남긴다. output directory는 기존
 경로를 덮어쓰지 않도록 새 디렉터리만 허용한다.
 
+Langfuse에도 동일 실행을 올리려면 `--langfuse`를 함께 사용한다.
+
+```bash
+uv run relationship-quest-eval run-causal-challenge \
+  --dataset data/evaluation/character-chat-causal-challenge-v1.0.0 \
+  --repetitions 3 \
+  --langfuse \
+  --execute
+```
+
+이 경로는 repository `manifestHash`와 30개 item의 input/expected output/metadata가 exact하게
+일치하는 Langfuse Dataset mirror만 허용한다. repetition 1·2·3은 각각 별도 Dataset Run이며,
+각 scenario가 root trace 하나가 된다. 실제 dialogue/assessor/final/judge provider 호출은 그
+trace 아래에 중첩되고 `causal_scenario_pass`, status, deterministic/judge failure,
+required-satisfaction score가 trace에 기록된다.
+
+로컬에는 scenario별 원본 artifact 외에 `langfuse-progress.json`, 최종
+`langfuse-execution-manifest.json`이 추가된다. 후자는 Dataset Run ID/URL, scenario trace ID,
+task output digest, 로컬 execution-manifest digest를 결속한다. 따라서 Langfuse 대시보드는
+관찰·필터·리뷰 표면이고, repository 데이터와 로컬 provenance artifact가 여전히 정본이다.
+
+일부 provider는 alias로 호출했을 때 날짜 고정 resolved model ID를 응답하지 않고 alias를 그대로
+돌려준다. 기본 실행은 이를 provenance 불충분으로 차단한다. 현재 DRAFT/DEV에서 진단 실행 자체가
+필요할 때만 `--allow-mutable-model-alias`를 명시할 수 있으며, execution manifest에 이 사실을
+기록한다. 이 escape hatch는 HOLDOUT/release 실행에서는 거부되며 그 결과를 calibration 또는
+release evidence로 승격할 수 없다.
+
 ## 8. 현재 알려진 router mismatch 1건
 
 `cc_ch1_route_surface_01c`의 terminal message에는 실제 채팅에서 나올 법한 `가실래여?`가

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -82,7 +83,13 @@ def judge_response_contract(
             StructuredAuthorRequest(
                 messages=messages,
                 response_schema_version=definition.output_schema_version,
-                response_schema=_judgment_schema(),
+                response_schema=_judgment_schema(
+                    contract,
+                    contract_digest=str(judge_input["contractDigest"]),
+                    response_digest=str(judge_input["responseDigest"]),
+                    context_digest=str(judge_input["contextDigest"]),
+                    response_text=response_text,
+                ),
                 model_config_version=model_config_version,
                 operation_name=(definition.name if attempt == 1 else f"{definition.name}.repair"),
                 metadata=(
@@ -148,21 +155,67 @@ def judge_response_contract(
     ) from last_error
 
 
-def _judgment_schema() -> dict[str, object]:
-    finding = {
+def _finding_schema(
+    *,
+    clause_ids: tuple[str, ...] | None = None,
+    evidence_spans: tuple[str, ...] | None = None,
+) -> dict[str, object]:
+    clause_id: dict[str, object] = {"type": "string", "minLength": 1}
+    if clause_ids is not None:
+        clause_id = {"type": "string", "enum": list(clause_ids)}
+    return {
         "type": "object",
         "additionalProperties": False,
         "required": ["clauseId", "verdict", "evidence", "reason"],
         "properties": {
-            "clauseId": {"type": "string", "minLength": 1},
+            "clauseId": clause_id,
             "verdict": {"type": "string", "enum": ["PASS", "FAIL", "ABSTAIN"]},
             "evidence": {
                 "type": "array",
-                "items": {"type": "string", "minLength": 1},
+                "maxItems": 1,
+                "items": (
+                    {"type": "string", "enum": list(evidence_spans)}
+                    if evidence_spans
+                    else {"type": "string", "minLength": 1}
+                ),
             },
             "reason": {"type": "string"},
         },
     }
+
+
+def _finding_array(
+    clause_ids: tuple[str, ...],
+    *,
+    evidence_spans: tuple[str, ...],
+) -> dict[str, object]:
+    schema: dict[str, object] = {
+        "type": "array",
+        "minItems": len(clause_ids),
+        "maxItems": len(clause_ids),
+        "items": _finding_schema(
+            clause_ids=clause_ids or None,
+            evidence_spans=evidence_spans,
+        ),
+    }
+    return schema
+
+
+def _judgment_schema(
+    contract: GoldenResponseContract,
+    *,
+    contract_digest: str,
+    response_digest: str,
+    context_digest: str,
+    response_text: str,
+) -> dict[str, object]:
+    required_ids = tuple(item.meaning_id for item in contract.required_meanings)
+    forbidden_ids = tuple(item.meaning_id for item in contract.forbidden_meanings)
+    assumption_ids = tuple(
+        f"assumption:forbidden:{index}" for index, _ in enumerate(contract.assumptions.forbidden)
+    )
+    act_ids = tuple(f"act:{index}" for index, _ in enumerate(contract.act_sequence))
+    evidence_spans = _exact_evidence_spans(response_text)
     return {
         "type": "object",
         "additionalProperties": False,
@@ -180,19 +233,45 @@ def _judgment_schema() -> dict[str, object]:
             "characterAct",
         ],
         "properties": {
-            "contractDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "responseDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "contextDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "requiredMeanings": {"type": "array", "items": finding},
-            "forbiddenMeanings": {"type": "array", "items": finding},
-            "assumptions": {"type": "array", "items": finding},
-            "unsupportedClaims": {"type": "array", "items": finding},
-            "actSequence": {"type": "array", "items": finding},
-            "actOrder": finding,
-            "responseMode": finding,
-            "characterAct": {"anyOf": [finding, {"type": "null"}]},
+            "contractDigest": {"type": "string", "enum": [contract_digest]},
+            "responseDigest": {"type": "string", "enum": [response_digest]},
+            "contextDigest": {"type": "string", "enum": [context_digest]},
+            "requiredMeanings": _finding_array(required_ids, evidence_spans=evidence_spans),
+            "forbiddenMeanings": _finding_array(forbidden_ids, evidence_spans=evidence_spans),
+            "assumptions": _finding_array(assumption_ids, evidence_spans=evidence_spans),
+            "unsupportedClaims": {
+                "type": "array",
+                "items": {
+                    **_finding_schema(evidence_spans=evidence_spans),
+                    "properties": {
+                        **_finding_schema(evidence_spans=evidence_spans)["properties"],
+                        "clauseId": {
+                            "type": "string",
+                            "pattern": "^unsupported_claim:[0-9]+$",
+                        },
+                    },
+                },
+            },
+            "actSequence": _finding_array(act_ids, evidence_spans=evidence_spans),
+            "actOrder": _finding_schema(clause_ids=("act_order",), evidence_spans=evidence_spans),
+            "responseMode": _finding_schema(
+                clause_ids=("response_mode",), evidence_spans=evidence_spans
+            ),
+            "characterAct": (
+                _finding_schema(clause_ids=("character_act",), evidence_spans=evidence_spans)
+                if contract.required_character_act is not None
+                else {"type": "null"}
+            ),
         },
     }
+
+
+def _exact_evidence_spans(response_text: str) -> tuple[str, ...]:
+    spans = [response_text]
+    spans.extend(
+        part.strip() for part in re.split(r"(?<=[.!?。！？])\s+|\n+", response_text) if part.strip()
+    )
+    return tuple(dict.fromkeys(spans))
 
 
 __all__ = ["ResponseContractJudgeRun", "judge_response_contract"]

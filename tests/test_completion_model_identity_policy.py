@@ -26,7 +26,7 @@ GENERATOR_CONFIG_VERSIONS = {
     "assessor-gemini-3-6-flash-low-v1",
     "final-dialogue-gemini-3-6-flash-minimal-v1",
 }
-JUDGE_CONFIG_VERSION = "response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1"
+JUDGE_CONFIG_VERSION = "response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1"
 
 
 def _registry() -> LocalModelConfigRegistry:

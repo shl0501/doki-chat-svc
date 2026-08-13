@@ -87,7 +87,7 @@ class OpenAICompatibleChatAuthorClient:
                 "json_schema": {
                     "name": _schema_name(request.response_schema_version),
                     "schema": request.response_schema,
-                    "strict": False,
+                    "strict": self._config.provider == "openai",
                 },
             },
         }

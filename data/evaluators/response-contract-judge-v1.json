@@ -12,7 +12,7 @@
       "referenceMessage",
       "nextUserMessage"
     ],
-    "temperature": 0,
+    "temperature": null,
     "maximumAttempts": 2
   }
 }

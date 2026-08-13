@@ -61,7 +61,7 @@ from relationship_quest_chat.ports.author import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASET_DIRECTORY = PROJECT_ROOT / "data" / "evaluation" / "character-chat-causal-challenge-v1.0.0"
-JUDGE_CONFIG_VERSION = "response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1"
+JUDGE_CONFIG_VERSION = "response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1"
 GENERATOR_SNAPSHOT_MODEL = "gemini-3.6-flash-2026-07-21"
 JUDGE_SNAPSHOT_MODEL = "gpt-5.6-luna-2026-08-01"
 
@@ -581,7 +581,7 @@ def test_live_score_rejects_judge_client_with_different_runtime_config(
         [],
         provider=config.provider,
         model=JUDGE_SNAPSHOT_MODEL,
-        config=replace(config, temperature=None),
+        config=replace(config, temperature=1),
     )
     outcome = _live_outcome(tmp_path, challenge_snapshot, scenario, responses)
 
@@ -1146,7 +1146,8 @@ def test_completed_subset_manifest_records_pinned_and_observed_judge_identity(
         "modelConfigDigest": config.source_digest,
         "configuredProvider": config.provider,
         "configuredModel": config.model,
-        "configuredTemperature": 0,
+        "configuredTemperature": None,
+        "mutableConfiguredModelAliasAllowed": False,
         "judgmentSchemaVersion": definition.output_schema_version,
         "maximumAttempts": definition.maximum_attempts,
         "allowedCompletionIdentities": [
@@ -1324,7 +1325,8 @@ def test_subset_execution_keeps_quality_and_infrastructure_failure_semantics(
         "modelConfigDigest": config.source_digest,
         "configuredProvider": config.provider,
         "configuredModel": config.model,
-        "configuredTemperature": 0,
+        "configuredTemperature": None,
+        "mutableConfiguredModelAliasAllowed": False,
         "judgmentSchemaVersion": definition.output_schema_version,
         "maximumAttempts": definition.maximum_attempts,
         "allowedCompletionIdentities": [
@@ -1361,20 +1363,20 @@ def test_execution_rejects_an_unpinned_declared_judge_digest_before_writing(
     assert not output.exists()
 
 
-def test_execution_requires_zero_temperature_from_the_judge_model_policy(
+def test_execution_requires_default_temperature_from_the_judge_model_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     challenge_snapshot,
 ) -> None:
     config = _judge_config()
-    assert config.temperature == 0
+    assert config.temperature is None
 
     class NonDeterministicRegistry:
         def __init__(self, _directory: Path) -> None:
             pass
 
         def resolve(self, _version: str):
-            return replace(config, temperature=None)
+            return replace(config, temperature=0)
 
     monkeypatch.setattr(
         execution_module,

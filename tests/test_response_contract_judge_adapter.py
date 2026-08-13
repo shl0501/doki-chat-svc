@@ -11,11 +11,11 @@ PROJECT_ROOT = Path(__file__).parents[1]
 
 def test_response_contract_judge_config_selects_openai_chat_adapter() -> None:
     config = LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
-        "response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1"
+        "response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1"
     )
 
     client = build_author_client(config=config, api_key="test-key")
 
     assert isinstance(client, OpenAICompatibleChatAuthorClient)
     assert config.api_key_env == "OPENAI_API_KEY"
-    assert config.temperature == 0
+    assert config.temperature is None

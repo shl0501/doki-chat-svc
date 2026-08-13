@@ -131,6 +131,12 @@ def test_worker_runs_blinded_structured_judgment_and_scores_it() -> None:
     serialized_input = request.messages[1].content
     assert "네, 지금 답해 볼게요" not in serialized_input
     assert "아까 질문처럼" not in serialized_input
+    schema = request.response_schema
+    properties = schema["properties"]
+    assert properties["actSequence"]["items"]["properties"]["clauseId"]["enum"] == ["act:0"]
+    assert properties["requiredMeanings"]["items"]["properties"]["clauseId"]["enum"] == ["answer"]
+    assert properties["contextDigest"]["enum"] == [scoring_context_digest(_sources())]
+    assert properties["actOrder"]["properties"]["evidence"]["items"]["enum"] == [RESPONSE]
 
 
 def test_worker_repairs_one_invalid_structured_judgment() -> None:
