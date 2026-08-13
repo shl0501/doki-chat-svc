@@ -86,7 +86,10 @@ def snapshot():
 def test_repository_mirror_has_exact_scenario_and_contract_coverage(snapshot) -> None:
     mirror = build_causal_challenge_dataset_mirror(snapshot)
 
-    assert mirror.dataset_name == "character-chat-causal-challenge-v1-0-0-dev"
+    assert (
+        mirror.dataset_name
+        == "character-chat-causal-challenge-v1-0-0-claim-policy-v2-dev"
+    )
     assert mirror.manifest_hash == snapshot.manifest_hash
     assert len(mirror.items) == 30
     assert len({item.item_id for item in mirror.items}) == 30
