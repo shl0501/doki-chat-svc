@@ -47,6 +47,7 @@ provider를 호출하지 않습니다. 영상, 제품 API, 다중 챕터는 아�
 - chat-svc Docker 배포: `docs/deployment/chat-svc-docker.md`
 - Platform API 내부 계약: `docs/deployment/platform-api-chat-contract.md`
 - chat-svc endpoint API 명세: `docs/deployment/chat-svc-internal-api.md`
+- chat-svc endpoint API 명세 (HTML): `docs/deployment/chat-svc-internal-api.html`
 - 배포/복구/장애 runbook: `docs/runbooks/`
 - 첫 만남 난이도 v2 live 증거: `docs/evaluations/first-meeting-difficulty-v2-live-20260804.md`
 - 캐릭터 선제 제안 반복 live 증거: `docs/evaluations/proactive-character-offer-v2-live-20260804.md`
