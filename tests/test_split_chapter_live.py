@@ -20,12 +20,8 @@ from relationship_quest_chat.evaluation.split_chapter_live import (
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
 
 PROJECT_ROOT = Path(__file__).parents[1]
-DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
-)
-V2_DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.5.0"
-)
+DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+V2_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.5.0"
 
 
 class _RecordingLangfuseGateway:
@@ -209,9 +205,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         "generate-final-dialogue"
     ]
     summary = json.loads((tmp_path / "split-live" / "summary.json").read_text())
-    assert summary["settlement"]["reasonCodes"] == [
-        "HOLD_RELATIONSHIP_READINESS_UNMET"
-    ]
+    assert summary["settlement"]["reasonCodes"] == ["HOLD_RELATIONSHIP_READINESS_UNMET"]
     expected_state = {
         "stage": "STRANGER",
         "familiarity": 12,
@@ -223,9 +217,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         "blockers": [],
     }
     assert summary["relationshipStateAtSettlement"] == expected_state
-    assert {
-        score["name"]: score["value"] for score in langfuse.session_scores
-    } == {
+    assert {score["name"]: score["value"] for score in langfuse.session_scores} == {
         "relationship_final_familiarity": 12.0,
         "relationship_final_trust": 10.0,
         "relationship_final_comfort": 10.0,
@@ -237,13 +229,11 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         for score in (*langfuse.scores, *langfuse.session_scores)
     )
     assert any(
-        update.get("output", {}).get("relationshipStateAtSettlement")
-        == expected_state
+        update.get("output", {}).get("relationshipStateAtSettlement") == expected_state
         for update in langfuse.span_updates
     )
     assert any(
-        observation["name"] == "record-chapter-settlement"
-        for observation in langfuse.observations
+        observation["name"] == "record-chapter-settlement" for observation in langfuse.observations
     )
     assert langfuse.trace_io_updates == [
         {
@@ -251,9 +241,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                 "turnNo": 1,
                 "userMessage": "안녕하세요, 한서윤 씨 맞으시죠? 쉬는 날엔 주로 뭐 하세요?",
             },
-            "output": {
-                "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."
-            },
+            "output": {"dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."},
         },
         {
             "input": {
@@ -282,12 +270,8 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                 "transcript": [
                     {
                         "turnNo": 1,
-                        "user": (
-                            "안녕하세요, 한서윤 씨 맞으시죠? 쉬는 날엔 주로 뭐 하세요?"
-                        ),
-                        "character": (
-                            "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."
-                        ),
+                        "user": ("안녕하세요, 한서윤 씨 맞으시죠? 쉬는 날엔 주로 뭐 하세요?"),
+                        "character": ("안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요."),
                     },
                     {
                         "turnNo": 2,
@@ -297,7 +281,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                     },
                 ],
             },
-        }
+        },
     ]
     turn_trace_propagations = [
         attributes
@@ -331,14 +315,101 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         if observation["name"] == "character-chat-final-proposal"
     )["trace_context"] == {"trace_id": "2" * 32}
     assert all("responseContract" not in result for result in outcome.turn_results)
-    assert all(
-        "responseContract" not in update["input"]
-        for update in langfuse.trace_io_updates
-    )
+    assert all("responseContract" not in update["input"] for update in langfuse.trace_io_updates)
     assert all(
         "responseContract" not in turn
         for turn in langfuse.trace_io_updates[-1]["output"]["transcript"]
     )
+
+
+def test_split_runner_run_config_reports_assessor_model_override_and_skips_binding(
+    tmp_path: Path,
+) -> None:
+    """Task 3 fix (final-review finding I1): `run()` used to resolve `models.ASSESSOR`
+    purely from `_model_config_versions()` (arm context / dataset manifest), so an
+    operator's `--assessor-model-config` override — applied only to the CLI's own,
+    separate `model_configs` dict used for the dry-run block / env pre-check /
+    provider client — never reached `run-config.json`. The runner needs its own
+    `model_config_version_overrides` knob so `run-config.json` reports the vendor that
+    actually executed the ASSESSOR role, not always the dataset-pinned Gemini config."""
+    snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
+    dialogue_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요.",
+            }
+        ]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [
+                    {
+                        "axis": "FAMILIARITY",
+                        "direction": "UP",
+                        "magnitude": "SMALL",
+                        "reasonCode": "RESPECTFUL_CURIOSITY",
+                        "evidence": "쉬는 날엔 주로 뭐 하세요",
+                    }
+                ],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [
+                    {
+                        "activity": "MUSICAL",
+                        "kind": "PREFERENCE_DISCLOSED",
+                        "actor": "CHARACTER",
+                        "evidence": "뮤지컬을 보러 가는 편이에요",
+                    }
+                ],
+                "meaningful": True,
+            }
+        ]
+    )
+    final_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "final-chapter-dialogue-v1",
+                "requiredCharacterAct": "DEFER",
+                "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
+            }
+        ]
+    )
+    runner = SplitChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=snapshot,
+        pipeline=SplitModelPipeline(
+            dialogue_client=dialogue_client,
+            assessor_client=assessor_client,
+            final_dialogue_client=final_client,
+        ),
+        output_directory=tmp_path / "split-live-override",
+        model_config_version_overrides={"ASSESSOR": "assessor-openai-gpt-5-6-luna-low-v1"},
+        assessor_binding_skip_reason=(
+            "--assessor-model-config=assessor-openai-gpt-5-6-luna-low-v1 overrides "
+            "the ASSESSOR vendor"
+        ),
+    )
+
+    outcome = runner.run(
+        SplitChapterLiveEvaluationRequest(
+            run_id="split-live-override-001",
+            scenario_id="split_arranged_early_proposal_hold_07",
+            turn_trace_ids=((1, "1" * 32), (2, "2" * 32)),
+        )
+    )
+
+    assert outcome.run_config["models"]["ASSESSOR"]["configVersion"] == (
+        "assessor-openai-gpt-5-6-luna-low-v1"
+    )
+    assert outcome.run_config["models"]["ASSESSOR"]["provider"] == "openai"
+    assert outcome.run_config["models"]["DIALOGUE"]["configVersion"] == (
+        "dialogue-gemini-3-6-flash-minimal-v1"
+    )
+    assert outcome.run_config["prompts"]["langfuse"]["ASSESSOR"] is None
+    assert outcome.run_config["prompts"]["assessorBindingSkipped"] is True
 
 
 def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
@@ -520,14 +591,18 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
         "blockers": [],
     }
     assert len(langfuse.session_scores) == 5
-    assert next(
-        score
-        for score in langfuse.session_scores
-        if score["name"] == "chapter_final_character_act"
-    )["value"] == "NO_ACT"
+    assert (
+        next(
+            score
+            for score in langfuse.session_scores
+            if score["name"] == "chapter_final_character_act"
+        )["value"]
+        == "NO_ACT"
+    )
     assert any(
         observation["name"] == "record-chapter-settlement"
-        and observation["trace_context"] == {
+        and observation["trace_context"]
+        == {
             "trace_id": "trace-001",
             "parent_span_id": "observation-001",
         }
@@ -541,6 +616,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     assert langfuse.trace_io_updates[-1]["output"]["dialogue"] == (
         "천천히 이야기해도 괜찮아요. 15번째 이야기네요."
     )
-    assert langfuse.trace_io_updates[-1]["output"][
-        "relationshipStateAtSettlement"
-    ] == outcome.summary["relationshipStateAtSettlement"]
+    assert (
+        langfuse.trace_io_updates[-1]["output"]["relationshipStateAtSettlement"]
+        == outcome.summary["relationshipStateAtSettlement"]
+    )

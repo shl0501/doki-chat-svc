@@ -108,9 +108,7 @@ def test_run_live_execute_requires_api_key_before_creating_output(
     assert not output_dir.exists()
 
 
-def test_run_chapter_live_defaults_to_cost_free_15_turn_dry_run(
-    tmp_path: Path, capsys
-) -> None:
+def test_run_chapter_live_defaults_to_cost_free_15_turn_dry_run(tmp_path: Path, capsys) -> None:
     output_dir = tmp_path / "not-created"
 
     exit_code = main(
@@ -231,6 +229,75 @@ def test_run_split_chapter_live_reports_three_role_call_budget_without_execution
     assert output["models"]["ASSESSOR"]["reasoningEffort"] == "low"
     assert output["models"]["FINAL_DIALOGUE"]["reasoningEffort"] == "minimal"
     assert output["tracePlan"] == "ONE_TRACE_PER_USER_TURN_SHARED_SESSION"
+    assert not output_dir.exists()
+
+
+def test_run_split_chapter_live_dry_run_with_assessor_model_override(
+    tmp_path: Path, capsys
+) -> None:
+    """Task 3 (assessor vendor A/B seam): --assessor-model-config swaps only the
+    ASSESSOR role's model config in the dry-run summary; DIALOGUE stays on Gemini."""
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-split-chapter-live",
+            "--dataset",
+            str(SPLIT_CHAPTER_DATASET_DIR),
+            "--scenario-id",
+            "split_arranged_early_proposal_hold_07",
+            "--assessor-model-config",
+            "assessor-openai-gpt-5-6-luna-low-v1",
+            "--run-id",
+            "split-dry-002",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["runStatus"] == "DRY_RUN"
+    assert output["models"]["ASSESSOR"]["configVersion"] == ("assessor-openai-gpt-5-6-luna-low-v1")
+    assert output["models"]["ASSESSOR"]["provider"] == "openai"
+    assert output["models"]["DIALOGUE"]["provider"] == "google-gemini"
+    assert output["models"]["FINAL_DIALOGUE"]["provider"] == "google-gemini"
+    assert not output_dir.exists()
+
+
+def test_run_split_chapter_live_execute_with_override_requires_openai_key(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """The env pre-check must check the override config's apiKeyEnv (OPENAI_API_KEY)
+    for the ASSESSOR role instead of Gemini's, while DIALOGUE/FINAL_DIALOGUE (still
+    Gemini) pass their own checks."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "relationship_quest_chat.evaluation.cli.load_dotenv",
+        lambda *_args, **_kwargs: False,
+    )
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-split-chapter-live",
+            "--dataset",
+            str(SPLIT_CHAPTER_DATASET_DIR),
+            "--scenario-id",
+            "split_arranged_early_proposal_hold_07",
+            "--assessor-model-config",
+            "assessor-openai-gpt-5-6-luna-low-v1",
+            "--output",
+            str(output_dir),
+            "--execute",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 2
+    assert output["runStatus"] == "INVALID"
+    assert "OPENAI_API_KEY" in output["error"]
     assert not output_dir.exists()
 
 
@@ -368,9 +435,7 @@ def test_judge_report_fails_before_the_network_on_a_bad_run_directory(
     assert from_environment_calls == []
 
 
-def test_run_model_ab_defaults_to_controlled_cost_free_dry_run(
-    tmp_path: Path, capsys
-) -> None:
+def test_run_model_ab_defaults_to_controlled_cost_free_dry_run(tmp_path: Path, capsys) -> None:
     output_dir = tmp_path / "not-created"
 
     exit_code = main(

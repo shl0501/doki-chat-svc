@@ -153,8 +153,9 @@ from relationship_quest_chat.evaluation.judge_evaluators import (
     verify_judge_evaluators,
 )
 from relationship_quest_chat.evaluation.judge_report import (
+    JudgeDimension,
     JudgeReportError,
-    build_run_verdict,
+    build_versioned_run_verdict,
     read_scorable_turns,
 )
 from relationship_quest_chat.evaluation.judge_scores import (
@@ -192,7 +193,10 @@ from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
     build_journey_task_output,
     run_journey_experiment,
 )
-from relationship_quest_chat.evaluation.score_catalog import LangfuseScoreConfigCatalog
+from relationship_quest_chat.evaluation.score_catalog import (
+    JUDGE_TO_HUMAN_SCORE,
+    LangfuseScoreConfigCatalog,
+)
 from relationship_quest_chat.evaluation.some_date_chapter_live import (
     SOME_DATE_PROMPT_VERSIONS,
     SomeDateChapterLiveEvaluationRunner,
@@ -298,18 +302,28 @@ def _parser() -> argparse.ArgumentParser:
     split_chapter_live = subparsers.add_parser("run-split-chapter-live")
     split_chapter_live.add_argument("--dataset", type=Path, required=True)
     split_chapter_live.add_argument("--scenario-id", required=True)
-    split_chapter_live.add_argument(
-        "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
-    )
+    split_chapter_live.add_argument("--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     split_chapter_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
     split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    split_chapter_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
+    split_chapter_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     split_chapter_live.add_argument(
-        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
-    )
-    split_chapter_live.add_argument(
-        "--writer-register", choices=("v1", "v2"), default="v1"
+        "--assessor-model-config",
+        default=None,
+        help=(
+            "assessor 모델 config 오버라이드(실험용). Override the ASSESSOR role's "
+            "model config (registry configVersion, e.g. "
+            "assessor-openai-gpt-5-6-luna-low-v1) for a per-vendor A/B run. "
+            "DIALOGUE/FINAL_DIALOGUE stay on their pinned config. Default None leaves "
+            "today's behavior unchanged. ASSESSOR의 Langfuse managed prompt 검증·링크는 "
+            "생략되지만, --execute 시 라벨의 ASSESSOR mirror는 여전히 resolve되므로 "
+            "mirror가 동기화된 라벨이 필요하다 (its byte-pinned modelConfigVersion "
+            "cannot verify an overridden vendor, but the ASSESSOR mirror for "
+            "--prompt-label must still exist and resolve, or --execute aborts before "
+            "any provider call)."
+        ),
     )
     split_chapter_live.add_argument("--run-id")
     split_chapter_live.add_argument("--output", type=Path)
@@ -324,19 +338,13 @@ def _parser() -> argparse.ArgumentParser:
     first_date_live = subparsers.add_parser("run-first-date-live")
     first_date_live.add_argument("--dataset", type=Path, required=True)
     first_date_live.add_argument("--scenario-id", required=True)
-    first_date_live.add_argument(
-        "--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL
-    )
+    first_date_live.add_argument("--prompt-label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     first_date_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
     first_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
-    first_date_live.add_argument(
-        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
-    )
-    first_date_live.add_argument(
-        "--writer-register", choices=("v1", "v2"), default="v1"
-    )
+    first_date_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
+    first_date_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     first_date_live.add_argument("--run-id")
     first_date_live.add_argument("--output", type=Path)
     first_date_live.add_argument(
@@ -352,12 +360,8 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live.add_argument("--scenario-id", required=True)
     some_date_live.add_argument("--prompt-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
     some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
-    some_date_live.add_argument(
-        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
-    )
-    some_date_live.add_argument(
-        "--writer-register", choices=("v1", "v2"), default="v1"
-    )
+    some_date_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
+    some_date_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     some_date_live.add_argument("--run-id")
     some_date_live.add_argument("--output", type=Path)
     some_date_live.add_argument(
@@ -368,16 +372,12 @@ def _parser() -> argparse.ArgumentParser:
             "Without this flag the command is a dry run."
         ),
     )
-    first_date_prompt_sync = subparsers.add_parser(
-        "sync-langfuse-first-date-prompts"
-    )
+    first_date_prompt_sync = subparsers.add_parser("sync-langfuse-first-date-prompts")
     first_date_prompt_sync.add_argument("--label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     first_date_prompt_sync.add_argument(
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
-    first_date_dataset_sync = subparsers.add_parser(
-        "sync-langfuse-first-date-dataset"
-    )
+    first_date_dataset_sync = subparsers.add_parser("sync-langfuse-first-date-dataset")
     first_date_dataset_sync.add_argument("--dataset", type=Path, required=True)
     sync = subparsers.add_parser("sync-langfuse-dataset")
     sync.add_argument("--dataset", type=Path, required=True)
@@ -391,9 +391,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     split_dataset_sync = subparsers.add_parser("sync-langfuse-split-dataset")
     split_dataset_sync.add_argument("--dataset", type=Path, required=True)
-    live_play_reference_sync = subparsers.add_parser(
-        "sync-langfuse-live-play-reference"
-    )
+    live_play_reference_sync = subparsers.add_parser("sync-langfuse-live-play-reference")
     live_play_reference_sync.add_argument(
         "--source-dir",
         type=Path,
@@ -444,9 +442,7 @@ def _parser() -> argparse.ArgumentParser:
     # selects the baseline (ch3-only r4 mirror) side, mirroring the flag
     # `sync-langfuse-split-prompts` / `sync-langfuse-first-date-prompts` already expose
     # for their own chapters.
-    r5_prompt_sync.add_argument(
-        "--assessor-vocabulary", choices=("v2", "v3"), default="v2"
-    )
+    r5_prompt_sync.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
     r5_prompt_sync.add_argument(
         "--assessor-prompt-version", default=SOME_DATE_ASSESSOR_PROMPT_VERSION
     )
@@ -455,9 +451,7 @@ def _parser() -> argparse.ArgumentParser:
     # wire (writer-spoken-register-username design, Task W1). Candidate (r5 modular)
     # side only — the baseline (ch3-only r4 mirror) side has no writer_register
     # parameter at all, mirroring how it has no vocabulary parameter either.
-    r5_prompt_sync.add_argument(
-        "--writer-register", choices=("v1", "v2"), default="v1"
-    )
+    r5_prompt_sync.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     r5_prompt_sync.add_argument(
         "--execute",
         action="store_true",
@@ -484,9 +478,7 @@ def _parser() -> argparse.ArgumentParser:
     r5_experiment.add_argument("--output", type=Path)
     r5_experiment.add_argument("--candidate-label", default=DEFAULT_MODULAR_PROMPT_LABEL)
     r5_experiment.add_argument("--baseline-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
-    r5_experiment.add_argument(
-        "--baseline-existing-label", default=DEFAULT_SPLIT_PROMPT_LABEL
-    )
+    r5_experiment.add_argument("--baseline-existing-label", default=DEFAULT_SPLIT_PROMPT_LABEL)
     r5_experiment.add_argument(
         "--execute",
         action="store_true",
@@ -713,9 +705,9 @@ def main(argv: list[str] | None = None) -> int:
                 return _run_first_date_live(args, first_date_snapshot)
             load_dotenv(project_root / ".env")
             langfuse = LangfuseEvaluationGateway.from_environment()
-            result = LangfuseSplitDatasetGateway(
-                langfuse.client
-            ).sync_first_date_dev_dataset(first_date_snapshot)
+            result = LangfuseSplitDatasetGateway(langfuse.client).sync_first_date_dev_dataset(
+                first_date_snapshot
+            )
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
@@ -727,8 +719,7 @@ def main(argv: list[str] | None = None) -> int:
             split_snapshot = SplitGoldenDatasetLoader().load(args.dataset)
             if args.command == "validate-split-chapter-dataset":
                 outcome_counts = Counter(
-                    scenario.expectation.outcome.value
-                    for scenario in split_snapshot.scenarios
+                    scenario.expectation.outcome.value for scenario in split_snapshot.scenarios
                 )
                 print(
                     json.dumps(
@@ -739,15 +730,12 @@ def main(argv: list[str] | None = None) -> int:
                             "manifestHash": split_snapshot.manifest_hash,
                             "scenarioCount": len(split_snapshot.scenarios),
                             "outcomeCounts": dict(sorted(outcome_counts.items())),
-                            "promptVersions": dict(
-                                split_snapshot.manifest.prompt_versions
-                            ),
+                            "promptVersions": dict(split_snapshot.manifest.prompt_versions),
                             "modelConfigVersions": dict(
                                 split_snapshot.manifest.model_config_versions
                             ),
                             "scenarioIds": [
-                                scenario.scenario_id
-                                for scenario in split_snapshot.scenarios
+                                scenario.scenario_id for scenario in split_snapshot.scenarios
                             ],
                         },
                         ensure_ascii=False,
@@ -759,9 +747,7 @@ def main(argv: list[str] | None = None) -> int:
                 return _run_split_chapter_live(args, split_snapshot)
             load_dotenv(project_root / ".env")
             langfuse = LangfuseEvaluationGateway.from_environment()
-            result = LangfuseSplitDatasetGateway(
-                langfuse.client
-            ).sync_dev_dataset(split_snapshot)
+            result = LangfuseSplitDatasetGateway(langfuse.client).sync_dev_dataset(split_snapshot)
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
 
@@ -792,9 +778,9 @@ def main(argv: list[str] | None = None) -> int:
             # The queue is created with the rubric attached, so the score configs have
             # to exist first; syncing them here keeps the two from drifting apart.
             catalog = LangfuseScoreConfigCatalog(gateway.client).sync()
-            result = TranscriptReviewQueue(
-                gateway.client, queue_name=args.queue_name
-            ).ensure(score_config_ids=dict(catalog.config_ids))
+            result = TranscriptReviewQueue(gateway.client, queue_name=args.queue_name).ensure(
+                score_config_ids=dict(catalog.config_ids)
+            )
             gateway.flush()
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
@@ -817,7 +803,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "judge-report":
             definitions = load_judge_evaluators()
-            dimensions = tuple(d.score_name for d in definitions)
+            judge_score_names = tuple(d.score_name for d in definitions)
+            dimensions = tuple(
+                JudgeDimension(score_name=judge, human_dimension=human)
+                for judge, human in JUDGE_TO_HUMAN_SCORE
+            )
             # Read every artifact before touching the network so a bad path fails without
             # credentials, the same ordering push-annotation-queue uses.
             runs = []
@@ -836,10 +826,10 @@ def main(argv: list[str] | None = None) -> int:
                 scores = read_observation_scores(
                     gateway.client,
                     trace_ids=trace_ids,
-                    dimensions=frozenset(dimensions),
+                    dimensions=frozenset(judge_score_names),
                 )
                 verdicts.append(
-                    build_run_verdict(
+                    build_versioned_run_verdict(
                         run_id=str(summary.get("runId", "")),
                         scenario_id=str(summary.get("scenarioId", "")),
                         turns=turns,
@@ -848,9 +838,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
             gateway.flush()
-            incomplete = sum(
-                1 for v in verdicts for d in v.dimensions if d.status == "INCOMPLETE"
-            )
+            incomplete = sum(1 for v in verdicts for d in v.dimensions if d.status == "INCOMPLETE")
             print(
                 json.dumps(
                     {
@@ -913,8 +901,7 @@ def main(argv: list[str] | None = None) -> int:
             chapter_snapshot = GoldenChapterDatasetLoader().load(args.dataset)
             if args.command == "validate-chapter-dataset":
                 outcome_counts = Counter(
-                    scenario.expectation.outcome.value
-                    for scenario in chapter_snapshot.scenarios
+                    scenario.expectation.outcome.value for scenario in chapter_snapshot.scenarios
                 )
                 print(
                     json.dumps(
@@ -926,8 +913,7 @@ def main(argv: list[str] | None = None) -> int:
                             "scenarioCount": len(chapter_snapshot.scenarios),
                             "outcomeCounts": dict(sorted(outcome_counts.items())),
                             "scenarioIds": [
-                                scenario.scenario_id
-                                for scenario in chapter_snapshot.scenarios
+                                scenario.scenario_id for scenario in chapter_snapshot.scenarios
                             ],
                         },
                         ensure_ascii=False,
@@ -1161,9 +1147,7 @@ def _resolve_assessor_vocabulary(
     assessment_validator = (
         TurnAssessmentValidator(relationship_rules) if relationship_rules is not None else None
     )
-    kwarg_name, default_value, v3_value, args_attr = _BASELINE_ASSESSOR_VERSION_PLAN[
-        chapter_id
-    ]
+    kwarg_name, default_value, v3_value, args_attr = _BASELINE_ASSESSOR_VERSION_PLAN[chapter_id]
     if arm_context is not None:
         # Finding B (2026-08-11 review): the candidate's assessor version comes from
         # --assessor-vocabulary alone (the modular compile path never reads this
@@ -1553,9 +1537,7 @@ def _plan_r5_langfuse_evaluation(args: argparse.Namespace, project_root: Path) -
                     "finalDialogue": budget.final_dialogue,
                 },
                 "totalCallBudget": budget.base_provider_calls,
-                "maximumProviderCallsWithRepair": (
-                    budget.maximum_provider_calls_with_repair
-                ),
+                "maximumProviderCallsWithRepair": (budget.maximum_provider_calls_with_repair),
                 # Phase 2 never syncs or executes; Phase 3 read-back fills these in.
                 "remotePromptVersions": None,
                 "remoteDatasetRunId": None,
@@ -1637,8 +1619,7 @@ def _sync_r5_journey_dataset(args: argparse.Namespace, project_root: Path) -> in
                     "manifestHash": mirror.manifest_hash,
                     "journeyIds": [item.journey_id for item in journey.journeys],
                     "nextAction": (
-                        "Add --execute after approving the hosted journey dataset "
-                        "mirror."
+                        "Add --execute after approving the hosted journey dataset mirror."
                     ),
                 },
                 ensure_ascii=False,
@@ -1715,23 +1696,18 @@ def _r5_attempt_runtime_factory(
     )
     model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
     model_configs = {
-        pin.prompt_kind: model_registry.resolve(pin.version)
-        for pin in experiment_arm.model_configs
+        pin.prompt_kind: model_registry.resolve(pin.version) for pin in experiment_arm.model_configs
     }
     api_keys: dict[SplitPromptKind, str] = {}
     for kind, config in model_configs.items():
         api_key = os.environ.get(config.api_key_env)
         if not api_key:
-            raise ValueError(
-                f"{config.api_key_env} is required for the r5 journey experiment"
-            )
+            raise ValueError(f"{config.api_key_env} is required for the r5 journey experiment")
         api_keys[kind] = api_key
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         experiment_arm.persona_revision
     )
-    profiles = LocalRelationshipProfileRegistry(
-        project_root / "data" / "relationship_profiles"
-    )
+    profiles = LocalRelationshipProfileRegistry(project_root / "data" / "relationship_profiles")
     contracts = {
         contract.chapter_id: contract
         for contract in (
@@ -1744,8 +1720,7 @@ def _r5_attempt_runtime_factory(
     def factory(request) -> AttemptRuntime:
         chapter_id = request.chapter.chapter_id
         chapter_bindings = {
-            kind: bindings[ArmPromptKey(request.arm, chapter_id, kind)]
-            for kind in SplitPromptKind
+            kind: bindings[ArmPromptKey(request.arm, chapter_id, kind)] for kind in SplitPromptKind
         }
         clients = {
             kind: build_author_client(
@@ -1759,9 +1734,7 @@ def _r5_attempt_runtime_factory(
         r5_context = None
         if request.arm == "candidate":
             profile_pin = next(
-                pin
-                for pin in experiment_arm.relationship_profiles
-                if pin.chapter_id == chapter_id
+                pin for pin in experiment_arm.relationship_profiles if pin.chapter_id == chapter_id
             )
             r5_context = R5SplitGenerationContext(
                 persona=persona,
@@ -1779,9 +1752,7 @@ def _r5_attempt_runtime_factory(
                 r5_context=r5_context,
                 dialogue_prompt_verifier=chapter_bindings[SplitPromptKind.DIALOGUE],
                 assessment_prompt_verifier=chapter_bindings[SplitPromptKind.ASSESSOR],
-                final_dialogue_prompt_verifier=(
-                    chapter_bindings[SplitPromptKind.FINAL_DIALOGUE]
-                ),
+                final_dialogue_prompt_verifier=(chapter_bindings[SplitPromptKind.FINAL_DIALOGUE]),
             ),
             arm_runtime_context=EvaluationArmRuntimeContext(
                 arm=request.arm,
@@ -1793,8 +1764,7 @@ def _r5_attempt_runtime_factory(
                     if pin.chapter_id == chapter_id
                 ),
                 model_config_versions=tuple(
-                    (pin.prompt_kind.value, pin.version)
-                    for pin in experiment_arm.model_configs
+                    (pin.prompt_kind.value, pin.version) for pin in experiment_arm.model_configs
                 ),
                 r5_generation_context=r5_context,
             ),
@@ -1812,9 +1782,7 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
     # Validate every label the run will touch — including the read-only selector for the
     # pre-existing r4 Ch1/Ch2 bindings — before anything can construct a client.
     _r5_prompt_definitions(args, project_root)
-    _assert_non_production_label(
-        args.baseline_existing_label, flag="--baseline-existing-label"
-    )
+    _assert_non_production_label(args.baseline_existing_label, flag="--baseline-existing-label")
     journey = load_cross_chapter_journey(args.journey_dataset)
     arms = load_r5_experiment_arms(
         args.arms,
@@ -1832,9 +1800,7 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
         ),
     )
     journey_ids = tuple(dict.fromkeys(args.journey_id)) or None
-    selected = list(journey_ids) if journey_ids else [
-        item.journey_id for item in journey.journeys
-    ]
+    selected = list(journey_ids) if journey_ids else [item.journey_id for item in journey.journeys]
     output = args.output or project_root / "evaluation-runs" / plan.run_name
     # Scope the budget to the selection: a one-journey smoke must not be approved
     # against the whole suite's number.
@@ -1859,9 +1825,7 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
                         "finalDialogue": budget.final_dialogue,
                     },
                     "totalCallBudget": budget.base_provider_calls,
-                    "maximumProviderCallsWithRepair": (
-                        budget.maximum_provider_calls_with_repair
-                    ),
+                    "maximumProviderCallsWithRepair": (budget.maximum_provider_calls_with_repair),
                     "artifactOutput": str(output),
                     "nextAction": (
                         "Sync the prompts and the journey dataset first, then add "
@@ -1917,11 +1881,7 @@ def _run_r5_journey_experiment(args: argparse.Namespace, project_root: Path) -> 
     print(
         json.dumps(
             {
-                "runStatus": (
-                    "COMPLETED"
-                    if item_failed_count == 0
-                    else "COMPLETED_WITH_ERRORS"
-                ),
+                "runStatus": ("COMPLETED" if item_failed_count == 0 else "COMPLETED_WITH_ERRORS"),
                 "experimentArm": plan.arm,
                 "experimentName": plan.experiment_name,
                 "runName": plan.run_name,
@@ -2218,9 +2178,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
                     "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
                     "tracePlan": "ONE_TRACE_PER_USER_TURN_SHARED_SESSION",
                     "output": str(output),
-                    "nextAction": (
-                        "Add --execute after reviewing the role-specific call budget."
-                    ),
+                    "nextAction": ("Add --execute after reviewing the role-specific call budget."),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2231,9 +2189,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
     load_dotenv(project_root / ".env")
     for config in model_configs.values():
         if not os.environ.get(config.api_key_env):
-            raise ValueError(
-                f"{config.api_key_env} is required for some-date live evaluation"
-            )
+            raise ValueError(f"{config.api_key_env} is required for some-date live evaluation")
     # Computed once, before binding resolution, so both the managed-prompt binding
     # fetch below and the compiler/validator/rules construction read the same answer
     # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
@@ -2258,9 +2214,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
         for kind in SplitPromptKind
     }
     contract = some_date_contract()
-    assets = load_chapter_assets(
-        contract.chapter_id, directory=project_root / "data" / "chapters"
-    )
+    assets = load_chapter_assets(contract.chapter_id, directory=project_root / "data" / "chapters")
     outcome = SomeDateChapterLiveEvaluationRunner(
         project_root=project_root,
         snapshot=snapshot,
@@ -2271,11 +2225,9 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             contract=contract,
             assets=assets,
             prompt_compiler=SplitPromptCompiler(
-            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
-        ),
-            r5_context=(
-                arm_context.r5_generation_context if arm_context is not None else None
+                **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
             ),
+            r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
             assessment_validator=plan.assessment_validator,
             dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
             assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
@@ -2289,9 +2241,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
         resolved_assessor_prompt_version=plan.display_assessor_version,
         contract=contract,
         assets=assets,
-    ).run(
-        SplitChapterLiveEvaluationRequest(run_id=run_id, scenario_id=scenario.scenario_id)
-    )
+    ).run(SplitChapterLiveEvaluationRequest(run_id=run_id, scenario_id=scenario.scenario_id))
     print(
         json.dumps(
             {**outcome.summary, "outputDirectory": str(outcome.output_directory)},
@@ -2425,6 +2375,18 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         role: model_registry.resolve(version)
         for role, version in snapshot.manifest.model_config_versions
     }
+    # 2026-08-12 assessor vendor A/B seam (Task 3): swapping ASSESSOR here — before
+    # the dry-run block, the env pre-check loop, and compiler/client construction
+    # below — is what the dry-run "models" block, the api-key pre-check, and the
+    # provider client all read from, so none of them need their own override branch.
+    # `run-config.json`'s own "models" block is NOT fed by this dict, though (final
+    # review finding I1) — the runner builds that independently from
+    # `_model_config_versions()` (the arm context's or dataset manifest's pinned
+    # versions), so the override must also be handed to the runner explicitly below
+    # via `model_config_version_overrides={"ASSESSOR": assessor_model_override}`.
+    assessor_model_override = getattr(args, "assessor_model_config", None)
+    if assessor_model_override is not None:
+        model_configs["ASSESSOR"] = model_registry.resolve(assessor_model_override)
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         snapshot.manifest.persona_revision
     )
@@ -2461,14 +2423,10 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
                         }
                         for role, config in model_configs.items()
                     },
-                    "assessmentExecution": (
-                        "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER"
-                    ),
+                    "assessmentExecution": ("ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER"),
                     "tracePlan": "ONE_TRACE_PER_USER_TURN_SHARED_SESSION",
                     "output": str(output),
-                    "nextAction": (
-                        "Add --execute after reviewing the role-specific call budget."
-                    ),
+                    "nextAction": ("Add --execute after reviewing the role-specific call budget."),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2479,9 +2437,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
     load_dotenv(project_root / ".env")
     for config in model_configs.values():
         if not os.environ.get(config.api_key_env):
-            raise ValueError(
-                f"{config.api_key_env} is required for split chapter live evaluation"
-            )
+            raise ValueError(f"{config.api_key_env} is required for split chapter live evaluation")
     # Computed once, before binding resolution, so both the managed-prompt binding
     # fetch below and the compiler/validator/rules construction read the same answer
     # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
@@ -2496,6 +2452,24 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         baseline_gateway_factory=LangfuseSplitPromptGateway.from_environment,
         baseline_resolve_kwargs=_baseline_binding_resolve_kwargs(plan),
     )
+    # The ASSESSOR managed prompt is byte-pinned to the default (Gemini) model config
+    # (see `LangfuseSplitPromptBinding._verify`), so it can never verify a compiled
+    # prompt stamped with an overridden vendor's config version. Drop it from the
+    # bindings the assessor client/pipeline/run-config see — `SplitModelPipeline`
+    # already tolerates `assessment_prompt_verifier=None` (assess_turn skips
+    # verification when it is), and `_run_config` records the omission as an explicit
+    # null plus reason when `assessor_binding_skip_reason` is set below.
+    assessor_binding = (
+        None if assessor_model_override is not None else bindings[SplitPromptKind.ASSESSOR]
+    )
+    runner_bindings = (
+        {kind: binding for kind, binding in bindings.items() if kind != SplitPromptKind.ASSESSOR}
+        if assessor_model_override is not None
+        else bindings
+    )
+    compiler_kwargs = dict(plan.compiler_kwargs)
+    if assessor_model_override is not None:
+        compiler_kwargs["assessor_model_config_version"] = assessor_model_override
     clients = {
         SplitPromptKind.DIALOGUE: build_author_client(
             config=model_configs["DIALOGUE"],
@@ -2507,7 +2481,9 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             config=model_configs["ASSESSOR"],
             api_key=os.environ[model_configs["ASSESSOR"].api_key_env],
             langfuse_tracing=True,
-            langfuse_prompt=bindings[SplitPromptKind.ASSESSOR].prompt_client,
+            langfuse_prompt=(
+                assessor_binding.prompt_client if assessor_binding is not None else None
+            ),
         ),
         SplitPromptKind.FINAL_DIALOGUE: build_author_client(
             config=model_configs["FINAL_DIALOGUE"],
@@ -2521,14 +2497,12 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         prompt_compiler=SplitPromptCompiler(
-            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+            **compiler_kwargs, writer_register=_resolve_writer_register(args)
         ),
-        r5_context=(
-            arm_context.r5_generation_context if arm_context is not None else None
-        ),
+        r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
         assessment_validator=plan.assessment_validator,
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
-        assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
+        assessment_prompt_verifier=assessor_binding,
         final_dialogue_prompt_verifier=bindings[SplitPromptKind.FINAL_DIALOGUE],
     )
     outcome = SplitChapterLiveEvaluationRunner(
@@ -2537,10 +2511,24 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         pipeline=pipeline,
         output_directory=output,
         langfuse_gateway=LangfuseEvaluationGateway(client),
-        managed_prompt_bindings=bindings,
+        managed_prompt_bindings=runner_bindings,
         arm_runtime_context=arm_context,
         relationship_rules=plan.relationship_rules,
         resolved_assessor_prompt_version=plan.display_assessor_version,
+        assessor_binding_skip_reason=(
+            f"--assessor-model-config={assessor_model_override} overrides the ASSESSOR "
+            "vendor; the Langfuse mirror is pinned to the default model config and "
+            "cannot verify an overridden compile"
+            if assessor_model_override is not None
+            else None
+        ),
+        # Final review finding I1: without this, run-config.json's "models" block
+        # kept reporting the dataset-pinned Gemini ASSESSOR config even in an
+        # override run, since the runner resolves it independently of the
+        # `model_configs` dict swapped above.
+        model_config_version_overrides=(
+            {"ASSESSOR": assessor_model_override} if assessor_model_override is not None else None
+        ),
     ).run(
         SplitChapterLiveEvaluationRequest(
             run_id=run_id,
@@ -2566,8 +2554,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
     output = args.output or project_root / "evaluation-runs" / run_id
     model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
     model_configs = {
-        role: model_registry.resolve(version)
-        for role, version in FIRST_DATE_MODEL_CONFIG_VERSIONS
+        role: model_registry.resolve(version) for role, version in FIRST_DATE_MODEL_CONFIG_VERSIONS
     }
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         snapshot.manifest.persona_revision
@@ -2610,14 +2597,10 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
                         }
                         for role, config in model_configs.items()
                     },
-                    "assessmentExecution": (
-                        "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER"
-                    ),
+                    "assessmentExecution": ("ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER"),
                     "tracePlan": "ONE_TRACE_PER_USER_TURN_SHARED_SESSION",
                     "output": str(output),
-                    "nextAction": (
-                        "Add --execute after reviewing the role-specific call budget."
-                    ),
+                    "nextAction": ("Add --execute after reviewing the role-specific call budget."),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2628,9 +2611,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
     load_dotenv(project_root / ".env")
     for config in model_configs.values():
         if not os.environ.get(config.api_key_env):
-            raise ValueError(
-                f"{config.api_key_env} is required for first-date live evaluation"
-            )
+            raise ValueError(f"{config.api_key_env} is required for first-date live evaluation")
     # Computed once, before binding resolution, so both the managed-prompt binding
     # fetch below and the compiler/validator/rules construction read the same answer
     # (req 1/single source of truth — see `_baseline_binding_resolve_kwargs`).
@@ -2655,9 +2636,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         for kind in SplitPromptKind
     }
     contract = first_date_contract()
-    assets = load_chapter_assets(
-        contract.chapter_id, directory=project_root / "data" / "chapters"
-    )
+    assets = load_chapter_assets(contract.chapter_id, directory=project_root / "data" / "chapters")
     pipeline = SplitModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
@@ -2667,9 +2646,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         prompt_compiler=SplitPromptCompiler(
             **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
         ),
-        r5_context=(
-            arm_context.r5_generation_context if arm_context is not None else None
-        ),
+        r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
         assessment_validator=plan.assessment_validator,
         dialogue_prompt_verifier=bindings[SplitPromptKind.DIALOGUE],
         assessment_prompt_verifier=bindings[SplitPromptKind.ASSESSOR],
@@ -3017,8 +2994,7 @@ def _run_model_ab(args: argparse.Namespace, snapshot) -> int:
         "candidate": prompt_registry.resolve(args.candidate_bundle),
     }
     personas = {
-        arm: persona_registry.resolve(bundle.persona_revision)
-        for arm, bundle in bundles.items()
+        arm: persona_registry.resolve(bundle.persona_revision) for arm, bundle in bundles.items()
     }
     prompt_control = _validate_model_ab_pins(
         project_root=project_root,
