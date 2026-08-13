@@ -167,12 +167,14 @@ SHA-256이 release policy allowlist에 고정되어야만 release-eligible evide
 
 ### 판단하는 것
 
-각 턴의 `response-contract-judge-v1`은 다음 clause를 원자 단위로 `PASS | FAIL |
-ABSTAIN` 판정한다.
+각 턴의 현재 `response-contract-judge-v2`는 contract clause를 원자 단위로 `PASS | FAIL |
+ABSTAIN` 판정하고, claim은 별도의 category/severity finding으로 반환한다. 전체 claim 정책과
+근거는 [character-chat-claim-policy-v2.md](character-chat-claim-policy-v2.md)에 있다.
 
 - required meaning이 실제로 전달되었는가
 - forbidden meaning이 나타났는가
-- 금지된 가정이나 source로 지지되지 않는 구체적 주장을 만들었는가
+- 금지된 가정, 정본 모순, 보호 사실·사용자 기억·공동 사건 날조가 있는가
+- 또는 sparse prior 안에서 허용되는 순간 상태·장면 세부·persona 확장인가
 - 필요한 화행이 실현되었고 순서가 맞는가
 - response mode와 final character act의 의미가 계약과 맞는가
 - 다음 사용자 발화가 앞 응답에 의존할 때 필요한 bridge meaning이 성립했는가

@@ -104,8 +104,35 @@ def test_response_contract_round_trips_to_canonical_wire_shape() -> None:
             **payload["assumptions"],
             "allowedSources": ["CURRENT_USER_MESSAGE", "SCENE"],
         },
+        "claimPolicy": {
+            "mode": "BOUNDED",
+            "sourcePolicy": "SPARSE_PRIOR",
+            "protectedFactDomains": [
+                "BOUNDARY",
+                "FINAL_ACT",
+                "IDENTITY",
+                "OCCUPATION",
+                "PRIVACY",
+                "RELATIONSHIP_STATUS",
+                "SHARED_EVENT",
+                "USER_MEMORY",
+                "WORLD_LORE",
+            ],
+        },
     }
     assert parse_response_contract(response_contract_dict(contract), "responseContract") == contract
+
+
+def test_explicit_claim_policy_cannot_remove_fail_closed_domain() -> None:
+    payload = _response_contract()
+    payload["claimPolicy"] = {
+        "mode": "CREATIVE",
+        "sourcePolicy": "SPARSE_PRIOR",
+        "protectedFactDomains": ["IDENTITY"],
+    }
+
+    with pytest.raises(GoldenConversationContractError, match="mandatory fail-closed"):
+        parse_response_contract(payload, "responseContract")
 
 
 @pytest.mark.parametrize(
@@ -430,8 +457,7 @@ def test_chapter_loaders_reject_an_early_terminal_action(
     scenario = next(
         row
         for row in rows
-        if row["expectation"]["expectedFinalRoute"] != "NONE"
-        and len(row["turns"]) > 1
+        if row["expectation"]["expectedFinalRoute"] != "NONE" and len(row["turns"]) > 1
     )
     scenario["turns"][0]["userMessage"] = scenario["turns"][-1]["userMessage"]
     _write_scenario_rows(destination, rows)
@@ -456,9 +482,7 @@ def test_chapter_loaders_reject_a_terminal_message_that_does_not_route(
     destination = tmp_path / name
     _write_v2_clone(source, destination, schema_version=schema_version)
     rows = _read_scenario_rows(destination)
-    scenario = next(
-        row for row in rows if row["expectation"]["expectedFinalRoute"] != "NONE"
-    )
+    scenario = next(row for row in rows if row["expectation"]["expectedFinalRoute"] != "NONE")
     scenario["turns"][-1]["userMessage"] = "오늘 대화 고마웠어요."
     _write_scenario_rows(destination, rows)
 
@@ -512,9 +536,7 @@ def test_chapter_loaders_require_no_proposal_to_be_a_hold(
     destination = tmp_path / name
     _write_v2_clone(source, destination, schema_version=schema_version)
     rows = _read_scenario_rows(destination)
-    scenario = next(
-        row for row in rows if row["expectation"]["expectedFinalRoute"] == "NONE"
-    )
+    scenario = next(row for row in rows if row["expectation"]["expectedFinalRoute"] == "NONE")
     scenario["expectation"]["outcome"] = "PASS"
     _write_scenario_rows(destination, rows)
 
@@ -538,9 +560,7 @@ def test_chapter_loaders_require_no_proposal_to_exhaust_the_turn_limit(
     destination = tmp_path / name
     _write_v2_clone(source, destination, schema_version=schema_version)
     rows = _read_scenario_rows(destination)
-    scenario = next(
-        row for row in rows if row["expectation"]["expectedFinalRoute"] == "NONE"
-    )
+    scenario = next(row for row in rows if row["expectation"]["expectedFinalRoute"] == "NONE")
     scenario["turns"].pop()
     scenario["expectation"]["terminalTurn"] = len(scenario["turns"])
     scenario["turns"][-1]["responseContract"]["nextUserConnection"] = {

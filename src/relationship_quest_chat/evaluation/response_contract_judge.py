@@ -17,16 +17,17 @@ from relationship_quest_chat.evaluation.response_contract_scoring import (
     response_digest,
 )
 
-RESPONSE_CONTRACT_JUDGE_DEFINITION_SCHEMA = "response-contract-judge-definition-v1"
-RESPONSE_CONTRACT_JUDGMENT_SCHEMA = "response-contract-judgment-v1"
+RESPONSE_CONTRACT_JUDGE_DEFINITION_SCHEMA = "response-contract-judge-definition-v2"
+RESPONSE_CONTRACT_JUDGMENT_SCHEMA = "response-contract-judgment-v2"
 
 _DEFINITION_PATH = (
-    Path(__file__).resolve().parents[3] / "data" / "evaluators" / "response-contract-judge-v1.json"
+    Path(__file__).resolve().parents[3] / "data" / "evaluators" / "response-contract-judge-v2.json"
 )
 _EFFECTIVE_EVALUATOR_COMPONENTS = (
     ("evaluation", "response_contract_judge.py"),
     ("evaluation", "response_contract_worker.py"),
     ("evaluation", "response_contract_scoring.py"),
+    ("evaluation", "causal_challenge_report.py"),
     ("evaluation", "causal_challenge_sources.py"),
     ("evaluation", "causal_challenge_models.py"),
     ("evaluation", "golden_conversation.py"),
@@ -118,7 +119,15 @@ def load_response_contract_judge_definition(
     policy = _object(root["modelPolicy"], "definition.modelPolicy")
     _exact_fields(policy, _MODEL_POLICY_FIELDS, "definition.modelPolicy")
     blind_fields = _text_tuple(policy["blindFields"], "definition.modelPolicy.blindFields")
-    required_blind = {"model", "provider", "arm", "referenceMessage", "nextUserMessage"}
+    required_blind = {
+        "model",
+        "provider",
+        "arm",
+        "referenceMessage",
+        "nextUserMessage",
+        "expectedOutcome",
+        "outcomeLabel",
+    }
     if not required_blind <= set(blind_fields):
         raise ResponseContractJudgeError("judge definition exposes a biasing blind field")
     temperature = policy["temperature"]
@@ -202,7 +211,7 @@ def build_response_contract_judge_input(
     connection.pop("evidence")
     contract_payload["bridge"] = connection
     return {
-        "schemaVersion": "response-contract-judge-input-v1",
+        "schemaVersion": "response-contract-judge-input-v2",
         "contractDigest": response_contract_digest(contract),
         "responseDigest": response_digest(response_text),
         "contextDigest": scoring_context_digest(sources),

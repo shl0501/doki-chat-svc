@@ -85,7 +85,7 @@ def _valid_payload():
                 "reason": "",
             }
         ],
-        "unsupportedClaims": [],
+        "claimFindings": [],
         "actSequence": [
             {
                 "clauseId": "act:0",
@@ -125,7 +125,7 @@ def test_worker_runs_blinded_structured_judgment_and_scores_it() -> None:
     assert run.attempt_count == 1
     assert run.score.outcome is ContractOutcome.PASS
     request = client.requests[0]
-    assert request.operation_name == "response-contract-judge-v1"
+    assert request.operation_name == "response-contract-judge-v2"
     assert dict(request.metadata)["responseDigest"] == response_digest(RESPONSE)
     assert "판정 대상 데이터" in request.messages[0].content
     serialized_input = request.messages[1].content
