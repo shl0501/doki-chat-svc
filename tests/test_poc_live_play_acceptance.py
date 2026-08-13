@@ -558,10 +558,10 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     dialogue_wire = "\n".join(_message_texts(dialogue_request))
     assert "차성우" in dialogue_wire
     assert "호명" in dialogue_wire
-    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v2")
+    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v3")
 
     final_request = clients.final.requests[0]
     final_wire = "\n".join(_message_texts(final_request))
     assert "차성우" in final_wire
     assert "호명" in final_wire
-    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v2")
+    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v3")

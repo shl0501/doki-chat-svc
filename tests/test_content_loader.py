@@ -31,12 +31,15 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "persona",
         "relationship_profile",
         "quest",
+        "chapter_definition",
         "chapter_asset",
+        "activity",
+        "split_prompt_bundle",
         "model_config",
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
-    assert ("quest", "han-seoyun", "han-seoyun-quest-v1") in tree.pointers
-    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v1") in tree.pointers
+    assert ("quest", "han-seoyun", "han-seoyun-quest-v2") in tree.pointers
+    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v2") in tree.pointers
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:

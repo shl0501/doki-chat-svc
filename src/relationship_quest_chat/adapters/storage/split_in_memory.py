@@ -27,7 +27,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from threading import RLock
 
-from relationship_quest_chat.adapters.storage.chapter_assets import resolve_run_chapter_assets
+from relationship_quest_chat.adapters.storage.chapter_assets import (
+    resolve_run_chapter_runtime,
+)
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
     snapshot_from_rows,
@@ -35,6 +37,10 @@ from relationship_quest_chat.adapters.storage.split_serde import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.content.run_pins import (
+    RunPinContractError,
+    validate_run_pin_contract,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
@@ -100,6 +106,9 @@ class _StoredRun:
     prompt_versions: dict[str, dict[str, str]]
     model_configs: dict[str, str]
     content_revisions: dict[str, str]
+    content_pin_version: int
+    content_release_id: str | None
+    generation_pins: dict[str, dict[str, object]]
     assessor_version: str
     state_version: int
     dialogue_turns: list[dict]
@@ -156,9 +165,7 @@ def _assessor_version(prompt_versions: Mapping[str, Mapping[str, str]]) -> str:
     try:
         return prompt_versions[ASSESSOR_ROLE]["version"]
     except (KeyError, TypeError) as error:
-        raise SplitRepositoryError(
-            "prompt_versions must pin the assessor role"
-        ) from error
+        raise SplitRepositoryError("prompt_versions must pin the assessor role") from error
 
 
 def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[str, list[dict]]:
@@ -240,6 +247,12 @@ class InMemorySplitRunRepository:
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
 
+    def bind_content_source(self, source: ContentDefinitionSource) -> None:
+        """Supply the rehydration source when the repository was built independently."""
+
+        if self._content_source is None:
+            self._content_source = source
+
     # -- 생성·조회 ---------------------------------------------------------
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None:
@@ -251,6 +264,15 @@ class InMemorySplitRunRepository:
             if initial_snapshot.contract.chapter_id != new_run.chapter_id:
                 raise SplitRepositoryError("initial snapshot is not this chapter's run")
             assessor_version = _assessor_version(new_run.prompt_versions)
+            try:
+                validate_run_pin_contract(
+                    content_pin_version=new_run.content_pin_version,
+                    content_release_id=new_run.content_release_id,
+                    content_revisions=new_run.content_revisions,
+                    generation_pins=new_run.generation_pins,
+                )
+            except RunPinContractError as error:
+                raise SplitRepositoryError(str(error)) from error
             owner = (new_run.user_id, new_run.character_id)
             session = self._sessions.get(new_run.quest_session_id)
             if new_run.new_quest_session:
@@ -259,16 +281,11 @@ class InMemorySplitRunRepository:
                         f"quest session already exists: {new_run.quest_session_id}"
                     )
             elif session is None:
-                raise SplitRepositoryError(
-                    f"unknown quest session: {new_run.quest_session_id}"
-                )
+                raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
             elif session != owner:
                 raise SplitRepositoryError("quest session belongs to another lineage")
             for open_id, run in self._runs.items():
-                if (
-                    run.quest_session_id == new_run.quest_session_id
-                    and run.status in OPEN_STATUSES
-                ):
+                if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
                     raise OpenRunExists(f"quest session still has an open run: {open_id}")
 
             rows = snapshot_to_rows(initial_snapshot)
@@ -287,12 +304,16 @@ class InMemorySplitRunRepository:
                 },
                 model_configs=dict(new_run.model_configs),
                 content_revisions=dict(new_run.content_revisions),
+                content_pin_version=new_run.content_pin_version,
+                content_release_id=new_run.content_release_id,
+                generation_pins={
+                    role: dict(pin) for role, pin in new_run.generation_pins.items()
+                },
                 assessor_version=assessor_version,
                 state_version=0,
                 dialogue_turns=list(rows.dialogue_turns),
                 turn_assessments=[
-                    dict(row, assessor_version=assessor_version)
-                    for row in rows.turn_assessments
+                    dict(row, assessor_version=assessor_version) for row in rows.turn_assessments
                 ],
                 relationship_events=list(rows.relationship_events),
                 topic_events=list(rows.topic_events),
@@ -352,9 +373,7 @@ class InMemorySplitRunRepository:
             if client_message_id is not None or enqueue_assessment:
                 added = plan["dialogue_turns"]
                 if len(added) != 1:
-                    raise SplitRepositoryError(
-                        "commit_turn must add exactly one dialogue turn"
-                    )
+                    raise SplitRepositoryError("commit_turn must add exactly one dialogue turn")
                 turn_no = int(added[0]["turn_no"])
             if client_message_id is not None:
                 # `uq_dialogue_turns_client_msg` 부분 유니크 인덱스와 같은 의미.
@@ -406,8 +425,7 @@ class InMemorySplitRunRepository:
                     # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다.
                     return
                 raise ConflictingAssessment(
-                    f"turn {turn_no} already has a different assessment "
-                    f"for {run.assessor_version}"
+                    f"turn {turn_no} already has a different assessment for {run.assessor_version}"
                 )
             if run.aggregate["assessed_through_turn"] != before.assessed_through_turn:
                 raise ConcurrentRunUpdate(
@@ -421,8 +439,7 @@ class InMemorySplitRunRepository:
             before_rows = snapshot_to_rows(before)
             plan = _plan_appends(run, before_rows, after_rows)
             plan["turn_assessments"] = [
-                dict(row, assessor_version=run.assessor_version)
-                for row in plan["turn_assessments"]
+                dict(row, assessor_version=run.assessor_version) for row in plan["turn_assessments"]
             ]
             _apply(run, plan, after_rows)
             # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
@@ -467,9 +484,7 @@ class InMemorySplitRunRepository:
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        return self._transition(
-            run_id, expected_state_version, before, after, client_message_id
-        )
+        return self._transition(run_id, expected_state_version, before, after, client_message_id)
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -545,9 +560,7 @@ class InMemorySplitRunRepository:
         with self._lock:
             now = self._clock()
             waits = [
-                now - job.created_at
-                for job in self._jobs.values()
-                if job.status == JOB_PENDING
+                now - job.created_at for job in self._jobs.values() if job.status == JOB_PENDING
             ]
             failed = sum(1 for job in self._jobs.values() if job.status == JOB_FAILED)
             if not waits:
@@ -557,6 +570,14 @@ class InMemorySplitRunRepository:
     # -- 내부 -------------------------------------------------------------
 
     def _persisted(self, run_id: str, run: _StoredRun) -> PersistedRun:
+        chapter_runtime = resolve_run_chapter_runtime(
+            self._content_source,
+            chapter_id=run.chapter_id,
+            content_revisions=run.content_revisions,
+            content_pin_version=run.content_pin_version,
+            content_release_id=run.content_release_id,
+            generation_pins=run.generation_pins,
+        )
         return PersistedRun(
             run_id=run_id,
             user_id=run.user_id,
@@ -568,16 +589,17 @@ class InMemorySplitRunRepository:
             state_version=run.state_version,
             assessor_version=run.assessor_version,
             content_revisions=dict(run.content_revisions),
+            content_pin_version=run.content_pin_version,
+            content_release_id=run.content_release_id,
+            generation_pins={role: dict(pin) for role, pin in run.generation_pins.items()},
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=run_id,
                 chapter_id=run.chapter_id,
                 rows=run.rows(),
-                assets=resolve_run_chapter_assets(
-                    self._content_source,
-                    chapter_id=run.chapter_id,
-                    content_revisions=run.content_revisions,
-                ),
+                assets=chapter_runtime.assets,
+                contract=chapter_runtime.contract,
+                initial_state=chapter_runtime.initial_state,
             ),
         )
 
@@ -590,9 +612,7 @@ class InMemorySplitRunRepository:
     @staticmethod
     def _check_state_version(run: _StoredRun, expected: int) -> None:
         if run.state_version != expected:
-            raise ConcurrentRunUpdate(
-                f"state_version is {run.state_version}, not {expected}"
-            )
+            raise ConcurrentRunUpdate(f"state_version is {run.state_version}, not {expected}")
 
     def _transition(
         self,

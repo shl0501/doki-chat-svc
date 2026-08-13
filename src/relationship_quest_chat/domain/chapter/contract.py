@@ -36,7 +36,11 @@ class GateTable:
     terminal_blockers: frozenset[str]
     fail_blocker_code: str
     phase_gate: PhaseGate | None
-    prerequisite_kind: TopicEventKind
+    # `None` means this chapter has no topic-ledger prerequisite. This is required for
+    # character-specific chapter definitions such as Wang Dagyeong's first meeting:
+    # the terminal activity can be a musical without pretending it is her disclosed
+    # personal preference.
+    prerequisite_kind: TopicEventKind | None
     prerequisite_activity: TopicActivity | None
     fail_prerequisite_code: str
     min_positive_meaningful: int

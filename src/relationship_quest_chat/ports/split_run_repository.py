@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 
@@ -49,6 +49,11 @@ class NewRun:
     # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
     # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
     content_revisions: Mapping[str, str] = field(default_factory=dict)
+    # Normalized pin contract. v1 is the legacy JSONB-only representation; v2 is
+    # fail-closed and dual-written into run_content_pins/run_generation_pins by PG.
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +70,9 @@ class PersistedRun:
     assessor_version: str
     snapshot: SplitChapterSnapshot
     content_revisions: Mapping[str, str] = field(default_factory=dict)
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

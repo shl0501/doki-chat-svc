@@ -27,7 +27,10 @@ KIND_DIRECTORIES: dict[str, str] = {
     "persona": "personas",
     "relationship_profile": "relationship_profiles",
     "quest": "quests",
+    "chapter_definition": "chapter_definitions",
     "chapter_asset": "chapters",
+    "activity": "activities",
+    "split_prompt_bundle": "split_prompt_bundles",
     "model_config": "models",
 }
 
@@ -36,7 +39,10 @@ KIND_REVISION_FIELDS: dict[str, str] = {
     "persona": "revision",
     "relationship_profile": "revision",
     "quest": "questRevision",
+    "chapter_definition": "chapterRevision",
     "chapter_asset": "chapterAssetId",
+    "activity": "activityRevision",
+    "split_prompt_bundle": "splitPromptBundleRevision",
     "model_config": "configVersion",
 }
 
@@ -47,7 +53,7 @@ KIND_POINTER_KEY_FIELDS: dict[str, str] = {
 
 
 class FileContentSource:
-    """`data_dir` 아래 5개 디렉토리를 스캔하는 파일 구현."""
+    """Scan the authored content directories below `data_dir`."""
 
     def __init__(self, data_dir: Path) -> None:
         self._data_dir = data_dir
@@ -72,7 +78,24 @@ class FileContentSource:
         raise UnknownContentPointer(f"no {kind} pointer: {key}")
 
     def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        # Validate the pointer capability even when the authored manifest is present.
         key_field = self._pointer_field(kind)
+        manifest = self._data_dir / "pointers" / "content-pointers-v1.json"
+        if manifest.is_file():
+            payload, _ = _load_json(manifest)
+            if payload.get("schemaVersion") != "content-pointer-manifest-v1":
+                raise ContentSourceError("unsupported pointer manifest schema")
+            result: list[tuple[str, str]] = []
+            for item in payload.get("pointers", []):
+                if not isinstance(item, dict):
+                    raise ContentSourceError("pointer manifest entry must be an object")
+                if item.get("kind") == kind and item.get("state") == "ACTIVE":
+                    key = item.get("key")
+                    revision = item.get("revision")
+                    if not isinstance(key, str) or not isinstance(revision, str):
+                        raise ContentSourceError("active pointer requires key and revision")
+                    result.append((key, revision))
+            return tuple(sorted(result))
         revision_field = KIND_REVISION_FIELDS[kind]
         pairs: dict[str, str] = {}
         for path in sorted(self._directory(kind).glob("*.json")):

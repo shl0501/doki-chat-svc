@@ -19,6 +19,14 @@ from relationship_quest_chat.adapters.content.file_source import (
     KIND_POINTER_KEY_FIELDS,
     KIND_REVISION_FIELDS,
 )
+from relationship_quest_chat.domain.activity.models import (
+    ActivityDefinition,
+    parse_activity_definition,
+)
+from relationship_quest_chat.domain.chapter.definitions import (
+    ChapterDefinition,
+    parse_chapter_definition,
+)
 from relationship_quest_chat.domain.chapter.module_registry import (
     chapter_module,
     chapter_module_ids,
@@ -27,12 +35,21 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     parse_chapter_assets,
 )
+from relationship_quest_chat.domain.model_config import parse_model_config
+from relationship_quest_chat.domain.prompting.bundles import (
+    SplitPromptBundle,
+    parse_split_prompt_bundle,
+)
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
-from relationship_quest_chat.domain.quest.models import QuestSpec, parse_quest
+from relationship_quest_chat.domain.quest.models import (
+    QUEST_SCHEMA_VERSION_V2,
+    QuestSpec,
+    parse_quest,
+)
 from relationship_quest_chat.ports.content_registry import CONTENT_KINDS, POINTER_KINDS
 
 _BOM = b"\xef\xbb\xbf"
@@ -56,11 +73,15 @@ class LoadedDefinition:
 class LoadedTree:
     definitions: tuple[LoadedDefinition, ...]
     pointers: tuple[tuple[str, str, str], ...]  # (kind, key, revision)
+    retired_pointers: tuple[tuple[str, str], ...] = ()  # (kind, key)
+    explicit_pointer_manifest: bool = False
 
 
 def load_data_tree(data_dir: Path) -> LoadedTree:
     definitions: list[LoadedDefinition] = []
     pointers: list[tuple[str, str, str]] = []
+    manifest = data_dir / "pointers" / "content-pointers-v1.json"
+    has_manifest = manifest.is_file()
     for kind in CONTENT_KINDS:
         directory = data_dir / KIND_DIRECTORIES[kind]
         by_revision: dict[str, Path] = {}
@@ -76,7 +97,7 @@ def load_data_tree(data_dir: Path) -> LoadedTree:
                 )
             by_revision[definition.revision] = path
             definitions.append(definition)
-            if kind not in POINTER_KINDS:
+            if kind not in POINTER_KINDS or has_manifest:
                 continue
             key = definition.payload.get(KIND_POINTER_KEY_FIELDS[kind])
             if not isinstance(key, str) or not key.strip():
@@ -90,7 +111,55 @@ def load_data_tree(data_dir: Path) -> LoadedTree:
                 )
             by_key[key] = path
             pointers.append((kind, key, definition.revision))
+    if has_manifest:
+        pointers, retired = _load_pointer_manifest(manifest, definitions)
+        return LoadedTree(
+            definitions=tuple(definitions),
+            pointers=tuple(pointers),
+            retired_pointers=tuple(retired),
+            explicit_pointer_manifest=True,
+        )
     return LoadedTree(definitions=tuple(definitions), pointers=tuple(pointers))
+
+
+def _load_pointer_manifest(
+    path: Path, definitions: list[LoadedDefinition]
+) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContentLoadError(f"pointer manifest is not valid UTF-8 JSON: {path}") from exc
+    if not isinstance(payload, dict) or set(payload) != {"schemaVersion", "pointers"}:
+        raise ContentLoadError("pointer manifest fields differ")
+    if payload["schemaVersion"] != "content-pointer-manifest-v1":
+        raise ContentLoadError("unsupported pointer manifest schema")
+    items = payload["pointers"]
+    if not isinstance(items, list):
+        raise ContentLoadError("pointer manifest pointers must be a list")
+    known = {(definition.kind, definition.revision) for definition in definitions}
+    seen: set[tuple[str, str]] = set()
+    active: list[tuple[str, str, str]] = []
+    retired: list[tuple[str, str]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or set(item) != {"kind", "key", "state", "revision"}:
+            raise ContentLoadError(f"pointer manifest entry {index} fields differ")
+        kind = item["kind"]
+        key = item["key"]
+        state = item["state"]
+        revision = item["revision"]
+        if kind not in POINTER_KINDS or not isinstance(key, str) or not key.strip():
+            raise ContentLoadError(f"invalid pointer manifest entry {index}")
+        identity = (kind, key)
+        if identity in seen:
+            raise ContentLoadError(f"pointer manifest repeats {kind}/{key}")
+        seen.add(identity)
+        if state == "ACTIVE" and isinstance(revision, str) and (kind, revision) in known:
+            active.append((kind, key, revision))
+        elif state == "RETIRED" and revision is None:
+            retired.append((kind, key))
+        else:
+            raise ContentLoadError(f"invalid pointer target/state at entry {index}")
+    return sorted(active), sorted(retired)
 
 
 def _load_definition(kind: str, path: Path) -> LoadedDefinition:
@@ -118,9 +187,7 @@ def _load_definition(kind: str, path: Path) -> LoadedDefinition:
     # chapter_asset만 파일명 일치 검증에서 제외한다(§5.3) — 현행 3개 파일의 stem과
     # chapterAssetId가 다르고, payload에 revision 키를 넣으면 exact-field 검사가 깨진다.
     if kind != "chapter_asset" and path.stem != revision:
-        raise ContentLoadError(
-            f"{kind} file name and revision differ: {path.name} != {revision}"
-        )
+        raise ContentLoadError(f"{kind} file name and revision differ: {path.name} != {revision}")
     return LoadedDefinition(
         kind=kind,
         revision=revision,
@@ -136,15 +203,28 @@ def validate_tree(tree: LoadedTree) -> None:
 
     definitions = {(d.kind, d.revision): d for d in tree.definitions}
     assets = _chapter_assets(tree)
+    chapter_definitions = _chapter_definitions(tree)
+    activities = _activities(tree)
+    prompt_bundles = _prompt_bundles(tree)
+    # Every model config must parse even when no current quest references it.
+    for definition in tree.definitions:
+        if definition.kind == "model_config":
+            parse_model_config(definition.revision, definition.payload, definition.content_hash)
     for definition in tree.definitions:
         if definition.kind != "quest":
             continue
         quest = parse_quest(definition.revision, definition.payload, definition.content_hash)
-        _validate_quest(quest, definitions=definitions, assets=assets)
+        _validate_quest(
+            quest,
+            definitions=definitions,
+            assets=assets,
+            chapter_definitions=chapter_definitions,
+            activities=activities,
+            prompt_bundles=prompt_bundles,
+        )
 
 
 def _chapter_assets(tree: LoadedTree) -> dict[str, ChapterPromptAssets]:
-    known = set(chapter_module_ids())
     assets: dict[str, ChapterPromptAssets] = {}
     for definition in tree.definitions:
         if definition.kind != "chapter_asset":
@@ -152,13 +232,38 @@ def _chapter_assets(tree: LoadedTree) -> dict[str, ChapterPromptAssets]:
         parsed = parse_chapter_assets(
             definition.revision, definition.payload, definition.content_hash
         )
-        if parsed.chapter_id not in known:
-            raise ContentLoadError(
-                f"chapter asset {definition.revision} targets an unknown chapterId: "
-                f"{parsed.chapter_id}"
-            )
-        assets[parsed.chapter_id] = parsed
+        assets[definition.revision] = parsed
     return assets
+
+
+def _chapter_definitions(tree: LoadedTree) -> dict[str, ChapterDefinition]:
+    result: dict[str, ChapterDefinition] = {}
+    for definition in tree.definitions:
+        if definition.kind == "chapter_definition":
+            result[definition.revision] = parse_chapter_definition(
+                definition.revision, definition.payload, definition.content_hash
+            )
+    return result
+
+
+def _activities(tree: LoadedTree) -> dict[str, ActivityDefinition]:
+    result: dict[str, ActivityDefinition] = {}
+    for definition in tree.definitions:
+        if definition.kind == "activity":
+            result[definition.revision] = parse_activity_definition(
+                definition.revision, definition.payload, definition.content_hash
+            )
+    return result
+
+
+def _prompt_bundles(tree: LoadedTree) -> dict[str, SplitPromptBundle]:
+    result: dict[str, SplitPromptBundle] = {}
+    for definition in tree.definitions:
+        if definition.kind == "split_prompt_bundle":
+            result[definition.revision] = parse_split_prompt_bundle(
+                definition.revision, definition.payload, definition.content_hash
+            )
+    return result
 
 
 def _validate_quest(
@@ -166,25 +271,94 @@ def _validate_quest(
     *,
     definitions: dict[tuple[str, str], LoadedDefinition],
     assets: dict[str, ChapterPromptAssets],
+    chapter_definitions: dict[str, ChapterDefinition],
+    activities: dict[str, ActivityDefinition],
+    prompt_bundles: dict[str, SplitPromptBundle],
 ) -> None:
     persona = _persona_v5(quest, definitions)
     known = set(chapter_module_ids())
     previous = None
     quest_chapter_ids = {binding.chapter_id for binding in quest.chapters}
-    for binding in quest.chapters:
-        if binding.chapter_id not in known:
-            raise ContentLoadError(
-                f"quest {quest.quest_revision} references an unknown chapterId: "
-                f"{binding.chapter_id}"
+    for index, binding in enumerate(quest.chapters):
+        if quest.schema_version == QUEST_SCHEMA_VERSION_V2:
+            assert binding.chapter_revision is not None
+            chapter_definition = chapter_definitions.get(binding.chapter_revision)
+            if chapter_definition is None:
+                raise ContentLoadError(
+                    f"quest {quest.quest_revision} pins an unknown chapterRevision: "
+                    f"{binding.chapter_revision}"
+                )
+            if chapter_definition.chapter_id != binding.chapter_id:
+                raise ContentLoadError(
+                    f"quest {quest.quest_revision} chapterId differs from its definition: "
+                    f"{binding.chapter_id} != {chapter_definition.chapter_id}"
+                )
+            chapter_assets = assets.get(chapter_definition.scene.chapter_asset_revision)
+            if chapter_assets is None:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} pins an unknown "
+                    f"chapterAssetRevision: {chapter_definition.scene.chapter_asset_revision}"
+                )
+            if chapter_assets.chapter_id != binding.chapter_id:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} asset targets a different chapterId"
+                )
+            bundle = prompt_bundles.get(chapter_definition.split_prompt_bundle_revision)
+            if bundle is None:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} pins an unknown "
+                    f"splitPromptBundleRevision: "
+                    f"{chapter_definition.split_prompt_bundle_revision}"
+                )
+            for role in (bundle.dialogue, bundle.assessment, bundle.final_dialogue):
+                if ("model_config", role.model_config_revision) not in definitions:
+                    raise ContentLoadError(
+                        f"prompt bundle {bundle.revision} pins an unknown "
+                        f"modelConfigRevision: {role.model_config_revision}"
+                    )
+            activity_revisions = {
+                revision
+                for revision in (
+                    chapter_definition.scene.activity_revision,
+                    chapter_definition.terminal.activity_revision,
+                    chapter_definition.gate.prerequisite_activity_revision,
+                )
+                if revision is not None
+            }
+            for revision in activity_revisions:
+                activity = activities.get(revision)
+                if activity is None:
+                    raise ContentLoadError(
+                        f"chapter {binding.chapter_revision} pins an unknown "
+                        f"activityRevision: {revision}"
+                    )
+                # The current kernel enum seam accepts a validated activity id; this
+                # conversion also rejects a definition whose revision and id disagree.
+                if not revision.lower().startswith(activity.activity_id.lower() + "-"):
+                    raise ContentLoadError(
+                        f"activity revision/id differ: {revision} != {activity.activity_id}"
+                    )
+            next_chapter_id = (
+                quest.chapters[index + 1].chapter_id if index + 1 < len(quest.chapters) else None
             )
-        # 계약은 **이 트리의 자산**으로 만든다 — 파일 기본 폴백을 타면 발행 대상이 아닌 내용으로
-        # 검증하게 된다(§9.2의 주입 seam과 같은 이유).
-        contract = chapter_module(binding.chapter_id).contract_factory(
-            assets=assets.get(binding.chapter_id)
-        )
-        profile_definition = definitions.get(
-            ("relationship_profile", binding.profile_revision)
-        )
+            contract = chapter_definition.to_contract(
+                starting_relationship_canon=chapter_assets.relationship_canon,
+                next_chapter_id=next_chapter_id,
+            )
+        else:
+            if binding.chapter_id not in known:
+                raise ContentLoadError(
+                    f"quest {quest.quest_revision} references an unknown chapterId: "
+                    f"{binding.chapter_id}"
+                )
+            # v1 compatibility path: the legacy code registry remains readable while
+            # existing runs and old quest definitions drain.
+            legacy_assets = next(
+                (item for item in assets.values() if item.chapter_id == binding.chapter_id),
+                None,
+            )
+            contract = chapter_module(binding.chapter_id).contract_factory(assets=legacy_assets)
+        profile_definition = definitions.get(("relationship_profile", binding.profile_revision))
         if profile_definition is None:
             raise ContentLoadError(
                 f"quest {quest.quest_revision} pins an unknown profileRevision: "
@@ -207,7 +381,7 @@ def _validate_quest(
                     f"quest {quest.quest_revision} stage chain breaks before "
                     f"{binding.chapter_id}: {previous.target_stage} != {contract.entry_stage}"
                 )
-            if (
+            if quest.schema_version != QUEST_SCHEMA_VERSION_V2 and (
                 previous.next_chapter_id is not None
                 and previous.next_chapter_id != binding.chapter_id
             ):
@@ -217,7 +391,9 @@ def _validate_quest(
                 )
         previous = contract
     assert previous is not None  # QuestSpec.__post_init__이 빈 배열을 막는다
-    if previous.next_chapter_id in quest_chapter_ids:
+    if quest.schema_version != QUEST_SCHEMA_VERSION_V2 and (
+        previous.next_chapter_id in quest_chapter_ids
+    ):
         raise ContentLoadError(
             f"quest {quest.quest_revision} ends before its contract's next chapter: "
             f"{previous.next_chapter_id}"

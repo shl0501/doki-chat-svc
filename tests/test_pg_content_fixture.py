@@ -26,15 +26,22 @@ def _seed(engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             sa.text(
+                "INSERT INTO content_releases (id, manifest_hash, published_by) "
+                "VALUES ('fixture-clean-release', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
                 "INSERT INTO content_definitions (kind, revision, content, content_hash) "
-                "VALUES ('quest', :revision, '{}', 'deadbeef')"
+                "VALUES ('quest', :revision, '{}', repeat('0', 64))"
             ),
             {"revision": FIXTURE_REVISION},
         )
         conn.execute(
             sa.text(
-                "INSERT INTO content_pointers (kind, key, revision) "
-                "VALUES ('quest', :key, :revision)"
+                "INSERT INTO content_pointers "
+                "(kind, key, state, revision, updated_by_release_id) "
+                "VALUES ('quest', :key, 'ACTIVE', :revision, 'fixture-clean-release')"
             ),
             {"key": FIXTURE_KEY, "revision": FIXTURE_REVISION},
         )

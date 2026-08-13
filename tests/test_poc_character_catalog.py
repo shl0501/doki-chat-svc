@@ -49,8 +49,7 @@ def test_catalog_chapter_order_and_number_come_from_the_quest_array() -> None:
 
 
 def test_catalog_chapter_meta_is_the_backend_canon() -> None:
-    """문구 정본은 백엔드 모듈 registry의 `title`/`goal_summary`다(§10.1).
-    프론트가 쓰던 축약 문구("상호 호감 확인")는 폐기된다."""
+    """문구 정본은 quest가 pin한 DB chapter definition이다."""
 
     catalog = _store().list_characters()
     chapters = catalog[0]["chapters"]
@@ -59,7 +58,7 @@ def test_catalog_chapter_meta_is_the_backend_canon() -> None:
         "chapterId": "FIRST_MEETING_CAFE",
         "number": 1,
         "title": "카페 첫 만남",
-        "goal": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
+        "goal": "뮤지컬 취향을 나눈 뒤 애프터를 제안하고 수락받는다",
         "turnLimit": 15,
         "entryStage": "STRANGER",
         "kernelReady": True,

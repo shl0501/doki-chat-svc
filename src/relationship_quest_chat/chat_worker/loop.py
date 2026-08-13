@@ -57,6 +57,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_chapter_assets,
     resolve_quest,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
@@ -126,9 +127,7 @@ class AssessmentWorker:
         self._config = config
         self._clock = clock
         self._runtime = SplitChapterRuntime()
-        self._pipelines: dict[
-            tuple[str, str, str, str, tuple[str, ...]], SplitModelPipeline
-        ] = {}
+        self._pipelines: dict[tuple[object, ...], SplitModelPipeline] = {}
         self._last_stats_log = 0.0
 
     # -- 루프 --------------------------------------------------------------
@@ -260,8 +259,7 @@ class AssessmentWorker:
         for _ in range(MAX_CURSOR_RETRIES):
             snapshot = current.snapshot
             if any(
-                submission.turn_no == job.turn_no
-                for submission in snapshot.assessment_submissions
+                submission.turn_no == job.turn_no for submission in snapshot.assessment_submissions
             ):
                 # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 멱등 키의 승자는 먼저 쓴
                 # 쪽이고, 이 잡의 일은 끝났다.
@@ -355,12 +353,25 @@ class AssessmentWorker:
         """
 
         pins = self._pins(persisted)
-        assets = resolve_chapter_assets(self._content_source, pins["chapter_asset"])
+        quest = resolve_quest(self._content_source, pins["quest"])
+        binding = quest.binding_for(persisted.chapter_id)
+        chapter_content = (
+            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
+            if binding.chapter_revision is not None
+            else None
+        )
+        assets = (
+            chapter_content.assets
+            if chapter_content is not None
+            else resolve_chapter_assets(self._content_source, pins["chapter_asset"])
+        )
         key = (
             self._persona_revision(persisted),
             pins["relationship_profile"],
             pins["chapter_asset"],
             persisted.chapter_id,
+            pins.get("chapter_definition", "legacy"),
+            pins.get("split_prompt_bundle", "legacy"),
             tuple(f"{a.run_id}:{a.chapter_id}:{len(a.messages)}" for a in archives),
         )
         pipeline = self._pipelines.get(key)
@@ -371,6 +382,13 @@ class AssessmentWorker:
                 chapter_id=persisted.chapter_id,
                 assets=assets,
                 prior_archives=archives,
+                contract=(chapter_content.contract if chapter_content is not None else None),
+                chapter_definition=(
+                    chapter_content.definition if chapter_content is not None else None
+                ),
+                prompt_bundle=(
+                    chapter_content.prompt_bundle if chapter_content is not None else None
+                ),
             )
             self._pipelines[key] = pipeline
         return pipeline
@@ -381,22 +399,23 @@ class AssessmentWorker:
         if persisted.content_revisions:
             return dict(persisted.content_revisions)
         quest = quest_for_character(self._content_source, persisted.character_id)
-        _, asset_revision = chapter_assets_for_chapter(
-            self._content_source, persisted.chapter_id
-        )
+        _, asset_revision = chapter_assets_for_chapter(self._content_source, persisted.chapter_id)
         return {
             "quest": quest.quest_revision,
+            "persona": quest.persona_revision,
             "relationship_profile": quest.binding_for(persisted.chapter_id).profile_revision,
             "chapter_asset": asset_revision,
         }
 
     def _persona_revision(self, persisted: PersistedRun) -> str:
         pins = self._pins(persisted)
-        return resolve_quest(self._content_source, pins["quest"]).persona_revision
+        quest_revision = pins["quest"]
+        return (
+            pins.get("persona")
+            or resolve_quest(self._content_source, quest_revision).persona_revision
+        )
 
-    def _prior_archives(
-        self, persisted: PersistedRun
-    ) -> tuple[ChapterDialogueArchive, ...]:
+    def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
 
         `PocRunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가

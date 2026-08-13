@@ -91,7 +91,7 @@ def test_rejects_a_key_that_differs_from_the_payload_revision() -> None:
 
 def test_rejects_an_unsupported_schema_version() -> None:
     with pytest.raises(QuestSpecError, match="unsupported quest schema"):
-        parse_quest(REVISION, _payload(schemaVersion="character-quest-v2"), DIGEST)
+        parse_quest(REVISION, _payload(schemaVersion="character-quest-v99"), DIGEST)
 
 
 def test_rejects_unknown_or_missing_root_fields() -> None:

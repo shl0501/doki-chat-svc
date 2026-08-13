@@ -165,12 +165,11 @@ def _assert_representable(snapshot: SplitChapterSnapshot) -> None:
     """저장 표현이 되살릴 수 없는 스냅샷을 조용히 통과시키지 않는다."""
 
     contract = snapshot.contract
-    module = chapter_module(contract.chapter_id)
     if snapshot.template != CoreChapterTemplate.bootstrap():
         raise SplitSerdeError(
             "chapter template is not persisted; only the runtime default is representable"
         )
-    if snapshot.state.stage is not module.initial_state.stage:
+    if snapshot.state.stage is not contract.entry_stage:
         raise SplitSerdeError("relationship stage does not match the chapter entry stage")
     if snapshot.state.version != snapshot.assessed_through_turn:
         raise SplitSerdeError("relationship state version must equal assessed_through_turn")
@@ -212,9 +211,7 @@ def _dialogue_turn_rows(snapshot: SplitChapterSnapshot) -> tuple[dict, ...]:
     for resolution in snapshot.beat_resolutions:
         trigger = trigger_by_beat_id.get(resolution.beat_id)
         if trigger is None:
-            raise SplitSerdeError(
-                f"chapter contract has no beat: {resolution.beat_id}"
-            )
+            raise SplitSerdeError(f"chapter contract has no beat: {resolution.beat_id}")
         if trigger > committed:
             # beat은 트리거 턴의 대사 행에 실려 저장된다. 그 턴이 아직 커밋되지 않았다면
             # 담을 행이 없다 — 버리지 않고 거부한다.
@@ -335,9 +332,7 @@ def _topic_event_rows(ledger: TopicEventLedger) -> tuple[dict, ...]:
                 "turn_no": record.turn_no,
                 "seq": seq,
                 # 예: CHARACTER_PREFERENCE_DISCLOSED:MUSICAL
-                "event_type": (
-                    f"{record.actor.value}_{record.kind.value}:{record.activity.value}"
-                ),
+                "event_type": (f"{record.actor.value}_{record.kind.value}:{record.activity.value}"),
                 "evidence": record.evidence,
                 # D2: 컬럼만으로는 record가 재구성되지 않는다.
                 "payload": {
@@ -515,6 +510,8 @@ def snapshot_from_rows(
     chapter_id: str,
     rows: RunRows,
     assets: ChapterPromptAssets | None = None,
+    contract: ChapterContract | None = None,
+    initial_state: RelationshipState | None = None,
 ) -> SplitChapterSnapshot:
     """저장 행 → 스냅샷.
 
@@ -525,11 +522,17 @@ def snapshot_from_rows(
     읽으므로, 한쪽만 주입하면 계약과 스냅샷의 자산이 어긋난다.
     """
 
-    module = chapter_module(chapter_id)
+    module = chapter_module(chapter_id) if contract is None or initial_state is None else None
+    resolved_contract = (
+        contract if contract is not None else module.contract_factory(assets=assets)  # type: ignore[union-attr]
+    )
+    resolved_initial_state = (
+        initial_state if initial_state is not None else module.initial_state  # type: ignore[union-attr]
+    )
     base = SplitChapterRuntime().start(
         run_id,
-        contract=module.contract_factory(assets=assets),
-        initial_state=module.initial_state,
+        contract=resolved_contract,
+        initial_state=resolved_initial_state,
         assets=assets,
     )
     status = ChapterStatus(rows.run_fields["status"])
@@ -557,7 +560,7 @@ def snapshot_from_rows(
             for row in sorted(rows.turn_assessments, key=lambda row: row["turn_no"])
         ),
         assessed_through_turn=assessed_through_turn,
-        state=_state_from_aggregate(rows.aggregate, stage=module.initial_state.stage),
+        state=_state_from_aggregate(rows.aggregate, stage=resolved_initial_state.stage),
         evidence_ledger=_evidence_ledger_from_rows(run_id, rows.relationship_events),
         topic_ledger=_topic_ledger_from_rows(
             run_id, rows.topic_events, processed_turns=assessed_through_turn
@@ -596,9 +599,7 @@ def _dialogue_from_rows(
     contract: ChapterContract,
     assets: ChapterPromptAssets,
 ) -> tuple[tuple[DialogueTurn, ...], str | None, tuple[BeatResolution, ...]]:
-    candidates = {
-        candidate.candidate_id: candidate for candidate in assets.activity_candidates
-    }
+    candidates = {candidate.candidate_id: candidate for candidate in assets.activity_candidates}
     beats = _beat_by_trigger_turn(contract)
     normal = sorted(
         (row for row in rows if row["route"] == ROUTE_NORMAL),
@@ -746,9 +747,7 @@ def _topic_ledger_from_rows(
         run_id=run_id,
         processed_turns=processed_turns,
         records=records,
-        rule_set_version=(
-            records[0].rule_set_version if records else TOPIC_EVENT_RULE_SET_VERSION
-        ),
+        rule_set_version=(records[0].rule_set_version if records else TOPIC_EVENT_RULE_SET_VERSION),
     )
 
 

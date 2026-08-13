@@ -4,9 +4,11 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
+from relationship_quest_chat.domain.activity.models import ActivityDefinition
 from relationship_quest_chat.domain.objective.models import ObjectiveActivity
 
 FINAL_PROPOSAL_ROUTER_VERSION = "first-meeting-final-proposal-router-v1"
+ACTIVITY_INVITATION_ROUTER_VERSION = "activity-invitation-router-v2"
 
 
 class ProposalRoute(StrEnum):
@@ -67,21 +69,52 @@ class FinalProposalRouter:
     NORMAL_CHAT because the invitation ending is conjugated away from the sentence end.
     """
 
+    def __init__(self, activity: ActivityDefinition | None = None) -> None:
+        self._activity = activity
+
     @property
     def version(self) -> str:
         """Router version identifier."""
-        return FINAL_PROPOSAL_ROUTER_VERSION
+        return (
+            ACTIVITY_INVITATION_ROUTER_VERSION
+            if self._activity is not None
+            else FINAL_PROPOSAL_ROUTER_VERSION
+        )
 
     def route(self, user_message: str) -> ProposalRouteDecision:
         message = user_message.strip()
         if not message:
             raise ValueError("user message must not be empty")
+        if self._activity is not None:
+            compact = _compact(message)
+            sentences = tuple(_compact(sentence) for sentence in split_sentences(message))
+            has_activity = any(_compact(token) in compact for token in self._activity.aliases)
+            has_participation = any(
+                _compact(token) in compact for token in self._activity.participation_terms
+            )
+            has_invitation = any(
+                sentence.endswith(_compact(ending))
+                for sentence in sentences
+                for ending in self._activity.invitation_endings
+            )
+            if has_activity and has_participation and has_invitation:
+                try:
+                    objective_activity = ObjectiveActivity(self._activity.activity_id)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"unsupported objective activity: {self._activity.activity_id}"
+                    ) from exc
+                return ProposalRouteDecision(
+                    route=ProposalRoute.FINAL_PROPOSAL,
+                    activity=objective_activity,
+                    evidence=message,
+                )
+            return ProposalRouteDecision(route=ProposalRoute.NORMAL_CHAT)
         if (
             _MUSICAL.search(message)
             and _SHARED_PARTICIPATION.search(message)
             and any(
-                _INVITATION_SENTENCE_END.search(sentence)
-                for sentence in split_sentences(message)
+                _INVITATION_SENTENCE_END.search(sentence) for sentence in split_sentences(message)
             )
         ):
             return ProposalRouteDecision(
@@ -92,8 +125,15 @@ class FinalProposalRouter:
         return ProposalRouteDecision(route=ProposalRoute.NORMAL_CHAT)
 
 
+def _compact(value: str) -> str:
+    """Safe authored-token normalization; definitions never carry executable regex."""
+
+    return re.sub(r"\s+", "", value).casefold()
+
+
 __all__ = [
     "FINAL_PROPOSAL_ROUTER_VERSION",
+    "ACTIVITY_INVITATION_ROUTER_VERSION",
     "FinalProposalRouter",
     "ProposalRoute",
     "ProposalRouteDecision",

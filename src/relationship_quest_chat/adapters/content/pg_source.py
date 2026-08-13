@@ -55,20 +55,31 @@ class PostgresContentSource:
         return resolved
 
     def pointer(self, kind: str, key: str) -> str:
-        statement = sa.select(content_pointers.c.revision).where(
+        revision, _ = self.pointer_with_release(kind, key)
+        return revision
+
+    def pointer_with_release(self, kind: str, key: str) -> tuple[str, str]:
+        statement = sa.select(
+            content_pointers.c.revision,
+            content_pointers.c.updated_by_release_id,
+        ).where(
             content_pointers.c.kind == kind,
             content_pointers.c["key"] == key,
+            content_pointers.c.state == "ACTIVE",
         )
         with self._engine.connect() as conn:
-            revision = conn.execute(statement).scalar_one_or_none()
-        if revision is None:
+            row = conn.execute(statement).one_or_none()
+        if row is None:
             raise UnknownContentPointer(f"no {kind} pointer: {key}")
-        return revision
+        return row.revision, row.updated_by_release_id
 
     def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
         statement = (
             sa.select(content_pointers.c["key"], content_pointers.c.revision)
-            .where(content_pointers.c.kind == kind)
+            .where(
+                content_pointers.c.kind == kind,
+                content_pointers.c.state == "ACTIVE",
+            )
             .order_by(content_pointers.c["key"])
         )
         with self._engine.connect() as conn:

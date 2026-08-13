@@ -40,11 +40,11 @@ def _counts(engine) -> tuple[int, int]:
 def test_first_publish_creates_every_definition_and_pointer(pg_content_clean, tree: Path) -> None:
     report = publish(data_dir=tree, engine=pg_content_clean)
 
-    # persona 1 + 프로필 3 + 챕터 자산 3 + 모델 설정 1 + quest 1
-    assert report.created == 9
+    # 기존 9종 + activity/chapter-definition/prompt-bundle 각 1종.
+    assert report.created == 12
     assert report.unchanged == 0
     assert report.pointers_updated == 4  # quest 1 + chapter_asset 3
-    assert _counts(pg_content_clean) == (9, 4)
+    assert _counts(pg_content_clean) == (12, 4)
 
 
 def test_second_publish_is_idempotent(pg_content_clean, tree: Path) -> None:
@@ -52,7 +52,7 @@ def test_second_publish_is_idempotent(pg_content_clean, tree: Path) -> None:
 
     report = publish(data_dir=tree, engine=pg_content_clean)
 
-    assert (report.created, report.unchanged, report.pointers_updated) == (0, 9, 0)
+    assert (report.created, report.unchanged, report.pointers_updated) == (0, 12, 0)
 
 
 def test_stored_bytes_round_trip_to_the_source_digest(pg_content_clean, tree: Path) -> None:
@@ -162,7 +162,7 @@ def test_verify_reports_nothing_after_a_publish(pg_content_clean, tree: Path) ->
 def test_verify_reports_missing_rows(pg_content_clean, tree: Path) -> None:
     findings = verify(data_dir=tree, engine=pg_content_clean)
 
-    assert len(findings) == 9
+    assert len(findings) == 12
     assert {finding.reason for finding in findings} == {"missing_in_db"}
 
 
@@ -171,7 +171,7 @@ def test_verify_reports_hash_and_pointer_drift(pg_content_clean, tree: Path) -> 
     with pg_content_clean.begin() as conn:
         conn.execute(
             sa.text(
-                "UPDATE content_definitions SET content_hash = 'tampered' "
+                "UPDATE content_definitions SET content_hash = repeat('0', 64) "
                 "WHERE kind = 'persona' AND revision = 'han-seoyun-musical-r5'"
             )
         )
@@ -198,7 +198,7 @@ def test_revisions_only_in_the_database_are_not_drift(pg_content_clean, tree: Pa
         conn.execute(
             sa.text(
                 "INSERT INTO content_definitions (kind, revision, content, content_hash) "
-                "VALUES ('persona', 'fixture-history-only-r1', '{}', 'x')"
+                "VALUES ('persona', 'fixture-history-only-r1', '{}', repeat('0', 64))"
             )
         )
 

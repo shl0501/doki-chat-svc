@@ -8,6 +8,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     first_meeting_contract,
 )
+from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
@@ -22,6 +23,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -248,9 +250,7 @@ class SplitPromptCompiler:
         self,
         *,
         assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
-        first_date_assessor_prompt_version: str = (
-            DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
-        ),
+        first_date_assessor_prompt_version: str = (DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION),
         some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
         assessor_vocabulary: str = "v2",
         writer_register: str = "v1",
@@ -262,15 +262,15 @@ class SplitPromptCompiler:
         # source of truth an operator overrides to route the ASSESSOR role at a
         # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.
         assessor_model_config_version: str = ASSESSOR_MODEL_CONFIG_VERSION,
+        bundle: SplitPromptBundle | None = None,
+        chapter_definition: ChapterDefinition | None = None,
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
             ASSESSOR_PROMPT_VERSION_V2,
             ASSESSOR_PROMPT_VERSION_V3,
         }:
-            raise ValueError(
-                f"unsupported assessor prompt version: {assessor_prompt_version}"
-            )
+            raise ValueError(f"unsupported assessor prompt version: {assessor_prompt_version}")
         if first_date_assessor_prompt_version not in {
             FIRST_DATE_ASSESSOR_PROMPT_VERSION,
             FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -314,12 +314,27 @@ class SplitPromptCompiler:
         # assessor's provider client from the same override string (single source of
         # truth in the CLI handler).
         self._assessor_model_config_version = assessor_model_config_version
+        self._bundle = bundle
+        self._chapter_definition = chapter_definition
+        if bundle is not None:
+            if bundle.writer_register != writer_register:
+                raise ValueError("prompt bundle writerRegister differs from compiler")
+            if bundle.assessor_vocabulary != assessor_vocabulary:
+                raise ValueError("prompt bundle assessorVocabulary differs from compiler")
+        if chapter_definition is not None and bundle is not None:
+            if chapter_definition.split_prompt_bundle_revision != bundle.revision:
+                raise ValueError("chapter definition pins a different prompt bundle")
 
     @property
     def assessor_vocabulary(self) -> str:
         """Return the wire vocabulary selected for modular assessor prompts."""
 
         return self._assessor_vocabulary
+
+    def _meeting_context_fact(self, meeting_context: MeetingContext | None) -> str | None:
+        if meeting_context is None or self._chapter_definition is None:
+            return None
+        return self._chapter_definition.scene.meeting_context_fact(meeting_context.value)
 
     def compile_dialogue(
         self,
@@ -329,12 +344,17 @@ class SplitPromptCompiler:
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
-        model_config_version: str = DIALOGUE_MODEL_CONFIG_VERSION,
+        model_config_version: str | None = None,
         beat_variant: str | None = None,
         todays_activity: ActivityCandidate | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        resolved_model_config_version = model_config_version or (
+            self._bundle.dialogue.model_config_revision
+            if self._bundle is not None
+            else DIALOGUE_MODEL_CONFIG_VERSION
+        )
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
                 raise ValueError("r5 persona requires a relationship profile")
@@ -344,7 +364,7 @@ class SplitPromptCompiler:
                 prompt_input=prompt_input,
                 contract=contract,
                 assets=chapter_assets,
-                model_config_version=model_config_version,
+                model_config_version=resolved_model_config_version,
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
                 carryover_policy=carryover_policy,
@@ -359,9 +379,7 @@ class SplitPromptCompiler:
         messages = (
             ChatMessage(
                 ChatRole.USER,
-                render_author_frame(
-                    persona.display_name, version=PROMPT_FRAME_VERSION_V3
-                ),
+                render_author_frame(persona.display_name, version=PROMPT_FRAME_VERSION_V3),
             ),
             ChatMessage(ChatRole.ASSISTANT, author_acceptance),
             ChatMessage(
@@ -397,7 +415,7 @@ class SplitPromptCompiler:
             prompt_version=_dialogue_prompt_version_for(contract.dialogue_policy_id),
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
-            model_config_version=model_config_version,
+            model_config_version=resolved_model_config_version,
         )
 
     def compile_assessment(
@@ -416,9 +434,9 @@ class SplitPromptCompiler:
         # back to the instance's `assessor_model_config_version` ctor knob so a single
         # per-run override (Task 3, assessor-vendor-ab) can be set once at compiler
         # construction instead of threaded through every call site.
-        resolved_model_config_version = (
-            model_config_version
-            if model_config_version is not None
+        resolved_model_config_version = model_config_version or (
+            self._bundle.assessment.model_config_revision
+            if self._bundle is not None
             else self._assessor_model_config_version
         )
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
@@ -461,9 +479,7 @@ class SplitPromptCompiler:
                 matrix_rules = RelationshipRuleSet.bootstrap()
         elif contract.dialogue_policy_id == "some-date-v1":
             assessor_prompt_version = self._some_date_assessor_prompt_version
-            assessor_contract_text = _some_date_assessor_contract(
-                version=assessor_prompt_version
-            )
+            assessor_contract_text = _some_date_assessor_contract(version=assessor_prompt_version)
             # Ch3 has no OPTION_SELECTED in either version, so the base schema family
             # (no `candidateId`) applies — only the reasonCode vocabulary widens under v2.
             if assessor_prompt_version == SOME_DATE_ASSESSOR_PROMPT_VERSION_V2:
@@ -473,9 +489,7 @@ class SplitPromptCompiler:
                 response_schema = TURN_ASSESSMENT_JSON_SCHEMA
                 matrix_rules = RelationshipRuleSet.bootstrap()
         else:
-            raise ValueError(
-                f"unsupported dialogue policy id: {contract.dialogue_policy_id}"
-            )
+            raise ValueError(f"unsupported dialogue policy id: {contract.dialogue_policy_id}")
         current_pair = json.dumps(
             {
                 "characterDialogue": prompt_input.character_dialogue.strip(),
@@ -528,10 +542,15 @@ class SplitPromptCompiler:
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
-        model_config_version: str = FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+        model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        resolved_model_config_version = model_config_version or (
+            self._bundle.final_dialogue.model_config_revision
+            if self._bundle is not None
+            else FINAL_DIALOGUE_MODEL_CONFIG_VERSION
+        )
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
                 raise ValueError("r5 persona requires a relationship profile")
@@ -541,7 +560,7 @@ class SplitPromptCompiler:
                 prompt_input=prompt_input,
                 contract=contract,
                 assets=chapter_assets,
-                model_config_version=model_config_version,
+                model_config_version=resolved_model_config_version,
                 carryover_policy=carryover_policy,
             )
         _validate_legacy_context(
@@ -563,9 +582,7 @@ class SplitPromptCompiler:
         messages = (
             ChatMessage(
                 ChatRole.USER,
-                render_author_frame(
-                    persona.display_name, version=PROMPT_FRAME_VERSION_V3
-                ),
+                render_author_frame(persona.display_name, version=PROMPT_FRAME_VERSION_V3),
             ),
             ChatMessage(ChatRole.ASSISTANT, author_acceptance),
             ChatMessage(
@@ -592,9 +609,7 @@ class SplitPromptCompiler:
             **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
             "properties": {
                 **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA["properties"],
-                "requiredCharacterAct": {
-                    "const": prompt_input.required_character_act.value
-                },
+                "requiredCharacterAct": {"const": prompt_input.required_character_act.value},
             },
         }
         return _compiled(
@@ -602,7 +617,7 @@ class SplitPromptCompiler:
             prompt_version=_final_dialogue_prompt_version_for(contract.dialogue_policy_id),
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=response_schema,
-            model_config_version=model_config_version,
+            model_config_version=resolved_model_config_version,
         )
 
     def _compile_modular_dialogue(
@@ -646,11 +661,18 @@ class SplitPromptCompiler:
                 render_current_relationship_context(
                     context,
                     meeting_context=prompt_input.meeting_context,
+                    meeting_context_fact_override=self._meeting_context_fact(
+                        prompt_input.meeting_context
+                    ),
                 ),
             ),
             ChatMessage(
                 ChatRole.USER,
-                _service_contract_for(contract.dialogue_policy_id)
+                (
+                    self._bundle.dialogue.contract
+                    if self._bundle is not None
+                    else _service_contract_for(contract.dialogue_policy_id)
+                )
                 + "\n\n"
                 + render_loop_application_rules(),
             ),
@@ -665,18 +687,29 @@ class SplitPromptCompiler:
                     persona=persona,
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
+                    beat_instructions=(
+                        dict(self._bundle.beat_instructions) if self._bundle is not None else None
+                    ),
                 ),
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
         return _compiled(
             messages=messages,
-            prompt_version=_r5_prompt_version_for(
-                contract.dialogue_policy_id,
-                kind="dialogue",
-                writer_register=self._writer_register,
+            prompt_version=(
+                self._bundle.dialogue.prompt_version
+                if self._bundle is not None
+                else _r5_prompt_version_for(
+                    contract.dialogue_policy_id,
+                    kind="dialogue",
+                    writer_register=self._writer_register,
+                )
             ),
-            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+            response_schema_version=(
+                self._bundle.dialogue.response_schema_version
+                if self._bundle is not None
+                else CHARACTER_DIALOGUE_SCHEMA_VERSION
+            ),
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
@@ -701,15 +734,24 @@ class SplitPromptCompiler:
             prompt_input=prompt_input,
             carryover_policy=carryover_policy,
         )
-        assessor_contract_text, response_schema = _r5_assessor_contract(
+        generated_assessor_contract, response_schema = _r5_assessor_contract(
             contract.dialogue_policy_id,
             assets,
             vocabulary=self._assessor_vocabulary,
         )
-        prompt_version = _r5_prompt_version_for(
-            contract.dialogue_policy_id,
-            kind="assessment",
-            vocabulary=self._assessor_vocabulary,
+        assessor_contract_text = (
+            self._bundle.assessment.contract
+            if self._bundle is not None
+            else generated_assessor_contract
+        )
+        prompt_version = (
+            self._bundle.assessment.prompt_version
+            if self._bundle is not None
+            else _r5_prompt_version_for(
+                contract.dialogue_policy_id,
+                kind="assessment",
+                vocabulary=self._assessor_vocabulary,
+            )
         )
         matrix_rules = (
             RelationshipRuleSet.v2()
@@ -732,13 +774,14 @@ class SplitPromptCompiler:
                 render_current_relationship_context(
                     context,
                     meeting_context=prompt_input.meeting_context,
+                    meeting_context_fact_override=self._meeting_context_fact(
+                        prompt_input.meeting_context
+                    ),
                 ),
             ),
             ChatMessage(
                 ChatRole.SYSTEM,
-                assessor_contract_text
-                + "\n\n"
-                + render_assessment_archive_boundary(),
+                assessor_contract_text + "\n\n" + render_assessment_archive_boundary(),
             ),
             *prompt_input.history,
             ChatMessage(
@@ -756,7 +799,11 @@ class SplitPromptCompiler:
         return _compiled(
             messages=messages,
             prompt_version=prompt_version,
-            response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
+            response_schema_version=(
+                self._bundle.assessment.response_schema_version
+                if self._bundle is not None
+                else TURN_ASSESSMENT_SCHEMA_VERSION
+            ),
             response_schema=response_schema,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
@@ -785,9 +832,13 @@ class SplitPromptCompiler:
             PROMPT_FRAME_VERSION_V5
         )
         final_contract = (
-            _final_settlement_contract(
-                prompt_input,
-                policy_id=contract.dialogue_policy_id,
+            (
+                _bundle_final_settlement_contract(prompt_input, self._bundle)
+                if self._bundle is not None
+                else _final_settlement_contract(
+                    prompt_input,
+                    policy_id=contract.dialogue_policy_id,
+                )
             )
             + "\n\n"
             + render_final_loop_priority()
@@ -816,6 +867,9 @@ class SplitPromptCompiler:
                 render_current_relationship_context(
                     context,
                     meeting_context=prompt_input.meeting_context,
+                    meeting_context_fact_override=self._meeting_context_fact(
+                        prompt_input.meeting_context
+                    ),
                 ),
             ),
             ChatMessage(ChatRole.USER, final_contract),
@@ -834,26 +888,35 @@ class SplitPromptCompiler:
             **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
             "properties": {
                 **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA["properties"],
-                "requiredCharacterAct": {
-                    "const": prompt_input.required_character_act.value
-                },
+                "requiredCharacterAct": {"const": prompt_input.required_character_act.value},
             },
         }
         return _compiled(
             messages=messages,
-            prompt_version=_r5_prompt_version_for(
-                contract.dialogue_policy_id,
-                kind="final",
-                writer_register=self._writer_register,
+            prompt_version=(
+                self._bundle.final_dialogue.prompt_version
+                if self._bundle is not None
+                else _r5_prompt_version_for(
+                    contract.dialogue_policy_id,
+                    kind="final",
+                    writer_register=self._writer_register,
+                )
             ),
-            response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+            response_schema_version=(
+                self._bundle.final_dialogue.response_schema_version
+                if self._bundle is not None
+                else FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION
+            ),
             response_schema=response_schema,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
 
-_SERVICE_CONTRACTS: dict[str, str] = {
+# Compatibility bodies for legacy quest-v1/evaluation compiles. Serving quest-v2
+# always injects `SplitPromptBundle.dialogue.contract`; do not add new product copy
+# here.
+_LEGACY_SERVICE_CONTRACTS: dict[str, str] = {
     "first-meeting-v1": (
         "[DIALOGUE_SERVICE_CONTRACT]\n"
         "- 현재 단계는 첫 만남이고 장소는 고정되어 있다. 장소 이동이나 행동 지문을 쓰지 않는다.\n"
@@ -973,7 +1036,7 @@ _R5_WRITER_PROMPT_VERSIONS_V2: dict[str, dict[str, str]] = {
 
 # Only chapters beyond ch1 get a response-focus sentence — ch1's final_contract wording is frozen
 # (existing wire tests assert its exact text), so this dict only ever gains new, non-ch1 entries.
-_FINAL_RESPONSE_FOCUS: dict[str, str] = {
+_LEGACY_FINAL_RESPONSE_FOCUS: dict[str, str] = {
     "first-date-v1": "첫 데이트의 관계 확인에 대한 응답",
     "some-date-v1": "썸 데이트의 고백에 대한 응답",
 }
@@ -981,7 +1044,7 @@ _FINAL_RESPONSE_FOCUS: dict[str, str] = {
 
 def _service_contract_for(policy_id: str) -> str:
     try:
-        return _SERVICE_CONTRACTS[policy_id]
+        return _LEGACY_SERVICE_CONTRACTS[policy_id]
     except KeyError as error:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
 
@@ -1117,8 +1180,7 @@ def _r5_author_frame_text(
     if writer_register == "v1":
         if user_display_name is not None:
             raise ValueError(
-                'user_display_name requires writer_register="v2" '
-                '(got writer_register="v1")'
+                'user_display_name requires writer_register="v2" (got writer_register="v1")'
             )
         return text
     blocks = [text, _R5_SPOKEN_REGISTER_NORM]
@@ -1132,6 +1194,7 @@ def _dialogue_turn_block(
     persona: PersonaSpec | PersonaSpecV5,
     beat_variant: str | None,
     todays_activity: ActivityCandidate | None,
+    beat_instructions: dict[str, str] | None = None,
 ) -> str:
     if beat_variant is None:
         return (
@@ -1142,7 +1205,11 @@ def _dialogue_turn_block(
     if todays_activity is None:
         raise ValueError("beat_variant requires todays_activity")
     try:
-        body = SHOW_BEGINS_TURN_BLOCKS[beat_variant]
+        body = (
+            beat_instructions[f"SHOW_BEGINS.{beat_variant}"]
+            if beat_instructions is not None
+            else SHOW_BEGINS_TURN_BLOCKS[beat_variant]
+        )
     except KeyError as error:
         raise ValueError(f"unsupported beat variant: {beat_variant}") from error
     return f"[SHOW_BEGINS_TURN: {beat_variant}]\n" + body.format(
@@ -1150,10 +1217,8 @@ def _dialogue_turn_block(
     )
 
 
-def _final_settlement_contract(
-    prompt_input: FinalDialoguePromptInput, *, policy_id: str
-) -> str:
-    focus = _FINAL_RESPONSE_FOCUS.get(policy_id)
+def _final_settlement_contract(prompt_input: FinalDialoguePromptInput, *, policy_id: str) -> str:
+    focus = _LEGACY_FINAL_RESPONSE_FOCUS.get(policy_id)
     header = "[FINAL_SETTLEMENT_CONTRACT]\n"
     if focus is not None:
         header += f"이 대사는 {focus}이다.\n"
@@ -1165,6 +1230,22 @@ def _final_settlement_contract(
         f"- responseContext={prompt_input.response_context.strip()}\n"
         "캐릭터의 대사는 requiredCharacterAct와 모순되면 안 된다. 내부 결과명·수치·규칙은 "
         "대사에서 말하지 않는다. 행동 지문 없이 실제 발화만 쓴다."
+    )
+
+
+def _bundle_final_settlement_contract(
+    prompt_input: FinalDialoguePromptInput, bundle: SplitPromptBundle
+) -> str:
+    header = "[FINAL_SETTLEMENT_CONTRACT]\n"
+    if bundle.final_dialogue.response_focus is not None:
+        header += f"이 대사는 {bundle.final_dialogue.response_focus}이다.\n"
+    return (
+        header
+        + bundle.final_dialogue.contract
+        + "\n"
+        + f"- outcome={prompt_input.outcome.value}\n"
+        + f"- requiredCharacterAct={prompt_input.required_character_act.value}\n"
+        + f"- responseContext={prompt_input.response_context.strip()}"
     )
 
 
@@ -1189,9 +1270,7 @@ def _reason_axis_matrix(rules: RelationshipRuleSet) -> str:
     lines = []
     for rule in rules.reason_rules:
         allowed = "|".join(axis.value for axis in axis_order if axis in rule.allowed_axes)
-        forbidden = "|".join(
-            axis.value for axis in axis_order if axis not in rule.allowed_axes
-        )
+        forbidden = "|".join(axis.value for axis in axis_order if axis not in rule.allowed_axes)
         direction = "UP" if rule.polarity is ReasonPolarity.POSITIVE else "DOWN"
         lines.append(
             f"- {rule.code}: {direction}, 축은 {allowed}만 허용, "
@@ -1502,9 +1581,7 @@ def _r5_assessor_contract(
     _, separator, body = source_contract.partition("\n")
     if not separator:
         raise ValueError("assessor contract must have a versioned header")
-    prompt_version = _r5_prompt_version_for(
-        policy_id, kind="assessment", vocabulary=vocabulary
-    )
+    prompt_version = _r5_prompt_version_for(policy_id, kind="assessment", vocabulary=vocabulary)
     return f"[TURN_ASSESSOR: {prompt_version}]\n{body}", response_schema
 
 
@@ -1603,8 +1680,7 @@ def _scene_contract(
         # Empty for ch1 (no activity candidates authored), so ch1's rendering is
         # byte-identical to before this section existed.
         candidate_lines = "\n".join(
-            f"- {candidate.title}: {candidate.canon}"
-            for candidate in assets.activity_candidates
+            f"- {candidate.title}: {candidate.canon}" for candidate in assets.activity_candidates
         )
         parts.append(f"[ACTIVITY_CANDIDATES]\n{candidate_lines}")
     return "\n\n".join(parts)

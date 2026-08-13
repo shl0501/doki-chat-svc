@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 json.dumps(
                     {
+                        "releaseId": report.release_id,
                         "created": report.created,
                         "unchanged": report.unchanged,
                         "pointersUpdated": report.pointers_updated,

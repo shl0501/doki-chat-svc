@@ -75,6 +75,13 @@ chapter_runs = sa.Table(
     # chapter_asset이며 persona는 위 `persona_revision` 컬럼이 이미 소유한다. nullable인
     # 이유는 0002 이전에 만들어진 run 때문이다 — 그런 run은 재수화 때 현행 pointer로 해석한다.
     sa.Column("content_revisions", JSONB),
+    # v1 reads the legacy JSONB/columns above. v2 reads normalized pin tables and is
+    # fail-closed; migration 0004 backfills only rows whose closure can be proven.
+    sa.Column(
+        "content_pin_version", sa.SmallInteger, nullable=False, server_default=sa.text("1")
+    ),
+    # Cross-metadata FK to content_releases is installed explicitly by migration 0004.
+    sa.Column("content_release_id", sa.Text),
     sa.Column("carryover_from_run_id", sa.Text, sa.ForeignKey("chapter_runs.id")),
     sa.Column(
         "started_at",
@@ -87,6 +94,13 @@ chapter_runs = sa.Table(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
+    sa.CheckConstraint(
+        "content_pin_version IN (1, 2)", name="ck_chapter_runs_content_pin_version"
+    ),
+    sa.CheckConstraint(
+        "content_pin_version = 1 OR content_release_id IS NOT NULL",
+        name="ck_chapter_runs_v2_release",
+    ),
     sa.Index("idx_chapter_runs_session", "quest_session_id"),
     sa.Index("idx_chapter_runs_user", "user_id", "status"),
     # 한 계보에 비종결 run은 하나만
@@ -95,6 +109,60 @@ chapter_runs = sa.Table(
         "quest_session_id",
         unique=True,
         postgresql_where=sa.text("status IN ('ACTIVE','RESOLVING')"),
+    ),
+)
+
+# The two normalized run-pin tables live in chat metadata so 0001 can materialize a
+# coherent fresh chat schema. Cross-metadata FKs (definition/slot/release) are added by
+# 0004 after the content tables exist.
+run_content_pins = sa.Table(
+    "run_content_pins",
+    metadata,
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("chapter_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("slot", sa.Text, primary_key=True),
+    sa.Column("kind", sa.Text, nullable=False),
+    sa.Column("revision", sa.Text, nullable=False),
+    sa.Index("idx_run_content_pins_definition", "kind", "revision"),
+)
+
+run_generation_pins = sa.Table(
+    "run_generation_pins",
+    metadata,
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("chapter_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("role", sa.Text, primary_key=True),
+    sa.Column("prompt_version", sa.Text, nullable=False),
+    sa.Column("response_schema_version", sa.Text, nullable=False),
+    sa.Column("validator_rule_set_version", sa.Text),
+    sa.Column("model_config_slot", sa.Text, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["run_id", "model_config_slot"],
+        ["run_content_pins.run_id", "run_content_pins.slot"],
+        name="fk_run_generation_pins_model_slot",
+        ondelete="CASCADE",
+    ),
+    sa.CheckConstraint(
+        "role IN ('dialogue','assessor','final')", name="ck_run_generation_pins_role"
+    ),
+    sa.CheckConstraint(
+        "(role = 'dialogue' AND model_config_slot = 'dialogue_model_config') OR "
+        "(role = 'assessor' AND model_config_slot = 'assessor_model_config') OR "
+        "(role = 'final' AND model_config_slot = 'final_model_config')",
+        name="ck_run_generation_pins_model_slot",
+    ),
+    sa.CheckConstraint(
+        "(role = 'assessor' AND validator_rule_set_version IS NOT NULL) OR "
+        "(role <> 'assessor' AND validator_rule_set_version IS NULL)",
+        name="ck_run_generation_pins_rule_set",
     ),
 )
 

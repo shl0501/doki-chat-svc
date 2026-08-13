@@ -1,4 +1,4 @@
-"""캐릭터 quest 자산 (`character-quest-v1`) — 설계 §6.1.
+"""캐릭터 quest 자산 (`character-quest-v1` / `character-quest-v2`).
 
 quest는 "누가 어떤 챕터를 어떤 내용으로 겪는가"를 소유한다. 챕터 **구조**는 코드(챕터 모듈
 registry)가, 챕터 **순서와 챕터별 프로필**은 이 스펙이 소유한다. 시퀀스와 선행 DAG는 전부
@@ -17,12 +17,16 @@ from dataclasses import dataclass
 from typing import Any
 
 QUEST_SCHEMA_VERSION = "character-quest-v1"
+QUEST_SCHEMA_VERSION_V2 = "character-quest-v2"
 
 _ROOT_FIELDS = frozenset(
     {"schemaVersion", "questRevision", "characterId", "display", "personaRevision", "chapters"}
 )
 _DISPLAY_FIELDS = frozenset({"name", "tagline", "order"})
-_CHAPTER_FIELDS = frozenset({"chapterId", "profileRevision"})
+_CHAPTER_FIELDS_V1 = frozenset({"chapterId", "profileRevision"})
+_CHAPTER_FIELDS_V2 = frozenset(
+    {"chapterId", "chapterRevision", "profileRevision"}
+)
 
 
 class QuestSpecError(ValueError):
@@ -33,6 +37,9 @@ class QuestSpecError(ValueError):
 class QuestChapterBinding:
     chapter_id: str
     profile_revision: str
+    # v1 left chapter behavior implicit in code. v2 pins the authored chapter
+    # definition and therefore the complete content closure for a run.
+    chapter_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +86,8 @@ def parse_quest(key: str, payload: dict[str, Any], digest: str) -> QuestSpec:
     """저장소 중립 quest 파서. `key == payload["questRevision"]`을 검증한다."""
 
     _require_exact_fields(payload, _ROOT_FIELDS, "quest")
-    if payload["schemaVersion"] != QUEST_SCHEMA_VERSION:
+    schema_version = payload["schemaVersion"]
+    if schema_version not in {QUEST_SCHEMA_VERSION, QUEST_SCHEMA_VERSION_V2}:
         raise QuestSpecError(f"unsupported quest schema: {payload['schemaVersion']}")
     if _text(payload["questRevision"], "questRevision") != key:
         raise QuestSpecError("quest file name and questRevision differ")
@@ -89,11 +97,11 @@ def parse_quest(key: str, payload: dict[str, Any], digest: str) -> QuestSpec:
     if order is not None and type(order) is not int:
         raise QuestSpecError("display.order must be null or an integer")
     chapters = tuple(
-        _binding(value, f"chapters[{index}]")
+        _binding(value, f"chapters[{index}]", schema_version=schema_version)
         for index, value in enumerate(_list(payload["chapters"], "chapters"))
     )
     return QuestSpec(
-        schema_version=payload["schemaVersion"],
+        schema_version=schema_version,
         quest_revision=payload["questRevision"],
         character_id=_text(payload["characterId"], "characterId"),
         display_name=_text(display["name"], "display.name"),
@@ -105,12 +113,22 @@ def parse_quest(key: str, payload: dict[str, Any], digest: str) -> QuestSpec:
     )
 
 
-def _binding(value: object, path: str) -> QuestChapterBinding:
+def _binding(value: object, path: str, *, schema_version: str) -> QuestChapterBinding:
     payload = _object(value, path)
-    _require_exact_fields(payload, _CHAPTER_FIELDS, path)
+    fields = (
+        _CHAPTER_FIELDS_V2
+        if schema_version == QUEST_SCHEMA_VERSION_V2
+        else _CHAPTER_FIELDS_V1
+    )
+    _require_exact_fields(payload, fields, path)
     return QuestChapterBinding(
         chapter_id=_text(payload["chapterId"], f"{path}.chapterId"),
         profile_revision=_text(payload["profileRevision"], f"{path}.profileRevision"),
+        chapter_revision=(
+            _text(payload["chapterRevision"], f"{path}.chapterRevision")
+            if schema_version == QUEST_SCHEMA_VERSION_V2
+            else None
+        ),
     )
 
 
@@ -142,6 +160,7 @@ def _text(value: object, path: str) -> str:
 
 __all__ = [
     "QUEST_SCHEMA_VERSION",
+    "QUEST_SCHEMA_VERSION_V2",
     "QuestChapterBinding",
     "QuestSpec",
     "QuestSpecError",

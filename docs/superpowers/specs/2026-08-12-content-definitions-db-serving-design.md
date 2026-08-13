@@ -8,6 +8,12 @@
   `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md`,
   `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`
 
+> 2026-08-13 후속 설계: 콘텐츠 kind가 8개로 확장되고 quest-v2가 runtime closure를 소유하게
+> 되면서, 이 문서의 §5 콘텐츠 스키마, §6.2의 “캐릭터당 quest 파일 1개” 규칙, §7 pointer
+> publish 규칙, run pin 구조는
+> `docs/superpowers/specs/2026-08-13-content-schema-v2-design.md`가 대체한다. 이 문서의 배경,
+> TEXT digest 결정, 파일/PG adapter 분리 원칙은 계속 유효하다.
+
 ## 1. 배경
 
 캐릭터가 늘어나면 챕터도 늘어난다. 그런데 지금 "캐릭터 1명을 챕터에 연결한다"는 행위는 코드

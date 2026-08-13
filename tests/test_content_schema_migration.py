@@ -24,8 +24,10 @@ def test_chapter_runs_gains_nullable_content_revisions(pg_engine) -> None:
 def test_content_pointers_foreign_key_targets_definitions(pg_engine) -> None:
     keys = sa.inspect(pg_engine).get_foreign_keys("content_pointers")
 
-    assert [key["referred_table"] for key in keys] == ["content_definitions"]
-    assert keys[0]["constrained_columns"] == ["kind", "revision"]
+    by_columns = {tuple(key["constrained_columns"]): key for key in keys}
+    assert by_columns[("kind", "revision")]["referred_table"] == "content_definitions"
+    assert by_columns[("kind",)]["referred_table"] == "content_pointer_kinds"
+    assert by_columns[("updated_by_release_id",)]["referred_table"] == "content_releases"
 
 
 def test_pointer_insert_without_a_definition_is_rejected(pg_engine) -> None:

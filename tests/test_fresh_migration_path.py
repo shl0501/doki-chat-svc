@@ -100,4 +100,4 @@ def test_fresh_head_stamps_the_latest_revision(fresh_schema) -> None:
         stamped = conn.execute(
             sa.text(f'SELECT version_num FROM "{schema}".alembic_version')
         ).scalar_one()
-    assert stamped == "0003_status_abandoned"
+    assert stamped == "0004_content_integrity_v2"

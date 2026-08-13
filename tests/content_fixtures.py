@@ -32,6 +32,9 @@ COPIED_FILES: dict[str, tuple[str, ...]] = {
         "first-date-musical-v1.json",
         "some-date-yajang-v1.json",
     ),
+    "activity": ("musical-v1.json",),
+    "chapter_definition": ("first-date-musical-v1.json",),
+    "split_prompt_bundle": ("first-date-musical-r5-v2.json",),
     "model_config": ("dialogue-gemini-3-6-flash-minimal-v1.json",),
 }
 

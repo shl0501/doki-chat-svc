@@ -30,7 +30,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory, build_role_clients
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -75,7 +75,7 @@ class _LazyPipelineFactory:
     def _ensure(self) -> PocPipelineFactory:
         if self._factory is None:
             self._factory = PocPipelineFactory(
-                build_role_clients(self._content_source),
+                None,
                 content_source=self._content_source,
             )
         return self._factory

@@ -12,12 +12,15 @@ from relationship_quest_chat.ports.content_registry import (
 )
 
 
-def test_content_kinds_are_the_five_publishable_kinds() -> None:
+def test_content_kinds_are_the_publishable_kinds() -> None:
     assert CONTENT_KINDS == (
         "persona",
         "relationship_profile",
         "quest",
+        "chapter_definition",
         "chapter_asset",
+        "activity",
+        "split_prompt_bundle",
         "model_config",
     )
 

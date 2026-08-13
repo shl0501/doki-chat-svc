@@ -28,7 +28,6 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.poc_api.generation import (
     PocPipelineFactory,
-    build_role_clients,
 )
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
@@ -76,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PocPipelineFactory(
-            build_role_clients(content_source), content_source=content_source
+            None, content_source=content_source
         )
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)

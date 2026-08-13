@@ -233,7 +233,7 @@ def test_carryover_requirements_come_from_the_quest_sequence() -> None:
     """ch2 carryover 요구는 quest 배열의 앞쪽 전부다 — 글로벌 테이블이 아니라."""
 
     source = dict_source_from_data()
-    quest, digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest, digest = source.raw("quest", "han-seoyun-quest-v2")
     # ch1을 뺀 quest: ch2가 시퀀스의 첫 항목이 되므로 선행이 없어져야 한다.
     trimmed = {
         **quest,

@@ -205,6 +205,8 @@ class ChapterSettlementJudge:
 
     @staticmethod
     def _prerequisite_satisfied(gate: GateTable, topic_ledger: TopicEventLedger) -> bool:
+        if gate.prerequisite_kind is None:
+            return True
         if gate.prerequisite_activity is None:
             # Kind-only match: some prerequisites (e.g. ch2's AFFECTION_DISCLOSED)
             # are not scoped to a single activity, so any record of the required

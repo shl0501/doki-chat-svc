@@ -1,14 +1,11 @@
-"""콘텐츠 저장소 스키마 (SQLAlchemy Core) — 설계 §5.1 DDL의 단일 정본.
+"""Versioned content, release, pointer, and run-pin PostgreSQL tables.
 
-**chat metadata(`schema.py`)와 분리된 별도 `MetaData`다.** 0001이 chat metadata를
-`create_all` 하기 때문이다(§11.1) — 여기 두 테이블을 chat metadata에 얹으면 새 DB에서 0001이
-먼저 만들어 버리고 0002의 `op.create_table`이 DuplicateTable로 죽는다. 별도 metadata면 새 DB든
-기존 DB든 콘텐츠 테이블을 만드는 것은 언제나 0002 하나뿐이다.
+This metadata stays separate from the chat metadata because migration 0001 creates the
+chat schema with ``create_all`` while migration 0002 owns the original content tables.
+Migration 0004 upgrades those tables and creates the remaining tables explicitly.
 
-`content`는 JSONB가 아니라 TEXT다(§5.2). 세 로더가 `sha256(파일 raw bytes)`를 `source_digest`로
-스펙에 싣고 그 값이 Langfuse managed prompt 메타데이터의 `personaDigest`/
-`relationshipProfileDigest`로 나가 왕복 검증에 쓰인다. JSONB는 키 순서와 공백을 보존하지 않아
-재직렬화하면 정상 데이터에서도 digest가 달라진다.
+Content bodies remain TEXT, not JSONB: the byte-level source digest is part of the
+prompt/evaluation provenance contract and JSONB would discard formatting and key order.
 """
 
 from __future__ import annotations
@@ -17,15 +14,42 @@ import sqlalchemy as sa
 
 content_metadata = sa.MetaData()
 
+
+content_kinds = sa.Table(
+    "content_kinds",
+    content_metadata,
+    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column("description", sa.Text, nullable=False),
+    sa.Column(
+        "created_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+)
+
+content_pointer_kinds = sa.Table(
+    "content_pointer_kinds",
+    content_metadata,
+    sa.Column(
+        "kind",
+        sa.Text,
+        sa.ForeignKey("content_kinds.kind", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
+
 content_definitions = sa.Table(
     "content_definitions",
     content_metadata,
-    # persona | relationship_profile | quest | chapter_asset | model_config
-    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column(
+        "kind",
+        sa.Text,
+        sa.ForeignKey("content_kinds.kind", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
     sa.Column("revision", sa.Text, primary_key=True),
-    # 원본 파일 바이트를 UTF-8 텍스트 그대로. BOM/CRLF/NUL은 publish가 막는다(§5.2).
     sa.Column("content", sa.Text, nullable=False),
-    # sha256(원본 파일 raw bytes). publish 시점에 한 번 계산하고 다시 계산하지 않는다(§14-1).
     sa.Column("content_hash", sa.Text, nullable=False),
     sa.Column(
         "published_at",
@@ -33,17 +57,117 @@ content_definitions = sa.Table(
         nullable=False,
         server_default=sa.text("now()"),
     ),
+    sa.CheckConstraint(
+        "content_hash ~ '^[0-9a-f]{64}$'", name="ck_content_definitions_hash"
+    ),
 )
 
-# "현재 서빙본" 지시자. revision을 직접 알지 못하는 조회에만 존재한다 — persona·프로필·모델
-# 설정은 quest와 run pin이 revision으로 정확히 지목하므로 pointer가 없다(§5.1).
+content_releases = sa.Table(
+    "content_releases",
+    content_metadata,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column("previous_release_id", sa.Text),
+    sa.Column("source_commit", sa.Text),
+    sa.Column("manifest_hash", sa.Text, nullable=False),
+    sa.Column("published_by", sa.Text),
+    sa.Column(
+        "published_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+    sa.ForeignKeyConstraint(
+        ["previous_release_id"],
+        ["content_releases.id"],
+        name="fk_content_releases_previous",
+        ondelete="RESTRICT",
+    ),
+    sa.CheckConstraint(
+        "manifest_hash ~ '^[0-9a-f]{64}$'", name="ck_content_releases_manifest_hash"
+    ),
+)
+
+content_release_head = sa.Table(
+    "content_release_head",
+    content_metadata,
+    sa.Column("singleton", sa.SmallInteger, primary_key=True, server_default=sa.text("1")),
+    sa.Column(
+        "release_id",
+        sa.Text,
+        sa.ForeignKey("content_releases.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.CheckConstraint("singleton = 1", name="ck_content_release_head_singleton"),
+)
+
+content_release_definitions = sa.Table(
+    "content_release_definitions",
+    content_metadata,
+    sa.Column(
+        "release_id",
+        sa.Text,
+        sa.ForeignKey("content_releases.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column("revision", sa.Text, primary_key=True),
+    sa.ForeignKeyConstraint(
+        ["kind", "revision"],
+        ["content_definitions.kind", "content_definitions.revision"],
+        name="fk_content_release_definitions_definition",
+        ondelete="RESTRICT",
+    ),
+)
+
+content_release_pointers = sa.Table(
+    "content_release_pointers",
+    content_metadata,
+    sa.Column(
+        "release_id",
+        sa.Text,
+        sa.ForeignKey("content_releases.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    sa.Column(
+        "kind",
+        sa.Text,
+        sa.ForeignKey("content_pointer_kinds.kind", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("revision", sa.Text),
+    sa.ForeignKeyConstraint(
+        ["kind", "revision"],
+        ["content_definitions.kind", "content_definitions.revision"],
+        name="fk_content_release_pointers_definition",
+        ondelete="RESTRICT",
+    ),
+    sa.CheckConstraint(
+        "(state = 'ACTIVE' AND revision IS NOT NULL) OR "
+        "(state = 'RETIRED' AND revision IS NULL)",
+        name="ck_content_release_pointer_state",
+    ),
+)
+
 content_pointers = sa.Table(
     "content_pointers",
     content_metadata,
-    sa.Column("kind", sa.Text, primary_key=True),  # quest | chapter_asset
-    # quest: characterId, chapter_asset: chapterId
+    sa.Column(
+        "kind",
+        sa.Text,
+        sa.ForeignKey("content_pointer_kinds.kind", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
     sa.Column("key", sa.Text, primary_key=True),
-    sa.Column("revision", sa.Text, nullable=False),
+    sa.Column("state", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
+    sa.Column("revision", sa.Text),
+    sa.Column(
+        "updated_by_release_id",
+        sa.Text,
+        sa.ForeignKey("content_releases.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
     sa.Column(
         "updated_at",
         sa.TIMESTAMP(timezone=True),
@@ -54,7 +178,38 @@ content_pointers = sa.Table(
         ["kind", "revision"],
         ["content_definitions.kind", "content_definitions.revision"],
         name="fk_content_pointers_definition",
+        ondelete="RESTRICT",
+    ),
+    sa.CheckConstraint(
+        "(state = 'ACTIVE' AND revision IS NOT NULL) OR "
+        "(state = 'RETIRED' AND revision IS NULL)",
+        name="ck_content_pointer_state",
     ),
 )
 
-__all__ = ["content_definitions", "content_metadata", "content_pointers"]
+content_pin_slots = sa.Table(
+    "content_pin_slots",
+    content_metadata,
+    sa.Column("slot", sa.Text, primary_key=True),
+    sa.Column(
+        "kind",
+        sa.Text,
+        sa.ForeignKey("content_kinds.kind", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.UniqueConstraint("slot", "kind", name="uq_content_pin_slots_slot_kind"),
+)
+
+
+__all__ = [
+    "content_definitions",
+    "content_kinds",
+    "content_metadata",
+    "content_pin_slots",
+    "content_pointer_kinds",
+    "content_pointers",
+    "content_release_definitions",
+    "content_release_head",
+    "content_release_pointers",
+    "content_releases",
+]

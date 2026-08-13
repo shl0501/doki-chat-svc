@@ -111,10 +111,16 @@ def test_create_pins_every_resolved_content_revision() -> None:
 
     persisted = store._repository.load_run(run["runId"])
     assert dict(persisted.content_revisions) == {
-        "quest": "han-seoyun-quest-v1",
+        "quest": "han-seoyun-quest-v2",
+        "persona": "han-seoyun-musical-r5",
         "relationship_profile": "han-seoyun-first-date-r1",
+        "chapter_definition": "first-date-musical-v1",
         "chapter_asset": "first-date-musical-context-v1",
+        "scene_activity": "musical-v1",
+        "split_prompt_bundle": "first-date-musical-r5-v2",
     }
+    assert persisted.content_pin_version == 1
+    assert persisted.content_release_id is None
 
 
 def test_create_passes_quest_revisions_to_the_factory() -> None:
@@ -143,7 +149,7 @@ def test_unknown_character_is_not_found() -> None:
 
 def test_chapter_outside_the_quest_is_a_bad_request() -> None:
     source = dict_source_from_data()
-    quest, digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest, digest = source.raw("quest", "han-seoyun-quest-v2")
     trimmed = {
         **quest,
         "questRevision": "fixture-han-seoyun-quest-ch1-only",
@@ -275,13 +281,14 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
         "relationship_profile", "han-seoyun-first-meeting-r1"
     )
     fixture_profile = {**profile, "revision": "fixture-han-seoyun-first-meeting-r2"}
-    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v2")
     fixture_quest = {
         **quest,
         "questRevision": "fixture-han-seoyun-quest-v2",
         "chapters": [
             {
                 "chapterId": "FIRST_MEETING_CAFE",
+                "chapterRevision": "first-meeting-cafe-han-musical-v1",
                 "profileRevision": "fixture-han-seoyun-first-meeting-r2",
             },
             *quest["chapters"][1:],

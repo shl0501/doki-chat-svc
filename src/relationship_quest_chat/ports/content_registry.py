@@ -16,7 +16,10 @@ CONTENT_KINDS: tuple[str, ...] = (
     "persona",
     "relationship_profile",
     "quest",
+    "chapter_definition",
     "chapter_asset",
+    "activity",
+    "split_prompt_bundle",
     "model_config",
 )
 

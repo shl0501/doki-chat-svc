@@ -152,6 +152,9 @@ class ScriptedPipelineFactory:
         chapter_id: str,
         assets,
         prior_archives: tuple,
+        contract=None,
+        chapter_definition=None,
+        prompt_bundle=None,
     ):
         self.make_calls.append(
             {
@@ -160,6 +163,9 @@ class ScriptedPipelineFactory:
                 "chapter_id": chapter_id,
                 "assets": assets,
                 "prior_archives": prior_archives,
+                "contract": contract,
+                "chapter_definition": chapter_definition,
+                "prompt_bundle": prompt_bundle,
             }
         )
         if chapter_id in self._by_chapter:

@@ -35,7 +35,13 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
 
     assert main(["publish", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report == {"created": 9, "unchanged": 9 - 9, "pointersUpdated": 4}
+    assert report["releaseId"].startswith("release-")
+    assert report | {"releaseId": None} == {
+        "releaseId": None,
+        "created": 12,
+        "unchanged": 0,
+        "pointersUpdated": 4,
+    }
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     assert json.loads(capsys.readouterr().out) == {"driftCount": 0, "drift": []}
@@ -50,7 +56,7 @@ def test_verify_exits_one_when_nothing_is_published(
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 1
     payload = json.loads(capsys.readouterr().out)
-    assert payload["driftCount"] == 9
+    assert payload["driftCount"] == 12
     assert {item["reason"] for item in payload["drift"]} == {"missing_in_db"}
 
 

@@ -30,7 +30,9 @@ from collections.abc import Callable, Mapping
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
-from relationship_quest_chat.adapters.storage.chapter_assets import resolve_run_chapter_assets
+from relationship_quest_chat.adapters.storage.chapter_assets import (
+    resolve_run_chapter_runtime,
+)
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
@@ -39,6 +41,11 @@ from relationship_quest_chat.adapters.storage.split_serde import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.content.run_pins import (
+    PIN_SLOT_KINDS,
+    RunPinContractError,
+    validate_run_pin_contract,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
@@ -240,6 +247,12 @@ class PostgresSplitRunRepository:
         self._engine = engine
         self._content_source = content_source
 
+    def bind_content_source(self, source: ContentDefinitionSource) -> None:
+        """Supply the rehydration source when DI constructed the repository first."""
+
+        if self._content_source is None:
+            self._content_source = source
+
     @classmethod
     def from_environment(
         cls, *, content_source: ContentDefinitionSource | None = None
@@ -259,6 +272,15 @@ class PostgresSplitRunRepository:
         if initial_snapshot.contract.chapter_id != new_run.chapter_id:
             raise SplitRepositoryError("initial snapshot is not this chapter's run")
         assessor_version = _assessor_version(new_run.prompt_versions)
+        try:
+            validate_run_pin_contract(
+                content_pin_version=new_run.content_pin_version,
+                content_release_id=new_run.content_release_id,
+                content_revisions=new_run.content_revisions,
+                generation_pins=new_run.generation_pins,
+            )
+        except RunPinContractError as error:
+            raise SplitRepositoryError(str(error)) from error
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
@@ -273,9 +295,10 @@ class PostgresSplitRunRepository:
                         meeting_context=new_run.meeting_context,
                         persona_revision=new_run.persona_revision,
                         content_revisions=dict(new_run.content_revisions),
+                        content_pin_version=new_run.content_pin_version,
+                        content_release_id=new_run.content_release_id,
                         prompt_versions={
-                            role: dict(pins)
-                            for role, pins in new_run.prompt_versions.items()
+                            role: dict(pins) for role, pins in new_run.prompt_versions.items()
                         },
                         model_configs=dict(new_run.model_configs),
                         carryover_from_run_id=new_run.carryover_from_run_id,
@@ -288,9 +311,10 @@ class PostgresSplitRunRepository:
                     raise OpenRunExists(
                         f"quest session still has an open run: {new_run.quest_session_id}"
                     ) from error
-                raise SplitRepositoryError(
-                    f"run cannot be created: {new_run.run_id}"
-                ) from error
+                raise SplitRepositoryError(f"run cannot be created: {new_run.run_id}") from error
+
+            if new_run.content_pin_version == 2:
+                self._insert_v2_pins(conn, new_run)
 
             conn.execute(
                 sa.insert(schema.chapter_run_aggregate).values(
@@ -304,6 +328,33 @@ class PostgresSplitRunRepository:
                 assessor_version=assessor_version,
             )
             self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
+
+    @staticmethod
+    def _insert_v2_pins(conn: sa.Connection, new_run: NewRun) -> None:
+        try:
+            conn.execute(
+                sa.insert(schema.run_content_pins),
+                [
+                    {
+                        "run_id": new_run.run_id,
+                        "slot": slot,
+                        "kind": PIN_SLOT_KINDS[slot],
+                        "revision": revision,
+                    }
+                    for slot, revision in sorted(new_run.content_revisions.items())
+                ],
+            )
+            conn.execute(
+                sa.insert(schema.run_generation_pins),
+                [
+                    {"run_id": new_run.run_id, "role": role, **dict(pin)}
+                    for role, pin in sorted(new_run.generation_pins.items())
+                ],
+            )
+        except IntegrityError as error:
+            raise SplitRepositoryError(
+                f"v2 content pins cannot be stored: {new_run.run_id}"
+            ) from error
 
     @staticmethod
     def _ensure_quest_session(conn: sa.Connection, new_run: NewRun) -> None:
@@ -323,14 +374,12 @@ class PostgresSplitRunRepository:
             return
 
         owner = conn.execute(
-            sa.select(
-                schema.quest_sessions.c.user_id, schema.quest_sessions.c.character_id
-            ).where(schema.quest_sessions.c.id == new_run.quest_session_id)
+            sa.select(schema.quest_sessions.c.user_id, schema.quest_sessions.c.character_id).where(
+                schema.quest_sessions.c.id == new_run.quest_session_id
+            )
         ).one_or_none()
         if owner is None:
-            raise SplitRepositoryError(
-                f"unknown quest session: {new_run.quest_session_id}"
-            )
+            raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
         if tuple(owner) != (new_run.user_id, new_run.character_id):
             raise SplitRepositoryError("quest session belongs to another lineage")
 
@@ -490,9 +539,7 @@ class PostgresSplitRunRepository:
             conn.execute(
                 sa.update(schema.chapter_runs)
                 .where(schema.chapter_runs.c.id == run_id)
-                .values(
-                    **{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]}
-                )
+                .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
             )
 
     def begin_final(
@@ -533,9 +580,7 @@ class PostgresSplitRunRepository:
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        return self._transition(
-            run_id, expected_state_version, before, after, client_message_id
-        )
+        return self._transition(run_id, expected_state_version, before, after, client_message_id)
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -558,9 +603,7 @@ class PostgresSplitRunRepository:
             ordered = conn.execute(
                 sa.select(jobs.c.run_id, jobs.c.turn_no, jobs.c.attempts)
                 .select_from(
-                    jobs.join(
-                        schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id
-                    )
+                    jobs.join(schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id)
                 )
                 .where(
                     sa.tuple_(jobs.c.run_id, jobs.c.turn_no).in_(
@@ -625,9 +668,7 @@ class PostgresSplitRunRepository:
                 .values(**values)
             )
             if updated.rowcount == 0:
-                raise SplitRepositoryError(
-                    f"unknown assessment job: {run_id} turn {turn_no}"
-                )
+                raise SplitRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
 
     def recover_expired_leases(self) -> int:
         with self._engine.begin() as conn:
@@ -665,9 +706,7 @@ class PostgresSplitRunRepository:
                     sa.extract(
                         "epoch",
                         sa.func.now()
-                        - sa.func.min(
-                            sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))
-                        ),
+                        - sa.func.min(sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))),
                     ),
                 ).select_from(jobs)
             ).one()
@@ -691,7 +730,10 @@ class PostgresSplitRunRepository:
             runs.c.state_version,
             runs.c.persona_revision,
             runs.c.content_revisions,
+            runs.c.content_pin_version,
+            runs.c.content_release_id,
             runs.c.prompt_versions,
+            runs.c.model_configs,
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
@@ -713,7 +755,51 @@ class PostgresSplitRunRepository:
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
-        content_revisions = dict(header.content_revisions or {})
+        legacy_revisions = dict(header.content_revisions or {})
+        content_revisions = legacy_revisions
+        generation_pins: dict[str, dict[str, object]] = {}
+        if header.content_pin_version == 2:
+            content_revisions = {
+                row.slot: row.revision
+                for row in conn.execute(
+                    sa.select(
+                        schema.run_content_pins.c.slot,
+                        schema.run_content_pins.c.revision,
+                    ).where(schema.run_content_pins.c.run_id == header.run_id)
+                )
+            }
+            generation_pins = {
+                row.role: {
+                    "prompt_version": row.prompt_version,
+                    "response_schema_version": row.response_schema_version,
+                    "validator_rule_set_version": row.validator_rule_set_version,
+                    "model_config_slot": row.model_config_slot,
+                }
+                for row in conn.execute(
+                    sa.select(schema.run_generation_pins).where(
+                        schema.run_generation_pins.c.run_id == header.run_id
+                    )
+                )
+            }
+            self._verify_dual_written_pins(
+                header,
+                legacy_revisions=legacy_revisions,
+                content_revisions=content_revisions,
+                generation_pins=generation_pins,
+            )
+        assessor_version = (
+            str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
+            if header.content_pin_version == 2
+            else header.assessor_version
+        )
+        chapter_runtime = resolve_run_chapter_runtime(
+            self._content_source,
+            chapter_id=header.chapter_id,
+            content_revisions=content_revisions,
+            content_pin_version=header.content_pin_version,
+            content_release_id=header.content_release_id,
+            generation_pins=generation_pins,
+        )
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -723,26 +809,57 @@ class PostgresSplitRunRepository:
             meeting_context=header.meeting_context,
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
-            assessor_version=header.assessor_version,
+            assessor_version=assessor_version,
             content_revisions=content_revisions,
+            content_pin_version=header.content_pin_version,
+            content_release_id=header.content_release_id,
+            generation_pins=generation_pins,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
                 chapter_id=header.chapter_id,
                 rows=self._rows(conn, header),
-                assets=resolve_run_chapter_assets(
-                    self._content_source,
-                    chapter_id=header.chapter_id,
-                    content_revisions=content_revisions,
-                ),
+                assets=chapter_runtime.assets,
+                contract=chapter_runtime.contract,
+                initial_state=chapter_runtime.initial_state,
             ),
         )
 
+    @staticmethod
+    def _verify_dual_written_pins(
+        header,
+        *,
+        legacy_revisions: dict[str, str],
+        content_revisions: dict[str, str],
+        generation_pins: dict[str, dict[str, object]],
+    ) -> None:
+        try:
+            validate_run_pin_contract(
+                content_pin_version=header.content_pin_version,
+                content_release_id=header.content_release_id,
+                content_revisions=content_revisions,
+                generation_pins=generation_pins,
+            )
+        except RunPinContractError as error:
+            raise SplitRepositoryError(f"invalid v2 pins for {header.run_id}: {error}") from error
+        if content_revisions != legacy_revisions:
+            raise SplitRepositoryError(
+                f"normalized and legacy content pins differ: {header.run_id}"
+            )
+        for role, pin in generation_pins.items():
+            if header.prompt_versions.get(role, {}).get("version") != pin["prompt_version"]:
+                raise SplitRepositoryError(
+                    f"normalized and legacy prompt pins differ: {header.run_id}/{role}"
+                )
+            model_slot = str(pin["model_config_slot"])
+            if header.model_configs.get(role) != content_revisions[model_slot]:
+                raise SplitRepositoryError(
+                    f"normalized and legacy model pins differ: {header.run_id}/{role}"
+                )
+
     def _rows(self, conn: sa.Connection, header) -> RunRows:
         run_id = header.run_id
-        aggregate = self._read_one(
-            conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id
-        )
+        aggregate = self._read_one(conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id)
         if aggregate is None:
             # create_run이 언제나 함께 넣는다 — 없으면 재수화가 아니라 데이터 결손이다.
             raise SplitRepositoryError(f"run has no aggregate row: {run_id}")
@@ -789,9 +906,7 @@ class PostgresSplitRunRepository:
             final_proposal=self._read_one(
                 conn, schema.final_proposals, _FINAL_PROPOSAL_COLUMNS, run_id
             ),
-            settlement=self._read_one(
-                conn, schema.settlements, _SETTLEMENT_COLUMNS, run_id
-            ),
+            settlement=self._read_one(conn, schema.settlements, _SETTLEMENT_COLUMNS, run_id),
             run_fields={name: getattr(header.row, name) for name in _RUN_FIELD_COLUMNS},
         )
 
@@ -881,9 +996,7 @@ class PostgresSplitRunRepository:
         plan = _added_rows(before_rows, after_rows)
 
         if client_message_id is not None and len(plan["dialogue_turns"]) != 1:
-            raise SplitRepositoryError(
-                "a client_message_id needs exactly one added dialogue turn"
-            )
+            raise SplitRepositoryError("a client_message_id needs exactly one added dialogue turn")
 
         with self._engine.begin() as conn:
             header = self._header(conn, run_id)
@@ -949,9 +1062,7 @@ class PostgresSplitRunRepository:
     @staticmethod
     def _enqueue(conn: sa.Connection, run_id: str, turn_no: int) -> None:
         try:
-            conn.execute(
-                sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no)
-            )
+            conn.execute(sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no))
         except IntegrityError as error:
             raise SplitRepositoryError(
                 f"assessment job already exists: {run_id} turn {turn_no}"

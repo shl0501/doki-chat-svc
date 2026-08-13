@@ -201,20 +201,22 @@ def pg_engine():
 
 @pytest.fixture()
 def pg_clean(pg_engine):
-    """`pg_engine` with every chat table truncated before the test body runs."""
+    """`pg_engine` with every chat table truncated before and after the test."""
 
     import sqlalchemy as sa
 
     from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 
+    tables = ", ".join(table.name for table in metadata.sorted_tables)
     with pg_engine.begin() as conn:
-        tables = ", ".join(table.name for table in metadata.sorted_tables)
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
-    return pg_engine
+    yield pg_engine
+    with pg_engine.begin() as conn:
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
 
 
 def truncate_content_tables(engine) -> None:
-    """콘텐츠 저장소만 비운다 — `content_pointers` → `content_definitions`(FK 방향).
+    """Mutable test content/release state only; registry rows remain seeded.
 
     설계 §5.1의 "UPDATE·DELETE 없음"은 **애플리케이션과 publish 경로의 규약**이며 테스트
     하네스에는 적용되지 않는다(§11.3).
@@ -224,6 +226,10 @@ def truncate_content_tables(engine) -> None:
 
     with engine.begin() as conn:
         conn.execute(sa.text("DELETE FROM content_pointers"))
+        conn.execute(sa.text("DELETE FROM content_release_head"))
+        conn.execute(sa.text("DELETE FROM content_release_pointers"))
+        conn.execute(sa.text("DELETE FROM content_release_definitions"))
+        conn.execute(sa.text("DELETE FROM content_releases"))
         conn.execute(sa.text("DELETE FROM content_definitions"))
 
 

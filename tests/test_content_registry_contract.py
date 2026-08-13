@@ -44,7 +44,10 @@ CASES: tuple[tuple[str, str], ...] = (
     ("persona", "han-seoyun-musical-r5"),
     ("relationship_profile", "han-seoyun-first-meeting-r1"),
     ("quest", FIXTURE_QUEST_REVISION),
+    ("chapter_definition", "first-date-musical-v1"),
     ("chapter_asset", "first-date-musical-context-v1"),
+    ("activity", "musical-v1"),
+    ("split_prompt_bundle", "first-date-musical-r5-v2"),
     ("model_config", "dialogue-gemini-3-6-flash-minimal-v1"),
 )
 
@@ -52,7 +55,10 @@ RESOLVERS = {
     "persona": resolvers.resolve_persona_v5,
     "relationship_profile": resolvers.resolve_relationship_profile,
     "quest": resolvers.resolve_quest,
+    "chapter_definition": resolvers.resolve_chapter_definition,
     "chapter_asset": resolvers.resolve_chapter_assets,
+    "activity": resolvers.resolve_activity,
+    "split_prompt_bundle": resolvers.resolve_split_prompt_bundle,
     "model_config": resolvers.resolve_model_config,
 }
 

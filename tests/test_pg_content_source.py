@@ -49,9 +49,19 @@ def _point(engine, *, kind: str, key: str, revision: str) -> None:
     with engine.begin() as conn:
         conn.execute(
             sa.text(
-                "INSERT INTO content_pointers (kind, key, revision) "
-                "VALUES (:kind, :key, :revision) "
-                "ON CONFLICT (kind, key) DO UPDATE SET revision = EXCLUDED.revision"
+                "INSERT INTO content_releases (id, manifest_hash, published_by) "
+                "VALUES ('fixture-source-release', repeat('0', 64), 'test') "
+                "ON CONFLICT (id) DO NOTHING"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content_pointers "
+                "(kind, key, state, revision, updated_by_release_id) "
+                "VALUES (:kind, :key, 'ACTIVE', :revision, 'fixture-source-release') "
+                "ON CONFLICT (kind, key) DO UPDATE SET "
+                "state = EXCLUDED.state, revision = EXCLUDED.revision, "
+                "updated_by_release_id = EXCLUDED.updated_by_release_id"
             ),
             {"kind": kind, "key": key, "revision": revision},
         )

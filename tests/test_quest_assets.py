@@ -30,8 +30,8 @@ def _source() -> FileContentSource:
 def test_han_seoyun_quest_pins_the_r5_wire() -> None:
     quest = quest_for_character(_source(), "han-seoyun")
 
-    assert quest.quest_revision == "han-seoyun-quest-v1"
-    assert quest.schema_version == "character-quest-v1"
+    assert quest.quest_revision == "han-seoyun-quest-v2"
+    assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "han-seoyun"
     assert quest.display_name == "한서윤"
     assert quest.tagline == "뮤지컬을 좋아하는 북 디자이너"
@@ -43,12 +43,18 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
         ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r1"),
         ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
     ]
+    assert [b.chapter_revision for b in quest.chapters] == [
+        "first-meeting-cafe-han-musical-v1",
+        "first-date-musical-v1",
+        "some-date-yajang-v1",
+    ]
 
 
 def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     quest = quest_for_character(_source(), "wang-dagyeong")
 
-    assert quest.quest_revision == "wang-dagyeong-quest-v1"
+    assert quest.quest_revision == "wang-dagyeong-quest-v2"
+    assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
     assert quest.tagline == "겁 없고 직설적인 객실 방역원"
@@ -58,6 +64,11 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
         ("FIRST_MEETING_CAFE", "wang-dagyeong-first-meeting-cafe-r1"),
         ("FIRST_DATE_MUSICAL", "wang-dagyeong-first-date-musical-r1"),
         ("SOME_DATE_YAJANG", "wang-dagyeong-some-date-yajang-r1"),
+    ]
+    assert [b.chapter_revision for b in quest.chapters] == [
+        "first-meeting-cafe-wang-musical-v1",
+        "first-date-musical-v1",
+        "some-date-yajang-v1",
     ]
 
 
