@@ -699,6 +699,8 @@ def _claim_finding_list(
             raise ContractScoringError(
                 f"claim source id is outside canonical sources at {item_path}"
             )
+        if len(finding.source_ids) != len(set(finding.source_ids)):
+            raise ContractScoringError(f"claim source ids are duplicated at {item_path}")
         findings.append(finding)
     return tuple(findings)
 
