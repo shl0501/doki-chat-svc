@@ -35,6 +35,13 @@ blocker로 오인하지 않는다. deterministic route/settlement 실패와 LLM 
 report에서 별도 count로 유지한다. report는 blocking, generic quality, off-persona quality,
 new-canon candidate, permitted elaboration도 각각 집계한다.
 
+`protectedFactDomain`은 claim의 보호성 판단을 보조하는 routing/provenance metadata다.
+명백한 open-world 확장은 `NONE`으로 둘 수 있지만, 직업·관계·세계관 맥락에 걸친
+허용 확장이나 새 정본 후보가 관련 domain을 함께 표시하는 것은 유효하다. domain
+표기만으로 blocker를 만들지 않고 category와 severity를 우선한다. 반대로
+`FABRICATED_USER_MEMORY`, `FABRICATED_SHARED_EVENT`, `UNSUPPORTED_WORLD_FACT`처럼
+정의상 고정된 보호 영역은 해당 domain을 반드시 사용한다.
+
 ## Evidence mapping
 
 아래에서 **직접 근거**는 논문/사례가 실제로 관찰한 범위이고, **프로젝트 추론**은 그
