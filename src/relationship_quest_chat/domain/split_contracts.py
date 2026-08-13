@@ -260,7 +260,14 @@ class TurnAssessmentValidator:
     """Validates one asynchronous assessment without giving it outcome ownership."""
 
     def __init__(self, rules: RelationshipRuleSet | None = None) -> None:
-        self._relationship_validator = CoreTurnProposalValidator(rules)
+        self._relationship_rules = rules or RelationshipRuleSet.bootstrap()
+        self._relationship_validator = CoreTurnProposalValidator(self._relationship_rules)
+
+    @property
+    def relationship_rule_set_version(self) -> str:
+        """Expose the exact immutable vocabulary used at the validation boundary."""
+
+        return self._relationship_rules.version
 
     def validate(
         self,

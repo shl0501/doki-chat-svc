@@ -105,6 +105,17 @@ from relationship_quest_chat.evaluation.annotation_queue import (
     TranscriptReviewQueue,
     review_items_from_run_directories,
 )
+from relationship_quest_chat.evaluation.causal_challenge_execution import (
+    execute_causal_challenge_suite,
+)
+from relationship_quest_chat.evaluation.causal_challenge_live import (
+    causal_challenge_provider_call_budget,
+    diagnose_causal_challenge_routes,
+)
+from relationship_quest_chat.evaluation.causal_challenge_loader import (
+    CausalChallengeDatasetError,
+    CausalChallengeDatasetLoader,
+)
 from relationship_quest_chat.evaluation.chapter_draft import (
     DEFAULT_CHAPTER_DRAFT_DATASET_NAME,
     LangfuseChapterDraftService,
@@ -213,10 +224,29 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("--dataset", type=Path, required=True)
     validate_chapter = subparsers.add_parser("validate-chapter-dataset")
     validate_chapter.add_argument("--dataset", type=Path, required=True)
-    validate_split_chapter = subparsers.add_parser(
-        "validate-split-chapter-dataset"
-    )
+    validate_split_chapter = subparsers.add_parser("validate-split-chapter-dataset")
     validate_split_chapter.add_argument("--dataset", type=Path, required=True)
+    validate_causal_challenge = subparsers.add_parser("validate-causal-challenge")
+    validate_causal_challenge.add_argument("--dataset", type=Path, required=True)
+    run_causal_challenge = subparsers.add_parser("run-causal-challenge")
+    run_causal_challenge.add_argument("--dataset", type=Path, required=True)
+    selection = run_causal_challenge.add_mutually_exclusive_group()
+    selection.add_argument("--family-id", action="append", default=[])
+    selection.add_argument("--scenario-id", action="append", default=[])
+    run_causal_challenge.add_argument("--repetitions", type=int, default=3)
+    run_causal_challenge.add_argument(
+        "--judge-model-config",
+        default="response-contract-judge-openai-gpt-5-6-luna-low-temp0-v1",
+    )
+    run_causal_challenge.add_argument("--output", type=Path)
+    run_causal_challenge.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "Authorize generator and blinded judge provider calls. Without this flag "
+            "the command only prints the controlled run plan."
+        ),
+    )
     chapter_draft_sync = subparsers.add_parser("sync-langfuse-chapter-draft")
     chapter_draft_sync.add_argument("--dataset", type=Path, required=True)
     chapter_draft_sync.add_argument(
@@ -581,6 +611,59 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run-r5-journey-experiment":
             return _run_r5_journey_experiment(args, project_root)
 
+        if args.command == "validate-causal-challenge":
+            challenge = CausalChallengeDatasetLoader().load(args.dataset)
+            outcome_counts = Counter(
+                scenario.expectation.outcome.value for scenario in challenge.scenarios
+            )
+            chapter_counts = Counter(scenario.chapter_id for scenario in challenge.scenarios)
+            design_counts = Counter(
+                scenario.controls.family_design.value for scenario in challenge.scenarios
+            )
+            contracted_turns = sum(
+                turn.response_contract is not None
+                for scenario in challenge.scenarios
+                for turn in scenario.turns
+            )
+            turn_count = sum(len(scenario.turns) for scenario in challenge.scenarios)
+            route_mismatches = [
+                {
+                    "scenarioId": scenario.scenario_id,
+                    **diagnostic.as_dict(),
+                }
+                for scenario in challenge.scenarios
+                for diagnostic in diagnose_causal_challenge_routes(scenario)
+                if not diagnostic.matches
+            ]
+            print(
+                json.dumps(
+                    {
+                        "datasetId": challenge.manifest.dataset_id,
+                        "version": challenge.manifest.version,
+                        "status": challenge.manifest.status,
+                        "suiteKind": challenge.manifest.suite_kind,
+                        "manifestHash": challenge.manifest_hash,
+                        "familyCount": len(challenge.family_map()),
+                        "scenarioCount": len(challenge.scenarios),
+                        "turnCount": turn_count,
+                        "responseContractCount": contracted_turns,
+                        "chapterCounts": dict(sorted(chapter_counts.items())),
+                        "outcomeCounts": dict(sorted(outcome_counts.items())),
+                        "familyDesignCounts": dict(sorted(design_counts.items())),
+                        "contextFixtureCount": len(challenge.context_fixtures),
+                        "currentRouterMismatchCount": len(route_mismatches),
+                        "currentRouterMismatches": route_mismatches,
+                        "familyIds": sorted(challenge.family_map()),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "run-causal-challenge":
+            return _run_causal_challenge(args, project_root)
+
         if args.command == "sync-langfuse-split-prompts":
             load_dotenv(project_root / ".env")
             results = LangfuseSplitPromptGateway.from_environment().sync_all(
@@ -916,6 +999,7 @@ def main(argv: list[str] | None = None) -> int:
         JudgeEvaluatorError,
         JudgeReportError,
         JudgeScoreError,
+        CausalChallengeDatasetError,
         GoldenDatasetError,
         GoldenChapterDatasetError,
         LangfuseEvaluationError,
@@ -1901,9 +1985,185 @@ def _chapter_prompt_bindings(
         writer_register=arm_context.writer_register,
     )
     return client, {
-        kind: modular[ArmPromptKey("candidate", chapter_id, kind)]
-        for kind in SplitPromptKind
+        kind: modular[ArmPromptKey("candidate", chapter_id, kind)] for kind in SplitPromptKind
     }
+
+
+def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
+    snapshot = CausalChallengeDatasetLoader().load(args.dataset)
+    scenarios = _selected_causal_challenge_scenarios(
+        snapshot,
+        family_ids=tuple(args.family_id),
+        scenario_ids=tuple(args.scenario_id),
+    )
+    if args.repetitions < 1:
+        raise ValueError("--repetitions must be positive")
+    model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
+    judge_config = model_registry.resolve(args.judge_model_config)
+    runtime_configs = {
+        version: model_registry.resolve(version)
+        for scenario in scenarios
+        for _, version in snapshot.runtime_pin_for(scenario.chapter_id).model_config_versions
+    }
+    output = args.output or (
+        project_root
+        / "evaluation-runs"
+        / f"causal-challenge-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}"
+    )
+    budgets = [causal_challenge_provider_call_budget(scenario) for scenario in scenarios]
+    route_mismatches = [
+        {
+            "scenarioId": scenario.scenario_id,
+            **diagnostic.as_dict(),
+        }
+        for scenario in scenarios
+        for diagnostic in diagnose_causal_challenge_routes(scenario)
+        if not diagnostic.matches
+    ]
+    plan = {
+        "runStatus": "DRY_RUN" if not args.execute else "AUTHORIZED",
+        "executionAuthorized": bool(args.execute),
+        "datasetId": snapshot.manifest.dataset_id,
+        "datasetVersion": snapshot.manifest.version,
+        "manifestHash": snapshot.manifest_hash,
+        "familyIds": sorted({scenario.family_id for scenario in scenarios}),
+        "scenarioIds": [scenario.scenario_id for scenario in scenarios],
+        "scenarioCount": len(scenarios),
+        "repetitions": args.repetitions,
+        "requiredRepetitions": list(snapshot.manifest.required_repetitions),
+        "generatorCallsPerRepetition": sum(budget.base_provider_calls for budget in budgets),
+        "maximumGeneratorCallsWithRepairPerRepetition": sum(
+            budget.maximum_provider_calls_with_repair for budget in budgets
+        ),
+        "judgeCallsPerRepetition": sum(len(scenario.turns) for scenario in scenarios),
+        "maximumJudgeCallsWithRepairPerRepetition": 2
+        * sum(len(scenario.turns) for scenario in scenarios),
+        "judgeModel": {
+            "configVersion": judge_config.config_version,
+            "provider": judge_config.provider,
+            "configuredModel": judge_config.model,
+        },
+        "generatorModels": {
+            version: {
+                "provider": config.provider,
+                "configuredModel": config.model,
+                "reasoningEffort": config.reasoning_effort,
+                "maxOutputTokens": config.max_output_tokens,
+            }
+            for version, config in sorted(runtime_configs.items())
+        },
+        "productionRouterMismatchCount": len(route_mismatches),
+        "productionRouterMismatches": route_mismatches,
+        "output": str(output),
+    }
+    if not args.execute:
+        plan["nextAction"] = "Review the call budget, then add --execute."
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0
+
+    load_dotenv(project_root / ".env")
+    required_configs = (*runtime_configs.values(), judge_config)
+    missing_env = sorted(
+        {
+            config.api_key_env
+            for config in required_configs
+            if not os.environ.get(config.api_key_env)
+        }
+    )
+    if missing_env:
+        raise ValueError(f"causal challenge provider credentials are missing: {missing_env}")
+    judge_client = build_author_client(
+        config=judge_config,
+        api_key=os.environ[judge_config.api_key_env],
+    )
+
+    def pipeline_factory(scenario, arm_context):
+        versions = dict(arm_context.model_config_versions)
+        configs = {role: model_registry.resolve(version) for role, version in versions.items()}
+        clients = {
+            role: build_author_client(
+                config=config,
+                api_key=os.environ[config.api_key_env],
+            )
+            for role, config in configs.items()
+        }
+        contract = {
+            "FIRST_MEETING_CAFE": first_meeting_contract,
+            "FIRST_DATE_MUSICAL": first_date_contract,
+            "SOME_DATE_YAJANG": some_date_contract,
+        }[scenario.chapter_id]()
+        return SplitModelPipeline(
+            dialogue_client=clients["DIALOGUE"],
+            assessor_client=clients["ASSESSOR"],
+            final_dialogue_client=clients["FINAL_DIALOGUE"],
+            contract=contract,
+            assets=load_chapter_assets(
+                scenario.chapter_id,
+                directory=project_root / "data" / "chapters",
+            ),
+            r5_context=arm_context.r5_generation_context,
+            prompt_compiler=SplitPromptCompiler(assessor_model_config_version=versions["ASSESSOR"]),
+        )
+
+    execution = execute_causal_challenge_suite(
+        snapshot=snapshot,
+        project_root=project_root,
+        output_directory=output,
+        pipeline_factory=pipeline_factory,
+        judge_client=judge_client,
+        judge_model_config_version=judge_config.config_version,
+        judge_model_config_digest=judge_config.source_digest,
+        repetitions=tuple(range(1, args.repetitions + 1)),
+        scenario_ids=tuple(scenario.scenario_id for scenario in scenarios),
+    )
+    print(
+        json.dumps(
+            {
+                **execution.report.as_dict(),
+                "runStatus": "COMPLETED",
+                "outputDirectory": str(execution.output_directory),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if execution.report.status.value == "PASS" else 1
+
+
+def _selected_causal_challenge_scenarios(
+    snapshot,
+    *,
+    family_ids: tuple[str, ...],
+    scenario_ids: tuple[str, ...],
+):
+    if len(family_ids) != len(set(family_ids)) or len(scenario_ids) != len(set(scenario_ids)):
+        raise ValueError("causal challenge selectors must be unique")
+    family_map = snapshot.family_map()
+    scenario_map = snapshot.scenario_map()
+    if family_ids:
+        unknown = sorted(set(family_ids) - set(family_map))
+        if unknown:
+            raise ValueError(f"unknown causal challenge families: {unknown}")
+        scenarios = tuple(
+            scenario for family_id in family_ids for scenario in family_map[family_id]
+        )
+    elif scenario_ids:
+        unknown = sorted(set(scenario_ids) - set(scenario_map))
+        if unknown:
+            raise ValueError(f"unknown causal challenge scenarios: {unknown}")
+        selected = set(scenario_ids)
+        partial = sorted(
+            family_id
+            for family_id, members in family_map.items()
+            if selected.intersection(item.scenario_id for item in members)
+            and not {item.scenario_id for item in members} <= selected
+        )
+        if partial:
+            raise ValueError(f"--scenario-id selection must include complete families: {partial}")
+        scenarios = tuple(scenario_map[scenario_id] for scenario_id in scenario_ids)
+    else:
+        scenarios = snapshot.scenarios
+    return tuple(sorted(scenarios, key=lambda item: item.scenario_id))
 
 
 def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:

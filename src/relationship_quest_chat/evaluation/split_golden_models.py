@@ -8,6 +8,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.evaluation.chapter_models import GoldenChapterTurn
 from relationship_quest_chat.evaluation.models import GoldenSplit
+from relationship_quest_chat.evaluation.modular_golden import ModularGoldenContext
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,7 @@ class SplitGoldenManifest:
     objective_event_rule_set_version: str
     expected_outcomes: tuple[tuple[ChapterOutcome, int], ...]
     created_at: str
+    modular_context: ModularGoldenContext | None = None
 
 
 @dataclass(frozen=True, slots=True)

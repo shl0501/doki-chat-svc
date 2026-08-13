@@ -32,6 +32,12 @@ from relationship_quest_chat.evaluation.golden_conversation import (
     validate_conversation_turns,
 )
 from relationship_quest_chat.evaluation.models import GoldenSplit
+from relationship_quest_chat.evaluation.modular_golden import (
+    MODULAR_GOLDEN_MANIFEST_FIELDS,
+    ModularGoldenContext,
+    is_modular_golden_manifest,
+    load_modular_golden_context,
+)
 
 FIRST_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION = "first-date-golden-scenario-v1"
 FIRST_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION = "first-date-golden-scenario-v2"
@@ -156,6 +162,7 @@ class FirstDateGoldenManifest:
     expected_outcomes: tuple[tuple[ChapterOutcome, int], ...]
     scenario_files: tuple[str, ...]
     created_at: str
+    modular_context: ModularGoldenContext | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,14 +191,35 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     manifest_path = directory / "manifest.json"
     manifest_raw = manifest_path.read_bytes()
     payload = _object(json.loads(manifest_raw), "manifest")
-    _exact_fields(payload, _MANIFEST_FIELDS, "manifest")
-    manifest = _manifest(payload)
-
     contract = first_date_contract()
+    modular = is_modular_golden_manifest(payload)
+    expected_fields = (
+        _MANIFEST_FIELDS | MODULAR_GOLDEN_MANIFEST_FIELDS
+        if modular
+        else _MANIFEST_FIELDS
+    )
+    _exact_fields(payload, expected_fields, "manifest")
+    loaded_modular = (
+        load_modular_golden_context(
+            payload,
+            directory=directory,
+            contract=contract,
+            error_type=FirstDateGoldenDatasetError,
+        )
+        if modular
+        else None
+    )
+    manifest = _manifest(
+        payload,
+        modular_context=(loaded_modular.context if loaded_modular else None),
+    )
+
     assets = load_chapter_assets(contract.chapter_id)
     _pin_manifest_against_contract_and_assets(manifest, contract=contract, assets=assets)
 
     hash_inputs = [("manifest.json", manifest_raw)]
+    if loaded_modular and loaded_modular.fixture_hash_input:
+        hash_inputs.append(loaded_modular.fixture_hash_input)
     scenarios: list[FirstDateGoldenScenario] = []
     for index, file_value in enumerate(
         _list(payload["scenarioFiles"], "manifest.scenarioFiles")
@@ -218,10 +246,17 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     )
 
 
-def _manifest(payload: Mapping[str, Any]) -> FirstDateGoldenManifest:
+def _manifest(
+    payload: Mapping[str, Any],
+    *,
+    modular_context: ModularGoldenContext | None,
+) -> FirstDateGoldenManifest:
     schema = _text(payload["scenarioSchemaVersion"], "manifest.scenarioSchemaVersion")
     if schema not in SUPPORTED_FIRST_DATE_GOLDEN_SCENARIO_SCHEMA_VERSIONS:
         _fail(f"unsupported first-date Golden schema: {schema}")
+    status = _text(payload["status"], "manifest.status")
+    if modular_context is not None and status != "DRAFT_PRODUCT_CANDIDATE":
+        _fail("modular first-date Golden must remain DRAFT_PRODUCT_CANDIDATE")
     expected_raw = _object(payload["expectedOutcomes"], "manifest.expectedOutcomes")
     try:
         expected_outcomes = tuple(
@@ -233,7 +268,7 @@ def _manifest(payload: Mapping[str, Any]) -> FirstDateGoldenManifest:
     return FirstDateGoldenManifest(
         dataset_id=_text(payload["datasetId"], "manifest.datasetId"),
         version=_text(payload["version"], "manifest.version"),
-        status=_text(payload["status"], "manifest.status"),
+        status=status,
         scenario_schema_version=schema,
         persona_revision=_text(payload["personaRevision"], "manifest.personaRevision"),
         persona_note=_text(payload["personaNote"], "manifest.personaNote"),
@@ -249,6 +284,7 @@ def _manifest(payload: Mapping[str, Any]) -> FirstDateGoldenManifest:
         expected_outcomes=expected_outcomes,
         scenario_files=_text_tuple(payload["scenarioFiles"], "manifest.scenarioFiles"),
         created_at=_text(payload["createdAt"], "manifest.createdAt"),
+        modular_context=modular_context,
     )
 
 

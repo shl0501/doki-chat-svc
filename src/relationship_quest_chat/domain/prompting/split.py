@@ -254,6 +254,14 @@ class SplitPromptCompiler:
         some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
         assessor_vocabulary: str = "v2",
         writer_register: str = "v1",
+        # 2026-08-12 assessor vendor A/B seam (assessor-vendor-ab design): the model
+        # config `compile_assessment` stamps onto every compiled assessment prompt
+        # when its own `model_config_version` argument is left at its `None` default.
+        # `application/split_generation.py`'s `assess_turn` always calls
+        # `compile_assessment` without that argument, so this ctor knob is the single
+        # source of truth an operator overrides to route the ASSESSOR role at a
+        # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.
+        assessor_model_config_version: str = ASSESSOR_MODEL_CONFIG_VERSION,
     ) -> None:
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
@@ -299,6 +307,19 @@ class SplitPromptCompiler:
         # knob existed — legacy writer branches and every assessment compile path
         # never read this one.
         self._writer_register = writer_register
+        # 2026-08-12 assessor vendor A/B seam: `compile_assessment` falls back to this
+        # when its own `model_config_version` argument is left at `None` (the default
+        # every real call site — including `assess_turn` — uses). Both the legacy and
+        # r5/modular assessment compile paths read it, since the pipeline builds the
+        # assessor's provider client from the same override string (single source of
+        # truth in the CLI handler).
+        self._assessor_model_config_version = assessor_model_config_version
+
+    @property
+    def assessor_vocabulary(self) -> str:
+        """Return the wire vocabulary selected for modular assessor prompts."""
+
+        return self._assessor_vocabulary
 
     def compile_dialogue(
         self,
@@ -387,9 +408,19 @@ class SplitPromptCompiler:
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract = _DEFAULT_CONTRACT,
         assets: ChapterPromptAssets | None = None,
-        model_config_version: str = ASSESSOR_MODEL_CONFIG_VERSION,
+        model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ) -> SplitCompiledPrompt:
+        # `None` (every real call site's default, including `assess_turn` — see
+        # `application/split_generation.py:336-343`, which is never touched) falls
+        # back to the instance's `assessor_model_config_version` ctor knob so a single
+        # per-run override (Task 3, assessor-vendor-ab) can be set once at compiler
+        # construction instead of threaded through every call site.
+        resolved_model_config_version = (
+            model_config_version
+            if model_config_version is not None
+            else self._assessor_model_config_version
+        )
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
@@ -400,7 +431,7 @@ class SplitPromptCompiler:
                 prompt_input=prompt_input,
                 contract=contract,
                 assets=chapter_assets,
-                model_config_version=model_config_version,
+                model_config_version=resolved_model_config_version,
                 carryover_policy=carryover_policy,
             )
         _validate_legacy_context(
@@ -486,7 +517,7 @@ class SplitPromptCompiler:
             prompt_version=assessor_prompt_version,
             response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
             response_schema=response_schema,
-            model_config_version=model_config_version,
+            model_config_version=resolved_model_config_version,
         )
 
     def compile_final_dialogue(

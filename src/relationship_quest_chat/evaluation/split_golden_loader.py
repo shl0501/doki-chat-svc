@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 from relationship_quest_chat.application.split_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
+from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     CoreChapterTemplate,
@@ -46,6 +47,12 @@ from relationship_quest_chat.evaluation.golden_conversation import (
     validate_conversation_turns,
 )
 from relationship_quest_chat.evaluation.models import GoldenSplit
+from relationship_quest_chat.evaluation.modular_golden import (
+    MODULAR_GOLDEN_MANIFEST_FIELDS,
+    ModularGoldenContext,
+    is_modular_golden_manifest,
+    load_modular_golden_context,
+)
 from relationship_quest_chat.evaluation.split_golden_models import (
     SplitGoldenDatasetSnapshot,
     SplitGoldenExpectation,
@@ -142,9 +149,30 @@ class SplitGoldenDatasetLoader:
         manifest_path = directory / "manifest.json"
         manifest_raw = manifest_path.read_bytes()
         payload = self._object(json.loads(manifest_raw), "manifest")
-        self._exact_fields(payload, _MANIFEST_FIELDS, "manifest")
-        manifest = self._manifest(payload)
+        modular = is_modular_golden_manifest(payload)
+        expected_fields = (
+            _MANIFEST_FIELDS | MODULAR_GOLDEN_MANIFEST_FIELDS
+            if modular
+            else _MANIFEST_FIELDS
+        )
+        self._exact_fields(payload, expected_fields, "manifest")
+        loaded_modular = (
+            load_modular_golden_context(
+                payload,
+                directory=directory,
+                contract=first_meeting_contract(),
+                error_type=SplitGoldenDatasetError,
+            )
+            if modular
+            else None
+        )
+        manifest = self._manifest(
+            payload,
+            modular_context=(loaded_modular.context if loaded_modular else None),
+        )
         hash_inputs = [("manifest.json", manifest_raw)]
+        if loaded_modular and loaded_modular.fixture_hash_input:
+            hash_inputs.append(loaded_modular.fixture_hash_input)
         scenarios: list[SplitGoldenScenario] = []
         for index, file_value in enumerate(
             self._list(payload["scenarioFiles"], "manifest.scenarioFiles")
@@ -173,10 +201,17 @@ class SplitGoldenDatasetLoader:
             scenarios=tuple(scenarios),
         )
 
-    def _manifest(self, payload: Mapping[str, Any]) -> SplitGoldenManifest:
+    def _manifest(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        modular_context: ModularGoldenContext | None,
+    ) -> SplitGoldenManifest:
         status = self._text(payload["status"], "manifest.status")
         if status not in {"DRAFT_PRODUCT_CANDIDATE", "APPROVED_PRODUCT"}:
             self._fail(f"unsupported split Golden status: {status}")
+        if modular_context is not None and status != "DRAFT_PRODUCT_CANDIDATE":
+            self._fail("modular split Golden must remain DRAFT_PRODUCT_CANDIDATE")
         schema = self._text(
             payload["scenarioSchemaVersion"], "manifest.scenarioSchemaVersion"
         )
@@ -188,22 +223,33 @@ class SplitGoldenDatasetLoader:
         model_versions = self._role_map(
             payload["modelConfigVersions"], "manifest.modelConfigVersions"
         )
-        expected_prompts = {
-            "DIALOGUE": DIALOGUE_PROMPT_VERSION,
-            "ASSESSOR": DEFAULT_ASSESSOR_PROMPT_VERSION,
-            "FINAL_DIALOGUE": FINAL_DIALOGUE_PROMPT_VERSION,
-        }
-        expected_models = {
-            "DIALOGUE": DIALOGUE_MODEL_CONFIG_VERSION,
-            "ASSESSOR": ASSESSOR_MODEL_CONFIG_VERSION,
-            "FINAL_DIALOGUE": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-        }
+        expected_prompts = (
+            dict(modular_context.prompt_versions)
+            if modular_context
+            else {
+                "DIALOGUE": DIALOGUE_PROMPT_VERSION,
+                "ASSESSOR": DEFAULT_ASSESSOR_PROMPT_VERSION,
+                "FINAL_DIALOGUE": FINAL_DIALOGUE_PROMPT_VERSION,
+            }
+        )
+        expected_models = (
+            dict(modular_context.model_config_versions)
+            if modular_context
+            else {
+                "DIALOGUE": DIALOGUE_MODEL_CONFIG_VERSION,
+                "ASSESSOR": ASSESSOR_MODEL_CONFIG_VERSION,
+                "FINAL_DIALOGUE": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+            }
+        )
         if prompt_versions != expected_prompts:
             self._fail("manifest prompt versions differ from split compiler")
         if model_versions != expected_models:
             self._fail("manifest model configs differ from split compiler")
+        persona_revision = (
+            modular_context.persona_revision if modular_context else SPLIT_PERSONA_REVISION
+        )
         pinned = {
-            "personaRevision": SPLIT_PERSONA_REVISION,
+            "personaRevision": persona_revision,
             "runtimeContractVersion": SPLIT_RUNTIME_CONTRACT_VERSION,
             "proposalRouterVersion": FINAL_PROPOSAL_ROUTER_VERSION,
             "settlementRuleSetVersion": FINAL_SETTLEMENT_RULE_SET_VERSION,
@@ -232,7 +278,7 @@ class SplitGoldenDatasetLoader:
             version=self._text(payload["version"], "manifest.version"),
             status=status,
             scenario_schema_version=schema,
-            persona_revision=SPLIT_PERSONA_REVISION,
+            persona_revision=persona_revision,
             runtime_contract_version=SPLIT_RUNTIME_CONTRACT_VERSION,
             prompt_versions=tuple(sorted(prompt_versions.items())),
             model_config_versions=tuple(sorted(model_versions.items())),
@@ -250,6 +296,7 @@ class SplitGoldenDatasetLoader:
             objective_event_rule_set_version=OBJECTIVE_EVENT_RULE_SET_VERSION,
             expected_outcomes=expected_outcomes,
             created_at=self._text(payload["createdAt"], "manifest.createdAt"),
+            modular_context=modular_context,
         )
 
     def _scenario(

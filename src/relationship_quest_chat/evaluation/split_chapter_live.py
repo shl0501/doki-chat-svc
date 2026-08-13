@@ -55,17 +55,20 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_chat.evaluation.response_contract_scoring import (
+    response_contract_digest,
+)
 from relationship_quest_chat.evaluation.split_golden_models import (
     SplitGoldenDatasetSnapshot,
     SplitGoldenScenario,
 )
 from relationship_quest_chat.evaluation.timing import timing_distribution
 
-# Run schema v2 permits the optional per-turn `responseContract`, so v1-dataset turn and
-# review/trace payload shapes stay unchanged. The runner version changes because v2
-# datasets now record that contract in result and review/trace payloads.
+# Run schema v2 permits optional per-turn evaluation/provenance fields. Runner v4 adds
+# the provider, model and response ID for every generation attempt; it does not change
+# the authored Golden schema or the production dialogue contract.
 SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION = "split-chapter-live-evaluation-run-v2"
-SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v3"
+SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -768,6 +771,9 @@ class SplitChapterLiveEvaluationRunner:
                             "promptVersion": generated.compiled_prompt.prompt_version,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
                             "attemptCount": generated.attempt_count,
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                             "timeToFirstTokenMs": (generated.completion.time_to_first_token_ms),
                         },
                     )
@@ -832,6 +838,9 @@ class SplitChapterLiveEvaluationRunner:
                         metadata={
                             "attemptCount": generated.attempt_count,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                         },
                     )
                     gateway.set_current_trace_io(
@@ -927,6 +936,9 @@ class SplitChapterLiveEvaluationRunner:
                         metadata={
                             "attemptCount": generated.attempt_count,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                         },
                     )
         return generated, trace_context
@@ -1100,7 +1112,11 @@ class SplitChapterLiveEvaluationRunner:
                     else None
                 ),
                 "expectedOutcome": scenario.expectation.outcome.value,
-                "terminalTurn": scenario.expectation.terminal_turn,
+                "terminalTurn": getattr(
+                    scenario.expectation,
+                    "terminal_turn",
+                    len(scenario.turns),
+                ),
             },
             "runtime": self._runtime_config(),
             "persona": {
@@ -1210,45 +1226,58 @@ def _evaluate_split_expectation(
 
 
 def _generated_dialogue_dict(generated: GeneratedDialogue) -> dict[str, Any]:
-    return {
-        "promptVersion": generated.compiled_prompt.prompt_version,
-        "promptHash": generated.compiled_prompt.prompt_hash,
-        "modelConfigVersion": generated.compiled_prompt.model_config_version,
-        "attemptCount": generated.attempt_count,
-        "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
-    }
+    return _generated_provenance_dict(generated)
 
 
 def _generated_assessment_dict(generated: GeneratedAssessment) -> dict[str, Any]:
     return {
-        "promptVersion": generated.compiled_prompt.prompt_version,
-        "promptHash": generated.compiled_prompt.prompt_hash,
-        "modelConfigVersion": generated.compiled_prompt.model_config_version,
-        "attemptCount": generated.attempt_count,
-        "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
+        **_generated_provenance_dict(generated),
         "value": _assessment_dict(generated.assessment),
     }
 
 
 def _generated_final_dict(generated: GeneratedFinalDialogue) -> dict[str, Any]:
+    return _generated_provenance_dict(generated)
+
+
+def _generated_provenance_dict(
+    generated: GeneratedDialogue | GeneratedAssessment | GeneratedFinalDialogue,
+) -> dict[str, Any]:
+    completion = generated.completion
     return {
         "promptVersion": generated.compiled_prompt.prompt_version,
         "promptHash": generated.compiled_prompt.prompt_hash,
         "modelConfigVersion": generated.compiled_prompt.model_config_version,
         "attemptCount": generated.attempt_count,
         "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
+        "attemptPromptHashes": list(generated.attempt_prompt_hashes),
+        "attemptValidationCodes": [
+            list(codes) for codes in generated.attempt_validation_codes
+        ],
+        "attemptValidationDetails": [
+            [
+                {"code": code, "path": path, "message": message}
+                for code, path, message in details
+            ]
+            for details in generated.attempt_validation_details
+        ],
+        "attemptPayloads": list(generated.attempt_payloads),
+        "provider": completion.provider,
+        "model": completion.model,
+        "responseId": completion.response_id,
+        "completionAttempts": [
+            {
+                "attemptNo": index,
+                "provider": attempt.provider,
+                "model": attempt.model,
+                "responseId": attempt.response_id,
+            }
+            for index, attempt in enumerate(generated.completions, start=1)
+        ],
+        "streamed": completion.streamed,
+        "timeToFirstTokenMs": completion.time_to_first_token_ms,
+        "providerLatencyMs": completion.provider_latency_ms,
+        "usage": completion.usage,
     }
 
 
@@ -1323,6 +1352,7 @@ def _add_response_contract(
 ) -> None:
     if contract is not None:
         target["responseContract"] = response_contract_dict(contract)
+        target["responseContractDigest"] = response_contract_digest(contract)
 
 
 def _turn_observation_input(

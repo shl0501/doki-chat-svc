@@ -166,7 +166,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
     assert outcome.run_config["schemaVersion"] == SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION
     assert outcome.run_config["runnerVersion"] == SPLIT_CHAPTER_LIVE_RUNNER_VERSION
     assert SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION.endswith("run-v2")
-    assert SPLIT_CHAPTER_LIVE_RUNNER_VERSION.endswith("runner-v3")
+    assert SPLIT_CHAPTER_LIVE_RUNNER_VERSION.endswith("runner-v4")
     assert outcome.summary["goldenStatus"] == "PASS"
     assert outcome.summary["actualOutcome"] == "HOLD"
     assert outcome.summary["requiredCharacterAct"] == "DEFER"
@@ -178,6 +178,27 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         "finalDialogue": 1,
         "totalAttempts": 3,
     }
+    dialogue_provenance = outcome.turn_results[0]["dialogueGeneration"]
+    assert dialogue_provenance["provider"] == "stub"
+    assert dialogue_provenance["model"] == "stub-writer-v1"
+    assert dialogue_provenance["responseId"] is None
+    assert dialogue_provenance["completionAttempts"] == [
+        {
+            "attemptNo": 1,
+            "provider": "stub",
+            "model": "stub-writer-v1",
+            "responseId": None,
+        }
+    ]
+    assert dialogue_provenance["attemptPromptHashes"] == [dialogue_provenance["promptHash"]]
+    assert dialogue_provenance["attemptValidationCodes"] == [[]]
+    assert dialogue_provenance["attemptValidationDetails"] == [[]]
+    assert dialogue_provenance["attemptPayloads"] == [
+        {
+            "schemaVersion": "character-dialogue-v1",
+            "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요.",
+        }
+    ]
     assert [request.operation_name for request in dialogue_client.requests] == [
         "generate-character-dialogue"
     ]
@@ -411,11 +432,10 @@ def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
     assert contracts[1]["referenceMessage"] not in final_prompt
 
     assert [result["responseContract"] for result in outcome.turn_results] == contracts
+    assert all(result["responseContractDigest"] for result in outcome.turn_results)
     persisted_results = [
         json.loads(line)
-        for line in (tmp_path / "split-v2-live" / "turn-results.jsonl")
-        .read_text()
-        .splitlines()
+        for line in (tmp_path / "split-v2-live" / "turn-results.jsonl").read_text().splitlines()
     ]
     assert [result["responseContract"] for result in persisted_results] == contracts
 
@@ -431,15 +451,13 @@ def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
     )
     assert turn_observation["input"]["responseContract"] == contracts[0]
     assert final_observation["input"]["responseContract"] == contracts[1]
+    assert turn_observation["input"]["responseContractDigest"]
+    assert final_observation["input"]["responseContractDigest"]
 
     review_update = next(
-        update
-        for update in langfuse.trace_io_updates
-        if "transcript" in update["output"]
+        update for update in langfuse.trace_io_updates if "transcript" in update["output"]
     )
-    assert [
-        turn["responseContract"] for turn in review_update["output"]["transcript"]
-    ] == contracts
+    assert [turn["responseContract"] for turn in review_update["output"]["transcript"]] == contracts
 
 
 def test_split_runner_records_final_relationship_state_without_user_proposal(

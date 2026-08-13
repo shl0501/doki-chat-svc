@@ -11,8 +11,9 @@ CHAPTER_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golde
 SPLIT_CHAPTER_DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
 )
-FIRST_DATE_DATASET_DIR = (
-    PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
+FIRST_DATE_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
+CAUSAL_CHALLENGE_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "character-chat-causal-challenge-v1.0.0"
 )
 
 
@@ -155,6 +156,45 @@ def test_validate_split_chapter_dataset_reports_role_pins(capsys) -> None:
         "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",
         "FINAL_DIALOGUE": "final-dialogue-gemini-3-6-flash-minimal-v1",
     }
+
+
+def test_causal_challenge_cli_validates_complete_atomic_coverage(capsys) -> None:
+    exit_code = main(["validate-causal-challenge", "--dataset", str(CAUSAL_CHALLENGE_DIR)])
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["familyCount"] == 10
+    assert output["scenarioCount"] == 30
+    assert output["turnCount"] == output["responseContractCount"]
+    assert output["currentRouterMismatchCount"] == 1
+    assert output["currentRouterMismatches"][0]["scenarioId"] == ("cc_ch1_route_surface_01c")
+
+
+def test_run_causal_challenge_defaults_to_cost_free_family_dry_run(tmp_path: Path, capsys) -> None:
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-causal-challenge",
+            "--dataset",
+            str(CAUSAL_CHALLENGE_DIR),
+            "--family-id",
+            "ch1_route_surface_01",
+            "--repetitions",
+            "2",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["runStatus"] == "DRY_RUN"
+    assert output["scenarioCount"] == 3
+    assert output["repetitions"] == 2
+    assert output["judgeModel"]["provider"] == "openai"
+    assert output["productionRouterMismatchCount"] == 1
+    assert not output_dir.exists()
 
 
 def test_run_split_chapter_live_reports_three_role_call_budget_without_execution(

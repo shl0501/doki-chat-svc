@@ -112,47 +112,104 @@ class SplitOutputInvalidAfterRepair(RuntimeError):
         super().__init__(self.code)
 
 
+def split_repair_messages(
+    *,
+    base_messages: tuple[ChatMessage, ...],
+    invalid_payload: object,
+    validation_details: tuple[tuple[str, str, str], ...],
+) -> tuple[ChatMessage, ...]:
+    """Build the one canonical provider repair prompt from auditable details."""
+
+    invalid_payload_text = json.dumps(
+        invalid_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    codes = tuple(code for code, _, _ in validation_details)
+    violation_details = "; ".join(
+        f"{path}: {message}" for _, path, message in validation_details
+    )
+    return (
+        *base_messages,
+        ChatMessage(ChatRole.ASSISTANT, invalid_payload_text),
+        ChatMessage(
+            ChatRole.USER,
+            "[ONE_SHOT_OUTPUT_REPAIR]\n"
+            f"직전 출력의 위반 코드는 {', '.join(codes)}다. "
+            f"위반 위치와 원인: {violation_details}. "
+            "같은 잘못된 조합을 반복하지 말고, 앞서 받은 역할·장면·출력 계약을 "
+            "유지하며 같은 입력에 대해 허용된 필드만 다시 반환한다. 내부 판정이나 "
+            "수치를 새로 만들지 않는다.",
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class GeneratedDialogue:
     dialogue: str
     compiled_prompt: SplitCompiledPrompt
-    completion: StructuredAuthorCompletion
+    completions: tuple[StructuredAuthorCompletion, ...]
     attempt_count: int
     repaired: bool
     attempt_prompt_hashes: tuple[str, ...]
     attempt_validation_codes: tuple[tuple[str, ...], ...]
+    attempt_validation_details: tuple[tuple[tuple[str, str, str], ...], ...]
+    attempt_payloads: tuple[object, ...]
+
+    @property
+    def completion(self) -> StructuredAuthorCompletion:
+        return self.completions[-1]
 
 
 @dataclass(frozen=True, slots=True)
 class GeneratedAssessment:
     assessment: TurnAssessment
     compiled_prompt: SplitCompiledPrompt
-    completion: StructuredAuthorCompletion
+    completions: tuple[StructuredAuthorCompletion, ...]
     attempt_count: int
     repaired: bool
     attempt_prompt_hashes: tuple[str, ...]
     attempt_validation_codes: tuple[tuple[str, ...], ...]
+    attempt_validation_details: tuple[tuple[tuple[str, str, str], ...], ...]
+    attempt_payloads: tuple[object, ...]
+
+    @property
+    def completion(self) -> StructuredAuthorCompletion:
+        return self.completions[-1]
 
 
 @dataclass(frozen=True, slots=True)
 class GeneratedFinalDialogue:
     dialogue: str
     compiled_prompt: SplitCompiledPrompt
-    completion: StructuredAuthorCompletion
+    completions: tuple[StructuredAuthorCompletion, ...]
     attempt_count: int
     repaired: bool
     attempt_prompt_hashes: tuple[str, ...]
     attempt_validation_codes: tuple[tuple[str, ...], ...]
+    attempt_validation_details: tuple[tuple[tuple[str, str, str], ...], ...]
+    attempt_payloads: tuple[object, ...]
+
+    @property
+    def completion(self) -> StructuredAuthorCompletion:
+        return self.completions[-1]
 
 
 @dataclass(frozen=True, slots=True)
 class _ValidatedCompletion[T]:
     value: T
-    completion: StructuredAuthorCompletion
+    completions: tuple[StructuredAuthorCompletion, ...]
     attempt_count: int
     repaired: bool
     attempt_prompt_hashes: tuple[str, ...]
     attempt_validation_codes: tuple[tuple[str, ...], ...]
+    attempt_validation_details: tuple[tuple[tuple[str, str, str], ...], ...]
+    attempt_payloads: tuple[object, ...]
+
+    @property
+    def completion(self) -> StructuredAuthorCompletion:
+        return self.completions[-1]
 
 
 T = TypeVar("T")
@@ -233,6 +290,24 @@ class SplitModelPipeline:
 
         return self._assets
 
+    @property
+    def role_clients(
+        self,
+    ) -> tuple[tuple[str, StructuredAuthorClient], ...]:
+        return (
+            ("DIALOGUE", self._dialogue_client),
+            ("ASSESSOR", self._assessor_client),
+            ("FINAL_DIALOGUE", self._final_dialogue_client),
+        )
+
+    @property
+    def assessor_vocabulary(self) -> str:
+        return self._prompt_compiler.assessor_vocabulary
+
+    @property
+    def assessment_rule_set_version(self) -> str:
+        return self._assessment_validator.relationship_rule_set_version
+
     def generate_dialogue(
         self,
         *,
@@ -306,11 +381,13 @@ class SplitModelPipeline:
         return GeneratedDialogue(
             dialogue=result.value,
             compiled_prompt=compiled,
-            completion=result.completion,
+            completions=result.completions,
             attempt_count=result.attempt_count,
             repaired=result.repaired,
             attempt_prompt_hashes=result.attempt_prompt_hashes,
             attempt_validation_codes=result.attempt_validation_codes,
+            attempt_validation_details=result.attempt_validation_details,
+            attempt_payloads=result.attempt_payloads,
         )
 
     def assess_turn(
@@ -359,11 +436,13 @@ class SplitModelPipeline:
         return GeneratedAssessment(
             assessment=result.value,
             compiled_prompt=compiled,
-            completion=result.completion,
+            completions=result.completions,
             attempt_count=result.attempt_count,
             repaired=result.repaired,
             attempt_prompt_hashes=result.attempt_prompt_hashes,
             attempt_validation_codes=result.attempt_validation_codes,
+            attempt_validation_details=result.attempt_validation_details,
+            attempt_payloads=result.attempt_payloads,
         )
 
     def generate_final_dialogue(
@@ -412,11 +491,13 @@ class SplitModelPipeline:
         return GeneratedFinalDialogue(
             dialogue=result.value,
             compiled_prompt=compiled,
-            completion=result.completion,
+            completions=result.completions,
             attempt_count=result.attempt_count,
             repaired=result.repaired,
             attempt_prompt_hashes=result.attempt_prompt_hashes,
             attempt_validation_codes=result.attempt_validation_codes,
+            attempt_validation_details=result.attempt_validation_details,
+            attempt_payloads=result.attempt_payloads,
         )
 
     def _resolve_call_context(
@@ -484,27 +565,13 @@ class SplitModelPipeline:
         try:
             value = validator(first.payload)
         except SplitOutputValidationError as first_error:
-            invalid_payload = json.dumps(
-                first.payload,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
+            validation_details = tuple(
+                (issue.code, issue.path, issue.message) for issue in first_error.issues
             )
-            violation_details = "; ".join(
-                f"{issue.path}: {issue.message}" for issue in first_error.issues
-            )
-            repair_messages = (
-                *compiled.messages,
-                ChatMessage(ChatRole.ASSISTANT, invalid_payload),
-                ChatMessage(
-                    ChatRole.USER,
-                    "[ONE_SHOT_OUTPUT_REPAIR]\n"
-                    f"직전 출력의 위반 코드는 {', '.join(first_error.codes)}다. "
-                    f"위반 위치와 원인: {violation_details}. "
-                    "같은 잘못된 조합을 반복하지 말고, 앞서 받은 역할·장면·출력 계약을 "
-                    "유지하며 같은 입력에 대해 허용된 필드만 다시 반환한다. 내부 판정이나 "
-                    "수치를 새로 만들지 않는다.",
-                ),
+            repair_messages = split_repair_messages(
+                base_messages=compiled.messages,
+                invalid_payload=first.payload,
+                validation_details=validation_details,
             )
             second = client.complete_structured(
                 _request(
@@ -523,7 +590,7 @@ class SplitModelPipeline:
                 ) from second_error
             return _ValidatedCompletion(
                 value=value,
-                completion=second,
+                completions=(first, second),
                 attempt_count=2,
                 repaired=True,
                 attempt_prompt_hashes=(
@@ -531,14 +598,18 @@ class SplitModelPipeline:
                     hash_messages(repair_messages),
                 ),
                 attempt_validation_codes=(first_error.codes, ()),
+                attempt_validation_details=(validation_details, ()),
+                attempt_payloads=(first.payload, second.payload),
             )
         return _ValidatedCompletion(
             value=value,
-            completion=first,
+            completions=(first,),
             attempt_count=1,
             repaired=False,
             attempt_prompt_hashes=(compiled.prompt_hash,),
             attempt_validation_codes=((),),
+            attempt_validation_details=((),),
+            attempt_payloads=(first.payload,),
         )
 
 

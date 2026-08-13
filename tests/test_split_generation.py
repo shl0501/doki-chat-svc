@@ -49,9 +49,7 @@ class RejectingDialogueVerifier:
 
 
 def _persona():
-    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r4"
-    )
+    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve("han-seoyun-musical-r4")
 
 
 def _r5_persona() -> PersonaSpecV5:
@@ -151,7 +149,18 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
 
     assert generated.dialogue.startswith("저는 배우마다")
     assert generated.repaired is True
+    assert len(generated.completions) == 2
+    assert generated.completion is generated.completions[-1]
     assert generated.attempt_count == 2
+    assert generated.attempt_payloads == tuple(
+        completion.payload for completion in generated.completions
+    )
+    assert generated.attempt_validation_details[0]
+    assert (
+        tuple(item[0] for item in generated.attempt_validation_details[0])
+        == (generated.attempt_validation_codes[0])
+    )
+    assert generated.attempt_validation_details[1] == ()
     assert generated.completion.time_to_first_token_ms == 250
     assert client.requests[0].operation_name == "generate-character-dialogue"
     assert client.requests[1].operation_name == "generate-character-dialogue.repair"
@@ -287,9 +296,7 @@ def test_assessment_pipeline_uses_independent_contract() -> None:
     assert generated.assessment.meaningful is True
     assert generated.attempt_count == 1
     assert client.requests[0].operation_name == "assess-character-turn"
-    assert client.requests[0].model_config_version == (
-        "assessor-gemini-3-6-flash-low-v1"
-    )
+    assert client.requests[0].model_config_version == ("assessor-gemini-3-6-flash-low-v1")
 
 
 def test_final_pipeline_pins_engine_act_in_schema_and_validation() -> None:
@@ -563,9 +570,7 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
         contract=contract,
-        r5_context=_r5_context(
-            profile_revision="han-seoyun-first-meeting-r1"
-        ),
+        r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
     )
 
     generated = pipeline.generate_dialogue(
@@ -783,9 +788,7 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
         "topicEventCandidates": [],
         "meaningful": True,
     }
-    client = StubStructuredAuthorClient(
-        [past_only_assessment, past_only_assessment]
-    )
+    client = StubStructuredAuthorClient([past_only_assessment, past_only_assessment])
     pipeline = SplitModelPipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=client,
@@ -853,9 +856,7 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
             user_proposal="저도 좋아하는 마음이 있어요. 서윤 씨도 그런가요?",
             outcome=ChapterOutcome.PASS,
             required_character_act=ObjectiveAct.ACCEPT,
-            response_context=(
-                "보호적 거리 조절 loop가 있어도 확정된 ACCEPT 행동을 뒤집지 않는다."
-            ),
+            response_context=("보호적 거리 조절 loop가 있어도 확정된 ACCEPT 행동을 뒤집지 않는다."),
             prior_chapter_transcripts=(_ch1_archive(),),
         ),
     )
