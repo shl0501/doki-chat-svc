@@ -48,11 +48,15 @@ export function ChatPage() {
   const [debugOpen, setDebugOpen] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
   const bootingRef = useRef(false);
+  // Retry of the same send must reuse this key — a new UUID per click is what
+  // disabled the server's clientMessageId idempotency.
+  const pendingClientMessageId = useRef<string | null>(null);
 
   const boot = useCallback(async () => {
     if (!characterId || !routeChapterId) return;
     if (bootingRef.current) return;
     bootingRef.current = true;
+    pendingClientMessageId.current = null;
     setError(null);
     setRunId(null);
     setMessages([]);
@@ -103,11 +107,15 @@ export function ChatPage() {
     setSending(true);
     setError(null);
     setMessages((m) => [...m, { role: "user", text }]);
-    const body = { userMessage: text, clientMessageId: crypto.randomUUID() };
+    const clientMessageId =
+      pendingClientMessageId.current ?? crypto.randomUUID();
+    pendingClientMessageId.current = clientMessageId;
+    const body = { userMessage: text, clientMessageId };
     setLastReq(body);
     const t0 = performance.now();
     try {
       const res = await sendMessage(runId, body);
+      pendingClientMessageId.current = null;
       setLatency(Math.round(performance.now() - t0));
       setLastRes(res);
       // Reconcile from the server's canonical transcript instead of appending
