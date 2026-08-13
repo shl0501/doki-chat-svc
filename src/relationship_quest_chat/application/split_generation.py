@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TypeVar
@@ -8,6 +9,7 @@ from typing import TypeVar
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
+    TerminalActionType,
     first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
@@ -196,6 +198,29 @@ class GeneratedFinalDialogue:
         return self.completions[-1]
 
 
+USER_FINAL_MESSAGE_SCHEMA_VERSION = "user-final-message-v1"
+USER_FINAL_MESSAGE_JSON_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["schemaVersion", "message"],
+    "properties": {
+        "schemaVersion": {"const": USER_FINAL_MESSAGE_SCHEMA_VERSION},
+        "message": {"type": "string", "minLength": 1, "maxLength": 240},
+    },
+}
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedUserFinalMessage:
+    message: str
+    completions: tuple[StructuredAuthorCompletion, ...]
+    repaired: bool
+
+    @property
+    def completion(self) -> StructuredAuthorCompletion:
+        return self.completions[-1]
+
+
 @dataclass(frozen=True, slots=True)
 class _ValidatedCompletion[T]:
     value: T
@@ -315,6 +340,7 @@ class SplitModelPipeline:
         prompt_input: DialoguePromptInput,
         beat_variant: str | None = None,
         todays_activity: ActivityCandidate | None = None,
+        on_sentence: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
         (
             resolved_persona,
@@ -372,12 +398,37 @@ class SplitModelPipeline:
                 )
             return dialogue
 
+        def _stream_prefix_is_safe(dialogue: str) -> bool:
+            try:
+                self._dialogue_validator.validate(
+                    {
+                        "schemaVersion": "character-dialogue-v1",
+                        "dialogue": dialogue,
+                    },
+                    required_speech_level=speech_level,
+                    forbid_final_proposal=beat_variant is None,
+                    future_signal_required=(
+                        self._contract.dialogue_policy_id != "first-meeting-v1"
+                    ),
+                )
+            except ValueError:
+                return False
+            return True
+
+        stream = (
+            _DialogueSentenceStream(on_sentence, is_safe_prefix=_stream_prefix_is_safe)
+            if on_sentence is not None
+            else None
+        )
         result = self._complete_with_repair(
             client=self._dialogue_client,
             compiled=compiled,
             operation_name="generate-character-dialogue",
             validator=_validate,
+            on_text_delta=stream.feed if stream is not None else None,
         )
+        if stream is not None:
+            stream.finish(result.value)
         return GeneratedDialogue(
             dialogue=result.value,
             compiled_prompt=compiled,
@@ -388,6 +439,96 @@ class SplitModelPipeline:
             attempt_validation_codes=result.attempt_validation_codes,
             attempt_validation_details=result.attempt_validation_details,
             attempt_payloads=result.attempt_payloads,
+        )
+
+    def generate_user_final_message(
+        self,
+        *,
+        history: tuple[ChatMessage, ...],
+        terminal_action: TerminalActionType,
+        character_display_name: str,
+        activity_display_name: str | None = None,
+    ) -> GeneratedUserFinalMessage:
+        """Write the player's one-click terminal utterance without deciding its outcome.
+
+        The button is the authoritative terminal command. This writer only gives that
+        command a natural first-person surface form matching the player's recent register;
+        it never reads relationship scores and its output is never assessed for readiness.
+        """
+
+        action_instruction = _terminal_action_instruction(
+            terminal_action,
+            character_display_name=character_display_name,
+            activity_display_name=activity_display_name,
+        )
+        transcript = [message.as_dict() for message in history]
+        messages = (
+            ChatMessage(
+                ChatRole.SYSTEM,
+                "당신은 연애 게임에서 플레이어가 누른 최종 행동 버튼을 자연스러운 한국어 "
+                "한마디로 대필한다. 이전 플레이어 발화의 존댓말/반말과 말투를 따르되, "
+                "캐릭터의 답변·행동 지문·설명·따옴표·마크다운은 쓰지 않는다. 결과가 성공할지 "
+                "예측하거나 관계 수치를 언급하지 않는다. 한두 문장, 120자 이내로 쓴다.",
+            ),
+            ChatMessage(
+                ChatRole.USER,
+                "[FINAL_ACTION]\n"
+                f"상대 이름: {character_display_name}\n"
+                f"반드시 표현할 행동: {action_instruction}\n"
+                "대화 기록(JSON): "
+                + json.dumps(transcript, ensure_ascii=False, separators=(",", ":")),
+            ),
+        )
+        first = self._dialogue_client.complete_structured(
+            StructuredAuthorRequest(
+                messages=messages,
+                response_schema_version=USER_FINAL_MESSAGE_SCHEMA_VERSION,
+                response_schema=USER_FINAL_MESSAGE_JSON_SCHEMA,
+                model_config_version=self._prompt_compiler.dialogue_model_config_version,
+                operation_name="generate-user-final-message",
+            )
+        )
+        try:
+            message = _validate_user_final_message(first.payload)
+        except ValueError:
+            repair_messages = (
+                *messages,
+                ChatMessage(
+                    ChatRole.ASSISTANT,
+                    json.dumps(first.payload, ensure_ascii=False, separators=(",", ":")),
+                ),
+                ChatMessage(
+                    ChatRole.USER,
+                    "직전 출력은 최종 행동 대필 계약을 위반했다. 다른 행동이나 캐릭터 답변을 "
+                    "추가하지 말고, 지정된 행동을 플레이어의 한두 문장으로만 다시 출력한다.",
+                ),
+            )
+            second = self._dialogue_client.complete_structured(
+                StructuredAuthorRequest(
+                    messages=repair_messages,
+                    response_schema_version=USER_FINAL_MESSAGE_SCHEMA_VERSION,
+                    response_schema=USER_FINAL_MESSAGE_JSON_SCHEMA,
+                    model_config_version=self._prompt_compiler.dialogue_model_config_version,
+                    operation_name="generate-user-final-message.repair",
+                )
+            )
+            try:
+                message = _validate_user_final_message(second.payload)
+            except ValueError as exc:
+                raise SplitOutputInvalidAfterRepair(
+                    operation_name="generate-user-final-message",
+                    first_codes=("USER_FINAL_MESSAGE_INVALID",),
+                    second_codes=("USER_FINAL_MESSAGE_INVALID",),
+                ) from exc
+            return GeneratedUserFinalMessage(
+                message=message,
+                completions=(first, second),
+                repaired=True,
+            )
+        return GeneratedUserFinalMessage(
+            message=message,
+            completions=(first,),
+            repaired=False,
         )
 
     def assess_turn(
@@ -554,13 +695,18 @@ class SplitModelPipeline:
         compiled: SplitCompiledPrompt,
         operation_name: str,
         validator: Callable[[object], T],
+        on_text_delta: Callable[[str], None] | None = None,
     ) -> _ValidatedCompletion[T]:
-        first = client.complete_structured(
-            _request(
-                compiled=compiled,
-                messages=compiled.messages,
-                operation_name=operation_name,
-            )
+        request = _request(
+            compiled=compiled,
+            messages=compiled.messages,
+            operation_name=operation_name,
+        )
+        stream_completion = getattr(client, "complete_structured_stream", None)
+        first = (
+            stream_completion(request, on_text_delta)
+            if on_text_delta is not None and callable(stream_completion)
+            else client.complete_structured(request)
         )
         try:
             value = validator(first.payload)
@@ -611,6 +757,136 @@ class SplitModelPipeline:
             attempt_validation_details=((),),
             attempt_payloads=(first.payload,),
         )
+
+
+def _terminal_action_instruction(
+    action: TerminalActionType,
+    *,
+    character_display_name: str,
+    activity_display_name: str | None,
+) -> str:
+    if action is TerminalActionType.USER_PROPOSE_ACTIVITY:
+        activity = activity_display_name or "뮤지컬"
+        return f"{character_display_name}에게 다음에 {activity}에 함께 가자고 명시적으로 제안한다"
+    if action is TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST:
+        return (
+            f"{character_display_name}에게 호감이 있음을 밝히고 앞으로도 계속 만나고 싶다고 말한다"
+        )
+    if action is TerminalActionType.USER_CONFESS:
+        return f"{character_display_name}을 좋아한다고 고백하고 연인이 되자고 명시적으로 말한다"
+    raise ValueError(f"unsupported terminal action: {action}")
+
+
+def _validate_user_final_message(payload: object) -> str:
+    if not isinstance(payload, dict) or frozenset(payload) != {"schemaVersion", "message"}:
+        raise ValueError("user final message root fields differ")
+    if payload["schemaVersion"] != USER_FINAL_MESSAGE_SCHEMA_VERSION:
+        raise ValueError("user final message schema version differs")
+    message = payload["message"]
+    if not isinstance(message, str):
+        raise ValueError("user final message must be text")
+    message = message.strip()
+    if not message or len(message) > 240 or "\n" in message:
+        raise ValueError("user final message must be one bounded line")
+    return message
+
+
+class _DialogueSentenceStream:
+    """Extract and emit complete dialogue sentences from partial structured JSON."""
+
+    _COMPLETE_SENTENCE = re.compile(r"^.*?[.!?…~]+(?:\s+|$)", re.DOTALL)
+
+    def __init__(
+        self,
+        emit: Callable[[str], None],
+        *,
+        is_safe_prefix: Callable[[str], bool],
+    ) -> None:
+        self._emit = emit
+        self._is_safe_prefix = is_safe_prefix
+        self._raw = ""
+        self._seen = ""
+        self._pending = ""
+        self._emitted = ""
+        self._blocked = False
+
+    def feed(self, raw_delta: str) -> None:
+        self._raw += raw_delta
+        decoded = _partial_json_string_field(self._raw, "dialogue")
+        if decoded is None or not decoded.startswith(self._seen):
+            return
+        self._pending += decoded[len(self._seen) :]
+        self._seen = decoded
+        while not self._blocked and (
+            match := self._COMPLETE_SENTENCE.match(self._pending)
+        ):
+            sentence = match.group(0)
+            self._pending = self._pending[len(sentence) :]
+            if not self._is_safe_prefix(self._emitted + sentence):
+                # Do not leak a sentence that the normal-dialogue guard would later
+                # reject. Full-output validation below still drives the one-shot repair.
+                self._blocked = True
+                return
+            self._emitted += sentence
+            self._emit(sentence)
+
+    def finish(self, canonical_dialogue: str) -> None:
+        """Flush only text consistent with the validated canonical completion."""
+
+        delivered = self._emitted
+        if not canonical_dialogue.startswith(delivered):
+            # A one-shot repair changed an already streamed prefix. The terminal
+            # turn_result remains authoritative and lets the client reconcile.
+            return
+        remainder = canonical_dialogue[len(delivered) :]
+        if remainder:
+            self._emit(remainder)
+            self._emitted += remainder
+        self._pending = ""
+        self._blocked = False
+
+
+def _partial_json_string_field(raw: str, field: str) -> str | None:
+    """Decode the available prefix of a JSON string field from an incomplete document."""
+
+    match = re.search(rf'"{re.escape(field)}"\s*:\s*"', raw)
+    if match is None:
+        return None
+    index = match.end()
+    decoded: list[str] = []
+    escapes = {
+        "\"": "\"",
+        "\\": "\\",
+        "/": "/",
+        "b": "\b",
+        "f": "\f",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+    }
+    while index < len(raw):
+        char = raw[index]
+        if char == '"':
+            break
+        if char != "\\":
+            decoded.append(char)
+            index += 1
+            continue
+        if index + 1 >= len(raw):
+            break
+        escape = raw[index + 1]
+        if escape == "u":
+            code = raw[index + 2 : index + 6]
+            if len(code) < 4 or any(value not in "0123456789abcdefABCDEF" for value in code):
+                break
+            decoded.append(chr(int(code, 16)))
+            index += 6
+            continue
+        if escape not in escapes:
+            break
+        decoded.append(escapes[escape])
+        index += 2
+    return "".join(decoded)
 
 
 def _request(

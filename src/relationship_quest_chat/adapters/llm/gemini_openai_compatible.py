@@ -66,6 +66,23 @@ class GeminiOpenAICompatibleAuthorClient:
         return self._config
 
     def complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
+        return self._complete(request, on_text_delta=None)
+
+    def complete_structured_stream(
+        self,
+        request: StructuredAuthorRequest,
+        on_text_delta: Callable[[str], None],
+    ) -> StructuredAuthorCompletion:
+        """Complete a structured request while forwarding its raw JSON deltas."""
+
+        return self._complete(request, on_text_delta=on_text_delta)
+
+    def _complete(
+        self,
+        request: StructuredAuthorRequest,
+        *,
+        on_text_delta: Callable[[str], None] | None,
+    ) -> StructuredAuthorCompletion:
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
         kwargs: dict[str, Any] = {
@@ -107,7 +124,11 @@ class GeminiOpenAICompatibleAuthorClient:
         started_ns = self._monotonic_ns()
         try:
             stream = self._client.chat.completions.create(**kwargs)
-            streamed = self._consume_stream(stream, started_ns=started_ns)
+            streamed = self._consume_stream(
+                stream,
+                started_ns=started_ns,
+                on_text_delta=on_text_delta,
+            )
         except openai.OpenAIError as error:
             error_type = type(error).__name__
             if _is_permanent(error):
@@ -145,7 +166,13 @@ class GeminiOpenAICompatibleAuthorClient:
             provider_latency_ms=streamed.provider_latency_ms,
         )
 
-    def _consume_stream(self, stream: Any, *, started_ns: int) -> _StreamedChatCompletion:
+    def _consume_stream(
+        self,
+        stream: Any,
+        *,
+        started_ns: int,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> _StreamedChatCompletion:
         content_parts: list[str] = []
         refusal_parts: list[str] = []
         finish_reason: str | None = None
@@ -183,6 +210,8 @@ class GeminiOpenAICompatibleAuthorClient:
                 if first_token_ms is None:
                     first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
                 content_parts.append(content)
+                if on_text_delta is not None:
+                    on_text_delta(content)
 
         return _StreamedChatCompletion(
             content="".join(content_parts),

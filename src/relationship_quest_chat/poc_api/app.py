@@ -17,12 +17,17 @@ Persistence is chosen by `RQC_DATABASE_URL`:
 
 from __future__ import annotations
 
+import json
 import os
+import queue
+import threading
+from collections.abc import Iterator
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
@@ -45,10 +50,28 @@ from relationship_quest_chat.ports.content_registry import (
     ContentSourceError,
 )
 
+
+def _cors_origins() -> list[str]:
+    raw = os.getenv("RQC_CORS_ORIGINS")
+    if raw is None:
+        if os.getenv("RQC_ENV") == "production":
+            raise RuntimeError(
+                "RQC_CORS_ORIGINS is required in production; wildcard origins cannot "
+                "be combined safely with OAuth session credentials"
+            )
+        return ["http://127.0.0.1:5173", "http://localhost:5173"]
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    if not origins or "*" in origins:
+        raise RuntimeError(
+            "RQC_CORS_ORIGINS must contain explicit origins when credentials are enabled"
+        )
+    return origins
+
+
 app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -145,16 +168,44 @@ class SendMessageBody(BaseModel):
     clientMessageId: str | None = None
 
 
-def _resolve_user(x_user_id: str | None) -> str:
-    """The caller's owner id for this request.
+class FinalizeRunBody(BaseModel):
+    clientActionId: str = Field(min_length=1)
 
-    Spec §2 assumes a gateway fills `X-User-Id`; the POC has none, so an absent (or
-    empty) header resolves to the single local user every pre-identity run was stored
-    under. That keeps `apps/poc-web` and every existing client working unchanged while
-    the ownership checks below are real for anyone who does send the header.
+
+class OpenChapterSessionBody(BaseModel):
+    meetingContext: str | None = None
+    carryoverFromRunId: str | None = None
+
+
+def _resolve_user(x_user_id: str | None) -> str:
+    """Resolve identity at the API boundary without storing auth sessions here.
+
+    `trusted-header` is for a gateway that authenticates the browser, strips any
+    client-supplied identity header, and injects `X-User-Id`. Local POC mode remains
+    explicit and isolated from production deployments.
     """
 
-    return x_user_id or DEFAULT_POC_USER_ID
+    default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
+    mode = os.getenv("RQC_AUTH_MODE", default_mode)
+    if mode == "trusted-header":
+        if not x_user_id or not x_user_id.strip():
+            raise HTTPException(status_code=401, detail={
+                "error": {
+                    "code": "AUTHENTICATION_REQUIRED",
+                    "message": "authenticated user identity is required",
+                    "retryable": False,
+                }
+            })
+        return x_user_id.strip()
+    if mode == "local":
+        return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_POC_USER_ID).strip()
+    raise HTTPException(status_code=500, detail={
+        "error": {
+            "code": "AUTH_MODE_INVALID",
+            "message": f"unsupported RQC_AUTH_MODE: {mode}",
+            "retryable": False,
+        }
+    })
 
 
 @app.get("/health")
@@ -258,6 +309,124 @@ def carryover_options(
         }) from exc
 
 
+@app.get("/v1/me/playthroughs")
+def list_my_playthroughs(
+    limit: int = 20,
+    cursor: str | None = None,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    try:
+        return _store.playthrough_history(
+            user_id=_resolve_user(x_user_id),
+            limit=limit,
+            cursor=cursor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": "BAD_CURSOR",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
+
+
+@app.get("/v1/me/characters/{character_id}/journey")
+def get_character_journey(
+    character_id: str,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    try:
+        return _store.character_journey(character_id, user_id=_resolve_user(x_user_id))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "CHARACTER_NOT_FOUND",
+                "message": "character not found",
+                "retryable": False,
+            }
+        }) from exc
+
+
+@app.post("/v1/me/characters/{character_id}/chapters/{chapter_id}/session")
+def open_chapter_session(
+    character_id: str,
+    chapter_id: str,
+    body: OpenChapterSessionBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    if not idempotency_key or not idempotency_key.strip():
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": "IDEMPOTENCY_KEY_REQUIRED",
+                "message": "Idempotency-Key header is required",
+                "retryable": False,
+            }
+        })
+    try:
+        return _store.resume_or_create_session(
+            character_id,
+            chapter_id,
+            user_id=_resolve_user(x_user_id),
+            meeting_context=body.meetingContext,
+            carryover_from_run_id=body.carryoverFromRunId,
+            idempotency_key=idempotency_key,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "CHARACTER_NOT_FOUND",
+                "message": "character not found",
+                "retryable": False,
+            }
+        }) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail={
+            "error": {
+                "code": "CHAPTER_NOT_AVAILABLE",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": "BAD_REQUEST",
+                "message": str(exc),
+                "retryable": False,
+            }
+        }) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail={
+            "error": {
+                "code": "SESSION_CREATE_FAILED",
+                "message": str(exc),
+                "retryable": True,
+            }
+        }) from exc
+
+
+@app.get("/v1/me/playthroughs/{playthrough_id}/runs")
+def list_my_playthrough_runs(
+    playthrough_id: str,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    try:
+        return _store.playthrough_runs(
+            playthrough_id,
+            user_id=_resolve_user(x_user_id),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "PLAYTHROUGH_NOT_FOUND",
+                "message": "playthrough not found",
+                "retryable": False,
+            }
+        }) from exc
+
+
 @app.get("/v1/runs/{run_id}")
 def get_run(
     run_id: str, x_user_id: str | None = Header(default=None)
@@ -279,14 +448,35 @@ def get_run(
 
 @app.post("/v1/runs/{run_id}/messages")
 def send_message(
-    run_id: str, body: SendMessageBody, x_user_id: str | None = Header(default=None)
-) -> dict[str, Any]:
+    run_id: str,
+    body: SendMessageBody,
+    request: Request,
+    x_user_id: str | None = Header(default=None),
+):
+    user_id = _resolve_user(x_user_id)
+    if "text/event-stream" in request.headers.get("accept", "").lower():
+        return StreamingResponse(
+            _stream_message(
+                run_id=run_id,
+                user_message=body.userMessage,
+                user_id=user_id,
+                client_message_id=body.clientMessageId,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
     try:
         return _store.send_message(
             run_id,
             body.userMessage,
-            user_id=_resolve_user(x_user_id),
+            user_id=user_id,
             client_message_id=body.clientMessageId,
+            # The product's explicit finalize command is the only terminal edge.
+            # A message that happens to match the legacy proposal regex stays chat.
+            allow_terminal_route=False,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={
@@ -341,3 +531,173 @@ def send_message(
                 "turnUnchanged": True,
             }
         }) from exc
+
+
+@app.post("/v1/runs/{run_id}/finalize")
+def finalize_run(
+    run_id: str,
+    body: FinalizeRunBody,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    try:
+        return _store.finalize(
+            run_id,
+            user_id=_resolve_user(x_user_id),
+            client_action_id=body.clientActionId,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={
+            "error": {
+                "code": "RUN_NOT_FOUND",
+                "message": "session not found",
+                "retryable": False,
+                "runId": run_id,
+                "turnUnchanged": True,
+            }
+        }) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail={
+            "error": {
+                "code": "CHAPTER_NOT_ACTIVE",
+                "message": str(exc),
+                "retryable": False,
+                "runId": run_id,
+                "turnUnchanged": True,
+            }
+        }) from exc
+    except PocFinalBarrierTimeout as exc:
+        raise HTTPException(status_code=503, detail={
+            "error": {
+                "code": "FINAL_BARRIER_TIMEOUT",
+                "retryable": True,
+                "turnUnchanged": exc.turn_unchanged,
+            }
+        }) from exc
+    except PocGenerationFailure as exc:
+        raise HTTPException(status_code=502, detail={
+            "error": {
+                "code": "GENERATION_FAILED",
+                "stage": exc.stage,
+                "retryable": True,
+                "turnUnchanged": exc.turn_unchanged,
+            }
+        }) from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail={
+            "error": {
+                "code": "RUNTIME_ERROR",
+                "message": str(exc),
+                "retryable": True,
+                "runId": run_id,
+                "turnUnchanged": True,
+            }
+        }) from exc
+
+
+def _stream_message(
+    *,
+    run_id: str,
+    user_message: str,
+    user_id: str,
+    client_message_id: str | None,
+) -> Iterator[str]:
+    """Bridge the blocking provider stream to ordered browser SSE events."""
+
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+
+    def emit_sentence(text: str) -> None:
+        events.put(("sentence", text))
+
+    def run() -> None:
+        try:
+            result = _store.send_message(
+                run_id,
+                user_message,
+                user_id=user_id,
+                client_message_id=client_message_id,
+                on_sentence=emit_sentence,
+                allow_terminal_route=False,
+            )
+        except Exception as exc:  # transported as an SSE error after headers are sent
+            events.put(("error", exc))
+        else:
+            events.put(("turn_result", result))
+
+    threading.Thread(target=run, name=f"poc-sse-{run_id}", daemon=True).start()
+    sentence_index = 0
+    while True:
+        try:
+            event, value = events.get(timeout=10.0)
+        except queue.Empty:
+            yield ": keep-alive\n\n"
+            continue
+        if event == "sentence":
+            sentence_index += 1
+            yield _encode_sse(
+                "sentence",
+                {"index": sentence_index, "text": value},
+                event_id=str(sentence_index),
+            )
+            continue
+        if event == "turn_result":
+            yield _encode_sse("turn_result", value)
+            return
+        assert isinstance(value, Exception)
+        yield _encode_sse("error", _stream_error_payload(value, run_id=run_id))
+        return
+
+
+def _encode_sse(event: str, payload: object, *, event_id: str | None = None) -> str:
+    parts = []
+    if event_id is not None:
+        parts.append(f"id: {event_id}")
+    parts.append(f"event: {event}")
+    parts.append(
+        "data: " + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    )
+    return "\n".join(parts) + "\n\n"
+
+
+def _stream_error_payload(exc: Exception, *, run_id: str) -> dict[str, Any]:
+    if isinstance(exc, KeyError):
+        error = {
+            "code": "RUN_NOT_FOUND",
+            "message": "session not found",
+            "retryable": False,
+            "turnUnchanged": True,
+        }
+    elif isinstance(exc, PermissionError):
+        error = {
+            "code": "CHAPTER_NOT_ACTIVE",
+            "message": str(exc),
+            "retryable": False,
+            "turnUnchanged": True,
+        }
+    elif isinstance(exc, PocFinalBarrierTimeout):
+        error = {
+            "code": "FINAL_BARRIER_TIMEOUT",
+            "retryable": True,
+            "turnUnchanged": exc.turn_unchanged,
+        }
+    elif isinstance(exc, PocGenerationFailure):
+        error = {
+            "code": "GENERATION_FAILED",
+            "stage": exc.stage,
+            "retryable": True,
+            "turnUnchanged": exc.turn_unchanged,
+        }
+    elif isinstance(exc, (ValueError, RuntimeError)):
+        error = {
+            "code": "RUNTIME_ERROR",
+            "message": str(exc),
+            "retryable": True,
+            "turnUnchanged": True,
+        }
+    else:
+        error = {
+            "code": "INTERNAL_ERROR",
+            "message": "unexpected streaming failure",
+            "retryable": True,
+            "turnUnchanged": True,
+        }
+    return {"error": {**error, "runId": run_id}}

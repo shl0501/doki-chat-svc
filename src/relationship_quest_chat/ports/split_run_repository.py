@@ -33,6 +33,10 @@ class OpenRunExists(SplitRepositoryError):
     """The quest session already has an ACTIVE/RESOLVING run (partial unique index)."""
 
 
+class ActivePlaythroughExists(SplitRepositoryError):
+    """The user already has an ACTIVE playthrough for this character."""
+
+
 @dataclass(frozen=True, slots=True)
 class NewRun:
     run_id: str
@@ -74,6 +78,8 @@ class PersistedRun:
     content_pin_version: int = 1
     content_release_id: str | None = None
     generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +100,7 @@ class PlaythroughSummary:
     run_count: int
     latest_run_id: str | None
     latest_chapter_id: str | None
+    completed_at: datetime | None = None
 
 
 class SplitRunRepository(Protocol):
@@ -123,6 +130,12 @@ class SplitRunRepository(Protocol):
     def list_playthrough_runs(
         self, *, playthrough_id: str, user_id: str
     ) -> tuple[PersistedRun, ...]: ...
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
@@ -141,7 +154,8 @@ class SplitRunRepository(Protocol):
     # (`commit_turn`은 일반 턴 전용) — 재전송된 proposal이 저장된 정산 결과를 되받는 근거.
     def record_completion(self, run_id: str, *, expected_state_version: int,
                           before: SplitChapterSnapshot, after: SplitChapterSnapshot,
-                          client_message_id: str | None = None) -> int: ...
+                          client_message_id: str | None = None,
+                          complete_playthrough: bool = False) -> int: ...
 
     # --- assessment jobs (outbox) ---
     def claim_assessment_jobs(

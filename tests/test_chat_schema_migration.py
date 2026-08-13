@@ -33,6 +33,31 @@ def test_open_run_partial_unique_index_exists(pg_engine):
     assert "uq_chapter_runs_open" in names
 
 
+def test_canonical_active_playthrough_index_exists(pg_engine) -> None:
+    indexes = {
+        index["name"]: index
+        for index in sa.inspect(pg_engine).get_indexes(
+            "quest_playthroughs", schema="runtime"
+        )
+    }
+    assert indexes["uq_quest_playthroughs_active"]["unique"] is True
+    assert "status = 'ACTIVE'" in indexes["uq_quest_playthroughs_active"][
+        "dialect_options"
+    ]["postgresql_where"]
+
+
+def test_playthrough_completion_timestamp_check_exists(pg_engine) -> None:
+    with pg_engine.connect() as conn:
+        definition = conn.execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'runtime.quest_playthroughs'::regclass "
+                "AND conname = 'ck_quest_playthroughs_completion'"
+            )
+        ).scalar_one()
+    assert "completed_at IS NOT NULL" in definition
+
+
 def test_relationship_events_kind_check_includes_turn_envelope(pg_engine):
     # relationship_events는 CHECK가 둘(kind, axis)이라 이름으로 특정한다.
     with pg_engine.connect() as conn:

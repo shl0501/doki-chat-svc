@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -35,4 +36,18 @@ class StructuredAuthorCompletion:
 class StructuredAuthorClient(Protocol):
     def complete_structured(
         self, request: StructuredAuthorRequest
+    ) -> StructuredAuthorCompletion: ...
+
+
+class StreamingStructuredAuthorClient(Protocol):
+    """Optional extension for adapters that can expose provider text deltas.
+
+    The deltas are the raw structured-output JSON text. Application code owns
+    extracting safe domain fields from that wire; adapters remain schema-agnostic.
+    """
+
+    def complete_structured_stream(
+        self,
+        request: StructuredAuthorRequest,
+        on_text_delta: Callable[[str], None],
     ) -> StructuredAuthorCompletion: ...

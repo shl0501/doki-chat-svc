@@ -12,10 +12,16 @@ baseline. Swap the repository for the PostgreSQL adapter and runs outlive the pr
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import inspect
+import json
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -366,8 +372,11 @@ class PocRunStore:
         self._pipeline_factory = pipeline_factory
         # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
         # `test_serving_reads_no_files`가 그 경로에서 파일이 안 열리는지 고정한다.
+        repository_source = getattr(repository, "content_source", None)
         self._content_source = (
-            content_source if content_source is not None else default_content_source()
+            content_source
+            if content_source is not None
+            else repository_source or default_content_source()
         )
         self._assessment_mode = assessment_mode
         self._final_barrier_timeout_seconds = final_barrier_timeout_seconds
@@ -466,6 +475,8 @@ class PocRunStore:
         chapter_id: str,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
+        playthrough_id: str | None = None,
+        run_id: str | None = None,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
         quest, content_release_id = self._quest_with_release(character_id)
@@ -516,16 +527,54 @@ class PocRunStore:
             quest_session_id, prior_archives = self._resolve_carryover(
                 character_id, chapter_id, carryover_from_run_id, user_id=user_id
             )
+            if playthrough_id is not None and quest_session_id != playthrough_id:
+                raise ValueError("carryover run belongs to another playthrough")
+            creates_playthrough = False
+        elif playthrough_id is not None:
+            # A retry stays in the canonical playthrough without pretending that the
+            # failed run is a successful memory/carryover source. Previous PASS
+            # chapters are reconstructed independently below.
+            active = self._repository.find_active_playthrough(
+                user_id=user_id, character_id=character_id
+            )
+            if active is None or active.playthrough_id != playthrough_id:
+                raise ValueError("active playthrough not found")
+            quest_session_id = playthrough_id
+            prior_archives = self._passed_predecessor_archives(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+                quest=quest,
+                chapter_id=chapter_id,
+            )
+            creates_playthrough = False
         else:
-            # 「기억 없이 시작」도 선행 클리어는 필요하다. carryover 검사의 유일한
-            # 호출처가 `_resolve_carryover`였기 때문에, 이 분기는 챕터 3 직행을
-            # 허용하고 있었다.
-            if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
-                character_id, chapter_id, user_id=user_id
-            ):
-                raise ValueError(CHAPTER_LOCKED)
-            quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
-            prior_archives = ()
+            # Legacy `POST /v1/runs` callers also join the canonical ACTIVE
+            # playthrough. The user-scoped session command is preferred, but leaving
+            # this path capable of creating a second ACTIVE lineage would defeat the
+            # storage invariant and make card projection ambiguous.
+            active = self._repository.find_active_playthrough(
+                user_id=user_id, character_id=character_id
+            )
+            if active is not None:
+                playthrough_id = active.playthrough_id
+                quest_session_id = active.playthrough_id
+                prior_archives = self._passed_predecessor_archives(
+                    playthrough_id=active.playthrough_id,
+                    user_id=user_id,
+                    quest=quest,
+                    chapter_id=chapter_id,
+                )
+                creates_playthrough = False
+            else:
+                # A later chapter cannot begin a fresh journey. Its predecessor PASS
+                # must belong to the canonical playthrough it joins.
+                if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
+                    character_id, chapter_id, user_id=user_id
+                ):
+                    raise ValueError(CHAPTER_LOCKED)
+                quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
+                prior_archives = ()
+                creates_playthrough = True
 
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
         if chapter_content is not None and resolved_meeting_context is not None:
@@ -542,7 +591,7 @@ class PocRunStore:
             chapter_content=chapter_content,
         )
 
-        run_id = f"run_{uuid.uuid4().hex[:12]}"
+        run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
             contract=contract,
@@ -554,7 +603,7 @@ class PocRunStore:
             user_id=user_id,
             quest_session_id=quest_session_id,
             # A carryover run joins its predecessor's lineage; a fresh run opens one.
-            new_quest_session=carryover_from_run_id is None,
+            new_quest_session=creates_playthrough,
             character_id=character_id,
             chapter_id=chapter_id,
             meeting_context=(
@@ -597,6 +646,264 @@ class PocRunStore:
         )
         self._runs[run_id] = rec
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
+
+    def character_journey(
+        self,
+        character_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+    ) -> dict[str, Any]:
+        """Return the server-authoritative card state for one user and character.
+
+        PASS is deliberately sticky: once any run for a chapter in the canonical
+        playthrough passed, later history cannot downgrade its card. Free-chat access
+        is an earned capability derived from any completed playthrough, not a mutable
+        boolean copied into another table.
+        """
+
+        quest = self._quest(character_id)
+        active = self._repository.find_active_playthrough(
+            user_id=user_id, character_id=character_id
+        )
+        completed = self._repository.find_latest_completed_playthrough(
+            user_id=user_id, character_id=character_id
+        )
+        selected = active or completed
+        runs = (
+            self._repository.list_playthrough_runs(
+                playthrough_id=selected.playthrough_id, user_id=user_id
+            )
+            if selected is not None
+            else ()
+        )
+
+        passed: set[str] = {
+            run.chapter_id
+            for run in runs
+            if run.snapshot.settlement is not None
+            and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+        }
+        chapters: list[dict[str, Any]] = []
+        for binding in quest.chapters:
+            chapter_runs = [run for run in runs if run.chapter_id == binding.chapter_id]
+            latest = chapter_runs[-1] if chapter_runs else None
+            open_run = next(
+                (run for run in reversed(chapter_runs) if run.snapshot.status in OPEN_STATUSES),
+                None,
+            )
+            latest_outcome = (
+                latest.snapshot.settlement.outcome.value
+                if latest is not None and latest.snapshot.settlement is not None
+                else None
+            )
+            if binding.chapter_id in passed:
+                status = "PASSED"
+            elif open_run is not None:
+                status = "IN_PROGRESS"
+            elif latest_outcome in {ChapterOutcome.FAIL.value, ChapterOutcome.HOLD.value}:
+                status = "FAILED"
+            elif all(
+                predecessor in passed
+                for predecessor in quest.predecessors(binding.chapter_id)
+            ):
+                status = "AVAILABLE"
+            else:
+                status = "LOCKED"
+            last_activity_at = None
+            if latest is not None:
+                last_activity_at = latest.completed_at or latest.started_at
+                # An open latest run may have received messages after `started_at`.
+                # The playthrough clock follows every run write, so use it for that
+                # card while historical terminal cards retain their completion time.
+                if selected is not None and latest.run_id == selected.latest_run_id:
+                    last_activity_at = selected.last_activity_at
+            chapters.append(
+                {
+                    "chapterId": binding.chapter_id,
+                    "status": status,
+                    "activeRunId": open_run.run_id if open_run is not None else None,
+                    "latestOutcome": latest_outcome,
+                    "lastActivityAt": (
+                        last_activity_at.isoformat() if last_activity_at is not None else None
+                    ),
+                }
+            )
+
+        if active is not None:
+            journey_status = "IN_PROGRESS"
+        elif completed is not None:
+            journey_status = "COMPLETED"
+        else:
+            journey_status = "NOT_STARTED"
+        return {
+            "characterId": character_id,
+            "playthroughId": selected.playthrough_id if selected is not None else None,
+            "journeyStatus": journey_status,
+            "chapters": chapters,
+            "capabilities": {
+                "freeChat": {
+                    "unlocked": completed is not None,
+                    "unlockedAt": (
+                        completed.completed_at.isoformat()
+                        if completed is not None and completed.completed_at is not None
+                        else None
+                    ),
+                }
+            },
+        }
+
+    def resume_or_create_session(
+        self,
+        character_id: str,
+        chapter_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        meeting_context: str | None = None,
+        carryover_from_run_id: str | None = None,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Resume the canonical open run, or create exactly one available run.
+
+        The idempotency key is validated at the command boundary. Durable
+        idempotency is supplied by the stronger storage invariants: one ACTIVE
+        playthrough per user/character and one open run per playthrough. A concurrent
+        loser re-reads and returns the winner's transcript.
+        """
+
+        if not idempotency_key.strip():
+            raise ValueError("Idempotency-Key must not be empty")
+        quest = self._quest(character_id)
+        self._binding(quest, chapter_id)
+        requested_run_id = _session_run_id(
+            user_id=user_id,
+            character_id=character_id,
+            chapter_id=chapter_id,
+            idempotency_key=idempotency_key.strip(),
+        )
+        try:
+            persisted = self._repository.load_run(requested_run_id, user_id=user_id)
+        except UnknownRun:
+            pass
+        else:
+            if persisted.character_id != character_id or persisted.chapter_id != chapter_id:
+                raise ValueError("Idempotency-Key was used for another chapter session")
+            return self.get(requested_run_id, user_id=user_id)
+        journey = self.character_journey(character_id, user_id=user_id)
+        card = next(item for item in journey["chapters"] if item["chapterId"] == chapter_id)
+        if card["activeRunId"] is not None:
+            return self.get(card["activeRunId"], user_id=user_id)
+        if card["status"] == "LOCKED":
+            raise PermissionError(CHAPTER_LOCKED)
+        if card["status"] == "PASSED":
+            raise PermissionError("chapter has already been passed")
+
+        playthrough_id = (
+            journey["playthroughId"]
+            if journey["journeyStatus"] == "IN_PROGRESS"
+            else None
+        )
+        if playthrough_id is not None:
+            # A different chapter may own the playthrough's only open slot. It cannot
+            # normally be hidden from this journey response, but keep this check
+            # defensive against inconsistent historical data.
+            open_elsewhere = next(
+                (
+                    run
+                    for run in self._repository.list_playthrough_runs(
+                        playthrough_id=playthrough_id, user_id=user_id
+                    )
+                    if run.snapshot.status in OPEN_STATUSES
+                ),
+                None,
+            )
+            if open_elsewhere is not None:
+                raise PermissionError("another chapter session is already in progress")
+
+        predecessor_id = carryover_from_run_id
+        if playthrough_id is not None and predecessor_id is None:
+            predecessor_id = self._latest_passed_predecessor_id(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+                quest=quest,
+                chapter_id=chapter_id,
+            )
+        try:
+            return self.create(
+                character_id=character_id,
+                chapter_id=chapter_id,
+                meeting_context=meeting_context,
+                carryover_from_run_id=predecessor_id,
+                playthrough_id=playthrough_id,
+                run_id=requested_run_id,
+                user_id=user_id,
+            )
+        except (OpenRunExists, SplitRepositoryError, ValueError):
+            # Only turn a storage race into success when the exact requested chapter
+            # now has an open run. All genuine validation errors retain their meaning.
+            refreshed = self.character_journey(character_id, user_id=user_id)
+            refreshed_card = next(
+                item for item in refreshed["chapters"] if item["chapterId"] == chapter_id
+            )
+            if refreshed_card["activeRunId"] is not None:
+                return self.get(refreshed_card["activeRunId"], user_id=user_id)
+            raise
+
+    def _passed_predecessor_archives(
+        self,
+        *,
+        playthrough_id: str,
+        user_id: str,
+        quest: QuestSpec,
+        chapter_id: str,
+    ) -> tuple[ChapterDialogueArchive, ...]:
+        runs = self._repository.list_playthrough_runs(
+            playthrough_id=playthrough_id, user_id=user_id
+        )
+        archives: list[ChapterDialogueArchive] = []
+        for predecessor in quest.predecessors(chapter_id):
+            selected = next(
+                (
+                    run
+                    for run in reversed(runs)
+                    if run.chapter_id == predecessor
+                    and run.snapshot.settlement is not None
+                    and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+                ),
+                None,
+            )
+            if selected is None:
+                raise PermissionError(CHAPTER_LOCKED)
+            archive = pass_archive_of(selected.snapshot, playthrough_id)
+            if archive is None:
+                raise RuntimeError("PASS run could not be archived")
+            archives.append(archive)
+        return tuple(archives)
+
+    def _latest_passed_predecessor_id(
+        self,
+        *,
+        playthrough_id: str,
+        user_id: str,
+        quest: QuestSpec,
+        chapter_id: str,
+    ) -> str | None:
+        predecessors = quest.predecessors(chapter_id)
+        if not predecessors:
+            return None
+        runs = self._repository.list_playthrough_runs(
+            playthrough_id=playthrough_id, user_id=user_id
+        )
+        required = predecessors[-1]
+        return next(
+            (
+                run.run_id
+                for run in reversed(runs)
+                if run.chapter_id == required
+                and run.snapshot.settlement is not None
+                and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+            ),
+            None,
+        )
 
     def _quest(self, character_id: str) -> QuestSpec:
         """이 캐릭터의 현재 quest. 없으면 404다(존재하지 않는 캐릭터)."""
@@ -821,6 +1128,136 @@ class PocRunStore:
         rec = self._require(run_id, user_id=user_id)
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
+    def playthrough_history(
+        self,
+        *,
+        user_id: str,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """Return an owner-scoped, stable keyset page of gameplay lineages."""
+
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        before = _decode_playthrough_cursor(cursor) if cursor else None
+        rows = self._repository.list_playthroughs(
+            user_id=user_id,
+            limit=limit + 1,
+            before=before,
+        )
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        next_cursor = None
+        if has_more and page:
+            tail = page[-1]
+            next_cursor = _encode_playthrough_cursor(
+                tail.last_activity_at,
+                tail.playthrough_id,
+            )
+        return {
+            "items": [
+                {
+                    "playthroughId": row.playthrough_id,
+                    "characterId": row.character_id,
+                    "contentReleaseId": row.content_release_id,
+                    "status": row.status,
+                    "createdAt": row.created_at.isoformat(),
+                    "lastActivityAt": row.last_activity_at.isoformat(),
+                    "runCount": row.run_count,
+                    "latestRunId": row.latest_run_id,
+                    "latestChapterId": row.latest_chapter_id,
+                }
+                for row in page
+            ],
+            "nextCursor": next_cursor,
+        }
+
+    def playthrough_runs(
+        self,
+        playthrough_id: str,
+        *,
+        user_id: str,
+    ) -> dict[str, Any]:
+        """Return a lineage transcript index after enforcing ownership in storage."""
+
+        try:
+            runs = self._repository.list_playthrough_runs(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+            )
+        except UnknownRun as exc:
+            raise KeyError(playthrough_id) from exc
+        return {
+            "playthroughId": playthrough_id,
+            "runs": [
+                {
+                    "runId": run.run_id,
+                    "chapterId": run.chapter_id,
+                    "status": run.snapshot.status.value,
+                    "turnCount": len(run.snapshot.dialogue_turns),
+                    "carryoverFromRunId": run.carryover_from_run_id,
+                }
+                for run in runs
+            ],
+        }
+
+    def finalize(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_action_id: str,
+    ) -> dict[str, Any]:
+        """Execute the chapter's terminal action as one explicit, idempotent command.
+
+        The model only authors the player's surface utterance. The contract's pinned
+        terminal action remains authoritative, and the existing deterministic
+        settlement decides the outcome before the final-character writer runs.
+        """
+
+        action_id = client_action_id.strip()
+        if not action_id:
+            raise ValueError("clientActionId must not be empty")
+        rec = self._require(run_id, user_id=user_id)
+        replay = self._replay(rec, action_id)
+        if replay is not None:
+            return replay
+        if self._assessment_mode == ASSESSMENT_MODE_INLINE and run_id in self._pending_assessments:
+            self._retry_pending_assessment(rec)
+        if rec.pending_final:
+            return self._retry_final(rec, client_message_id=action_id)
+        if rec.pending_no_proposal_settlement:
+            return self._resume_no_proposal_settlement(rec)
+
+        snap = rec.snapshot
+        if snap.status is not ChapterStatus.ACTIVE:
+            raise PermissionError("CHAPTER_NOT_ACTIVE")
+        assert rec.pipeline is not None
+        activity_display_name = (
+            rec.chapter_content.activity.display_name
+            if rec.chapter_content is not None and rec.chapter_content.activity is not None
+            else None
+        )
+        try:
+            generated = rec.pipeline.generate_user_final_message(
+                history=_history_from_turns(snap.dialogue_turns),
+                terminal_action=snap.contract.terminal_action,
+                character_display_name=rec.character_display_name or "상대",
+                activity_display_name=activity_display_name,
+            )
+        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
+            raise PocGenerationFailure(stage="USER_FINAL_MESSAGE", turn_unchanged=True) from exc
+
+        message = generated.message
+        prev = _axes(snap.state)
+        return self._handle_final(
+            rec,
+            message,
+            message,
+            prev,
+            client_message_id=action_id,
+        )
+
     def send_message(
         self,
         run_id: str,
@@ -828,6 +1265,8 @@ class PocRunStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
+        on_sentence: Callable[[str], None] | None = None,
+        allow_terminal_route: bool = True,
     ) -> dict[str, Any]:
         rec = self._require(run_id, user_id=user_id)
         if client_message_id is not None:
@@ -875,10 +1314,10 @@ class PocRunStore:
         if not message:
             raise ValueError("userMessage must not be empty")
 
-        route_decision = self._route(rec, message)
+        route_decision = self._route(rec, message) if allow_terminal_route else None
         prev = _axes(snap.state)
 
-        if route_decision.route is ProposalRoute.FINAL_PROPOSAL:
+        if route_decision is not None and route_decision.route is ProposalRoute.FINAL_PROPOSAL:
             # The terminal turn carries the key too, but through a different port
             # method: its `dialogue_turns` row is written by `record_completion`'s diff
             # (`commit_turn` never runs for a proposal), so the key travels down to
@@ -958,6 +1397,7 @@ class PocRunStore:
                 prompt_input=dialogue_input,
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
+                on_sentence=on_sentence,
             )
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             raise PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True) from exc
@@ -1434,6 +1874,15 @@ class PocRunStore:
             # settle a proposal-present HOLD with no act. No final dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
+        quest = self._quest(rec.character_id)
+        completing_playthrough = (
+            snap.settlement.outcome is ChapterOutcome.PASS
+            and quest.chapters[-1].chapter_id == rec.chapter_id
+            and all(
+                predecessor in {archive.chapter_id for archive in rec.prior_archives}
+                for predecessor in quest.predecessors(rec.chapter_id)
+            )
+        )
         rec.state_version = self._repository.record_completion(
             rec.run_id,
             expected_state_version=rec.state_version,
@@ -1445,6 +1894,7 @@ class PocRunStore:
             client_message_id=(
                 client_message_id if snap.final_character_dialogue is not None else None
             ),
+            complete_playthrough=completing_playthrough,
         )
         rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
@@ -1735,6 +2185,8 @@ class PocRunStore:
         }
         if character_dialogue is not None:
             body["characterDialogue"] = character_dialogue
+        if snap.final_proposal is not None:
+            body["userFinalMessage"] = snap.final_proposal.user_message
         if reaction is not None:
             body["reaction"] = reaction
         carryover_debug = None
@@ -1945,6 +2397,36 @@ def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
         messages.append(ChatMessage(ChatRole.USER, turn.user_message))
         messages.append(ChatMessage(ChatRole.ASSISTANT, turn.character_dialogue))
     return tuple(messages)
+
+
+def _session_run_id(
+    *, user_id: str, character_id: str, chapter_id: str, idempotency_key: str
+) -> str:
+    """Stable opaque aggregate id for a durable session-open command replay."""
+
+    material = "\x1f".join((user_id, character_id, chapter_id, idempotency_key))
+    return f"run_{hashlib.sha256(material.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _encode_playthrough_cursor(last_activity_at: datetime, playthrough_id: str) -> str:
+    payload = json.dumps(
+        [last_activity_at.isoformat(), playthrough_id],
+        separators=(",", ":"),
+    ).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def _decode_playthrough_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        value = json.loads(base64.urlsafe_b64decode(padded).decode())
+        timestamp = datetime.fromisoformat(value[0])
+        playthrough_id = value[1]
+        if timestamp.tzinfo is None or not isinstance(playthrough_id, str) or not playthrough_id:
+            raise ValueError
+        return timestamp, playthrough_id
+    except (binascii.Error, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise ValueError("invalid playthrough cursor") from error
 
 
 def _resolve_meeting_context(chapter_id: str, raw: str | None) -> MeetingContext | None:

@@ -316,10 +316,14 @@ def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
-    store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="revision-r1"
+    )
 
     store._content_source = _quest_v2_source(source)
-    store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="revision-r2"
+    )
 
     assert [call["profile_revision"] for call in factory.make_calls] == [
         "han-seoyun-first-meeting-r1",

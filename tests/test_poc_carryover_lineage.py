@@ -82,15 +82,13 @@ def _pass_ch1_run(store: PocRunStore) -> dict:
     return final
 
 
-def test_fresh_run_opens_new_quest_session() -> None:
+def test_second_open_run_for_same_user_character_is_rejected() -> None:
     store = _store_for_ch1_pass()
 
     run_a = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    run_b = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-
+    with pytest.raises(ValueError, match="open run"):
+        store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     assert run_a["debug"]["questSessionId"]
-    assert run_b["debug"]["questSessionId"]
-    assert run_a["debug"]["questSessionId"] != run_b["debug"]["questSessionId"]
 
 
 def test_ch1_pass_records_archive() -> None:
@@ -185,8 +183,17 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
-    in_progress = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    in_progress_run_id = in_progress["runId"]
+    in_progress_run_id = "run_fabricated_in_progress"
+    store._runs[in_progress_run_id] = RunRecord(
+        run_id=in_progress_run_id,
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        quest_session_id="quest_fabricated_in_progress",
+        snapshot=None,
+        pipeline=None,
+        persona=store._pipeline_factory.persona,
+        meeting_context=None,
+    )
 
     # ch2 PASS with no carried-over memory — injected directly per the task brief
     # (internal dict access is explicitly allowed for this case).

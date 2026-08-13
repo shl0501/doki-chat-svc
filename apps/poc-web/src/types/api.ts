@@ -28,7 +28,30 @@ export type ChapterUiStatus =
   | "LOCKED"
   | "AVAILABLE"
   | "IN_PROGRESS"
-  | "CLEARED";
+  | "PASSED"
+  | "FAILED";
+export type JourneyStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
+
+export interface JourneyChapterDto {
+  chapterId: ChapterId;
+  status: ChapterUiStatus;
+  activeRunId: string | null;
+  latestOutcome: ChapterOutcome | null;
+  lastActivityAt: string | null;
+}
+
+export interface CharacterJourneyDto {
+  characterId: CharacterId;
+  playthroughId: string | null;
+  journeyStatus: JourneyStatus;
+  chapters: JourneyChapterDto[];
+  capabilities: {
+    freeChat: {
+      unlocked: boolean;
+      unlockedAt: string | null;
+    };
+  };
+}
 
 export interface TurnState {
   used: number;
@@ -85,6 +108,11 @@ export interface CreateRunRequest {
   carryoverFromRunId?: string;
 }
 
+export interface OpenChapterSessionRequest {
+  meetingContext?: string;
+  carryoverFromRunId?: string;
+}
+
 export interface CreateRunResponse {
   runId: string;
   characterId: CharacterId;
@@ -110,6 +138,10 @@ export interface SendMessageRequest {
   clientMessageId?: string;
 }
 
+export interface FinalizeRunRequest {
+  clientActionId: string;
+}
+
 export interface SendMessageResponse {
   runId: string;
   characterDialogue: string;
@@ -124,6 +156,7 @@ export interface SendMessageResponse {
   evaluation: EvaluationDto;
   settlement: SettlementDto | null;
   unlockedChapterId: ChapterId | null;
+  userFinalMessage?: string;
   reaction?: {
     polarity: string;
     label: string;

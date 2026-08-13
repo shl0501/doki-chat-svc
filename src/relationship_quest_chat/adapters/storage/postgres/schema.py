@@ -58,6 +58,11 @@ quest_playthroughs = sa.Table(
         "status IN ('ACTIVE','COMPLETED','ABANDONED')",
         name="ck_quest_playthroughs_status",
     ),
+    sa.CheckConstraint(
+        "(status = 'COMPLETED' AND completed_at IS NOT NULL) OR "
+        "(status <> 'COMPLETED' AND completed_at IS NULL)",
+        name="ck_quest_playthroughs_completion",
+    ),
     sa.UniqueConstraint(
         "id", "content_release_id", name="uq_quest_playthroughs_id_release"
     ),
@@ -72,6 +77,13 @@ quest_playthroughs = sa.Table(
         "user_id",
         "character_id",
         "status",
+    ),
+    sa.Index(
+        "uq_quest_playthroughs_active",
+        "user_id",
+        "character_id",
+        unique=True,
+        postgresql_where=sa.text("status = 'ACTIVE'"),
     ),
 )
 

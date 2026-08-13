@@ -48,6 +48,7 @@ from relationship_quest_chat.domain.content.run_pins import (
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
+    ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -72,6 +73,7 @@ JOB_FAILED = "FAILED"
 
 # 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
 OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
+ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
 
 
 def _dialogue_key(row: Mapping) -> tuple:
@@ -369,6 +371,11 @@ class PostgresSplitRunRepository:
                     )
                 )
             except IntegrityError as error:
+                if _constraint_name(error) == ACTIVE_PLAYTHROUGH_CONSTRAINT:
+                    raise ActivePlaythroughExists(
+                        "user already has an active playthrough for character: "
+                        f"{new_run.character_id}"
+                    ) from error
                 raise SplitRepositoryError(
                     f"playthrough already exists: {new_run.quest_session_id}"
                 ) from error
@@ -379,17 +386,22 @@ class PostgresSplitRunRepository:
                 schema.quest_playthroughs.c.user_id,
                 schema.quest_playthroughs.c.character_id,
                 schema.quest_playthroughs.c.content_release_id,
+                schema.quest_playthroughs.c.status,
             ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
         ).one_or_none()
         if owner is None:
             raise SplitRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
-        if tuple(owner) != (
+        if tuple(owner[:3]) != (
             new_run.user_id,
             new_run.character_id,
             new_run.content_release_id,
         ):
             raise SplitRepositoryError(
                 "playthrough belongs to another owner, character, or release"
+            )
+        if owner.status != "ACTIVE":
+            raise SplitRepositoryError(
+                f"playthrough is not active: {new_run.quest_session_id}"
             )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
@@ -446,6 +458,7 @@ class PostgresSplitRunRepository:
                 playthroughs.c.status,
                 playthroughs.c.created_at,
                 playthroughs.c.last_activity_at,
+                playthroughs.c.completed_at,
                 run_count.label("run_count"),
                 latest_run.label("latest_run_id"),
                 latest_chapter.label("latest_chapter_id"),
@@ -472,8 +485,90 @@ class PostgresSplitRunRepository:
                 run_count=int(row.run_count),
                 latest_run_id=row.latest_run_id,
                 latest_chapter_id=row.latest_chapter_id,
+                completed_at=row.completed_at,
             )
             for row in rows
+        )
+
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="ACTIVE",
+        )
+
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="COMPLETED",
+        )
+
+    def _find_playthrough(
+        self, *, user_id: str, character_id: str, status: str
+    ) -> PlaythroughSummary | None:
+        playthroughs = schema.quest_playthroughs
+        runs = schema.chapter_runs
+        latest_run = (
+            sa.select(runs.c.id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        latest_chapter = (
+            sa.select(runs.c.chapter_id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        run_count = (
+            sa.select(sa.func.count())
+            .select_from(runs)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .scalar_subquery()
+        )
+        query = (
+            sa.select(
+                playthroughs.c.id,
+                playthroughs.c.character_id,
+                playthroughs.c.content_release_id,
+                playthroughs.c.status,
+                playthroughs.c.created_at,
+                playthroughs.c.last_activity_at,
+                playthroughs.c.completed_at,
+                run_count.label("run_count"),
+                latest_run.label("latest_run_id"),
+                latest_chapter.label("latest_chapter_id"),
+            )
+            .where(
+                playthroughs.c.user_id == user_id,
+                playthroughs.c.character_id == character_id,
+                playthroughs.c.status == status,
+            )
+            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
+            .limit(1)
+        )
+        with self._engine.begin() as conn:
+            row = conn.execute(query).one_or_none()
+        if row is None:
+            return None
+        return PlaythroughSummary(
+            playthrough_id=row.id,
+            character_id=row.character_id,
+            content_release_id=row.content_release_id,
+            status=row.status,
+            created_at=row.created_at,
+            last_activity_at=row.last_activity_at,
+            run_count=int(row.run_count),
+            latest_run_id=row.latest_run_id,
+            latest_chapter_id=row.latest_chapter_id,
+            completed_at=row.completed_at,
         )
 
     def list_playthrough_runs(
@@ -674,13 +769,25 @@ class PostgresSplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        complete_playthrough: bool = False,
     ) -> int:
         """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        return self._transition(run_id, expected_state_version, before, after, client_message_id)
+        if complete_playthrough and (
+            after.settlement is None or after.settlement.outcome.value != "PASS"
+        ):
+            raise SplitRepositoryError("only a PASS completion may complete a playthrough")
+        return self._transition(
+            run_id,
+            expected_state_version,
+            before,
+            after,
+            client_message_id,
+            complete_playthrough=complete_playthrough,
+        )
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -833,6 +940,8 @@ class PostgresSplitRunRepository:
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
+            runs.c.started_at,
+            runs.c.completed_at,
             assessor_pins.c.prompt_version.label("assessor_version"),
         ).select_from(
             runs.join(
@@ -908,6 +1017,8 @@ class PostgresSplitRunRepository:
             content_pin_version=2,
             content_release_id=header.content_release_id,
             generation_pins=generation_pins,
+            started_at=header.started_at,
+            completed_at=header.completed_at,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
@@ -1085,6 +1196,8 @@ class PostgresSplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        *,
+        complete_playthrough: bool = False,
     ) -> int:
         before_rows = snapshot_to_rows(before)
         after_rows = snapshot_to_rows(after)
@@ -1107,7 +1220,31 @@ class PostgresSplitRunRepository:
             )
             # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            if complete_playthrough:
+                self._complete_playthrough(conn, run_id)
             return version
+
+    @staticmethod
+    def _complete_playthrough(conn: sa.Connection, run_id: str) -> None:
+        playthrough_id = (
+            sa.select(schema.chapter_runs.c.playthrough_id)
+            .where(schema.chapter_runs.c.id == run_id)
+            .scalar_subquery()
+        )
+        completed = conn.execute(
+            sa.update(schema.quest_playthroughs)
+            .where(
+                schema.quest_playthroughs.c.id == playthrough_id,
+                schema.quest_playthroughs.c.status == "ACTIVE",
+            )
+            .values(
+                status="COMPLETED",
+                completed_at=sa.func.now(),
+                last_activity_at=sa.func.now(),
+            )
+        )
+        if completed.rowcount != 1:
+            raise SplitRepositoryError("playthrough is not active at completion")
 
     @staticmethod
     def _append(

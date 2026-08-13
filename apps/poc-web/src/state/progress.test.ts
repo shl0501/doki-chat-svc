@@ -1,209 +1,77 @@
 import { describe, expect, it } from "vitest";
+import type { CharacterJourneyDto } from "../types/api";
 import {
-  chapterStatus,
-  decideChapterLaunch,
-  initialProgress,
-  normalizeProgress,
-  recordRunCreated,
-  recordRunTerminal,
+  chapterActionLabel,
+  chapterProgress,
+  isFreeChatUnlocked,
+  visibleChapterStatus,
 } from "./progress";
 
-const CHAPTER_ORDER = [
-  "FIRST_MEETING_CAFE",
-  "FIRST_DATE_MUSICAL",
-  "SOME_DATE_YAJANG",
-] as const;
-
-describe("quest progress policy", () => {
-  it("starts with only the first chapter card unlocked", () => {
-    const progress = initialProgress();
-
-    expect(chapterStatus(progress, "FIRST_MEETING_CAFE")).toBe("AVAILABLE");
-    expect(chapterStatus(progress, "FIRST_DATE_MUSICAL")).toBe("LOCKED");
-    expect(chapterStatus(progress, "SOME_DATE_YAJANG")).toBe("LOCKED");
-  });
-
-  it("migrates cleared-only v1 progress into explicit unlocked cards", () => {
-    const progress = normalizeProgress({
-      clearedChapterIds: ["FIRST_MEETING_CAFE"],
-      activeRunByChapter: {},
-    }, CHAPTER_ORDER);
-
-    expect(progress.questSessionId).toBeNull();
-    expect(progress.unlockedChapterIds).toEqual([
-      "FIRST_MEETING_CAFE",
-      "FIRST_DATE_MUSICAL",
-    ]);
-  });
-
-  it("preserves an explicitly empty server unlock list instead of inferring it", () => {
-    const progress = normalizeProgress({
-      questSessionId: "quest-1",
-      unlockedChapterIds: [],
-      clearedChapterIds: ["FIRST_MEETING_CAFE"],
-      activeRunByChapter: {},
-    }, CHAPTER_ORDER);
-
-    expect(progress.unlockedChapterIds).toEqual([]);
-  });
-
-  it("restores an active run instead of creating another one", () => {
-    const progress = recordRunCreated(
-      initialProgress(),
-      "FIRST_MEETING_CAFE",
-      "run-1",
-      {
-        questSessionId: "quest-1",
-        unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-        activeRunId: "run-1",
-      },
-    );
-
-    expect(decideChapterLaunch(progress, "FIRST_MEETING_CAFE", false)).toEqual({
-      kind: "RESTORE",
-      runId: "run-1",
-    });
-  });
-
-  it("does not create from a direct chat route without a card selection", () => {
-    expect(
-      decideChapterLaunch(initialProgress(), "FIRST_MEETING_CAFE", false),
-    ).toEqual({ kind: "BLOCKED", reason: "CREATE_NOT_REQUESTED" });
-  });
-
-  it("PASS clears the active run and unlocks a card without starting it", () => {
-    const active = recordRunCreated(
-      initialProgress(),
-      "FIRST_MEETING_CAFE",
-      "run-1",
-      {
-        questSessionId: "quest-1",
-        unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-        activeRunId: "run-1",
-      },
-    );
-    const passed = recordRunTerminal(active, "FIRST_MEETING_CAFE", "PASS", {
-      questSessionId: "quest-1",
-      unlockedChapterIds: ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
+const journey: CharacterJourneyDto = {
+  characterId: "wang-dagyeong",
+  playthroughId: "playthrough-1",
+  journeyStatus: "IN_PROGRESS",
+  chapters: [
+    {
+      chapterId: "FIRST_MEETING_CAFE",
+      status: "PASSED",
       activeRunId: null,
-      unlockedChapterId: "FIRST_DATE_MUSICAL",
-    });
-
-    expect(passed.clearedChapterIds).toEqual(["FIRST_MEETING_CAFE"]);
-    expect(passed.activeRunByChapter).toEqual({});
-    expect(chapterStatus(passed, "FIRST_DATE_MUSICAL")).toBe("AVAILABLE");
-    expect(decideChapterLaunch(passed, "FIRST_DATE_MUSICAL", false)).toEqual({
-      kind: "BLOCKED",
-      reason: "CREATE_NOT_REQUESTED",
-    });
-    expect(decideChapterLaunch(passed, "FIRST_DATE_MUSICAL", true)).toEqual({
-      kind: "CREATE",
-      questSessionId: "quest-1",
-    });
-    expect(passed.activeRunByChapter.FIRST_DATE_MUSICAL).toBeUndefined();
-  });
-
-  it("Ch2 PASS unlocks Ch3 but leaves Ch3 without an active run", () => {
-    const progress = normalizeProgress({
-      questSessionId: "quest-1",
-      unlockedChapterIds: ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
-      clearedChapterIds: ["FIRST_MEETING_CAFE"],
-      activeRunByChapter: { FIRST_DATE_MUSICAL: "run-2" },
-    }, CHAPTER_ORDER);
-    const passed = recordRunTerminal(progress, "FIRST_DATE_MUSICAL", "PASS", {
-      questSessionId: "quest-1",
-      unlockedChapterIds: [
-        "FIRST_MEETING_CAFE",
-        "FIRST_DATE_MUSICAL",
-        "SOME_DATE_YAJANG",
-      ],
-      activeRunId: null,
-    });
-
-    expect(chapterStatus(passed, "SOME_DATE_YAJANG")).toBe("AVAILABLE");
-    expect(passed.activeRunByChapter.SOME_DATE_YAJANG).toBeUndefined();
-    expect(decideChapterLaunch(passed, "SOME_DATE_YAJANG", true)).toEqual({
-      kind: "CREATE",
-      questSessionId: "quest-1",
-    });
-  });
-
-  it.each(["HOLD", "FAIL"] as const)(
-    "%s clears the completed run without clearing or unlocking cards",
-    (outcome) => {
-      const active = normalizeProgress({
-        questSessionId: "quest-1",
-        unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-        clearedChapterIds: [],
-        activeRunByChapter: { FIRST_MEETING_CAFE: "run-1" },
-      }, CHAPTER_ORDER);
-      const completed = recordRunTerminal(
-        active,
-        "FIRST_MEETING_CAFE",
-        outcome,
-        {
-          questSessionId: "quest-1",
-          unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-          activeRunId: null,
-        },
-      );
-
-      expect(completed.clearedChapterIds).toEqual([]);
-      expect(completed.unlockedChapterIds).toEqual(["FIRST_MEETING_CAFE"]);
-      expect(completed.activeRunByChapter).toEqual({});
-      expect(decideChapterLaunch(completed, "FIRST_MEETING_CAFE", true)).toEqual({
-        kind: "CREATE",
-        questSessionId: "quest-1",
-      });
+      latestOutcome: "PASS",
+      lastActivityAt: "2026-08-13T10:00:00Z",
     },
-  );
+    {
+      chapterId: "FIRST_DATE_MUSICAL",
+      status: "IN_PROGRESS",
+      activeRunId: "run-2",
+      latestOutcome: null,
+      lastActivityAt: "2026-08-13T11:00:00Z",
+    },
+    {
+      chapterId: "SOME_DATE_YAJANG",
+      status: "LOCKED",
+      activeRunId: null,
+      latestOutcome: null,
+      lastActivityAt: null,
+    },
+  ],
+  capabilities: { freeChat: { unlocked: false, unlockedAt: null } },
+};
 
-  it("starts a new quest when replaying an already-cleared Ch1 card", () => {
-    const cleared = normalizeProgress({
-      questSessionId: "quest-1",
-      unlockedChapterIds: ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
-      clearedChapterIds: ["FIRST_MEETING_CAFE"],
-      activeRunByChapter: {},
-    }, CHAPTER_ORDER);
-
-    expect(decideChapterLaunch(cleared, "FIRST_MEETING_CAFE", true)).toEqual({
-      kind: "CREATE",
-    });
-
-    const replaced = recordRunCreated(
-      cleared,
-      "FIRST_MEETING_CAFE",
-      "run-new",
-      {
-        questSessionId: "quest-new",
-        unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-        activeRunId: "run-new",
-      },
+describe("server-owned journey presentation", () => {
+  it("uses the server's chapter status and active run as-is", () => {
+    expect(visibleChapterStatus(journey, "FIRST_DATE_MUSICAL")).toBe("IN_PROGRESS");
+    expect(chapterProgress(journey, "FIRST_DATE_MUSICAL")?.activeRunId).toBe(
+      "run-2",
     );
-    expect(replaced).toEqual({
-      questSessionId: "quest-new",
-      unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-      clearedChapterIds: [],
-      activeRunByChapter: { FIRST_MEETING_CAFE: "run-new" },
-    });
   });
 
-  it("keeps the singular unlockedChapterId only as a compatibility fallback", () => {
-    const progress = normalizeProgress({
-      questSessionId: "quest-1",
-      unlockedChapterIds: ["FIRST_MEETING_CAFE"],
-      clearedChapterIds: [],
-      activeRunByChapter: { FIRST_MEETING_CAFE: "run-1" },
-    }, CHAPTER_ORDER);
-    const passed = recordRunTerminal(progress, "FIRST_MEETING_CAFE", "PASS", {
-      questSessionId: "quest-1",
-      activeRunId: null,
-      unlockedChapterId: "FIRST_DATE_MUSICAL",
-    });
+  it("allows the explicit development override without mutating server data", () => {
+    expect(visibleChapterStatus(journey, "SOME_DATE_YAJANG", true)).toBe(
+      "AVAILABLE",
+    );
+    expect(journey.chapters[2]?.status).toBe("LOCKED");
+  });
 
-    expect(passed.unlockedChapterIds).toEqual([
-      "FIRST_MEETING_CAFE",
-      "FIRST_DATE_MUSICAL",
-    ]);
+  it.each([
+    ["AVAILABLE", "시작"],
+    ["IN_PROGRESS", "이어하기"],
+    ["FAILED", "다시 도전"],
+    ["PASSED", "완료"],
+    ["LOCKED", "잠김"],
+  ] as const)("labels %s cards", (status, label) => {
+    expect(chapterActionLabel(status)).toBe(label);
+  });
+
+  it("derives the free-chat signal only from the server capability", () => {
+    expect(isFreeChatUnlocked(journey)).toBe(false);
+    expect(
+      isFreeChatUnlocked({
+        ...journey,
+        journeyStatus: "COMPLETED",
+        capabilities: {
+          freeChat: { unlocked: true, unlockedAt: "2026-08-13T12:00:00Z" },
+        },
+      }),
+    ).toBe(true);
   });
 });

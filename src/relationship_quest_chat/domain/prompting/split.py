@@ -331,6 +331,14 @@ class SplitPromptCompiler:
 
         return self._assessor_vocabulary
 
+    @property
+    def dialogue_model_config_version(self) -> str:
+        """Return the dialogue-role model pin used by every writer call."""
+
+        if self._bundle is not None:
+            return self._bundle.dialogue.model_config_revision
+        return DIALOGUE_MODEL_CONFIG_VERSION
+
     def _meeting_context_fact(self, meeting_context: MeetingContext | None) -> str | None:
         if meeting_context is None or self._chapter_definition is None:
             return None

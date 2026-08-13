@@ -124,6 +124,35 @@ VITE_API_BASE_URL=http://127.0.0.1:8010 npm run dev
 VITE_API_MODE=mock npm run dev     # 백엔드 없이 UI만
 ```
 
+프론트는 OAuth 세션 쿠키 전달을 위해 API 요청에 credential을 포함합니다. API의
+`RQC_CORS_ORIGINS`에는 쉼표로 구분한 명시적 프론트 origin을 지정해야 하며, 운영 환경은
+이 값이 없거나 `*`이면 기동을 거부합니다. 로컬 기본값은
+`http://127.0.0.1:5173,http://localhost:5173`입니다.
+
+일반 채팅은 `POST /v1/runs/{runId}/messages`에 `Accept: text/event-stream`을 보내면
+SSE로 응답합니다. `sentence` 이벤트가 캐릭터 대사를 문장 단위로 전달하고, 마지막
+`turn_result`가 저장·평가까지 끝난 정본 DTO입니다(`error`는 스트림 시작 뒤 실패).
+`Accept`가 없으면 기존 JSON 응답을 유지합니다. 배포 프록시는 이 경로의 응답 버퍼링과
+변환·압축을 끄고 10초 keep-alive comment를 그대로 flush해야 합니다.
+
+챕터 종결은 일반 메시지의 정규식 판정이 아니라 원클릭 명령 하나가 소유합니다.
+
+```bash
+# 일반 대화 — 종결처럼 보이는 문장도 NORMAL_CHAT으로 처리
+curl -N -H 'Accept: text/event-stream' -H 'Content-Type: application/json' \
+  -d '{"userMessage":"다음에 같이 볼까요?","clientMessageId":"msg-1"}' \
+  localhost:8010/v1/runs/$RUN_ID/messages
+
+# 원클릭 종결 — AI가 사용자 최종 멘트를 대필한 뒤 결정론적 정산과 최종 캐릭터 대사 생성
+curl -H 'Content-Type: application/json' \
+  -d '{"clientActionId":"final-1"}' \
+  localhost:8010/v1/runs/$RUN_ID/finalize
+```
+
+`clientMessageId`와 `clientActionId`는 각각 재시도 멱등 키입니다. `finalize` 응답에는
+대필된 `userFinalMessage`와 전체 `messages`가 포함됩니다. 대필 모델은 사용자 문장만
+작성하며 성공/HOLD/FAIL 판정에는 관여하지 않습니다.
+
 assessment는 기본값이 인라인(`RQC_ASSESSMENT_MODE=inline`)이라 턴 응답에 그 턴의 reaction이
 함께 옵니다. outbox 모드는 대사를 먼저 반환하고 assessment는 별도 워커 프로세스가
 `assessment_jobs`를 폴링해 처리합니다. 이 모드는 DB가 필수이며, `RQC_DATABASE_URL` 없이

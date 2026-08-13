@@ -82,4 +82,60 @@ def test_fresh_head_stamps_the_latest_revision(fresh_database) -> None:
 
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0006_normalized_run_provenance"
+    assert stamped == "0007_canonical_playthrough"
+
+
+def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(
+    fresh_database,
+) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0006_normalized_run_provenance")
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash, published_by) "
+                "VALUES ('release-dedup', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id, last_activity_at) VALUES "
+                "('playthrough-old', 'user', 'character', 'release-dedup', "
+                " '2026-08-12T00:00:00Z'), "
+                "('playthrough-tie-a', 'user', 'character', 'release-dedup', "
+                " '2026-08-13T00:00:00Z'), "
+                "('playthrough-tie-b', 'user', 'character', 'release-dedup', "
+                " '2026-08-13T00:00:00Z')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, content_release_id, chapter_id) VALUES "
+                "('run-old', 'playthrough-old', 'release-dedup', 'chapter'), "
+                "('run-tie-a', 'playthrough-tie-a', 'release-dedup', 'chapter'), "
+                "('run-tie-b', 'playthrough-tie-b', 'release-dedup', 'chapter')"
+            )
+        )
+
+    command.upgrade(config, "head")
+
+    with fresh_database.connect() as conn:
+        playthroughs = conn.execute(
+            sa.text(
+                "SELECT id, status, completed_at FROM runtime.quest_playthroughs "
+                "ORDER BY id"
+            )
+        ).all()
+        runs = conn.execute(
+            sa.text("SELECT id, status FROM runtime.chapter_runs ORDER BY id")
+        ).all()
+    assert playthroughs == [
+        ("playthrough-old", "ABANDONED", None),
+        ("playthrough-tie-a", "ABANDONED", None),
+        ("playthrough-tie-b", "ACTIVE", None),
+    ]
+    assert runs[0].status == "ABANDONED"
+    assert runs[1].status == "ABANDONED"
+    assert runs[2].status == "ACTIVE"

@@ -1,58 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { createRun, getRun, sendMessage } from "./handlers";
+import {
+  fetchCharacterJourney,
+  finalizeRun,
+  openChapterSession,
+  sendMessage,
+} from "./handlers";
 
-describe("mock quest-session API", () => {
-  it("unlocks without auto-creating the next chapter and accepts explicit create", async () => {
-    const ch1 = await createRun({
-      characterId: "han-seoyun",
-      chapterId: "FIRST_MEETING_CAFE",
-    });
-    expect(ch1.activeRunId).toBe(ch1.runId);
-    expect(ch1.unlockedChapterIds).toEqual(["FIRST_MEETING_CAFE"]);
-
-    const passed = await sendMessage(ch1.runId, { userMessage: "/pass" });
-    expect(passed.evaluation.outcome).toBe("PASS");
-    expect(passed.activeRunId).toBeNull();
-    expect(passed.unlockedChapterIds).toEqual([
+describe("mock journey/session API", () => {
+  it("returns the same open run with its transcript when the chapter is re-entered", async () => {
+    const characterId = "resume-test-character";
+    const created = await openChapterSession(
+      characterId,
       "FIRST_MEETING_CAFE",
-      "FIRST_DATE_MUSICAL",
-    ]);
+      { meetingContext: "CHANCE_ENCOUNTER" },
+    );
+    await sendMessage(created.runId, { userMessage: "안녕하세요" });
 
-    const completed = await getRun(ch1.runId);
-    expect(completed.chapter.status).toBe("COMPLETED");
-    expect(completed.activeRunId).toBeNull();
+    const resumed = await openChapterSession(
+      characterId,
+      "FIRST_MEETING_CAFE",
+      { meetingContext: "CHANCE_ENCOUNTER" },
+    );
 
-    await expect(
-      createRun({
-        characterId: "han-seoyun",
-        chapterId: "FIRST_DATE_MUSICAL",
-      }),
-    ).rejects.toThrow("QUEST_SESSION_REQUIRED");
-
-    const ch2 = await createRun({
-      characterId: "han-seoyun",
-      chapterId: "FIRST_DATE_MUSICAL",
-      questSessionId: ch1.questSessionId,
+    expect(resumed.runId).toBe(created.runId);
+    expect(resumed.messages).toHaveLength(2);
+    const journey = await fetchCharacterJourney(characterId);
+    expect(journey.chapters[0]).toMatchObject({
+      status: "IN_PROGRESS",
+      activeRunId: created.runId,
     });
-    expect(ch2.activeRunId).toBe(ch2.runId);
-    expect(ch2.questSessionId).toBe(ch1.questSessionId);
   });
 
-  it("retries a non-PASS Ch1 in the same quest session", async () => {
-    const ch1 = await createRun({
-      characterId: "han-seoyun",
-      chapterId: "FIRST_MEETING_CAFE",
-    });
-    const held = await sendMessage(ch1.runId, { userMessage: "/hold" });
+  it("marks PASS, unlocks the next card, and exposes free chat after all passes", async () => {
+    const characterId = "completion-test-character";
 
-    expect(held.unlockedChapterIds).toEqual(["FIRST_MEETING_CAFE"]);
-    expect(held.activeRunId).toBeNull();
+    for (const chapterId of [
+      "FIRST_MEETING_CAFE",
+      "FIRST_DATE_MUSICAL",
+      "SOME_DATE_YAJANG",
+    ] as const) {
+      const session = await openChapterSession(characterId, chapterId, {});
+      await finalizeRun(session.runId, { clientActionId: `finish-${chapterId}` });
+    }
 
-    const retry = await createRun({
-      characterId: "han-seoyun",
-      chapterId: "FIRST_MEETING_CAFE",
-      questSessionId: held.questSessionId,
-    });
-    expect(retry.questSessionId).toBe(held.questSessionId);
+    const journey = await fetchCharacterJourney(characterId);
+    expect(journey.journeyStatus).toBe("COMPLETED");
+    expect(journey.chapters.map((chapter) => chapter.status)).toEqual([
+      "PASSED",
+      "PASSED",
+      "PASSED",
+    ]);
+    expect(journey.capabilities.freeChat.unlocked).toBe(true);
+    expect(journey.capabilities.freeChat.unlockedAt).not.toBeNull();
   });
 });

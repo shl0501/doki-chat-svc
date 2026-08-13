@@ -1,8 +1,8 @@
 """챕터 잠금은 create 경로에서 서버가 집행한다.
 
 선행 챕터 PASS 없이 후속 챕터를 여는 것은 carryover를 고르지 않은 경우에도
-거절해야 한다. 잠금이 풀린 뒤의 「기억 없이 시작」은 새 quest session + 빈
-archive로 허용한다 — 이어서 vs 처음부터는 사용자 선택이다.
+거절해야 한다. 잠금이 풀린 뒤에는 canonical playthrough에 이어 붙이며 선행 PASS
+archive를 복원한다.
 """
 
 from __future__ import annotations
@@ -39,15 +39,17 @@ def test_create_allows_chapter_one_with_no_history() -> None:
     assert run["chapter"]["status"] == "ACTIVE"
 
 
-def test_create_allows_memoryless_later_chapter_once_unlocked() -> None:
+def test_create_joins_canonical_playthrough_once_unlocked() -> None:
     store = _store_for_ch1_pass()
     ch1 = _pass_ch1_run(store)
 
     ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
 
     rec = store._runs[ch2["runId"]]
-    assert rec.prior_archives == ()
-    assert rec.quest_session_id != store._runs[ch1["runId"]].quest_session_id
+    assert [archive.chapter_id for archive in rec.prior_archives] == [
+        "FIRST_MEETING_CAFE"
+    ]
+    assert rec.quest_session_id == store._runs[ch1["runId"]].quest_session_id
     assert rec.carryover_from_run_id is None
 
 

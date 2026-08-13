@@ -135,6 +135,7 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
     )
+    sentences: list[str] = []
 
     generated = pipeline.generate_dialogue(
         persona=_persona(),
@@ -145,6 +146,7 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
             history=(),
             current_user_message="취미가 뭐예요?",
         ),
+        on_sentence=sentences.append,
     )
 
     assert generated.dialogue.startswith("저는 배우마다")
@@ -164,6 +166,66 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
     assert generated.completion.time_to_first_token_ms == 250
     assert client.requests[0].operation_name == "generate-character-dialogue"
     assert client.requests[1].operation_name == "generate-character-dialogue.repair"
+    assert sentences == [generated.dialogue]
+
+
+def test_dialogue_pipeline_emits_complete_sentences_before_canonical_result() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "첫 문장이에요. 두 번째 문장도 왔어요!",
+            }
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+    )
+    sentences: list[str] = []
+
+    generated = pipeline.generate_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            history=(),
+            current_user_message="안녕하세요.",
+        ),
+        on_sentence=sentences.append,
+    )
+
+    assert sentences == ["첫 문장이에요. ", "두 번째 문장도 왔어요!"]
+    assert "".join(sentences) == generated.dialogue
+
+
+def test_user_final_writer_uses_explicit_contract_action() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "user-final-message-v1",
+                "message": "혹시 다음 주에 저와 뮤지컬 같이 보러 가실래요?",
+            }
+        ]
+    )
+    pipeline = SplitModelPipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+    )
+
+    generated = pipeline.generate_user_final_message(
+        history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
+        terminal_action=first_meeting_contract().terminal_action,
+        character_display_name="한서윤",
+        activity_display_name="뮤지컬",
+    )
+
+    assert generated.message.endswith("보러 가실래요?")
+    assert client.requests[0].operation_name == "generate-user-final-message"
+    assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in client.requests[0].messages[-1].content
 
 
 def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:

@@ -11,8 +11,10 @@ constraint; this file does not repeat it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.poc_api import app as app_module
@@ -40,6 +42,10 @@ class _StubStore:
         self.send_message_calls: list[tuple[str, str]] = []
         self.user_ids: list[str] = []
         self.client_message_ids: list[str | None] = []
+        self.allow_terminal_routes: list[bool] = []
+        self.finalize_calls: list[tuple[str, str]] = []
+        self.journey_calls: list[tuple[str, str]] = []
+        self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: PocGenerationFailure | None = None
         self.provider_unconfigured: RuntimeError | None = None
 
@@ -85,19 +91,138 @@ class _StubStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
+        on_sentence: Callable[[str], None] | None = None,
+        allow_terminal_route: bool = True,
     ) -> dict[str, Any]:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
+        self.allow_terminal_routes.append(allow_terminal_route)
         if self.generation_failure is not None:
             raise self.generation_failure
+        if on_sentence is not None:
+            on_sentence("첫 문장입니다.")
         return {"runId": run_id}
+
+    def finalize(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_action_id: str,
+    ) -> dict[str, Any]:
+        self.finalize_calls.append((run_id, client_action_id))
+        self.user_ids.append(user_id)
+        if self.generation_failure is not None:
+            raise self.generation_failure
+        return {"runId": run_id, "userFinalMessage": "다음에 같이 만날래요?"}
+
+    def character_journey(self, character_id: str, *, user_id: str) -> dict[str, Any]:
+        self.journey_calls.append((character_id, user_id))
+        return {
+            "characterId": character_id,
+            "playthroughId": None,
+            "journeyStatus": "NOT_STARTED",
+            "chapters": [],
+            "capabilities": {"freeChat": {"unlocked": False, "unlockedAt": None}},
+        }
+
+    def resume_or_create_session(
+        self,
+        character_id: str,
+        chapter_id: str,
+        *,
+        user_id: str,
+        meeting_context: str | None,
+        carryover_from_run_id: str | None,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        self.session_calls.append(
+            {
+                "character_id": character_id,
+                "chapter_id": chapter_id,
+                "user_id": user_id,
+                "meeting_context": meeting_context,
+                "carryover_from_run_id": carryover_from_run_id,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        return {"runId": "run_journey"}
 
 
 def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
     store = _StubStore()
     monkeypatch.setattr(app_module, "_store", store)
     return TestClient(app_module.app), store
+
+
+def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
+    monkeypatch.delenv("RQC_ENV", raising=False)
+    monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
+    assert app_module._cors_origins() == [
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    ]
+
+    monkeypatch.setenv("RQC_CORS_ORIGINS", "https://app.example.com, https://admin.example.com")
+    assert app_module._cors_origins() == [
+        "https://app.example.com",
+        "https://admin.example.com",
+    ]
+
+
+def test_production_cors_refuses_missing_or_wildcard_origins(monkeypatch) -> None:
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
+    with pytest.raises(RuntimeError, match="RQC_CORS_ORIGINS is required"):
+        app_module._cors_origins()
+
+    monkeypatch.setenv("RQC_CORS_ORIGINS", "*")
+    with pytest.raises(RuntimeError, match="explicit origins"):
+        app_module._cors_origins()
+
+
+def test_character_journey_is_owner_scoped(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/me/characters/wang-dagyeong/journey",
+        headers={"X-User-Id": "oauth-user-7"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["journeyStatus"] == "NOT_STARTED"
+    assert store.journey_calls == [("wang-dagyeong", "oauth-user-7")]
+
+
+def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    path = (
+        "/v1/me/characters/wang-dagyeong/chapters/"
+        "FIRST_MEETING_CAFE/session"
+    )
+
+    missing = client.post(path, json={})
+    opened = client.post(
+        path,
+        json={"meetingContext": "CHANCE_ENCOUNTER"},
+        headers={"Idempotency-Key": "open-card-123", "X-User-Id": "oauth-user-7"},
+    )
+
+    assert missing.status_code == 400
+    assert missing.json()["detail"]["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+    assert opened.status_code == 200
+    assert opened.json() == {"runId": "run_journey"}
+    assert store.session_calls == [
+        {
+            "character_id": "wang-dagyeong",
+            "chapter_id": "FIRST_MEETING_CAFE",
+            "user_id": "oauth-user-7",
+            "meeting_context": "CHANCE_ENCOUNTER",
+            "carryover_from_run_id": None,
+            "idempotency_key": "open-card-123",
+        }
+    ]
 
 
 def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
@@ -222,3 +347,48 @@ def test_generation_failure_maps_to_502(monkeypatch) -> None:
         "retryable": True,
         "turnUnchanged": False,
     }
+
+
+def test_message_route_disables_legacy_terminal_regex(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": "다음에 같이 뮤지컬 보러 가실래요?"},
+    )
+
+    assert response.status_code == 200
+    assert store.allow_terminal_routes == [False]
+
+
+def test_message_route_streams_sentence_then_canonical_result(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    with client.stream(
+        "POST",
+        "/v1/runs/run_x/messages",
+        headers={"Accept": "text/event-stream"},
+        json={"userMessage": "안녕하세요"},
+    ) as response:
+        body = "".join(response.iter_text())
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert 'event: sentence\ndata: {"index":1,"text":"첫 문장입니다."}' in body
+    assert 'event: turn_result\ndata: {"runId":"run_x"}' in body
+    assert store.allow_terminal_routes == [False]
+
+
+def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        "/v1/runs/run_x/finalize",
+        headers={"X-User-Id": "user-7"},
+        json={"clientActionId": "action-1"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["userFinalMessage"] == "다음에 같이 만날래요?"
+    assert store.finalize_calls == [("run_x", "action-1")]
+    assert store.user_ids[-1] == "user-7"

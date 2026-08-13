@@ -24,6 +24,7 @@ from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
+    StubUserFinalMessage,
     assessment_stage_failure,
     musical_preference_disclosed,
     simple_assessment,
@@ -52,11 +53,9 @@ def repository(request):
         # `pg_clean`(전 테이블 TRUNCATE)을 쓰는 이유는 계약 스위트와 같다 — 아래
         # 테스트들은 carryover 후보 목록을 세므로 빈 저장소를 전제한다.
         engine = request.getfixturevalue("pg_clean")
-        from relationship_quest_chat.adapters.storage.postgres.repository import (
-            PostgresSplitRunRepository,
-        )
+        from tests.test_split_run_repository_contract import postgres_contract_repository
 
-        return PostgresSplitRunRepository(engine)
+        return postgres_contract_repository(engine)
     raise AssertionError(request.param)
 
 
@@ -93,6 +92,7 @@ def _ch1_pass_pipeline() -> ScriptedPipeline:
                 simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
             ),
         ],
+        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
         final_script=[StubDialogue(_CH1_FINAL_LINE)],
     )
 

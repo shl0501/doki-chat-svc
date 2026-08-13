@@ -142,6 +142,7 @@ def _store(
 ) -> PocRunStore:
     return PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=getattr(repository, "content_source", None),
         repository=repository,
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
@@ -525,6 +526,8 @@ class _BarrierTimeoutStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
+        on_sentence=None,
+        allow_terminal_route: bool = True,
     ) -> dict:
         raise PocFinalBarrierTimeout(
             run_id=run_id,
@@ -793,11 +796,11 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
     워커 스레드 처리 → barrier → PASS completion 경로 전체다.
     """
 
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresSplitRunRepository,
+    from tests.test_split_run_repository_contract import (
+        postgres_contract_repository,
     )
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline, final_barrier_timeout_seconds=20.0)
     run_id = _open_run(store)
@@ -835,11 +838,11 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
     스케줄링에 의존하는 경합이라 몇 번 반복해서 돌린다.
     """
 
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresSplitRunRepository,
+    from tests.test_split_run_repository_contract import (
+        postgres_contract_repository,
     )
 
-    repository = PostgresSplitRunRepository(pg_clean)
+    repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
     run_id = _open_run(store)

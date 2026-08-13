@@ -26,6 +26,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Chapte
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.split_run_repository import (
+    ActivePlaythroughExists,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     NewRun,
@@ -409,7 +410,12 @@ def test_list_runs_includes_finished_runs(repository) -> None:
 
     snapshot = SCENARIOS["completed_pass"]()
     repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
-    _created(repository, "run_list00004")
+    _created(
+        repository,
+        "run_list00004",
+        quest_session_id=f"quest_{snapshot.run_id}",
+        new_quest_session=False,
+    )
 
     runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
     assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
@@ -567,6 +573,86 @@ def test_full_lifecycle_is_persisted_at_every_step(repository) -> None:
     assert persisted.snapshot.status is ChapterStatus.COMPLETED
     assert len(persisted.snapshot.objective_ledger.records) == 2
     assert persisted.snapshot.evidence_ledger.digest == snapshot.evidence_ledger.digest
+
+
+def test_only_one_active_playthrough_exists_per_user_and_character(repository) -> None:
+    _created(repository, "run_canonical01")
+
+    with pytest.raises(ActivePlaythroughExists):
+        _created(repository, "run_canonical02")
+
+    active = repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert active is not None
+    assert active.playthrough_id == "quest_run_canonical01"
+    assert active.completed_at is None
+
+
+def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> None:
+    run_id = "run_journeydone"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    before = snapshot
+    snapshot = runtime.settle(before)
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    before = snapshot
+    snapshot = runtime.complete(before, final_character_dialogue="좋아요. 같이 가요.")
+
+    repository.record_completion(
+        run_id,
+        expected_state_version=version,
+        before=before,
+        after=snapshot,
+        complete_playthrough=True,
+    )
+
+    assert repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    ) is None
+    completed = repository.find_latest_completed_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert completed is not None
+    assert completed.playthrough_id == f"quest_{run_id}"
+    assert completed.status == "COMPLETED"
+    assert completed.completed_at is not None
+    persisted = repository.load_run(run_id)
+    assert persisted.started_at is not None
+    assert persisted.completed_at is not None
+
+
+def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository) -> None:
+    completed = SCENARIOS["no_proposal_hold"]()
+    playthrough_id = f"quest_{completed.run_id}"
+    repository.create_run(_new_run(completed.run_id), initial_snapshot=completed)
+
+    _created(
+        repository,
+        "run_retry0001",
+        quest_session_id=playthrough_id,
+        new_quest_session=False,
+        carryover_from_run_id=None,
+    )
+
+    active = repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert active is not None
+    assert active.playthrough_id == playthrough_id
+    assert active.run_count == 2
 
 
 def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> None:
@@ -936,7 +1022,7 @@ def test_find_client_message_turn_round_trips(repository) -> None:
     assert repository.find_client_message_turn(run_id, "cm-1") == 1
     assert repository.find_client_message_turn(run_id, "cm-unknown") is None
     # 같은 clientMessageId라도 run이 다르면 별개다.
-    _created(repository, "run_cmid00002")
+    _created(repository, "run_cmid00002", user_id="user_bob")
     assert repository.find_client_message_turn("run_cmid00002", "cm-1") is None
 
 
@@ -1123,7 +1209,9 @@ def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None
     """final barrier가 기다리는 run의 잡이 FIFO를 앞지른다."""
 
     _enqueue_turns(repository, "run_jobs00003", 2)
-    runtime, snapshot, version = _play_barrier_run(repository, "run_jobs00004")
+    runtime, snapshot, version = _play_barrier_run(
+        repository, "run_jobs00004", user_id="user_bob"
+    )
 
     claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in claimed] == [("run_jobs00004", 1)]
@@ -1135,10 +1223,10 @@ def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None
     ]
 
 
-def _play_barrier_run(repository, run_id: str):
+def _play_barrier_run(repository, run_id: str, **kwargs):
     """턴 1 미평가 상태로 proposal까지 간 RESOLVING run."""
 
-    runtime, snapshot, version = _created(repository, run_id)
+    runtime, snapshot, version = _created(repository, run_id, **kwargs)
     snapshot, version = _commit(
         repository,
         runtime,

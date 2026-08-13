@@ -44,6 +44,7 @@ from relationship_quest_chat.domain.content.run_pins import (
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
+    ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -122,6 +123,8 @@ class _StoredRun:
     final_proposal: dict | None
     settlement: dict | None
     run_fields: dict
+    started_at: datetime
+    completed_at: datetime | None = None
     client_message_turns: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -171,6 +174,7 @@ class _StoredPlaythrough:
     created_at: datetime
     last_activity_at: datetime
     status: str = "ACTIVE"
+    completed_at: datetime | None = None
 
 
 def _assessor_version(prompt_versions: Mapping[str, Mapping[str, str]]) -> str:
@@ -296,6 +300,16 @@ class InMemorySplitRunRepository:
                     raise SplitRepositoryError(
                         f"quest session already exists: {new_run.quest_session_id}"
                     )
+                if any(
+                    stored.user_id == new_run.user_id
+                    and stored.character_id == new_run.character_id
+                    and stored.status == "ACTIVE"
+                    for stored in self._sessions.values()
+                ):
+                    raise ActivePlaythroughExists(
+                        "user already has an active playthrough for character: "
+                        f"{new_run.character_id}"
+                    )
             elif session is None:
                 raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
             elif (
@@ -308,13 +322,17 @@ class InMemorySplitRunRepository:
                 new_run.content_release_id,
             ):
                 raise SplitRepositoryError("quest session belongs to another lineage")
+            elif session.status != "ACTIVE":
+                raise SplitRepositoryError(
+                    f"quest session is not active: {new_run.quest_session_id}"
+                )
             for open_id, run in self._runs.items():
                 if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
                     raise OpenRunExists(f"quest session still has an open run: {open_id}")
 
             rows = snapshot_to_rows(initial_snapshot)
+            now = datetime.fromtimestamp(self._clock(), tz=UTC)
             if new_run.new_quest_session:
-                now = datetime.fromtimestamp(self._clock(), tz=UTC)
                 self._sessions[new_run.quest_session_id] = _StoredPlaythrough(
                     user_id=new_run.user_id,
                     character_id=new_run.character_id,
@@ -353,6 +371,10 @@ class InMemorySplitRunRepository:
                 final_proposal=rows.final_proposal,
                 settlement=rows.settlement,
                 run_fields=rows.run_fields,
+                started_at=now,
+                completed_at=(
+                    now if rows.run_fields["status"] not in OPEN_STATUSES else None
+                ),
             )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
@@ -408,9 +430,63 @@ class InMemorySplitRunRepository:
                         run_count=len(runs),
                         latest_run_id=latest[0] if latest else None,
                         latest_chapter_id=latest[1].chapter_id if latest else None,
+                        completed_at=playthrough.completed_at,
                     )
                 )
             return tuple(summaries)
+
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="ACTIVE",
+        )
+
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="COMPLETED",
+        )
+
+    def _find_playthrough(
+        self, *, user_id: str, character_id: str, status: str
+    ) -> PlaythroughSummary | None:
+        with self._lock:
+            candidates = [
+                (playthrough_id, playthrough)
+                for playthrough_id, playthrough in self._sessions.items()
+                if playthrough.user_id == user_id
+                and playthrough.character_id == character_id
+                and playthrough.status == status
+            ]
+            if not candidates:
+                return None
+            playthrough_id, playthrough = max(
+                candidates, key=lambda item: (item[1].last_activity_at, item[0])
+            )
+            runs = [
+                (run_id, run)
+                for run_id, run in self._runs.items()
+                if run.quest_session_id == playthrough_id
+            ]
+            latest = max(runs, key=lambda item: (item[1].started_at, item[0])) if runs else None
+            return PlaythroughSummary(
+                playthrough_id=playthrough_id,
+                character_id=playthrough.character_id,
+                content_release_id=playthrough.content_release_id,
+                status=playthrough.status,
+                created_at=playthrough.created_at,
+                last_activity_at=playthrough.last_activity_at,
+                run_count=len(runs),
+                latest_run_id=latest[0] if latest else None,
+                latest_chapter_id=latest[1].chapter_id if latest else None,
+                completed_at=playthrough.completed_at,
+            )
 
     def list_playthrough_runs(
         self, *, playthrough_id: str, user_id: str
@@ -565,13 +641,25 @@ class InMemorySplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        complete_playthrough: bool = False,
     ) -> int:
         """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        return self._transition(run_id, expected_state_version, before, after, client_message_id)
+        if complete_playthrough and (
+            after.settlement is None or after.settlement.outcome.value != "PASS"
+        ):
+            raise SplitRepositoryError("only a PASS completion may complete a playthrough")
+        return self._transition(
+            run_id,
+            expected_state_version,
+            before,
+            after,
+            client_message_id,
+            complete_playthrough=complete_playthrough,
+        )
 
     # -- assessment jobs (outbox) -----------------------------------------
 
@@ -679,6 +767,8 @@ class InMemorySplitRunRepository:
             content_pin_version=run.content_pin_version,
             content_release_id=run.content_release_id,
             generation_pins={role: dict(pin) for role, pin in run.generation_pins.items()},
+            started_at=run.started_at,
+            completed_at=run.completed_at,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=run_id,
@@ -708,10 +798,16 @@ class InMemorySplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        *,
+        complete_playthrough: bool = False,
     ) -> int:
         with self._lock:
             run = self._require_run(run_id)
             self._check_state_version(run, expected_state_version)
+            if complete_playthrough:
+                playthrough = self._sessions[run.quest_session_id]
+                if playthrough.status != "ACTIVE":
+                    raise SplitRepositoryError("playthrough is not active at completion")
             before_rows = snapshot_to_rows(before)
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
@@ -732,10 +828,16 @@ class InMemorySplitRunRepository:
             # aggregate와 커서는 건드리지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수
             # 있고 state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             _write_transition_fields(run, after_rows)
+            if run.status not in OPEN_STATUSES and run.completed_at is None:
+                run.completed_at = datetime.fromtimestamp(self._clock(), tz=UTC)
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
             run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
+            if complete_playthrough:
+                playthrough = self._sessions[run.quest_session_id]
+                playthrough.status = "COMPLETED"
+                playthrough.completed_at = playthrough.last_activity_at
             return run.state_version
 
     def _touch_playthrough(self, run: _StoredRun) -> None:
