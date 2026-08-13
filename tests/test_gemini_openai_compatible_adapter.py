@@ -145,6 +145,17 @@ def test_gemini_adapter_preserves_message_wire_and_pins_low_effort() -> None:
     assert completion.provider_latency_ms == 10
 
 
+def test_gemini_adapter_forwards_raw_structured_text_deltas() -> None:
+    fake = FakeClient(_stream(_payload()))
+    client = GeminiOpenAICompatibleAuthorClient(config=_config(), client=fake)
+    deltas: list[str] = []
+
+    completion = client.complete_structured_stream(_request(), deltas.append)
+
+    assert "".join(deltas) == json.dumps(_payload())
+    assert completion.payload == _payload()
+
+
 def test_langfuse_prompt_is_linked_only_for_instrumented_client() -> None:
     fake = FakeClient(_stream(_payload()))
     prompt = SimpleNamespace(name="relationship-quest/character-turn", version=1)

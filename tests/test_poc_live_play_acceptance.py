@@ -27,11 +27,16 @@ positiveMeaningfulTurns>=4·distinctReasons>=2, ch3는 >=5·>=3(+THOUGHTFUL_SELF
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.chapter_unlock import seed_chapter_unlock
+
+REPO = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------------------
 # Payload builders — raw JSON dicts matching the three schemas in
@@ -112,7 +117,10 @@ def _factory(
         assessor=StubStructuredAuthorClient(assess_payloads),
         final=StubStructuredAuthorClient(final_payloads),
     )
-    return PocPipelineFactory(clients), clients
+    return (
+        PocPipelineFactory(clients, content_source=FileContentSource(REPO / "data")),
+        clients,
+    )
 
 
 def _message_texts(request) -> list[str]:
@@ -468,7 +476,8 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     )
     store = PocRunStore(pipeline_factory=factory)
 
-    # No carryover_from_run_id: fresh quest session, no ch1 memory.
+    # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     for message in _CH2_MESSAGES:
         store.send_message(run["runId"], message)
@@ -549,10 +558,10 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     dialogue_wire = "\n".join(_message_texts(dialogue_request))
     assert "차성우" in dialogue_wire
     assert "호명" in dialogue_wire
-    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v2")
+    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v3")
 
     final_request = clients.final.requests[0]
     final_wire = "\n".join(_message_texts(final_request))
     assert "차성우" in final_wire
     assert "호명" in final_wire
-    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v2")
+    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v3")

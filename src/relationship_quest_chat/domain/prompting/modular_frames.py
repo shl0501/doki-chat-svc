@@ -50,16 +50,13 @@ def resolve_character_context(
     if carryover_policy not in CARRYOVER_POLICIES:
         raise ValueError(f"unsupported carryover policy: {carryover_policy}")
 
-    actual_chapters = tuple(
-        archive.chapter_id for archive in prior_chapter_transcripts
-    )
+    actual_chapters = tuple(archive.chapter_id for archive in prior_chapter_transcripts)
     if carryover_policy == NO_CARRYOVER_EVALUATION_POLICY:
         # Pinned off, not merely optional: receiving memory here would silently
         # reintroduce the variable this arm exists to hold at zero.
         if prior_chapter_transcripts:
             raise ValueError(
-                "no-carryover evaluation policy forbids prior archives: "
-                f"actual={actual_chapters}"
+                f"no-carryover evaluation policy forbids prior archives: actual={actual_chapters}"
             )
     else:
         expected_chapters = required_predecessor_chapter_ids(contract.chapter_id)
@@ -70,9 +67,7 @@ def resolve_character_context(
             )
     if len(actual_chapters) != len(set(actual_chapters)):
         raise ValueError("prior archive chapters must not contain duplicates")
-    quest_session_ids = {
-        archive.quest_session_id for archive in prior_chapter_transcripts
-    }
+    quest_session_ids = {archive.quest_session_id for archive in prior_chapter_transcripts}
     if len(quest_session_ids) > 1:
         raise ValueError("prior archives must belong to one quest session")
     if (
@@ -82,12 +77,9 @@ def resolve_character_context(
         raise ValueError("last prior archive stage differs from contract entry stage")
     _validate_archive_transition_stages(prior_chapter_transcripts)
 
-    loops_by_id = {
-        loop.id: loop for loop in persona.relationship_behavior.loops
-    }
+    loops_by_id = {loop.id: loop for loop in persona.relationship_behavior.loops}
     enabled_loops = tuple(
-        loops_by_id[loop_ref]
-        for loop_ref in relationship_profile.enabled_loop_refs
+        loops_by_id[loop_ref] for loop_ref in relationship_profile.enabled_loop_refs
     )
     return ResolvedCharacterContext(
         persona=persona,
@@ -144,18 +136,15 @@ def render_current_relationship_context(
     context: ResolvedCharacterContext,
     *,
     meeting_context: MeetingContext | None,
+    meeting_context_fact_override: str | None = None,
 ) -> str:
     profile = context.relationship_profile
     if meeting_context is not None and context.contract.chapter_id != "FIRST_MEETING_CAFE":
         raise ValueError("meeting_context is only valid for the first-meeting chapter")
 
-    modifier_map = {
-        modifier.loop_ref: modifier.adjustments
-        for modifier in profile.loop_modifiers
-    }
+    modifier_map = {modifier.loop_ref: modifier.adjustments for modifier in profile.loop_modifiers}
     loop_blocks = "\n\n".join(
-        _render_behavior_loop(loop, modifier_map.get(loop.id, ()))
-        for loop in context.enabled_loops
+        _render_behavior_loop(loop, modifier_map.get(loop.id, ())) for loop in context.enabled_loops
     )
     scene_lines = (
         "[CURRENT_SCENE]",
@@ -165,7 +154,7 @@ def render_current_relationship_context(
     if meeting_context is not None:
         scene_lines += (
             f"meeting_context={meeting_context.value}",
-            f"- {meeting_context_fact(meeting_context)}",
+            f"- {meeting_context_fact_override or meeting_context_fact(meeting_context)}",
         )
     scene_lines += tuple(f"- {fact}" for fact in context.assets.scene_facts)
     scene_parts = ["\n".join(scene_lines)]
@@ -303,9 +292,7 @@ def _validate_archive_transition_stages(
     for archive in archives:
         expected = expected_resulting_stage.get(archive.chapter_id)
         if expected is None or archive.resulting_stage is not expected:
-            raise ValueError(
-                f"prior archive {archive.chapter_id} resulting stage is invalid"
-            )
+            raise ValueError(f"prior archive {archive.chapter_id} resulting stage is invalid")
 
 
 def _section(label: str, values: tuple[str, ...]) -> str:
@@ -313,15 +300,12 @@ def _section(label: str, values: tuple[str, ...]) -> str:
 
 
 def _referenced_section(label: str, values) -> str:
-    return f"[{label}]\n" + "\n".join(
-        f"- {item.id}: {item.text}" for item in values
-    )
+    return f"[{label}]\n" + "\n".join(f"- {item.id}: {item.text}" for item in values)
 
 
 def _pattern_section(persona: PersonaSpecV5) -> str:
     return "[BASE_EXPRESSION_PATTERNS]\n" + "\n".join(
-        f"- {pattern.id}: {pattern.description}"
-        for pattern in persona.expression.patterns
+        f"- {pattern.id}: {pattern.description}" for pattern in persona.expression.patterns
     )
 
 

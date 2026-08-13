@@ -1,0 +1,91 @@
+from pathlib import Path
+
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.domain.chapter.mutual_interest_router import (
+    MUTUAL_INTEREST_ROUTER_VERSION_V2,
+    MutualInterestConfirmRouter,
+)
+from relationship_quest_chat.domain.chapter.proposal_router import (
+    ACTIVITY_INVITATION_ROUTER_VERSION,
+    FinalProposalRouter,
+    ProposalRoute,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_persona_v5,
+    resolve_quest_chapter,
+    resolve_relationship_profile,
+)
+from relationship_quest_chat.domain.prompting.split import (
+    DialoguePromptInput,
+    SplitPromptCompiler,
+)
+from relationship_quest_chat.domain.topic.models import TopicEventKind
+
+DATA = Path(__file__).parents[1] / "data"
+
+
+def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> None:
+    source = FileContentSource(DATA)
+    han = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+    )
+    wang = resolve_quest_chapter(
+        source, quest_for_character(source, "wang-dagyeong"), "FIRST_MEETING_CAFE"
+    )
+
+    assert han.contract.gate_table.prerequisite_kind is TopicEventKind.PREFERENCE_DISCLOSED
+    assert wang.contract.gate_table.prerequisite_kind is None
+    assert wang.definition.terminal.activity_revision == "musical-v1"
+    assert wang.activity is not None and wang.activity.activity_id == "MUSICAL"
+
+
+def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> None:
+    source = FileContentSource(DATA)
+    quest = quest_for_character(source, "wang-dagyeong")
+    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    compiler = SplitPromptCompiler(
+        writer_register=content.prompt_bundle.writer_register,
+        assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
+        bundle=content.prompt_bundle,
+        chapter_definition=content.definition,
+    )
+    compiled = compiler.compile_dialogue(
+        persona=resolve_persona_v5(source, quest.persona_revision),
+        relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
+        contract=content.contract,
+        assets=content.assets,
+        prompt_input=DialoguePromptInput(
+            chapter_id=content.contract.chapter_id,
+            scene_key=content.contract.scene_key,
+            meeting_context=None,
+            history=(),
+            current_user_message="안녕하세요.",
+            prior_chapter_transcripts=(),
+            user_display_name="차성우",
+        ),
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.prompt_version == content.prompt_bundle.dialogue.prompt_version
+    assert compiled.model_config_version == content.prompt_bundle.dialogue.model_config_revision
+    assert content.prompt_bundle.dialogue.contract in wire
+    assert "페르소나에 정의된 자기 취향과 경험" in wire
+    assert "뮤지컬을 좋아한다는 자기 취향" not in wire
+
+
+def test_v2_routers_receive_activity_and_character_identity_as_data() -> None:
+    source = FileContentSource(DATA)
+    wang = resolve_quest_chapter(
+        source, quest_for_character(source, "wang-dagyeong"), "FIRST_MEETING_CAFE"
+    )
+    invitation = FinalProposalRouter(wang.activity)
+    mutual_interest = MutualInterestConfirmRouter(character_display_name="왕다경")
+
+    assert invitation.version == ACTIVITY_INVITATION_ROUTER_VERSION
+    assert invitation.route("저랑 뮤지컬 보러 가실래요?").route is ProposalRoute.FINAL_PROPOSAL
+    assert mutual_interest.version == MUTUAL_INTEREST_ROUTER_VERSION_V2
+    assert (
+        mutual_interest.route("왕다경 씨가 좋아서 앞으로 더 자주 보고 싶어요").route
+        is ProposalRoute.FINAL_PROPOSAL
+    )

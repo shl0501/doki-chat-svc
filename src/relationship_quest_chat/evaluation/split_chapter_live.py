@@ -55,17 +55,20 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_chat.evaluation.response_contract_scoring import (
+    response_contract_digest,
+)
 from relationship_quest_chat.evaluation.split_golden_models import (
     SplitGoldenDatasetSnapshot,
     SplitGoldenScenario,
 )
 from relationship_quest_chat.evaluation.timing import timing_distribution
 
-# Run schema v2 permits the optional per-turn `responseContract`, so v1-dataset turn and
-# review/trace payload shapes stay unchanged. The runner version changes because v2
-# datasets now record that contract in result and review/trace payloads.
+# Run schema v2 permits optional per-turn evaluation/provenance fields. Runner v4 adds
+# the provider, model and response ID for every generation attempt; it does not change
+# the authored Golden schema or the production dialogue contract.
 SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION = "split-chapter-live-evaluation-run-v2"
-SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v3"
+SPLIT_CHAPTER_LIVE_RUNNER_VERSION = "split-chapter-live-evaluation-runner-v4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,16 +89,13 @@ class SplitChapterLiveEvaluationRequest:
         trace_ids = tuple(trace_id for _, trace_id in self.turn_trace_ids)
         if (
             any(
-                not isinstance(turn_no, int)
-                or isinstance(turn_no, bool)
-                or turn_no < 1
+                not isinstance(turn_no, int) or isinstance(turn_no, bool) or turn_no < 1
                 for turn_no in turn_nos
             )
             or len(turn_nos) != len(set(turn_nos))
             or len(trace_ids) != len(set(trace_ids))
             or any(
-                not isinstance(trace_id, str)
-                or re.fullmatch(r"[0-9a-f]{32}", trace_id) is None
+                not isinstance(trace_id, str) or re.fullmatch(r"[0-9a-f]{32}", trace_id) is None
                 for trace_id in trace_ids
             )
         ):
@@ -257,6 +257,26 @@ class SplitChapterLiveEvaluationRunner:
         arm_runtime_context: EvaluationArmRuntimeContext | None = None,
         relationship_rules: RelationshipRuleSet | None = None,
         resolved_assessor_prompt_version: str | None = None,
+        # 2026-08-12 assessor vendor A/B seam (assessor-vendor-ab design, Task 3): set
+        # by the CLI handler when `--assessor-model-config` is active. The ASSESSOR
+        # Langfuse managed prompt is byte-pinned to the default (Gemini) model config,
+        # so it cannot verify a compiled prompt stamped with an overridden vendor's
+        # config version — the caller omits `SplitPromptKind.ASSESSOR` from
+        # `managed_prompt_bindings` entirely in that case, and this string records why
+        # `_run_config` should report `prompts.langfuse.ASSESSOR` as an explicit null
+        # rather than silently missing.
+        assessor_binding_skip_reason: str | None = None,
+        # 2026-08-12 assessor vendor A/B seam, final-review fix (finding I1): sibling
+        # of `assessor_binding_skip_reason` above, closing the gap it left open.
+        # `run()` used to resolve `models` in `run-config.json` purely from
+        # `_model_config_versions()` (the arm context's or the dataset manifest's
+        # pinned versions — the Golden loader guard forces the manifest to the
+        # Gemini constants), so it never learned about the CLI's own, separate
+        # `model_configs` override used for the dry-run block / env pre-check /
+        # provider client. Per-role override applied in `_model_config_versions()`;
+        # `None`/empty (every call site except the CLI's override branch) leaves that
+        # method's return value byte-identical to before this knob existed.
+        model_config_version_overrides: dict[str, str] | None = None,
     ) -> None:
         self._project_root = project_root
         self._snapshot = snapshot
@@ -264,6 +284,8 @@ class SplitChapterLiveEvaluationRunner:
         self._output_directory = output_directory
         self._langfuse_gateway = langfuse_gateway
         self._managed_prompt_bindings = managed_prompt_bindings or {}
+        self._assessor_binding_skip_reason = assessor_binding_skip_reason
+        self._model_config_version_overrides = dict(model_config_version_overrides or {})
         self._arm_runtime_context = arm_runtime_context
         # Independent of `arm_runtime_context` on purpose: which relationship rules the
         # engine should recognize depends on which assessor *vocabulary* produced the
@@ -624,8 +646,15 @@ class SplitChapterLiveEvaluationRunner:
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
         if self._arm_runtime_context is not None:
-            return self._arm_runtime_context.model_config_versions
-        return tuple(self._snapshot.manifest.model_config_versions)
+            base = self._arm_runtime_context.model_config_versions
+        else:
+            base = tuple(self._snapshot.manifest.model_config_versions)
+        if not self._model_config_version_overrides:
+            return base
+        return tuple(
+            (role, self._model_config_version_overrides.get(role, version))
+            for role, version in base
+        )
 
     def _start_chapter(
         self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
@@ -768,6 +797,9 @@ class SplitChapterLiveEvaluationRunner:
                             "promptVersion": generated.compiled_prompt.prompt_version,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
                             "attemptCount": generated.attempt_count,
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                             "timeToFirstTokenMs": (generated.completion.time_to_first_token_ms),
                         },
                     )
@@ -832,6 +864,9 @@ class SplitChapterLiveEvaluationRunner:
                         metadata={
                             "attemptCount": generated.attempt_count,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                         },
                     )
                     gateway.set_current_trace_io(
@@ -927,6 +962,9 @@ class SplitChapterLiveEvaluationRunner:
                         metadata={
                             "attemptCount": generated.attempt_count,
                             "modelConfigVersion": (generated.compiled_prompt.model_config_version),
+                            "provider": generated.completion.provider,
+                            "model": generated.completion.model,
+                            "responseId": generated.completion.response_id,
                         },
                     )
         return generated, trace_context
@@ -946,9 +984,7 @@ class SplitChapterLiveEvaluationRunner:
         settlement = chapter.settlement
         if gateway is None or settlement is None:
             return
-        terminal_response_contract = _response_contract_for_turn(
-            scenario, terminal_turn_no
-        )
+        terminal_response_contract = _response_contract_for_turn(scenario, terminal_turn_no)
         propagation = gateway.propagate_attributes(
             trace_name=trace_context.trace_name,
             session_id=request.trace_session_id,
@@ -1078,10 +1114,22 @@ class SplitChapterLiveEvaluationRunner:
         persona: Any,
         model_configs: dict[str, Any],
     ) -> dict[str, Any]:
-        prompt_bindings = {
+        prompt_bindings: dict[str, Any] = {
             kind.value: binding.metadata()
             for kind, binding in self._managed_prompt_bindings.items()
         }
+        prompts: dict[str, Any] = {
+            "versions": self._prompt_versions(),
+            "langfuse": prompt_bindings,
+        }
+        if self._assessor_binding_skip_reason is not None:
+            # The caller omits `SplitPromptKind.ASSESSOR` from
+            # `managed_prompt_bindings` outright (see ctor docstring) rather than
+            # passing a binding that could never verify — record the role explicitly
+            # as null plus why, instead of letting it silently vanish from the dict.
+            prompt_bindings.setdefault(SplitPromptKind.ASSESSOR.value, None)
+            prompts["assessorBindingSkipped"] = True
+            prompts["assessorBindingSkipReason"] = self._assessor_binding_skip_reason
         return {
             "schemaVersion": SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
             "runnerVersion": SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
@@ -1100,17 +1148,18 @@ class SplitChapterLiveEvaluationRunner:
                     else None
                 ),
                 "expectedOutcome": scenario.expectation.outcome.value,
-                "terminalTurn": scenario.expectation.terminal_turn,
+                "terminalTurn": getattr(
+                    scenario.expectation,
+                    "terminal_turn",
+                    len(scenario.turns),
+                ),
             },
             "runtime": self._runtime_config(),
             "persona": {
                 "revision": persona.revision,
                 "digest": persona.source_digest,
             },
-            "prompts": {
-                "versions": self._prompt_versions(),
-                "langfuse": prompt_bindings,
-            },
+            "prompts": prompts,
             "models": {
                 role: {
                     "configVersion": config.config_version,
@@ -1210,45 +1259,58 @@ def _evaluate_split_expectation(
 
 
 def _generated_dialogue_dict(generated: GeneratedDialogue) -> dict[str, Any]:
-    return {
-        "promptVersion": generated.compiled_prompt.prompt_version,
-        "promptHash": generated.compiled_prompt.prompt_hash,
-        "modelConfigVersion": generated.compiled_prompt.model_config_version,
-        "attemptCount": generated.attempt_count,
-        "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
-    }
+    return _generated_provenance_dict(generated)
 
 
 def _generated_assessment_dict(generated: GeneratedAssessment) -> dict[str, Any]:
     return {
-        "promptVersion": generated.compiled_prompt.prompt_version,
-        "promptHash": generated.compiled_prompt.prompt_hash,
-        "modelConfigVersion": generated.compiled_prompt.model_config_version,
-        "attemptCount": generated.attempt_count,
-        "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
+        **_generated_provenance_dict(generated),
         "value": _assessment_dict(generated.assessment),
     }
 
 
 def _generated_final_dict(generated: GeneratedFinalDialogue) -> dict[str, Any]:
+    return _generated_provenance_dict(generated)
+
+
+def _generated_provenance_dict(
+    generated: GeneratedDialogue | GeneratedAssessment | GeneratedFinalDialogue,
+) -> dict[str, Any]:
+    completion = generated.completion
     return {
         "promptVersion": generated.compiled_prompt.prompt_version,
         "promptHash": generated.compiled_prompt.prompt_hash,
         "modelConfigVersion": generated.compiled_prompt.model_config_version,
         "attemptCount": generated.attempt_count,
         "repaired": generated.repaired,
-        "streamed": generated.completion.streamed,
-        "timeToFirstTokenMs": generated.completion.time_to_first_token_ms,
-        "providerLatencyMs": generated.completion.provider_latency_ms,
-        "usage": generated.completion.usage,
+        "attemptPromptHashes": list(generated.attempt_prompt_hashes),
+        "attemptValidationCodes": [
+            list(codes) for codes in generated.attempt_validation_codes
+        ],
+        "attemptValidationDetails": [
+            [
+                {"code": code, "path": path, "message": message}
+                for code, path, message in details
+            ]
+            for details in generated.attempt_validation_details
+        ],
+        "attemptPayloads": list(generated.attempt_payloads),
+        "provider": completion.provider,
+        "model": completion.model,
+        "responseId": completion.response_id,
+        "completionAttempts": [
+            {
+                "attemptNo": index,
+                "provider": attempt.provider,
+                "model": attempt.model,
+                "responseId": attempt.response_id,
+            }
+            for index, attempt in enumerate(generated.completions, start=1)
+        ],
+        "streamed": completion.streamed,
+        "timeToFirstTokenMs": completion.time_to_first_token_ms,
+        "providerLatencyMs": completion.provider_latency_ms,
+        "usage": completion.usage,
     }
 
 
@@ -1312,9 +1374,7 @@ def _response_contract_for_turn(
     for turn in scenario.turns:
         if turn.turn_no == turn_no:
             return turn.response_contract
-    raise ValueError(
-        f"scenario {scenario.scenario_id} has no authored turn {turn_no}"
-    )
+    raise ValueError(f"scenario {scenario.scenario_id} has no authored turn {turn_no}")
 
 
 def _add_response_contract(
@@ -1323,6 +1383,7 @@ def _add_response_contract(
 ) -> None:
     if contract is not None:
         target["responseContract"] = response_contract_dict(contract)
+        target["responseContractDigest"] = response_contract_digest(contract)
 
 
 def _turn_observation_input(

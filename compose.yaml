@@ -1,14 +1,137 @@
+name: relationship-quest-chat
+
+x-chat-image: &chat-image
+  image: ${RQC_CHAT_IMAGE:-relationship-quest-chat:local}
+
+x-runtime-environment: &runtime-environment
+  RQC_ENV: ${RQC_ENV:-production}
+  RQC_DATABASE_URL: ${RQC_DATABASE_URL:-}
+  RQC_AUTH_MODE: ${RQC_AUTH_MODE:-trusted-header}
+  RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-}
+  RQC_ASSESSMENT_MODE: ${RQC_ASSESSMENT_MODE:-enqueue}
+  RQC_API_HOST: 0.0.0.0
+  RQC_API_PORT: 8010
+  RQC_PROVIDER_MAX_CONCURRENCY: ${RQC_PROVIDER_MAX_CONCURRENCY:-4}
+  RQC_PROVIDER_TIMEOUT_SECONDS: ${RQC_PROVIDER_TIMEOUT_SECONDS:-60}
+  RQC_DB_POOL_SIZE: ${RQC_DB_POOL_SIZE:-5}
+  RQC_DB_MAX_OVERFLOW: ${RQC_DB_MAX_OVERFLOW:-5}
+  RQC_DB_POOL_TIMEOUT_SECONDS: ${RQC_DB_POOL_TIMEOUT_SECONDS:-30}
+  RQC_DB_POOL_RECYCLE_SECONDS: ${RQC_DB_POOL_RECYCLE_SECONDS:-1800}
+  RQC_DB_CONNECT_TIMEOUT_SECONDS: ${RQC_DB_CONNECT_TIMEOUT_SECONDS:-10}
+  RQC_DB_STATEMENT_TIMEOUT_MS: ${RQC_DB_STATEMENT_TIMEOUT_MS:-30000}
+  RQC_WORKER_POLL_SECONDS: ${RQC_WORKER_POLL_SECONDS:-0.5}
+  RQC_WORKER_BATCH_SIZE: ${RQC_WORKER_BATCH_SIZE:-4}
+  RQC_WORKER_LEASE_SECONDS: ${RQC_WORKER_LEASE_SECONDS:-120}
+  RQC_WORKER_MAX_ATTEMPTS: ${RQC_WORKER_MAX_ATTEMPTS:-3}
+  RQC_WORKER_BACKOFF_BASE_SECONDS: ${RQC_WORKER_BACKOFF_BASE_SECONDS:-2}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://jp.cloud.langfuse.com}
+
+x-chat-hardening: &chat-hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  init: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-chat-resources: &chat-resources
+  limits:
+    cpus: "1.0"
+    memory: 768M
+    pids: 256
+  reservations:
+    cpus: "0.10"
+    memory: 128M
+
 services:
-  postgres:
-    image: postgres:17-alpine
+  chat-migrate:
+    <<: [*chat-image, *chat-hardening]
+    command: ["alembic", "upgrade", "head"]
     environment:
-      POSTGRES_USER: rqc
-      POSTGRES_PASSWORD: rqc
-      POSTGRES_DB: rqc
-    ports:
-      - "54329:5432"
+      RQC_ENV: ${RQC_ENV:-production}
+      RQC_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:-}
+      RQC_MIGRATION_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:-}
+    restart: "no"
+    networks: [platform-chat]
+    deploy:
+      resources: *chat-resources
+
+  chat-content-publish:
+    <<: [*chat-image, *chat-hardening]
+    command:
+      - sh
+      - -ec
+      - relationship-quest-content publish && relationship-quest-content verify
+    environment:
+      RQC_ENV: ${RQC_ENV:-production}
+      RQC_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:-}
+      RQC_CONTENT_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:-}
+      RQC_CONTENT_SOURCE_COMMIT: ${RQC_CONTENT_SOURCE_COMMIT:-unknown}
+      RQC_CONTENT_PUBLISHED_BY: ${RQC_CONTENT_PUBLISHED_BY:-chat-svc-deploy}
+    restart: "no"
+    depends_on:
+      chat-migrate:
+        condition: service_completed_successfully
+    networks: [platform-chat]
+    deploy:
+      resources: *chat-resources
+
+  chat-api:
+    <<: [*chat-image, *chat-hardening]
+    command: ["relationship-quest-poc-api"]
+    environment: *runtime-environment
+    expose: ["8010"]
+    restart: unless-stopped
+    stop_grace_period: 45s
+    depends_on:
+      chat-content-publish:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rqc -d rqc"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/ready', timeout=3).read()"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [platform-chat]
+    deploy:
+      resources: *chat-resources
+
+  chat-worker:
+    <<: [*chat-image, *chat-hardening]
+    command: ["relationship-quest-chat-worker"]
+    environment: *runtime-environment
+    restart: unless-stopped
+    stop_grace_period: 90s
+    depends_on:
+      chat-content-publish:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "relationship-quest-chat-worker", "--check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks: [platform-chat]
+    deploy:
+      resources: *chat-resources
+
+networks:
+  platform-chat:
+    name: ${RQC_PLATFORM_CHAT_NETWORK:-platform-chat}
+    external: true

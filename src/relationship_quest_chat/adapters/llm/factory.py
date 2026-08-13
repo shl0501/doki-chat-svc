@@ -6,6 +6,9 @@ from typing import Any
 from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
     GeminiOpenAICompatibleAuthorClient,
 )
+from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
+    OpenAICompatibleChatAuthorClient,
+)
 from relationship_quest_chat.adapters.llm.openai_responses import (
     OpenAIResponsesAuthorClient,
 )
@@ -49,9 +52,36 @@ def _gemini_chat(
     )
 
 
+def _openai_compatible_chat(
+    config: WriterModelConfig,
+    api_key: str,
+    langfuse_tracing: bool,
+    langfuse_prompt: Any | None,
+) -> StructuredAuthorClient:
+    if not langfuse_tracing:
+        return OpenAICompatibleChatAuthorClient(config=config, api_key=api_key)
+    # Imported after dotenv and Langfuse client initialization by the CLI.
+    from langfuse.openai import OpenAI as LangfuseOpenAI
+
+    traced_client = LangfuseOpenAI(
+        api_key=api_key,
+        base_url=config.base_url,
+        timeout=config.timeout_seconds,
+        max_retries=config.max_retries,
+    )
+    return OpenAICompatibleChatAuthorClient(
+        config=config,
+        client=traced_client,
+        langfuse_instrumented=True,
+        langfuse_prompt=langfuse_prompt,
+    )
+
+
 _AUTHOR_ADAPTERS: dict[tuple[str, str], AuthorClientBuilder] = {
     ("openai", "responses"): _openai_responses,
     ("google-gemini", "openai-chat-completions"): _gemini_chat,
+    ("openai", "openai-chat-completions"): _openai_compatible_chat,
+    ("xai", "openai-chat-completions"): _openai_compatible_chat,
 }
 
 

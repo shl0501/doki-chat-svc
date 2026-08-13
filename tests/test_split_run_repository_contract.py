@@ -14,13 +14,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.split_run_repository import (
+    ActivePlaythroughExists,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     NewRun,
@@ -36,7 +42,112 @@ from tests.test_split_serde import (
     _start,
 )
 
-ASSESSOR_VERSION = "first-meeting-turn-assessor-v2"
+ASSESSOR_VERSION = "first-meeting-turn-assessor-r5-v1"
+DATA = Path(__file__).resolve().parents[1] / "data"
+
+_CONTENT_PINS = {
+    "quest": "han-seoyun-quest-v2",
+    "persona": "han-seoyun-musical-r5",
+    "relationship_profile": "han-seoyun-first-meeting-r1",
+    "chapter_definition": "first-meeting-cafe-han-musical-v1",
+    "chapter_asset": "first-meeting-cafe-context-v2",
+    "scene_activity": "musical-v1",
+    "terminal_activity": "musical-v1",
+    "prerequisite_activity": "musical-v1",
+    "split_prompt_bundle": "first-meeting-generic-r5-v3",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
+    "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
+    "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
+}
+_GENERATION_PINS = {
+    "dialogue": {
+        "prompt_version": "first-meeting-dialogue-writer-r5-v3",
+        "response_schema_version": "character-dialogue-v1",
+        "validator_rule_set_version": None,
+        "model_config_slot": "dialogue_model_config",
+    },
+    "assessor": {
+        "prompt_version": ASSESSOR_VERSION,
+        "response_schema_version": "turn-assessment-v1",
+        "validator_rule_set_version": "relationship-rules-v1",
+        "model_config_slot": "assessor_model_config",
+    },
+    "final": {
+        "prompt_version": "first-meeting-final-dialogue-writer-r5-v3",
+        "response_schema_version": "final-chapter-dialogue-v1",
+        "validator_rule_set_version": None,
+        "model_config_slot": "final_model_config",
+    },
+}
+
+
+class _ReleaseBoundRepository:
+    """Bind contract-test runs to the release published in this test database."""
+
+    def __init__(self, inner, release_id: str, content_source) -> None:
+        self._inner = inner
+        self._release_id = release_id
+        self.content_source = content_source
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+    def create_run(self, new_run: NewRun, *, initial_snapshot) -> None:
+        from relationship_quest_chat.domain.content.resolvers import (
+            resolve_quest,
+            resolve_quest_chapter,
+        )
+        from relationship_quest_chat.poc_api.service import (
+            _generation_pins,
+            _model_config_pins,
+        )
+
+        quest = resolve_quest(self.content_source, "han-seoyun-quest-v2")
+        chapter = resolve_quest_chapter(
+            self.content_source,
+            quest,
+            new_run.chapter_id,
+        )
+        revisions = {
+            "quest": quest.quest_revision,
+            "persona": quest.persona_revision,
+            "relationship_profile": chapter.binding.profile_revision,
+            **chapter.content_revisions,
+        }
+        configs = _model_config_pins(chapter)
+        revisions.update(
+            {
+                "dialogue_model_config": configs["dialogue"],
+                "assessor_model_config": configs["assessor"],
+                "final_model_config": configs["final"],
+            }
+        )
+        self._inner.create_run(
+            replace(
+                new_run,
+                content_revisions=revisions,
+                content_pin_version=2,
+                content_release_id=self._release_id,
+                generation_pins=_generation_pins(chapter),
+            ),
+            initial_snapshot=initial_snapshot,
+        )
+
+
+def postgres_contract_repository(engine):
+    from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+    from relationship_quest_chat.content_cli.publish import publish
+
+    report = publish(data_dir=DATA, engine=engine)
+    source = PostgresContentSource(engine)
+    return _ReleaseBoundRepository(
+        PostgresSplitRunRepository(engine, content_source=source),
+        report.release_id,
+        source,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -51,16 +162,17 @@ def repository(request):
             InMemorySplitRunRepository,
         )
 
-        return InMemorySplitRunRepository()
+        source = FileContentSource(DATA)
+        return _ReleaseBoundRepository(
+            InMemorySplitRunRepository(content_source=source),
+            "memory-contract-release",
+            source,
+        )
     if request.param == "postgres":
         # `pg_clean`은 매 테스트마다 전 테이블을 TRUNCATE한다 — 아래 테스트들은 전부
         # **빈 저장소**를 전제로 하므로 `pg_engine`이 아니라 이쪽을 써야 한다.
         engine = request.getfixturevalue("pg_clean")
-        from relationship_quest_chat.adapters.storage.postgres.repository import (
-            PostgresSplitRunRepository,
-        )
-
-        return PostgresSplitRunRepository(engine)
+        return postgres_contract_repository(engine)
     raise AssertionError(request.param)
 
 
@@ -79,7 +191,10 @@ def _new_run(
     new_quest_session: bool = True,
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
+    content_revisions: dict[str, str] | None = None,
+    legacy: bool = False,
 ) -> NewRun:
+    normalized = not legacy and content_revisions is None
     return NewRun(
         run_id=run_id,
         user_id=user_id,
@@ -100,6 +215,10 @@ def _new_run(
             "assessor": "assessor-gemini-3-6-flash-low-v1",
             "final": "final-dialogue-gemini-3-6-flash-minimal-v1",
         },
+        content_revisions=dict(_CONTENT_PINS) if normalized else (content_revisions or {}),
+        content_pin_version=2 if normalized else 1,
+        content_release_id="contract-release" if normalized else None,
+        generation_pins=dict(_GENERATION_PINS) if normalized else {},
     )
 
 
@@ -234,7 +353,9 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.snapshot.objective_ledger.digest == snapshot.objective_ledger.digest
     assert persisted.run_id == run_id
     assert persisted.chapter_id == snapshot.contract.chapter_id
-    assert persisted.assessor_version == ASSESSOR_VERSION
+    assert persisted.assessor_version == persisted.generation_pins["assessor"][
+        "prompt_version"
+    ]
     assert persisted.state_version == 0
 
 
@@ -289,7 +410,12 @@ def test_list_runs_includes_finished_runs(repository) -> None:
 
     snapshot = SCENARIOS["completed_pass"]()
     repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
-    _created(repository, "run_list00004")
+    _created(
+        repository,
+        "run_list00004",
+        quest_session_id=f"quest_{snapshot.run_id}",
+        new_quest_session=False,
+    )
 
     runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
     assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
@@ -447,6 +573,86 @@ def test_full_lifecycle_is_persisted_at_every_step(repository) -> None:
     assert persisted.snapshot.status is ChapterStatus.COMPLETED
     assert len(persisted.snapshot.objective_ledger.records) == 2
     assert persisted.snapshot.evidence_ledger.digest == snapshot.evidence_ledger.digest
+
+
+def test_only_one_active_playthrough_exists_per_user_and_character(repository) -> None:
+    _created(repository, "run_canonical01")
+
+    with pytest.raises(ActivePlaythroughExists):
+        _created(repository, "run_canonical02")
+
+    active = repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert active is not None
+    assert active.playthrough_id == "quest_run_canonical01"
+    assert active.completed_at is None
+
+
+def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> None:
+    run_id = "run_journeydone"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before,
+        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
+        evidence="뮤지컬 같이 보러 가실래요",
+    )
+    version = repository.begin_final(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    before = snapshot
+    snapshot = runtime.settle(before)
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+    before = snapshot
+    snapshot = runtime.complete(before, final_character_dialogue="좋아요. 같이 가요.")
+
+    repository.record_completion(
+        run_id,
+        expected_state_version=version,
+        before=before,
+        after=snapshot,
+        complete_playthrough=True,
+    )
+
+    assert repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    ) is None
+    completed = repository.find_latest_completed_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert completed is not None
+    assert completed.playthrough_id == f"quest_{run_id}"
+    assert completed.status == "COMPLETED"
+    assert completed.completed_at is not None
+    persisted = repository.load_run(run_id)
+    assert persisted.started_at is not None
+    assert persisted.completed_at is not None
+
+
+def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository) -> None:
+    completed = SCENARIOS["no_proposal_hold"]()
+    playthrough_id = f"quest_{completed.run_id}"
+    repository.create_run(_new_run(completed.run_id), initial_snapshot=completed)
+
+    _created(
+        repository,
+        "run_retry0001",
+        quest_session_id=playthrough_id,
+        new_quest_session=False,
+        carryover_from_run_id=None,
+    )
+
+    active = repository.find_active_playthrough(
+        user_id="user_alice", character_id="han-seoyun"
+    )
+    assert active is not None
+    assert active.playthrough_id == playthrough_id
+    assert active.run_count == 2
 
 
 def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> None:
@@ -816,7 +1022,7 @@ def test_find_client_message_turn_round_trips(repository) -> None:
     assert repository.find_client_message_turn(run_id, "cm-1") == 1
     assert repository.find_client_message_turn(run_id, "cm-unknown") is None
     # 같은 clientMessageId라도 run이 다르면 별개다.
-    _created(repository, "run_cmid00002")
+    _created(repository, "run_cmid00002", user_id="user_bob")
     assert repository.find_client_message_turn("run_cmid00002", "cm-1") is None
 
 
@@ -1003,7 +1209,9 @@ def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None
     """final barrier가 기다리는 run의 잡이 FIFO를 앞지른다."""
 
     _enqueue_turns(repository, "run_jobs00003", 2)
-    runtime, snapshot, version = _play_barrier_run(repository, "run_jobs00004")
+    runtime, snapshot, version = _play_barrier_run(
+        repository, "run_jobs00004", user_id="user_bob"
+    )
 
     claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in claimed] == [("run_jobs00004", 1)]
@@ -1015,10 +1223,10 @@ def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None
     ]
 
 
-def _play_barrier_run(repository, run_id: str):
+def _play_barrier_run(repository, run_id: str, **kwargs):
     """턴 1 미평가 상태로 proposal까지 간 RESOLVING run."""
 
-    runtime, snapshot, version = _created(repository, run_id)
+    runtime, snapshot, version = _created(repository, run_id, **kwargs)
     snapshot, version = _commit(
         repository,
         runtime,
@@ -1128,3 +1336,154 @@ def test_pending_stats_age_is_monotonic(repository) -> None:
     second = repository.pending_assessment_stats()[2]
     assert first is not None and second is not None
     assert second >= first
+
+
+# ---------------------------------------------------------------------------
+# content revision pin (§9.3)
+# ---------------------------------------------------------------------------
+
+
+def test_legacy_content_revisions_pin_round_trips_in_memory() -> None:
+    """§9.3: pin은 감사용이 아니라 권위다 — 저장한 값이 재수화 경로에서 그대로
+    돌아와야 pointer를 옮겨도 진행 중 run이 흔들리지 않는다."""
+
+    from relationship_quest_chat.adapters.storage.split_in_memory import (
+        InMemorySplitRunRepository,
+    )
+
+    repository = InMemorySplitRunRepository(content_source=FileContentSource(DATA))
+    pins = {
+        "quest": "han-seoyun-quest-v1",
+        "relationship_profile": "han-seoyun-first-meeting-r1",
+        "chapter_asset": "first-meeting-cafe-context-v2",
+    }
+    runtime, snapshot = _start("run_pinned", "FIRST_MEETING_CAFE")
+    repository.create_run(
+        _new_run("run_pinned", content_revisions=pins), initial_snapshot=snapshot
+    )
+
+    persisted = repository.load_run("run_pinned", user_id="user_alice")
+
+    assert dict(persisted.content_revisions) == pins
+    assert dict(repository.list_runs(
+        user_id="user_alice", character_id="han-seoyun"
+    )[0].content_revisions) == pins
+
+
+def test_legacy_runs_created_without_pins_read_back_empty_in_memory() -> None:
+    """0002 이전에 만들어진 행(컬럼 NULL)과 같은 모양 — 재수화가 죽지 않고 빈
+    매핑으로 돌아온다. pointer 폴백은 이 값이 비었을 때 서비스가 고른다."""
+
+    from relationship_quest_chat.adapters.storage.split_in_memory import (
+        InMemorySplitRunRepository,
+    )
+
+    repository = InMemorySplitRunRepository(content_source=FileContentSource(DATA))
+    runtime, snapshot = _start("run_unpinned", "FIRST_MEETING_CAFE")
+    repository.create_run(_new_run("run_unpinned", legacy=True), initial_snapshot=snapshot)
+
+    assert dict(repository.load_run("run_unpinned").content_revisions) == {}
+
+
+# ---------------------------------------------------------------------------
+# pin이 재수화의 chapter_asset을 실제로 해석한다 (§9.3 — 태스크 4)
+# ---------------------------------------------------------------------------
+
+
+class _PinnedAssetSource:
+    """실 `data/`를 그대로 서빙하되 한 revision만 픽스처 자산으로 바꾼 source.
+
+    `chapter_asset` pointer는 손대지 않는다 — pin이 pointer를 이긴다는 것이
+    여기서 검증할 성질이기 때문이다.
+    """
+
+    FIXTURE_REVISION = "fixture-first-date-musical-context-v9"
+
+    def __init__(self, data_dir) -> None:
+        self._inner = FileContentSource(data_dir)
+
+    def raw(self, kind: str, revision: str):
+        if kind == "chapter_asset" and revision == self.FIXTURE_REVISION:
+            payload, digest = self._inner.raw(
+                "chapter_asset", "first-date-musical-context-v1"
+            )
+            return (
+                {
+                    **payload,
+                    "chapterAssetId": self.FIXTURE_REVISION,
+                    "relationshipCanon": ["픽스처 관계 정본 한 줄"],
+                },
+                digest,
+            )
+        return self._inner.raw(kind, revision)
+
+    def pointer(self, kind: str, key: str) -> str:
+        return self._inner.pointer(kind, key)
+
+    def list_pointers(self, kind: str):
+        return self._inner.list_pointers(kind)
+
+
+@pytest.fixture()
+def content_repository(request, tmp_path):
+    from pathlib import Path
+
+    source = _PinnedAssetSource(Path(__file__).resolve().parents[1] / "data")
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.split_in_memory import (
+            InMemorySplitRunRepository,
+        )
+
+        return InMemorySplitRunRepository(content_source=source), source
+    engine = request.getfixturevalue("pg_clean")
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresSplitRunRepository,
+    )
+
+    return PostgresSplitRunRepository(engine, content_source=source), source
+
+
+@pytest.mark.parametrize(
+    "content_repository",
+    ["memory"],
+    indirect=True,
+)
+def test_rehydration_resolves_assets_from_the_pinned_revision(content_repository) -> None:
+    repository, source = content_repository
+    _, snapshot = _start("run_asset_pin", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run(
+            "run_asset_pin",
+            chapter_id="FIRST_DATE_MUSICAL",
+            content_revisions={"chapter_asset": source.FIXTURE_REVISION},
+            legacy=True,
+        ),
+        initial_snapshot=snapshot,
+    )
+
+    persisted = repository.load_run("run_asset_pin", user_id="user_alice")
+
+    assert persisted.snapshot.assets.chapter_asset_id == source.FIXTURE_REVISION
+    assert persisted.snapshot.contract.starting_relationship_canon == (
+        "픽스처 관계 정본 한 줄",
+    )
+
+
+@pytest.mark.parametrize(
+    "content_repository",
+    ["memory"],
+    indirect=True,
+)
+def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository) -> None:
+    """0002 이전 행(빈 pin)은 현행 pointer로 해석한다(§9.3 기존 행 호환)."""
+
+    repository, _ = content_repository
+    _, snapshot = _start("run_asset_unpinned", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run("run_asset_unpinned", chapter_id="FIRST_DATE_MUSICAL", legacy=True),
+        initial_snapshot=snapshot,
+    )
+
+    persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")
+
+    assert persisted.snapshot.assets == load_chapter_assets("FIRST_DATE_MUSICAL")

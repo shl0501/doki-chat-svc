@@ -47,6 +47,7 @@ from relationship_quest_chat.domain.topic.models import (
 from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from tests.chapter_unlock import seed_chapter_unlock
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,11 @@ class StubDialogue:
 @dataclass(frozen=True, slots=True)
 class StubAssessment:
     assessment: TurnAssessment
+
+
+@dataclass(frozen=True, slots=True)
+class StubUserFinalMessage:
+    message: str
 
 
 class ScriptedPipeline:
@@ -74,10 +80,12 @@ class ScriptedPipeline:
         dialogue_script: list[object] | None = None,
         assess_script: list[object] | None = None,
         final_script: list[object] | None = None,
+        user_final_script: list[object] | None = None,
     ) -> None:
         self._dialogue_script = list(dialogue_script or [])
         self._assess_script = list(assess_script or [])
         self._final_script = list(final_script or [])
+        self._user_final_script = list(user_final_script or [])
         self.dialogue_personas: list[object] = []
         self.dialogue_prompt_inputs: list[object] = []
         self.dialogue_kwargs: list[dict[str, object]] = []
@@ -85,12 +93,17 @@ class ScriptedPipeline:
         self.assess_prompt_inputs: list[object] = []
         self.final_personas: list[object] = []
         self.final_prompt_inputs: list[object] = []
+        self.user_final_calls: list[dict[str, object]] = []
 
     def generate_dialogue(self, *, persona, prompt_input, **kwargs):
         self.dialogue_personas.append(persona)
         self.dialogue_prompt_inputs.append(prompt_input)
         self.dialogue_kwargs.append(kwargs)
-        return self._consume(self._dialogue_script)
+        result = self._consume(self._dialogue_script)
+        on_sentence = kwargs.get("on_sentence")
+        if callable(on_sentence):
+            on_sentence(result.dialogue)
+        return result
 
     def assess_turn(self, *, persona, prompt_input, **kwargs):
         self.assess_personas.append(persona)
@@ -101,6 +114,10 @@ class ScriptedPipeline:
         self.final_personas.append(persona)
         self.final_prompt_inputs.append(prompt_input)
         return self._consume(self._final_script)
+
+    def generate_user_final_message(self, **kwargs):
+        self.user_final_calls.append(kwargs)
+        return self._consume(self._user_final_script)
 
     @staticmethod
     def _consume(script: list[object]):
@@ -113,11 +130,11 @@ class ScriptedPipeline:
 
 
 class ScriptedPipelineFactory:
-    """A `PocPipelineFactory`-shaped test double.
+    """`PocPipelineFactory`-shaped test double (quest 배선 이후 시그니처).
 
-    `make()` returns the chapter's registered pipeline (`by_chapter`), falling back
-    to `pipeline` when no per-chapter override is given — the common case of one
-    scripted pipeline per test.
+    `make()`는 키워드 전용이며 호출 인자를 `make_calls`에 dict로 그대로 기록한다 —
+    서빙이 quest에서 유도한 revision을 팩토리에 넘겼는지를 테스트가 직접 본다.
+    `persona_for`는 이제 characterId가 아니라 **persona revision**으로 조회한다.
     """
 
     def __init__(
@@ -131,23 +148,42 @@ class ScriptedPipelineFactory:
         # keeps building `DialoguePromptInput(user_display_name=None)` — byte-
         # identical to before this parameter existed.
         user_display_name: object = None,
-        personas_by_character: dict[str, object] | None = None,
+        personas_by_revision: dict[str, object] | None = None,
     ) -> None:
         self.persona = persona
         self.user_display_name = user_display_name
-        self._personas_by_character = {
-            "han-seoyun": persona,
-            **(personas_by_character or {}),
-        }
+        self._personas_by_revision = dict(personas_by_revision or {})
         self._default_pipeline = pipeline
         self._by_chapter = by_chapter or {}
-        self.make_calls: list[tuple[str, str, tuple]] = []
+        self.make_calls: list[dict] = []
 
-    def persona_for(self, character_id: str):
-        return self._personas_by_character.get(character_id, self.persona)
+    def persona_for(self, persona_revision: str):
+        return self._personas_by_revision.get(persona_revision, self.persona)
 
-    def make(self, character_id: str, chapter_id: str, prior_archives: tuple):
-        self.make_calls.append((character_id, chapter_id, prior_archives))
+    def make(
+        self,
+        *,
+        persona_revision: str,
+        profile_revision: str,
+        chapter_id: str,
+        assets,
+        prior_archives: tuple,
+        contract=None,
+        chapter_definition=None,
+        prompt_bundle=None,
+    ):
+        self.make_calls.append(
+            {
+                "persona_revision": persona_revision,
+                "profile_revision": profile_revision,
+                "chapter_id": chapter_id,
+                "assets": assets,
+                "prior_archives": prior_archives,
+                "contract": contract,
+                "chapter_definition": chapter_definition,
+                "prompt_bundle": prompt_bundle,
+            }
+        )
         if chapter_id in self._by_chapter:
             return self._by_chapter[chapter_id]
         if self._default_pipeline is None:
@@ -692,11 +728,18 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
     )
     store = PocRunStore(pipeline_factory=factory)
 
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
-    ch3 = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+    # A user/character now has one canonical ACTIVE playthrough. Keep this focused
+    # prompt-wiring test independent by opening ch3 as another owner rather than
+    # creating a second concurrent lineage for the same owner.
+    seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG", user_id="ch3-user")
+    ch3 = store.create(
+        character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG", user_id="ch3-user"
+    )
 
     store.send_message(ch2["runId"], "오늘 즐거웠어요.")
-    store.send_message(ch3["runId"], "여기 분위기 좋네요.")
+    store.send_message(ch3["runId"], "여기 분위기 좋네요.", user_id="ch3-user")
 
     assert pipeline_ch2.dialogue_prompt_inputs[0].meeting_context is None
     assert pipeline_ch3.dialogue_prompt_inputs[0].meeting_context is None
@@ -728,6 +771,7 @@ def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
@@ -757,6 +801,7 @@ def test_ch2_beat_turn_without_selection_defaults_to_default_pick() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
@@ -794,6 +839,61 @@ _CH1_PASS_MESSAGES = (
     "저는 주말마다 이 근처를 산책하곤 해요.",
 )
 _CH1_PASS_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
+
+
+def test_product_message_path_keeps_terminal_sounding_text_as_streamed_chat() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("그 제안은 조금 더 이야기해 보고 싶어요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    sentences: list[str] = []
+
+    dto = store.send_message(
+        run["runId"],
+        _CH1_PASS_PROPOSAL,
+        allow_terminal_route=False,
+        on_sentence=sentences.append,
+    )
+
+    assert dto["debug"]["route"] == "NORMAL_CHAT"
+    assert dto["evaluation"]["phase"] == "IN_PROGRESS"
+    assert sentences == ["그 제안은 조금 더 이야기해 보고 싶어요."]
+
+
+def test_one_click_finalize_authors_user_line_then_settles_and_replies() -> None:
+    generated_user_line = "혹시 다음 주에 저와 뮤지컬 같이 보러 가실래요?"
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        user_final_script=[StubUserFinalMessage(generated_user_line)],
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run["runId"], message)
+
+    dto = store.finalize(run["runId"], client_action_id="final-action-1")
+
+    assert dto["userFinalMessage"] == generated_user_line
+    assert dto["messages"][-2:] == [
+        {"turnNo": 5, "role": "user", "text": generated_user_line},
+        {
+            "turnNo": 5,
+            "role": "character",
+            "text": "좋아요. 작품이랑 일정은 맞춰 봐요.",
+        },
+    ]
+    assert dto["settlement"]["outcome"] == "PASS"
+    assert pipeline.user_final_calls[0]["terminal_action"].value == "USER_PROPOSE_ACTIVITY"
+    assert len(pipeline.assess_prompt_inputs) == len(_CH1_PASS_MESSAGES)
+
+    replay = store.finalize(run["runId"], client_action_id="final-action-1")
+    assert replay["userFinalMessage"] == generated_user_line
+    assert len(pipeline.user_final_calls) == 1
+    assert len(pipeline.final_prompt_inputs) == 1
 
 
 def test_final_pass_uses_engine_pinned_act() -> None:
@@ -1047,6 +1147,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
+    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 

@@ -27,6 +27,7 @@ class ObservationScore:
     value: float
     reasoning: str
     observation_input: str
+    observation_output: str = ""
 
 
 def read_observation_scores(
@@ -88,10 +89,15 @@ def read_observation_scores(
                 # `subject.trace_id`, which the SDK types as Optional. A null there would
                 # silently become "", stranding every score with turn_no None so the report
                 # drops all of them and blames the judge for zero coverage.
-                name, prompt_text, trace_id = observation
+                name, prompt_text, output_text, trace_id = observation
                 if not prompt_text:
                     raise JudgeScoreError(
                         "judged observation has no readable prompt, so citations cannot be "
+                        f"verified: {observation_id}"
+                    )
+                if not output_text:
+                    raise JudgeScoreError(
+                        "judged observation has no readable output, so citations cannot be "
                         f"verified: {observation_id}"
                     )
                 collected.append(
@@ -104,6 +110,7 @@ def read_observation_scores(
                         value=float(score.value),
                         reasoning=str(getattr(score, "comment", None) or ""),
                         observation_input=prompt_text,
+                        observation_output=output_text,
                     )
                 )
             cursor = getattr(getattr(response, "meta", None), "cursor", None)
@@ -114,15 +121,15 @@ def read_observation_scores(
 
 def _judged_observations(
     client: Any, trace_ids: Sequence[str]
-) -> dict[str, tuple[str, str, str]]:
-    """observationId -> (name, flattened prompt text, traceId) for the judged names only.
+) -> dict[str, tuple[str, str, str, str]]:
+    """observationId -> (name, prompt, output, traceId) for judged observations only.
 
     `fields="core,io"` is required or `input` comes back null, but it also blanks `name`,
     so the name is established by the server-side filter instead — one call per name. The
     trace id is carried out of the loop for the same reason the name is: the score payload
     cannot be trusted to supply either, and the caller needs both to place the turn.
     """
-    found: dict[str, tuple[str, str, str]] = {}
+    found: dict[str, tuple[str, str, str, str]] = {}
     for trace_id in trace_ids:
         for name in JUDGED_OBSERVATION_NAMES:
             cursor = None
@@ -138,6 +145,7 @@ def _judged_observations(
                     found[str(observation.id)] = (
                         name,
                         _prompt_text(observation.input),
+                        _output_text(observation.output),
                         trace_id,
                     )
                 cursor = getattr(getattr(response, "meta", None), "cursor", None)
@@ -161,6 +169,19 @@ def _prompt_text(payload: Any) -> str:
     if isinstance(messages, list):
         return "\n".join(str(message.get("content", "")) for message in messages)
     return str(messages)
+
+
+def _output_text(payload: Any) -> str:
+    if payload is None:
+        return ""
+    try:
+        value = json.loads(payload) if isinstance(payload, str) else payload
+    except json.JSONDecodeError:
+        return str(payload)
+    if isinstance(value, dict):
+        dialogue = value.get("dialogue")
+        return str(dialogue) if dialogue is not None else json.dumps(value, ensure_ascii=False)
+    return str(value)
 
 
 def _turn_no(client: Any, trace_id: str) -> int | None:

@@ -22,11 +22,7 @@ STATUS_OK = "OK"
 STATUS_REGRESSION = "REGRESSION_CANDIDATE"
 STATUS_INCOMPLETE = "INCOMPLETE"
 
-# The judge's output definition declares 1-3. A value off that scale means the remote
-# evaluator no longer matches the anchors these buckets are written against, so it is not
-# a verdict this report can read.
-_MIN_SCORE = 1.0
-_MAX_SCORE = 3.0
+_VALID_SCORES = frozenset({1.0, 2.0, 3.0})
 
 
 class JudgeReportError(RuntimeError):
@@ -102,26 +98,48 @@ def parse_reasoning(text: str) -> ParsedReasoning:
     )
 
 
-def classify_reasoning(parsed: ParsedReasoning, *, observation_input: str) -> str:
-    """Turn a parsed verdict into its final bucket.
-
-    Only SPEC_CITED is checkable: it claims a sentence exists in the prompt, so the claim
-    is verified against the prompt. INFERRED claims no such sentence and is deliberately
-    left unchecked — the persona has gaps the writer is meant to fill, and forcing a quote
-    would only pressure the judge into inventing one.
-    """
-    if parsed.label != SPEC_CITED:
-        return parsed.label
+def classify_reasoning(
+    parsed: ParsedReasoning,
+    *,
+    observation_input: str,
+    observation_output: str | None = None,
+) -> str:
+    """Validate the judge's claimed evidence before a score can affect a verdict."""
+    if parsed.label == UNPARSEABLE:
+        return UNPARSEABLE
+    if parsed.label == OK:
+        if any((parsed.spec_quote, parsed.output_quote, parsed.basis)):
+            return SPEC_CITED_INVALID
+        return OK
+    output_quote = (parsed.output_quote or "").strip()
+    if not output_quote or (
+        observation_output is not None and output_quote not in observation_output
+    ):
+        return SPEC_CITED_INVALID
+    if parsed.label == INFERRED:
+        return INFERRED if (parsed.basis or "").strip() else SPEC_CITED_INVALID
     quote = (parsed.spec_quote or "").strip()
     if not quote or quote not in observation_input:
         return SPEC_CITED_INVALID
     return SPEC_CITED
 
 
+def _score_matches_label(value: float, label: str) -> bool:
+    return (value == 3.0 and label == OK) or (
+        value in {1.0, 2.0} and label in {SPEC_CITED, INFERRED}
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ScorableTurn:
     turn_no: int
     repaired: bool
+
+
+@dataclass(frozen=True, slots=True)
+class JudgeDimension:
+    score_name: str
+    human_dimension: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +223,25 @@ def build_run_verdict(
     return RunVerdict(run_id=run_id, scenario_id=scenario_id, dimensions=tuple(verdicts))
 
 
+def build_versioned_run_verdict(
+    *,
+    run_id: str,
+    scenario_id: str,
+    turns: Sequence[ScorableTurn],
+    scores: Sequence[ObservationScore],
+    dimensions: Sequence[JudgeDimension],
+) -> RunVerdict:
+    verdicts = [
+        _dimension_verdict(
+            dimension=dimension.human_dimension,
+            turns=turns,
+            scores=[score for score in scores if score.dimension == dimension.score_name],
+        )
+        for dimension in dimensions
+    ]
+    return RunVerdict(run_id=run_id, scenario_id=scenario_id, dimensions=tuple(verdicts))
+
+
 def _dimension_verdict(
     *,
     dimension: str,
@@ -246,15 +283,20 @@ def _dimension_verdict(
         parsed = parse_reasoning(score.reasoning)
         # The prompt travels on the score itself, so the citation check needs no extra
         # lookup here and cannot silently fall back to an empty string.
-        label = classify_reasoning(parsed, observation_input=score.observation_input)
         entry = {
             "turnNo": score.turn_no,
             "value": score.value,
-            "label": label,
+            "label": parsed.label,
             "spec": parsed.spec_quote,
             "output": parsed.output_quote,
             "basis": parsed.basis,
         }
+        label = classify_reasoning(
+            parsed,
+            observation_input=score.observation_input,
+            observation_output=score.observation_output,
+        )
+        entry["label"] = label
         if label == INFERRED:
             inferred.append(entry)
         if label in (SPEC_CITED_INVALID, UNPARSEABLE):
@@ -266,8 +308,15 @@ def _dimension_verdict(
         # never defined. Withholding it makes the turn read as uncovered, which is honest:
         # INCOMPLETE is exactly the flag for "this run may not be read as clean", and §5.1
         # already forbids treating an unreadable turn as a pass.
-        if not _MIN_SCORE <= score.value <= _MAX_SCORE:
+        if score.value not in _VALID_SCORES:
             out_of_range.append(entry)
+            continue
+        if label in (SPEC_CITED_INVALID, UNPARSEABLE):
+            continue
+        if not _score_matches_label(score.value, label):
+            entry["label"] = SPEC_CITED_INVALID
+            entry["basis"] = "score_reasoning_mismatch"
+            invalid.append(entry)
             continue
         usable.append(score)
         if score.value <= 1.0:
@@ -303,9 +352,11 @@ __all__ = [
     "UNPARSEABLE",
     "DimensionVerdict",
     "JudgeReportError",
+    "JudgeDimension",
     "RunVerdict",
     "ScorableTurn",
     "build_run_verdict",
+    "build_versioned_run_verdict",
     "classify_reasoning",
     "parse_reasoning",
     "read_scorable_turns",

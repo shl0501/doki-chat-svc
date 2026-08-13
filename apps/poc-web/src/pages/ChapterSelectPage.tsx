@@ -1,28 +1,50 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { fetchCarryoverOptions } from "../api/runs";
-import { CHAPTERS, CHARACTERS } from "../config/catalog";
+import { env } from "../config/env";
+import { useCatalog } from "../state/CatalogContext";
 import { useProgress } from "../state/ProgressContext";
-import type { CarryoverOptionsResponse, ChapterId } from "../types/api";
+import {
+  chapterActionLabel,
+  chapterProgress,
+  isFreeChatUnlocked,
+  visibleChapterStatus,
+} from "../state/progress";
+import type {
+  CarryoverOptionsResponse,
+  ChapterId,
+  ChapterOutcome,
+  ChapterUiStatus,
+} from "../types/api";
 
-// Chapters whose runtime supports memory carryover from a prior PASS run —
-// keep in sync with `_REQUIRED_PREDECESSOR_CHAPTER_IDS` in
-// `domain/chapter/transcript.py` (FIRST_MEETING_CAFE has no predecessor, so it's
-// not in this list — the same route call for it would 400).
-const CARRYOVER_CHAPTER_IDS: ChapterId[] = ["FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG"];
+function statusLabel(status: ChapterUiStatus, outcome: ChapterOutcome | null): string {
+  if (status === "PASSED") return "PASS";
+  if (status === "FAILED") return outcome === "HOLD" ? "HOLD" : "FAIL";
+  return status;
+}
 
 export function ChapterSelectPage() {
   const { characterId } = useParams();
-  const character = CHARACTERS.find((candidate) => candidate.id === characterId);
-  const { statusOf, setActiveRun } = useProgress();
+  const { characters, loading: catalogLoading, error: catalogError, reload } =
+    useCatalog();
+  const character = characters.find(
+    (candidate) => candidate.characterId === characterId,
+  );
+  const { journeyFor, loadJourney } = useProgress();
+  const journeyResource = characterId ? journeyFor(characterId) : null;
+  const journey = journeyResource?.data ?? null;
   const nav = useNavigate();
 
   const [expandedChapterId, setExpandedChapterId] = useState<ChapterId | null>(null);
   const [carryoverLoading, setCarryoverLoading] = useState(false);
   const [carryoverError, setCarryoverError] = useState<string | null>(null);
-  const [carryoverData, setCarryoverData] = useState<CarryoverOptionsResponse | null>(null);
-  // undefined = "기억 없이 시작" (default choice)
+  const [carryoverData, setCarryoverData] =
+    useState<CarryoverOptionsResponse | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (characterId) void loadJourney(characterId);
+  }, [characterId, loadJourney]);
 
   useEffect(() => {
     if (!character || !expandedChapterId) return;
@@ -31,12 +53,14 @@ export function ChapterSelectPage() {
     setCarryoverError(null);
     setCarryoverData(null);
     setSelectedRunId(undefined);
-    fetchCarryoverOptions(character.id, expandedChapterId)
-      .then((res) => {
-        if (!cancelled) setCarryoverData(res);
+    fetchCarryoverOptions(character.characterId, expandedChapterId)
+      .then((response) => {
+        if (!cancelled) setCarryoverData(response);
       })
-      .catch((e) => {
-        if (!cancelled) setCarryoverError(e instanceof Error ? e.message : String(e));
+      .catch((error) => {
+        if (!cancelled) {
+          setCarryoverError(error instanceof Error ? error.message : String(error));
+        }
       })
       .finally(() => {
         if (!cancelled) setCarryoverLoading(false);
@@ -45,6 +69,37 @@ export function ChapterSelectPage() {
       cancelled = true;
     };
   }, [character, expandedChapterId]);
+
+  if (
+    catalogLoading ||
+    (characterId && !journey && !journeyResource?.error) ||
+    (journeyResource?.loading && !journey)
+  ) {
+    return (
+      <div className="page">
+        <p className="muted">챕터 목록과 진행 상황을 불러오는 중…</p>
+      </div>
+    );
+  }
+
+  const error = catalogError ?? journeyResource?.error;
+  if (error) {
+    return (
+      <div className="page">
+        <div className="error-banner">챕터 목록을 불러오지 못했어요: {error}</div>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => {
+            reload();
+            if (characterId) void loadJourney(characterId);
+          }}
+        >
+          다시 시도
+        </button>
+      </div>
+    );
+  }
 
   if (!character) {
     return (
@@ -65,34 +120,53 @@ export function ChapterSelectPage() {
         </Link>
         <h1>{character.name} · 챕터 선택</h1>
       </header>
+
+      {isFreeChatUnlocked(journey) && (
+        <section className="free-chat-unlocked" aria-live="polite">
+          <strong>자유 채팅 잠금 해제</strong>
+          <span>모든 챕터를 통과했어요. 자유 채팅 기능을 사용할 수 있습니다.</span>
+        </section>
+      )}
+
       <div className="chapter-grid">
-        {CHAPTERS.map((ch) => {
-          const status = statusOf(character.id, ch.id);
-          const locked = status === "LOCKED" || !ch.kernelReady;
-          const needsCarryover = CARRYOVER_CHAPTER_IDS.includes(ch.id as ChapterId);
-          const expanded = needsCarryover && expandedChapterId === ch.id;
+        {character.chapters.map((chapter) => {
+          const progress = chapterProgress(journey, chapter.chapterId);
+          const status = visibleChapterStatus(
+            journey,
+            chapter.chapterId,
+            env.devUnlockAll,
+          );
+          const locked = status === "LOCKED" || !chapter.kernelReady;
+          const passed = status === "PASSED";
+          const canChooseCarryover =
+            chapter.number > 1 && (status === "AVAILABLE" || status === "FAILED");
+          const expanded =
+            canChooseCarryover && expandedChapterId === chapter.chapterId;
 
           return (
             <article
-              key={ch.id}
+              key={chapter.chapterId}
               className={`card chapter-card float ${status.toLowerCase()}`}
               onClick={() => {
-                if (locked || !needsCarryover) return;
-                setExpandedChapterId(ch.id as ChapterId);
+                if (!locked && canChooseCarryover) {
+                  setExpandedChapterId(chapter.chapterId);
+                }
               }}
             >
-              <div className="badge">{status}</div>
-              {!ch.kernelReady && <div className="badge warn">RUNTIME N/A</div>}
+              <div className="badge">
+                {statusLabel(status, progress?.latestOutcome ?? null)}
+              </div>
+              {!chapter.kernelReady && <div className="badge warn">RUNTIME N/A</div>}
               <h3>
-                Ch.{ch.number} {ch.title}
+                Ch.{chapter.number} {chapter.title}
               </h3>
-              <p className="muted">목표: {ch.goal}</p>
+              <p className="muted">목표: {chapter.goal}</p>
               <p className="muted">
-                턴 {ch.turnLimit} · 시작 {ch.entryStage}
+                턴 {chapter.turnLimit} · 시작 {chapter.entryStage}
               </p>
 
               {expanded && (
-                <div className="carryover-panel" onClick={(e) => e.stopPropagation()}>
+                <div className="carryover-panel" onClick={(event) => event.stopPropagation()}>
                   {carryoverLoading && <p className="muted small">기억 불러오는 중…</p>}
                   {carryoverError && <div className="error-banner">{carryoverError}</div>}
                   {carryoverData && (
@@ -101,21 +175,21 @@ export function ChapterSelectPage() {
                       <label className="carryover-option">
                         <input
                           type="radio"
-                          name={`carryover-${ch.id}`}
+                          name={`carryover-${chapter.chapterId}`}
                           checked={selectedRunId === undefined}
                           onChange={() => setSelectedRunId(undefined)}
                         />
                         기억 없이 시작
                       </label>
-                      {carryoverData.options.map((opt) => (
-                        <label key={opt.runId} className="carryover-option">
+                      {carryoverData.options.map((option) => (
+                        <label key={option.runId} className="carryover-option">
                           <input
                             type="radio"
-                            name={`carryover-${ch.id}`}
-                            checked={selectedRunId === opt.runId}
-                            onChange={() => setSelectedRunId(opt.runId)}
+                            name={`carryover-${chapter.chapterId}`}
+                            checked={selectedRunId === option.runId}
+                            onChange={() => setSelectedRunId(option.runId)}
                           />
-                          {opt.runId} · {opt.resultingStage} · {opt.turnCount}턴
+                          {option.runId} · {option.resultingStage} · {option.turnCount}턴
                         </label>
                       ))}
                       {carryoverData.ineligible.map((entry) => (
@@ -132,17 +206,21 @@ export function ChapterSelectPage() {
 
               <button
                 className="btn primary"
-                disabled={locked}
+                disabled={locked || passed}
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveRun(character.id, ch.id, null);
-                  nav(`/characters/${character.id}/chapters/${ch.id}/chat`, {
-                    state: expanded ? { carryoverFromRunId: selectedRunId } : undefined,
-                  });
+                onClick={(event) => {
+                  event.stopPropagation();
+                  nav(
+                    `/characters/${character.characterId}/chapters/${chapter.chapterId}/chat`,
+                    {
+                      state: expanded
+                        ? { carryoverFromRunId: selectedRunId }
+                        : undefined,
+                    },
+                  );
                 }}
               >
-                {status === "CLEARED" ? "다시 하기" : "시작"}
+                {chapterActionLabel(status)}
               </button>
             </article>
           );

@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 EVALUATOR_FILENAMES = (
-    "persona-consistency-judge-v1.json",
-    "response-grounding-judge-v1.json",
+    "persona-consistency-judge-v2.json",
+    "response-grounding-judge-v2.json",
 )
 
 _DEFAULT_ROOT = Path(__file__).resolve().parents[3] / "data" / "evaluators"

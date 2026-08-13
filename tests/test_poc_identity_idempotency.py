@@ -32,7 +32,6 @@ from tests.test_poc_live_generation import (
 )
 from tests.test_poc_store_persistence import (
     _CH1_PASS_MESSAGES,
-    _CH1_PROPOSAL,
     _ch1_pass_pipeline,
 )
 
@@ -50,11 +49,9 @@ def repository(request):
     if request.param == "postgres":
         # 빈 저장소 전제(계보 후보 목록을 센다) — 계약 스위트와 같은 `pg_clean`.
         engine = request.getfixturevalue("pg_clean")
-        from relationship_quest_chat.adapters.storage.postgres.repository import (
-            PostgresSplitRunRepository,
-        )
+        from tests.test_split_run_repository_contract import postgres_contract_repository
 
-        return PostgresSplitRunRepository(engine)
+        return postgres_contract_repository(engine)
     raise AssertionError(request.param)
 
 
@@ -99,6 +96,42 @@ def test_other_users_run_is_hidden(monkeypatch, repository) -> None:
     assert hidden.status_code == 404
     assert hidden.json()["detail"]["error"]["code"] == "RUN_NOT_FOUND"
     assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-a"}).status_code == 200
+
+
+def test_playthrough_history_is_owner_scoped(monkeypatch, repository) -> None:
+    client = _client(monkeypatch, repository, _one_turn_pipeline())
+    own = client.post("/v1/runs", json=_CREATE_CH1, headers={"X-User-Id": "user-a"})
+    other = client.post("/v1/runs", json=_CREATE_CH1, headers={"X-User-Id": "user-b"})
+    assert own.status_code == other.status_code == 200
+
+    history = client.get("/v1/me/playthroughs", headers={"X-User-Id": "user-a"})
+    assert history.status_code == 200
+    payload = history.json()
+    assert [item["latestRunId"] for item in payload["items"]] == [own.json()["runId"]]
+    assert payload["items"][0]["runCount"] == 1
+
+    playthrough_id = payload["items"][0]["playthroughId"]
+    runs = client.get(
+        f"/v1/me/playthroughs/{playthrough_id}/runs",
+        headers={"X-User-Id": "user-a"},
+    )
+    assert [run["runId"] for run in runs.json()["runs"]] == [own.json()["runId"]]
+    hidden = client.get(
+        f"/v1/me/playthroughs/{playthrough_id}/runs",
+        headers={"X-User-Id": "user-b"},
+    )
+    assert hidden.status_code == 404
+
+
+def test_production_auth_requires_gateway_identity(monkeypatch, repository) -> None:
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.delenv("RQC_AUTH_MODE", raising=False)
+    client = _client(monkeypatch, repository, _one_turn_pipeline())
+
+    response = client.get("/v1/me/playthroughs")
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["error"]["code"] == "AUTHENTICATION_REQUIRED"
 
 
 def test_other_users_message_is_hidden_and_consumes_nothing(monkeypatch, repository) -> None:
@@ -196,8 +229,8 @@ def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> N
     assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-b"}).status_code == 404
 
 
-def test_duplicate_final_proposal_replays_the_settled_result(monkeypatch, repository) -> None:
-    """종단 턴도 같은 규약이다 — 재전송된 proposal은 새 정산도 provider 호출도 만들지
+def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repository) -> None:
+    """원클릭 종단 턴도 같은 규약이다 — 재전송된 action은 새 정산도 provider 호출도 만들지
     않고 저장된 최종 대사와 **정산이 끝난 챕터 상태**를 되돌려준다.
 
     (이 배선 전에는 두 번째 요청이 409 `CHAPTER_NOT_ACTIVE`로 끝났다: run이 이미
@@ -211,7 +244,8 @@ def test_duplicate_final_proposal_replays_the_settled_result(monkeypatch, reposi
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
         client.post(url, json={"userMessage": message}, headers=headers)
-    body = {"userMessage": _CH1_PROPOSAL, "clientMessageId": "cmid-final"}
+    url = f"/v1/runs/{run_id}/finalize"
+    body = {"clientActionId": "cmid-final"}
 
     first = client.post(url, json=body, headers=headers).json()
     second = client.post(url, json=body, headers=headers).json()
@@ -245,7 +279,11 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
         client.post(url, json={"userMessage": message}, headers=headers)
-    settled = client.post(url, json={"userMessage": _CH1_PROPOSAL}, headers=headers).json()
+    settled = client.post(
+        f"/v1/runs/{run_id}/finalize",
+        json={"clientActionId": "carryover-final"},
+        headers=headers,
+    ).json()
     assert settled["settlement"]["outcome"] == "PASS"
 
     params = {"chapterId": "FIRST_DATE_MUSICAL"}

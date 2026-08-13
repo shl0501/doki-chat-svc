@@ -246,6 +246,17 @@ JUDGE_ELIGIBLE_TRIAGE_CONFIGS = (
     "response_grounding_v2",
 )
 
+# Automated evaluator scores use judge-only, versioned names. Human rubric names remain
+# stable for longitudinal annotation, while these names keep the over-triggering v1
+# evaluator and the calibrated v2 evaluator from being aggregated as one instrument.
+JUDGE_SCORE_NAMES = (
+    "judge_persona_consistency_v2",
+    "judge_response_grounding_v2",
+)
+JUDGE_TO_HUMAN_SCORE = tuple(
+    zip(JUDGE_SCORE_NAMES, JUDGE_ELIGIBLE_TRIAGE_CONFIGS, strict=True)
+)
+
 
 class LangfuseScoreConfigCatalog:
     """Idempotently creates and verifies the repository-owned Langfuse score schema."""

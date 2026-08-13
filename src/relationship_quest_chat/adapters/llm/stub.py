@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Callable, Iterable
 
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
@@ -40,3 +41,12 @@ class StubStructuredAuthorClient:
             time_to_first_token_ms=self._time_to_first_token_ms,
             provider_latency_ms=self._provider_latency_ms,
         )
+
+    def complete_structured_stream(
+        self,
+        request: StructuredAuthorRequest,
+        on_text_delta: Callable[[str], None],
+    ) -> StructuredAuthorCompletion:
+        completion = self.complete_structured(request)
+        on_text_delta(json.dumps(completion.payload, ensure_ascii=False))
+        return completion

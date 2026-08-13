@@ -117,47 +117,49 @@ class LocalRelationshipProfileRegistry:
         self._digests: dict[str, str] = {}
 
     def resolve(self, revision: str) -> ChapterRelationshipProfileSpec:
-        path = self._directory / f"{revision}.json"
-        payload, digest = _load_json(path)
-        _require_exact_fields(payload, _ROOT_FIELDS, "relationship profile")
-        if _text(payload["schemaVersion"], "schemaVersion") != (
-            RELATIONSHIP_PROFILE_SCHEMA_VERSION
-        ):
-            raise ValueError("unsupported relationship profile schema")
-        if _text(payload["revision"], "revision") != revision:
-            raise ValueError("relationship profile file name and revision differ")
+        payload, digest = _load_json(self._directory / f"{revision}.json")
+        spec = parse_relationship_profile(revision, payload, digest)
         previous_digest = self._digests.setdefault(revision, digest)
         if previous_digest != digest:
             raise ImmutableAssetChanged(
                 f"relationship profile {revision} changed after it was pinned"
             )
-        return ChapterRelationshipProfileSpec(
-            schema_version=payload["schemaVersion"],
-            profile_id=_text(payload["profileId"], "profileId"),
-            revision=payload["revision"],
-            persona_id=_text(payload["personaId"], "personaId"),
-            chapter_id=_text(payload["chapterId"], "chapterId"),
-            applies_to_stage=Stage(_text(payload["appliesToStage"], "appliesToStage")),
-            entry_posture=_text_tuple(payload["entryPosture"], "entryPosture"),
-            speech_level=SpeechLevel(_text(payload["speechLevel"], "speechLevel")),
-            disclosure_ceiling=_text(payload["disclosureCeiling"], "disclosureCeiling"),
-            affection_expression_ceiling=_text(
-                payload["affectionExpressionCeiling"],
-                "affectionExpressionCeiling",
-            ),
-            initiative_policy=_text(payload["initiativePolicy"], "initiativePolicy"),
-            enabled_loop_refs=_text_tuple(
-                payload["enabledLoopRefs"], "enabledLoopRefs"
-            ),
-            loop_modifiers=tuple(
-                _loop_modifier(value, f"loopModifiers[{index}]")
-                for index, value in enumerate(_list(payload["loopModifiers"], "loopModifiers"))
-            ),
-            expression_delta=_text_tuple(
-                payload["expressionDelta"], "expressionDelta"
-            ),
-            source_digest=digest,
-        )
+        return spec
+
+
+def parse_relationship_profile(
+    key: str, payload: dict[str, Any], digest: str
+) -> ChapterRelationshipProfileSpec:
+    """저장소 중립 관계 프로필 파서 (설계 §8.1)."""
+
+    _require_exact_fields(payload, _ROOT_FIELDS, "relationship profile")
+    if _text(payload["schemaVersion"], "schemaVersion") != RELATIONSHIP_PROFILE_SCHEMA_VERSION:
+        raise ValueError("unsupported relationship profile schema")
+    if _text(payload["revision"], "revision") != key:
+        raise ValueError("relationship profile file name and revision differ")
+    return ChapterRelationshipProfileSpec(
+        schema_version=payload["schemaVersion"],
+        profile_id=_text(payload["profileId"], "profileId"),
+        revision=payload["revision"],
+        persona_id=_text(payload["personaId"], "personaId"),
+        chapter_id=_text(payload["chapterId"], "chapterId"),
+        applies_to_stage=Stage(_text(payload["appliesToStage"], "appliesToStage")),
+        entry_posture=_text_tuple(payload["entryPosture"], "entryPosture"),
+        speech_level=SpeechLevel(_text(payload["speechLevel"], "speechLevel")),
+        disclosure_ceiling=_text(payload["disclosureCeiling"], "disclosureCeiling"),
+        affection_expression_ceiling=_text(
+            payload["affectionExpressionCeiling"],
+            "affectionExpressionCeiling",
+        ),
+        initiative_policy=_text(payload["initiativePolicy"], "initiativePolicy"),
+        enabled_loop_refs=_text_tuple(payload["enabledLoopRefs"], "enabledLoopRefs"),
+        loop_modifiers=tuple(
+            _loop_modifier(value, f"loopModifiers[{index}]")
+            for index, value in enumerate(_list(payload["loopModifiers"], "loopModifiers"))
+        ),
+        expression_delta=_text_tuple(payload["expressionDelta"], "expressionDelta"),
+        source_digest=digest,
+    )
 
 
 def _loop_modifier(value: object, path: str) -> LoopModifier:
@@ -217,4 +219,5 @@ __all__ = [
     "ChapterRelationshipProfileSpec",
     "LocalRelationshipProfileRegistry",
     "LoopModifier",
+    "parse_relationship_profile",
 ]

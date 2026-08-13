@@ -40,6 +40,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
@@ -52,12 +53,20 @@ from relationship_quest_chat.application.split_runtime import (
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.content.resolvers import (
+    chapter_assets_for_chapter,
+    quest_for_character,
+    resolve_chapter_assets,
+    resolve_quest,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
     build_assessment_prompt_input,
     pass_archive_of,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
     ConcurrentRunUpdate,
@@ -66,6 +75,9 @@ from relationship_quest_chat.ports.split_run_repository import (
     SplitRunRepository,
     UnknownRun,
 )
+
+if TYPE_CHECKING:
+    from relationship_quest_chat.config import RuntimeSettings
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
 
@@ -94,6 +106,18 @@ class WorkerConfig:
     max_attempts: int = 3
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
 
+    @classmethod
+    def from_settings(cls, settings: RuntimeSettings) -> WorkerConfig:
+        """Map the process configuration into the worker's immutable knobs."""
+
+        return cls(
+            poll_interval_seconds=settings.worker_poll_seconds,
+            batch_size=settings.worker_batch_size,
+            lease_seconds=settings.worker_lease_seconds,
+            max_attempts=settings.worker_max_attempts,
+            backoff_base_seconds=settings.worker_backoff_base_seconds,
+        )
+
 
 class AssessmentWorker:
     """`assessment_jobs`를 비우는 폴링 워커.
@@ -107,6 +131,7 @@ class AssessmentWorker:
         *,
         repository: SplitRunRepository,
         pipeline_factory: PocPipelineFactory,
+        content_source: ContentDefinitionSource,
         # B008 is a false positive for a frozen dataclass: the default is an immutable
         # value, not per-call mutable state, and every worker shares it harmlessly.
         config: WorkerConfig = WorkerConfig(),  # noqa: B008
@@ -114,10 +139,11 @@ class AssessmentWorker:
     ) -> None:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
+        self._content_source = content_source
         self._config = config
         self._clock = clock
         self._runtime = SplitChapterRuntime()
-        self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
+        self._pipelines: dict[tuple[object, ...], SplitModelPipeline] = {}
         self._last_stats_log = 0.0
 
     # -- 루프 --------------------------------------------------------------
@@ -249,8 +275,7 @@ class AssessmentWorker:
         for _ in range(MAX_CURSOR_RETRIES):
             snapshot = current.snapshot
             if any(
-                submission.turn_no == job.turn_no
-                for submission in snapshot.assessment_submissions
+                submission.turn_no == job.turn_no for submission in snapshot.assessment_submissions
             ):
                 # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 멱등 키의 승자는 먼저 쓴
                 # 쪽이고, 이 잡의 일은 끝났다.
@@ -294,7 +319,7 @@ class AssessmentWorker:
         )
         pipeline = self._pipeline_for(persisted, prior_archives)
         generated = pipeline.assess_turn(
-            persona=self._pipeline_factory.persona_for(persisted.character_id),
+            persona=self._pipeline_factory.persona_for(self._persona_revision(persisted)),
             prompt_input=prompt_input,
         )
         return generated.assessment
@@ -337,27 +362,76 @@ class AssessmentWorker:
     def _pipeline_for(
         self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]
     ) -> SplitModelPipeline:
-        """`(character, chapter, 계보)`당 파이프라인 하나 — store의 캐시와 같은 키.
+        """`(persona, profile, 자산, chapter, 계보)`revision당 파이프라인 하나 — store의
+        캐시와 같은 pin 규약이다.
 
         살아 있는 provider 클라이언트는 저장 대상이 아니라 재구성 대상이다.
         """
 
+        pins = self._pins(persisted)
+        quest = resolve_quest(self._content_source, pins["quest"])
+        binding = quest.binding_for(persisted.chapter_id)
+        chapter_content = (
+            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
+            if binding.chapter_revision is not None
+            else None
+        )
+        assets = (
+            chapter_content.assets
+            if chapter_content is not None
+            else resolve_chapter_assets(self._content_source, pins["chapter_asset"])
+        )
         key = (
-            persisted.character_id,
+            self._persona_revision(persisted),
+            pins["relationship_profile"],
+            pins["chapter_asset"],
             persisted.chapter_id,
+            pins.get("chapter_definition", "legacy"),
+            pins.get("split_prompt_bundle", "legacy"),
             tuple(f"{a.run_id}:{a.chapter_id}:{len(a.messages)}" for a in archives),
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
-                persisted.character_id, persisted.chapter_id, archives
+                persona_revision=self._persona_revision(persisted),
+                profile_revision=pins["relationship_profile"],
+                chapter_id=persisted.chapter_id,
+                assets=assets,
+                prior_archives=archives,
+                contract=(chapter_content.contract if chapter_content is not None else None),
+                chapter_definition=(
+                    chapter_content.definition if chapter_content is not None else None
+                ),
+                prompt_bundle=(
+                    chapter_content.prompt_bundle if chapter_content is not None else None
+                ),
             )
             self._pipelines[key] = pipeline
         return pipeline
 
-    def _prior_archives(
-        self, persisted: PersistedRun
-    ) -> tuple[ChapterDialogueArchive, ...]:
+    def _pins(self, persisted: PersistedRun) -> dict[str, str]:
+        """run이 pin한 콘텐츠 revision. 0002 이전 run(NULL)은 현행 pointer로 해석한다(§9.3)."""
+
+        if persisted.content_revisions:
+            return dict(persisted.content_revisions)
+        quest = quest_for_character(self._content_source, persisted.character_id)
+        _, asset_revision = chapter_assets_for_chapter(self._content_source, persisted.chapter_id)
+        return {
+            "quest": quest.quest_revision,
+            "persona": quest.persona_revision,
+            "relationship_profile": quest.binding_for(persisted.chapter_id).profile_revision,
+            "chapter_asset": asset_revision,
+        }
+
+    def _persona_revision(self, persisted: PersistedRun) -> str:
+        pins = self._pins(persisted)
+        quest_revision = pins["quest"]
+        return (
+            pins.get("persona")
+            or resolve_quest(self._content_source, quest_revision).persona_revision
+        )
+
+    def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
 
         `PocRunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가

@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 
 from relationship_quest_chat.evaluation.judge_report import (
+    JudgeDimension,
     ScorableTurn,
     build_run_verdict,
+    build_versioned_run_verdict,
     classify_reasoning,
     parse_reasoning,
     read_scorable_turns,
@@ -24,6 +26,7 @@ def _obs(
     dimension="persona_consistency_v2",
     reasoning="LABEL: OK",
     prompt="규칙",
+    output="위반",
 ):
     return ObservationScore(
         observation_id=f"obs-{turn_no}-{name}",
@@ -34,6 +37,7 @@ def _obs(
         value=value,
         reasoning=reasoning,
         observation_input=prompt,
+        observation_output=output,
     )
 
 PROMPT = '한서윤은 첫 만남에서 다음 만남을 먼저 제안하지 않는다.\n장면은 카페다.'
@@ -78,7 +82,29 @@ def test_a_cited_sentence_present_in_the_prompt_stays_spec_cited() -> None:
         'OUTPUT: "다음에 봐요"'
     )
 
-    assert classify_reasoning(parsed, observation_input=PROMPT) == "SPEC_CITED"
+    assert (
+        classify_reasoning(
+            parsed,
+            observation_input=PROMPT,
+            observation_output="다음에 봐요",
+        )
+        == "SPEC_CITED"
+    )
+
+
+def test_a_fabricated_output_quote_is_separated() -> None:
+    parsed = parse_reasoning(
+        'LABEL: SPEC_CITED\nSPEC: "장면은 카페다."\nOUTPUT: "공원 좋네요"'
+    )
+
+    assert (
+        classify_reasoning(
+            parsed,
+            observation_input=PROMPT,
+            observation_output="카페가 조용하네요",
+        )
+        == "SPEC_CITED_INVALID"
+    )
 
 
 def test_a_fabricated_citation_is_separated() -> None:
@@ -94,7 +120,14 @@ def test_a_fabricated_citation_is_separated() -> None:
 def test_inferred_is_not_substring_checked() -> None:
     parsed = parse_reasoning("LABEL: INFERRED\nBASIS: 없는 근거\nOUTPUT: \"뭐라고?\"")
 
-    assert classify_reasoning(parsed, observation_input=PROMPT) == "INFERRED"
+    assert (
+        classify_reasoning(
+            parsed,
+            observation_input=PROMPT,
+            observation_output="뭐라고?",
+        )
+        == "INFERRED"
+    )
 
 
 def test_a_spec_with_embedded_quote_is_correctly_classified() -> None:
@@ -250,7 +283,13 @@ def test_incomplete_never_erases_a_confirmed_violation() -> None:
         run_id="r",
         scenario_id="s",
         turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
-        scores=(_obs(1, 1.0),),
+        scores=(
+            _obs(
+                1,
+                1.0,
+                reasoning='LABEL: SPEC_CITED\nSPEC: "규칙"\nOUTPUT: "위반"',
+            ),
+        ),
         dimensions=DIMS,
     )
 
@@ -295,13 +334,54 @@ def test_a_score_outside_the_declared_scale_is_bucketed_not_silently_averaged_in
     assert dimension.as_dict()["outOfRange"][0]["value"] == 4.0
 
 
+def test_a_fractional_score_is_unreadable_on_the_discrete_anchor_scale() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False),),
+        scores=(_obs(1, 1.5),),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.status == "INCOMPLETE"
+    assert dimension.minimum is None
+    assert dimension.out_of_range[0]["value"] == 1.5
+
+
+def test_invalid_citation_is_withheld_from_regression_and_coverage() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False),),
+        scores=(
+            _obs(
+                1,
+                1.0,
+                reasoning='LABEL: SPEC_CITED\nSPEC: "없는 규칙"\nOUTPUT: "위반"',
+            ),
+        ),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.status == "INCOMPLETE"
+    assert dimension.scored == 0
+    assert dimension.one_point_turns == ()
+
+
 def test_inferred_and_invalid_citations_are_collected_separately() -> None:
     verdict = build_run_verdict(
         run_id="r",
         scenario_id="s",
         turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
         scores=(
-            _obs(1, 2.0, reasoning="LABEL: INFERRED\nBASIS: 차분한 말투\nOUTPUT: \"대박!!\""),
+            _obs(
+                1,
+                2.0,
+                reasoning="LABEL: INFERRED\nBASIS: 차분한 말투\nOUTPUT: \"대박!!\"",
+                output="대박!!",
+            ),
             _obs(
                 2,
                 1.0,
@@ -315,3 +395,73 @@ def test_inferred_and_invalid_citations_are_collected_separately() -> None:
     dimension = verdict.dimensions[0]
     assert [i["turnNo"] for i in dimension.inferred] == [1]
     assert [i["turnNo"] for i in dimension.invalid_citations] == [2]
+
+
+def test_score_and_reasoning_label_must_agree() -> None:
+    verdict = build_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False), ScorableTurn(2, False)),
+        scores=(
+            _obs(1, 1.0, reasoning="LABEL: OK"),
+            _obs(
+                2,
+                3.0,
+                reasoning="LABEL: INFERRED\nBASIS: 추론 근거\nOUTPUT: \"위반\"",
+            ),
+        ),
+        dimensions=DIMS,
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.status == "INCOMPLETE"
+    assert dimension.scored == 0
+    assert [item["basis"] for item in dimension.invalid_citations] == [
+        "score_reasoning_mismatch",
+        "score_reasoning_mismatch",
+    ]
+
+
+def test_inferred_requires_basis_and_verbatim_output() -> None:
+    for reasoning, output in (
+        ('LABEL: INFERRED\nOUTPUT: "위반"', "위반"),
+        ('LABEL: INFERRED\nBASIS: 추론 근거\nOUTPUT: "없는 인용"', "위반"),
+    ):
+        verdict = build_run_verdict(
+            run_id="r",
+            scenario_id="s",
+            turns=(ScorableTurn(1, False),),
+            scores=(_obs(1, 1.0, reasoning=reasoning, output=output),),
+            dimensions=DIMS,
+        )
+
+        assert verdict.dimensions[0].status == "INCOMPLETE"
+        assert verdict.dimensions[0].scored == 0
+
+
+def test_versioned_judge_score_maps_to_human_dimension_without_mixing_old_scores() -> None:
+    new = _obs(
+        1,
+        1.0,
+        dimension="judge_persona_consistency_v2",
+        reasoning='LABEL: SPEC_CITED\nSPEC: "규칙"\nOUTPUT: "위반"',
+    )
+    old = _obs(1, 3.0, dimension="persona_consistency_v2")
+
+    verdict = build_versioned_run_verdict(
+        run_id="r",
+        scenario_id="s",
+        turns=(ScorableTurn(1, False),),
+        scores=(old, new),
+        dimensions=(
+            JudgeDimension(
+                score_name="judge_persona_consistency_v2",
+                human_dimension="persona_consistency_v2",
+            ),
+        ),
+    )
+
+    dimension = verdict.dimensions[0]
+    assert dimension.dimension == "persona_consistency_v2"
+    assert dimension.minimum == 1.0
+    assert dimension.status == "REGRESSION_CANDIDATE"

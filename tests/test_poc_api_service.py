@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -71,6 +72,7 @@ def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     "(POC 미배선)" suffix) in favor of a single catalog source."""
     pipeline = ScriptedPipeline()
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
     run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
     spec = chapter_spec("SOME_DATE_YAJANG")
@@ -88,6 +90,7 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    seed_chapter_unlock(store, "han-seoyun", some_date_contract().chapter_id)
     run = store.create(
         character_id="han-seoyun",
         chapter_id=some_date_contract().chapter_id,
@@ -113,7 +116,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     factory = ScriptedPipelineFactory(
         pipeline,
         persona="HAN_PERSONA",
-        personas_by_character={"wang-dagyeong": "WANG_PERSONA"},
+        personas_by_revision={"wang-dagyeong-r1": "WANG_PERSONA"},
     )
     store = PocRunStore(pipeline_factory=factory)
     han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
@@ -126,14 +129,16 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     assert pipeline.assess_personas == ["HAN_PERSONA", "WANG_PERSONA"]
     assert store._runs[han["runId"]].persona == "HAN_PERSONA"
     assert store._runs[wang["runId"]].persona == "WANG_PERSONA"
-    assert factory.make_calls == [
-        ("han-seoyun", "FIRST_MEETING_CAFE", ()),
-        ("wang-dagyeong", "FIRST_MEETING_CAFE", ()),
+    assert [call["chapter_id"] for call in factory.make_calls] == [
+        "FIRST_MEETING_CAFE",
+        "FIRST_MEETING_CAFE",
     ]
+    assert factory.make_calls[0]["persona_revision"] == "han-seoyun-musical-r5"
+    assert factory.make_calls[1]["persona_revision"] == "wang-dagyeong-r1"
 
 
 def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
-    with pytest.raises(ValueError, match="unknown characterId"):
+    with pytest.raises(KeyError, match="unknown characterId"):
         store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")

@@ -14,8 +14,23 @@ export class ApiError extends Error {
   }
 }
 
+export function apiErrorFromBody(
+  data: ApiErrorBody,
+  fallbackMessage: string,
+  fallbackRetryable = true,
+): ApiError {
+  const err = data.error ?? data.detail?.error;
+  return new ApiError(
+    err?.code ?? "HTTP_ERROR",
+    err?.message ?? fallbackMessage,
+    err?.retryable ?? fallbackRetryable,
+    data,
+  );
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${env.apiBaseUrl}${path}`, {
+    credentials: "include",
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -24,13 +39,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   });
   const data = (await res.json().catch(() => ({}))) as ApiErrorBody & T;
   if (!res.ok) {
-    const err = data.error ?? data.detail?.error;
-    throw new ApiError(
-      err?.code ?? "HTTP_ERROR",
-      err?.message ?? res.statusText,
-      err?.retryable ?? res.status >= 500,
-      data,
-    );
+    throw apiErrorFromBody(data, res.statusText, res.status >= 500);
   }
   return data as T;
 }

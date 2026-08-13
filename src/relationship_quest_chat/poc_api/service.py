@@ -12,11 +12,20 @@ baseline. Swap the repository for the PostgreSQL adapter and runs outlive the pr
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import inspect
+import json
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -36,19 +45,31 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     MeetingContext,
 )
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ActivityCandidate,
+    ChapterPromptAssets,
+)
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
-    required_predecessor_chapter_ids,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    ResolvedChapterContent,
+    chapter_assets_for_chapter,
+    list_quests,
+    resolve_chapter_assets,
+    resolve_quest,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
@@ -57,6 +78,11 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     _r5_prompt_version_for,
 )
+from relationship_quest_chat.domain.quest.models import (
+    QuestChapterBinding,
+    QuestSpec,
+    QuestSpecError,
+)
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.generation import (
@@ -64,9 +90,12 @@ from relationship_quest_chat.poc_api.generation import (
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     PocPipelineFactory,
-    character_pins,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.content_registry import (
+    ContentDefinitionSource,
+    ContentSourceError,
+)
 from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
     OpenRunExists,
@@ -84,6 +113,10 @@ OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
 # RuntimeError라 app.py에서 503(PROVIDER_UNCONFIGURED)으로 잘못 분류되므로, 이 조건은
 # 반드시 도메인 오류(ValueError → 400)로 바꿔서 내보낸다.
 CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
+
+# 후속 챕터는 선행 PASS가 있을 때만 연다. carryover를 고르지 않은 「기억 없이
+# 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
+CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
 
 # The owner a request is attributed to when it carries no identity. The POC has no
 # gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
@@ -108,7 +141,8 @@ FINAL_BARRIER_POLL_SECONDS = 0.25
 POC_WRITER_REGISTER = "v2"
 POC_ASSESSOR_VOCABULARY = "v2"
 
-# Role → model config id, from the three POC constants the role clients are built from.
+# quest-v1 compatibility defaults. quest-v2 takes all three revisions from its pinned
+# split prompt bundle.
 POC_MODEL_CONFIGS: dict[str, str] = {
     "dialogue": DIALOGUE_MODEL_CONFIG_VERSION,
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
@@ -230,6 +264,10 @@ class RunRecord:
     # `chapter_runs.state_version` as of the last load/write — passed back as
     # `expected_state_version` on the next transition (optimistic lock).
     state_version: int = 0
+    # Present for quest-v2 runs. It carries only immutable resolved definitions and
+    # lets routing/final dialogue use the same pinned activity and prompt bundle.
+    chapter_content: ResolvedChapterContent | None = None
+    character_display_name: str | None = None
 
     @property
     def pending_final(self) -> bool:
@@ -318,9 +356,11 @@ class PocRunStore:
         self,
         *,
         pipeline_factory: PocPipelineFactory | None = None,
+        content_source: ContentDefinitionSource | None = None,
         repository: SplitRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+        include_debug: bool = True,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -331,16 +371,32 @@ class PocRunStore:
         if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
             raise ValueError(f"unknown assessment mode: {assessment_mode}")
         self._pipeline_factory = pipeline_factory
+        # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
+        # `test_serving_reads_no_files`가 그 경로에서 파일이 안 열리는지 고정한다.
+        repository_source = getattr(repository, "content_source", None)
+        self._content_source = (
+            content_source
+            if content_source is not None
+            else repository_source or default_content_source()
+        )
         self._assessment_mode = assessment_mode
         self._final_barrier_timeout_seconds = final_barrier_timeout_seconds
+        self._include_debug = include_debug
         if repository is None:
-            repository = InMemorySplitRunRepository()
+            # 폴백 저장소도 같은 콘텐츠 source로 재수화해야 pin이 무력화되지 않는다.
+            repository = InMemorySplitRunRepository(content_source=self._content_source)
+        else:
+            bind_content_source = getattr(repository, "bind_content_source", None)
+            if callable(bind_content_source):
+                bind_content_source(self._content_source)
         self._repository = repository
         self._runtime = SplitChapterRuntime()
         self._ch1_router = FinalProposalRouter()
         # Process-local caches only — see `RunRecord` and `_pending_assessments`.
         self._runs: dict[str, RunRecord] = {}
-        self._pipelines: dict[tuple[str, str, tuple[str, ...]], SplitModelPipeline] = {}
+        # 키에 세 revision이 들어간다(§9.3): pointer 이동 전후에 만들어진 두 run이
+        # 같은 파이프라인을 공유하면 run 행의 pin이 무력화된다.
+        self._pipelines: dict[tuple[Any, ...], SplitModelPipeline] = {}
         # A committed dialogue turn whose inline assessment call failed, keyed by run.
         # Deliberately NOT persisted (spec §3's "잃어버려도 되는 상태"): a restart drops
         # the retry, and that turn's assessment is then lost for good. **Inline mode
@@ -349,6 +405,71 @@ class PocRunStore:
         # every retry (`AssessmentWorker`'s backoff/attempts).
         self._pending_assessments: dict[str, PendingAssessment] = {}
 
+    def list_characters(self) -> list[dict[str, Any]]:
+        """`GET /v1/characters`의 본문 — quest 정의(콘텐츠) × 챕터 모듈 registry(코드).
+
+        소유권이 갈린다. 캐릭터 표시 문구와 **챕터 순서·`number`**는 quest가, 챕터 메타는
+        모듈이 소유한다(`number`는 quest `chapters` 배열의 1-기반 인덱스이므로 모듈에
+        없다). 정렬은 `list_quests()`가 이미 확정한 것을 그대로 쓴다 — 여기서 다시
+        정렬하면 정본이 둘이 된다.
+
+        해석 실패는 삼키지 않는다. quest pointer가 가리키는 정의를 못 읽거나 챕터 모듈이
+        없으면 그 캐릭터만 빼는 대신 예외가 그대로 올라가 라우트에서 500이 된다 —
+        publish 검증(§6.2)을 통과한 상태에서는 성립할 수 없는 조건이라 조용히 감추면
+        "왜 안 보이지"가 어디서도 관측되지 않는다.
+        """
+
+        catalog: list[dict[str, Any]] = []
+        for quest in list_quests(self._content_source):
+            chapters: list[dict[str, Any]] = []
+            for number, binding in enumerate(quest.chapters, start=1):
+                resolved = (
+                    resolve_quest_chapter(self._content_source, quest, binding.chapter_id)
+                    if binding.chapter_revision is not None
+                    else None
+                )
+                module = chapter_module(binding.chapter_id) if resolved is None else None
+                chapters.append(
+                    {
+                        "chapterId": binding.chapter_id,
+                        "number": number,
+                        "title": (
+                            resolved.definition.display.title
+                            if resolved is not None
+                            else module.title
+                        ),
+                        "goal": (
+                            resolved.definition.display.goal_summary
+                            if resolved is not None
+                            else module.goal_summary
+                        ),
+                        "turnLimit": (
+                            resolved.definition.turn_limit
+                            if resolved is not None
+                            else module.turn_limit
+                        ),
+                        "entryStage": (
+                            resolved.definition.entry_stage.value
+                            if resolved is not None
+                            else module.entry_stage.value
+                        ),
+                        "kernelReady": (
+                            resolved.definition.display.kernel_ready
+                            if resolved is not None
+                            else module.kernel_ready
+                        ),
+                    }
+                )
+            catalog.append(
+                {
+                    "characterId": quest.character_id,
+                    "name": quest.display_name,
+                    "tagline": quest.tagline,
+                    "chapters": chapters,
+                }
+            )
+        return catalog
+
     def create(
         self,
         *,
@@ -356,10 +477,51 @@ class PocRunStore:
         chapter_id: str,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
+        playthrough_id: str | None = None,
+        run_id: str | None = None,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
-        pins = character_pins(character_id)
-        spec = chapter_spec(chapter_id)
+        quest, content_release_id = self._quest_with_release(character_id)
+        binding = self._binding(quest, chapter_id)
+        chapter_content = (
+            resolve_quest_chapter(self._content_source, quest, chapter_id)
+            if binding.chapter_revision is not None
+            else None
+        )
+        if chapter_content is not None:
+            module = None
+            assets = chapter_content.assets
+            asset_revision = chapter_content.definition.scene.chapter_asset_revision
+            contract = chapter_content.contract
+            initial_state = chapter_content.definition.initial_state
+        else:
+            module = chapter_module(chapter_id)
+            assets, asset_revision = chapter_assets_for_chapter(self._content_source, chapter_id)
+            contract = module.contract_factory(assets=assets)
+            initial_state = module.initial_state
+        # §9.3: 해석한 revision 전부를 run 행에 pin 한다. 이후 이 run의 모든 rehydration은
+        # pointer가 아니라 이 pin을 읽으므로, publish로 pointer를 옮겨도 진행 중인 run이
+        # 도중에 다른 persona·프로필·자산으로 바뀌지 않는다.
+        revisions = {
+            "quest": quest.quest_revision,
+            "persona": quest.persona_revision,
+            "relationship_profile": binding.profile_revision,
+            "chapter_asset": asset_revision,
+        }
+        if chapter_content is not None:
+            revisions.update(chapter_content.content_revisions)
+            model_configs = _model_config_pins(chapter_content)
+        else:
+            model_configs = _model_config_pins(None)
+        uses_v2_pins = chapter_content is not None and content_release_id is not None
+        if uses_v2_pins:
+            revisions.update(
+                {
+                    "dialogue_model_config": model_configs["dialogue"],
+                    "assessor_model_config": model_configs["assessor"],
+                    "final_model_config": model_configs["final"],
+                }
+            )
 
         if carryover_from_run_id is not None:
             # Carryover is owner-scoped too: another user's PASS run is not found
@@ -367,37 +529,99 @@ class PocRunStore:
             quest_session_id, prior_archives = self._resolve_carryover(
                 character_id, chapter_id, carryover_from_run_id, user_id=user_id
             )
+            if playthrough_id is not None and quest_session_id != playthrough_id:
+                raise ValueError("carryover run belongs to another playthrough")
+            creates_playthrough = False
+        elif playthrough_id is not None:
+            # A retry stays in the canonical playthrough without pretending that the
+            # failed run is a successful memory/carryover source. Previous PASS
+            # chapters are reconstructed independently below.
+            active = self._repository.find_active_playthrough(
+                user_id=user_id, character_id=character_id
+            )
+            if active is None or active.playthrough_id != playthrough_id:
+                raise ValueError("active playthrough not found")
+            quest_session_id = playthrough_id
+            prior_archives = self._passed_predecessor_archives(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+                quest=quest,
+                chapter_id=chapter_id,
+            )
+            creates_playthrough = False
         else:
-            quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
-            prior_archives = ()
+            # Legacy `POST /v1/runs` callers also join the canonical ACTIVE
+            # playthrough. The user-scoped session command is preferred, but leaving
+            # this path capable of creating a second ACTIVE lineage would defeat the
+            # storage invariant and make card projection ambiguous.
+            active = self._repository.find_active_playthrough(
+                user_id=user_id, character_id=character_id
+            )
+            if active is not None:
+                playthrough_id = active.playthrough_id
+                quest_session_id = active.playthrough_id
+                prior_archives = self._passed_predecessor_archives(
+                    playthrough_id=active.playthrough_id,
+                    user_id=user_id,
+                    quest=quest,
+                    chapter_id=chapter_id,
+                )
+                creates_playthrough = False
+            else:
+                # A later chapter cannot begin a fresh journey. Its predecessor PASS
+                # must belong to the canonical playthrough it joins.
+                if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
+                    character_id, chapter_id, user_id=user_id
+                ):
+                    raise ValueError(CHAPTER_LOCKED)
+                quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
+                prior_archives = ()
+                creates_playthrough = True
 
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
-        persona = self._pipeline_factory.persona_for(character_id)
-        pipeline = self._pipeline_for(character_id, chapter_id, prior_archives)
+        if chapter_content is not None and resolved_meeting_context is not None:
+            chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
+        persona = self._pipeline_factory.persona_for(quest.persona_revision)
+        pipeline = self._pipeline_for(
+            character_id=character_id,
+            chapter_id=chapter_id,
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            assets=assets,
+            asset_revision=asset_revision,
+            prior_archives=prior_archives,
+            chapter_content=chapter_content,
+        )
 
-        run_id = f"run_{uuid.uuid4().hex[:12]}"
+        run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._runtime.start(
             run_id,
-            contract=spec.contract_factory(),
-            initial_state=spec.initial_state,
+            contract=contract,
+            initial_state=initial_state,
+            assets=assets,
         )
         new_run = NewRun(
             run_id=run_id,
             user_id=user_id,
             quest_session_id=quest_session_id,
             # A carryover run joins its predecessor's lineage; a fresh run opens one.
-            new_quest_session=carryover_from_run_id is None,
+            new_quest_session=creates_playthrough,
             character_id=character_id,
             chapter_id=chapter_id,
             meeting_context=(
-                resolved_meeting_context.value
-                if resolved_meeting_context is not None
-                else None
+                resolved_meeting_context.value if resolved_meeting_context is not None else None
             ),
             carryover_from_run_id=carryover_from_run_id,
-            persona_revision=pins.persona_revision,
-            prompt_versions=_prompt_version_pins(snapshot.contract),
-            model_configs=POC_MODEL_CONFIGS,
+            persona_revision=quest.persona_revision,
+            prompt_versions=_prompt_version_pins(
+                snapshot.contract,
+                chapter_content.prompt_bundle if chapter_content is not None else None,
+            ),
+            model_configs=model_configs,
+            content_revisions=revisions,
+            content_pin_version=2 if uses_v2_pins else 1,
+            content_release_id=content_release_id if uses_v2_pins else None,
+            generation_pins=_generation_pins(chapter_content) if uses_v2_pins else {},
         )
         try:
             self._repository.create_run(new_run, initial_snapshot=snapshot)
@@ -419,15 +643,315 @@ class PocRunStore:
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
             carryover_from_run_id=carryover_from_run_id,
+            chapter_content=chapter_content,
+            character_display_name=quest.display_name,
         )
         self._runs[run_id] = rec
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
-    def _pipeline_for(
+    def character_journey(
+        self,
+        character_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+    ) -> dict[str, Any]:
+        """Return the server-authoritative card state for one user and character.
+
+        PASS is deliberately sticky: once any run for a chapter in the canonical
+        playthrough passed, later history cannot downgrade its card. Free-chat access
+        is an earned capability derived from any completed playthrough, not a mutable
+        boolean copied into another table.
+        """
+
+        quest = self._quest(character_id)
+        active = self._repository.find_active_playthrough(
+            user_id=user_id, character_id=character_id
+        )
+        completed = self._repository.find_latest_completed_playthrough(
+            user_id=user_id, character_id=character_id
+        )
+        selected = active or completed
+        runs = (
+            self._repository.list_playthrough_runs(
+                playthrough_id=selected.playthrough_id, user_id=user_id
+            )
+            if selected is not None
+            else ()
+        )
+
+        passed: set[str] = {
+            run.chapter_id
+            for run in runs
+            if run.snapshot.settlement is not None
+            and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+        }
+        chapters: list[dict[str, Any]] = []
+        for binding in quest.chapters:
+            chapter_runs = [run for run in runs if run.chapter_id == binding.chapter_id]
+            latest = chapter_runs[-1] if chapter_runs else None
+            open_run = next(
+                (run for run in reversed(chapter_runs) if run.snapshot.status in OPEN_STATUSES),
+                None,
+            )
+            latest_outcome = (
+                latest.snapshot.settlement.outcome.value
+                if latest is not None and latest.snapshot.settlement is not None
+                else None
+            )
+            if binding.chapter_id in passed:
+                status = "PASSED"
+            elif open_run is not None:
+                status = "IN_PROGRESS"
+            elif latest_outcome in {ChapterOutcome.FAIL.value, ChapterOutcome.HOLD.value}:
+                status = "FAILED"
+            elif all(
+                predecessor in passed
+                for predecessor in quest.predecessors(binding.chapter_id)
+            ):
+                status = "AVAILABLE"
+            else:
+                status = "LOCKED"
+            last_activity_at = None
+            if latest is not None:
+                last_activity_at = latest.completed_at or latest.started_at
+                # An open latest run may have received messages after `started_at`.
+                # The playthrough clock follows every run write, so use it for that
+                # card while historical terminal cards retain their completion time.
+                if selected is not None and latest.run_id == selected.latest_run_id:
+                    last_activity_at = selected.last_activity_at
+            chapters.append(
+                {
+                    "chapterId": binding.chapter_id,
+                    "status": status,
+                    "activeRunId": open_run.run_id if open_run is not None else None,
+                    "latestOutcome": latest_outcome,
+                    "lastActivityAt": (
+                        last_activity_at.isoformat() if last_activity_at is not None else None
+                    ),
+                }
+            )
+
+        if active is not None:
+            journey_status = "IN_PROGRESS"
+        elif completed is not None:
+            journey_status = "COMPLETED"
+        else:
+            journey_status = "NOT_STARTED"
+        return {
+            "characterId": character_id,
+            "playthroughId": selected.playthrough_id if selected is not None else None,
+            "journeyStatus": journey_status,
+            "chapters": chapters,
+            "capabilities": {
+                "freeChat": {
+                    "unlocked": completed is not None,
+                    "unlockedAt": (
+                        completed.completed_at.isoformat()
+                        if completed is not None and completed.completed_at is not None
+                        else None
+                    ),
+                }
+            },
+        }
+
+    def resume_or_create_session(
         self,
         character_id: str,
         chapter_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        meeting_context: str | None = None,
+        carryover_from_run_id: str | None = None,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Resume the canonical open run, or create exactly one available run.
+
+        The idempotency key is validated at the command boundary. Durable
+        idempotency is supplied by the stronger storage invariants: one ACTIVE
+        playthrough per user/character and one open run per playthrough. A concurrent
+        loser re-reads and returns the winner's transcript.
+        """
+
+        if not idempotency_key.strip():
+            raise ValueError("Idempotency-Key must not be empty")
+        quest = self._quest(character_id)
+        self._binding(quest, chapter_id)
+        requested_run_id = _session_run_id(
+            user_id=user_id,
+            character_id=character_id,
+            chapter_id=chapter_id,
+            idempotency_key=idempotency_key.strip(),
+        )
+        try:
+            persisted = self._repository.load_run(requested_run_id, user_id=user_id)
+        except UnknownRun:
+            pass
+        else:
+            if persisted.character_id != character_id or persisted.chapter_id != chapter_id:
+                raise ValueError("Idempotency-Key was used for another chapter session")
+            return self.get(requested_run_id, user_id=user_id)
+        journey = self.character_journey(character_id, user_id=user_id)
+        card = next(item for item in journey["chapters"] if item["chapterId"] == chapter_id)
+        if card["activeRunId"] is not None:
+            return self.get(card["activeRunId"], user_id=user_id)
+        if card["status"] == "LOCKED":
+            raise PermissionError(CHAPTER_LOCKED)
+        if card["status"] == "PASSED":
+            raise PermissionError("chapter has already been passed")
+
+        playthrough_id = (
+            journey["playthroughId"]
+            if journey["journeyStatus"] == "IN_PROGRESS"
+            else None
+        )
+        if playthrough_id is not None:
+            # A different chapter may own the playthrough's only open slot. It cannot
+            # normally be hidden from this journey response, but keep this check
+            # defensive against inconsistent historical data.
+            open_elsewhere = next(
+                (
+                    run
+                    for run in self._repository.list_playthrough_runs(
+                        playthrough_id=playthrough_id, user_id=user_id
+                    )
+                    if run.snapshot.status in OPEN_STATUSES
+                ),
+                None,
+            )
+            if open_elsewhere is not None:
+                raise PermissionError("another chapter session is already in progress")
+
+        predecessor_id = carryover_from_run_id
+        if playthrough_id is not None and predecessor_id is None:
+            predecessor_id = self._latest_passed_predecessor_id(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+                quest=quest,
+                chapter_id=chapter_id,
+            )
+        try:
+            return self.create(
+                character_id=character_id,
+                chapter_id=chapter_id,
+                meeting_context=meeting_context,
+                carryover_from_run_id=predecessor_id,
+                playthrough_id=playthrough_id,
+                run_id=requested_run_id,
+                user_id=user_id,
+            )
+        except (OpenRunExists, SplitRepositoryError, ValueError):
+            # Only turn a storage race into success when the exact requested chapter
+            # now has an open run. All genuine validation errors retain their meaning.
+            refreshed = self.character_journey(character_id, user_id=user_id)
+            refreshed_card = next(
+                item for item in refreshed["chapters"] if item["chapterId"] == chapter_id
+            )
+            if refreshed_card["activeRunId"] is not None:
+                return self.get(refreshed_card["activeRunId"], user_id=user_id)
+            raise
+
+    def _passed_predecessor_archives(
+        self,
+        *,
+        playthrough_id: str,
+        user_id: str,
+        quest: QuestSpec,
+        chapter_id: str,
+    ) -> tuple[ChapterDialogueArchive, ...]:
+        runs = self._repository.list_playthrough_runs(
+            playthrough_id=playthrough_id, user_id=user_id
+        )
+        archives: list[ChapterDialogueArchive] = []
+        for predecessor in quest.predecessors(chapter_id):
+            selected = next(
+                (
+                    run
+                    for run in reversed(runs)
+                    if run.chapter_id == predecessor
+                    and run.snapshot.settlement is not None
+                    and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+                ),
+                None,
+            )
+            if selected is None:
+                raise PermissionError(CHAPTER_LOCKED)
+            archive = pass_archive_of(selected.snapshot, playthrough_id)
+            if archive is None:
+                raise RuntimeError("PASS run could not be archived")
+            archives.append(archive)
+        return tuple(archives)
+
+    def _latest_passed_predecessor_id(
+        self,
+        *,
+        playthrough_id: str,
+        user_id: str,
+        quest: QuestSpec,
+        chapter_id: str,
+    ) -> str | None:
+        predecessors = quest.predecessors(chapter_id)
+        if not predecessors:
+            return None
+        runs = self._repository.list_playthrough_runs(
+            playthrough_id=playthrough_id, user_id=user_id
+        )
+        required = predecessors[-1]
+        return next(
+            (
+                run.run_id
+                for run in reversed(runs)
+                if run.chapter_id == required
+                and run.snapshot.settlement is not None
+                and run.snapshot.settlement.outcome is ChapterOutcome.PASS
+            ),
+            None,
+        )
+
+    def _quest(self, character_id: str) -> QuestSpec:
+        """이 캐릭터의 현재 quest. 없으면 404다(존재하지 않는 캐릭터)."""
+
+        return self._quest_with_release(character_id)[0]
+
+    def _quest_with_release(self, character_id: str) -> tuple[QuestSpec, str | None]:
+        """Resolve one mutable pointer once and retain its release provenance."""
+
+        try:
+            pointer_with_release = getattr(self._content_source, "pointer_with_release", None)
+            if callable(pointer_with_release):
+                revision, release_id = pointer_with_release("quest", character_id)
+            else:
+                revision = self._content_source.pointer("quest", character_id)
+                # File-backed and legacy sources have no release table, so they stay
+                # on the v1 JSONB contract instead of inventing unverifiable provenance.
+                release_id = None
+            return resolve_quest(self._content_source, revision), release_id
+        except ContentSourceError as exc:
+            raise KeyError(
+                f"unknown characterId: {character_id} "
+                "(has content been published? run relationship-quest-content publish)"
+            ) from exc
+
+    @staticmethod
+    def _binding(quest: QuestSpec, chapter_id: str) -> QuestChapterBinding:
+        try:
+            binding = quest.binding_for(chapter_id)
+        except QuestSpecError as exc:
+            raise ValueError(f"chapter is not in this character's quest: {chapter_id}") from exc
+        if binding.chapter_revision is None:
+            chapter_module(chapter_id)  # legacy v1 module validation
+        return binding
+
+    def _pipeline_for(
+        self,
+        *,
+        character_id: str,
+        chapter_id: str,
+        persona_revision: str,
+        profile_revision: str,
+        assets: ChapterPromptAssets,
+        asset_revision: str,
         prior_archives: tuple[ChapterDialogueArchive, ...],
+        chapter_content: ResolvedChapterContent | None = None,
     ) -> SplitModelPipeline:
         """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
 
@@ -436,10 +960,47 @@ class PocRunStore:
         asking the factory again per request.
         """
 
-        key = (character_id, chapter_id, tuple(_archive_digest(a) for a in prior_archives))
+        key = (
+            character_id,
+            chapter_id,
+            persona_revision,
+            profile_revision,
+            asset_revision,
+            (
+                chapter_content.definition.chapter_revision
+                if chapter_content is not None
+                else "legacy"
+            ),
+            (chapter_content.prompt_bundle.revision if chapter_content is not None else "legacy"),
+            tuple(_archive_digest(a) for a in prior_archives),
+        )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
-            pipeline = self._pipeline_factory.make(character_id, chapter_id, prior_archives)
+            make_kwargs: dict[str, Any] = {
+                "persona_revision": persona_revision,
+                "profile_revision": profile_revision,
+                "chapter_id": chapter_id,
+                "assets": assets,
+                "prior_archives": prior_archives,
+            }
+            make_signature = inspect.signature(self._pipeline_factory.make)
+            supports_v2 = "contract" in make_signature.parameters or any(
+                parameter.kind is inspect.Parameter.VAR_KEYWORD
+                for parameter in make_signature.parameters.values()
+            )
+            if supports_v2:
+                make_kwargs.update(
+                    contract=(chapter_content.contract if chapter_content is not None else None),
+                    chapter_definition=(
+                        chapter_content.definition if chapter_content is not None else None
+                    ),
+                    prompt_bundle=(
+                        chapter_content.prompt_bundle if chapter_content is not None else None
+                    ),
+                )
+            pipeline = self._pipeline_factory.make(
+                **make_kwargs,
+            )
             self._pipelines[key] = pipeline
         return pipeline
 
@@ -451,7 +1012,11 @@ class PocRunStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
-        required = required_predecessor_chapter_ids(chapter_id)
+        # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
+        # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
+        # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
+        quest = self._quest(character_id)
+        required = self._binding(quest, chapter_id) and quest.predecessors(chapter_id)
         if not required:
             raise ValueError("this chapter does not accept carryover")
         rec = self._record(from_run_id, user_id=user_id)
@@ -473,6 +1038,29 @@ class PocRunStore:
             raise ValueError(CARRYOVER_LINEAGE_OPEN)
         return rec.quest_session_id, chain
 
+    def _has_eligible_carryover(
+        self,
+        character_id: str,
+        chapter_id: str,
+        *,
+        user_id: str,
+    ) -> bool:
+        """Whether this owner could attach a legal predecessor chain to `chapter_id`.
+
+        Same eligibility as `carryover_options`'s `options` list — a later chapter
+        is unlocked iff at least one of the owner's runs would be accepted as
+        carryover. Occupied lineages do not count (an in-progress child already
+        holds that chain).
+        """
+
+        for run_id in self._records_for(character_id, user_id=user_id):
+            try:
+                self._resolve_carryover(character_id, chapter_id, run_id, user_id=user_id)
+            except ValueError:
+                continue
+            return True
+        return False
+
     def _lineage_has_open_run(self, rec: RunRecord) -> bool:
         """Whether this run's quest session already holds an ACTIVE/RESOLVING run.
 
@@ -480,8 +1068,7 @@ class PocRunStore:
         quest session — `quest_sessions` is keyed by (user, character)."""
 
         return any(
-            run.quest_session_id == rec.quest_session_id
-            and run.snapshot.status in OPEN_STATUSES
+            run.quest_session_id == rec.quest_session_id and run.snapshot.status in OPEN_STATUSES
             for run in self._repository.list_runs(
                 user_id=rec.user_id, character_id=rec.character_id
             )
@@ -512,8 +1099,8 @@ class PocRunStore:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        character_pins(character_id)  # raises ValueError for an unknown characterId
-        chapter_spec(chapter_id)  # raises ValueError for an unknown chapterId
+        quest = self._quest(character_id)  # 알 수 없는 characterId는 KeyError → 404
+        self._binding(quest, chapter_id)  # quest 밖 chapterId는 ValueError → 400
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._records_for(character_id, user_id=user_id).items():
@@ -543,6 +1130,136 @@ class PocRunStore:
         rec = self._require(run_id, user_id=user_id)
         return self._dto(rec, character_dialogue=None, route=None, reaction=None)
 
+    def playthrough_history(
+        self,
+        *,
+        user_id: str,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """Return an owner-scoped, stable keyset page of gameplay lineages."""
+
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        before = _decode_playthrough_cursor(cursor) if cursor else None
+        rows = self._repository.list_playthroughs(
+            user_id=user_id,
+            limit=limit + 1,
+            before=before,
+        )
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        next_cursor = None
+        if has_more and page:
+            tail = page[-1]
+            next_cursor = _encode_playthrough_cursor(
+                tail.last_activity_at,
+                tail.playthrough_id,
+            )
+        return {
+            "items": [
+                {
+                    "playthroughId": row.playthrough_id,
+                    "characterId": row.character_id,
+                    "contentReleaseId": row.content_release_id,
+                    "status": row.status,
+                    "createdAt": row.created_at.isoformat(),
+                    "lastActivityAt": row.last_activity_at.isoformat(),
+                    "runCount": row.run_count,
+                    "latestRunId": row.latest_run_id,
+                    "latestChapterId": row.latest_chapter_id,
+                }
+                for row in page
+            ],
+            "nextCursor": next_cursor,
+        }
+
+    def playthrough_runs(
+        self,
+        playthrough_id: str,
+        *,
+        user_id: str,
+    ) -> dict[str, Any]:
+        """Return a lineage transcript index after enforcing ownership in storage."""
+
+        try:
+            runs = self._repository.list_playthrough_runs(
+                playthrough_id=playthrough_id,
+                user_id=user_id,
+            )
+        except UnknownRun as exc:
+            raise KeyError(playthrough_id) from exc
+        return {
+            "playthroughId": playthrough_id,
+            "runs": [
+                {
+                    "runId": run.run_id,
+                    "chapterId": run.chapter_id,
+                    "status": run.snapshot.status.value,
+                    "turnCount": len(run.snapshot.dialogue_turns),
+                    "carryoverFromRunId": run.carryover_from_run_id,
+                }
+                for run in runs
+            ],
+        }
+
+    def finalize(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_action_id: str,
+    ) -> dict[str, Any]:
+        """Execute the chapter's terminal action as one explicit, idempotent command.
+
+        The model only authors the player's surface utterance. The contract's pinned
+        terminal action remains authoritative, and the existing deterministic
+        settlement decides the outcome before the final-character writer runs.
+        """
+
+        action_id = client_action_id.strip()
+        if not action_id:
+            raise ValueError("clientActionId must not be empty")
+        rec = self._require(run_id, user_id=user_id)
+        replay = self._replay(rec, action_id)
+        if replay is not None:
+            return replay
+        if self._assessment_mode == ASSESSMENT_MODE_INLINE and run_id in self._pending_assessments:
+            self._retry_pending_assessment(rec)
+        if rec.pending_final:
+            return self._retry_final(rec, client_message_id=action_id)
+        if rec.pending_no_proposal_settlement:
+            return self._resume_no_proposal_settlement(rec)
+
+        snap = rec.snapshot
+        if snap.status is not ChapterStatus.ACTIVE:
+            raise PermissionError("CHAPTER_NOT_ACTIVE")
+        assert rec.pipeline is not None
+        activity_display_name = (
+            rec.chapter_content.activity.display_name
+            if rec.chapter_content is not None and rec.chapter_content.activity is not None
+            else None
+        )
+        try:
+            generated = rec.pipeline.generate_user_final_message(
+                history=_history_from_turns(snap.dialogue_turns),
+                terminal_action=snap.contract.terminal_action,
+                character_display_name=rec.character_display_name or "상대",
+                activity_display_name=activity_display_name,
+            )
+        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
+            raise PocGenerationFailure(stage="USER_FINAL_MESSAGE", turn_unchanged=True) from exc
+
+        message = generated.message
+        prev = _axes(snap.state)
+        return self._handle_final(
+            rec,
+            message,
+            message,
+            prev,
+            client_message_id=action_id,
+        )
+
     def send_message(
         self,
         run_id: str,
@@ -550,6 +1267,8 @@ class PocRunStore:
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
+        on_sentence: Callable[[str], None] | None = None,
+        allow_terminal_route: bool = True,
     ) -> dict[str, Any]:
         rec = self._require(run_id, user_id=user_id)
         if client_message_id is not None:
@@ -565,10 +1284,7 @@ class PocRunStore:
             replay = self._replay(rec, client_message_id)
             if replay is not None:
                 return replay
-        if (
-            self._assessment_mode == ASSESSMENT_MODE_INLINE
-            and run_id in self._pending_assessments
-        ):
+        if self._assessment_mode == ASSESSMENT_MODE_INLINE and run_id in self._pending_assessments:
             # A prior send left a committed-but-unassessed turn. Retry it first — if
             # it fails again, the same failure is re-raised and this call's own
             # `user_message` is never consumed (send it again once the retry works).
@@ -600,10 +1316,10 @@ class PocRunStore:
         if not message:
             raise ValueError("userMessage must not be empty")
 
-        route_decision = self._route(snap, message)
+        route_decision = self._route(rec, message) if allow_terminal_route else None
         prev = _axes(snap.state)
 
-        if route_decision.route is ProposalRoute.FINAL_PROPOSAL:
+        if route_decision is not None and route_decision.route is ProposalRoute.FINAL_PROPOSAL:
             # The terminal turn carries the key too, but through a different port
             # method: its `dialogue_turns` row is written by `record_completion`'s diff
             # (`commit_turn` never runs for a proposal), so the key travels down to
@@ -652,9 +1368,7 @@ class PocRunStore:
                         # (contracts put it strictly before the trigger turn); the min
                         # keeps a mis-authored contract from waiting for a turn that
                         # cannot exist yet.
-                        cutoff=min(
-                            beat.selection_window_last_turn, len(snap.dialogue_turns)
-                        ),
+                        cutoff=min(beat.selection_window_last_turn, len(snap.dialogue_turns)),
                         turn_unchanged=True,
                     )
                     # The barrier reloaded the run: re-read both the working snapshot
@@ -685,6 +1399,7 @@ class PocRunStore:
                 prompt_input=dialogue_input,
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
+                on_sentence=on_sentence,
             )
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             raise PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True) from exc
@@ -738,9 +1453,7 @@ class PocRunStore:
         assessment = generated_assessment.assessment
 
         try:
-            snap = self._runtime.submit_assessment(
-                snap, turn_no=turn_no, assessment=assessment
-            )
+            snap = self._runtime.submit_assessment(snap, turn_no=turn_no, assessment=assessment)
         except SplitRuntimeViolation as exc:
             raise RuntimeError(str(exc)) from exc
         try:
@@ -1134,7 +1847,9 @@ class PocRunStore:
                 outcome=snap.settlement.outcome,
                 required_character_act=snap.settlement.required_character_act,
                 response_context=_poc_response_context(
-                    snap.contract.chapter_id, snap.settlement
+                    snap.contract.chapter_id,
+                    snap.settlement,
+                    rec.chapter_content,
                 ),
                 prior_chapter_transcripts=rec.prior_archives,
                 user_display_name=self._pipeline_factory.user_display_name,
@@ -1147,9 +1862,7 @@ class PocRunStore:
             except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
                 # No flag to raise: the persisted RESOLVING+settled+no-final-line
                 # state IS the retry marker (`RunRecord.pending_final`).
-                raise PocGenerationFailure(
-                    stage="FINAL_DIALOGUE", turn_unchanged=False
-                ) from exc
+                raise PocGenerationFailure(stage="FINAL_DIALOGUE", turn_unchanged=False) from exc
             try:
                 snap = self._runtime.complete(
                     snap, final_character_dialogue=generated_final.dialogue
@@ -1163,6 +1876,15 @@ class PocRunStore:
             # settle a proposal-present HOLD with no act. No final dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
+        quest = self._quest(rec.character_id)
+        completing_playthrough = (
+            snap.settlement.outcome is ChapterOutcome.PASS
+            and quest.chapters[-1].chapter_id == rec.chapter_id
+            and all(
+                predecessor in {archive.chapter_id for archive in rec.prior_archives}
+                for predecessor in quest.predecessors(rec.chapter_id)
+            )
+        )
         rec.state_version = self._repository.record_completion(
             rec.run_id,
             expected_state_version=rec.state_version,
@@ -1174,6 +1896,7 @@ class PocRunStore:
             client_message_id=(
                 client_message_id if snap.final_character_dialogue is not None else None
             ),
+            complete_playthrough=completing_playthrough,
         )
         rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
@@ -1182,9 +1905,7 @@ class PocRunStore:
             character_dialogue=snap.final_character_dialogue,
             route="FINAL_PROPOSAL",
             reaction={
-                "polarity": "POSITIVE"
-                if snap.settlement.outcome.value == "PASS"
-                else "NEUTRAL",
+                "polarity": "POSITIVE" if snap.settlement.outcome.value == "PASS" else "NEUTRAL",
                 "label": "정산이 완료되었습니다.",
                 "reasonCodes": list(snap.settlement.reason_codes),
             },
@@ -1193,24 +1914,34 @@ class PocRunStore:
         rec.prev_axes = _axes(snap.state)
         return dto
 
-    def _route(self, snap: SplitChapterSnapshot, message: str):
+    def _route(self, rec: RunRecord, message: str):
+        snap = rec.snapshot
+        if rec.chapter_content is not None:
+            display_name = rec.character_display_name or getattr(rec.persona, "display_name", None)
+            router = router_for(
+                snap.contract.terminal_action,
+                activity=rec.chapter_content.activity,
+                character_display_name=display_name,
+            )
+            expected = rec.chapter_content.definition.terminal.router_version
+            if router.version != expected:
+                raise RuntimeError(
+                    f"router version differs from chapter pin: {router.version} != {expected}"
+                )
+            return router.route(message)
         try:
             router = router_for(snap.contract.terminal_action)
             return router.route(message)
         except Exception:
             return self._ch1_router.route(message)
 
-    def _require(
-        self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID
-    ) -> RunRecord:
+    def _require(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord:
         rec = self._record(run_id, user_id=user_id)
         if rec is None:
             raise KeyError(run_id)
         return rec
 
-    def _record(
-        self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID
-    ) -> RunRecord | None:
+    def _record(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord | None:
         """This run's process-local handle, refreshed from the repository.
 
         Every request re-reads the run, so a store that never saw it (a restart, a
@@ -1257,13 +1988,47 @@ class PocRunStore:
         if persisted.carryover_from_run_id is not None:
             # The predecessor is read as this run's own owner, not as the caller: a run
             # is rehydrated by whoever it belongs to, and its lineage is theirs.
-            predecessor = self._record(
-                persisted.carryover_from_run_id, user_id=persisted.user_id
-            )
+            predecessor = self._record(persisted.carryover_from_run_id, user_id=persisted.user_id)
             if predecessor is None:
                 raise ValueError("carryover run not found")
             prior_archives = self._lineage_chain(predecessor)
         character_id = persisted.character_id
+        pins = dict(persisted.content_revisions)
+        # pin이 권위다. 비어 있는 행(0002 이전)만 현행 quest/pointer로 폴백한다.
+        pinned_quest_revision = pins.get("quest")
+        quest = (
+            resolve_quest(self._content_source, pinned_quest_revision)
+            if pinned_quest_revision
+            else self._quest(character_id)
+        )
+        persona_revision = pins.get("persona") or quest.persona_revision
+        if persona_revision != quest.persona_revision:
+            raise ValueError("run persona pin differs from its quest definition")
+        profile_revision = (
+            pins.get("relationship_profile")
+            or quest.binding_for(persisted.chapter_id).profile_revision
+        )
+        binding = quest.binding_for(persisted.chapter_id)
+        chapter_content = (
+            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
+            if binding.chapter_revision is not None
+            else None
+        )
+        if chapter_content is not None:
+            for kind, revision in chapter_content.content_revisions.items():
+                pinned = pins.get(kind)
+                if pinned is not None and pinned != revision:
+                    raise ValueError(f"run {kind} pin differs from its chapter definition")
+            assets = chapter_content.assets
+            asset_revision = chapter_content.definition.scene.chapter_asset_revision
+        else:
+            asset_revision = pins.get("chapter_asset")
+            if asset_revision:
+                assets = resolve_chapter_assets(self._content_source, asset_revision)
+            else:
+                assets, asset_revision = chapter_assets_for_chapter(
+                    self._content_source, persisted.chapter_id
+                )
         return RunRecord(
             run_id=persisted.run_id,
             user_id=persisted.user_id,
@@ -1272,9 +2037,16 @@ class PocRunStore:
             quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
             pipeline=self._pipeline_for(
-                character_id, persisted.chapter_id, prior_archives
+                character_id=character_id,
+                chapter_id=persisted.chapter_id,
+                persona_revision=persona_revision,
+                profile_revision=profile_revision,
+                assets=assets,
+                asset_revision=asset_revision,
+                prior_archives=prior_archives,
+                chapter_content=chapter_content,
             ),
-            persona=self._pipeline_factory.persona_for(character_id),
+            persona=self._pipeline_factory.persona_for(persona_revision),
             meeting_context=(
                 MeetingContext(persisted.meeting_context)
                 if persisted.meeting_context is not None
@@ -1286,11 +2058,11 @@ class PocRunStore:
             # `get` reports between turns.
             prev_axes=_axes(persisted.snapshot.state),
             prior_archives=prior_archives,
-            pass_archive=pass_archive_of(
-                persisted.snapshot, persisted.quest_session_id
-            ),
+            pass_archive=pass_archive_of(persisted.snapshot, persisted.quest_session_id),
             carryover_from_run_id=persisted.carryover_from_run_id,
             state_version=persisted.state_version,
+            chapter_content=chapter_content,
+            character_display_name=quest.display_name,
         )
 
     def _records_for(
@@ -1306,13 +2078,9 @@ class PocRunStore:
         users', and handing those back would undo the filter `list_runs` just applied.
         """
 
-        for persisted in self._repository.list_runs(
-            user_id=user_id, character_id=character_id
-        ):
+        for persisted in self._repository.list_runs(user_id=user_id, character_id=character_id):
             self._sync(persisted)
-        return {
-            run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id
-        }
+        return {run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id}
 
     def _dto(
         self,
@@ -1325,12 +2093,16 @@ class PocRunStore:
     ) -> dict[str, Any]:
         snap = rec.snapshot
         used = len(snap.dialogue_turns)
-        maximum = snap.template.turn_limit
+        maximum = snap.contract.turn_limit
         remaining = max(0, maximum - used)
         axes = _axes(snap.state)
         baseline = prev_axes if prev_axes is not None else rec.prev_axes
         deltas = {k: axes[k] - baseline.get(k, axes[k]) for k in axes}
-        spec = chapter_spec(rec.chapter_id)
+        spec = (
+            rec.chapter_content.definition.display
+            if rec.chapter_content is not None
+            else chapter_spec(rec.chapter_id)
+        )
         settlement = None
         evaluation: dict[str, Any]
         unlocked = None
@@ -1415,6 +2187,8 @@ class PocRunStore:
         }
         if character_dialogue is not None:
             body["characterDialogue"] = character_dialogue
+        if snap.final_proposal is not None:
+            body["userFinalMessage"] = snap.final_proposal.user_message
         if reaction is not None:
             body["reaction"] = reaction
         carryover_debug = None
@@ -1423,14 +2197,15 @@ class PocRunStore:
                 "fromRunId": rec.carryover_from_run_id,
                 "priorChapterIds": [archive.chapter_id for archive in rec.prior_archives],
             }
-        body["debug"] = {
-            "route": route,
-            "assessedThroughTurn": snap.assessed_through_turn,
-            "pendingAssessmentTurns": list(snap.pending_assessment_turns),
-            "contractChapterId": snap.contract.chapter_id,
-            "questSessionId": rec.quest_session_id,
-            "carryover": carryover_debug,
-        }
+        if self._include_debug:
+            body["debug"] = {
+                "route": route,
+                "assessedThroughTurn": snap.assessed_through_turn,
+                "pendingAssessmentTurns": list(snap.pending_assessment_turns),
+                "contractChapterId": snap.contract.chapter_id,
+                "questSessionId": rec.quest_session_id,
+                "carryover": carryover_debug,
+            }
         return body
 
 
@@ -1452,23 +2227,15 @@ def build_assessment_prompt_input(
     transaction that committed the dialogue, possibly in another process).
     """
 
-    turn = next(
-        (turn for turn in snapshot.dialogue_turns if turn.turn_no == turn_no), None
-    )
+    turn = next((turn for turn in snapshot.dialogue_turns if turn.turn_no == turn_no), None)
     if turn is None:
-        raise ValueError(
-            f"run {snapshot.run_id} has no committed dialogue turn {turn_no}"
-        )
+        raise ValueError(f"run {snapshot.run_id} has no committed dialogue turn {turn_no}")
     return AssessmentPromptInput(
         chapter_id=snapshot.contract.chapter_id,
         scene_key=snapshot.contract.scene_key,
         meeting_context=meeting_context,
         history=_history_from_turns(
-            tuple(
-                earlier
-                for earlier in snapshot.dialogue_turns
-                if earlier.turn_no < turn_no
-            )
+            tuple(earlier for earlier in snapshot.dialogue_turns if earlier.turn_no < turn_no)
         ),
         current_user_message=turn.user_message,
         character_dialogue=turn.character_dialogue,
@@ -1522,7 +2289,9 @@ def _archive_digest(archive: ChapterDialogueArchive) -> str:
     return f"{archive.run_id}:{archive.chapter_id}:{len(archive.messages)}"
 
 
-def _prompt_version_pins(contract: ChapterContract) -> dict[str, dict[str, str]]:
+def _prompt_version_pins(
+    contract: ChapterContract, bundle: SplitPromptBundle | None = None
+) -> dict[str, dict[str, str]]:
     """The three prompt versions this run's generation will actually compile with.
 
     Resolved through the compiler's own version resolver from the chapter's dialogue
@@ -1531,6 +2300,12 @@ def _prompt_version_pins(contract: ChapterContract) -> dict[str, dict[str, str]]
     prompt hashes are observability work this task does not do.
     """
 
+    if bundle is not None:
+        return {
+            "dialogue": {"version": bundle.dialogue.prompt_version},
+            "assessor": {"version": bundle.assessment.prompt_version},
+            "final": {"version": bundle.final_dialogue.prompt_version},
+        }
     policy_id = contract.dialogue_policy_id
     return {
         "dialogue": {
@@ -1549,6 +2324,61 @@ def _prompt_version_pins(contract: ChapterContract) -> dict[str, dict[str, str]]
             )
         },
     }
+
+
+def _model_config_pins(
+    chapter_content: ResolvedChapterContent | None,
+) -> dict[str, str]:
+    if chapter_content is None:
+        return dict(POC_MODEL_CONFIGS)
+    bundle = chapter_content.prompt_bundle
+    return {
+        "dialogue": bundle.dialogue.model_config_revision,
+        "assessor": bundle.assessment.model_config_revision,
+        "final": bundle.final_dialogue.model_config_revision,
+    }
+
+
+def _generation_pins(
+    chapter_content: ResolvedChapterContent | None,
+) -> dict[str, dict[str, str | None]]:
+    if chapter_content is None:
+        return {}
+    bundle = chapter_content.prompt_bundle
+    return {
+        "dialogue": {
+            "prompt_version": bundle.dialogue.prompt_version,
+            "response_schema_version": bundle.dialogue.response_schema_version,
+            "validator_rule_set_version": None,
+            "model_config_slot": "dialogue_model_config",
+        },
+        "assessor": {
+            "prompt_version": bundle.assessment.prompt_version,
+            "response_schema_version": bundle.assessment.response_schema_version,
+            "validator_rule_set_version": bundle.assessment.relationship_rule_set_version,
+            "model_config_slot": "assessor_model_config",
+        },
+        "final": {
+            "prompt_version": bundle.final_dialogue.prompt_version,
+            "response_schema_version": bundle.final_dialogue.response_schema_version,
+            "validator_rule_set_version": None,
+            "model_config_slot": "final_model_config",
+        },
+    }
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def default_content_source() -> ContentDefinitionSource:
+    """평가·테스트·로컬 개발의 기본 콘텐츠 source — git `data/` 트리다(D6).
+
+    서빙은 이것을 쓰지 않는다. `app.py`가 `RQC_DATABASE_URL`이 있을 때
+    `PostgresContentSource`를 명시 주입하며, 그 경로에서 파일이 열리지 않음을
+    `tests/test_poc_quest_wiring.py::test_serving_reads_no_files`가 고정한다.
+    """
+
+    return FileContentSource(_REPO_ROOT / "data")
 
 
 def _axes(state: RelationshipState) -> dict[str, int]:
@@ -1570,6 +2400,36 @@ def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
         messages.append(ChatMessage(ChatRole.USER, turn.user_message))
         messages.append(ChatMessage(ChatRole.ASSISTANT, turn.character_dialogue))
     return tuple(messages)
+
+
+def _session_run_id(
+    *, user_id: str, character_id: str, chapter_id: str, idempotency_key: str
+) -> str:
+    """Stable opaque aggregate id for a durable session-open command replay."""
+
+    material = "\x1f".join((user_id, character_id, chapter_id, idempotency_key))
+    return f"run_{hashlib.sha256(material.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _encode_playthrough_cursor(last_activity_at: datetime, playthrough_id: str) -> str:
+    payload = json.dumps(
+        [last_activity_at.isoformat(), playthrough_id],
+        separators=(",", ":"),
+    ).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def _decode_playthrough_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        value = json.loads(base64.urlsafe_b64decode(padded).decode())
+        timestamp = datetime.fromisoformat(value[0])
+        playthrough_id = value[1]
+        if timestamp.tzinfo is None or not isinstance(playthrough_id, str) or not playthrough_id:
+            raise ValueError
+        return timestamp, playthrough_id
+    except (binascii.Error, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise ValueError("invalid playthrough cursor") from error
 
 
 def _resolve_meeting_context(chapter_id: str, raw: str | None) -> MeetingContext | None:
@@ -1608,6 +2468,9 @@ def _reaction(
     }
 
 
+# quest-v1 compatibility copies of each chapter's evaluation response context.
+# quest-v2 reads these strings from its pinned split prompt bundle.
+#
 # Byte-verbatim copies of each chapter's own evaluation-runner response-context
 # source. `poc_api` runtime code must not import `relationship_quest_chat.evaluation.*`,
 # so these are duplicates, not re-exports — `tests/test_poc_live_generation.py`'s
@@ -1671,9 +2534,18 @@ _RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
 }
 
 
-def _poc_response_context(chapter_id: str, settlement: FinalSettlementDecision) -> str:
+def _poc_response_context(
+    chapter_id: str,
+    settlement: FinalSettlementDecision,
+    chapter_content: ResolvedChapterContent | None = None,
+) -> str:
     """Chapter-aware response-context resolver — dispatches to the chapter's own
     verbatim-copied dict by `chapter_id`. A single ch1-only dict cannot serve every
     chapter: ch2/ch3's `pass_act` is `ACCEPT`, which does not exist in ch1's
     ACCEPT_WITH_CONDITION/DEFER/DECLINE dict and would `KeyError`."""
+    if chapter_content is not None:
+        assert settlement.required_character_act is not None
+        return chapter_content.prompt_bundle.final_dialogue.response_context_for(
+            settlement.required_character_act.value
+        )
     return _RESPONSE_CONTEXTS_BY_CHAPTER[chapter_id][settlement.required_character_act]

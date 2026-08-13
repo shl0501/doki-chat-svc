@@ -1,0 +1,118 @@
+"""`data/quests/`의 현행 quest 자산 2종 — pin 문자열과 교차 참조 정본.
+
+이 파일이 고정하는 것은 두 가지다.
+
+1. 두 quest가 실제 존재하는 persona/relationship profile revision과 챕터 모듈을 지목한다
+   (`validate_tree`가 §6.2 검증 7개를 한 번에 돌린다).
+2. pin 문자열 자체 — 서빙 arm(`poc_api`)과 평가 arm(`evaluation/cli.py`)이 이후
+   태스크에서 이 값을 유일한 정본으로 읽으므로, 오타가 여기서 먼저 걸려야 한다.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+from relationship_quest_chat.domain.content.resolvers import (
+    list_quests,
+    quest_for_character,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+DATA = REPO / "data"
+
+
+def _source() -> FileContentSource:
+    return FileContentSource(DATA)
+
+
+def test_han_seoyun_quest_pins_the_r5_wire() -> None:
+    quest = quest_for_character(_source(), "han-seoyun")
+
+    assert quest.quest_revision == "han-seoyun-quest-v2"
+    assert quest.schema_version == "character-quest-v2"
+    assert quest.character_id == "han-seoyun"
+    assert quest.display_name == "한서윤"
+    assert quest.tagline == "뮤지컬을 좋아하는 북 디자이너"
+    assert quest.display_order == 1
+    # characterId('han-seoyun')와 personaId('han-seoyun-musical')는 별개 네임스페이스다.
+    assert quest.persona_revision == "han-seoyun-musical-r5"
+    assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
+        ("FIRST_MEETING_CAFE", "han-seoyun-first-meeting-r1"),
+        ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r1"),
+        ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
+    ]
+    assert [b.chapter_revision for b in quest.chapters] == [
+        "first-meeting-cafe-han-musical-v1",
+        "first-date-musical-v1",
+        "some-date-yajang-v1",
+    ]
+
+
+def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
+    quest = quest_for_character(_source(), "wang-dagyeong")
+
+    assert quest.quest_revision == "wang-dagyeong-quest-v2"
+    assert quest.schema_version == "character-quest-v2"
+    assert quest.character_id == "wang-dagyeong"
+    assert quest.display_name == "왕다경"
+    assert quest.tagline == "겁 없고 직설적인 객실 방역원"
+    assert quest.display_order == 2
+    assert quest.persona_revision == "wang-dagyeong-r1"
+    assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
+        ("FIRST_MEETING_CAFE", "wang-dagyeong-first-meeting-cafe-r1"),
+        ("FIRST_DATE_MUSICAL", "wang-dagyeong-first-date-musical-r1"),
+        ("SOME_DATE_YAJANG", "wang-dagyeong-some-date-yajang-r1"),
+    ]
+    assert [b.chapter_revision for b in quest.chapters] == [
+        "first-meeting-cafe-wang-musical-v1",
+        "first-date-musical-v1",
+        "some-date-yajang-v1",
+    ]
+
+
+def test_catalog_order_is_deterministic() -> None:
+    assert [quest.character_id for quest in list_quests(_source())] == [
+        "han-seoyun",
+        "wang-dagyeong",
+    ]
+
+
+def test_chapter_numbers_and_predecessors_come_from_the_array() -> None:
+    quest = quest_for_character(_source(), "han-seoyun")
+
+    assert quest.chapter_number("FIRST_MEETING_CAFE") == 1
+    assert quest.chapter_number("SOME_DATE_YAJANG") == 3
+    assert quest.predecessors("FIRST_MEETING_CAFE") == ()
+    assert quest.predecessors("SOME_DATE_YAJANG") == (
+        "FIRST_MEETING_CAFE",
+        "FIRST_DATE_MUSICAL",
+    )
+
+
+def test_real_data_tree_passes_every_cross_reference_rule() -> None:
+    """§6.2 검증 7개(챕터 모듈 존재, profile validate_for, PersonaSpecV5 강제,
+    스테이지 체인 연속, next_chapter_id 정합, 캐릭터당 quest 1개, chapterId 유일)를
+    실제 `data/` 트리에 그대로 돌린다."""
+
+    validate_tree(load_data_tree(DATA))
+
+
+def test_quest_sequences_agree_with_the_legacy_predecessor_table() -> None:
+    """§9.4: 선행 정본이 두 곳으로 갈라지지 않게 못 박는다.
+
+    `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자를 위해 남지만, 현행
+    두 quest에서 유도한 선행 목록과 **반드시** 같아야 한다. 새 챕터를 quest에만
+    끼워 넣고 이 테이블을 잊으면 여기서 걸린다.
+    """
+
+    from relationship_quest_chat.domain.chapter.transcript import (
+        required_predecessor_chapter_ids,
+    )
+
+    for quest in list_quests(_source()):
+        for binding in quest.chapters:
+            assert quest.predecessors(binding.chapter_id) == (
+                required_predecessor_chapter_ids(binding.chapter_id)
+            ), (quest.character_id, binding.chapter_id)

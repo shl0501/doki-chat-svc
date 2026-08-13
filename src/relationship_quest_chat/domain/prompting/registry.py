@@ -180,29 +180,41 @@ class LocalPersonaRegistry:
         self._digests: dict[str, str] = {}
 
     def resolve(self, revision: str) -> PersonaSpec | PersonaSpecV5:
-        path = self._directory / f"{revision}.json"
-        payload, digest = _load_json(path)
-        if "schemaVersion" in payload:
-            return self._resolve_v5(revision, payload, digest)
-        actual_fields = frozenset(payload)
-        if actual_fields not in self._LEGACY_FIELD_SETS and actual_fields != self._FIELDS_V4:
-            missing = sorted(self._FIELDS_V1 - actual_fields)
-            unknown = sorted(actual_fields - self._FIELDS_V4)
-            raise ValueError(f"persona asset fields differ; missing={missing}, unknown={unknown}")
-        if payload["revision"] != revision:
-            raise ValueError("persona file name and revision differ")
+        payload, digest = _load_json(self._directory / f"{revision}.json")
+        spec = self.parse(revision, payload, digest)
+        self._pin_digest(revision, digest)
+        return spec
+
+    def _pin_digest(self, revision: str, digest: str) -> None:
+        """in-process 불변 가드는 IO 래퍼가 소유한다(설계 §8.1) — DB 경로에는 append-only
+        `content_definitions`와 publish의 hash 강제(§7.2-4a)가 같은 역할을 한다."""
+
         previous_digest = self._digests.setdefault(revision, digest)
         if previous_digest != digest:
             raise ImmutableAssetChanged(f"persona {revision} changed after it was pinned")
+
+    @classmethod
+    def parse(
+        cls, key: str, payload: dict[str, Any], digest: str
+    ) -> PersonaSpec | PersonaSpecV5:
+        if "schemaVersion" in payload:
+            return cls._parse_v5(key, payload, digest)
+        actual_fields = frozenset(payload)
+        if actual_fields not in cls._LEGACY_FIELD_SETS and actual_fields != cls._FIELDS_V4:
+            missing = sorted(cls._FIELDS_V1 - actual_fields)
+            unknown = sorted(actual_fields - cls._FIELDS_V4)
+            raise ValueError(f"persona asset fields differ; missing={missing}, unknown={unknown}")
+        if payload["revision"] != key:
+            raise ValueError("persona file name and revision differ")
         reaction_rules = tuple(
-            self._reaction_rule(raw_rule) for raw_rule in payload["reactionRules"]
+            cls._reaction_rule(raw_rule) for raw_rule in payload["reactionRules"]
         )
-        if actual_fields == self._FIELDS_V4:
+        if actual_fields == cls._FIELDS_V4:
             relationship_expression_common = tuple(payload["relationshipExpressionCommon"])
-            relationship_expression_by_stage = self._stage_bullet_map(
+            relationship_expression_by_stage = cls._stage_bullet_map(
                 payload["relationshipExpressionByStage"]
             )
-            reaction_rules_by_stage = self._stage_reaction_rule_map(
+            reaction_rules_by_stage = cls._stage_reaction_rule_map(
                 payload["reactionRulesByStage"]
             )
         else:
@@ -232,177 +244,178 @@ class LocalPersonaRegistry:
             source_digest=digest,
         )
 
-    def _resolve_v5(
-        self,
-        revision: str,
+    @classmethod
+    def _parse_v5(
+        cls,
+        key: str,
         payload: dict[str, Any],
         digest: str,
     ) -> PersonaSpecV5:
         schema_version = payload["schemaVersion"]
         if schema_version != PERSONA_SCHEMA_VERSION_V5:
             raise ValueError(f"unsupported persona schema: {schema_version}")
-        _require_exact_fields(payload, self._FIELDS_V5)
-        if payload["revision"] != revision:
+        _require_exact_fields(payload, cls._FIELDS_V5)
+        if payload["revision"] != key:
             raise ValueError("persona file name and revision differ")
-        previous_digest = self._digests.setdefault(revision, digest)
-        if previous_digest != digest:
-            raise ImmutableAssetChanged(f"persona {revision} changed after it was pinned")
 
-        identity_payload = self._object(payload["identity"], "identity")
-        _require_exact_fields(identity_payload, self._IDENTITY_FIELDS_V5)
+        identity_payload = cls._object(payload["identity"], "identity")
+        _require_exact_fields(identity_payload, cls._IDENTITY_FIELDS_V5)
         age = identity_payload["age"]
         if type(age) is not int:
             raise ValueError("identity.age must be an integer")
 
-        canon_payload = self._object(payload["canon"], "canon")
-        _require_exact_fields(canon_payload, self._CANON_FIELDS_V5)
-        psyche_payload = self._object(payload["corePsyche"], "corePsyche")
-        _require_exact_fields(psyche_payload, self._CORE_PSYCHE_FIELDS_V5)
-        behavior_payload = self._object(
+        canon_payload = cls._object(payload["canon"], "canon")
+        _require_exact_fields(canon_payload, cls._CANON_FIELDS_V5)
+        psyche_payload = cls._object(payload["corePsyche"], "corePsyche")
+        _require_exact_fields(psyche_payload, cls._CORE_PSYCHE_FIELDS_V5)
+        behavior_payload = cls._object(
             payload["relationshipBehavior"], "relationshipBehavior"
         )
-        _require_exact_fields(behavior_payload, self._RELATIONSHIP_BEHAVIOR_FIELDS_V5)
-        expression_payload = self._object(payload["expression"], "expression")
-        _require_exact_fields(expression_payload, self._EXPRESSION_FIELDS_V5)
-        life_payload = self._object(payload["lifeMaterial"], "lifeMaterial")
-        _require_exact_fields(life_payload, self._LIFE_MATERIAL_FIELDS_V5)
+        _require_exact_fields(behavior_payload, cls._RELATIONSHIP_BEHAVIOR_FIELDS_V5)
+        expression_payload = cls._object(payload["expression"], "expression")
+        _require_exact_fields(expression_payload, cls._EXPRESSION_FIELDS_V5)
+        life_payload = cls._object(payload["lifeMaterial"], "lifeMaterial")
+        _require_exact_fields(life_payload, cls._LIFE_MATERIAL_FIELDS_V5)
 
         return PersonaSpecV5(
-            schema_version=self._text(payload["schemaVersion"], "schemaVersion"),
-            persona_id=self._text(payload["personaId"], "personaId"),
-            revision=self._text(payload["revision"], "revision"),
-            display_name=self._text(payload["displayName"], "displayName"),
+            schema_version=cls._text(payload["schemaVersion"], "schemaVersion"),
+            persona_id=cls._text(payload["personaId"], "personaId"),
+            revision=cls._text(payload["revision"], "revision"),
+            display_name=cls._text(payload["displayName"], "displayName"),
             identity=PersonaIdentity(
                 age=age,
-                occupation=self._text(identity_payload["occupation"], "identity.occupation"),
-                home_base=self._text(identity_payload["homeBase"], "identity.homeBase"),
+                occupation=cls._text(identity_payload["occupation"], "identity.occupation"),
+                home_base=cls._text(identity_payload["homeBase"], "identity.homeBase"),
             ),
             canon=PersonaCanon(
-                facts=self._text_tuple(canon_payload["facts"], "canon.facts"),
-                timeline=self._text_tuple(canon_payload["timeline"], "canon.timeline"),
-                competencies=self._text_tuple(
+                facts=cls._text_tuple(canon_payload["facts"], "canon.facts"),
+                timeline=cls._text_tuple(canon_payload["timeline"], "canon.timeline"),
+                competencies=cls._text_tuple(
                     canon_payload["competencies"], "canon.competencies"
                 ),
-                limitations=self._text_tuple(
+                limitations=cls._text_tuple(
                     canon_payload["limitations"], "canon.limitations"
                 ),
             ),
             core_psyche=CorePsyche(
-                needs=self._referenced_text_tuple(psyche_payload["needs"], "corePsyche.needs"),
-                fears=self._referenced_text_tuple(psyche_payload["fears"], "corePsyche.fears"),
-                self_stories=self._text_tuple(
+                needs=cls._referenced_text_tuple(psyche_payload["needs"], "corePsyche.needs"),
+                fears=cls._referenced_text_tuple(psyche_payload["fears"], "corePsyche.fears"),
+                self_stories=cls._text_tuple(
                     psyche_payload["selfStories"], "corePsyche.selfStories"
                 ),
-                values=self._text_tuple(psyche_payload["values"], "corePsyche.values"),
-                blind_spots=self._text_tuple(
+                values=cls._text_tuple(psyche_payload["values"], "corePsyche.values"),
+                blind_spots=cls._text_tuple(
                     psyche_payload["blindSpots"], "corePsyche.blindSpots"
                 ),
-                non_negotiables=self._text_tuple(
+                non_negotiables=cls._text_tuple(
                     psyche_payload["nonNegotiables"], "corePsyche.nonNegotiables"
                 ),
             ),
             relationship_behavior=RelationshipBehavior(
-                loops=self._behavior_loop_tuple(behavior_payload["loops"])
+                loops=cls._behavior_loop_tuple(behavior_payload["loops"])
             ),
             expression=PersonaExpression(
-                voice=self._text_tuple(expression_payload["voice"], "expression.voice"),
-                patterns=self._expression_pattern_tuple(expression_payload["patterns"]),
+                voice=cls._text_tuple(expression_payload["voice"], "expression.voice"),
+                patterns=cls._expression_pattern_tuple(expression_payload["patterns"]),
             ),
             life_material=LifeMaterial(
-                routines=self._text_tuple(life_payload["routines"], "lifeMaterial.routines"),
-                responsibilities=self._text_tuple(
+                routines=cls._text_tuple(life_payload["routines"], "lifeMaterial.routines"),
+                responsibilities=cls._text_tuple(
                     life_payload["responsibilities"], "lifeMaterial.responsibilities"
                 ),
-                social_ties=self._text_tuple(
+                social_ties=cls._text_tuple(
                     life_payload["socialTies"], "lifeMaterial.socialTies"
                 ),
-                interests=self._text_tuple(life_payload["interests"], "lifeMaterial.interests"),
-                conversation_material=self._text_tuple(
+                interests=cls._text_tuple(life_payload["interests"], "lifeMaterial.interests"),
+                conversation_material=cls._text_tuple(
                     life_payload["conversationMaterial"], "lifeMaterial.conversationMaterial"
                 ),
             ),
-            quality_scenario_ids=self._text_tuple(
+            quality_scenario_ids=cls._text_tuple(
                 payload["qualityScenarioIds"], "qualityScenarioIds"
             ),
             source_digest=digest,
         )
 
+    @classmethod
     def _referenced_text_tuple(
-        self,
+        cls,
         payload: object,
         label: str,
     ) -> tuple[ReferencedPersonaText, ...]:
-        values = self._list(payload, label)
+        values = cls._list(payload, label)
         items: list[ReferencedPersonaText] = []
         for index, raw_item in enumerate(values):
-            item = self._object(raw_item, f"{label}[{index}]")
-            _require_exact_fields(item, self._REFERENCED_TEXT_FIELDS_V5)
+            item = cls._object(raw_item, f"{label}[{index}]")
+            _require_exact_fields(item, cls._REFERENCED_TEXT_FIELDS_V5)
             items.append(
                 ReferencedPersonaText(
-                    id=self._text(item["id"], f"{label}[{index}].id"),
-                    text=self._text(item["text"], f"{label}[{index}].text"),
+                    id=cls._text(item["id"], f"{label}[{index}].id"),
+                    text=cls._text(item["text"], f"{label}[{index}].text"),
                 )
             )
         return tuple(items)
 
-    def _behavior_loop_tuple(self, payload: object) -> tuple[BehaviorLoop, ...]:
-        values = self._list(payload, "relationshipBehavior.loops")
+    @classmethod
+    def _behavior_loop_tuple(cls, payload: object) -> tuple[BehaviorLoop, ...]:
+        values = cls._list(payload, "relationshipBehavior.loops")
         loops: list[BehaviorLoop] = []
         for index, raw_loop in enumerate(values):
             label = f"relationshipBehavior.loops[{index}]"
-            loop = self._object(raw_loop, label)
-            _require_exact_fields(loop, self._BEHAVIOR_LOOP_FIELDS_V5)
+            loop = cls._object(raw_loop, label)
+            _require_exact_fields(loop, cls._BEHAVIOR_LOOP_FIELDS_V5)
             loops.append(
                 BehaviorLoop(
-                    id=self._text(loop["id"], f"{label}.id"),
-                    trigger=self._text_value(loop["trigger"], f"{label}.trigger"),
-                    activated_need_refs=self._text_tuple(
+                    id=cls._text(loop["id"], f"{label}.id"),
+                    trigger=cls._text_value(loop["trigger"], f"{label}.trigger"),
+                    activated_need_refs=cls._text_tuple(
                         loop["activatedNeedRefs"], f"{label}.activatedNeedRefs"
                     ),
-                    activated_fear_refs=self._text_tuple(
+                    activated_fear_refs=cls._text_tuple(
                         loop["activatedFearRefs"], f"{label}.activatedFearRefs"
                     ),
-                    appraisal=self._text_value(loop["appraisal"], f"{label}.appraisal"),
-                    approach_impulse=self._text_value(
+                    appraisal=cls._text_value(loop["appraisal"], f"{label}.appraisal"),
+                    approach_impulse=cls._text_value(
                         loop["approachImpulse"], f"{label}.approachImpulse"
                     ),
-                    defense_impulse=self._text_value(
+                    defense_impulse=cls._text_value(
                         loop["defenseImpulse"], f"{label}.defenseImpulse"
                     ),
-                    default_choice=self._text_value(
+                    default_choice=cls._text_value(
                         loop["defaultChoice"], f"{label}.defaultChoice"
                     ),
-                    expression_refs=self._text_tuple(
+                    expression_refs=cls._text_tuple(
                         loop["expressionRefs"], f"{label}.expressionRefs"
                     ),
-                    short_term_gain=self._text_value(
+                    short_term_gain=cls._text_value(
                         loop["shortTermGain"], f"{label}.shortTermGain"
                     ),
-                    long_term_cost=self._text_value(
+                    long_term_cost=cls._text_value(
                         loop["longTermCost"], f"{label}.longTermCost"
                     ),
-                    flip_conditions=self._text_value(
+                    flip_conditions=cls._text_value(
                         loop["flipConditions"], f"{label}.flipConditions"
                     ),
-                    repair=self._text_value(loop["repair"], f"{label}.repair"),
-                    forbidden_shortcut=self._text_value(
+                    repair=cls._text_value(loop["repair"], f"{label}.repair"),
+                    forbidden_shortcut=cls._text_value(
                         loop["forbiddenShortcut"], f"{label}.forbiddenShortcut"
                     ),
                 )
             )
         return tuple(loops)
 
-    def _expression_pattern_tuple(self, payload: object) -> tuple[ExpressionPattern, ...]:
-        values = self._list(payload, "expression.patterns")
+    @classmethod
+    def _expression_pattern_tuple(cls, payload: object) -> tuple[ExpressionPattern, ...]:
+        values = cls._list(payload, "expression.patterns")
         patterns: list[ExpressionPattern] = []
         for index, raw_pattern in enumerate(values):
             label = f"expression.patterns[{index}]"
-            pattern = self._object(raw_pattern, label)
-            _require_exact_fields(pattern, self._EXPRESSION_PATTERN_FIELDS_V5)
+            pattern = cls._object(raw_pattern, label)
+            _require_exact_fields(pattern, cls._EXPRESSION_PATTERN_FIELDS_V5)
             patterns.append(
                 ExpressionPattern(
-                    id=self._text(pattern["id"], f"{label}.id"),
-                    description=self._text(
+                    id=cls._text(pattern["id"], f"{label}.id"),
+                    description=cls._text(
                         pattern["description"], f"{label}.description"
                     ),
                 )
@@ -440,10 +453,11 @@ class LocalPersonaRegistry:
             raise ValueError(f"{label} must be a string")
         return payload
 
-    def _reaction_rule(self, raw_rule: object) -> ReactionRule:
+    @classmethod
+    def _reaction_rule(cls, raw_rule: object) -> ReactionRule:
         if not isinstance(raw_rule, dict):
             raise ValueError("reaction rule must be an object")
-        _require_exact_fields(raw_rule, self._REACTION_FIELDS)
+        _require_exact_fields(raw_rule, cls._REACTION_FIELDS)
         return ReactionRule(
             trigger=raw_rule["trigger"],
             appraisal=raw_rule["appraisal"],
@@ -453,19 +467,32 @@ class LocalPersonaRegistry:
             forbidden_shortcut=raw_rule["forbiddenShortcut"],
         )
 
+    @classmethod
     def _stage_bullet_map(
-        self, payload: dict[str, Any]
+        cls, payload: dict[str, Any]
     ) -> tuple[tuple[str, tuple[str, ...]], ...]:
         if not isinstance(payload, dict):
             raise ValueError("relationshipExpressionByStage must be an object")
         return tuple((stage, tuple(items)) for stage, items in payload.items())
 
+    @classmethod
     def _stage_reaction_rule_map(
-        self, payload: dict[str, Any]
+        cls, payload: dict[str, Any]
     ) -> tuple[tuple[str, tuple[ReactionRule, ...]], ...]:
         if not isinstance(payload, dict):
             raise ValueError("reactionRulesByStage must be an object")
         return tuple(
-            (stage, tuple(self._reaction_rule(raw_rule) for raw_rule in raw_rules))
+            (stage, tuple(cls._reaction_rule(raw_rule) for raw_rule in raw_rules))
             for stage, raw_rules in payload.items()
         )
+
+
+def parse_persona(key: str, payload: dict[str, Any], digest: str) -> PersonaSpec | PersonaSpecV5:
+    """저장소 중립 persona 파서 (설계 §8.1).
+
+    `key`는 파일 adapter에서는 파일 stem, pg adapter에서는 `(kind, revision)`의 revision이다.
+    "파일명 == payload revision" 검사를 여기 남기는 이유는, 그것이 DB 경로에서도 §14-4의 오타
+    클래스를 막는 유일한 방어선이기 때문이다.
+    """
+
+    return LocalPersonaRegistry.parse(key, payload, digest)

@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresSplitRunRepository,
+)
+from relationship_quest_chat.adapters.storage.postgres.schema import metadata
+from relationship_quest_chat.content_cli.publish import publish
+from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.conftest import truncate_content_tables
+from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
+pytestmark = pytest.mark.pg
+
+DATA = Path(__file__).parents[1] / "data"
+
+
+def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
+    tables = ", ".join(f'"{table.schema}"."{table.name}"' for table in metadata.sorted_tables)
+    with pg_engine.begin() as conn:
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+    truncate_content_tables(pg_engine)
+    try:
+        report = publish(data_dir=DATA, engine=pg_engine)
+        source = PostgresContentSource(pg_engine)
+        repository = PostgresSplitRunRepository(pg_engine, content_source=source)
+        store = PocRunStore(
+            pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+            content_source=source,
+            repository=repository,
+        )
+
+        created = store.create(character_id="wang-dagyeong", chapter_id="FIRST_MEETING_CAFE")
+        persisted = repository.load_run(created["runId"])
+
+        assert persisted.content_pin_version == 2
+        assert persisted.content_release_id == report.release_id
+        assert persisted.content_revisions["quest"] == "wang-dagyeong-quest-v2"
+        assert persisted.content_revisions["scene_activity"] == "musical-v1"
+        assert set(persisted.generation_pins) == {"dialogue", "assessor", "final"}
+        assert persisted.generation_pins["assessor"]["validator_rule_set_version"] == (
+            "relationship-rules-v1"
+        )
+
+        with pg_engine.connect() as conn:
+            content_count = conn.execute(
+                sa.text("SELECT count(*) FROM runtime.run_content_pins WHERE run_id = :run_id"),
+                {"run_id": created["runId"]},
+            ).scalar_one()
+            generation_count = conn.execute(
+                sa.text("SELECT count(*) FROM runtime.run_generation_pins WHERE run_id = :run_id"),
+                {"run_id": created["runId"]},
+            ).scalar_one()
+        assert content_count == len(persisted.content_revisions)
+        assert generation_count == 3
+    finally:
+        with pg_engine.begin() as conn:
+            conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+        truncate_content_tables(pg_engine)

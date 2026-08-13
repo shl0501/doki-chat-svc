@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
+from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
+
+class _Store:
+    def get(self, run_id: str, *, user_id: str):
+        return {"runId": run_id, "userId": user_id}
+
+    def send_message(self, *args, **kwargs):
+        raise ConcurrentRunUpdate("CAS failed")
+
+
+def _production_client(monkeypatch) -> TestClient:
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
+    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "platform-secret")
+    monkeypatch.setattr(app_module, "_store", _Store())
+    return TestClient(app_module.app)
+
+
+def test_production_requires_user_and_internal_token_and_propagates_request_id(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+
+    missing = client.get("/v1/runs/run-1", headers={"X-Request-Id": "req-1"})
+    bad_token = client.get(
+        "/v1/runs/run-1",
+        headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "wrong"},
+    )
+    accepted = client.get(
+        "/v1/runs/run-1",
+        headers={
+            "X-User-Id": "user-1",
+            "X-RQC-Internal-Token": "platform-secret",
+            "X-Request-Id": "req-accepted",
+        },
+    )
+
+    assert missing.status_code == 401
+    assert missing.json()["detail"]["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    assert missing.headers["X-Request-Id"] == "req-1"
+    assert bad_token.status_code == 401
+    assert bad_token.json()["detail"]["error"]["code"] == "INTERNAL_AUTHENTICATION_REQUIRED"
+    assert accepted.status_code == 200
+    assert accepted.json()["userId"] == "user-1"
+    assert accepted.headers["X-Request-Id"] == "req-accepted"
+
+
+def test_production_rejects_blank_or_overlong_opaque_user_id(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+    headers = {"X-RQC-Internal-Token": "platform-secret"}
+
+    blank = client.get("/v1/runs/run-1", headers={**headers, "X-User-Id": "  "})
+    long = client.get("/v1/runs/run-1", headers={**headers, "X-User-Id": "u" * 129})
+
+    assert blank.status_code == long.status_code == 401
+
+
+def test_local_mode_needs_no_internal_token(monkeypatch) -> None:
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_AUTH_MODE", "local")
+    monkeypatch.setattr(app_module, "_store", _Store())
+
+    response = TestClient(app_module.app).get("/v1/runs/run-1")
+
+    assert response.status_code == 200
+
+
+def test_concurrent_run_update_has_stable_409_contract(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={"userMessage": "hello"},
+        headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "platform-secret"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "RUN_CONCURRENTLY_MODIFIED"
+
+
+def test_message_length_is_bounded_before_store_access(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={"userMessage": "x" * 4001},
+        headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "platform-secret"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_production_store_payload_omits_debug() -> None:
+    store = PocRunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        include_debug=False,
+    )
+
+    payload = store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )
+
+    assert "debug" not in payload

@@ -6,8 +6,9 @@ Adapters own the mapping; domain objects never learn about rows.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 
@@ -32,6 +33,10 @@ class OpenRunExists(SplitRepositoryError):
     """The quest session already has an ACTIVE/RESOLVING run (partial unique index)."""
 
 
+class ActivePlaythroughExists(SplitRepositoryError):
+    """The user already has an ACTIVE playthrough for this character."""
+
+
 @dataclass(frozen=True, slots=True)
 class NewRun:
     run_id: str
@@ -45,6 +50,15 @@ class NewRun:
     persona_revision: str
     prompt_versions: Mapping[str, Mapping[str, str]]   # role → {"version": ..., "hash": ...}
     model_configs: Mapping[str, str]                   # role → model config id
+    # §9.3: 이 run이 해석해 고정한 콘텐츠 revision. 키는 "quest" |
+    # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
+    # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
+    # Normalized pin contract. v1 is the legacy JSONB-only representation; v2 is
+    # fail-closed and dual-written into run_content_pins/run_generation_pins by PG.
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +74,12 @@ class PersistedRun:
     # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
     assessor_version: str
     snapshot: SplitChapterSnapshot
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +87,20 @@ class AssessmentJob:
     run_id: str
     turn_no: int
     attempts: int
+
+
+@dataclass(frozen=True, slots=True)
+class PlaythroughSummary:
+    playthrough_id: str
+    character_id: str
+    content_release_id: str | None
+    status: str
+    created_at: datetime
+    last_activity_at: datetime
+    run_count: int
+    latest_run_id: str | None
+    latest_chapter_id: str | None
+    completed_at: datetime | None = None
 
 
 class SplitRunRepository(Protocol):
@@ -86,6 +120,22 @@ class SplitRunRepository(Protocol):
     def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
     def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before: tuple[datetime, str] | None = None,
+    ) -> tuple[PlaythroughSummary, ...]: ...
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]: ...
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
@@ -104,7 +154,8 @@ class SplitRunRepository(Protocol):
     # (`commit_turn`은 일반 턴 전용) — 재전송된 proposal이 저장된 정산 결과를 되받는 근거.
     def record_completion(self, run_id: str, *, expected_state_version: int,
                           before: SplitChapterSnapshot, after: SplitChapterSnapshot,
-                          client_message_id: str | None = None) -> int: ...
+                          client_message_id: str | None = None,
+                          complete_playthrough: bool = False) -> int: ...
 
     # --- assessment jobs (outbox) ---
     def claim_assessment_jobs(

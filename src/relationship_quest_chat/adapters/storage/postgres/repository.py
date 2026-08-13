@@ -30,6 +30,9 @@ from collections.abc import Callable, Mapping
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
+from relationship_quest_chat.adapters.storage.chapter_assets import (
+    resolve_run_chapter_runtime,
+)
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
@@ -38,18 +41,26 @@ from relationship_quest_chat.adapters.storage.split_serde import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.content.run_pins import (
+    PIN_SLOT_KINDS,
+    RunPinContractError,
+    validate_run_pin_contract,
+)
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
+    ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     NewRun,
     OpenRunExists,
     PersistedRun,
+    PlaythroughSummary,
     SplitRepositoryError,
     UnknownRun,
 )
 
-# `PersistedRun.assessor_version`가 읽는 prompt_versions 역할 키(in-memory와 같은 상수).
+# `PersistedRun.assessor_version`가 읽는 normalized generation role.
 ASSESSOR_ROLE = "assessor"
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
@@ -62,6 +73,7 @@ JOB_FAILED = "FAILED"
 
 # 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
 OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
+ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
 
 
 def _dialogue_key(row: Mapping) -> tuple:
@@ -153,14 +165,14 @@ _CURSOR_RUN_FIELD = "assessed_through_turn"
 # 두므로 이중 배달은 여전히 없다. 계획서 "의도적 편차" 표의 D7이 정본이다.
 _CLAIM_SQL = sa.text(
     """
-    UPDATE assessment_jobs
+    UPDATE runtime.assessment_jobs
        SET status = 'RUNNING',
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE (run_id, turn_no) IN (
        SELECT j.run_id, j.turn_no
-         FROM assessment_jobs j
-         JOIN chapter_runs r ON r.id = j.run_id
+         FROM runtime.assessment_jobs j
+         JOIN runtime.chapter_runs r ON r.id = j.run_id
         WHERE j.status = 'PENDING'
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
         ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
@@ -229,17 +241,35 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
 class PostgresSplitRunRepository:
     """PostgreSQL `SplitRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
-    def __init__(self, engine: sa.Engine) -> None:
+    def __init__(
+        self,
+        engine: sa.Engine,
+        *,
+        content_source: ContentDefinitionSource | None = None,
+    ) -> None:
         self._engine = engine
+        self._content_source = content_source
+
+    def bind_content_source(self, source: ContentDefinitionSource) -> None:
+        """Supply the rehydration source when DI constructed the repository first."""
+
+        if self._content_source is None:
+            self._content_source = source
+
+    @property
+    def content_source(self) -> ContentDefinitionSource | None:
+        return self._content_source
 
     @classmethod
-    def from_environment(cls) -> PostgresSplitRunRepository:
+    def from_environment(
+        cls, *, content_source: ContentDefinitionSource | None = None
+    ) -> PostgresSplitRunRepository:
         url = os.getenv("RQC_DATABASE_URL")
         if not url:
             raise SplitRepositoryError(
                 "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
             )
-        return cls(sa.create_engine(url, future=True))
+        return cls(sa.create_engine(url, future=True), content_source=content_source)
 
     # -- 생성·조회 ---------------------------------------------------------
 
@@ -248,25 +278,31 @@ class PostgresSplitRunRepository:
             raise SplitRepositoryError("initial snapshot belongs to another run")
         if initial_snapshot.contract.chapter_id != new_run.chapter_id:
             raise SplitRepositoryError("initial snapshot is not this chapter's run")
-        assessor_version = _assessor_version(new_run.prompt_versions)
+        try:
+            assessor_version = str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
+        except KeyError as error:
+            raise SplitRepositoryError("generation_pins must pin the assessor role") from error
+        try:
+            validate_run_pin_contract(
+                content_pin_version=2,
+                content_release_id=new_run.content_release_id,
+                content_revisions=new_run.content_revisions,
+                generation_pins=new_run.generation_pins,
+            )
+        except RunPinContractError as error:
+            raise SplitRepositoryError(str(error)) from error
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
-            self._ensure_quest_session(conn, new_run)
+            self._ensure_playthrough(conn, new_run)
             try:
                 conn.execute(
                     sa.insert(schema.chapter_runs).values(
                         id=new_run.run_id,
-                        quest_session_id=new_run.quest_session_id,
-                        user_id=new_run.user_id,
+                        playthrough_id=new_run.quest_session_id,
                         chapter_id=new_run.chapter_id,
                         meeting_context=new_run.meeting_context,
-                        persona_revision=new_run.persona_revision,
-                        prompt_versions={
-                            role: dict(pins)
-                            for role, pins in new_run.prompt_versions.items()
-                        },
-                        model_configs=dict(new_run.model_configs),
+                        content_release_id=new_run.content_release_id,
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
                         **self._initial_run_values(rows.run_fields),
@@ -275,11 +311,11 @@ class PostgresSplitRunRepository:
             except IntegrityError as error:
                 if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
                     raise OpenRunExists(
-                        f"quest session still has an open run: {new_run.quest_session_id}"
+                        f"playthrough still has an open run: {new_run.quest_session_id}"
                     ) from error
-                raise SplitRepositoryError(
-                    f"run cannot be created: {new_run.run_id}"
-                ) from error
+                raise SplitRepositoryError(f"run cannot be created: {new_run.run_id}") from error
+
+            self._insert_pins(conn, new_run)
 
             conn.execute(
                 sa.insert(schema.chapter_run_aggregate).values(
@@ -295,33 +331,78 @@ class PostgresSplitRunRepository:
             self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
 
     @staticmethod
-    def _ensure_quest_session(conn: sa.Connection, new_run: NewRun) -> None:
+    def _insert_pins(conn: sa.Connection, new_run: NewRun) -> None:
+        try:
+            conn.execute(
+                sa.insert(schema.run_content_pins),
+                [
+                    {
+                        "run_id": new_run.run_id,
+                        "release_id": new_run.content_release_id,
+                        "slot": slot,
+                        "kind": PIN_SLOT_KINDS[slot],
+                        "revision": revision,
+                    }
+                    for slot, revision in sorted(new_run.content_revisions.items())
+                ],
+            )
+            conn.execute(
+                sa.insert(schema.run_generation_pins),
+                [
+                    {"run_id": new_run.run_id, "role": role, **dict(pin)}
+                    for role, pin in sorted(new_run.generation_pins.items())
+                ],
+            )
+        except IntegrityError as error:
+            raise SplitRepositoryError(
+                f"content pins cannot be stored: {new_run.run_id}"
+            ) from error
+
+    @staticmethod
+    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun) -> None:
         if new_run.new_quest_session:
             try:
                 conn.execute(
-                    sa.insert(schema.quest_sessions).values(
+                    sa.insert(schema.quest_playthroughs).values(
                         id=new_run.quest_session_id,
                         user_id=new_run.user_id,
                         character_id=new_run.character_id,
+                        content_release_id=new_run.content_release_id,
                     )
                 )
             except IntegrityError as error:
+                if _constraint_name(error) == ACTIVE_PLAYTHROUGH_CONSTRAINT:
+                    raise ActivePlaythroughExists(
+                        "user already has an active playthrough for character: "
+                        f"{new_run.character_id}"
+                    ) from error
                 raise SplitRepositoryError(
-                    f"quest session already exists: {new_run.quest_session_id}"
+                    f"playthrough already exists: {new_run.quest_session_id}"
                 ) from error
             return
 
         owner = conn.execute(
             sa.select(
-                schema.quest_sessions.c.user_id, schema.quest_sessions.c.character_id
-            ).where(schema.quest_sessions.c.id == new_run.quest_session_id)
+                schema.quest_playthroughs.c.user_id,
+                schema.quest_playthroughs.c.character_id,
+                schema.quest_playthroughs.c.content_release_id,
+                schema.quest_playthroughs.c.status,
+            ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
         ).one_or_none()
         if owner is None:
+            raise SplitRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
+        if tuple(owner[:3]) != (
+            new_run.user_id,
+            new_run.character_id,
+            new_run.content_release_id,
+        ):
             raise SplitRepositoryError(
-                f"unknown quest session: {new_run.quest_session_id}"
+                "playthrough belongs to another owner, character, or release"
             )
-        if tuple(owner) != (new_run.user_id, new_run.character_id):
-            raise SplitRepositoryError("quest session belongs to another lineage")
+        if owner.status != "ACTIVE":
+            raise SplitRepositoryError(
+                f"playthrough is not active: {new_run.quest_session_id}"
+            )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -332,10 +413,183 @@ class PostgresSplitRunRepository:
         with self._engine.begin() as conn:
             headers = conn.execute(
                 self._header_query()
-                .where(schema.chapter_runs.c.user_id == user_id)
-                .where(schema.quest_sessions.c.character_id == character_id)
+                .where(schema.quest_playthroughs.c.user_id == user_id)
+                .where(schema.quest_playthroughs.c.character_id == character_id)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
+            return tuple(self._persisted(conn, header) for header in headers)
+
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before=None,
+    ) -> tuple[PlaythroughSummary, ...]:
+        if not 1 <= limit <= 101:
+            raise ValueError("limit must be between 1 and 101")
+        playthroughs = schema.quest_playthroughs
+        runs = schema.chapter_runs
+        latest_run = (
+            sa.select(runs.c.id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        latest_chapter = (
+            sa.select(runs.c.chapter_id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        run_count = (
+            sa.select(sa.func.count())
+            .select_from(runs)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .scalar_subquery()
+        )
+        query = (
+            sa.select(
+                playthroughs.c.id,
+                playthroughs.c.character_id,
+                playthroughs.c.content_release_id,
+                playthroughs.c.status,
+                playthroughs.c.created_at,
+                playthroughs.c.last_activity_at,
+                playthroughs.c.completed_at,
+                run_count.label("run_count"),
+                latest_run.label("latest_run_id"),
+                latest_chapter.label("latest_chapter_id"),
+            )
+            .where(playthroughs.c.user_id == user_id)
+            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
+            .limit(limit)
+        )
+        if before is not None:
+            query = query.where(
+                sa.tuple_(playthroughs.c.last_activity_at, playthroughs.c.id)
+                < sa.tuple_(before[0], before[1])
+            )
+        with self._engine.begin() as conn:
+            rows = conn.execute(query).all()
+        return tuple(
+            PlaythroughSummary(
+                playthrough_id=row.id,
+                character_id=row.character_id,
+                content_release_id=row.content_release_id,
+                status=row.status,
+                created_at=row.created_at,
+                last_activity_at=row.last_activity_at,
+                run_count=int(row.run_count),
+                latest_run_id=row.latest_run_id,
+                latest_chapter_id=row.latest_chapter_id,
+                completed_at=row.completed_at,
+            )
+            for row in rows
+        )
+
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="ACTIVE",
+        )
+
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None:
+        return self._find_playthrough(
+            user_id=user_id,
+            character_id=character_id,
+            status="COMPLETED",
+        )
+
+    def _find_playthrough(
+        self, *, user_id: str, character_id: str, status: str
+    ) -> PlaythroughSummary | None:
+        playthroughs = schema.quest_playthroughs
+        runs = schema.chapter_runs
+        latest_run = (
+            sa.select(runs.c.id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        latest_chapter = (
+            sa.select(runs.c.chapter_id)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        run_count = (
+            sa.select(sa.func.count())
+            .select_from(runs)
+            .where(runs.c.playthrough_id == playthroughs.c.id)
+            .scalar_subquery()
+        )
+        query = (
+            sa.select(
+                playthroughs.c.id,
+                playthroughs.c.character_id,
+                playthroughs.c.content_release_id,
+                playthroughs.c.status,
+                playthroughs.c.created_at,
+                playthroughs.c.last_activity_at,
+                playthroughs.c.completed_at,
+                run_count.label("run_count"),
+                latest_run.label("latest_run_id"),
+                latest_chapter.label("latest_chapter_id"),
+            )
+            .where(
+                playthroughs.c.user_id == user_id,
+                playthroughs.c.character_id == character_id,
+                playthroughs.c.status == status,
+            )
+            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
+            .limit(1)
+        )
+        with self._engine.begin() as conn:
+            row = conn.execute(query).one_or_none()
+        if row is None:
+            return None
+        return PlaythroughSummary(
+            playthrough_id=row.id,
+            character_id=row.character_id,
+            content_release_id=row.content_release_id,
+            status=row.status,
+            created_at=row.created_at,
+            last_activity_at=row.last_activity_at,
+            run_count=int(row.run_count),
+            latest_run_id=row.latest_run_id,
+            latest_chapter_id=row.latest_chapter_id,
+            completed_at=row.completed_at,
+        )
+
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]:
+        with self._engine.begin() as conn:
+            headers = conn.execute(
+                self._header_query()
+                .where(schema.quest_playthroughs.c.user_id == user_id)
+                .where(schema.chapter_runs.c.playthrough_id == playthrough_id)
+                .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
+            ).all()
+            if not headers:
+                exists = conn.execute(
+                    sa.select(schema.quest_playthroughs.c.id).where(
+                        schema.quest_playthroughs.c.id == playthrough_id,
+                        schema.quest_playthroughs.c.user_id == user_id,
+                    )
+                ).scalar_one_or_none()
+                if exists is None:
+                    raise UnknownRun(f"unknown playthrough: {playthrough_id}")
             return tuple(self._persisted(conn, header) for header in headers)
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -479,10 +733,9 @@ class PostgresSplitRunRepository:
             conn.execute(
                 sa.update(schema.chapter_runs)
                 .where(schema.chapter_runs.c.id == run_id)
-                .values(
-                    **{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]}
-                )
+                .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
             )
+            self._touch_playthrough(conn, run_id)
 
     def begin_final(
         self,
@@ -516,14 +769,24 @@ class PostgresSplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        complete_playthrough: bool = False,
     ) -> int:
         """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
+        if complete_playthrough and (
+            after.settlement is None or after.settlement.outcome.value != "PASS"
+        ):
+            raise SplitRepositoryError("only a PASS completion may complete a playthrough")
         return self._transition(
-            run_id, expected_state_version, before, after, client_message_id
+            run_id,
+            expected_state_version,
+            before,
+            after,
+            client_message_id,
+            complete_playthrough=complete_playthrough,
         )
 
     # -- assessment jobs (outbox) -----------------------------------------
@@ -547,9 +810,7 @@ class PostgresSplitRunRepository:
             ordered = conn.execute(
                 sa.select(jobs.c.run_id, jobs.c.turn_no, jobs.c.attempts)
                 .select_from(
-                    jobs.join(
-                        schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id
-                    )
+                    jobs.join(schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id)
                 )
                 .where(
                     sa.tuple_(jobs.c.run_id, jobs.c.turn_no).in_(
@@ -614,9 +875,7 @@ class PostgresSplitRunRepository:
                 .values(**values)
             )
             if updated.rowcount == 0:
-                raise SplitRepositoryError(
-                    f"unknown assessment job: {run_id} turn {turn_no}"
-                )
+                raise SplitRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
 
     def recover_expired_leases(self) -> int:
         with self._engine.begin() as conn:
@@ -654,9 +913,7 @@ class PostgresSplitRunRepository:
                     sa.extract(
                         "epoch",
                         sa.func.now()
-                        - sa.func.min(
-                            sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))
-                        ),
+                        - sa.func.min(sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))),
                     ),
                 ).select_from(jobs)
             ).one()
@@ -669,23 +926,33 @@ class PostgresSplitRunRepository:
     @staticmethod
     def _header_query() -> sa.Select:
         runs = schema.chapter_runs
+        assessor_pins = schema.run_generation_pins.alias("assessor_pins")
         return sa.select(
             runs.c.id.label("run_id"),
-            runs.c.user_id,
-            runs.c.quest_session_id,
-            schema.quest_sessions.c.character_id,
+            schema.quest_playthroughs.c.user_id,
+            runs.c.playthrough_id.label("quest_session_id"),
+            schema.quest_playthroughs.c.character_id,
             runs.c.chapter_id,
             runs.c.meeting_context,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
-            runs.c.prompt_versions,
+            runs.c.content_release_id,
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
+            runs.c.started_at,
+            runs.c.completed_at,
+            assessor_pins.c.prompt_version.label("assessor_version"),
         ).select_from(
             runs.join(
-                schema.quest_sessions,
-                schema.quest_sessions.c.id == runs.c.quest_session_id,
+                schema.quest_playthroughs,
+                schema.quest_playthroughs.c.id == runs.c.playthrough_id,
+            ).join(
+                assessor_pins,
+                sa.and_(
+                    assessor_pins.c.run_id == runs.c.id,
+                    assessor_pins.c.role == ASSESSOR_ROLE,
+                ),
             )
         )
 
@@ -700,6 +967,42 @@ class PostgresSplitRunRepository:
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
+        content_revisions = {
+            row.slot: row.revision
+            for row in conn.execute(
+                sa.select(
+                    schema.run_content_pins.c.slot,
+                    schema.run_content_pins.c.revision,
+                ).where(schema.run_content_pins.c.run_id == header.run_id)
+            )
+        }
+        generation_pins: dict[str, dict[str, object]] = {
+            row.role: {
+                "prompt_version": row.prompt_version,
+                "response_schema_version": row.response_schema_version,
+                "validator_rule_set_version": row.validator_rule_set_version,
+                "model_config_slot": row.model_config_slot,
+            }
+            for row in conn.execute(
+                sa.select(schema.run_generation_pins).where(
+                    schema.run_generation_pins.c.run_id == header.run_id
+                )
+            )
+        }
+        self._verify_pins(
+            header,
+            content_revisions=content_revisions,
+            generation_pins=generation_pins,
+        )
+        assessor_version = str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
+        chapter_runtime = resolve_run_chapter_runtime(
+            self._content_source,
+            chapter_id=header.chapter_id,
+            content_revisions=content_revisions,
+            content_pin_version=2,
+            content_release_id=header.content_release_id,
+            generation_pins=generation_pins,
+        )
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -709,20 +1012,46 @@ class PostgresSplitRunRepository:
             meeting_context=header.meeting_context,
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
-            assessor_version=header.assessor_version,
+            assessor_version=assessor_version,
+            content_revisions=content_revisions,
+            content_pin_version=2,
+            content_release_id=header.content_release_id,
+            generation_pins=generation_pins,
+            started_at=header.started_at,
+            completed_at=header.completed_at,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
                 chapter_id=header.chapter_id,
                 rows=self._rows(conn, header),
+                assets=chapter_runtime.assets,
+                contract=chapter_runtime.contract,
+                initial_state=chapter_runtime.initial_state,
             ),
         )
 
+    @staticmethod
+    def _verify_pins(
+        header,
+        *,
+        content_revisions: dict[str, str],
+        generation_pins: dict[str, dict[str, object]],
+    ) -> None:
+        try:
+            validate_run_pin_contract(
+                content_pin_version=2,
+                content_release_id=header.content_release_id,
+                content_revisions=content_revisions,
+                generation_pins=generation_pins,
+            )
+        except RunPinContractError as error:
+            raise SplitRepositoryError(
+                f"invalid content pins for {header.run_id}: {error}"
+            ) from error
+
     def _rows(self, conn: sa.Connection, header) -> RunRows:
         run_id = header.run_id
-        aggregate = self._read_one(
-            conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id
-        )
+        aggregate = self._read_one(conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id)
         if aggregate is None:
             # create_run이 언제나 함께 넣는다 — 없으면 재수화가 아니라 데이터 결손이다.
             raise SplitRepositoryError(f"run has no aggregate row: {run_id}")
@@ -769,9 +1098,7 @@ class PostgresSplitRunRepository:
             final_proposal=self._read_one(
                 conn, schema.final_proposals, _FINAL_PROPOSAL_COLUMNS, run_id
             ),
-            settlement=self._read_one(
-                conn, schema.settlements, _SETTLEMENT_COLUMNS, run_id
-            ),
+            settlement=self._read_one(conn, schema.settlements, _SETTLEMENT_COLUMNS, run_id),
             run_fields={name: getattr(header.row, name) for name in _RUN_FIELD_COLUMNS},
         )
 
@@ -846,7 +1173,21 @@ class PostgresSplitRunRepository:
         )
         if updated.rowcount == 0:
             raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
+        self._touch_playthrough(conn, run_id)
         return expected_state_version + 1
+
+    @staticmethod
+    def _touch_playthrough(conn: sa.Connection, run_id: str) -> None:
+        conn.execute(
+            sa.update(schema.quest_playthroughs)
+            .where(
+                schema.quest_playthroughs.c.id
+                == sa.select(schema.chapter_runs.c.playthrough_id)
+                .where(schema.chapter_runs.c.id == run_id)
+                .scalar_subquery()
+            )
+            .values(last_activity_at=sa.func.now())
+        )
 
     def _transition(
         self,
@@ -855,15 +1196,15 @@ class PostgresSplitRunRepository:
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
         client_message_id: str | None = None,
+        *,
+        complete_playthrough: bool = False,
     ) -> int:
         before_rows = snapshot_to_rows(before)
         after_rows = snapshot_to_rows(after)
         plan = _added_rows(before_rows, after_rows)
 
         if client_message_id is not None and len(plan["dialogue_turns"]) != 1:
-            raise SplitRepositoryError(
-                "a client_message_id needs exactly one added dialogue turn"
-            )
+            raise SplitRepositoryError("a client_message_id needs exactly one added dialogue turn")
 
         with self._engine.begin() as conn:
             header = self._header(conn, run_id)
@@ -879,7 +1220,31 @@ class PostgresSplitRunRepository:
             )
             # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            if complete_playthrough:
+                self._complete_playthrough(conn, run_id)
             return version
+
+    @staticmethod
+    def _complete_playthrough(conn: sa.Connection, run_id: str) -> None:
+        playthrough_id = (
+            sa.select(schema.chapter_runs.c.playthrough_id)
+            .where(schema.chapter_runs.c.id == run_id)
+            .scalar_subquery()
+        )
+        completed = conn.execute(
+            sa.update(schema.quest_playthroughs)
+            .where(
+                schema.quest_playthroughs.c.id == playthrough_id,
+                schema.quest_playthroughs.c.status == "ACTIVE",
+            )
+            .values(
+                status="COMPLETED",
+                completed_at=sa.func.now(),
+                last_activity_at=sa.func.now(),
+            )
+        )
+        if completed.rowcount != 1:
+            raise SplitRepositoryError("playthrough is not active at completion")
 
     @staticmethod
     def _append(
@@ -929,9 +1294,7 @@ class PostgresSplitRunRepository:
     @staticmethod
     def _enqueue(conn: sa.Connection, run_id: str, turn_no: int) -> None:
         try:
-            conn.execute(
-                sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no)
-            )
+            conn.execute(sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no))
         except IntegrityError as error:
             raise SplitRepositoryError(
                 f"assessment job already exists: {run_id} turn {turn_no}"
@@ -939,7 +1302,7 @@ class PostgresSplitRunRepository:
 
 
 class _Header:
-    """`_header_query()` 한 행의 얇은 래퍼 — assessor pin 파생만 얹는다."""
+    """Thin wrapper around one `_header_query()` row."""
 
     __slots__ = ("row",)
 
@@ -948,11 +1311,6 @@ class _Header:
 
     def __getattr__(self, name: str):
         return getattr(self.row, name)
-
-    @property
-    def assessor_version(self) -> str:
-        return _assessor_version(self.row.prompt_versions)
-
 
 _EMPTY_ROWS = RunRows(
     dialogue_turns=(),

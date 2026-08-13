@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.adapters.content.file_source import (
+    KIND_DIRECTORIES,
+    FileContentSource,
+)
+from relationship_quest_chat.ports.content_registry import (
+    CONTENT_KINDS,
+    ContentSourceError,
+    UnknownContentPointer,
+    UnknownContentRevision,
+)
+
+DATA = Path(__file__).parents[1] / "data"
+
+
+@pytest.fixture()
+def source() -> FileContentSource:
+    return FileContentSource(DATA)
+
+
+def test_directory_map_covers_every_content_kind() -> None:
+    assert set(KIND_DIRECTORIES) == set(CONTENT_KINDS)
+    assert KIND_DIRECTORIES["chapter_asset"] == "chapters"
+    assert KIND_DIRECTORIES["model_config"] == "models"
+
+
+def test_raw_returns_the_payload_and_the_file_byte_digest(source: FileContentSource) -> None:
+    payload, digest = source.raw("persona", "han-seoyun-musical-r5")
+
+    assert payload["personaId"] == "han-seoyun-musical"
+    expected = hashlib.sha256((DATA / "personas" / "han-seoyun-musical-r5.json").read_bytes())
+    assert digest == expected.hexdigest()
+    assert digest == "09c6a3dcadb7d333efa89fed63298788c52c32ed259259eb2a29d203eaf4e386"
+
+
+def test_chapter_assets_are_addressed_by_chapter_asset_id_not_filename(
+    source: FileContentSource,
+) -> None:
+    # `first-meeting-cafe-v2.json` → chapterAssetId `first-meeting-cafe-context-v2` (설계 §5.3)
+    payload, digest = source.raw("chapter_asset", "first-meeting-cafe-context-v2")
+
+    assert payload["chapterId"] == "FIRST_MEETING_CAFE"
+    assert digest == hashlib.sha256(
+        (DATA / "chapters" / "first-meeting-cafe-v2.json").read_bytes()
+    ).hexdigest()
+
+
+def test_unknown_revision_raises(source: FileContentSource) -> None:
+    with pytest.raises(UnknownContentRevision, match="han-seoyun-musical-r99"):
+        source.raw("persona", "han-seoyun-musical-r99")
+
+
+def test_chapter_asset_pointer_maps_chapter_id_to_asset_id(source: FileContentSource) -> None:
+    assert source.pointer("chapter_asset", "SOME_DATE_YAJANG") == "some-date-yajang-context-v1"
+
+
+def test_list_pointers_is_sorted_by_key(source: FileContentSource) -> None:
+    assert source.list_pointers("chapter_asset") == (
+        ("FIRST_DATE_MUSICAL", "first-date-musical-context-v1"),
+        ("FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2"),
+        ("SOME_DATE_YAJANG", "some-date-yajang-context-v1"),
+    )
+
+
+def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -> None:
+    """`data/quests/`가 생긴 뒤에는 pointer가 실제 두 캐릭터를 가리킨다(설계 §7.2-4c)."""
+
+    assert source.list_pointers("quest") == (
+        ("han-seoyun", "han-seoyun-quest-v2"),
+        ("wang-dagyeong", "wang-dagyeong-quest-v2"),
+    )
+
+
+def test_unknown_pointer_raises(source: FileContentSource) -> None:
+    with pytest.raises(UnknownContentPointer, match="NOPE_CHAPTER"):
+        source.pointer("chapter_asset", "NOPE_CHAPTER")
+
+
+def test_kinds_without_pointers_are_rejected(source: FileContentSource) -> None:
+    with pytest.raises(ContentSourceError, match="has no pointers"):
+        source.pointer("persona", "han-seoyun-musical-r5")
+
+
+def test_unknown_kind_is_rejected(source: FileContentSource) -> None:
+    with pytest.raises(ContentSourceError, match="unknown content kind"):
+        source.raw("evaluator", "whatever")
+
+
+def test_duplicate_pointer_keys_are_rejected(tmp_path: Path) -> None:
+    chapters = tmp_path / "chapters"
+    chapters.mkdir()
+    for name, asset_id in (("a.json", "asset-a"), ("b.json", "asset-b")):
+        (chapters / name).write_text(
+            f'{{"chapterAssetId": "{asset_id}", "chapterId": "DUPE", "sceneFacts": [], '
+            '"relationshipCanon": [], "activityCandidates": []}',
+            encoding="utf-8",
+        )
+
+    with pytest.raises(ContentSourceError, match="matches multiple definitions"):
+        FileContentSource(tmp_path).list_pointers("chapter_asset")

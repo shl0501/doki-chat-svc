@@ -1,0 +1,14 @@
+{
+  "configVersion": "assessor-xai-grok-4-5-v1",
+  "provider": "xai",
+  "endpoint": "openai-chat-completions",
+  "baseUrl": "https://api.x.ai/v1",
+  "apiKeyEnv": "XAI_API_KEY",
+  "model": "grok-4.5",
+  "reasoningEffort": "none",
+  "temperature": null,
+  "maxOutputTokens": 1200,
+  "timeoutSeconds": 60,
+  "maxRetries": 0,
+  "store": false
+}

@@ -100,7 +100,15 @@ class ChapterDialogueArchive:
 
 
 def required_predecessor_chapter_ids(chapter_id: str) -> tuple[str, ...]:
-    """Return the canonical completed chapters required before ``chapter_id``."""
+    """Return the canonical completed chapters required before ``chapter_id``.
+
+    **Deprecated for serving.** 선행 시퀀스의 정본은 캐릭터별 quest 자산의
+    `chapters` 배열이며(`QuestSpec.predecessors`), 서빙 경로는 그쪽만 읽는다. 이
+    글로벌 테이블은 평가 러너·레거시 결합형 경로 호환을 위해 남아 있다 — 새 호출
+    사이트를 만들지 않는다. 두 정본의 일치는
+    `tests/test_quest_assets.py::test_quest_sequences_agree_with_the_legacy_predecessor_table`
+    이 고정한다.
+    """
 
     try:
         return _REQUIRED_PREDECESSOR_CHAPTER_IDS[chapter_id]

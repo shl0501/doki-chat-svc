@@ -1,0 +1,71 @@
+# Platform API → chat-svc contract
+
+전제: Platform API가 OAuth 로그인과 browser session 검증을 끝낸 뒤 chat-svc를 호출한다.
+chat-svc `/v1/*`는 public/browser API가 아니며 Platform API가 public DTO와 internal DTO 사이의
+adapter를 소유한다.
+
+## 신뢰 경계
+
+Platform API는 외부 요청의 identity/service headers를 제거한 뒤 다음 값을 직접 기록한다.
+
+| Header | 규칙 |
+|---|---|
+| `X-User-Id` | Platform이 발급한 opaque stable ID, trim 후 1~128자 |
+| `X-RQC-Internal-Token` | 배포 secret. browser/OAuth token과 다르며 constant-time 비교 |
+| `X-Request-Id` | 최대 128자 correlation ID. 없으면 chat-svc가 생성해 응답에 반환 |
+| `Idempotency-Key` | chapter session POST에 필수. 동일 logical retry에서 재사용 |
+
+OAuth access/refresh token, 이메일, 프로필은 전달하거나 chat DB에 저장하지 않는다. Platform user와
+chat DB 사이에 FK도 만들지 않는다. production에서 user ID와 internal token 중 하나라도 유효하지
+않으면 401이다. `/live`, `/ready`, `/health`는 internal probe용으로 identity middleware를 우회한다.
+
+## 호출 순서
+
+```text
+GET  /v1/characters
+GET  /v1/me/characters/{characterId}/journey
+POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+GET  /v1/runs/{runId}
+POST /v1/runs/{runId}/messages
+POST /v1/runs/{runId}/finalize
+```
+
+session body는 `{meetingContext?, carryoverFromRunId?}`다. 열린 run이 있으면 전체 transcript를 가진
+같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의 create/resume 구분 필드는 선택 정보이며
+클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open session 충돌은
+`409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.
+
+journey의 카드 상태는 `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`다. HOLD와 FAIL은
+`latestOutcome`으로 구분한다. 모든 chapter PASS 후
+`capabilities.freeChat.unlocked=true`가 되지만 이 release에는 자유 채팅 endpoint가 없다.
+
+message의 `clientMessageId`, finalize의 `clientActionId` 역시 logical retry 동안 같은 값을 써야 한다.
+timeout을 이유로 새 값을 발급하면 중복 provider call이나 충돌을 만들 수 있다. run ownership 위반은
+존재 여부를 노출하지 않는 오류로 취급한다.
+
+## SSE proxy
+
+`POST /v1/runs/{runId}/messages`에 `Accept: text/event-stream`을 전달한다. Platform proxy는 buffering,
+response compression, body aggregation을 끄고 upstream keep-alive comment와 event를 즉시 flush한다.
+
+```text
+: keep-alive
+event: sentence       (0..N)
+event: turn_result    (정확히 1회, terminal)
+
+또는
+
+event: error          (stream 시작 뒤 실패)
+```
+
+Platform read timeout은 provider timeout과 finalization buffer보다 길어야 한다. client disconnect 뒤
+재시도는 같은 `clientMessageId`를 사용한다. chat-svc는 아직 `Last-Event-ID` 기반 durable stream
+replay를 지원하지 않으므로 reconnect 후 `GET /v1/runs/{runId}`로 committed transcript를 reconcile한다.
+
+## 오류 전달
+
+chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id`를 Platform 로그와
+응답 adapter가 보존한다. 권장 매핑은 입력 400/422, 인증 401, 상태 충돌 409, provider upstream
+502, 준비 안 됨/일시 장애 503이다. raw user message, user ID, internal token, provider key, DSN은
+로그에 남기지 않는다.
+

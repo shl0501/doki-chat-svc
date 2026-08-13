@@ -3,7 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.domain.chapter.template_assets import (
+    ChapterPromptAssets,
+    load_chapter_assets,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
@@ -33,7 +36,11 @@ class GateTable:
     terminal_blockers: frozenset[str]
     fail_blocker_code: str
     phase_gate: PhaseGate | None
-    prerequisite_kind: TopicEventKind
+    # `None` means this chapter has no topic-ledger prerequisite. This is required for
+    # character-specific chapter definitions such as Wang Dagyeong's first meeting:
+    # the terminal activity can be a musical without pretending it is her disclosed
+    # personal preference.
+    prerequisite_kind: TopicEventKind | None
     prerequisite_activity: TopicActivity | None
     fail_prerequisite_code: str
     min_positive_meaningful: int
@@ -71,7 +78,14 @@ class ChapterContract:
     objective_activity: ObjectiveActivity | None = None
 
 
-def first_meeting_contract() -> ChapterContract:
+def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
+    """Chapter 1 — `FIRST_MEETING_CAFE`.
+
+    `assets`는 서빙 경로가 콘텐츠 source에서 해석한 자산을 주입하는 seam이다(설계 §9.2).
+    이 챕터의 계약은 자산에서 아무 값도 읽지 않으므로 인자를 받기만 하고 쓰지 않는다 —
+    세 빌더의 시그니처를 같게 두어 `ChapterModule.contract_factory`가 챕터를 분기하지
+    않게 하려는 것이다.
+    """
     return ChapterContract(
         chapter_id="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
@@ -116,14 +130,14 @@ def first_meeting_contract() -> ChapterContract:
     )
 
 
-def first_date_contract() -> ChapterContract:
-    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+def first_date_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
+    chapter_assets = assets if assets is not None else load_chapter_assets("FIRST_DATE_MUSICAL")
     return ChapterContract(
         chapter_id="FIRST_DATE_MUSICAL",
         scene_key="MUSICAL_VENUE_FIRST_DATE",
         entry_stage=Stage.ACQUAINTANCE,
         turn_limit=15,
-        starting_relationship_canon=assets.relationship_canon,
+        starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="first-date-v1",
         beats=(
             BeatDefinition(
@@ -171,7 +185,7 @@ def first_date_contract() -> ChapterContract:
     )
 
 
-def some_date_contract() -> ChapterContract:
+def some_date_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
     """Chapter 3 — `SOME_DATE_YAJANG`, the yajang (street-side outdoor table) drinking
     confession that moves FLIRTING → DATING.
 
@@ -188,13 +202,13 @@ def some_date_contract() -> ChapterContract:
       the character's own vulnerability disclosure a mutual thing rather than an
       extraction.
     """
-    assets = load_chapter_assets("SOME_DATE_YAJANG")
+    chapter_assets = assets if assets is not None else load_chapter_assets("SOME_DATE_YAJANG")
     return ChapterContract(
         chapter_id="SOME_DATE_YAJANG",
         scene_key="YAJANG_SOME_DATE",
         entry_stage=Stage.FLIRTING,
         turn_limit=15,
-        starting_relationship_canon=assets.relationship_canon,
+        starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="some-date-v1",
         beats=(),
         terminal_action=TerminalActionType.USER_CONFESS,

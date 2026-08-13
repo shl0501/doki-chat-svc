@@ -110,10 +110,14 @@ class FakeClient:
         )
 
 
-def _observation(observation_id: str, payload: str = PROMPT_JSON):
+def _observation(
+    observation_id: str,
+    payload: str = PROMPT_JSON,
+    output: object = '{"dialogue":"테스트 대사"}',
+):
     # The real endpoint returns name=None when fields="core,io", which is why the reader
     # learns the name from the server-side filter instead of the payload.
-    return SimpleNamespace(id=observation_id, name=None, input=payload)
+    return SimpleNamespace(id=observation_id, name=None, input=payload, output=output)
 
 
 def test_reads_observation_scores_and_resolves_names_turns_and_input() -> None:
@@ -132,6 +136,7 @@ def test_reads_observation_scores_and_resolves_names_turns_and_input() -> None:
     # Flattened message content, so a citation can be substring-checked against it.
     assert "한서윤은 차분하다." in result[0].observation_input
     assert "장면은 카페다." in result[0].observation_input
+    assert result[0].observation_output == "테스트 대사"
 
 
 def test_ignores_session_and_trace_scores_and_other_dimensions() -> None:
@@ -200,6 +205,20 @@ def test_rejects_a_judged_observation_without_a_readable_prompt() -> None:
         read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
 
     assert "obs-1" in str(error.value)
+
+
+def test_rejects_a_judged_observation_without_a_readable_output() -> None:
+    client = FakeClient(
+        scores={"t1": [_score("persona_consistency_v2", 1.0, "obs-1", "t1")]},
+        observations={
+            ("t1", BASE): [_observation("obs-1", output=None)],
+            ("t1", REPAIR): [],
+        },
+        turns={"t1": 1},
+    )
+
+    with pytest.raises(JudgeScoreError, match="readable output"):
+        read_observation_scores(client, trace_ids=["t1"], dimensions=DIMENSIONS)
 
 
 def test_cursor_continuation_fetches_paginated_observations() -> None:

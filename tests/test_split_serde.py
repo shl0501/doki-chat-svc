@@ -17,11 +17,14 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.storage import split_serde as split_serde_module
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.split_serde import (
     RunRows,
@@ -40,6 +43,8 @@ from relationship_quest_chat.application.split_runtime import (
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -52,7 +57,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from relationship_quest_chat.poc_api.chapters import chapter_spec
 from tests.conftest import impact
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
@@ -65,14 +69,14 @@ _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
 
 
 def _start(run_id: str, chapter_id: str) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
-    """`chapter_spec` 경로로 시작 — 재수화가 쓰는 것과 같은 contract/초기상태."""
+    """`chapter_module` 경로로 시작 — 재수화가 쓰는 것과 같은 contract/초기상태."""
 
-    spec = chapter_spec(chapter_id)
+    module = chapter_module(chapter_id)
     runtime = SplitChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=spec.contract_factory(),
-        initial_state=spec.initial_state,
+        contract=module.contract_factory(),
+        initial_state=module.initial_state,
     )
     return runtime, snapshot
 
@@ -888,7 +892,7 @@ def test_stored_assessment_rows_include_unprojected_turns() -> None:
 
 
 def test_rehydration_needs_only_run_id_and_chapter_id() -> None:
-    """`chapter_spec(chapter_id)`만으로 contract/assets/stage가 복원된다.
+    """`chapter_module(chapter_id)`만으로 contract/assets/stage가 복원된다.
 
     meeting_context(챕터 1의 소개팅/우연)는 프롬프트 입력이지 런타임 상태가 아니므로
     재수화 서명에 등장하지 않는다.
@@ -904,3 +908,66 @@ def test_rehydration_needs_only_run_id_and_chapter_id() -> None:
     assert rebuilt.assets == snapshot.assets
     assert rebuilt.template == snapshot.template
     assert rebuilt.state.stage is snapshot.state.stage
+
+
+# ---------------------------------------------------------------------------
+# 자산 주입 seam (§9.2)
+# ---------------------------------------------------------------------------
+
+
+def test_snapshot_from_rows_uses_injected_assets() -> None:
+    """§9.2의 자산 주입 seam — 재수화가 파일 폴백이 아니라 넘겨받은 자산으로
+    계약과 스냅샷을 만든다. ch2 계약은 `assets.relationship_canon`을
+    `starting_relationship_canon`으로 그대로 싣기 때문에, 주입이 실제로 계약까지
+    닿았는지를 이 한 필드로 관측할 수 있다."""
+
+    _, snapshot = _start("run_injected_assets", "FIRST_DATE_MUSICAL")
+    rows = snapshot_to_rows(snapshot)
+    injected = replace(
+        load_chapter_assets("FIRST_DATE_MUSICAL"),
+        chapter_asset_id="fixture-first-date-musical-context-v9",
+        relationship_canon=("픽스처 관계 정본 한 줄",),
+    )
+
+    rebuilt = snapshot_from_rows(
+        run_id="run_injected_assets",
+        chapter_id="FIRST_DATE_MUSICAL",
+        rows=rows,
+        assets=injected,
+    )
+
+    assert rebuilt.assets == injected
+    assert rebuilt.contract.starting_relationship_canon == ("픽스처 관계 정본 한 줄",)
+
+
+def test_snapshot_from_rows_without_assets_keeps_the_file_fallback() -> None:
+    """평가·테스트 경로는 자산을 주입하지 않는다 — 기본값 폴백이 그대로 남아야
+    기존 스위트 전체가 영향을 받지 않는다(§9.2 마지막 문단)."""
+
+    _, snapshot = _start("run_fallback_assets", "FIRST_DATE_MUSICAL")
+    rows = snapshot_to_rows(snapshot)
+
+    rebuilt = snapshot_from_rows(
+        run_id="run_fallback_assets", chapter_id="FIRST_DATE_MUSICAL", rows=rows
+    )
+
+    assert rebuilt.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
+
+
+def test_split_serde_does_not_import_the_poc_api_layer() -> None:
+    """`adapters/storage`는 `poc_api`를 import하지 않는다(설계 §8.4의 방향 규약).
+
+    챕터 카탈로그가 `poc_api`에 있던 시절의 역방향 결합이었고, 모듈 registry가 domain으로
+    옮겨오면서 해소됐다. 다시 생기면 여기서 잡는다 — 서빙 어댑터가 HTTP 계층을 끌어오면
+    Phase 2의 콘텐츠 adapter도 같은 방향으로 오염된다.
+    """
+
+    tree = ast.parse(Path(split_serde_module.__file__).read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module)
+
+    assert [name for name in sorted(imported) if "poc_api" in name] == []

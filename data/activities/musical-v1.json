@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "activity-v1",
+  "activityRevision": "musical-v1",
+  "activityId": "MUSICAL",
+  "displayName": "뮤지컬",
+  "aliases": [
+    "뮤지컬"
+  ],
+  "participationTerms": [
+    "같이",
+    "함께",
+    "저랑",
+    "저와",
+    "우리 둘",
+    "우리",
+    "데이트"
+  ],
+  "invitationEndings": [
+    "보러 가실래요",
+    "보러 갈래요",
+    "보러 갈까요",
+    "보러 가요",
+    "보러 가자",
+    "보실래요",
+    "볼래요",
+    "볼까요",
+    "봐요",
+    "보자",
+    "뮤지컬 어때요",
+    "뮤지컬은 어때요",
+    "뮤지컬이 어때요",
+    "볼 수 있을까요"
+  ]
+}

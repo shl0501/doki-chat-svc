@@ -1,0 +1,118 @@
+"""IO 없이 payload만으로 스펙을 만드는 순수 파서 (설계 §8.1).
+
+파일 adapter는 파일 stem을, pg adapter는 `(kind, revision)`의 revision을 `key`로 넘긴다.
+두 경로가 **같은 함수**를 타야 legacy persona 필드 집합 판별(`_LEGACY_FIELD_SETS`)과
+"파일명 == revision" 검사가 양쪽에서 동일하게 동작한다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.domain.model_config import parse_model_config
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.registry import (
+    LocalPersonaRegistry,
+    parse_persona,
+)
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    LocalRelationshipProfileRegistry,
+    parse_relationship_profile,
+)
+
+DATA = Path(__file__).parents[1] / "data"
+R5 = DATA / "personas" / "han-seoyun-musical-r5.json"
+R4 = DATA / "personas" / "han-seoyun-musical-r4.json"
+R3 = DATA / "personas" / "han-seoyun-musical-r3.json"
+PROFILE = DATA / "relationship_profiles" / "han-seoyun-first-meeting-r1.json"
+MODEL = DATA / "models" / "dialogue-gemini-3-6-flash-minimal-v1.json"
+
+
+def _payload_and_digest(path: Path) -> tuple[dict, str]:
+    raw = path.read_bytes()
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+
+
+def test_parse_persona_v5_matches_the_file_registry() -> None:
+    payload, digest = _payload_and_digest(R5)
+
+    parsed = parse_persona("han-seoyun-musical-r5", payload, digest)
+
+    assert isinstance(parsed, PersonaSpecV5)
+    assert parsed == LocalPersonaRegistry(DATA / "personas").resolve("han-seoyun-musical-r5")
+    assert parsed.source_digest == digest
+
+
+def test_parse_persona_still_accepts_legacy_flat_revisions() -> None:
+    payload, digest = _payload_and_digest(R4)
+
+    parsed = parse_persona("han-seoyun-musical-r4", payload, digest)
+
+    assert not isinstance(parsed, PersonaSpecV5)
+    assert parsed.revision == "han-seoyun-musical-r4"
+    assert parsed == LocalPersonaRegistry(DATA / "personas").resolve("han-seoyun-musical-r4")
+    assert parsed.source_digest == digest
+
+
+def test_parse_persona_matches_the_file_registry_for_the_older_flat_schema() -> None:
+    """r1-r3는 `relationshipExpressionPolicy` 단일 필드 스키마라 `_FIELDS_V4`(r4)와는 다른
+    legacy 서브 분기를 탄다 — 이 분기는 `_stage_bullet_map`/`_stage_reaction_rule_map`을 타지
+    않고 `relationship_expression_common`만 채우므로 별도로 field-level parity를 확인한다."""
+
+    payload, digest = _payload_and_digest(R3)
+
+    parsed = parse_persona("han-seoyun-musical-r3", payload, digest)
+
+    assert not isinstance(parsed, PersonaSpecV5)
+    assert parsed == LocalPersonaRegistry(DATA / "personas").resolve("han-seoyun-musical-r3")
+    assert parsed.source_digest == digest
+
+
+def test_parse_persona_rejects_a_key_that_differs_from_the_payload_revision() -> None:
+    payload, digest = _payload_and_digest(R5)
+
+    with pytest.raises(ValueError, match="file name and revision differ"):
+        parse_persona("han-seoyun-musical-r5-typo", payload, digest)
+
+
+def test_parse_relationship_profile_matches_the_file_registry() -> None:
+    payload, digest = _payload_and_digest(PROFILE)
+
+    parsed = parse_relationship_profile("han-seoyun-first-meeting-r1", payload, digest)
+
+    assert parsed == LocalRelationshipProfileRegistry(
+        DATA / "relationship_profiles"
+    ).resolve("han-seoyun-first-meeting-r1")
+    assert parsed.source_digest == digest
+
+
+def test_parse_relationship_profile_rejects_a_mismatched_key() -> None:
+    payload, digest = _payload_and_digest(PROFILE)
+
+    with pytest.raises(ValueError, match="file name and revision differ"):
+        parse_relationship_profile("han-seoyun-first-meeting-r2", payload, digest)
+
+
+def test_parse_model_config_matches_the_file_registry() -> None:
+    from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+
+    payload, digest = _payload_and_digest(MODEL)
+
+    parsed = parse_model_config("dialogue-gemini-3-6-flash-minimal-v1", payload, digest)
+
+    assert parsed == LocalModelConfigRegistry(DATA / "models").resolve(
+        "dialogue-gemini-3-6-flash-minimal-v1"
+    )
+    assert parsed.api_key_env == "GEMINI_API_KEY"
+    assert parsed.source_digest == digest
+
+
+def test_parse_model_config_rejects_a_mismatched_key() -> None:
+    payload, digest = _payload_and_digest(MODEL)
+
+    with pytest.raises(ValueError, match="file name and configVersion differ"):
+        parse_model_config("dialogue-gemini-3-6-flash-minimal-v2", payload, digest)

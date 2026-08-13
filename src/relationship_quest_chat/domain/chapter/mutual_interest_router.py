@@ -9,6 +9,7 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 )
 
 MUTUAL_INTEREST_ROUTER_VERSION = "first-date-confirm-router-v1"
+MUTUAL_INTEREST_ROUTER_VERSION_V2 = "first-date-confirm-router-v2"
 
 # PRD minimum semantic condition: current, explicit affection toward the character AND
 # an explicit desire to keep seeing each other — both must be present in the same
@@ -50,20 +51,40 @@ class MutualInterestConfirmRouter:
     is a precision-first v1, not a full-recall classifier.
     """
 
+    def __init__(self, *, character_display_name: str | None = None) -> None:
+        self._character_display_name = character_display_name
+        name_alternatives = (
+            (character_display_name, character_display_name[1:])
+            if character_display_name is not None and len(character_display_name) >= 3
+            else (character_display_name,)
+        )
+        authored_names = "|".join(re.escape(name) for name in name_alternatives if name is not None)
+        self._about_partner = (
+            re.compile(
+                rf"(?:{authored_names}|당신|너랑|너와|그쪽|"
+                r"씨랑|씨와|같이\s*있으면)"
+            )
+            if character_display_name is not None
+            else _ABOUT_PARTNER
+        )
+
     @property
     def version(self) -> str:
         """Router version identifier."""
-        return MUTUAL_INTEREST_ROUTER_VERSION
+        return (
+            MUTUAL_INTEREST_ROUTER_VERSION_V2
+            if self._character_display_name is not None
+            else MUTUAL_INTEREST_ROUTER_VERSION
+        )
 
     def route(self, user_message: str) -> ProposalRouteDecision:
         message = user_message.strip()
         if not message:
             raise ValueError("user message must not be empty")
         progression = _PROGRESS.search(message) or any(
-            _PROGRESS_SENTENCE_END.search(sentence)
-            for sentence in split_sentences(message)
+            _PROGRESS_SENTENCE_END.search(sentence) for sentence in split_sentences(message)
         )
-        if progression and _AFFECTION.search(message) and _ABOUT_PARTNER.search(message):
+        if progression and _AFFECTION.search(message) and self._about_partner.search(message):
             return ProposalRouteDecision(
                 route=ProposalRoute.FINAL_PROPOSAL,
                 activity=None,
@@ -74,5 +95,6 @@ class MutualInterestConfirmRouter:
 
 __all__ = [
     "MUTUAL_INTEREST_ROUTER_VERSION",
+    "MUTUAL_INTEREST_ROUTER_VERSION_V2",
     "MutualInterestConfirmRouter",
 ]

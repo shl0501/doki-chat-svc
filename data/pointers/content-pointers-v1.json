@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "content-pointer-manifest-v1",
+  "pointers": [
+    {
+      "kind": "quest",
+      "key": "han-seoyun",
+      "state": "ACTIVE",
+      "revision": "han-seoyun-quest-v2"
+    },
+    {
+      "kind": "quest",
+      "key": "wang-dagyeong",
+      "state": "ACTIVE",
+      "revision": "wang-dagyeong-quest-v2"
+    },
+    {
+      "kind": "chapter_asset",
+      "key": "FIRST_MEETING_CAFE",
+      "state": "ACTIVE",
+      "revision": "first-meeting-cafe-context-v2"
+    },
+    {
+      "kind": "chapter_asset",
+      "key": "FIRST_DATE_MUSICAL",
+      "state": "ACTIVE",
+      "revision": "first-date-musical-context-v1"
+    },
+    {
+      "kind": "chapter_asset",
+      "key": "SOME_DATE_YAJANG",
+      "state": "ACTIVE",
+      "revision": "some-date-yajang-context-v1"
+    }
+  ]
+}
