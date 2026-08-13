@@ -158,7 +158,7 @@ def _judge_payloads(snapshot, scenario, responses: tuple[str, ...]):
                     finding(f"assumption:forbidden:{index}")
                     for index, _ in enumerate(contract.assumptions.forbidden)
                 ],
-                "unsupportedClaims": [],
+                "claimFindings": [],
                 "actSequence": [
                     finding(f"act:{index}", evidence=True)
                     for index, _ in enumerate(contract.act_sequence)
@@ -464,7 +464,9 @@ def test_live_score_binds_identity_turns_responses_context_and_judgments(
     assert responses[1] in current_history["text"]
 
     artifact = json.loads((outcome.output_directory / "response-contract-scores.json").read_text())
+    assert artifact["schemaVersion"] == "causal-challenge-atomic-scores-v2"
     assert artifact["judgeAttempts"][0]["responseDigest"] == response_digest(responses[0])
+    assert "unsupportedClaims" not in artifact["contractScore"]["turns"][0]["judgment"]
     assert artifact["judgeAttempts"][0]["contextDigest"] == expected_context_digests[0]
     assert artifact["judgeAttempts"][0]["completions"][0]["responseId"] == "judge-stub-1"
     assert artifact["judgeAttempts"][0]["completions"][0]["structuredPayload"] == payloads[0]

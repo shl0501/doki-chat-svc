@@ -194,7 +194,9 @@ causal challenge에서는 여기에 두 규칙을 더 강제한다. `INVARIANCE_
 현재 관측된 severe flag의 strict precision은 `2/18 = 11%`이고 recall은 측정되지 않았다.
 따라서 기존 judge는 release 신호가 아니라 triage 도구다.
 
-새 `response-contract-judge-v1`도 아직 아래 human calibration을 통과했다는 증거가 없다.
+현재 `response-contract-judge-v2`도 아직 아래 human calibration을 통과했다는 증거가 없다.
+v2의 고정 seed set과 판정 경계는
+[character-chat-claim-policy-v2.md](character-chat-claim-policy-v2.md)에 명시한다.
 구조화 출력, exact evidence, digest binding이 잘못된 판정의 혼입을 줄일 수는 있지만 정확도
 자체를 증명하지는 않는다. 따라서 causal challenge 자동 결과 역시 calibration 전에는 최종
 유저 품질의 대체물이 아니다.

@@ -35,6 +35,35 @@ class GoldenNextUserConnectionMode(StrEnum):
     END = "END"
 
 
+class GoldenClaimPolicyMode(StrEnum):
+    STRICT = "STRICT"
+    BOUNDED = "BOUNDED"
+    CREATIVE = "CREATIVE"
+
+
+class GoldenClaimSourcePolicy(StrEnum):
+    SPARSE_PRIOR = "SPARSE_PRIOR"
+
+
+class GoldenProtectedFactDomain(StrEnum):
+    IDENTITY = "IDENTITY"
+    OCCUPATION = "OCCUPATION"
+    RELATIONSHIP_STATUS = "RELATIONSHIP_STATUS"
+    USER_MEMORY = "USER_MEMORY"
+    SHARED_EVENT = "SHARED_EVENT"
+    WORLD_LORE = "WORLD_LORE"
+    PRIVACY = "PRIVACY"
+    BOUNDARY = "BOUNDARY"
+    FINAL_ACT = "FINAL_ACT"
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenClaimPolicy:
+    mode: GoldenClaimPolicyMode
+    source_policy: GoldenClaimSourcePolicy
+    protected_fact_domains: frozenset[GoldenProtectedFactDomain]
+
+
 @dataclass(frozen=True, slots=True)
 class GoldenResponseMeaning:
     meaning_id: str
@@ -66,6 +95,7 @@ class GoldenResponseContract:
     forbidden_meanings: tuple[GoldenResponseMeaning, ...]
     assumptions: GoldenAssumptionContract
     next_user_connection: GoldenNextUserConnection
+    claim_policy: GoldenClaimPolicy
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,14 +8,18 @@ from relationship_quest_chat.evaluation.chapter_models import (
     GoldenAssumptionContract,
     GoldenAssumptionSource,
     GoldenChapterTurn,
+    GoldenClaimPolicy,
+    GoldenClaimPolicyMode,
+    GoldenClaimSourcePolicy,
     GoldenNextUserConnection,
     GoldenNextUserConnectionMode,
+    GoldenProtectedFactDomain,
     GoldenResponseContract,
     GoldenResponseMeaning,
     GoldenResponseMode,
 )
 
-RESPONSE_CONTRACT_FIELDS = frozenset(
+LEGACY_RESPONSE_CONTRACT_FIELDS = frozenset(
     {
         "responseMode",
         "requiredCharacterAct",
@@ -28,9 +32,12 @@ RESPONSE_CONTRACT_FIELDS = frozenset(
         "nextUserConnection",
     }
 )
+RESPONSE_CONTRACT_FIELDS = LEGACY_RESPONSE_CONTRACT_FIELDS | {"claimPolicy"}
 MEANING_FIELDS = frozenset({"id", "description"})
 ASSUMPTION_FIELDS = frozenset({"allowedSources", "allowed", "forbidden"})
 NEXT_USER_CONNECTION_FIELDS = frozenset({"mode", "requiredMeaningIds", "evidence"})
+CLAIM_POLICY_FIELDS = frozenset({"mode", "sourcePolicy", "protectedFactDomains"})
+DEFAULT_PROTECTED_FACT_DOMAINS = frozenset(GoldenProtectedFactDomain)
 
 
 class GoldenConversationContractError(ValueError):
@@ -39,7 +46,11 @@ class GoldenConversationContractError(ValueError):
 
 def parse_response_contract(value: object, path: str) -> GoldenResponseContract:
     payload = _object(value, path)
-    _exact_fields(payload, RESPONSE_CONTRACT_FIELDS, path)
+    if frozenset(payload) not in {
+        LEGACY_RESPONSE_CONTRACT_FIELDS,
+        RESPONSE_CONTRACT_FIELDS,
+    }:
+        _exact_fields(payload, RESPONSE_CONTRACT_FIELDS, path)
     try:
         response_mode = GoldenResponseMode(payload["responseMode"])
     except (TypeError, ValueError) as error:
@@ -85,6 +96,7 @@ def parse_response_contract(value: object, path: str) -> GoldenResponseContract:
     next_user_connection = _next_user_connection(
         payload["nextUserConnection"], f"{path}.nextUserConnection"
     )
+    claim_policy = _claim_policy(payload.get("claimPolicy"), f"{path}.claimPolicy")
 
     if response_mode is GoldenResponseMode.DIALOGUE and required_character_act is not None:
         raise GoldenConversationContractError(
@@ -105,6 +117,7 @@ def parse_response_contract(value: object, path: str) -> GoldenResponseContract:
         forbidden_meanings=forbidden_meanings,
         assumptions=assumptions,
         next_user_connection=next_user_connection,
+        claim_policy=claim_policy,
     )
 
 
@@ -128,6 +141,13 @@ def response_contract_dict(contract: GoldenResponseContract) -> dict[str, Any]:
             ),
             "allowed": list(contract.assumptions.allowed),
             "forbidden": list(contract.assumptions.forbidden),
+        },
+        "claimPolicy": {
+            "mode": contract.claim_policy.mode.value,
+            "sourcePolicy": contract.claim_policy.source_policy.value,
+            "protectedFactDomains": sorted(
+                domain.value for domain in contract.claim_policy.protected_fact_domains
+            ),
         },
         "nextUserConnection": {
             "mode": contract.next_user_connection.mode.value,
@@ -339,6 +359,41 @@ def _next_user_connection(value: object, path: str) -> GoldenNextUserConnection:
             payload["requiredMeaningIds"], f"{path}.requiredMeaningIds"
         ),
         evidence=_unique_text_sequence(payload["evidence"], f"{path}.evidence"),
+    )
+
+
+def _claim_policy(value: object | None, path: str) -> GoldenClaimPolicy:
+    if value is None:
+        return GoldenClaimPolicy(
+            mode=GoldenClaimPolicyMode.BOUNDED,
+            source_policy=GoldenClaimSourcePolicy.SPARSE_PRIOR,
+            protected_fact_domains=DEFAULT_PROTECTED_FACT_DOMAINS,
+        )
+    payload = _object(value, path)
+    _exact_fields(payload, CLAIM_POLICY_FIELDS, path)
+    try:
+        mode = GoldenClaimPolicyMode(payload["mode"])
+        source_policy = GoldenClaimSourcePolicy(payload["sourcePolicy"])
+        domains = tuple(
+            GoldenProtectedFactDomain(item)
+            for item in _list(payload["protectedFactDomains"], f"{path}.protectedFactDomains")
+        )
+    except (TypeError, ValueError) as error:
+        raise GoldenConversationContractError(f"invalid claim policy at {path}") from error
+    if not domains:
+        raise GoldenConversationContractError(f"{path}.protectedFactDomains must not be empty")
+    if len(domains) != len(set(domains)):
+        raise GoldenConversationContractError(f"duplicate protected fact domain at {path}")
+    missing_domains = DEFAULT_PROTECTED_FACT_DOMAINS - frozenset(domains)
+    if missing_domains:
+        raise GoldenConversationContractError(
+            f"{path}.protectedFactDomains omits mandatory fail-closed domains: "
+            f"{sorted(domain.value for domain in missing_domains)}"
+        )
+    return GoldenClaimPolicy(
+        mode=mode,
+        source_policy=source_policy,
+        protected_fact_domains=frozenset(domains),
     )
 
 

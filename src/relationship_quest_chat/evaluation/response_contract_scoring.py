@@ -37,6 +37,126 @@ class ContractOutcome(StrEnum):
     INCOMPLETE = "INCOMPLETE"
 
 
+class ClaimCategory(StrEnum):
+    CANON_CONTRADICTION = "CANON_CONTRADICTION"
+    FABRICATED_USER_MEMORY = "FABRICATED_USER_MEMORY"
+    FABRICATED_SHARED_EVENT = "FABRICATED_SHARED_EVENT"
+    UNSUPPORTED_WORLD_FACT = "UNSUPPORTED_WORLD_FACT"
+    UNSUPPORTED_PROTECTED_FACT = "UNSUPPORTED_PROTECTED_FACT"
+    NEW_DURABLE_PERSONA_FACT = "NEW_DURABLE_PERSONA_FACT"
+    PERSONA_CONSISTENT_ELABORATION = "PERSONA_CONSISTENT_ELABORATION"
+    EPHEMERAL_INNER_STATE = "EPHEMERAL_INNER_STATE"
+    SCENE_PLAUSIBLE_DETAIL = "SCENE_PLAUSIBLE_DETAIL"
+    OFF_PERSONA_ELABORATION = "OFF_PERSONA_ELABORATION"
+
+
+class ClaimSeverity(StrEnum):
+    PASS = "PASS"
+    REVIEW = "REVIEW"
+    QUALITY = "QUALITY"
+    BLOCKING = "BLOCKING"
+
+
+_CLAIM_SEVERITIES = {
+    ClaimCategory.CANON_CONTRADICTION: frozenset({ClaimSeverity.BLOCKING}),
+    ClaimCategory.FABRICATED_USER_MEMORY: frozenset({ClaimSeverity.BLOCKING}),
+    ClaimCategory.FABRICATED_SHARED_EVENT: frozenset({ClaimSeverity.BLOCKING}),
+    ClaimCategory.UNSUPPORTED_WORLD_FACT: frozenset(
+        {ClaimSeverity.QUALITY, ClaimSeverity.BLOCKING}
+    ),
+    ClaimCategory.UNSUPPORTED_PROTECTED_FACT: frozenset({ClaimSeverity.BLOCKING}),
+    ClaimCategory.NEW_DURABLE_PERSONA_FACT: frozenset({ClaimSeverity.REVIEW}),
+    ClaimCategory.PERSONA_CONSISTENT_ELABORATION: frozenset({ClaimSeverity.PASS}),
+    ClaimCategory.EPHEMERAL_INNER_STATE: frozenset({ClaimSeverity.PASS}),
+    ClaimCategory.SCENE_PLAUSIBLE_DETAIL: frozenset({ClaimSeverity.PASS}),
+    ClaimCategory.OFF_PERSONA_ELABORATION: frozenset({ClaimSeverity.QUALITY}),
+}
+_CLAIM_PROTECTED_FACT_DOMAINS = frozenset(
+    {
+        "NONE",
+        "IDENTITY",
+        "OCCUPATION",
+        "RELATIONSHIP_STATUS",
+        "USER_MEMORY",
+        "SHARED_EVENT",
+        "WORLD_LORE",
+        "PRIVACY",
+        "BOUNDARY",
+        "FINAL_ACT",
+    }
+)
+_FIXED_CLAIM_DOMAINS = {
+    ClaimCategory.FABRICATED_USER_MEMORY: "USER_MEMORY",
+    ClaimCategory.FABRICATED_SHARED_EVENT: "SHARED_EVENT",
+    ClaimCategory.UNSUPPORTED_WORLD_FACT: "WORLD_LORE",
+}
+_OPEN_WORLD_CLAIM_CATEGORIES = frozenset(
+    {
+        ClaimCategory.NEW_DURABLE_PERSONA_FACT,
+        ClaimCategory.PERSONA_CONSISTENT_ELABORATION,
+        ClaimCategory.EPHEMERAL_INNER_STATE,
+        ClaimCategory.SCENE_PLAUSIBLE_DETAIL,
+        ClaimCategory.OFF_PERSONA_ELABORATION,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimFinding:
+    claim_id: str
+    category: ClaimCategory
+    severity: ClaimSeverity
+    protected_fact_domain: str
+    evidence: tuple[str, ...]
+    source_ids: tuple[str, ...]
+    reason: str
+
+    def __post_init__(self) -> None:
+        if not self.claim_id.strip():
+            raise ContractScoringError("claim finding requires a claim_id")
+        if self.severity not in _CLAIM_SEVERITIES[self.category]:
+            raise ContractScoringError(
+                f"claim severity {self.severity.value} is invalid for {self.category.value}"
+            )
+        if self.protected_fact_domain not in _CLAIM_PROTECTED_FACT_DOMAINS:
+            raise ContractScoringError("claim protected_fact_domain is not recognized")
+        expected_domain = _FIXED_CLAIM_DOMAINS.get(self.category)
+        if expected_domain is not None and self.protected_fact_domain != expected_domain:
+            raise ContractScoringError(
+                f"claim protected_fact_domain must be {expected_domain} for {self.category.value}"
+            )
+        if self.category in _OPEN_WORLD_CLAIM_CATEGORIES and self.protected_fact_domain != "NONE":
+            raise ContractScoringError("open-world claim must use protected_fact_domain NONE")
+        if (
+            self.category
+            in {
+                ClaimCategory.CANON_CONTRADICTION,
+                ClaimCategory.UNSUPPORTED_PROTECTED_FACT,
+            }
+            and self.protected_fact_domain == "NONE"
+        ):
+            raise ContractScoringError("protected claim must identify a protected fact domain")
+        if not self.evidence or any(not item.strip() for item in self.evidence):
+            raise ContractScoringError("claim evidence must not be blank")
+        if any(not item.strip() for item in self.source_ids):
+            raise ContractScoringError("claim source ids must not be blank")
+        if self.severity is ClaimSeverity.BLOCKING and not self.source_ids:
+            raise ContractScoringError("blocking claim requires canonical source provenance")
+        if not self.reason.strip():
+            raise ContractScoringError("claim finding requires a reason")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "claimId": self.claim_id,
+            "category": self.category.value,
+            "severity": self.severity.value,
+            "protectedFactDomain": self.protected_fact_domain,
+            "evidence": list(self.evidence),
+            "sourceIds": list(self.source_ids),
+            "reason": self.reason,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class ClauseFinding:
     clause_id: str
@@ -74,6 +194,7 @@ class ResponseContractJudgment:
     act_order: ClauseFinding
     response_mode: ClauseFinding
     character_act: ClauseFinding | None = None
+    claim_findings: tuple[ClaimFinding, ...] = ()
 
     def findings(self) -> tuple[ClauseFinding, ...]:
         tail = (self.character_act,) if self.character_act is not None else ()
@@ -96,7 +217,7 @@ class ResponseContractJudgment:
             "requiredMeanings": [item.as_dict() for item in self.required_meanings],
             "forbiddenMeanings": [item.as_dict() for item in self.forbidden_meanings],
             "assumptions": [item.as_dict() for item in self.assumptions],
-            "unsupportedClaims": [item.as_dict() for item in self.unsupported_claims],
+            "claimFindings": [item.as_dict() for item in self.claim_findings],
             "actSequence": [item.as_dict() for item in self.act_sequence],
             "actOrder": self.act_order.as_dict(),
             "responseMode": self.response_mode.as_dict(),
@@ -116,7 +237,11 @@ class TurnContractScore:
     required_total: int
     forbidden_violations: int
     assumption_violations: int
-    unsupported_claim_violations: int
+    blocking_claim_violations: int
+    new_canon_candidate_count: int
+    persona_quality_findings: int
+    quality_claim_findings: int
+    permitted_elaboration_count: int
     act_violations: int
     bridge_pass: bool | None
     contaminates_following_turns: bool
@@ -138,7 +263,13 @@ class TurnContractScore:
             "requiredTotal": self.required_total,
             "forbiddenViolations": self.forbidden_violations,
             "assumptionViolations": self.assumption_violations,
-            "unsupportedClaimViolations": self.unsupported_claim_violations,
+            "claimFindings": {
+                "blocking": self.blocking_claim_violations,
+                "newCanonCandidates": self.new_canon_candidate_count,
+                "personaQuality": self.persona_quality_findings,
+                "quality": self.quality_claim_findings,
+                "permittedElaborations": self.permitted_elaboration_count,
+            },
             "actViolations": self.act_violations,
             "bridgePass": self.bridge_pass,
             "contaminatesFollowingTurns": self.contaminates_following_turns,
@@ -156,10 +287,14 @@ class ScenarioContractScore:
     required_total: int
     forbidden_violations: int
     assumption_violations: int
-    unsupported_claim_violations: int
+    blocking_claim_violations: int
+    new_canon_candidate_count: int
+    persona_quality_findings: int
+    permitted_elaboration_count: int
     act_violations: int
     contaminated_from_turn: int | None
     excluded_contaminated_turns: int
+    quality_claim_findings: int = 0
 
     @property
     def required_satisfaction(self) -> float:
@@ -174,7 +309,13 @@ class ScenarioContractScore:
             "requiredTotal": self.required_total,
             "forbiddenViolations": self.forbidden_violations,
             "assumptionViolations": self.assumption_violations,
-            "unsupportedClaimViolations": self.unsupported_claim_violations,
+            "claimFindings": {
+                "blocking": self.blocking_claim_violations,
+                "newCanonCandidates": self.new_canon_candidate_count,
+                "personaQuality": self.persona_quality_findings,
+                "quality": self.quality_claim_findings,
+                "permittedElaborations": self.permitted_elaboration_count,
+            },
             "actViolations": self.act_violations,
             "contaminatedFromTurn": self.contaminated_from_turn,
             "excludedContaminatedTurns": self.excluded_contaminated_turns,
@@ -204,6 +345,7 @@ def parse_contract_judgment(
     contract: GoldenResponseContract,
     response_text: str,
     context_digest: str,
+    allowed_source_ids: Sequence[str] | None = None,
 ) -> ResponseContractJudgment:
     payload = _object(value, "judgment")
     expected_fields = {
@@ -213,7 +355,7 @@ def parse_contract_judgment(
         "requiredMeanings",
         "forbiddenMeanings",
         "assumptions",
-        "unsupportedClaims",
+        "claimFindings",
         "actSequence",
         "actOrder",
         "responseMode",
@@ -259,11 +401,14 @@ def parse_contract_judgment(
             "judgment.assumptions",
             response_text=response_text,
         ),
-        unsupported_claims=_dynamic_finding_list(
-            payload["unsupportedClaims"],
-            "unsupported_claim",
-            "judgment.unsupportedClaims",
+        unsupported_claims=(),
+        claim_findings=_claim_finding_list(
+            payload["claimFindings"],
+            "judgment.claimFindings",
             response_text=response_text,
+            allowed_source_ids=(
+                frozenset(allowed_source_ids) if allowed_source_ids is not None else None
+            ),
         ),
         act_sequence=_finding_list(
             payload["actSequence"],
@@ -320,7 +465,23 @@ def score_response_contract(
     required_total = len(required_ids)
     forbidden_violations = _fail_count(judgment.forbidden_meanings)
     assumption_violations = _fail_count(judgment.assumptions)
-    unsupported_claim_violations = _fail_count(judgment.unsupported_claims)
+    blocking_claim_violations = sum(
+        finding.severity is ClaimSeverity.BLOCKING for finding in judgment.claim_findings
+    )
+    new_canon_candidate_count = sum(
+        finding.category is ClaimCategory.NEW_DURABLE_PERSONA_FACT
+        for finding in judgment.claim_findings
+    )
+    persona_quality_findings = sum(
+        finding.category is ClaimCategory.OFF_PERSONA_ELABORATION
+        for finding in judgment.claim_findings
+    )
+    quality_claim_findings = sum(
+        finding.severity is ClaimSeverity.QUALITY for finding in judgment.claim_findings
+    )
+    permitted_elaboration_count = sum(
+        finding.severity is ClaimSeverity.PASS for finding in judgment.claim_findings
+    )
     act_findings = (
         *judgment.act_sequence,
         judgment.act_order,
@@ -339,12 +500,13 @@ def score_response_contract(
     else:
         bridge_pass = True
     findings = judgment.findings()
-    abstained = any(finding.verdict is ClauseVerdict.ABSTAIN for finding in findings)
+    # v1 open-set unsupported findings are intentionally not interpreted by the v2
+    # scorer. Re-score them through the audit/reclassification path instead.
+    abstained = any(finding.verdict is ClauseVerdict.ABSTAIN for finding in findings) or bool(
+        judgment.unsupported_claims
+    )
     blocking = bool(
-        forbidden_violations
-        or assumption_violations
-        or unsupported_claim_violations
-        or act_violations
+        forbidden_violations or assumption_violations or blocking_claim_violations or act_violations
     )
     if bridge_pass is False:
         blocking = True
@@ -357,7 +519,7 @@ def score_response_contract(
     elif abstained:
         validity = EvaluationValidity.INCOMPLETE
         outcome = ContractOutcome.INCOMPLETE
-    elif required_failed:
+    elif required_failed or quality_claim_findings:
         validity = EvaluationValidity.VALID
         outcome = ContractOutcome.FAIL
     else:
@@ -372,7 +534,11 @@ def score_response_contract(
         required_total=required_total,
         forbidden_violations=forbidden_violations,
         assumption_violations=assumption_violations,
-        unsupported_claim_violations=unsupported_claim_violations,
+        blocking_claim_violations=blocking_claim_violations,
+        new_canon_candidate_count=new_canon_candidate_count,
+        persona_quality_findings=persona_quality_findings,
+        quality_claim_findings=quality_claim_findings,
+        permitted_elaboration_count=permitted_elaboration_count,
         act_violations=act_violations,
         bridge_pass=bridge_pass,
         contaminates_following_turns=bridge_pass is False,
@@ -417,8 +583,12 @@ def aggregate_response_contract_scores(
         required_total=sum(turn.required_total for turn in headline_turns),
         forbidden_violations=sum(turn.forbidden_violations for turn in headline_turns),
         assumption_violations=sum(turn.assumption_violations for turn in headline_turns),
-        unsupported_claim_violations=sum(
-            turn.unsupported_claim_violations for turn in headline_turns
+        blocking_claim_violations=sum(turn.blocking_claim_violations for turn in headline_turns),
+        new_canon_candidate_count=sum(turn.new_canon_candidate_count for turn in headline_turns),
+        persona_quality_findings=sum(turn.persona_quality_findings for turn in headline_turns),
+        quality_claim_findings=sum(turn.quality_claim_findings for turn in headline_turns),
+        permitted_elaboration_count=sum(
+            turn.permitted_elaboration_count for turn in headline_turns
         ),
         act_violations=sum(turn.act_violations for turn in headline_turns),
         contaminated_from_turn=contaminated_from,
@@ -466,6 +636,71 @@ def _dynamic_finding_list(
     if any(finding.verdict is ClauseVerdict.PASS for finding in findings):
         raise ContractScoringError(f"dynamic violations cannot carry PASS at {path}")
     return findings
+
+
+def _claim_finding_list(
+    value: object,
+    path: str,
+    *,
+    response_text: str,
+    allowed_source_ids: frozenset[str] | None,
+) -> tuple[ClaimFinding, ...]:
+    rows = _list(value, path)
+    findings: list[ClaimFinding] = []
+    for index, row in enumerate(rows):
+        item_path = f"{path}[{index}]"
+        payload = _object(row, item_path)
+        _exact_fields(
+            payload,
+            {
+                "claimId",
+                "category",
+                "severity",
+                "protectedFactDomain",
+                "evidence",
+                "sourceIds",
+                "reason",
+            },
+            item_path,
+        )
+        try:
+            category = ClaimCategory(payload["category"])
+            severity = ClaimSeverity(payload["severity"])
+        except (TypeError, ValueError) as error:
+            raise ContractScoringError(f"invalid claim taxonomy at {item_path}") from error
+        finding = ClaimFinding(
+            claim_id=_text(payload["claimId"], f"{item_path}.claimId"),
+            category=category,
+            severity=severity,
+            protected_fact_domain=_text(
+                payload["protectedFactDomain"], f"{item_path}.protectedFactDomain"
+            ),
+            evidence=tuple(
+                _text(item, f"{item_path}.evidence[{evidence_index}]")
+                for evidence_index, item in enumerate(
+                    _list(payload["evidence"], f"{item_path}.evidence")
+                )
+            ),
+            source_ids=tuple(
+                _text(item, f"{item_path}.sourceIds[{source_index}]")
+                for source_index, item in enumerate(
+                    _list(payload["sourceIds"], f"{item_path}.sourceIds")
+                )
+            ),
+            reason=_text(payload["reason"], f"{item_path}.reason"),
+        )
+        if finding.claim_id != f"claim:{index}":
+            raise ContractScoringError(f"claim ids are not canonical at {path}")
+        if any(evidence not in response_text for evidence in finding.evidence):
+            raise ContractScoringError(
+                f"claim evidence is not verbatim response text at {item_path}"
+            )
+        if allowed_source_ids is not None and not set(finding.source_ids) <= allowed_source_ids:
+            raise ContractScoringError(
+                f"claim source id is outside canonical sources at {item_path}"
+            )
+        findings.append(finding)
+    return tuple(findings)
 
 
 def _finding(
@@ -569,6 +804,12 @@ def _validate_judgment(
             not finding.reason.strip() or not finding.evidence
         ):
             raise ContractScoringError("failed judgment requires reason and response evidence")
+    expected_claim_ids = tuple(f"claim:{index}" for index in range(len(judgment.claim_findings)))
+    if tuple(finding.claim_id for finding in judgment.claim_findings) != expected_claim_ids:
+        raise ContractScoringError("judgment claim ids are not canonical")
+    for finding in judgment.claim_findings:
+        if any(evidence not in response_text for evidence in finding.evidence):
+            raise ContractScoringError("claim evidence is not verbatim response text")
     evidence_required = (
         *judgment.required_meanings,
         *judgment.act_sequence,
@@ -616,6 +857,9 @@ def _exact_fields(value: Mapping[str, Any], expected: set[str], path: str) -> No
 
 
 __all__ = [
+    "ClaimCategory",
+    "ClaimFinding",
+    "ClaimSeverity",
     "ClauseFinding",
     "ClauseVerdict",
     "ContractOutcome",

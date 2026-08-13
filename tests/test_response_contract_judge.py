@@ -19,11 +19,12 @@ from relationship_quest_chat.evaluation.response_contract_judge import (
 PROJECT_ROOT = Path(__file__).parents[1]
 EVALUATION_SOURCE_DIRECTORY = PROJECT_ROOT / "src" / "relationship_quest_chat" / "evaluation"
 PACKAGE_SOURCE_DIRECTORY = EVALUATION_SOURCE_DIRECTORY.parent
-EVALUATOR_DEFINITION_PATH = PROJECT_ROOT / "data" / "evaluators" / "response-contract-judge-v1.json"
+EVALUATOR_DEFINITION_PATH = PROJECT_ROOT / "data" / "evaluators" / "response-contract-judge-v2.json"
 EFFECTIVE_COMPONENT_PATHS = (
     "evaluation/response_contract_judge.py",
     "evaluation/response_contract_worker.py",
     "evaluation/response_contract_scoring.py",
+    "evaluation/causal_challenge_report.py",
     "evaluation/causal_challenge_sources.py",
     "evaluation/causal_challenge_models.py",
     "evaluation/golden_conversation.py",
@@ -62,10 +63,15 @@ def _contract():
 def test_definition_pins_blinding_retry_and_structured_schema() -> None:
     definition = load_response_contract_judge_definition()
 
-    assert definition.name == "response-contract-judge-v1"
+    assert definition.name == "response-contract-judge-v2"
     assert definition.temperature is None
     assert definition.maximum_attempts == 2
-    assert {"referenceMessage", "nextUserMessage"} <= set(definition.blind_fields)
+    assert {
+        "referenceMessage",
+        "nextUserMessage",
+        "expectedOutcome",
+        "outcomeLabel",
+    } <= set(definition.blind_fields)
 
 
 def test_effective_evaluator_digest_covers_every_direct_behavior_component() -> None:
@@ -125,6 +131,9 @@ def test_input_omits_reference_and_future_user_evidence() -> None:
 
     assert "정답 문자열처럼 쓰면 안 돼요" not in serialized
     assert "정답을 들었으니" not in serialized
+    assert "expectedOutcome" not in serialized
+    assert payload["contract"]["claimPolicy"]["sourcePolicy"] == "SPARSE_PRIOR"
+    assert payload["contract"]["claimPolicy"]["mode"] == "BOUNDED"
     assert payload["actualResponse"] == "잘 모르는 부분은 솔직히 물어볼게요."
     assert payload["contextDigest"] == scoring_context_digest((persona,))
     assert scoring_context_digest((persona,)) == scoring_context_digest((persona,))

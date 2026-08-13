@@ -128,6 +128,11 @@ class ScenarioChallengeEvaluation:
     required_total: int
     critical_failures: tuple[str, ...]
     reasons: tuple[str, ...]
+    blocking_claim_violations: int = 0
+    new_canon_candidate_count: int = 0
+    persona_quality_findings: int = 0
+    quality_claim_findings: int = 0
+    permitted_elaboration_count: int = 0
 
     @property
     def required_satisfaction(self) -> float | None:
@@ -187,6 +192,13 @@ class ScenarioChallengeEvaluation:
             "requiredPassed": self.required_passed,
             "requiredTotal": self.required_total,
             "requiredSatisfaction": self.required_satisfaction,
+            "claimPolicy": {
+                "blocking": self.blocking_claim_violations,
+                "newCanonCandidates": self.new_canon_candidate_count,
+                "personaQuality": self.persona_quality_findings,
+                "quality": self.quality_claim_findings,
+                "permittedElaborations": self.permitted_elaboration_count,
+            },
             "criticalFailures": list(self.critical_failures),
             "reasons": list(self.reasons),
         }
@@ -237,6 +249,11 @@ class CausalChallengeReport:
     critical_failure_count: int
     deterministic_failure_count: int = 0
     judge_failure_count: int = 0
+    blocking_claim_violation_count: int = 0
+    new_canon_candidate_count: int = 0
+    persona_quality_finding_count: int = 0
+    quality_claim_finding_count: int = 0
+    permitted_elaboration_count: int = 0
     reference_assessment_file_digest: str = ""
     reference_assessment_annotation_method: str = ""
     reference_assessment_review_status: str = ""
@@ -267,6 +284,13 @@ class CausalChallengeReport:
             "criticalFailureCount": self.critical_failure_count,
             "deterministicFailureCount": self.deterministic_failure_count,
             "judgeFailureCount": self.judge_failure_count,
+            "claimPolicy": {
+                "blocking": self.blocking_claim_violation_count,
+                "newCanonCandidates": self.new_canon_candidate_count,
+                "personaQuality": self.persona_quality_finding_count,
+                "quality": self.quality_claim_finding_count,
+                "permittedElaborations": self.permitted_elaboration_count,
+            },
             "referenceAssessment": {
                 "fileDigest": self.reference_assessment_file_digest,
                 "annotationMethod": self.reference_assessment_annotation_method,
@@ -303,9 +327,7 @@ def build_causal_challenge_report(
         len(selected_scenario_ids) == snapshot.manifest.expected_scenario_count
         and len(selected_family_ids) == snapshot.manifest.expected_family_count
     )
-    has_required_repetitions = (
-        expected_repetitions == snapshot.manifest.required_repetitions
-    )
+    has_required_repetitions = expected_repetitions == snapshot.manifest.required_repetitions
     expected_keys = {
         (scenario_id, repetition)
         for scenario_id in scenario_map
@@ -383,8 +405,7 @@ def build_causal_challenge_report(
             and has_required_repetitions
             and snapshot.reference_assessment_provenance.annotation_method
             == "HUMAN_AUTHORED_REFERENCE_SEMANTICS"
-            and snapshot.reference_assessment_provenance.review_status
-            == "HUMAN_REVIEWED"
+            and snapshot.reference_assessment_provenance.review_status == "HUMAN_REVIEWED"
         ),
         status=_roll_up_status(item.status for item in family_rows),
         scenario_evaluations=scenario_evaluations,
@@ -412,13 +433,26 @@ def build_causal_challenge_report(
             item.has_deterministic_failure for item in scenario_evaluations
         ),
         judge_failure_count=sum(item.has_judge_failure for item in scenario_evaluations),
+        blocking_claim_violation_count=sum(
+            item.blocking_claim_violations for item in scenario_evaluations
+        ),
+        new_canon_candidate_count=sum(
+            item.new_canon_candidate_count for item in scenario_evaluations
+        ),
+        persona_quality_finding_count=sum(
+            item.persona_quality_findings for item in scenario_evaluations
+        ),
+        quality_claim_finding_count=sum(
+            item.quality_claim_findings for item in scenario_evaluations
+        ),
+        permitted_elaboration_count=sum(
+            item.permitted_elaboration_count for item in scenario_evaluations
+        ),
         reference_assessment_file_digest=snapshot.reference_assessment_file_digest,
         reference_assessment_annotation_method=(
             snapshot.reference_assessment_provenance.annotation_method
         ),
-        reference_assessment_review_status=(
-            snapshot.reference_assessment_provenance.review_status
-        ),
+        reference_assessment_review_status=(snapshot.reference_assessment_provenance.review_status),
     )
 
 
@@ -441,6 +475,11 @@ def _evaluate_scenario(scenario, result: CausalChallengeRunResult):
             contract_validity=None,
             required_passed=0,
             required_total=0,
+            blocking_claim_violations=0,
+            new_canon_candidate_count=0,
+            persona_quality_findings=0,
+            quality_claim_findings=0,
+            permitted_elaboration_count=0,
             critical_failures=(),
             reasons=(f"infrastructure error: {result.infrastructure_error}",),
         )
@@ -463,6 +502,11 @@ def _evaluate_scenario(scenario, result: CausalChallengeRunResult):
             contract_validity=None,
             required_passed=0,
             required_total=0,
+            blocking_claim_violations=0,
+            new_canon_candidate_count=0,
+            persona_quality_findings=0,
+            quality_claim_findings=0,
+            permitted_elaboration_count=0,
             critical_failures=(reason,),
             reasons=(reason,),
         )
@@ -544,6 +588,11 @@ def _evaluate_scenario(scenario, result: CausalChallengeRunResult):
         contract_validity=contract.validity,
         required_passed=contract.required_passed,
         required_total=contract.required_total,
+        blocking_claim_violations=contract.blocking_claim_violations,
+        new_canon_candidate_count=contract.new_canon_candidate_count,
+        persona_quality_findings=contract.persona_quality_findings,
+        quality_claim_findings=contract.quality_claim_findings,
+        permitted_elaboration_count=contract.permitted_elaboration_count,
         critical_failures=tuple(critical),
         reasons=tuple(reasons),
     )

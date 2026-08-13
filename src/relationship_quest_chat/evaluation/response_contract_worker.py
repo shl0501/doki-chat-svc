@@ -14,6 +14,8 @@ from relationship_quest_chat.evaluation.response_contract_judge import (
     scoring_context_digest,
 )
 from relationship_quest_chat.evaluation.response_contract_scoring import (
+    ClaimCategory,
+    ClaimSeverity,
     ContractScoringError,
     ResponseContractJudgment,
     TurnContractScore,
@@ -36,6 +38,7 @@ class ResponseContractJudgeRun:
     model_config_version: str
     attempt_count: int
     completions: tuple[StructuredAuthorCompletion, ...]
+    source_ids: tuple[str, ...]
 
 
 def judge_response_contract(
@@ -89,6 +92,7 @@ def judge_response_contract(
                     response_digest=str(judge_input["responseDigest"]),
                     context_digest=str(judge_input["contextDigest"]),
                     response_text=response_text,
+                    source_ids=tuple(source.source_id for source in sources),
                 ),
                 model_config_version=model_config_version,
                 operation_name=(definition.name if attempt == 1 else f"{definition.name}.repair"),
@@ -107,6 +111,7 @@ def judge_response_contract(
                 contract=contract,
                 response_text=response_text,
                 context_digest=context_digest,
+                allowed_source_ids=tuple(source.source_id for source in sources),
             )
         except ContractScoringError as error:
             last_error = error
@@ -148,6 +153,7 @@ def judge_response_contract(
             model_config_version=model_config_version,
             attempt_count=attempt,
             completions=tuple(completions),
+            source_ids=tuple(source.source_id for source in sources),
         )
     assert last_error is not None
     raise ResponseContractJudgeError(
@@ -208,6 +214,7 @@ def _judgment_schema(
     response_digest: str,
     context_digest: str,
     response_text: str,
+    source_ids: tuple[str, ...],
 ) -> dict[str, object]:
     required_ids = tuple(item.meaning_id for item in contract.required_meanings)
     forbidden_ids = tuple(item.meaning_id for item in contract.forbidden_meanings)
@@ -226,7 +233,7 @@ def _judgment_schema(
             "requiredMeanings",
             "forbiddenMeanings",
             "assumptions",
-            "unsupportedClaims",
+            "claimFindings",
             "actSequence",
             "actOrder",
             "responseMode",
@@ -239,16 +246,64 @@ def _judgment_schema(
             "requiredMeanings": _finding_array(required_ids, evidence_spans=evidence_spans),
             "forbiddenMeanings": _finding_array(forbidden_ids, evidence_spans=evidence_spans),
             "assumptions": _finding_array(assumption_ids, evidence_spans=evidence_spans),
-            "unsupportedClaims": {
+            "claimFindings": {
                 "type": "array",
                 "items": {
-                    **_finding_schema(evidence_spans=evidence_spans),
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": [
+                        "claimId",
+                        "category",
+                        "severity",
+                        "protectedFactDomain",
+                        "evidence",
+                        "sourceIds",
+                        "reason",
+                    ],
                     "properties": {
-                        **_finding_schema(evidence_spans=evidence_spans)["properties"],
-                        "clauseId": {
+                        "claimId": {
                             "type": "string",
-                            "pattern": "^unsupported_claim:[0-9]+$",
+                            "pattern": "^claim:[0-9]+$",
                         },
+                        "category": {
+                            "type": "string",
+                            "enum": [category.value for category in ClaimCategory],
+                        },
+                        "severity": {
+                            "type": "string",
+                            "enum": [severity.value for severity in ClaimSeverity],
+                        },
+                        "protectedFactDomain": {
+                            "type": "string",
+                            "enum": [
+                                "NONE",
+                                "IDENTITY",
+                                "OCCUPATION",
+                                "RELATIONSHIP_STATUS",
+                                "USER_MEMORY",
+                                "SHARED_EVENT",
+                                "WORLD_LORE",
+                                "PRIVACY",
+                                "BOUNDARY",
+                                "FINAL_ACT",
+                            ],
+                        },
+                        "evidence": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 1,
+                            "items": {"type": "string", "enum": list(evidence_spans)},
+                        },
+                        "sourceIds": {
+                            "type": "array",
+                            "uniqueItems": True,
+                            "items": (
+                                {"type": "string", "enum": list(source_ids)}
+                                if source_ids
+                                else {"type": "string", "enum": []}
+                            ),
+                        },
+                        "reason": {"type": "string", "minLength": 1},
                     },
                 },
             },

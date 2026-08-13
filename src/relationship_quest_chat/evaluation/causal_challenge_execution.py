@@ -1638,6 +1638,7 @@ def _validate_atomic_judge_run(
         contract=contract,
         response_text=response_text,
         context_digest=context_digest,
+        allowed_source_ids=run.source_ids,
     )
     if reparsed != run.judgment or run.score.judgment != run.judgment:
         raise ResponseContractJudgeError(
@@ -1693,7 +1694,7 @@ def _validate_judge_client_config(
 
 def _write_atomic_score_artifact(scored: ScoredCausalChallengeRun) -> None:
     payload = {
-        "schemaVersion": "causal-challenge-atomic-scores-v1",
+        "schemaVersion": "causal-challenge-atomic-scores-v2",
         "scenarioId": scored.result.scenario_id,
         "repetition": scored.result.repetition,
         "contractScore": scored.result.contract_score.as_dict()
@@ -1708,6 +1709,7 @@ def _write_atomic_score_artifact(scored: ScoredCausalChallengeRun) -> None:
                 "contractDigest": run.judgment.contract_digest,
                 "responseDigest": run.judgment.response_digest,
                 "contextDigest": run.judgment.context_digest,
+                "sourceIds": list(run.source_ids),
                 "attemptCount": run.attempt_count,
                 "providers": [completion.provider for completion in run.completions],
                 "models": [completion.model for completion in run.completions],

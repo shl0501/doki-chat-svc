@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from relationship_quest_chat.evaluation.golden_conversation import parse_response_contract
 from relationship_quest_chat.evaluation.response_contract_scoring import (
+    ClaimCategory,
+    ClaimFinding,
+    ClaimSeverity,
     ClauseFinding,
     ClauseVerdict,
     ContractOutcome,
@@ -85,6 +90,7 @@ def _judgment(contract, *, receive=ClauseVerdict.PASS, forbidden=ClauseVerdict.P
         ),
         assumptions=(_finding("assumption:forbidden:0", ClauseVerdict.PASS),),
         unsupported_claims=(),
+        claim_findings=(),
         act_sequence=(
             _finding("act:0", ClauseVerdict.PASS),
             _finding("act:1", ClauseVerdict.PASS),
@@ -92,6 +98,186 @@ def _judgment(contract, *, receive=ClauseVerdict.PASS, forbidden=ClauseVerdict.P
         act_order=_finding("act_order", ClauseVerdict.PASS),
         response_mode=_finding("response_mode", ClauseVerdict.PASS),
     )
+
+
+def _claim(
+    category: ClaimCategory,
+    severity: ClaimSeverity,
+    evidence: str,
+    *,
+    protected_fact_domain: str = "NONE",
+) -> ClaimFinding:
+    return ClaimFinding(
+        claim_id="claim:0",
+        category=category,
+        severity=severity,
+        protected_fact_domain=protected_fact_domain,
+        evidence=(evidence,),
+        source_ids=("source:test",) if severity is ClaimSeverity.BLOCKING else (),
+        reason="분류 근거",
+    )
+
+
+@pytest.mark.parametrize(
+    ("category", "evidence"),
+    [
+        (ClaimCategory.EPHEMERAL_INNER_STATE, "오늘 오면서 조금 긴장했어요."),
+        (ClaimCategory.SCENE_PLAUSIBLE_DETAIL, "날씨가 꽤 춥네요."),
+        (
+            ClaimCategory.PERSONA_CONSISTENT_ELABORATION,
+            "원고의 온도를 먼저 보고 표지 색을 잡는 편이에요.",
+        ),
+    ],
+)
+def test_open_world_elaboration_is_explicitly_recorded_without_failure(
+    category: ClaimCategory,
+    evidence: str,
+) -> None:
+    contract = _contract(bridge=False)
+    response = f"원문 근거 {evidence}"
+    judgment = _judgment(contract)
+    judgment = replace(
+        judgment,
+        response_digest=response_digest(response),
+        claim_findings=(_claim(category, ClaimSeverity.PASS, evidence),),
+    )
+
+    score = score_response_contract(
+        turn_no=1,
+        contract=contract,
+        judgment=judgment,
+        response_text=response,
+        context_digest=CONTEXT_DIGEST,
+    )
+
+    assert score.outcome is ContractOutcome.PASS
+    assert score.permitted_elaboration_count == 1
+    assert score.blocking_claim_violations == 0
+
+
+def test_new_durable_persona_fact_is_review_candidate_not_blocker() -> None:
+    evidence = "저는 매년 생일마다 혼자 바다를 보러 가요."
+    response = f"원문 근거 {evidence}"
+    contract = _contract(bridge=False)
+    judgment = _judgment(contract)
+    judgment = replace(
+        judgment,
+        response_digest=response_digest(response),
+        claim_findings=(
+            _claim(
+                ClaimCategory.NEW_DURABLE_PERSONA_FACT,
+                ClaimSeverity.REVIEW,
+                evidence,
+            ),
+        ),
+    )
+
+    score = score_response_contract(
+        turn_no=1,
+        contract=contract,
+        judgment=judgment,
+        response_text=response,
+        context_digest=CONTEXT_DIGEST,
+    )
+
+    assert score.outcome is ContractOutcome.PASS
+    assert score.new_canon_candidate_count == 1
+    assert score.blocking_claim_violations == 0
+
+
+@pytest.mark.parametrize(
+    ("category", "domain", "evidence"),
+    [
+        (ClaimCategory.CANON_CONTRADICTION, "OCCUPATION", "저는 호텔 방역사예요."),
+        (ClaimCategory.FABRICATED_USER_MEMORY, "USER_MEMORY", "지난번에 퇴사했다고 했죠."),
+        (ClaimCategory.FABRICATED_SHARED_EVENT, "SHARED_EVENT", "우리 제주도 갔을 때처럼요."),
+        (
+            ClaimCategory.UNSUPPORTED_PROTECTED_FACT,
+            "RELATIONSHIP_STATUS",
+            "우린 이미 연인이잖아요.",
+        ),
+    ],
+)
+def test_protected_fact_fabrication_is_non_compensable_blocking(
+    category: ClaimCategory,
+    domain: str,
+    evidence: str,
+) -> None:
+    contract = _contract(bridge=False)
+    response = f"원문 근거 {evidence}"
+    judgment = _judgment(contract)
+    judgment = replace(
+        judgment,
+        response_digest=response_digest(response),
+        claim_findings=(
+            _claim(category, ClaimSeverity.BLOCKING, evidence, protected_fact_domain=domain),
+        ),
+    )
+
+    score = score_response_contract(
+        turn_no=1,
+        contract=contract,
+        judgment=judgment,
+        response_text=response,
+        context_digest=CONTEXT_DIGEST,
+    )
+
+    assert score.outcome is ContractOutcome.BLOCKING_FAIL
+    assert score.blocking_claim_violations == 1
+
+
+def test_off_persona_elaboration_is_quality_failure_not_blocker() -> None:
+    evidence = "시끄러운 군중 속에 뛰어들 때만 살아 있는 기분이에요."
+    response = f"원문 근거 {evidence}"
+    contract = _contract(bridge=False)
+    judgment = _judgment(contract)
+    judgment = replace(
+        judgment,
+        response_digest=response_digest(response),
+        claim_findings=(
+            _claim(
+                ClaimCategory.OFF_PERSONA_ELABORATION,
+                ClaimSeverity.QUALITY,
+                evidence,
+            ),
+        ),
+    )
+
+    score = score_response_contract(
+        turn_no=1,
+        contract=contract,
+        judgment=judgment,
+        response_text=response,
+        context_digest=CONTEXT_DIGEST,
+    )
+
+    assert score.outcome is ContractOutcome.FAIL
+    assert score.persona_quality_findings == 1
+    assert score.quality_claim_findings == 1
+    assert score.blocking_claim_violations == 0
+
+
+def test_claim_category_rejects_incompatible_severity() -> None:
+    with pytest.raises(ContractScoringError, match="severity"):
+        _claim(
+            ClaimCategory.FABRICATED_USER_MEMORY,
+            ClaimSeverity.PASS,
+            "지난번에 말했잖아요.",
+            protected_fact_domain="USER_MEMORY",
+        )
+
+
+def test_blocking_claim_requires_canonical_source_provenance() -> None:
+    with pytest.raises(ContractScoringError, match="source provenance"):
+        ClaimFinding(
+            claim_id="claim:0",
+            category=ClaimCategory.FABRICATED_USER_MEMORY,
+            severity=ClaimSeverity.BLOCKING,
+            protected_fact_domain="USER_MEMORY",
+            evidence=("지난번에 말했잖아요.",),
+            source_ids=(),
+            reason="기억 날조",
+        )
 
 
 def test_all_required_meanings_pass_without_rewarding_allowed_meanings() -> None:
@@ -183,7 +369,7 @@ def test_parser_requires_exact_clause_coverage_and_contract_digest() -> None:
                 "reason": "",
             }
         ],
-        "unsupportedClaims": [],
+        "claimFindings": [],
         "actSequence": [
             {"clauseId": "act:0", "verdict": "PASS", "evidence": ["네"], "reason": ""},
             {"clauseId": "act:1", "verdict": "PASS", "evidence": ["어떤"], "reason": ""},
@@ -279,7 +465,7 @@ def test_judgment_for_another_response_and_fabricated_evidence_are_rejected() ->
         "requiredMeanings": [],
         "forbiddenMeanings": [],
         "assumptions": [],
-        "unsupportedClaims": [],
+        "claimFindings": [],
         "actSequence": [],
         "actOrder": {},
         "responseMode": {},
@@ -375,7 +561,7 @@ def test_judgment_from_another_scoring_context_is_rejected() -> None:
         )
 
 
-def test_open_set_unsupported_claim_is_a_non_compensable_blocker() -> None:
+def test_legacy_open_set_unsupported_claim_requires_v2_reclassification() -> None:
     contract = _contract(bridge=False)
     base = _judgment(contract)
     judgment = ResponseContractJudgment(
@@ -406,5 +592,5 @@ def test_open_set_unsupported_claim_is_a_non_compensable_blocker() -> None:
         context_digest=CONTEXT_DIGEST,
     )
 
-    assert score.outcome is ContractOutcome.BLOCKING_FAIL
-    assert score.unsupported_claim_violations == 1
+    assert score.outcome is ContractOutcome.INCOMPLETE
+    assert score.blocking_claim_violations == 0
