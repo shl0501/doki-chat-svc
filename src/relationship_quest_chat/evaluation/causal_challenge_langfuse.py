@@ -14,7 +14,8 @@ from relationship_quest_chat.evaluation.causal_challenge_models import (
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
 
-CAUSAL_CHALLENGE_DATASET_MIRROR_SCHEMA_VERSION = "causal-challenge-langfuse-dataset-mirror-v1"
+CAUSAL_CHALLENGE_DATASET_MIRROR_SCHEMA_VERSION = "causal-challenge-langfuse-dataset-mirror-v2"
+CAUSAL_CHALLENGE_DATASET_MIRROR_VERSION_TAG = "claim-policy-v2"
 CAUSAL_CHALLENGE_TASK_OUTPUT_SCHEMA_VERSION = "causal-challenge-langfuse-task-output-v1"
 CAUSAL_CHALLENGE_TRACE_NAME = "evaluate-causal-character-chat-scenario"
 CAUSAL_CHALLENGE_ENVIRONMENT = "evaluation"
@@ -67,7 +68,10 @@ class CausalChallengeDatasetSyncResult:
 
 def causal_challenge_dataset_name(snapshot: CausalChallengeDatasetSnapshot) -> str:
     safe_version = snapshot.manifest.version.replace(".", "-")
-    return f"{snapshot.manifest.dataset_id}-v{safe_version}-dev"
+    return (
+        f"{snapshot.manifest.dataset_id}-v{safe_version}-"
+        f"{CAUSAL_CHALLENGE_DATASET_MIRROR_VERSION_TAG}-dev"
+    )
 
 
 def build_causal_challenge_dataset_mirror(
@@ -76,6 +80,7 @@ def build_causal_challenge_dataset_mirror(
     dataset_name = causal_challenge_dataset_name(snapshot)
     metadata = {
         "mirrorSchemaVersion": CAUSAL_CHALLENGE_DATASET_MIRROR_SCHEMA_VERSION,
+        "mirrorVersionTag": CAUSAL_CHALLENGE_DATASET_MIRROR_VERSION_TAG,
         "datasetId": snapshot.manifest.dataset_id,
         "datasetVersion": snapshot.manifest.version,
         "datasetStatus": snapshot.manifest.status,
