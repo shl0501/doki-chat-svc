@@ -60,6 +60,30 @@ class GenerationStatus(StrEnum):
     FAILED = "FAILED"
 
 
+_PUBLIC_IN_FLIGHT = frozenset(
+    {
+        GenerationStatus.PENDING,
+        GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.TEXT_COMMITTED,
+        GenerationStatus.PREPARING_TURN_OUTPUT,
+    }
+)
+
+
+def public_generation_status(status: GenerationStatus | str) -> str:
+    """Fold worker-internal in-flight states into the public GENERATING token."""
+
+    resolved: GenerationStatus | str = status
+    if isinstance(status, str):
+        try:
+            resolved = GenerationStatus(status)
+        except ValueError:
+            return status
+    if resolved in _PUBLIC_IN_FLIGHT:
+        return "GENERATING"
+    return resolved.value
+
+
 class GenerationEventType(StrEnum):
     ACCEPTED = "accepted"
     SENTENCE = "sentence"

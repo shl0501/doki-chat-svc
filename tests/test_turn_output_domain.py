@@ -3,11 +3,31 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from relationship_quest_chat.domain.turn_output import (
+    GenerationStatus,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
+    public_generation_status,
     segment_dialogue,
 )
+
+
+def test_public_generation_status_folds_in_flight_values() -> None:
+    """Catch a public surface that leaks PENDING or TEXT_COMMITTED."""
+    for status in (
+        GenerationStatus.PENDING,
+        GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.TEXT_COMMITTED,
+        GenerationStatus.PREPARING_TURN_OUTPUT,
+        "PENDING",
+    ):
+        assert public_generation_status(status) == "GENERATING"
+
+
+def test_public_generation_status_keeps_terminal_values() -> None:
+    assert public_generation_status(GenerationStatus.READY) == "READY"
+    assert public_generation_status(GenerationStatus.FAILED) == "FAILED"
+    assert public_generation_status("READY") == "READY"
 
 
 def test_segment_dialogue_keeps_punctuation_and_merges_tiny_fragments() -> None:

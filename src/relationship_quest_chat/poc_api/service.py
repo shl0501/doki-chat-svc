@@ -88,6 +88,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
     TurnOutputEvent,
+    public_generation_status,
 )
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.generation import (
@@ -2456,8 +2457,10 @@ def _axes(state: RelationshipState) -> dict[str, int]:
 def _generation_payload(job: GenerationJob) -> dict[str, str]:
     """Translate worker-internal states to the compact run DTO contract."""
 
-    status = "GENERATING" if job.status in _ACTIVE_GENERATION_STATUSES else job.status.value
-    return {"generationJobId": job.job_id, "status": status}
+    return {
+        "generationJobId": job.job_id,
+        "status": public_generation_status(job.status),
+    }
 
 
 def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
