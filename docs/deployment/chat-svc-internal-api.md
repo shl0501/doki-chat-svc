@@ -13,8 +13,10 @@ chat-svc over its private network. The production service does not accept browse
 https://chat-svc.internal
 ```
 
-Every response includes `X-Request-Id`. Callers must log it for correlation, but must not log raw user text,
-internal tokens, provider keys, database URLs, or OAuth credentials.
+For a valid caller-supplied or server-generated request ID, normal responses include `X-Request-Id`; callers
+should log it for correlation. Clients must not rely on a request ID in the response header or body when an
+overlong `X-Request-Id` is rejected before request state is set, or for an unhandled outer failure. Never log raw
+user text, internal tokens, provider keys, database URLs, or OAuth credentials.
 
 ### Required headers for `/v1/*`
 

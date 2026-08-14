@@ -33,7 +33,7 @@
       <span class="badge">Version v1</span><span class="badge">Internal only</span><span class="badge">REST + SSE</span>
 
       <h2 id="boundary">Trust boundary</h2>
-      <p>Base URL: <code>https://chat-svc.internal</code>. Platform API는 browser가 보낸 identity/service header를 제거하고 다음 헤더를 직접 기록한다. 모든 응답에는 <code>X-Request-Id</code>가 있다.</p>
+      <p>Base URL: <code>https://chat-svc.internal</code>. Platform API는 browser가 보낸 identity/service header를 제거하고 다음 헤더를 직접 기록한다. 유효한 caller 제공 또는 server 생성 request ID가 있으면 일반 응답에는 <code>X-Request-Id</code>가 포함된다. 단, 너무 긴 <code>X-Request-Id</code>가 request state 설정 전에 거부되거나 처리되지 않은 outer failure가 발생한 경우에는 response header나 body의 request ID를 전제로 삼지 않는다.</p>
       <table><thead><tr><th>Header</th><th>Required</th><th>Contract</th></tr></thead><tbody>
         <tr><td><code>X-User-Id</code></td><td>yes</td><td>Platform-issued opaque stable ID; trim 후 1–128자.</td></tr>
         <tr><td><code>X-RQC-Internal-Token</code></td><td>yes</td><td>Shared internal secret. Browser/OAuth token과 다르며 절대 browser에 전달하지 않는다.</td></tr>
