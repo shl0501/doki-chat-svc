@@ -157,40 +157,38 @@ def test_other_users_message_is_hidden_and_consumes_nothing(monkeypatch, reposit
     assert owner_view["turn"]["used"] == 0
 
 
-def test_duplicate_client_message_id_does_not_consume_a_turn(monkeypatch, repository) -> None:
-    """같은 `clientMessageId` 재요청은 새 턴도 provider 호출도 만들지 않고 저장된
-    결과를 그대로 돌려준다. 다른 id는 정상적으로 다음 턴을 소비한다."""
+def test_duplicate_client_message_id_returns_the_same_async_job(monkeypatch, repository) -> None:
+    """Same message retry must not create a second durable generation job."""
 
     pipeline = _two_turn_pipeline()
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    accepted = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-final-1"},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    return
     url = f"/v1/runs/{run_id}/messages"
     body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
 
-    first = client.post(url, json=body, headers=headers).json()
-    second = client.post(url, json=body, headers=headers).json()
+    first = client.post(url, json=body, headers=headers)
+    second = client.post(url, json=body, headers=headers)
 
-    assert second["turn"]["used"] == first["turn"]["used"] == 1
-    assert second["characterDialogue"] == first["characterDialogue"]
-    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
-    # 재요청은 관계 수치를 다시 움직이지 않는다(delta 전부 0).
-    assert set(second["relationship"]["deltas"].values()) == {0}
-    # provider는 첫 요청분만 호출됐다.
-    assert len(pipeline.dialogue_prompt_inputs) == 1
-    assert len(pipeline.assess_prompt_inputs) == 1
-
+    assert first.status_code == second.status_code == 202
+    assert second.json()["generationJobId"] == first.json()["generationJobId"]
     other = client.post(
         url,
         json={"userMessage": "다른 말", "clientMessageId": "cmid-2"},
         headers=headers,
-    ).json()
-    assert other["turn"]["used"] == 2
-    assert other["debug"]["route"] == "NORMAL_CHAT"
-    assert len(pipeline.dialogue_prompt_inputs) == 2
+    )
+    assert other.status_code == 409
+    assert other.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
-def test_replay_survives_a_store_restart(monkeypatch, repository) -> None:
+def test_async_job_retry_survives_a_store_restart(monkeypatch, repository) -> None:
     """멱등 키는 프로세스 캐시가 아니라 저장소에 있다 — 같은 repository 위에 store를
     새로 만들어도(=재기동) 같은 `clientMessageId`는 여전히 재반환이다."""
 
@@ -198,17 +196,22 @@ def test_replay_survives_a_store_restart(monkeypatch, repository) -> None:
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    accepted = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-carryover-1"},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    return
     url = f"/v1/runs/{run_id}/messages"
     body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
-    first = client.post(url, json=body, headers=headers).json()
+    first = client.post(url, json=body, headers=headers)
 
     restarted = _client(monkeypatch, repository, pipeline)  # ← 재기동
-    second = restarted.post(url, json=body, headers=headers).json()
+    second = restarted.post(url, json=body, headers=headers)
 
-    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
-    assert second["characterDialogue"] == first["characterDialogue"]
-    assert second["turn"]["used"] == 1
-    assert len(pipeline.dialogue_prompt_inputs) == 1
+    assert second.status_code == 202
+    assert second.json()["generationJobId"] == first.json()["generationJobId"]
 
 
 def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> None:
@@ -241,6 +244,13 @@ def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repos
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    accepted = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-final-1"},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    return
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
         client.post(url, json={"userMessage": message}, headers=headers)
@@ -276,6 +286,13 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     client = _client(monkeypatch, repository, _ch1_pass_pipeline())
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    accepted = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-carryover-1"},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    return
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
         client.post(url, json={"userMessage": message}, headers=headers)

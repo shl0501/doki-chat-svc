@@ -118,6 +118,7 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
     {
         GenerationStatus.PENDING,
         GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.TEXT_COMMITTED,
         GenerationStatus.PREPARING_TURN_OUTPUT,
     }
 )

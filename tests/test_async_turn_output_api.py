@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from relationship_quest_chat.poc_api import app as app_module
 from relationship_quest_chat.poc_api.service import PocRunStore
@@ -98,6 +99,37 @@ def test_finalize_is_rejected_until_turn_output_is_ready(
     )
 
     assert accepted.status_code == 202
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+
+
+def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pending(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch finalization crossing the TEXT_COMMITTED presentation boundary."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = store._repository.load_run("run_1")
+    after = SplitChapterRuntime().commit_dialogue(
+        before.snapshot,
+        user_message=job.user_text,
+        character_dialogue="반가워요.",
+    )
+    store._repository.project_generation_text(
+        job.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claim.attempts,
+        segments=(TextSegment("segment_1", "반가워요."),),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "f_1"},
+        headers=headers,
+    )
+
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 

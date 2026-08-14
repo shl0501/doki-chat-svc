@@ -514,42 +514,30 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
 
 
 class _BarrierTimeoutStore:
-    """`send_message`가 barrier timeout만 던지는 최소 store 더블(app 매핑 전용)."""
+    """Legacy barrier double; async acceptance must not execute that barrier."""
 
     def __init__(self, *, turn_unchanged: bool = False) -> None:
         self._turn_unchanged = turn_unchanged
 
-    def send_message(
+    def accept_message(
         self,
         run_id: str,
         user_message: str,
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
-        on_sentence=None,
-        allow_terminal_route: bool = True,
     ) -> dict:
-        raise PocFinalBarrierTimeout(
-            run_id=run_id,
-            cutoff_turn=4,
-            assessed_through_turn=2,
-            waited_seconds=10.0,
-            turn_unchanged=self._turn_unchanged,
-        )
+        return {"runId": run_id, "generationJobId": "gen_1", "status": "GENERATING"}
 
 
-def test_final_barrier_timeout_maps_to_503(monkeypatch) -> None:
+def test_message_acceptance_does_not_enter_the_legacy_final_barrier(monkeypatch) -> None:
     monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore())
     client = TestClient(app_module.app)
 
     response = client.post("/v1/runs/run_x/messages", json={"userMessage": _PROPOSAL})
 
-    assert response.status_code == 503
-    assert response.json()["detail"]["error"] == {
-        "code": "FINAL_BARRIER_TIMEOUT",
-        "retryable": True,
-        "turnUnchanged": False,
-    }
+    assert response.status_code == 202
+    assert response.json()["generationJobId"] == "gen_1"
 
 
 def test_worker_crash_lease_recovery() -> None:
@@ -710,18 +698,14 @@ def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
     assert store.get(run_id)["turn"]["used"] == 5
 
 
-def test_beat_barrier_timeout_maps_to_503_with_turn_unchanged(monkeypatch) -> None:
+def test_message_acceptance_does_not_enter_the_legacy_beat_barrier(monkeypatch) -> None:
     monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore(turn_unchanged=True))
     client = TestClient(app_module.app)
 
     response = client.post("/v1/runs/run_x/messages", json={"userMessage": "이제 곧 시작하겠네요."})
 
-    assert response.status_code == 503
-    assert response.json()["detail"]["error"] == {
-        "code": "FINAL_BARRIER_TIMEOUT",
-        "retryable": True,
-        "turnUnchanged": True,
-    }
+    assert response.status_code == 202
+    assert response.json()["status"] == "GENERATING"
 
 
 def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:

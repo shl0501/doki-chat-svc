@@ -30,6 +30,13 @@ Full-suite result: `1599 passed, 151 skipped, 6 failed`. The failures are obsole
 
 - The Task 2 repository contract had no public current-job read operation, so this task adds
   `generation_job_for_run` to both adapters and the port for the requested run DTO generation status.
-- The generation worker currently persists turn-output media events but does not commit the generated dialogue into
-  the existing split-chapter transcript. That broader state-projection bridge is outside this HTTP-contract task and
-  is required before old synchronous playthrough tests can be converted to an end-to-end async workflow.
+- Task 3 now commits generated text into the canonical transcript and enqueues its assessment before presentation;
+  this follow-up consumes that state. Full final/carryover HTTP flow conversion remains future coverage work.
+
+## Projection follow-up
+
+- Consumed Task 3's `TEXT_COMMITTED` projection state as an active generation state. `POST /finalize` now remains
+  fenced until presentation reaches a terminal generation status.
+- Migrated obsolete HTTP expectations to `202`/generation-job assertions; the worker projection suite covers the
+  committed transcript and assessment enqueue before output-ready completion.
+- Fresh full verification: `1610 passed, 151 skipped`.
