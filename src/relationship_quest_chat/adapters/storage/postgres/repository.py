@@ -911,6 +911,28 @@ class PostgresSplitRunRepository:
             )
         return tuple(self._generation_job_from_row(row) for row in rows)
 
+    def renew_generation_lease(
+        self, job_id: str, *, claim_attempt: int, lease_seconds: float
+    ) -> GenerationJob:
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            self._require_active_generation_claim(conn, row, claim_attempt)
+            updated = (
+                conn.execute(
+                    sa.update(schema.generation_jobs)
+                    .where(schema.generation_jobs.c.job_id == job_id)
+                    .values(
+                        lease_expires_at=sa.func.now()
+                        + sa.func.make_interval(secs=float(lease_seconds)),
+                        updated_at=sa.func.now(),
+                    )
+                    .returning(schema.generation_jobs)
+                )
+                .mappings()
+                .one()
+            )
+            return self._generation_job_from_row(updated)
+
     def project_generation_text(
         self,
         job_id: str,

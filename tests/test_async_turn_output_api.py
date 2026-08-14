@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -122,6 +123,52 @@ def test_event_stream_replays_after_last_event_id(
         "videoRef": None,
         "correlationId": "m_1",
     }
+
+
+def test_event_stream_waits_for_output_ready_persisted_after_subscription(
+    client: TestClient,
+    headers: dict[str, str],
+    store: PocRunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catch an SSE response closing after replay before its worker publishes output."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    subscribed = threading.Event()
+    original = store.generation_events
+
+    def watched_events(*args, **kwargs):
+        subscribed.set()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(store, "generation_events", watched_events)
+    response: dict[str, object] = {}
+
+    def subscribe() -> None:
+        response["value"] = client.get("/v1/runs/run_1/events", headers=headers)
+
+    thread = threading.Thread(target=subscribe)
+    thread.start()
+    assert subscribed.wait(timeout=1)
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("segment_1", "반가워요."),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    body = response["value"].text
+    assert "event: accepted" in body
+    assert "event: output_ready" in body
 
 
 def test_finalize_is_rejected_until_turn_output_is_ready(

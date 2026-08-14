@@ -17,6 +17,7 @@ Persistence is chosen by `RQC_DATABASE_URL`:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import os
@@ -841,8 +842,9 @@ def send_message(
     summary="비동기 대화 출력 이벤트 재생",
     description="현재 사용자의 durable generation event를 Last-Event-ID 다음부터 SSE로 재생한다.",
 )
-def generation_events(
+async def generation_events(
     run_id: str,
+    request: Request,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
@@ -877,20 +879,40 @@ def generation_events(
                 }
             },
         ) from exc
-    return StreamingResponse(
-        (
-            _encode_sse(
-                event.event_type,
-                {
-                    "generationJobId": event.job_id,
-                    "runId": event.run_id,
-                    "turnNo": event.turn_no,
-                    **dict(event.payload),
-                },
-                event_id=str(event.event_id),
+    async def stream():
+        nonlocal cursor
+        pending = events
+        last_keepalive = asyncio.get_running_loop().time()
+        while True:
+            for event in pending:
+                cursor = event.event_id
+                yield _encode_sse(
+                    event.event_type,
+                    {
+                        "generationJobId": event.job_id,
+                        "runId": event.run_id,
+                        "turnNo": event.turn_no,
+                        **dict(event.payload),
+                    },
+                    event_id=str(event.event_id),
+                )
+                if event.event_type in {"output_ready", "failed"}:
+                    return
+            if await request.is_disconnected():
+                return
+            now = asyncio.get_running_loop().time()
+            if now - last_keepalive >= 10:
+                yield ": keepalive\n\n"
+                last_keepalive = now
+            await asyncio.sleep(0.25)
+            pending = _store.generation_events(
+                run_id,
+                user_id=_resolve_user(x_user_id),
+                after_event_id=cursor,
             )
-            for event in events
-        ),
+
+    return StreamingResponse(
+        stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

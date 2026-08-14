@@ -761,6 +761,15 @@ class InMemorySplitRunRepository:
                 job.lease_expires_at = now + lease_seconds
             return tuple(self._generation_job(job) for job in claimed)
 
+    def renew_generation_lease(
+        self, job_id: str, *, claim_attempt: int, lease_seconds: float
+    ) -> GenerationJob:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            self._require_active_generation_claim(job, claim_attempt)
+            job.lease_expires_at = self._clock() + lease_seconds
+            return self._generation_job(job)
+
     def project_generation_text(
         self,
         job_id: str,

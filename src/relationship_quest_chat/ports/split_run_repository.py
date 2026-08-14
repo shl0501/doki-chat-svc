@@ -157,6 +157,9 @@ class SplitRunRepository(Protocol):
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[GenerationJob, ...]: ...
+    def renew_generation_lease(
+        self, job_id: str, *, claim_attempt: int, lease_seconds: float
+    ) -> GenerationJob: ...
     def complete_generation(
         self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
     ) -> TurnOutputEvent: ...

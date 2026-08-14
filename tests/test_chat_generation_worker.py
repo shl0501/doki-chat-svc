@@ -115,6 +115,47 @@ class CountingText:
         )
 
 
+class StaleTerminalRepository:
+    """Delegates normal work but fences its first terminal write like a reclaimed lease."""
+
+    def __init__(self, inner: InMemorySplitRunRepository) -> None:
+        self._inner = inner
+        self.complete_calls = 0
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def complete_generation(self, *args, **kwargs):
+        self.complete_calls += 1
+        raise SplitRepositoryError("stale generation claim: reclaimed")
+
+
+class LeaseRecordingRepository:
+    def __init__(self, inner: InMemorySplitRunRepository) -> None:
+        self._inner = inner
+        self.renewals: list[tuple[str, int, float]] = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def renew_generation_lease(self, job_id: str, *, claim_attempt: int, lease_seconds: float):
+        self.renewals.append((job_id, claim_attempt, lease_seconds))
+        return self._inner.renew_generation_lease(
+            job_id, claim_attempt=claim_attempt, lease_seconds=lease_seconds
+        )
+
+
+class FlakyText:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("temporary provider failure")
+        return (TextSegment("segment-0", "재시도 성공."),)
+
+
 def _repository_with_job() -> InMemorySplitRunRepository:
     repository = InMemorySplitRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
@@ -190,6 +231,46 @@ def test_worker_marks_job_failed_after_capped_text_retries() -> None:
     failed = repository.generation_events_after("run_1", after_event_id=0)[-1]
     assert failed.event_type == "failed"
     assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
+
+
+def test_worker_renews_the_claim_before_each_provider_retry() -> None:
+    """Catch provider retries outliving a lease without extending its fence."""
+    inner = _repository_with_job()
+    repository = LeaseRecordingRepository(inner)
+    text = FlakyText()
+
+    GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=2,
+        lease_seconds=30,
+    ).run_once()
+
+    assert text.calls == 2
+    # Text attempts, TTS, and media each renew the same fenced claim.
+    assert len(repository.renewals) >= 4
+    assert {attempt for _, attempt, _ in repository.renewals} == {1}
+
+
+def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch a fenced completion escaping run_once instead of being logged and ignored."""
+    first = _repository_with_job()
+    repository = StaleTerminalRepository(first)
+
+    processed = GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.",)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+    ).run_once()
+
+    assert processed == 1
+    assert repository.complete_calls == 1
+    assert "stale generation claim" in caplog.text
 
 
 def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready_output() -> None:
