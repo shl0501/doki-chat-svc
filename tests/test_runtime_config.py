@@ -112,3 +112,27 @@ def test_parser_rejects_non_positive_pool_values(
 
     with pytest.raises(SettingsError, match="RQC_DB_POOL_SIZE"):
         RuntimeSettings.from_env()
+
+
+def test_generation_max_in_flight_defaults_to_32(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RQC_GENERATION_MAX_IN_FLIGHT", raising=False)
+    assert RuntimeSettings.from_env().generation_max_in_flight == 32
+
+
+def test_validate_generation_rejects_a_pool_smaller_than_k_plus_two(
+    monkeypatch: pytest.MonkeyPatch, production_env: None
+) -> None:
+    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "32")
+    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
+    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
+    with pytest.raises(SettingsError, match="RQC_GENERATION_MAX_IN_FLIGHT"):
+        RuntimeSettings.from_env().validate_generation()
+
+
+def test_validate_worker_does_not_apply_the_generation_pool_rule(
+    monkeypatch: pytest.MonkeyPatch, production_env: None
+) -> None:
+    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "32")
+    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
+    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
+    RuntimeSettings.from_env().validate_worker()

@@ -83,6 +83,7 @@ class RuntimeSettings:
     worker_lease_seconds: float
     worker_max_attempts: int
     worker_backoff_base_seconds: float
+    generation_max_in_flight: int
     cors_origins: tuple[str, ...]
 
     @classmethod
@@ -120,6 +121,7 @@ class RuntimeSettings:
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
+            generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 32),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),
@@ -160,6 +162,15 @@ class RuntimeSettings:
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
+            )
+
+    def validate_generation(self) -> None:
+        self.validate_worker()
+        minimum = self.generation_max_in_flight + 2
+        if self.db_pool_size + self.db_max_overflow < minimum:
+            raise SettingsError(
+                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
+                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
 
     def validate_job(self, role: DatabaseRole) -> None:
