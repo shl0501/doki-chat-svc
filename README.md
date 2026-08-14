@@ -1,19 +1,19 @@
 # Relationship Quest Chat
 
-Platform API 뒤에서 도는 **내부 chat-svc**입니다. 챕터형 캐릭터 대화의 대사·관계 정산·턴
-출력을 조립합니다. 브라우저 공개 API가 아닙니다.
+브라우저가 부르는 API가 아니다. Platform이 OAuth를 끝낸 뒤 뒤에서 도는
+**내부 chat-svc**다. 챕터 대화의 대사, 관계 정산, 턴 출력을 여기서 조립한다.
 
-일반 턴은 빠른 dialogue writer가 캐릭터 대사만 만들고, assessor가 관계·topic·blocker
-evidence를 비동기로 쌓습니다. 사용자는 원하는 시점에 `/finalize`로 챕터를 닫습니다.
-정산은 결정론적이고, final writer는 엔진이 고정한 act만 문장으로 씁니다. 15턴까지
-제안이 없으면 캐릭터에게 제안을 강제하지 않습니다.
+일반 턴은 dialogue writer가 캐릭터 대사만 만들고, assessor가 관계·topic·blocker
+evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. 정산은 결정론이고,
+final writer는 엔진이 고정한 act를 문장으로만 쓴다. 15턴이 차도 캐릭터에게
+제안을 시키지 않는다.
 
-캐릭터 1명 = 퀘스트 1개 = 챕터 3장입니다. 슬롯은 항상 **친해지기 → 썸타기 → 고백하기**입니다.
-장소·활동만 캐릭터 것입니다. 한서윤 본명 ID는 `FIRST_MEETING_CAFE` /
-`FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`입니다. 왕다경은
+캐릭터 1명 = 퀘스트 1개 = 챕터 3장. 슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다.
+장소와 활동만 캐릭터 것이다. 한서윤 본명 ID는 `FIRST_MEETING_CAFE` /
+`FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`. 왕다경은
 `WANG_FIRST_MEETING_NIGHT_STORE` / `WANG_FIRST_DATE_PHOTO_BOOTH` /
-`WANG_SOME_DATE_POJANG`입니다. split runtime이 서빙 경로입니다. Golden v1~v4와
-결합형 writer는 역사 회귀 자료이며 현재 제품 동작을 정의하지 않습니다.
+`WANG_SOME_DATE_POJANG`. 서빙 경로는 split runtime이다. Golden v1~v4와
+결합형 writer는 회귀 자료일 뿐, 지금 제품 동작이 아니다.
 
 ## 타 팀이 먼저 볼 문서
 
@@ -21,15 +21,17 @@ evidence를 비동기로 쌓습니다. 사용자는 원하는 시점에 `/finali
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/) | 다섯 역할, migrate → publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 다섯 역할, migrate → publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
-HTML 뷰: [`docs/deployment/chat-svc-internal-api.html`](docs/deployment/chat-svc-internal-api.html). 어긋나면 **md가 정본**입니다.
+HTML: [`docs/deployment/chat-svc-internal-api.html`](docs/deployment/chat-svc-internal-api.html),
+스키마 [`chat-svc-schema.html`](docs/deployment/chat-svc-schema.html). 어긋나면 **md가 정본**이다.
+api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-한 이미지, 다섯 역할. 운영에서는 같은 digest를 씁니다.
+이미지 하나, 역할 다섯. 운영에서는 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
@@ -39,18 +41,19 @@ HTML 뷰: [`docs/deployment/chat-svc-internal-api.html`](docs/deployment/chat-sv
 | assessment-worker | `relationship-quest-chat-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 스트림 → 문장 TTS → 턴 media → durable events |
 
-운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host port를
-열지 않습니다. 로컬 DB/포트는 `compose.local.yaml`에만 있습니다.
+운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
+port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
 
-동시 생성은 `replica × K`입니다. 기본 K=8, 권장 generation replica=2 → 큐 없이 받을 턴은
-약 16. K를 올리려면 DB 풀(`≥ K+2`)과 generation 상자(기본 2 CPU / 1G)를 같이 올립니다.
+동시 생성은 `replica × K`다. 기본 K=8, 권장 generation replica=2면 큐 없이 받을
+턴은 약 16. K를 올리려면 DB 풀(`≥ K+2`)과 generation 상자(기본 2 CPU / 1G)를
+같이 올린다.
 
 ## Platform 계약
 
-`/v1/*`는 Platform이 OAuth를 끝낸 뒤 호출합니다. 브라우저 토큰을 받지 않습니다.
+`/v1/*`는 Platform이 OAuth를 끝낸 뒤 호출한다. 브라우저 토큰은 받지 않는다.
 
 필수 헤더: `X-User-Id`, `X-RQC-Internal-Token`. 세션 POST는 `Idempotency-Key`.
-SSE replay는 `Last-Event-ID`. `/live` `/ready` `/health`는 프로브 전용, 인증 우회.
+SSE replay는 `Last-Event-ID`. `/live` `/ready` `/health`는 프로브라 인증을 우회한다.
 
 ```text
 GET  /v1/characters/{characterId}
@@ -63,22 +66,21 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 ```
 
 - 챕터 선택(카드 3장): `GET /v1/characters/{characterId}`의 `chapters[].goal`.
-  전체 `GET /v1/characters`는 남지만 챕터 선택 계약이 아니다.
+  전체 `GET /v1/characters`는 남아 있으나 챕터 선택 계약이 아니다.
 - 세션 안 목표: `chapter.goalSummary` (같은 문구, 다른 이름). journey는 잠금·진행만.
 - 새 run `messages[0]`: `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
-  `turn.used`는 0. 카탈로그에는 오프닝이 없음.
-- `POST /messages`는 **항상 JSON 202**입니다. 그 POST에 `Accept: text/event-stream`을 붙이지 않습니다.
+  `turn.used`는 0. 카탈로그에는 오프닝이 없다.
+- `POST /messages`는 **항상 JSON 202**다. 그 POST에 `Accept: text/event-stream`을 붙이지 않는다.
 - `clientMessageId`는 필수(없으면 422). 202 `status`는 `GENERATING | READY | FAILED`.
-  같은 키 재요청은 같은 job의 **현재** 공개 상태입니다.
+  같은 키 재요청은 같은 job의 **현재** 공개 상태다.
 - SSE: `accepted` → `sentence*` → `audio*` → `video` → `output_ready` | `failed`.
-  프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush합니다.
-- 이미 `output_ready`/`failed`를 봤으면 재구독하지 말고 `GET /run`으로 맞춥니다.
-- `/finalize`만 동기입니다. 긴 타임아웃은 finalize와 `GET /events`에만 둡니다.
-- **일반 채팅으로 챕터는 안 끝납니다.** `POST /messages`에 신청·고백·애프터
-  같은 종료 대사를 쳐도 dialogue writer는 받아 줍니다. 정산은 안 타고 다음
-  일반 턴으로 이어집니다. `/finalize`를 들이기 전에는 자유 텍스트 라우터가
-  명시 패턴을 정산으로 넘겼습니다. 지금은 끝내려면 `POST /finalize`를 쳐야
-  합니다. 앱 종료 CTA는 여기로 보내세요.
+  프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush한다.
+- `output_ready`/`failed`를 이미 봤으면 재구독하지 말고 `GET /run`으로 맞춘다.
+- `/finalize`만 동기다. 긴 타임아웃은 finalize와 `GET /events`에만 둔다.
+- **일반 채팅으로 챕터는 안 끝난다.** `POST /messages`에 신청·고백·애프터를 쳐도
+  writer는 일반 턴으로 받아 준다. 정산은 타지 않는다. `/finalize` 이전에는
+  자유 텍스트 라우터가 명시 패턴을 정산으로 넘겼다. 지금은 `POST /finalize`를
+  쳐야 끝난다. 앱 종료 CTA는 여기로 보낸다.
 
 로컬 스모크(헤더와 토큰은 환경에 맞게):
 
@@ -110,17 +112,16 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
   localhost:8010/v1/runs/$RUN_ID/finalize
 ```
 
-`meetingContext`는 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이고 챕터 1만 의미가 있습니다.
-`BLIND_DATE`는 400입니다.
+`meetingContext`는 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이고 의미가 있는 장은
+챕터 1뿐이다. `BLIND_DATE`는 400이다.
 
 ## 배포 판정 (2026-08-15)
 
-**제품 오픈은 아직 아닙니다.** 내부 canary·플랫폼 연동 시험은 파이프라인과 계약이
-갖춰진 상태입니다. 빈 Postgres만 있으면 migrate → publish → `/ready`로 올릴 수
-있습니다.
+**제품 오픈은 아직 아니다.** 내부 canary와 플랫폼 연동 시험은 파이프라인과 계약이
+갖춰진 상태다. 빈 Postgres만 있으면 migrate → publish → `/ready`로 올린다.
 
-한 줄: 스키마·콘텐츠 투영·내부 API·용량 상자는 배포 가능한 골격입니다. 안전·관측·
-TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 오픈 조건이 아닙니다.
+한 줄: 스키마·콘텐츠 투영·내부 API·용량 상자는 배포 가능한 골격이다. 안전·관측·
+TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 오픈 조건이 아니다.
 
 ### 파이프라인이 하는 일 (됨)
 
@@ -135,8 +136,8 @@ TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 �
 | 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
 | 롤백 runbook | digest 고정, PITR, 중단 기준 |
 
-한 사람 로컬 DB에 찍은 publish는 운영 DB에 안 갑니다. 운영은 **그 환경의
-migrate + publish**가 같은 일을 합니다.
+한 사람 로컬 DB에 찍은 publish는 운영 DB로 가지 않는다. 운영은 **그 환경의
+migrate + publish**가 같은 일을 한다.
 
 ### 지금 올릴 수 있는 제품 표면
 
@@ -147,7 +148,7 @@ migrate + publish**가 같은 일을 합니다.
 - 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
 - run pin: publish해도 진행 중 대화는 안 바뀜
 
-플랫폼이 헤더만 맞추면 카탈로그·세션·턴 접수는 시험할 수 있습니다.
+플랫폼이 헤더만 맞추면 카탈로그·세션·턴 접수는 시험할 수 있다.
 
 ### 운영 오픈을 막는 것
 
@@ -187,9 +188,10 @@ canary 한 줄: 같은 digest로 migrate → publish → `/ready` → 왕다경
 
 ## TTS·media 시임
 
-앱 계약은 SSE의 `audioRef` / `videoRef`입니다. **스킴은 아직 고정하지 않았습니다**
-(opaque). 지금은 워커 스텁이 `local-audio://…`, `local-video://…`를 넣습니다. 플랫폼은 이
-문자열을 재생 URL로 앱에 흘리지 마세요. 붙이기 전에 ref 형식만 한 줄로 합의하면 됩니다.
+앱 계약은 SSE의 `audioRef` / `videoRef`다. **스킴은 아직 고정하지 않았다**
+(opaque). 지금은 워커 스텁이 `local-audio://…`, `local-video://…`를 넣는다.
+플랫폼은 이 문자열을 재생 URL로 앱에 흘리지 않는다. 붙이기 전에 ref 형식만
+한 줄로 합의하면 된다.
 
 generation-worker가 호출하는 포트(`src/relationship_quest_chat/ports/turn_output.py`):
 
@@ -198,19 +200,19 @@ TtsClient.synthesize(segment_id, text) -> audio_ref
 MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 ```
 
-- TTS는 **문장 단위**. media는 **턴 전체 확정 대사**. media는 모든 오디오를 기다리지 않습니다.
-- 워커는 동기 클라이언트를 `to_thread`로 돌립니다. 실패 시 TTS는 `audioRef: null`(텍스트
+- TTS는 **문장 단위**. media는 **턴 전체 확정 대사**. media는 모든 오디오를 기다리지 않는다.
+- 워커는 동기 클라이언트를 `to_thread`로 돌린다. 실패 시 TTS는 `audioRef: null`(텍스트
   fallback), media는 `videoRef: null` + `presetRef`.
-- 갈아끼우는 위치는 `chat_generation_worker/__main__.py`의 `_LocalTts` / `_LocalMedia`입니다.
-  HTTP 공개 API·정산·assessor는 바꾸지 않습니다.
-- 챕터 오프닝(`turnNo: 0`)과 `/finalize` 대사는 이 TTS 파이프를 타지 않습니다.
+- 갈아끼우는 위치는 `chat_generation_worker/__main__.py`의 `_LocalTts` / `_LocalMedia`다.
+  HTTP 공개 API·정산·assessor는 바꾸지 않는다.
+- 챕터 오프닝(`turnNo: 0`)과 `/finalize` 대사는 이 TTS 파이프를 타지 않는다.
 
 ## 클론 후 셋업
 
-왕다경·한서윤 팩은 git `data/`에 있습니다. 클론하면 파일이 옵니다. JSON을 다시
-손으로 넣지 않습니다. **남의 빈 Postgres에는 자동으로 안 올라갑니다.** 그 DB에
-`publish`를 한 번 해야 합니다. 같은 원격 DB를 같이 쓰면 누가 한 번 발행한 뒤에는
-다시 안 해도 됩니다. 각자 로컬 Postgres면 각자 publish입니다.
+왕다경·한서윤 팩은 git `data/`에 있다. 클론하면 파일이 온다. JSON을 다시 손으로
+넣지 않는다. **남의 빈 Postgres에는 자동으로 안 올라간다.** 그 DB에 `publish`를
+한 번 해야 한다. 같은 원격 DB를 같이 쓰면 누가 한 번 발행한 뒤에는 다시 안 해도
+된다. 각자 로컬 Postgres면 각자 publish다.
 
 ### 도커 없이 (파일 콘텐츠)
 
@@ -222,10 +224,10 @@ uv run pytest -q
 uv run ruff check .
 ```
 
-`RQC_DATABASE_URL`이 없으면 API는 `data/`를 직접 읽고 run은 메모리입니다. publish는
-필요 없습니다. 재시작하면 run이 사라집니다. 실제 대사는 provider 키
-(`GEMINI_API_KEY` 등)가 필요합니다. 기본 스위트는 도커 없이 통과합니다. DB 게이트는
-marker `pg`이고 URL이 없으면 skip합니다.
+`RQC_DATABASE_URL`이 없으면 API는 `data/`를 직접 읽고 run은 메모리다. publish는
+필요 없다. 재시작하면 run이 사라진다. 실제 대사는 provider 키
+(`GEMINI_API_KEY` 등)가 필요하다. 기본 스위트는 도커 없이 통과한다. DB 게이트는
+marker `pg`이고 URL이 없으면 skip한다.
 
 ### DB처럼 (로컬 Postgres)
 
@@ -237,7 +239,7 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
 ```
 
-운영과 같이 enqueue면 워커 두 개가 필요합니다.
+운영과 같이 enqueue면 워커 두 개가 필요하다.
 
 ```bash
 export RQC_ASSESSMENT_MODE=enqueue
@@ -247,13 +249,13 @@ uv run relationship-quest-chat-worker
 uv run relationship-quest-generation-worker
 ```
 
-워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`입니다. enqueue인데 DB가 없으면
-기동을 거부합니다(인라인으로 조용히 강등하지 않음).
+워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
+기동을 거부한다(인라인으로 조용히 강등하지 않음).
 
-URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL입니다. `publish`는 git `data/`
-전체를 투영합니다. 왕다경만 따로 INSERT하지 않습니다. 이미 발행된 revision 본문을
-고치면 전체 중단합니다. 내용을 바꾸려면 새 revision을 만듭니다. 반영은 카탈로그와
-**이후 새 run**입니다. 진행 중 run은 생성 때 pin을 유지합니다.
+URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 git `data/`
+전체를 투영한다. 왕다경만 따로 INSERT하지 않는다. 이미 발행된 revision 본문을
+고치면 전체 중단한다. 내용을 바꾸려면 새 revision을 만든다. 반영은 카탈로그와
+**이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -262,20 +264,20 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 ./scripts/chat_compose_smoke.sh
 ```
 
-운영 compose는 `migrate` → `publish && verify` → API/워커 순입니다. 이미지에 `data/`가
-들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없습니다.
+운영 compose는 `migrate` → `publish && verify` → API/워커 순이다. 이미지에 `data/`가
+들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
 
 ## 콘텐츠
 
-저작 정본은 git `data/`입니다. 팩은 페르소나 1 + 프로필 3 + 챕터 정의/에셋 3 + quest입니다.
-슬롯 이름과 `chapterId`는 캐릭터 소유이며 전 카탈로그에서 유일해야 합니다. 한서윤
-카페/뮤지컬 ID를 신캐에 재사용하지 않습니다. 서버 재시작 없이 `publish`하면 카탈로그와
-이후 새 run에 반영됩니다.
+저작 정본은 git `data/`다. 팩은 페르소나 1 + 프로필 3 + 챕터 정의/에셋 3 + quest다.
+슬롯 이름과 `chapterId`는 캐릭터 소유이며 전 카탈로그에서 유일해야 한다. 한서윤
+카페/뮤지컬 ID를 신캐에 재사용하지 않는다. 서버 재시작 없이 `publish`하면 카탈로그와
+이후 새 run에 반영된다.
 
 ## 프론트 (POC)
 
-`apps/poc-web`은 챕터 카드를 `GET /v1/characters/{characterId}`에서 받습니다.
-게이트는 `npm run build`입니다.
+`apps/poc-web`은 챕터 카드를 `GET /v1/characters/{characterId}`에서 받는다.
+게이트는 `npm run build`다.
 
 ```bash
 cd apps/poc-web
@@ -284,16 +286,16 @@ npm run build
 VITE_API_BASE_URL=http://127.0.0.1:8010 npm run dev
 ```
 
-운영에서 API는 `RQC_CORS_ORIGINS`가 없거나 `*`이면 기동을 거부합니다. 로컬 기본은
-`http://127.0.0.1:5173,http://localhost:5173`입니다.
+운영에서 API는 `RQC_CORS_ORIGINS`가 없거나 `*`이면 기동을 거부한다. 로컬 기본은
+`http://127.0.0.1:5173,http://localhost:5173`이다.
 
-POC의 `sendMessageStream`은 옛 POST SSE를 아직 탑니다. 현행 계약은 202 + `GET /events`입니다.
-새 연동은 POC가 아니라 내부 API md를 구현하세요.
+POC의 `sendMessageStream`은 옛 POST SSE를 아직 탄다. 현행 계약은 202 + `GET /events`다.
+새 연동은 POC가 아니라 내부 API md를 구현한다.
 
 ## 평가
 
-현재 제품 검증은 split Golden입니다. 명령은 기본 dry-run이고 `--execute`와 provider 키가
-있어야 실호출합니다.
+현재 제품 검증은 split Golden이다. 명령은 기본 dry-run이고 `--execute`와 provider 키가
+있어야 실호출한다.
 
 ```bash
 relationship-quest-eval validate-split-chapter-dataset \
@@ -304,8 +306,8 @@ relationship-quest-eval run-split-chapter-live \
   --scenario-id split_arranged_early_proposal_hold_07
 ```
 
-결합형 Golden v1~v4, `run-chapter-live`, 옛 Langfuse bundle 동기화는 회귀 자료입니다.
-신규 제품 경로의 동작이나 배포 게이트가 아닙니다. 평가 운영은
+결합형 Golden v1~v4, `run-chapter-live`, 옛 Langfuse bundle 동기화는 회귀 자료다.
+신규 제품 경로의 동작이나 배포 게이트가 아니다. 평가 운영은
 [`docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`](docs/evaluations/evaluation-criteria-and-langfuse-runbook.md).
 
 ## 그 외 문서
@@ -314,3 +316,4 @@ relationship-quest-eval run-split-chapter-live \
 - split SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md`
 - 챕터 계약 일반화: `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md`
 - SDD 인덱스: `docs/specs/core-development-sdd-index.md`
+- DB 스키마 이유: `docs/deployment/chat-svc-schema.md` (HTML: `docs/deployment/chat-svc-schema.html`)

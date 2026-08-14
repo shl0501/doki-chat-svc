@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>chat-svc 스키마 해설 · 왜 JSON 문서인가</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #e4eaee;
+      --sheet: #f6f8fa;
+      --ink: #182028;
+      --muted: #5a6670;
+      --line: #c5ced6;
+      --doc: #1f5f78;
+      --doc-soft: #d5e8ef;
+      --run: #a34b1a;
+      --run-soft: #f3e0d2;
+      --seal: #0d6b62;
+      --seal-soft: #d4ece8;
+      --reject: #8f2a3a;
+      --reject-soft: #f6e4e6;
+      --code: #e8eef2;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse 80% 40% at 100% -10%, #d5e3ea 0%, transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Instrument Sans", "Apple SD Gothic Neo", sans-serif;
+      font-size: 16.5px;
+      line-height: 1.65;
+    }
+    .shell {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 880px);
+      gap: 0 48px;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px 88px;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      height: 100vh;
+      padding: 28px 18px 28px 0;
+      border-right: 1px solid var(--line);
+      overflow: auto;
+    }
+    .doc-id {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--doc);
+      margin: 0 0 6px;
+    }
+    .aside-src {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 0 0 22px;
+      line-height: 1.4;
+    }
+    .aside-src a { color: var(--doc); }
+    aside nav a {
+      display: block;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.3;
+      padding: 6px 0 6px 10px;
+      border-left: 2px solid transparent;
+    }
+    aside nav a:hover,
+    aside nav a:focus-visible { color: var(--ink); outline: none; }
+    aside nav a.is-on {
+      color: var(--doc);
+      border-left-color: var(--doc);
+      font-weight: 600;
+    }
+    aside .group {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #87939c;
+      margin: 16px 0 4px;
+      padding-left: 10px;
+    }
+    main { padding: 36px 0 0; min-width: 0; }
+    h1 {
+      font-size: clamp(1.7rem, 3.4vw, 2.35rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.15;
+      margin: 0 0 12px;
+    }
+    .lede { color: var(--muted); max-width: 62ch; margin: 0 0 20px; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 28px;
+    }
+    .chip {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      border: 1px solid var(--line);
+      background: var(--sheet);
+      padding: 3px 9px;
+    }
+    h2 {
+      font-size: 1.28rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 3rem 0 0.7rem;
+      scroll-margin-top: 18px;
+    }
+    h3 {
+      font-size: 1.02rem;
+      font-weight: 650;
+      margin: 1.6rem 0 0.45rem;
+    }
+    p { max-width: 68ch; margin: 0 0 0.85rem; }
+    a { color: var(--doc); }
+    code {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 0.82em;
+      background: var(--code);
+      padding: 0.06em 0.28em;
+    }
+    pre {
+      overflow: auto;
+      margin: 12px 0 18px;
+      padding: 14px 16px;
+      background: #1b232c;
+      color: #e7eef3;
+      font: 12.5px/1.5 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0 22px; font-size: 14.5px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 9px 8px; text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-weight: 650; font-size: 12.5px; }
+    .callout {
+      border-left: 4px solid var(--doc);
+      background: var(--doc-soft);
+      padding: 12px 14px;
+      margin: 16px 0 22px;
+      max-width: 70ch;
+    }
+    .callout.seal { border-left-color: var(--seal); background: var(--seal-soft); }
+    .callout.reject { border-left-color: var(--reject); background: var(--reject-soft); }
+    .callout strong { display: block; margin-bottom: 4px; }
+
+    /* Signature: two sealed lanes */
+    .lanes {
+      display: grid;
+      grid-template-columns: 1fr 18px 1fr;
+      gap: 0;
+      margin: 8px 0 28px;
+      border: 1px solid var(--line);
+      background: var(--sheet);
+    }
+    .lane { padding: 16px 16px 18px; }
+    .lane.doc { background: linear-gradient(180deg, #eef6f8 0%, var(--sheet) 70%); }
+    .lane.run { background: linear-gradient(180deg, #f8eee6 0%, var(--sheet) 70%); }
+    .lane .k {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 6px;
+    }
+    .lane h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .lane.doc h3 { color: var(--doc); }
+    .lane.run h3 { color: var(--run); }
+    .lane ul { margin: 0; padding-left: 1.1em; font-size: 14px; }
+    .pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background:
+        repeating-linear-gradient(
+          180deg,
+          transparent,
+          transparent 7px,
+          var(--line) 7px,
+          var(--line) 8px
+        );
+      position: relative;
+    }
+    .pin span {
+      position: relative;
+      z-index: 1;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      background: var(--seal);
+      color: #f4fffc;
+      padding: 10px 5px;
+    }
+
+    .pack {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin: 12px 0 22px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      background: var(--sheet);
+      padding: 10px 10px 12px;
+      min-height: 108px;
+    }
+    .card .n {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 20px;
+      font-weight: 500;
+      color: var(--doc);
+      line-height: 1;
+    }
+    .card .t {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      margin: 6px 0 4px;
+    }
+    .card p { font-size: 12.5px; color: var(--muted); margin: 0; max-width: none; }
+
+    .reject-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 10px 0 20px;
+    }
+    .reject-box {
+      border: 1px dashed var(--reject);
+      background: var(--reject-soft);
+      padding: 12px 14px;
+      position: relative;
+    }
+    .reject-box::after {
+      content: "거절";
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: var(--reject);
+      border: 1px solid var(--reject);
+      padding: 1px 6px;
+      transform: rotate(8deg);
+    }
+    .ok-box {
+      border: 1px solid var(--seal);
+      background: var(--seal-soft);
+      padding: 12px 14px;
+    }
+    .ok-box .k, .reject-box .k {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin: 0 0 6px;
+    }
+    .ok-box pre, .reject-box pre {
+      margin: 8px 0 0;
+      background: #24181a;
+    }
+    .ok-box pre { background: #152422; }
+
+    .five {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0 22px;
+    }
+    .five article {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--sheet);
+      border: 1px solid var(--line);
+    }
+    .five .num {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      color: var(--doc);
+      font-weight: 500;
+    }
+    .five h3 { margin: 0 0 3px; font-size: 0.98rem; }
+    .five p { margin: 0; font-size: 14.5px; max-width: none; }
+
+    .loop {
+      display: grid;
+      grid-template-columns: 1.1fr 28px 1fr 28px 0.9fr;
+      align-items: stretch;
+      margin: 12px 0 22px;
+      min-height: 132px;
+    }
+    .loop .box {
+      border: 1px solid var(--line);
+      background: var(--sheet);
+      padding: 12px;
+    }
+    .loop .box h3 { margin: 0 0 8px; font-size: 0.92rem; }
+    .loop .tag {
+      display: inline-block;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      padding: 2px 7px;
+      margin: 0 4px 4px 0;
+      background: var(--doc-soft);
+      color: var(--doc);
+    }
+    .loop .tag.off { background: #eceff1; color: #8a949c; text-decoration: line-through; }
+    .loop .arr {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 18px;
+    }
+    .loop .prompt { background: #1b232c; color: #dce8ee; border-color: #1b232c; }
+    .loop .prompt h3 { color: #9fd4c8; }
+    .loop .prompt p { color: #c5d2d9; font-size: 13px; }
+
+    .rules {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0 22px;
+    }
+    .rules article {
+      border: 1px solid var(--line);
+      background: var(--sheet);
+      padding: 12px 14px;
+    }
+    .rules h3 { margin: 0 0 6px; }
+
+    .who {
+      display: grid;
+      gap: 0;
+      border: 1px solid var(--line);
+      margin: 12px 0 22px;
+    }
+    .who div {
+      display: grid;
+      grid-template-columns: 168px 1fr;
+      gap: 12px;
+      padding: 11px 14px;
+      border-top: 1px solid var(--line);
+    }
+    .who div:first-child { border-top: 0; }
+    .who .who-k {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+      color: var(--run);
+      padding-top: 2px;
+    }
+
+    .tbl-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 10px 0 20px;
+    }
+    .tbl {
+      border: 1px solid var(--line);
+      background: var(--sheet);
+      padding: 12px 13px;
+    }
+    .tbl .sch {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .tbl.doc .sch { color: var(--doc); }
+    .tbl.run .sch { color: var(--run); }
+    .tbl h3 {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 13px;
+      margin: 3px 0 6px;
+    }
+    .tbl p { font-size: 13.5px; margin: 0; max-width: none; }
+
+    .states {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12.5px;
+      background: var(--sheet);
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      margin: 8px 0 16px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 860px) {
+      .shell { display: block; padding: 20px 16px 64px; }
+      aside { position: static; height: auto; border: 0; padding: 0 0 18px; }
+      aside nav { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+      aside nav a { border: 0; padding: 4px 0; }
+      aside .group { display: none; }
+      .lanes, .reject-grid, .rules, .tbl-grid, .pack { grid-template-columns: 1fr; }
+      .lanes { grid-template-columns: 1fr; }
+      .pin { min-height: 28px; flex-direction: row; background: none; border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); }
+      .pin span { writing-mode: horizontal-tb; transform: none; }
+      .loop { grid-template-columns: 1fr; }
+      .loop .arr { transform: rotate(90deg); height: 24px; }
+      .who div { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <p class="doc-id">CHAT-SVC · SCHEMA RATIONALE</p>
+      <p class="aside-src">정본은 <a href="chat-svc-schema.md">md</a>예요. Alembic head는 <code>0010</code>.</p>
+      <nav>
+        <div class="group">Thesis</div>
+        <a href="#thesis">한 줄</a>
+        <a href="#json">왜 JSON인가</a>
+        <a href="#reject">거절 다섯</a>
+        <a href="#pack">문서 묶음</a>
+        <a href="#loops">루프 JOIN</a>
+        <a href="#admin">어드민 경계</a>
+        <div class="group">Shape</div>
+        <a href="#split">두 스키마</a>
+        <a href="#rules">반복 규칙</a>
+        <a href="#who">누가 쓰나</a>
+        <div class="group">Catalog</div>
+        <a href="#content">content.*</a>
+        <a href="#runtime">runtime.*</a>
+        <a href="#deviations">편차 D0–D7</a>
+        <a href="#absent">없는 것</a>
+      </nav>
+    </aside>
+
+    <main>
+      <p class="doc-id">INTERNAL DEVELOPER MANUAL</p>
+      <h1>칸 고치는 CMS 아니에요.<br />문서 발행하는 저장소예요.</h1>
+      <p class="lede">
+        페르소나를 컬럼으로 쪼개 두지 않아요. 저작물은 봉인한 JSON이고,
+        유저가 한 말·엔진이 실제로 적용한 사건만 관계형으로 남깁니다.
+        그 결정을 눈에 남기려고 이 페이지를 썼어요.
+        DDL이랑 싸우면 <code>schema.py</code> / <code>content_schema.py</code>가 이깁니다.
+      </p>
+      <div class="meta">
+        <span class="chip">head 0010_opening_dialogue</span>
+        <span class="chip">schema content + runtime</span>
+        <span class="chip">md 정본</span>
+      </div>
+
+      <div class="lanes" id="thesis">
+        <div class="lane doc">
+          <p class="k">content · 저작</p>
+          <h3>봉인한 문서</h3>
+          <ul>
+            <li>kind + revision + TEXT 본문 + hash</li>
+            <li>pointer는 “지금 이거 써”만 가리킴</li>
+            <li>publish는 이후 새 run만 건드림</li>
+          </ul>
+        </div>
+        <div class="pin" aria-hidden="true"><span>PIN</span></div>
+        <div class="lane run">
+          <p class="k">runtime · 플레이</p>
+          <h3>일어난 일의 장부</h3>
+          <ul>
+            <li>계보 → 챕터 run → 턴</li>
+            <li>장부는 고치지 않음. 쌓기만</li>
+            <li>시작할 때 pin한 revision을 끝까지 봄</li>
+          </ul>
+        </div>
+      </div>
+      <p>
+        클러스터는 하나인데 스키마는 둘이에요. 가운데 PIN이 둘을 잇습니다.
+        이미 열린 대화는 pointer를 안 봐요. 시작할 때 집어 둔 문서를 봐요.
+      </p>
+
+      <h2 id="json">왜 JSON이에요?</h2>
+      <p>
+        SQL이 익숙하면 손이 먼저 가요. 페르소나 테이블, 슬롯 컬럼, 루프 enum.
+        <strong>그거 안 했어요.</strong> 여기 저작물은 행의 속성 묶음이 아니거든요.
+        버전 붙은 문서예요.
+      </p>
+
+      <div class="reject-grid" id="reject">
+        <div class="reject-box">
+          <p class="k">유혹 · 관계형 CMS</p>
+          <pre>personas(id, job, speech, …)
+chapters(id, slot, location, …)
+loop_catalog + persona_loops
+profiles(caps, enabled_loops)</pre>
+          <p style="margin-top:10px;font-size:14px;">폼에서 UPDATE 한 줄. JOIN으로 켠 루프 뽑기. 익숙하죠. 이 제품이랑은 안 맞아요.</p>
+        </div>
+        <div class="ok-box">
+          <p class="k">채택 · 불변 문서</p>
+          <pre>content_definitions(
+  kind, revision,
+  content TEXT,
+  content_hash
+)</pre>
+          <p style="margin-top:10px;font-size:14px;">내용 바꾸려면 새 revision. 이미 찍힌 본문 고치면 publish가 통째로 멈춥니다.</p>
+        </div>
+      </div>
+
+      <div class="five">
+        <article>
+          <div class="num">01</div>
+          <div>
+            <h3>칸이 아니라 개정본</h3>
+            <p>r4에서 r5로 가는 게 컬럼 몇 개 고치는 일이 아니에요. ByStage·규범·루프 본문이 한 파일에서 같이 움직입니다. 칸만 고치면 그 금지한 제자리 수정이 됩니다.</p>
+          </div>
+        </article>
+        <article>
+          <div class="num">02</div>
+          <div>
+            <h3>필드 하나마다 마이그레이션? 그건 못 참음</h3>
+            <p>말투 한 층, 게이트 문구마다 ALTER 기다리면 콘텐츠 릴리스가 코드 배포랑 한 몸이 돼요. 새 kind는 registry 행 하나랑 parser면 됩니다.</p>
+          </div>
+        </article>
+        <article>
+          <div class="num">03</div>
+          <div>
+            <h3>DB가 그 의미를 못 봐요</h3>
+            <p>이 루프가 이 장 상한이랑 싸우는지, 터미널이랑 라우터가 짝이 맞는지. 그건 parser랑 publish가 봐요. CHECK로 옮기면 정본이 두 군데 생깁니다.</p>
+          </div>
+        </article>
+        <article>
+          <div class="num">04</div>
+          <div>
+            <h3>프롬프트랑 Golden은 바이트를 봐요</h3>
+            <p>쪼갰다 다시 붙이면 키 순서랑 공백이 날아가요. hash가 깨집니다. 그래서 본문은 TEXT. JSONB로 올려도 같은 이유로 거절했어요.</p>
+          </div>
+        </article>
+        <article>
+          <div class="num">05</div>
+          <div>
+            <h3>이미 노는 run은 현재본을 보면 안 됨</h3>
+            <p>지금 행을 UPDATE해 버리면 대화 도중에 페르소나가 바뀌어요. pin 해 두면 publish는 카탈로그랑 이후 새 run만 건드립니다.</p>
+          </div>
+        </article>
+      </div>
+
+      <h2 id="pack">kind 하나 = 문서 한 장</h2>
+      <p>캐릭터 팩은 테이블이 아니라 문서 묶음이에요. 친해지기 / 썸타기 / 고백하기는 <em>제품에서 부르는 슬롯 이름</em>이지 <code>chapters.slot</code> 컬럼이 아닙니다.</p>
+      <div class="pack">
+        <div class="card"><div class="n">1</div><div class="t">persona</div><p>이 사람은 누구인가. 루프 본문도 여기.</p></div>
+        <div class="card"><div class="n">3</div><div class="t">relationship_profile</div><p>이 장에서 얼마나 열고 어떤 루프를 켜나.</p></div>
+        <div class="card"><div class="n">3</div><div class="t">chapter_definition</div><p>7슬롯 계약. JSON 키예요. 테이블 아님.</p></div>
+        <div class="card"><div class="n">3</div><div class="t">chapter_asset</div><p>장면 사실. 장소·활동은 캐릭터 것.</p></div>
+        <div class="card"><div class="n">1</div><div class="t">quest</div><p>위 묶음이랑 순서. 배열이 선행 체인.</p></div>
+      </div>
+
+      <h2 id="loops">루프는 enum이 아니에요</h2>
+      <p>“관계형이면 켜고 끄기 쉽지 않아요?” 그 질문에 대한 답. 전역 <code>behavior_loop</code> 카탈로그는 없어요. SQL JOIN이 아니라, 세션 켤 때 두 문서를 메모리에서 붙입니다.</p>
+      <div class="loop">
+        <div class="box">
+          <h3>persona.loops</h3>
+          <span class="tag">shy_rebound</span>
+          <span class="tag">work_pride</span>
+          <span class="tag">taste_gate</span>
+          <p style="margin-top:8px;font-size:13px;color:var(--muted);">인물 고유 문장. 전역 ‘수줍음’ 칸 아님.</p>
+        </div>
+        <div class="arr" aria-hidden="true">→</div>
+        <div class="box">
+          <h3>profile.enabledLoopRefs</h3>
+          <span class="tag">work_pride</span>
+          <span class="tag">taste_gate</span>
+          <span class="tag off">shy_rebound</span>
+          <p style="margin-top:8px;font-size:13px;color:var(--muted);">이 장이 페르소나 안 id만 골라요.</p>
+        </div>
+        <div class="arr" aria-hidden="true">→</div>
+        <div class="box prompt">
+          <h3>[ENABLED_BEHAVIOR_LOOPS]</h3>
+          <p>켠 본문만 writer가 봐요. 안 켠 루프는 모델이 모릅니다.</p>
+        </div>
+      </div>
+
+      <h2 id="admin">어드민이 생겨도 칸은 미리 안 파요</h2>
+      <div class="callout">
+        <strong>경계</strong>
+        어드민은 초안이랑 폼을 자기 저장소에서 해요. <code>publish</code>가 새 revision 문서를 씁니다.
+        chat-svc는 발행된 것만 읽어요. 슬롯 컬럼을 미리 파 두면 서빙 층이 편집기를 떠안게 됩니다.
+      </div>
+
+      <h2 id="split">스키마를 둘로 가른 이유</h2>
+      <table>
+        <thead><tr><th>스키마</th><th>쓰는 역할</th><th>수명</th><th>바꾸면</th></tr></thead>
+        <tbody>
+          <tr><td><code>content</code></td><td>publish 잡</td><td>revision 불변, pointer만 이동</td><td>카탈로그와 이후 새 run</td></tr>
+          <tr><td><code>runtime</code></td><td>API · 두 워커</td><td>run 수명 + 재현</td><td>그 유저의 그 대화만</td></tr>
+        </tbody>
+      </table>
+      <p>SQLAlchemy MetaData가 따로라 <code>pg_clean</code>은 런타임만 비워요. <code>pg_content_clean</code>은 발행본을 지웁니다. pg 스위트 돌리고 나면 꼭 다시 publish 하세요.</p>
+
+      <h2 id="rules">자꾸 반복되는 규칙</h2>
+      <div class="rules">
+        <article>
+          <h3>장부는 append-only</h3>
+          <p>전사·평가 원본·세 ledger·정산·SSE 로그는 UPDATE 안 해요. 같은 키로 다른 내용이 오면 거절. 고치는 건 상태 기계랑 잡뿐입니다.</p>
+        </article>
+        <article>
+          <h3>쓰기 분할</h3>
+          <p>턴 경로는 <code>chapter_runs.state_version</code>. projector는 <code>aggregate.assessed_through_turn</code>. 서로 컬럼을 안 건드립니다.</p>
+        </article>
+        <article>
+          <h3>시계는 DB 시계</h3>
+          <p><code>now() + make_interval(secs =&gt; :n)</code>. SQLAlchemy <code>func.make_interval(secs=…)</code>는 TypeError 납니다. 그래서 <code>_db_now_plus()</code>.</p>
+        </article>
+        <article>
+          <h3>id는 text</h3>
+          <p><code>run_</code> / <code>gen_</code>를 앱이 찍어요(D0). uuid로 바꾸면 DTO·프론트가 다 움직여서 아직 안 합니다.</p>
+        </article>
+        <article>
+          <h3>본문 TEXT · 여분 JSONB</h3>
+          <p>문서 hash는 바이트 계약이에요. 장부 payload는 엔진 필드 늘 때마다 마이그레이션 나지 말라고 JSONB.</p>
+        </article>
+        <article>
+          <h3>새 kind ≠ DDL</h3>
+          <p><code>content_kinds</code> 행 + parser. 페르소나 컬럼 안 파는 이유랑 같아요.</p>
+        </article>
+      </div>
+
+      <h2 id="who">누가 어디를 쓰나</h2>
+      <div class="who">
+        <div>
+          <div class="who-k">API</div>
+          <div><code>/session</code> → playthrough·run·pins. <code>/messages</code> → generation_jobs + 202. <code>/events</code> → 이벤트 재생. <code>/finalize</code> → 제안·정산.</div>
+        </div>
+        <div>
+          <div class="who-k">generation-worker</div>
+          <div>잡 claim → TEXT_COMMITTED에 전사+평가 enqueue → TTS/media → READY/FAILED.</div>
+        </div>
+        <div>
+          <div class="who-k">assessment-worker</div>
+          <div>잡 claim → <code>turn_assessments</code> 저장 → 연속 턴만 aggregate에 project.</div>
+        </div>
+      </div>
+      <p>Kafka는 없어요. 턴 이벤트 소비자는 chat-svc 자신. 잡은 <code>SKIP LOCKED</code>로 폴링합니다.</p>
+
+      <h2 id="content">content.*</h2>
+      <div class="tbl-grid">
+        <div class="tbl doc"><p class="sch">content</p><h3>content_kinds / pointer_kinds</h3><p>이런 문서가 있다 / 현재본 pointer를 가질 수 있다. CHECK 문자열을 코드에 안 박아요.</p></div>
+        <div class="tbl doc"><p class="sch">content</p><h3>content_definitions</h3><p>봉인한 본문. hash는 sha256 hex. 발행본 고치면 publish가 통째로 멈춤. <code>schema_version</code> 컬럼 없음 — parser가 정본.</p></div>
+        <div class="tbl doc"><p class="sch">content</p><h3>content_pointers</h3><p>지금 서빙. <code>(kind, key)</code>. ACTIVE면 revision 필수, RETIRED면 NULL. 노는 run은 안 봐요.</p></div>
+        <div class="tbl doc"><p class="sch">content</p><h3>releases + head + snapshot</h3><p>publish 한 번 = release 하나. 그 순간 사진. head는 singleton=1. 체인은 previous_release_id.</p></div>
+        <div class="tbl doc"><p class="sch">content</p><h3>content_pin_slots</h3><p>같은 kind가 한 run에서 여러 역할. pin 키는 kind가 아니라 slot. 모델 config가 세 장이라서요.</p></div>
+      </div>
+
+      <h2 id="runtime">runtime.*</h2>
+      <div class="tbl-grid">
+        <div class="tbl run"><p class="sch">runtime</p><h3>quest_playthroughs</h3><p>유저×캐릭터 계보. 재도전은 여러 줄. ACTIVE는 하나. <code>content_release_id</code>가 다음 장 사진을 고정해요.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>chapter_runs</h3><p>한 챕터 실행. 오프닝은 턴이 아니라 run pin. 열린 run은 계보당 하나. 턴 CAS는 <code>state_version</code>.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>run_*_pins</h3><p>태어날 때 문서·프롬프트·모델을 고정. bundle 기본값을 추측하지 않아요. assessor만 rule-set 컬럼.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>dialogue_turns</h3><p>정본 대사. NORMAL|FINAL. <code>client_message_id</code>로 재시도. beat는 턴 속성이지 별도 테이블이 아님.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>turn_assessments</h3><p>평가 원본. PK에 assessor_version. 늦게 와도 일단 저장. 반영은 연속 projector만.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>세 장부</h3><p>엔진이 <em>적용한</em> 사건. candidate 아님. 관계 evidence는 사용자 부분문자열, 토픽은 캐릭터 대사.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>chapter_run_aggregate</h3><p>축 스냅샷. meaningful_count는 관측용 — 정산은 ledger를 다시 세요. projector CAS 권위.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>final_proposals / settlements</h3><p>닫힘이랑 신청을 갈라요. 15턴 무제안 HOLD는 settlements만 있어요.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>assessment_jobs</h3><p>평가 outbox. 잡 행만 SKIP LOCKED. 배포는 enqueue. 인라인은 POC 잔여.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>generation_jobs + events + outputs</h3><p>202의 실체. TEXT_COMMITTED 뒤에야 다음 입력. SSE 정본은 events 테이블.</p></div>
+      </div>
+
+      <p>챕터 상태, 생성 잡 상태:</p>
+      <div class="states">ACTIVE → RESOLVING → COMPLETED &nbsp;|&nbsp; PENDING → GENERATING_TEXT → TEXT_COMMITTED → PREPARING_TURN_OUTPUT → READY</div>
+      <div class="callout seal">
+        <strong>TEXT_COMMITTED가 있는 이유</strong>
+        대사는 이미 전사에 들어갔고 평가는 큐에 있는데 TTS는 아직이에요. 지금 입력을 열면 글은 두 줄, 음성은 한 줄. 활성 잡이 있으면 다른 메시지랑 <code>/finalize</code>는 409입니다.
+      </div>
+
+      <h2 id="deviations">스펙이랑 일부러 다른 곳</h2>
+      <p>초안 DDL이랑 다른 건 실수가 아니에요. 재수화하려고 뚫은 구멍입니다. 표 정본은 persistence 플랜.</p>
+      <table>
+        <thead><tr><th>#</th><th>무엇</th><th>왜</th></tr></thead>
+        <tbody>
+          <tr><td>D0</td><td>id = text</td><td>앱 발급 포맷 유지</td></tr>
+          <tr><td>D1</td><td>relationship TURN envelope</td><td>evidence 0건 턴도 레코드</td></tr>
+          <tr><td>D2</td><td>topic payload</td><td>컬럼만으로는 재구성 불가</td></tr>
+          <tr><td>D3</td><td>settlement payload</td><td>metrics·next chapter가 초안에 없음</td></tr>
+          <tr><td>D4</td><td>recent_turn_reasons 저장</td><td>decay 창을 파생에 안 걺</td></tr>
+          <tr><td>D5</td><td>beat id/candidate</td><td>BeatResolution 재구성</td></tr>
+          <tr><td>D6</td><td>objective payload</td><td>완료 사건 재구성</td></tr>
+          <tr><td>D7</td><td>claim은 잡 행만</td><td>run 행을 잠그면 barrier가 굶주림</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="absent">일부러 없는 것</h2>
+      <div class="callout reject">
+        <strong>페르소나·챕터·루프의 관계형 분해</strong>
+        위 거절 다섯. 어드민 CMS 테이블도 없어요. chat-svc는 발행 문서만 받습니다.
+        <code>turn_media</code>, OAuth 세션, 안전 필터도 이 스키마 밖이에요.
+      </div>
+
+      <footer>
+        정본은 <a href="chat-svc-schema.md">chat-svc-schema.md</a> ·
+        코드는 <code>schema.py</code>, <code>content_schema.py</code> ·
+        싸우면 md랑 코드가 HTML보다 앞섭니다.
+      </footer>
+    </main>
+  </div>
+  <script>
+    const links = [...document.querySelectorAll("aside nav a")];
+    const ids = links.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    const sync = () => {
+      const y = scrollY + 48;
+      let on = ids[0];
+      for (const el of ids) if (el.offsetTop <= y) on = el;
+      links.forEach((a) => a.classList.toggle("is-on", a.getAttribute("href") === "#" + on.id));
+    };
+    addEventListener("scroll", sync, { passive: true });
+    sync();
+  </script>
+</body>
+</html>
