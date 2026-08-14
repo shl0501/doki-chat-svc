@@ -238,6 +238,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         "/ready",
         "/health",
         "/docs",
+        "/docs/oauth2-redirect",
         "/redoc",
         "/openapi.json",
     }:

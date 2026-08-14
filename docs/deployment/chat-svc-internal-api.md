@@ -24,7 +24,7 @@ internal tokens, provider keys, database URLs, or OAuth credentials.
 | `X-RQC-Internal-Token` | yes | Shared service credential; never sent to browsers. |
 | `X-Request-Id` | no | Correlation ID, maximum 128 characters. chat-svc creates one if absent. |
 | `Accept: text/event-stream` | message streaming only | Selects the SSE representation of `POST /messages`. |
-| `Idempotency-Key` | chapter-session only | Mandatory, 1–128 character retry key. |
+| `Idempotency-Key` | chapter-session only | Mandatory non-blank retry key; reuse the same key for the same logical retry. |
 
 `/live`, `/ready`, and `/health` are unauthenticated internal probes. They must remain reachable only through
 the container/orchestrator network.
@@ -33,7 +33,8 @@ the container/orchestrator network.
 
 ### Error envelope
 
-All error bodies use FastAPI's `detail.error` envelope.
+Normal handler errors use the `detail.error` envelope with a top-level `requestId`. FastAPI request-validation
+errors instead use HTTP `422` with `{ "detail": [...] }`.
 
 ```json
 {
@@ -46,7 +47,8 @@ All error bodies use FastAPI's `detail.error` envelope.
       "turnUnchanged": true,
       "stage": "DIALOGUE"
     }
-  }
+  },
+  "requestId": "req_01"
 }
 ```
 
@@ -303,11 +305,14 @@ data: {"index":1,"text":"문장 하나"}
 
 event: turn_result
 data: {"runId":"run_01", "messages":[...]}
+
+event: error
+data: {"error":{"code":"GENERATION_FAILED","retryable":true},"requestId":"req_01"}
 ```
 
 - `sentence`: zero or more partial character-dialogue sentences.
 - `turn_result`: exactly once on successful completion; payload is the Turn result DTO.
-- `error`: emitted if the failure occurs after streaming starts; payload follows the common error envelope.
+- `error`: emitted if the failure occurs after streaming starts; data is `{ "error": {...}, "requestId": "..." }`.
 - `: keep-alive`: comment emitted at most every 10 seconds while waiting.
 
 chat-svc has no durable `Last-Event-ID` replay. On disconnect, Platform API retries only when safe using the same

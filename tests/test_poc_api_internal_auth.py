@@ -51,15 +51,25 @@ def test_production_requires_user_and_internal_token_and_propagates_request_id(m
     assert accepted.headers["X-Request-Id"] == "req-accepted"
 
 
-def test_production_serves_openapi_documentation_without_identity_headers(monkeypatch) -> None:
+def test_production_serves_generated_documentation_without_identity_headers_but_protects_v1(
+    monkeypatch,
+) -> None:
     client = _production_client(monkeypatch)
 
-    docs = client.get("/docs")
-    schema = client.get("/openapi.json")
+    documentation_responses = {
+        path: client.get(path)
+        for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect")
+    }
+    protected = client.get("/v1/runs/run-1")
 
-    assert docs.status_code == 200
-    assert schema.status_code == 200
-    assert schema.json()["openapi"]
+    assert {path: response.status_code for path, response in documentation_responses.items()} == {
+        "/docs": 200,
+        "/redoc": 200,
+        "/openapi.json": 200,
+        "/docs/oauth2-redirect": 200,
+    }
+    assert documentation_responses["/openapi.json"].json()["openapi"]
+    assert protected.status_code == 401
 
 
 def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch) -> None:
