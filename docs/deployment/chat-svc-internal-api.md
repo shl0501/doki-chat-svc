@@ -31,6 +31,23 @@ internal tokens, provider keys, database URLs, or OAuth credentials.
 `/live`, `/ready`, and `/health` are unauthenticated internal probes. They must remain reachable only through
 the container/orchestrator network.
 
+### Recommended call order
+
+```text
+GET  /v1/characters
+GET  /v1/me/characters/{characterId}/journey
+POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+GET  /v1/runs/{runId}
+POST /v1/runs/{runId}/messages    → 202
+GET  /v1/runs/{runId}/events      + Last-Event-ID
+POST /v1/runs/{runId}/finalize    → synchronous Turn result
+```
+
+Chapter select (the three chapter cards) displays `GET /v1/characters` `chapters[].goal`. Journey is
+lock/progress only. After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the
+same copy as `chapter.goalSummary`. The two fields are the same wording under different names. There is no
+`GET /goals` path.
+
 ## 2. Common representations
 
 ### Error envelope
@@ -46,8 +63,8 @@ For REST/SSE HTTP responses, distinguish these error categories:
 4. FastAPI request-validation errors normally use HTTP `422` with `{"detail":[...]}` and the `X-Request-Id`
    response header; they do not use the normal error envelope.
 
-After an SSE stream has started, a streaming failure is instead emitted as an `error` event with data in the form
-`{"error":...,"requestId":"..."}`. Do not infer a universal response header from these categories.
+Do not emit SSE `error` events after the stream starts. On disconnect, reconcile with `GET /v1/runs/{runId}`
+and retry the same `clientMessageId`. Do not infer a universal response header from these categories.
 
 ```json
 {
@@ -108,8 +125,9 @@ When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "G
 
 ### Turn result DTO
 
-`POST /finalize` returns a full canonical transcript plus the current state. `POST /messages` returns asynchronous
-generation acceptance only.
+`POST /finalize` returns a full canonical transcript plus the current state. `POST /messages` never returns dialogue;
+it returns asynchronous generation acceptance only. Dialogue arrives on `GET /v1/runs/{runId}/events` and on
+`GET /v1/runs/{runId}` `messages`.
 
 ```json
 {
@@ -127,8 +145,7 @@ generation acceptance only.
 }
 ```
 
-`userFinalMessage` appears only for `POST /finalize`. `reaction` is present when an assessment is available;
-enqueue mode may return the dialogue before its asynchronous assessment is reflected.
+`userFinalMessage` appears only for `POST /finalize`. `reaction` is present when an assessment is available.
 
 ## 3. Health endpoints
 
@@ -166,6 +183,9 @@ service headers.
   }
 ]
 ```
+
+Chapter select uses this catalog's `chapters[].goal`. It is the same copy as the run DTO's
+`chapter.goalSummary`, under a different field name. Journey does not own the goal text.
 
 Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
 
@@ -242,8 +262,11 @@ Required header: `Idempotency-Key`.
 }
 ```
 
-Both body fields are optional and capped at 128 characters. The response is the Run DTO. Repeating the same
-logical request with the same key returns the same session result; callers must reuse the key after a timeout.
+Both body fields are optional and capped at 128 characters. `meetingContext` is
+`CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
+`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO. Repeating
+the same logical request with the same key returns the same session result; callers must reuse the key after a
+timeout.
 
 Failures: `400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`,
 `409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
@@ -262,8 +285,9 @@ preserves canonical active-playthrough semantics.
 }
 ```
 
-All IDs are 1–128 characters; context and carryover are optional. Returns the Run DTO. Failures:
-`400 BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`, `503 PROVIDER_UNCONFIGURED`.
+All IDs are 1–128 characters; context and carryover are optional. `meetingContext` follows the same
+`CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` rule as the session endpoint (`BLIND_DATE` → `400`; chapter 1 only).
+Returns the Run DTO. Failures: `400 BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`, `503 PROVIDER_UNCONFIGURED`.
 
 ### `GET /v1/runs/{runId}`
 
@@ -284,18 +308,24 @@ can close a chapter.
 }
 ```
 
-`userMessage` is required and 1–4,000 characters. `clientMessageId` is optional but must be 1–128 characters
-when supplied; reuse it for every retry of the same turn. The response is always `202 Accepted`; it never waits
-for LLM, TTS, or media output.
+`userMessage` is required and 1–4,000 characters. `clientMessageId` is required, 1–128 characters after trim;
+reuse it for every retry of the same turn. Missing, null, or blank values are HTTP `422` with FastAPI
+`{"detail":[...]}`; no generation job is created. The response is always `202 Accepted`; it never waits for
+LLM, TTS, or media output and never returns dialogue.
 
 ```json
 { "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
 ```
 
-The same `clientMessageId` returns the same job. A different message, or `/finalize`, while a job is active
-returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events before sending another turn.
-Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K, default 8) jobs per process
-concurrently. Platform does not change its proxy or client contract for this capacity.
+`status` is the job's public generation status: `GENERATING | READY | FAILED`. A first accept is `GENERATING`.
+An idempotent replay of the same `clientMessageId` returns that job's current public status (`READY` or
+`FAILED` after the job finishes). The same `clientMessageId` returns the same job. A different message, or
+`/finalize`, while a job is active returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events
+before sending another turn. Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K, default 8) jobs
+per process concurrently. Platform does not change its proxy or client contract for this capacity.
+
+Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | GENERATION_IN_PROGRESS`,
+`503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
 
 ### `POST /v1/runs/{runId}/finalize`
 
@@ -306,8 +336,10 @@ state, calculates deterministic settlement, then generates the final character d
 { "clientActionId": "finalize-retry-key-01" }
 ```
 
-`clientActionId` is required and 1–128 characters; it is the retry/idempotency key. Returns the Turn result DTO
-with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`.
+`clientActionId` is required and 1–128 characters; it is the retry/idempotency key. `/finalize` is synchronous
+and returns the Turn result DTO with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`. Long
+Platform timeouts apply to `POST /finalize` and `GET /events`, not to `POST /messages` (that call returns 202
+quickly).
 
 Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
@@ -324,7 +356,8 @@ event: output_ready
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
 ```
 
-- `accepted`: generation job acceptance (`generationJobId`, `status`).
+- `accepted`: generation job acceptance (`generationJobId`, `status`). `status` is the public
+  `GENERATING` snapshot at accept time.
 - `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after
   the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
   transcript. Failed generate retries leave no `sentence` events. TTS may start earlier as
@@ -338,9 +371,15 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
   rendering is unavailable, `videoRef` is `null` and `presetRef` supplies the static-preset fallback.
 - `failed`: stable worker failure code, retryability, and a user-safe message.
 
+`audioRef` and `videoRef` are opaque asset references; this contract does not fix a URL scheme or CDN.
+Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
+
 The stream stays open through incremental `sentence` / `audio` / `video` events and closes only
-after the latest generation job's `output_ready` or `failed`. Assessment is enqueued when text
-commits and runs on `chat-worker` in parallel with TTS/media.
+after the latest generation job's `output_ready` or `failed`. If `Last-Event-ID` is after that latest
+terminal, the stream stays on keepalive and does not close. After you already have `output_ready` or
+`failed`, do not resubscribe; reconcile with `GET /v1/runs/{runId}` and the same `clientMessageId`.
+Do not emit SSE `error` events. Assessment is enqueued when text commits and runs on `chat-worker` in
+parallel with TTS/media.
 
 Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`.
 
@@ -364,8 +403,9 @@ key before reconciliation.
 1. Authenticate browser traffic and issue/resolve stable opaque user IDs.
 2. Remove browser-provided `X-User-Id`, `X-RQC-Internal-Token`, and `X-Request-Id`; add trusted values itself.
 3. Preserve HTTP status, error code, `retryable`, `turnUnchanged`, and (when present) `X-Request-Id` in its public adapter.
-4. For SSE, pass through bytes immediately and keep upstream timeout longer than provider timeout plus settlement
-   buffer.
+4. For SSE, attach to `GET /v1/runs/{runId}/events`, pass through bytes immediately, and keep the upstream
+   timeout for `GET /events` and `POST /finalize` longer than provider timeout plus settlement buffer.
+   `POST /messages` is a short 202.
 5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
 
 ## Related documents

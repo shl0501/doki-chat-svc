@@ -1,7 +1,8 @@
 # 공개 generation 계약 정합 설계
 
 - 작성일: 2026-08-15
-- 상태: DRAFT — 사용자 설계 승인. 스펙 파일 검토 대기
+- 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
+  `docs/superpowers/plans/2026-08-15-public-generation-contract-align.md`
 - 선행:
   `docs/superpowers/specs/2026-08-14-chat-svc-async-turn-output-design.md`,
   `docs/deployment/chat-svc-internal-api.md`

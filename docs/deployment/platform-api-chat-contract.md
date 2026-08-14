@@ -26,41 +26,52 @@ GET  /v1/characters
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
-POST /v1/runs/{runId}/messages
-POST /v1/runs/{runId}/finalize
+POST /v1/runs/{runId}/messages    → 202
+GET  /v1/runs/{runId}/events      + Last-Event-ID
+POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
-session body는 `{meetingContext?, carryoverFromRunId?}`다. 열린 run이 있으면 전체 transcript를 가진
-같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의 create/resume 구분 필드는 선택 정보이며
-클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open session 충돌은
-`409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.
+챕터 선택(카드 3장)은 `GET /v1/characters`의 `chapters[].goal`을 표시한다. journey는 잠금·진행만
+다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
+엔드포인트는 없다.
+
+session body는 `{meetingContext?, carryoverFromRunId?}`다. `meetingContext`는
+`CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
+열린 run이 있으면 전체 transcript를 가진 같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의
+create/resume 구분 필드는 선택 정보이며 클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open
+session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.
 
 journey의 카드 상태는 `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`다. HOLD와 FAIL은
 `latestOutcome`으로 구분한다. 모든 chapter PASS 후
 `capabilities.freeChat.unlocked=true`가 되지만 이 release에는 자유 채팅 endpoint가 없다.
 
-message의 `clientMessageId`, finalize의 `clientActionId` 역시 logical retry 동안 같은 값을 써야 한다.
-timeout을 이유로 새 값을 발급하면 중복 provider call이나 충돌을 만들 수 있다. run ownership 위반은
-존재 여부를 노출하지 않는 오류로 취급한다.
+`POST /messages`의 `clientMessageId`는 필수다. 202 `status`는 해당 job의 공개 상태다:
+`GENERATING | READY | FAILED`. 첫 접수는 `GENERATING`, 같은 키 재요청은 그 job의 현재 공개 상태다.
+finalize의 `clientActionId` 역시 logical retry 동안 같은 값을 써야 한다. timeout을 이유로 새 값을
+발급하면 중복 provider call이나 충돌을 만들 수 있다. run ownership 위반은 존재 여부를 노출하지 않는
+오류로 취급한다.
 
 ## SSE proxy
 
-`POST /v1/runs/{runId}/messages`에 `Accept: text/event-stream`을 전달한다. Platform proxy는 buffering,
-response compression, body aggregation을 끄고 upstream keep-alive comment와 event를 즉시 flush한다.
+SSE proxy는 GET /v1/runs/{runId}/events에 붙는다. `POST /messages`는 JSON 202만 반환하며
+그 POST에 SSE Accept header를 붙이지 않는다. Platform proxy는 buffering, response compression,
+body aggregation을 끄고 upstream keepalive comment와 event를 즉시 flush한다.
 
 ```text
-: keep-alive
-event: sentence       (0..N)
-event: turn_result    (정확히 1회, terminal)
-
-또는
-
-event: error          (stream 시작 뒤 실패)
+: keepalive
+event: accepted
+event: sentence       (0..N, persist 이후)
+event: audio
+event: video
+event: output_ready | failed
 ```
 
-Platform read timeout은 provider timeout과 finalization buffer보다 길어야 한다. client disconnect 뒤
-재시도는 같은 `clientMessageId`를 사용한다. chat-svc는 아직 `Last-Event-ID` 기반 durable stream
-replay를 지원하지 않으므로 reconnect 후 `GET /v1/runs/{runId}`로 committed transcript를 reconcile한다.
+스트림 시작 후 error 이벤트는 보내지 않는다. 연결이 끊기면 `GET /v1/runs/{runId}`와 같은
+`clientMessageId`로 맞춘다. `Last-Event-ID`로 replay한다. 이미 `output_ready`/`failed`를 본 뒤에는
+재구독하지 않는다. 그 이후 cursor면 스트림은 keepalive로 남을 수 있다.
+
+GET `/events`와 POST `/finalize`의 read timeout은 provider timeout과 finalization buffer보다 길어야
+한다. POST `/messages`는 짧게 끝난다.
 
 ## 오류 전달
 
@@ -68,4 +79,10 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 응답 adapter가 보존한다. 권장 매핑은 입력 400/422, 인증 401, 상태 충돌 409, provider upstream
 502, 준비 안 됨/일시 장애 503이다. raw user message, user ID, internal token, provider key, DSN은
 로그에 남기지 않는다.
+
+## Related documents
+
+- [chat-svc Internal API](chat-svc-internal-api.md)
+- [Docker deployment contract](chat-svc-docker.md)
+- [Incident runbook](../runbooks/chat-svc-incidents.md)
 
