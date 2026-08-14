@@ -6,11 +6,17 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
+from relationship_quest_chat.ports.split_run_repository import (
+    ConcurrentRunUpdate,
+    SplitRepositoryError,
+)
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_split_run_repository_contract import _created
 
@@ -147,6 +153,68 @@ def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready
     ]
 
 
+def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:
+    """Catch projection CAS using a fresh version after a concurrent turn commits."""
+    repository = _repository_with_job()
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = repository.load_run("run_1")
+    projection = SplitChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
+    )
+    concurrent = SplitChapterRuntime().commit_dialogue(
+        before.snapshot, user_message="다른 입력", character_dialogue="다른 대사"
+    )
+    repository.commit_turn(
+        "run_1",
+        expected_state_version=before.state_version,
+        before=before.snapshot,
+        after=concurrent,
+        client_message_id="other-message",
+        enqueue_assessment=True,
+    )
+
+    with pytest.raises(ConcurrentRunUpdate):
+        repository.project_generation_text(
+            claimed.job_id,
+            expected_state_version=before.state_version,
+            before=before.snapshot,
+            after=projection,
+            claim_attempt=claimed.attempts,
+            segments=(TextSegment("segment-0", "정식 대사."),),
+        )
+
+
+def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
+    """Catch stale claims returning committed text and repeating presentation work."""
+    repository = _repository_with_job()
+    stale = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    before = repository.load_run("run_1")
+    after = SplitChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=stale.user_text, character_dialogue="정식 대사."
+    )
+    repository.project_generation_text(
+        stale.job_id,
+        expected_state_version=before.state_version,
+        before=before.snapshot,
+        after=after,
+        claim_attempt=stale.attempts,
+        segments=(TextSegment("segment-0", "정식 대사."),),
+    )
+    time.sleep(0.01)
+    assert repository.recover_expired_generation_leases() == 1
+    repository.claim_generation_jobs(batch=1, lease_seconds=30)
+
+    with pytest.raises(SplitRepositoryError, match="stale generation claim"):
+        repository.project_generation_text(
+            stale.job_id,
+            expected_state_version=before.state_version,
+            before=before.snapshot,
+            after=after,
+            claim_attempt=stale.attempts,
+            segments=(TextSegment("segment-0", "정식 대사."),),
+        )
+
+
 def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None:
     """Catch a recovered job replaying text generation or its assessment enqueue."""
     repository = _repository_with_job()
@@ -159,6 +227,7 @@ def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None
         claimed.job_id,
         before=before.snapshot,
         after=after,
+        expected_state_version=before.state_version,
         claim_attempt=claimed.attempts,
         segments=(TextSegment("segment-0", "정식 대사."),),
     )

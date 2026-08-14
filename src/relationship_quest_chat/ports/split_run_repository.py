@@ -166,6 +166,7 @@ class SplitRunRepository(Protocol):
         *,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
     ) -> GenerationJob: ...

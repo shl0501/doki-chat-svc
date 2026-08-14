@@ -917,6 +917,7 @@ class PostgresSplitRunRepository:
         *,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
     ) -> GenerationJob:
@@ -927,14 +928,14 @@ class PostgresSplitRunRepository:
             raise SplitRepositoryError("generation projection must add exactly one dialogue turn")
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            self._require_active_generation_claim(conn, row, claim_attempt)
             if row["committed_turn_no"] is not None:
                 return self._generation_job_from_row(row)
-            self._require_active_generation_claim(conn, row, claim_attempt)
             turn_no = int(added[0]["turn_no"])
             if turn_no != int(row["turn_no"]):
                 raise SplitRepositoryError("generation projection turn does not match its job")
             header = self._header(conn, row["run_id"])
-            self._cas(conn, row["run_id"], header.state_version, after_rows.run_fields)
+            self._cas(conn, row["run_id"], expected_state_version, after_rows.run_fields)
             self._append(
                 conn,
                 row["run_id"],

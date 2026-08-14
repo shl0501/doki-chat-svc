@@ -766,6 +766,7 @@ class InMemorySplitRunRepository:
         *,
         before: SplitChapterSnapshot,
         after: SplitChapterSnapshot,
+        expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
     ) -> GenerationJob:
@@ -775,7 +776,7 @@ class InMemorySplitRunRepository:
             if job.committed_turn_no is not None:
                 return self._generation_job(job)
             run = self._require_run(job.run_id)
-            if run.state_version != self._persisted(job.run_id, run).state_version:
+            if run.state_version != expected_state_version:
                 raise ConcurrentRunUpdate("relationship state version changed")
             before_rows, after_rows = snapshot_to_rows(before), snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
@@ -793,7 +794,7 @@ class InMemorySplitRunRepository:
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
             self._enqueue(job.run_id, job.turn_no)
-            run.state_version += 1
+            run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
             job.status = GenerationStatus.TEXT_COMMITTED
             job.committed_turn_no = job.turn_no

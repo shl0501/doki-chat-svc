@@ -79,6 +79,7 @@ class GenerationWorker:
                     job.job_id,
                     before=persisted.snapshot,
                     after=after,
+                    expected_state_version=persisted.state_version,
                     claim_attempt=job.attempts,
                     segments=segments,
                 )
