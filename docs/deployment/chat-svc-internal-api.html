@@ -53,10 +53,9 @@
     "runId": "run_...",
     "turnUnchanged": true,
     "stage": "DIALOGUE"
-  }},
-  "requestId": "req_01"
+  }}
 }</pre>
-      <p>Normal handler error는 <code>{"detail":{"error":...},"requestId":...}</code> 형식이다. FastAPI request-validation error는 HTTP <code>422 {"detail":[...]}</code> 형식이다. Normal error의 <code>code</code>와 <code>retryable</code>를 안정적 machine contract로 사용한다. <code>runId</code>, <code>turnUnchanged</code>, <code>stage</code>는 operation-specific이다. Unknown field는 무시한다.</p>
+      <p>Normal handler error는 <code>{"detail":{"error":...}}</code> JSON body 형식이며 correlation ID는 top-level JSON field가 아닌 <code>X-Request-Id</code> response header로 제공된다. FastAPI request-validation error는 HTTP <code>422 {"detail":[...]}</code> 형식이다. Normal error의 <code>code</code>와 <code>retryable</code>를 안정적 machine contract로 사용한다. <code>runId</code>, <code>turnUnchanged</code>, <code>stage</code>는 operation-specific이다. Unknown field는 무시한다.</p>
       <div class="two"><div><h3>Run snapshot</h3><p><code>GET /v1/runs/{runId}</code>와 session 생성은 full transcript를 포함한 Run DTO를 반환한다.</p><ul><li><code>chapter.status</code>: ACTIVE | RESOLVING | COMPLETED | ABANDONED</li><li><code>turn</code>: used, remaining, maximum</li><li><code>relationship</code>: stage, axes, deltas, blockers</li><li><code>evaluation.outcome</code>: PASS | HOLD | FAIL | null</li></ul></div><div><h3>Turn result</h3><p>메시지/finalize 응답은 canonical full <code>messages</code> array와 새 상태를 함께 반환한다.</p><ul><li><code>characterDialogue</code></li><li><code>reaction</code>: assessment가 반영된 경우</li><li><code>userFinalMessage</code>: finalize에만 존재</li><li><code>settlement</code>: terminal result일 때 존재</li></ul></div></div>
 
       <h2 id="health">Health</h2>

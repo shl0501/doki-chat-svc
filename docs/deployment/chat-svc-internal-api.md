@@ -33,8 +33,9 @@ the container/orchestrator network.
 
 ### Error envelope
 
-Normal handler errors use the `detail.error` envelope with a top-level `requestId`. FastAPI request-validation
-errors instead use HTTP `422` with `{ "detail": [...] }`.
+Normal handler errors use the `{"detail":{"error":...}}` JSON body. Their correlation ID is supplied in the
+`X-Request-Id` response header, not as a top-level JSON field. FastAPI request-validation errors instead use HTTP
+`422` with `{ "detail": [...] }`.
 
 ```json
 {
@@ -47,8 +48,7 @@ errors instead use HTTP `422` with `{ "detail": [...] }`.
       "turnUnchanged": true,
       "stage": "DIALOGUE"
     }
-  },
-  "requestId": "req_01"
+  }
 }
 ```
 
