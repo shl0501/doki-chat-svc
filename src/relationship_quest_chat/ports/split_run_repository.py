@@ -151,7 +151,7 @@ class SplitRunRepository(Protocol):
         self, *, batch: int, lease_seconds: float
     ) -> tuple[GenerationJob, ...]: ...
     def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str
+        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
     ) -> TurnOutputEvent: ...
     def fail_generation(
         self,
@@ -160,6 +160,7 @@ class SplitRunRepository(Protocol):
         error_code: str,
         retryable: bool,
         message: str,
+        claim_attempt: int,
     ) -> TurnOutputEvent: ...
     def recover_expired_generation_leases(self) -> int: ...
     def generation_events_after(

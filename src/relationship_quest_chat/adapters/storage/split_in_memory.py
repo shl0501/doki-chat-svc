@@ -295,6 +295,8 @@ class InMemorySplitRunRepository:
         self._generation_jobs: dict[str, _GenerationJob] = {}
         self._generation_by_client_message: dict[tuple[str, str], str] = {}
         self._generation_events: list[TurnOutputEvent] = []
+        self._generation_outputs: dict[str, TurnOutput] = {}
+        self._generation_terminal_events: dict[str, TurnOutputEvent] = {}
         self._generation_event_id = 0
         self._generation_seq = 0
 
@@ -746,20 +748,27 @@ class InMemorySplitRunRepository:
                 key=lambda job: job.created_seq,
             )[:batch]
             for job in claimed:
+                job.attempts += 1
                 job.status = GenerationStatus.GENERATING_TEXT
                 job.lease_expires_at = now + lease_seconds
             return tuple(self._generation_job(job) for job in claimed)
 
     def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str
+        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
     ) -> TurnOutputEvent:
         with self._lock:
             job = self._require_generation_job(job_id)
+            if job.status is GenerationStatus.READY:
+                return self._generation_terminal_events[job_id]
+            self._require_active_generation_claim(job, claim_attempt)
             if output.run_id != job.run_id or output.turn_no != job.turn_no:
                 raise SplitRepositoryError("turn output does not belong to generation job")
+            if job_id in self._generation_outputs:
+                raise SplitRepositoryError(f"turn output already exists for job: {job_id}")
+            self._generation_outputs[job_id] = output
             job.status = GenerationStatus.READY
             job.lease_expires_at = None
-            return self._append_generation_event(
+            event = self._append_generation_event(
                 job,
                 "output_ready",
                 {
@@ -774,19 +783,34 @@ class InMemorySplitRunRepository:
                     "correlationId": correlation_id,
                 },
             )
+            self._generation_terminal_events[job_id] = event
+            return event
 
     def fail_generation(
-        self, job_id: str, *, error_code: str, retryable: bool, message: str
+        self,
+        job_id: str,
+        *,
+        error_code: str,
+        retryable: bool,
+        message: str,
+        claim_attempt: int,
     ) -> TurnOutputEvent:
         with self._lock:
             job = self._require_generation_job(job_id)
+            if job.status is GenerationStatus.READY:
+                raise SplitRepositoryError(f"generation job already ready: {job_id}")
+            if job.status is GenerationStatus.FAILED:
+                return self._generation_terminal_events[job_id]
+            self._require_active_generation_claim(job, claim_attempt)
             job.status = GenerationStatus.FAILED
             job.lease_expires_at = None
-            return self._append_generation_event(
+            event = self._append_generation_event(
                 job,
                 "failed",
                 {"errorCode": error_code, "retryable": retryable, "message": message},
             )
+            self._generation_terminal_events[job_id] = event
+            return event
 
     def recover_expired_generation_leases(self) -> int:
         with self._lock:
@@ -848,6 +872,18 @@ class InMemorySplitRunRepository:
             return self._generation_jobs[job_id]
         except KeyError as error:
             raise SplitRepositoryError(f"unknown generation job: {job_id}") from error
+
+    def _require_active_generation_claim(self, job: _GenerationJob, claim_attempt: int) -> None:
+        if (
+            job.status not in {
+                GenerationStatus.GENERATING_TEXT,
+                GenerationStatus.PREPARING_TURN_OUTPUT,
+            }
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= self._clock()
+            or job.attempts != claim_attempt
+        ):
+            raise SplitRepositoryError(f"stale generation claim: {job.job_id}")
 
     # -- assessment jobs (outbox) -----------------------------------------
 

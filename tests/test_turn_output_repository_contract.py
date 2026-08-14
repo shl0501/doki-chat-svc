@@ -5,7 +5,10 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
-from relationship_quest_chat.ports.split_run_repository import GenerationInProgress
+from relationship_quest_chat.ports.split_run_repository import (
+    GenerationInProgress,
+    SplitRepositoryError,
+)
 from tests.test_split_run_repository_contract import _created
 
 pytest_plugins = ("tests.test_split_run_repository_contract",)
@@ -48,6 +51,7 @@ def test_generation_events_replay_strictly_after_cursor_in_order(repository) -> 
     """Catch SSE replay that repeats a delivered event or loses output readiness."""
     _created(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     repository.complete_generation(
         job.job_id,
         TurnOutput.ready(
@@ -59,6 +63,7 @@ def test_generation_events_replay_strictly_after_cursor_in_order(repository) -> 
             video_ref=None,
         ),
         correlation_id="request_1",
+        claim_attempt=claimed.attempts,
     )
 
     events = repository.generation_events_after("run_1", after_event_id=0)
@@ -68,3 +73,98 @@ def test_generation_events_replay_strictly_after_cursor_in_order(repository) -> 
     assert repository.generation_events_after("run_1", after_event_id=events[0].event_id) == (
         events[1],
     )
+
+
+def test_stale_generation_claim_cannot_complete_after_lease_recovery(repository) -> None:
+    """Catch a crashed worker finalizing output after another worker reclaimed its lease."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    stale_claim = repository.claim_generation_jobs(batch=1, lease_seconds=0)[0]
+    assert repository.recover_expired_generation_leases() == 1
+    live_claim = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    assert (stale_claim.attempts, live_claim.attempts) == (1, 2)
+
+    output = TurnOutput.ready(
+        run_id="run_1",
+        turn_no=1,
+        segments=(TextSegment("s1", "hello"),),
+        audio_refs=(None,),
+        preset_ref="preset/cafe",
+        video_ref=None,
+    )
+    with pytest.raises(SplitRepositoryError, match="stale generation claim"):
+        repository.complete_generation(
+            job.job_id,
+            output,
+            correlation_id="stale",
+            claim_attempt=stale_claim.attempts,
+        )
+    repository.complete_generation(
+        job.job_id,
+        output,
+        correlation_id="live",
+        claim_attempt=live_claim.attempts,
+    )
+
+
+def test_completion_is_idempotent_and_does_not_append_a_second_ready_event(repository) -> None:
+    """Catch retrying a terminal completion that creates another output/event."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    output = TurnOutput.ready(
+        run_id="run_1",
+        turn_no=1,
+        segments=(TextSegment("s1", "hello"),),
+        audio_refs=(None,),
+        preset_ref="preset/cafe",
+        video_ref=None,
+    )
+
+    first = repository.complete_generation(
+        job.job_id, output, correlation_id="request_1", claim_attempt=claimed.attempts
+    )
+    second = repository.complete_generation(
+        job.job_id, output, correlation_id="request_1", claim_attempt=claimed.attempts
+    )
+
+    assert second == first
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert [event.event_type for event in events] == [
+        "accepted",
+        "output_ready",
+    ]
+
+
+def test_failure_after_ready_is_rejected_without_another_terminal_event(repository) -> None:
+    """Catch a late worker failure overwriting an already-ready turn."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "hello"),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="request_1",
+        claim_attempt=claimed.attempts,
+    )
+
+    with pytest.raises(SplitRepositoryError, match="already ready"):
+        repository.fail_generation(
+            job.job_id,
+            error_code="WORKER_FAILURE",
+            retryable=False,
+            message="late failure",
+            claim_attempt=claimed.attempts,
+        )
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert [event.event_type for event in events] == [
+        "accepted",
+        "output_ready",
+    ]

@@ -29,6 +29,7 @@ from collections.abc import Callable, Mapping
 from uuid import uuid4
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from relationship_quest_chat.adapters.storage.chapter_assets import (
@@ -82,12 +83,11 @@ JOB_FAILED = "FAILED"
 # 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
 OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
 ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
-ACTIVE_GENERATION_CONSTRAINT = "uq_generation_jobs_active_run"
-
 _CLAIM_GENERATION_SQL = sa.text(
     """
     UPDATE runtime.generation_jobs
        SET status = 'GENERATING_TEXT',
+           attempts = attempts + 1,
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE job_id IN (
@@ -841,17 +841,19 @@ class PostgresSplitRunRepository:
             if turn_no is None:
                 raise UnknownRun(f"unknown run: {run_id}")
             job_id = f"gen_{uuid4().hex}"
-            try:
-                conn.execute(
-                    sa.insert(jobs).values(
-                        job_id=job_id,
-                        run_id=run_id,
-                        turn_no=int(turn_no) + 1,
-                        client_message_id=client_message_id,
-                        user_text=user_text,
-                    )
+            row = conn.execute(
+                pg_insert(jobs)
+                .values(
+                    job_id=job_id,
+                    run_id=run_id,
+                    turn_no=int(turn_no) + 1,
+                    client_message_id=client_message_id,
+                    user_text=user_text,
                 )
-            except IntegrityError as error:
+                .on_conflict_do_nothing()
+                .returning(jobs)
+            ).mappings().one_or_none()
+            if row is None:
                 existing = (
                     conn.execute(
                         sa.select(jobs).where(
@@ -864,12 +866,7 @@ class PostgresSplitRunRepository:
                 )
                 if existing is not None:
                     return self._generation_job_from_row(existing)
-                if _constraint_name(error) == ACTIVE_GENERATION_CONSTRAINT:
-                    raise GenerationInProgress(
-                        f"generation already active for run: {run_id}"
-                    ) from error
-                raise SplitRepositoryError("generation job could not be created") from error
-            row = conn.execute(sa.select(jobs).where(jobs.c.job_id == job_id)).mappings().one()
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
             self._insert_generation_event(
                 conn,
                 row,
@@ -895,10 +892,13 @@ class PostgresSplitRunRepository:
         return tuple(self._generation_job_from_row(row) for row in rows)
 
     def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str
+        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
     ) -> TurnOutputEvent:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            if row["status"] == GenerationStatus.READY.value:
+                return self._terminal_generation_event(conn, job_id, "output_ready")
+            self._require_active_generation_claim(conn, row, claim_attempt)
             if output.run_id != row["run_id"] or output.turn_no != row["turn_no"]:
                 raise SplitRepositoryError("turn output does not belong to generation job")
             try:
@@ -948,10 +948,21 @@ class PostgresSplitRunRepository:
             )
 
     def fail_generation(
-        self, job_id: str, *, error_code: str, retryable: bool, message: str
+        self,
+        job_id: str,
+        *,
+        error_code: str,
+        retryable: bool,
+        message: str,
+        claim_attempt: int,
     ) -> TurnOutputEvent:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            if row["status"] == GenerationStatus.READY.value:
+                raise SplitRepositoryError(f"generation job already ready: {job_id}")
+            if row["status"] == GenerationStatus.FAILED.value:
+                return self._terminal_generation_event(conn, job_id, "failed")
+            self._require_active_generation_claim(conn, row, claim_attempt)
             conn.execute(
                 sa.update(schema.generation_jobs)
                 .where(schema.generation_jobs.c.job_id == job_id)
@@ -1046,6 +1057,48 @@ class PostgresSplitRunRepository:
         if row is None:
             raise SplitRepositoryError(f"unknown generation job: {job_id}")
         return row
+
+    @staticmethod
+    def _require_active_generation_claim(
+        conn: sa.Connection, row: Mapping, claim_attempt: int
+    ) -> None:
+        active = conn.execute(
+            sa.select(schema.generation_jobs.c.job_id).where(
+                schema.generation_jobs.c.job_id == row["job_id"],
+                schema.generation_jobs.c.status.in_(
+                    [
+                        GenerationStatus.GENERATING_TEXT.value,
+                        GenerationStatus.PREPARING_TURN_OUTPUT.value,
+                    ]
+                ),
+                schema.generation_jobs.c.attempts == claim_attempt,
+                schema.generation_jobs.c.lease_expires_at > sa.func.now(),
+            )
+        ).scalar_one_or_none()
+        if active is None:
+            raise SplitRepositoryError(f"stale generation claim: {row['job_id']}")
+
+    @staticmethod
+    def _terminal_generation_event(
+        conn: sa.Connection, job_id: str, event_type: str
+    ) -> TurnOutputEvent:
+        event = conn.execute(
+            sa.select(schema.generation_events)
+            .where(
+                schema.generation_events.c.job_id == job_id,
+                schema.generation_events.c.event_type == event_type,
+            )
+            .order_by(schema.generation_events.c.event_id.desc())
+            .limit(1)
+        ).mappings().one()
+        return TurnOutputEvent(
+            event_id=int(event["event_id"]),
+            job_id=event["job_id"],
+            run_id=event["run_id"],
+            turn_no=int(event["turn_no"]),
+            event_type=event["event_type"],
+            payload=event["payload"],
+        )
 
     @staticmethod
     def _insert_generation_event(
