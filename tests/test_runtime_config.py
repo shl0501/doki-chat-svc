@@ -5,6 +5,15 @@ import pytest
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
+def test_generation_worker_requires_enqueue_database_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:rqc@localhost/rqc")
+
+    assert RuntimeSettings.from_env().database_url is not None
+
+
 @pytest.fixture
 def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_ENV", "production")

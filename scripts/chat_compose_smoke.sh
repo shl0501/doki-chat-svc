@@ -35,7 +35,7 @@ docker build \
   -t "$RQC_CHAT_IMAGE" \
   .
 
-"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker
+"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker
 
 RQC_SMOKE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do
@@ -66,6 +66,25 @@ RQC_SMOKE_SESSION_ONE="$(curl --fail --silent \
   "$RQC_SMOKE_SESSION_URL")"
 RQC_SMOKE_RUN_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])' <<<"$RQC_SMOKE_SESSION_ONE")"
 
+RQC_SMOKE_MESSAGE="$(curl --fail --silent \
+  "${RQC_SMOKE_HEADERS[@]}" \
+  -H 'Content-Type: application/json' \
+  --data '{"userMessage":"compose smoke message","clientMessageId":"compose-smoke-message-1"}' \
+  "$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/messages")"
+python3 -c 'import json,sys; payload=json.load(sys.stdin); assert payload["status"] == "GENERATING"; assert payload["generationJobId"].startswith("gen_")' \
+  <<<"$RQC_SMOKE_MESSAGE"
+
+RQC_SMOKE_EVENTS_URL="$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/events"
+RQC_SMOKE_EVENTS=""
+for _ in $(seq 1 60); do
+  RQC_SMOKE_EVENTS="$(curl --fail --silent --max-time 3 "${RQC_SMOKE_HEADERS[@]}" "$RQC_SMOKE_EVENTS_URL")"
+  if grep -q '^event: output_ready$' <<<"$RQC_SMOKE_EVENTS"; then
+    break
+  fi
+  sleep 1
+done
+grep -q '^event: output_ready$' <<<"$RQC_SMOKE_EVENTS"
+
 "${RQC_SMOKE_COMPOSE[@]}" restart chat-api >/dev/null
 for _ in $(seq 1 60); do
   if curl --fail --silent --max-time 3 "$RQC_SMOKE_BASE_URL/ready" >/dev/null; then
@@ -76,6 +95,7 @@ done
 
 RQC_SMOKE_RESTORED="$(curl --fail --silent "${RQC_SMOKE_HEADERS[@]}" \
   "$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID")"
+RQC_SMOKE_RECONNECTED_EVENTS="$(curl --fail --silent --max-time 3 "${RQC_SMOKE_HEADERS[@]}" "$RQC_SMOKE_EVENTS_URL")"
 RQC_SMOKE_SESSION_REPLAY="$(curl --fail --silent \
   "${RQC_SMOKE_HEADERS[@]}" \
   -H 'Content-Type: application/json' \
@@ -85,6 +105,7 @@ RQC_SMOKE_SESSION_REPLAY="$(curl --fail --silent \
 
 python3 -c 'import json,sys; payload=json.loads(sys.argv[2]); assert payload["runId"] == sys.argv[1]; assert isinstance(payload["messages"], list)' \
   "$RQC_SMOKE_RUN_ID" "$RQC_SMOKE_RESTORED"
+grep -q '^event: output_ready$' <<<"$RQC_SMOKE_RECONNECTED_EVENTS"
 python3 -c 'import json,sys; assert json.loads(sys.argv[2])["runId"] == sys.argv[1]' \
   "$RQC_SMOKE_RUN_ID" "$RQC_SMOKE_SESSION_REPLAY"
 

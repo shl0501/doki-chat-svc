@@ -51,6 +51,15 @@ services:
       RQC_ASSESSMENT_MODE: enqueue
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
+  chat-generation-worker:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_AUTH_MODE: trusted-header
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
+      RQC_ASSESSMENT_MODE: enqueue
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
+
 networks:
   platform-chat:
     name: ${RQC_PLATFORM_CHAT_NETWORK:-relationship-quest-chat-local}
@@ -58,4 +67,3 @@ networks:
 
 volumes:
   chat-postgres-data:
-

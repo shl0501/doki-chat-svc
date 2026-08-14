@@ -131,6 +131,28 @@ services:
     deploy:
       resources: *chat-resources
 
+  chat-generation-worker:
+    <<: [*chat-image, *chat-hardening]
+    command: ["relationship-quest-generation-worker"]
+    environment: *runtime-environment
+    restart: unless-stopped
+    stop_grace_period: 90s
+    depends_on:
+      chat-content-publish:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import os; from sqlalchemy import create_engine, text; create_engine(os.environ['RQC_DATABASE_URL']).connect().execute(text('SELECT 1'))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks: [platform-chat]
+    deploy:
+      resources: *chat-resources
+
 networks:
   platform-chat:
     name: ${RQC_PLATFORM_CHAT_NETWORK:-platform-chat}
