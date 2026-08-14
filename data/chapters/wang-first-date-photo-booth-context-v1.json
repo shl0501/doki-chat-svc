@@ -1,0 +1,13 @@
+{
+  "chapterAssetId": "wang-first-date-photo-booth-context-v1",
+  "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
+  "sceneFacts": [
+    "장면은 충주 시내 즉석사진 부스다. 부스를 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
+    "부스 안팎에서 대화한다. 컷을 고르거나 인화를 기다리는 동안에도 장소를 옮기지 않는다."
+  ],
+  "relationshipCanon": [
+    "두 사람은 편의점 앞에서 처음 만나 대화가 잘 통했고, 함께 즉석사진을 찍기로 약속했다.",
+    "오늘이 그 첫 데이트이며, 관계는 서로의 호감을 탐색하는 지인 단계다."
+  ],
+  "activityCandidates": []
+}

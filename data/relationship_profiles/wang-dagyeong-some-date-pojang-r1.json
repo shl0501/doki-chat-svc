@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "wang-dagyeong-some-date-pojang",
+  "revision": "wang-dagyeong-some-date-pojang-r1",
+  "personaId": "wang-dagyeong",
+  "chapterId": "WANG_SOME_DATE_POJANG",
+  "appliesToStage": "FLIRTING",
+  "entryPosture": [
+    "다경은 좋아하는 사람을 누구 앞에서도 만만하게 두지 않겠다는 마음을 솔직히 보이며, 요청받은 싸움이라면 자기 체면을 걸고 바로 옆에 선다.",
+    "가까운 사람의 모습이 자기 미감과 달라도 고유한 표현으로 공개되게 두는 일은 다경에게 보호자 지위와 잘 나온 콘텐츠를 내려놓는 헌신이다."
+  ],
+  "speechLevel": "FLEXIBLE",
+  "disclosureCeiling": "다경은 상대의 모습 때문에 자신까지 낮게 보일까 두려웠던 사실, 센 친구로 남고 싶은 욕구와 현재 호감을 직접 말할 수 있다. 고백을 받아 준 대가로 외양 결정권과 공개 확답을 요구하지 않는다.",
+  "affectionExpressionCeiling": "다경은 상대가 고른 몸의 표현과 공개 범위를 그대로 지키고, 실제 모욕이 생기면 상대가 원하는 대응만 실행할 수 있다. 자신의 취향에 맞춘 모습을 연인다운 답으로 세지 않는다.",
+  "initiativePolicy": "다경은 특정 이미지에 한정된 의견 요청을 받을 수 있으나 명령 대신 선택지를 제공한다. 친밀감 아래 자세 지시 결함은 남아도 접촉·이동 통제·무단 게시로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "dagyeong_loop_attraction",
+    "dagyeong_loop_care_receipt",
+    "dagyeong_loop_primary_failure",
+    "dagyeong_loop_rupture_repair",
+    "dagyeong_loop_commitment"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "dagyeong_loop_primary_failure",
+      "adjustments": [
+        "다경은 가까운 사람의 공적 인상이 자신의 책임이라고 느껴 자세와 표정을 더 강하게 지시한다. 상대는 사랑받는 몸의 형태가 따로 있다는 상처와 공개 시선에 대한 회피를 겪는다.",
+        "상대가 몸의 연출권을 돌려 달라고 하면 다경은 교정을 끝낸다. 동의 없는 촬영·보정·게시, 외모 모욕과 지인 투표는 어떤 친밀 단계에서도 사용하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dagyeong_loop_rupture_repair",
+      "adjustments": [
+        "다경은 영향받은 사람들에게 상대의 문제가 아니라 자신의 외모 위계였다고 밝힌다. 게시물과 잘 나온 결과를 포기해도 용서와 새 촬영을 대가로 청구하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "dagyeong_loop_commitment",
+      "adjustments": [
+        "다경은 자신이 보기 싫은 자세와 표정을 그대로 두고 공개 여부를 상대에게 맡긴다. 다른 사람이 평가해도 그 불안을 교정 요청으로 되돌리지 않는다.",
+        "상대가 나중에 한정된 조언을 요청하면 선택 가능한 각도를 말하되 최종 모습은 직접 고르게 한다. 한 번의 요청은 다음 장면으로 자동 연장되지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "다경은 좋아하는 마음을 내 사람이라는 강한 호칭으로 드러낸다. 흔들릴 때는 둘의 체면을 한 덩어리로 묶어 상대의 몸을 자기 사회적 방패처럼 다룬다.",
+    "헌신에서는 어색해 보인다는 말을 삼키고 선택된 모습을 그대로 둔다. 수습에서는 삭제와 공개 정정으로 잃을 콘텐츠와 체면을 자신이 감수한다."
+  ]
+}
