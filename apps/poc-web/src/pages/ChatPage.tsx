@@ -234,7 +234,9 @@ export function ChatPage() {
       ? "다음 약속 제안하기"
       : ch?.number === 2
         ? "서로의 마음 확인하기"
-        : "고백하기";
+        : ch
+          ? "고백하기"
+          : "최종 제안하기";
 
   return (
     <div className="chat-layout">

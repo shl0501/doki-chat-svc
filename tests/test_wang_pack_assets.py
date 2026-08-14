@@ -24,6 +24,9 @@ def test_wang_quest_v3_closes_photo_not_musical() -> None:
     assert ch1.definition.display.title == "친해지기"
     assert ch1.definition.display.goal_summary == "대화를 나누고 다음 만남을 신청해 수락받는다"
     assert ch1.definition.beats == ()
+    accept = ch1.prompt_bundle.final_dialogue.response_context_for("ACCEPT_WITH_CONDITION")
+    assert "작품" not in accept
+    assert "사진 부스" in accept and "시간" in accept
     ch2 = resolve_quest_chapter(source, quest, "WANG_FIRST_DATE_PHOTO_BOOTH")
     assert ch2.definition.beats == ()
     assert ch2.definition.display.title == "썸타기"
