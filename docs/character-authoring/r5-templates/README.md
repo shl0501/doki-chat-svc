@@ -66,6 +66,31 @@ sidecar가 소유한다.
 2. 챕터 프로필이 **그 페르소나 안의 id를 골라** 켠다 (`enabledLoopRefs`) +
    그 장 강도만 적는다 (`loopModifiers`).
 
+### writer가 보는 것 (페르소나·챕터 프로필 필수)
+
+페르소나 파일에 루프가 있다고 모델이 아는 것이 아니다. 요청마다 프롬프트가
+잘라 붙인다.
+
+```text
+[FIXED_PERSONA_R5]           직업·canon·need/fear·자기서사·말투·일상
+                             relationshipBehavior.loops 는 여기 없음
+
+[CURRENT_CHAPTER_...PROFILE] 이 장 공개·호감·주도 상한, entryPosture
+
+[ENABLED_BEHAVIOR_LOOPS]     enabledLoopRefs 순서의 루프 본문만
+                             + 있으면 그 id의 loopModifiers
+```
+
+안 켠 루프는 이번 장 프롬프트에 **문자열이 없다.** “있는데 쓰지 마”가 아니라
+아예 안 준다. 친해지기에서 헌신 루프를 빼면 writer는 그 루프를 모른다.
+
+남는 구멍: 안 켠 루프와 **같은 행동**이 canon·자기서사·표현 패턴에 있으면
+루프 없이도 흉내 낼 수 있다. 그 장에서 꺼 둔 결함은 고정 페르소나 문장에도
+구체 default로 쓰지 않는다.
+
+챕터 프로필을 쓸 때 `enabledLoopRefs`는 스키마 장식이 아니다. **이번 장
+대사 프롬프트에 넣을 루프 목록**이다.
+
 저작할 때 빠지지 말라는 **기능 목록**(방법론 §12, 워크시트 §19.2)은 다섯이다.
 스키마 필드가 아니라 coverage 검사다.
 

@@ -235,6 +235,24 @@ profile에 넣지 않는다.
 
 `speechLevel`은 `POLITE_KOREAN`, `CASUAL_KOREAN`, `FLEXIBLE` 중 하나다. `loopModifiers`의 각 항목은 정확히 `{loopRef, adjustments}`이고, `loopRef`는 해당 profile의 `enabledLoopRefs`에 포함돼야 한다.
 
+### 3.5 writer 프롬프트에 루프가 붙는 방식
+
+페르소나 `relationshipBehavior.loops`는 창고다. 고정 페르소나 블록
+(`[FIXED_PERSONA_R5]`)에는 루프가 **들어가지 않는다.** 직업·canon·need/fear·
+자기서사·말투·일상만 간다.
+
+챕터 프로필의 `enabledLoopRefs`가 고른 루프만 `[ENABLED_BEHAVIOR_LOOPS]`에
+본문이 붙는다. `loopModifiers`가 있으면 그 루프 뒤에 붙는다. 목록에 없는
+루프는 이번 장 프롬프트에 문자열이 없다. 모델은 창고에 그 루프가 있는지도
+모른다.
+
+페르소나를 쓸 때: 그 장에서 켜지 않을 결함을 canon·자기서사의 **실행 동사**로
+적지 않는다. 고정 블록은 매 장 보이므로, 안 켠 루프와 같은 default가 거기
+있으면 프로필이 꺼도 흉내 난다.
+
+챕터 프로필을 쓸 때: `enabledLoopRefs`는 이번 장 대사에 넣을 루프다.
+“활성화”는 플래그가 아니라 프롬프트 삽입이다.
+
 profile 계약의 코드 정본은 `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/relationship_profiles.py`다.
 
 ## 4. Gate 0 — 제작 계약을 고정한다
@@ -520,6 +538,9 @@ blind spot: 마음을 잘 열지 않는다
 
 ## 11. Gate 7 — BehaviorLoop를 인과적으로 완성한다
 
+루프 문장은 전부 페르소나에 쓴다. writer는 그 파일을 통째로 보지 않는다.
+챕터 프로필이 켠 루프만 프롬프트에 간다(§3.5).
+
 ### 11.1 필수 사슬
 
 모든 loop는 다음 순서로 읽혀야 한다.
@@ -635,7 +656,8 @@ care cue
 ### 13.2 profile 작성 순서
 
 1. 해당 stage의 disclosure·affection·initiative 상한을 정한다.
-2. 활성화할 fixed loop를 선택한다.
+2. 활성화할 fixed loop를 선택한다. 고른 id만 이번 장 writer 프롬프트에
+   붙는다(§3.5). 페르소나에 있어도 목록에 없으면 모델이 보지 못한다.
 3. 대표 failure loop가 해당 stage에서 실제로 보이는 bounded manifestation을 쓴다.
 4. boundary가 나오면 flip과 repair로 이동하는 조건을 쓴다.
 5. outer hard limit가 그대로 유지되는지 확인한다.
