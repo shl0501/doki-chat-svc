@@ -40,3 +40,11 @@ Full-suite result: `1599 passed, 151 skipped, 6 failed`. The failures are obsole
 - Migrated obsolete HTTP expectations to `202`/generation-job assertions; the worker projection suite covers the
   committed transcript and assessment enqueue before output-ready completion.
 - Fresh full verification: `1610 passed, 151 skipped`.
+
+## Review round 1 follow-up
+
+- In-memory active-job exclusion now includes `TEXT_COMMITTED`; a regression test proves another message receives
+  `409 GENERATION_IN_PROGRESS` while presentation remains pending.
+- Replaced temporary identity-test exits with deterministic generation plus assessment-worker drains before retry,
+  restart, finalize, and carryover assertions.
+- Fresh verification: `1611 passed, 151 skipped` (`uv run pytest -q`).
