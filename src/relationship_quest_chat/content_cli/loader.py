@@ -222,6 +222,29 @@ def validate_tree(tree: LoadedTree) -> None:
             activities=activities,
             prompt_bundles=prompt_bundles,
         )
+    if tree.explicit_pointer_manifest:
+        _validate_active_quest_packs(tree, definitions)
+
+
+def _validate_active_quest_packs(
+    tree: LoadedTree,
+    definitions: dict[tuple[str, str], LoadedDefinition],
+) -> None:
+    """ACTIVE quest pointer targets must bind exactly three chapters (service pack).
+
+    Only runs when an explicit pointer manifest is present so fixture trees without
+    a manifest (legacy auto-pointer discovery) stay usable for unit tests.
+    """
+
+    for kind, _key, revision in tree.pointers:
+        if kind != "quest":
+            continue
+        definition = definitions[("quest", revision)]
+        quest = parse_quest(revision, definition.payload, definition.content_hash)
+        if len(quest.chapters) != 3:
+            raise ContentLoadError(
+                f"active quest {quest.quest_revision} must bind exactly 3 chapters"
+            )
 
 
 def _chapter_assets(tree: LoadedTree) -> dict[str, ChapterPromptAssets]:

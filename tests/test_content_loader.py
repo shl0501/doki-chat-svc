@@ -201,3 +201,27 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 
     with pytest.raises(ContentLoadError, match="stage chain"):
         validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+
+
+def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["chapters"] = quest["chapters"][:2]
+    write_json(data_dir / "quests" / f"{FIXTURE_QUEST_REVISION}.json", quest)
+    (data_dir / "pointers").mkdir(parents=True, exist_ok=True)
+    write_json(
+        data_dir / "pointers" / "content-pointers-v1.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v1",
+            "pointers": [
+                {
+                    "kind": "quest",
+                    "key": FIXTURE_CHARACTER_ID,
+                    "state": "ACTIVE",
+                    "revision": FIXTURE_QUEST_REVISION,
+                }
+            ],
+        },
+    )
+    with pytest.raises(ContentLoadError, match="exactly 3 chapters"):
+        validate_tree(load_data_tree(data_dir))
