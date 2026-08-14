@@ -15,7 +15,8 @@
 구현·서로와 모순되는 문장은 같은 이야기로 맞춘다.
 
 한 줄: 202 / `accepted` / `GET /run.generation`은 같은 공개 상태이고,
-플랫폼 요약은 202 + `GET /events`다.
+플랫폼 요약은 202 + `GET /events`다. 챕터 선택(카드 3장)의 목표는
+`GET /v1/characters`의 `chapters[].goal`이다.
 
 ## 2. 범위
 
@@ -24,9 +25,10 @@
 - 202 멱등 응답의 `status`를 해당 job의 공개 상태로 반환한다.
 - SSE `accepted.status`를 같은 공개 매퍼로 내보낸다. 저장 로그의 `PENDING`은
   마이그레이션하지 않고 **응답 시** 접는다.
-- `clientMessageId`를 필수로 올린다. 없거나 공백이면 400, job을 만들지 않는다.
+- `clientMessageId`를 필수로 올린다. 없거나 공백이면 422, job을 만들지 않는다.
 - 정본 `chat-svc-internal-api.md`, 동기화 `chat-svc-internal-api.html`,
   플랫폼 요약 `platform-api-chat-contract.md`를 한 수송으로 맞춘다.
+- 챕터 선택 페이지는 기존 카탈로그의 `goal`을 쓴다고 문서에 고정한다. 새 API 없음.
 - 위 동작을 고정하는 테스트와, 필수 `clientMessageId`에 걸린 POC/테스트 호출 수정.
 
 ### 제외
@@ -37,6 +39,8 @@
 - TTS/media 아웃바운드 HTTP 스펙. `audioRef`/`videoRef`는 opaque다.
 - 워커 내부 상태머신·컬럼명 `PENDING` 변경, LISTEN/NOTIFY, finalize를 워커로 이전.
 - carryover `characterId` 기본값 `han-seoyun` 제거, `/health` 본문 정리.
+- 챕터 시작 시 캐릭터 선제 대사. 세션 생성·generation 계약이 달라져 별 스펙이다.
+- 카탈로그 `goal`과 런 `goalSummary` 필드명을 하나로 합치는 브레이킹 변경.
 
 ## 3. 공개 상태
 
@@ -108,13 +112,35 @@ accepted → sentence* → audio* → video → output_ready | failed
 스트림 시작 후 실패를 `error` 이벤트로 보내지 않는다. 연결이 끊기면
 `GET /run` + 같은 `clientMessageId`로 맞춘다.
 
-## 6. 문서
+## 6. 챕터 선택과 목표
+
+챕터 3장이 뜨는 선택 화면은 **새 엔드포인트가 아니다.**
+
+| 화면 | 호출 | 목표 필드 | 잠금·진행 |
+|---|---|---|---|
+| 챕터 선택 (카드 3장) | `GET /v1/characters` | `chapters[].goal` | `GET …/journey`의 card status |
+| 세션 안 (채팅) | `GET /v1/runs/{id}`, session 응답 | `chapter.goalSummary` | `chapter.status` |
+
+두 필드는 같은 문구다. 출처는 콘텐츠 `display.goalSummary`(없으면 모듈
+`goal_summary`)다. 이름을 바꾸지 않는다. 플랫폼은 선택 페이지에서 `goal`을
+그리고, 들어간 뒤에야 `goalSummary`를 보면 된다. 세션을 열기 전에 목표가
+보여야 하므로 런 DTO를 기다리면 안 된다.
+
+`inputHint`는 콘텐츠에만 있고 이 스펙에서 API에 올리지 않는다.
+
+문서에 적을 문장: 챕터 선택 = 카탈로그 `goal`. journey는 잠금/진행만.
+새 `GET /goals` 같은 경로를 만들지 않는다.
+
+## 7. 문서
 
 정본은 `docs/deployment/chat-svc-internal-api.md`다.
 
 반드시 맞출 문장:
 
-- 호출 순서: session → GET run → **202 POST /messages** → **GET /events** → finalize.
+- 호출 순서: **GET /characters** (선택 카드·`goal`) → journey → session → GET run
+  (`goalSummary`) → **202 POST /messages** → **GET /events** → finalize.
+- 챕터 선택 페이지는 `GET /v1/characters`의 `chapters[].goal`을 표시한다.
+  런의 `chapter.goalSummary`와 문구는 같고 필드명만 다르다.
 - `clientMessageId` 필수. 202 `status`는 job의 공개 상태.
 - §2 Turn result에서 “enqueue면 대사를 먼저 주고 assessment는 나중”을 삭제.
   `/messages`는 대사를 반환하지 않는다. 대사는 SSE와 `GET /run.messages`다.
@@ -133,10 +159,11 @@ sentence는 persist 이후라고 적는다. `/messages` 실패 목록에
 - 이벤트 `turn_result`
 - “`Last-Event-ID` 미지원”
 
-넣을 내용: 내부 API와 같은 호출 순서, 헤더, 202 + `GET /events` + `Last-Event-ID`,
-공개 상태 세 개, `/finalize`만 동기. Related 링크는 유지한다.
+넣을 내용: 내부 API와 같은 호출 순서(카탈로그 `goal` 포함), 헤더,
+202 + `GET /events` + `Last-Event-ID`, 공개 상태 세 개, `/finalize`만 동기.
+Related 링크는 유지한다.
 
-## 7. 테스트
+## 8. 테스트
 
 | 케이스 | 기대 |
 |---|---|
@@ -147,20 +174,23 @@ sentence는 persist 이후라고 적는다. `/messages` 실패 목록에
 | `clientMessageId` 생략·null·trim 후 공백 | 422, generation job 없음 |
 | 플랫폼 요약 | `turn_result` / POST SSE / “Last-Event-ID 미지원” 없음 |
 | internal md/html | `error` 이벤트 없음, “enqueue면 대사 먼저” 없음, `clientMessageId` 필수 |
+| 카탈로그·플랫폼 문서 | 챕터 선택 = `GET /v1/characters` `chapters[].goal`. 선택용 새 path 없음 |
 
 기존 202 테스트가 `status == GENERATING`만 단언하면, 신규 접수 케이스에만 그렇게
 두고 멱등 READY 케이스를 분리한다.
 
-## 8. 영향
+## 9. 영향
 
 - 마이그레이션 없음.
 - `clientMessageId` 없는 `POST /messages`는 422. 플랫폼이 붙기 전 의도적 파손.
 - 202/`accepted`를 항상 `GENERATING`으로 읽던 클라이언트는 재시도 후
   `READY`/`FAILED`를 볼 수 있다. 그것이 계약이다.
 
-## 9. 하지 않는 것 (나중에 여는 조건)
+## 10. 하지 않는 것 (나중에 여는 조건)
 
 - SSE `error` 이벤트: 플랫폼이 단절만으로 reconcile하지 못할 때.
 - 터미널 이후 idle close: SSE 연결 수가 문제가 될 때.
 - TTS/media 아웃바운드 계약: 실 클라이언트를 붙일 때. 별 스펙.
 - carryover `characterId` 기본값 제거: 다캐릭터 플랫폼 연동 때.
+- 챕터 시작 캐릭터 선제 대사: 세션이 userMessage 없이 generation을 열 때. 별 스펙.
+
