@@ -45,7 +45,11 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     MeetingContext,
 )
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.chapter.module_registry import (
+    CHAPTER_OPENING_LINE,
+    UnknownChapterModule,
+    chapter_module,
+)
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
@@ -337,6 +341,20 @@ class RunRecord:
         )
 
 
+def opening_line_for(chapter_id: str) -> str:
+    """Session-start greeting for a chapter.
+
+    Registered modules own their line; content-only chapterIds (no code module)
+    fall back to the shared ``CHAPTER_OPENING_LINE`` so create does not require
+    a registry entry.
+    """
+
+    try:
+        return chapter_module(chapter_id).opening_line
+    except UnknownChapterModule:
+        return CHAPTER_OPENING_LINE
+
+
 class PocRunStore:
     """Chapter runs over the `SplitRunRepository` port.
 
@@ -613,7 +631,7 @@ class PocRunStore:
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
-        opening = chapter_module(chapter_id).opening_line
+        opening = opening_line_for(chapter_id)
         snapshot = self._runtime.start(
             run_id,
             contract=contract,

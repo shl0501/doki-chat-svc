@@ -1,8 +1,13 @@
 from relationship_quest_chat.domain.chapter.module_registry import CHAPTER_OPENING_LINE
-from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.poc_api.service import PocRunStore, opening_line_for
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 OPENING = {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
+
+
+def test_opening_line_without_a_module_uses_the_shared_greeting() -> None:
+    assert opening_line_for("WANG_FIRST_MEETING_NIGHT_STORE") == CHAPTER_OPENING_LINE
+    assert opening_line_for("FIRST_MEETING_CAFE") == CHAPTER_OPENING_LINE
 
 
 def _store() -> PocRunStore:
