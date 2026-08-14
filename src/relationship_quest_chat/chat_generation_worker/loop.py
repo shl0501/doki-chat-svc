@@ -234,3 +234,11 @@ class _GenerationLeaseHeartbeat:
                     "generation lease heartbeat lost for %s", self._job_id, exc_info=True
                 )
                 return
+            except Exception:
+                # Transient database/network failures must not silently kill the
+                # daemon thread; the next interval gets another renewal attempt.
+                LOGGER.warning(
+                    "generation lease heartbeat renewal failed for %s",
+                    self._job_id,
+                    exc_info=True,
+                )

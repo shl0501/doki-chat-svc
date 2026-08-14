@@ -11,7 +11,10 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
-from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+from relationship_quest_chat.chat_generation_worker.loop import (
+    GenerationWorker,
+    _GenerationLeaseHeartbeat,
+)
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
@@ -156,6 +159,16 @@ class FlakyText:
         return (TextSegment("segment-0", "재시도 성공."),)
 
 
+class TransientHeartbeatRepository:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def renew_generation_lease(self, job_id: str, *, claim_attempt: int, lease_seconds: float):
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("database connection reset")
+
+
 def _repository_with_job() -> InMemorySplitRunRepository:
     repository = InMemorySplitRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
@@ -252,6 +265,25 @@ def test_worker_renews_the_claim_before_each_provider_retry() -> None:
     # Text attempts, TTS, and media each renew the same fenced claim.
     assert len(repository.renewals) >= 4
     assert {attempt for _, attempt, _ in repository.renewals} == {1}
+
+
+def test_lease_heartbeat_retries_after_a_transient_renewal_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch a temporary renewal failure permanently stopping the lease heartbeat."""
+    repository = TransientHeartbeatRepository()
+    heartbeat = _GenerationLeaseHeartbeat(
+        repository, job_id="job_1", claim_attempt=1, lease_seconds=0.03
+    )
+
+    heartbeat.start()
+    deadline = time.monotonic() + 1
+    while repository.calls < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    heartbeat.stop()
+
+    assert repository.calls >= 2
+    assert "generation lease heartbeat renewal failed" in caplog.text
 
 
 def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
