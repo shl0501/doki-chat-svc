@@ -24,6 +24,10 @@ class SplitRepositoryError(RuntimeError):
     """Base class for persistence failures."""
 
 
+class StaleGenerationClaim(SplitRepositoryError):
+    """A generation worker's lease or fencing token is no longer current."""
+
+
 class UnknownRun(SplitRepositoryError):
     """run_id does not exist (or is not owned by the requesting user)."""
 

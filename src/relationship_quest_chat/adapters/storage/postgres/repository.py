@@ -67,6 +67,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     PersistedRun,
     PlaythroughSummary,
     SplitRepositoryError,
+    StaleGenerationClaim,
     UnknownRun,
 )
 
@@ -1185,7 +1186,7 @@ class PostgresSplitRunRepository:
             )
         ).scalar_one_or_none()
         if active is None:
-            raise SplitRepositoryError(f"stale generation claim: {row['job_id']}")
+            raise StaleGenerationClaim(f"stale generation claim: {row['job_id']}")
 
     @staticmethod
     def _terminal_generation_event(

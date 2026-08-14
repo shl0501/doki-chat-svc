@@ -12,6 +12,7 @@ from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegmen
 from relationship_quest_chat.ports.split_run_repository import (
     SplitRepositoryError,
     SplitRunRepository,
+    StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator, TtsClient
 
@@ -229,7 +230,7 @@ class _GenerationLeaseHeartbeat:
                     claim_attempt=self._claim_attempt,
                     lease_seconds=self._lease_seconds,
                 )
-            except SplitRepositoryError:
+            except StaleGenerationClaim:
                 LOGGER.warning(
                     "generation lease heartbeat lost for %s", self._job_id, exc_info=True
                 )

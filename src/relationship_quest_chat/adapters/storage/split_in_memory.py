@@ -62,6 +62,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     PersistedRun,
     PlaythroughSummary,
     SplitRepositoryError,
+    StaleGenerationClaim,
     UnknownRun,
 )
 
@@ -947,7 +948,7 @@ class InMemorySplitRunRepository:
             or job.lease_expires_at <= self._clock()
             or job.attempts != claim_attempt
         ):
-            raise SplitRepositoryError(f"stale generation claim: {job.job_id}")
+            raise StaleGenerationClaim(f"stale generation claim: {job.job_id}")
 
     # -- assessment jobs (outbox) -----------------------------------------
 

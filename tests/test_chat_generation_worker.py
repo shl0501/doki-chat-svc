@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.turn_output import GenerationJob, Generation
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
     SplitRepositoryError,
+    StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_split_run_repository_contract import _created
@@ -166,7 +167,16 @@ class TransientHeartbeatRepository:
     def renew_generation_lease(self, job_id: str, *, claim_attempt: int, lease_seconds: float):
         self.calls += 1
         if self.calls == 1:
-            raise RuntimeError("database connection reset")
+            raise SplitRepositoryError("database connection reset")
+
+
+class StaleHeartbeatRepository:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def renew_generation_lease(self, job_id: str, *, claim_attempt: int, lease_seconds: float):
+        self.calls += 1
+        raise StaleGenerationClaim("stale generation claim: job_1")
 
 
 def _repository_with_job() -> InMemorySplitRunRepository:
@@ -284,6 +294,23 @@ def test_lease_heartbeat_retries_after_a_transient_renewal_error(
 
     assert repository.calls >= 2
     assert "generation lease heartbeat renewal failed" in caplog.text
+
+
+def test_lease_heartbeat_stops_only_when_the_claim_is_fenced() -> None:
+    """Catch stale claim renewal continuing to contend after the fence has been lost."""
+    repository = StaleHeartbeatRepository()
+    heartbeat = _GenerationLeaseHeartbeat(
+        repository, job_id="job_1", claim_attempt=1, lease_seconds=0.03
+    )
+
+    heartbeat.start()
+    deadline = time.monotonic() + 1
+    while repository.calls == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    heartbeat.stop()
+
+    assert repository.calls == 1
 
 
 def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
