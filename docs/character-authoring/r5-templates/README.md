@@ -56,32 +56,42 @@ sidecar가 소유한다.
 
 ## Behavior loop
 
-루프 **본문**은 페르소나 `relationshipBehavior.loops`에 있다. 챕터 프로필은
-루프를 새로 쓰지 않고 `enabledLoopRefs`로 켜고 `loopModifiers`로 그 장 강도만
-적는다.
+런타임에 loop **타입 enum은 없다.** `BehaviorLoop`는 id + 인과 필드 묶음이다.
+전역 카탈로그에서 고르는 값이 아니다.
 
-페르소나 템플릿이 요구하는 다섯 루프:
+조립은 두 층이다.
 
-| loop id (바꿔야 함) | 기능 | 본문에 채울 것 |
-|---|---|---|
-| `replace_loop_attraction` | 호감·접근 | trigger, appraisal, defaultChoice, repair, forbiddenShortcut |
-| `replace_loop_care_receipt` | 돌봄 오독 | 위와 동일. 돌봄을 빚·감시·연민 중 무엇으로 읽는지 |
-| `replace_loop_primary_failure` | 대표 결함 | 관찰 가능한 실패 동사와 침해 대상 |
-| `replace_loop_rupture_repair` | 파열 수습 | 권리 반환. 용서를 대가로 요구하지 말 것 |
-| `replace_loop_commitment` | 헌신 비용 | 평소 short-term gain을 실제로 포기하는 행동 |
+1. 페르소나에 그 인물 루프를 **여러 개 저작**한다 (`relationshipBehavior.loops`).
+   개수는 스키마가 강제하지 않는다(최소 1). 문장·id는 인물 고유다.
+2. 챕터 프로필이 **그 페르소나 안의 id를 골라** 켠다 (`enabledLoopRefs`) +
+   그 장 강도만 적는다 (`loopModifiers`).
 
-슬롯별 프로필 템플릿이 이미 켜 두는 것:
+저작할 때 빠지지 말라는 **기능 목록**(방법론 §12, 워크시트 §19.2)은 다섯이다.
+스키마 필드가 아니라 coverage 검사다.
 
-| 슬롯 | 켜는 루프 | modifier를 쓰는 루프 |
+| 기능 | 이 템플릿의 예시 loop id (바꿔야 함) |
+|---|---|
+| 호감·접근 | `replace_loop_attraction` |
+| 돌봄 오독 | `replace_loop_care_receipt` |
+| 대표 결함 | `replace_loop_primary_failure` |
+| 파열 수습 | `replace_loop_rupture_repair` |
+| 헌신 비용 | `replace_loop_commitment` |
+
+한 기능에 루프를 두 개 써도 되고, 인물에 없으면 그 기능을 다른 루프가
+실제 문장으로 덮으면 된다. 템플릿이 다섯 개를 넣은 것은 시작 골격이다.
+
+슬롯별 프로필 템플릿이 예시로 켜 두는 것:
+
+| 슬롯 | 켜는 예시 루프 | modifier |
 |---|---|---|
 | 친해지기 | attraction, care, primary failure, rupture | failure, rupture (낮은 위험 1회) |
 | 썸타기 | 위 넷 + commitment | care, failure, rupture |
 | 고백하기 | 다섯 전부 | failure, rupture, commitment |
 
 `[교체 필수]`는 빈 칸이 아니다. trigger·defaultChoice·repair를 그 인물 동사로
-채운다. 방법론 §13(stage profile)·§19.2(루프 카드)가 검사 문장이다.
+채운다. 방법론 §13·§19.2가 검사 문장이다.
 
-챕터 **정의**(장면·게이트·터미널) JSON에는 루프가 없다. 루프는 페르소나+프로필이다.
+챕터 **정의**(장면·게이트·터미널)에는 루프가 없다.
 
 ## 교체 절차
 
