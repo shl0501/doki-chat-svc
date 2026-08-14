@@ -1409,6 +1409,7 @@ class PostgresSplitRunRepository:
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
+            runs.c.opening_dialogue,
             runs.c.started_at,
             runs.c.completed_at,
             assessor_pins.c.prompt_version.label("assessor_version"),

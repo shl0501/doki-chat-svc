@@ -359,6 +359,23 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.state_version == 0
 
 
+def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
+    """Header SELECT must include opening_dialogue or PG load/list AttributeError."""
+
+    snapshot = SplitChapterRuntime().start(
+        "run_open",
+        opening_dialogue="안녕하세요, 반가워요.",
+    )
+    repository.create_run(_new_run("run_open"), initial_snapshot=snapshot)
+
+    persisted = repository.load_run("run_open")
+    assert persisted.snapshot.opening_dialogue == "안녕하세요, 반가워요."
+    assert persisted.snapshot.dialogue_turns == ()
+
+    listed = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    assert [run.snapshot.opening_dialogue for run in listed] == ["안녕하세요, 반가워요."]
+
+
 def test_load_run_rehydrates_instead_of_handing_back_a_cached_snapshot(repository) -> None:
     """저장소는 살아있는 도메인 객체를 캐시하지 않는다 — 매 load가 재수화다.
 
