@@ -26,8 +26,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -40,11 +38,6 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.domain.content.resolvers import (
-    list_quests,
-    resolve_model_config,
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
@@ -356,38 +349,9 @@ def _assert_ready() -> None:
     engine = _database_engine()
     if engine is None:
         raise RuntimeError("database repository is not configured")
-    with engine.connect() as connection:
-        connection.execute(sa.text("SELECT 1"))
-        database_revision = connection.execute(
-            sa.text("SELECT version_num FROM alembic_version")
-        ).scalar_one()
-    script = ScriptDirectory.from_config(Config("alembic.ini"))
-    if database_revision != script.get_current_head():
-        raise RuntimeError("database migration revision is not at the application head")
-    content_source = _store._content_source
-    pointer_with_release = getattr(content_source, "pointer_with_release", None)
-    if callable(pointer_with_release):
-        # A release head must exist before catalog resolution can be trusted.
-        pointer_with_release("quest", "han-seoyun")
-    quests = list_quests(content_source)
-    if not quests:
-        raise RuntimeError("published quest catalog is empty")
-    model_revisions: set[str] = set()
-    for quest in quests:
-        for binding in quest.chapters:
-            resolved = resolve_quest_chapter(content_source, quest, binding.chapter_id)
-            model_revisions.update(
-                (
-                    resolved.prompt_bundle.dialogue.model_config_revision,
-                    resolved.prompt_bundle.assessment.model_config_revision,
-                    resolved.prompt_bundle.final_dialogue.model_config_revision,
-                )
-            )
-    # Resolve the currently published configuration and check keys only. No provider call.
-    for revision in model_revisions:
-        config = resolve_model_config(content_source, revision)
-        if not os.getenv(config.api_key_env):
-            raise RuntimeError("a provider credential is not configured")
+    from relationship_quest_chat.poc_api.readiness import assert_ready
+
+    assert_ready(engine)
 
 
 @app.get(
