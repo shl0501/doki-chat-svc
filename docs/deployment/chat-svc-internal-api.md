@@ -294,8 +294,8 @@ for LLM, TTS, or media output.
 
 The same `clientMessageId` returns the same job. A different message, or `/finalize`, while a job is active
 returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events before sending another turn.
-Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K) jobs per process concurrently;
-Platform does not change its proxy or client contract for this capacity.
+Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K, default 8) jobs per process
+concurrently. Platform does not change its proxy or client contract for this capacity.
 
 ### `POST /v1/runs/{runId}/finalize`
 

@@ -114,9 +114,9 @@ def test_parser_rejects_non_positive_pool_values(
         RuntimeSettings.from_env()
 
 
-def test_generation_max_in_flight_defaults_to_32(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generation_max_in_flight_defaults_to_8(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RQC_GENERATION_MAX_IN_FLIGHT", raising=False)
-    assert RuntimeSettings.from_env().generation_max_in_flight == 32
+    assert RuntimeSettings.from_env().generation_max_in_flight == 8
 
 
 def test_validate_generation_rejects_a_pool_smaller_than_k_plus_two(

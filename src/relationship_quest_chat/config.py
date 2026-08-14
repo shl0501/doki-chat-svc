@@ -121,7 +121,7 @@ class RuntimeSettings:
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
-            generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 32),
+            generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),

@@ -39,25 +39,60 @@ x-chat-hardening: &chat-hardening
     - ALL
   security_opt:
     - no-new-privileges:true
-  pids_limit: 256
   logging:
     driver: json-file
     options:
       max-size: 10m
       max-file: "3"
 
-x-chat-resources: &chat-resources
-  limits:
-    cpus: "1.0"
-    memory: 768M
-    pids: 256
-  reservations:
-    cpus: "0.10"
-    memory: 128M
+# One-shot jobs do not keep LLM work in-process.
+x-job-box: &job-box
+  pids_limit: 64
+  mem_limit: 512m
+  cpus: "0.50"
+  deploy:
+    resources:
+      limits:
+        cpus: "0.50"
+        memory: 512M
+        pids: 64
+      reservations:
+        cpus: "0.05"
+        memory: 64M
+
+# API and assessment-worker: accept/poll/project, no generation fan-out.
+x-runtime-box: &runtime-box
+  pids_limit: 128
+  mem_limit: 768m
+  cpus: "1.0"
+  deploy:
+    resources:
+      limits:
+        cpus: "1.0"
+        memory: 768M
+        pids: 128
+      reservations:
+        cpus: "0.10"
+        memory: 128M
+
+# Generation box is sized for default K=8. Raise memory/pids/cpus with K.
+x-generation-box: &generation-box
+  pids_limit: 256
+  mem_limit: 1g
+  cpus: "2.0"
+  deploy:
+    resources:
+      limits:
+        cpus: "2.0"
+        memory: 1G
+        pids: 256
+      reservations:
+        cpus: "0.25"
+        memory: 256M
 
 services:
   chat-migrate:
-    <<: [*chat-image, *chat-hardening]
+    <<: [*chat-image, *chat-hardening, *job-box]
     command: ["alembic", "upgrade", "head"]
     environment:
       RQC_ENV: ${RQC_ENV:-production}
@@ -65,11 +100,9 @@ services:
       RQC_MIGRATION_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:-}
     restart: "no"
     networks: [platform-chat]
-    deploy:
-      resources: *chat-resources
 
   chat-content-publish:
-    <<: [*chat-image, *chat-hardening]
+    <<: [*chat-image, *chat-hardening, *job-box]
     command:
       - sh
       - -ec
@@ -85,11 +118,9 @@ services:
       chat-migrate:
         condition: service_completed_successfully
     networks: [platform-chat]
-    deploy:
-      resources: *chat-resources
 
   chat-api:
-    <<: [*chat-image, *chat-hardening]
+    <<: [*chat-image, *chat-hardening, *runtime-box]
     command: ["relationship-quest-poc-api"]
     environment: *runtime-environment
     expose: ["8010"]
@@ -109,11 +140,9 @@ services:
       retries: 6
       start_period: 10s
     networks: [platform-chat]
-    deploy:
-      resources: *chat-resources
 
   chat-worker:
-    <<: [*chat-image, *chat-hardening]
+    <<: [*chat-image, *chat-hardening, *runtime-box]
     command: ["relationship-quest-chat-worker"]
     environment: *runtime-environment
     restart: unless-stopped
@@ -128,17 +157,15 @@ services:
       retries: 3
       start_period: 10s
     networks: [platform-chat]
-    deploy:
-      resources: *chat-resources
 
   chat-generation-worker:
-    <<: [*chat-image, *chat-hardening]
+    <<: [*chat-image, *chat-hardening, *generation-box]
     command: ["relationship-quest-generation-worker"]
     environment:
       <<: *runtime-environment
-      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-32}
-      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-34}
-      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-8}
+      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-8}
+      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-10}
+      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-6}
     restart: unless-stopped
     stop_grace_period: 90s
     depends_on:
@@ -154,8 +181,6 @@ services:
       retries: 3
       start_period: 10s
     networks: [platform-chat]
-    deploy:
-      resources: *chat-resources
 
 networks:
   platform-chat:

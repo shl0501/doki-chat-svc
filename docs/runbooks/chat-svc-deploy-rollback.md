@@ -15,7 +15,8 @@ image digest를 쓴다.
 4. runtime, migration, content credential이 서로 분리됐는지 확인한다.
 5. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
-   generation replica=2, K=32 → 동시 생성 ≈ 64.
+   generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
+   generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
 
 ## 순서
 

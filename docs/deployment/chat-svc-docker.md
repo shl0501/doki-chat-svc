@@ -46,9 +46,10 @@ relationship-quest-content verify
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - 현재 release가 pin한 provider credential (`GEMINI_API_KEY` 등)
 - `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
-- generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 32). 프로세스당 동시 generation job
+- generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8). 프로세스당 동시 generation job
 - generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
-  (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 34 / overflow 8
+  (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
+- generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
 - `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
 
 Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와
@@ -107,8 +108,10 @@ API replica × (API pool + overflow)
 ```
 
 generation-worker 한 프로세스의 풀 하한은 `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`다
-(K = `RQC_GENERATION_MAX_IN_FLIGHT`). 권장 배포는 **replica=2, K=32** → 동시 생성 상한
-`replica × K = 64`다. 큐 없이 서버 줄에 안 세우고 받을 동접 턴 수는 이 값 이하다.
+(K = `RQC_GENERATION_MAX_IN_FLIGHT`). 권장 배포는 **replica=2, K=8** → 동시 생성 상한
+`replica × K = 16`이다. 큐 없이 서버 줄에 안 세우고 받을 동접 턴 수는 이 값 이하다.
+더 받으려면 replica를 먼저 늘린다. K는 프로세스 상자(기본 2 CPU / 1G)에 맞춘 값이며,
+측정 없이 32·200으로 올리지 않는다.
 
 provider 동시 호출 상한은 대략
 
