@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
+from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput, TurnOutputEvent
 
 
 def test_ready_output_keeps_text_when_audio_and_video_fallback() -> None:
@@ -46,6 +46,19 @@ def test_ready_output_requires_a_video_or_static_preset() -> None:
         )
 
 
+def test_ready_output_requires_one_audio_ref_per_text_segment() -> None:
+    """Catch output records whose audio ordering cannot align with their text."""
+    with pytest.raises(ValueError, match="audio_refs"):
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "안녕"),),
+            audio_refs=(),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        )
+
+
 def test_ready_output_is_immutable() -> None:
     """Catch mutable durable output records after they have been finalized."""
     output = TurnOutput.ready(
@@ -59,3 +72,22 @@ def test_ready_output_is_immutable() -> None:
 
     with pytest.raises(FrozenInstanceError):
         output.video_ref = "video/2"  # type: ignore[misc]
+
+
+def test_event_payload_is_copied_and_immutable() -> None:
+    """Catch events whose persisted payload changes after construction."""
+    source_payload = {"turnOutputId": "output_1"}
+    event = TurnOutputEvent(
+        event_id=1,
+        job_id="job_1",
+        run_id="run_1",
+        turn_no=1,
+        event_type="output_ready",
+        payload=source_payload,
+    )
+
+    source_payload["turnOutputId"] = "output_2"
+
+    assert event.payload == {"turnOutputId": "output_1"}
+    with pytest.raises(TypeError):
+        event.payload["turnOutputId"] = "output_3"  # type: ignore[index]

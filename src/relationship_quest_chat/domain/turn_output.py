@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 
 
 class GenerationStatus(StrEnum):
@@ -59,6 +60,8 @@ class TurnOutput:
     ) -> TurnOutput:
         if not segments or any(not segment.text.strip() for segment in segments):
             raise ValueError("ready output requires non-empty text segments")
+        if len(audio_refs) != len(segments):
+            raise ValueError("ready output requires one audio_refs entry per text segment")
         if video_ref is None and preset_ref is None:
             raise ValueError("ready output requires video_ref or preset_ref")
         return cls(
@@ -90,3 +93,6 @@ class TurnOutputEvent:
     turn_no: int
     event_type: str
     payload: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
