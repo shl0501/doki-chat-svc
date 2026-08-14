@@ -18,11 +18,18 @@ store는 헤더가 store까지 실제로 흘러가는지를 증명하지 못하�
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
 from relationship_quest_chat.poc_api import app as app_module
 from relationship_quest_chat.poc_api.service import DEFAULT_POC_USER_ID, PocRunStore
+from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -36,6 +43,37 @@ from tests.test_poc_store_persistence import (
 )
 
 _CREATE_CH1 = {"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"}
+
+
+class _ScriptedText:
+    def __init__(self, pipeline: ScriptedPipeline) -> None:
+        self._pipeline = pipeline
+
+    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+        dialogue = self._pipeline._consume(self._pipeline._dialogue_script).dialogue
+        return (TextSegment(f"segment-{job.turn_no}", dialogue),)
+
+
+class _Tts:
+    def synthesize(self, segment_id: str, text: str) -> AudioResult:
+        return AudioResult(f"audio/{segment_id}")
+
+
+class _Media:
+    def render_turn(self, run_id: str, turn_no: int, preset_id: str, audio_refs: tuple[str, ...]) -> VideoResult:
+        return VideoResult(f"video/{run_id}/{turn_no}")
+
+
+def _drain_async_turn(repository, pipeline: ScriptedPipeline) -> None:
+    """Run the durable text/presentation worker then project the assessment."""
+    assert GenerationWorker(repository, text=_ScriptedText(pipeline), tts=_Tts(), media=_Media()).run_once() == 1
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data"),
+        config=WorkerConfig(),
+    )
+    assert worker.run_once() == 1
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
@@ -164,13 +202,6 @@ def test_duplicate_client_message_id_returns_the_same_async_job(monkeypatch, rep
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
-    accepted = client.post(
-        f"/v1/runs/{run_id}/messages",
-        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-final-1"},
-        headers=headers,
-    )
-    assert accepted.status_code == 202
-    return
     url = f"/v1/runs/{run_id}/messages"
     body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
 
@@ -179,13 +210,15 @@ def test_duplicate_client_message_id_returns_the_same_async_job(monkeypatch, rep
 
     assert first.status_code == second.status_code == 202
     assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    _drain_async_turn(repository, pipeline)
     other = client.post(
         url,
         json={"userMessage": "다른 말", "clientMessageId": "cmid-2"},
         headers=headers,
     )
-    assert other.status_code == 409
-    assert other.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+    assert other.status_code == 202
+    _drain_async_turn(repository, pipeline)
+    assert client.get(f"/v1/runs/{run_id}", headers=headers).json()["turn"]["used"] == 2
 
 
 def test_async_job_retry_survives_a_store_restart(monkeypatch, repository) -> None:
@@ -196,13 +229,6 @@ def test_async_job_retry_survives_a_store_restart(monkeypatch, repository) -> No
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
-    accepted = client.post(
-        f"/v1/runs/{run_id}/messages",
-        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-carryover-1"},
-        headers=headers,
-    )
-    assert accepted.status_code == 202
-    return
     url = f"/v1/runs/{run_id}/messages"
     body = {"userMessage": "안녕하세요", "clientMessageId": "cmid-1"}
     first = client.post(url, json=body, headers=headers)
@@ -212,6 +238,8 @@ def test_async_job_retry_survives_a_store_restart(monkeypatch, repository) -> No
 
     assert second.status_code == 202
     assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    _drain_async_turn(repository, pipeline)
+    assert restarted.get(f"/v1/runs/{run_id}", headers=headers).json()["turn"]["used"] == 1
 
 
 def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> None:
@@ -244,16 +272,10 @@ def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repos
     client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
-    accepted = client.post(
-        f"/v1/runs/{run_id}/messages",
-        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-final-1"},
-        headers=headers,
-    )
-    assert accepted.status_code == 202
-    return
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
-        client.post(url, json={"userMessage": message}, headers=headers)
+        assert client.post(url, json={"userMessage": message}, headers=headers).status_code == 202
+        _drain_async_turn(repository, pipeline)
     url = f"/v1/runs/{run_id}/finalize"
     body = {"clientActionId": "cmid-final"}
 
@@ -283,19 +305,14 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     """계보 후보 목록은 호출자 소유의 run만 본다 — 남의 PASS run은 `options`에도
     `ineligible`에도 나타나지 않는다(runId 자체가 존재 은닉 대상)."""
 
-    client = _client(monkeypatch, repository, _ch1_pass_pipeline())
+    pipeline = _ch1_pass_pipeline()
+    client = _client(monkeypatch, repository, pipeline)
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
-    accepted = client.post(
-        f"/v1/runs/{run_id}/messages",
-        json={"userMessage": _CH1_PASS_MESSAGES[0], "clientMessageId": "async-carryover-1"},
-        headers=headers,
-    )
-    assert accepted.status_code == 202
-    return
     url = f"/v1/runs/{run_id}/messages"
     for message in _CH1_PASS_MESSAGES:
-        client.post(url, json={"userMessage": message}, headers=headers)
+        assert client.post(url, json={"userMessage": message}, headers=headers).status_code == 202
+        _drain_async_turn(repository, pipeline)
     settled = client.post(
         f"/v1/runs/{run_id}/finalize",
         json={"clientActionId": "carryover-final"},
