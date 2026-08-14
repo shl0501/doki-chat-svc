@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import (
     GenerationWorker,
     _GenerationLeaseHeartbeat,
@@ -25,16 +27,65 @@ from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_split_run_repository_contract import _created
 
 
+def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> None:
+    """Catch the dialogue adapter waiting on assessor JSON or swallowing on_sentence."""
+    from tests.test_poc_live_generation import (
+        ScriptedPipeline,
+        ScriptedPipelineFactory,
+        StubDialogue,
+    )
+
+    repository = _repository_with_job()
+    pipeline = ScriptedPipeline(dialogue_script=[StubDialogue("첫 문장이에요. 둘째도 왔어요.")])
+    factory = ScriptedPipelineFactory(pipeline, user_display_name="차성우")
+    heard: list[str] = []
+
+    segments = PipelineTextGenerator(
+        repository,
+        factory,
+        FileContentSource(Path(__file__).resolve().parents[1] / "data"),
+    ).generate(
+        GenerationJob(
+            job_id="gen_1",
+            run_id="run_1",
+            turn_no=1,
+            client_message_id="m_1",
+            user_text="안녕",
+        ),
+        on_sentence=lambda segment: heard.append(segment.text),
+    )
+
+    assert heard
+    assert " ".join(segment.text for segment in segments)
+    assert pipeline.assess_prompt_inputs == []
+    assert pipeline.dialogue_prompt_inputs
+    assert pipeline.dialogue_kwargs[0]["on_sentence"] is not None
+
+
 def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None:
     """Catch startup wiring that omits the required runtime database role."""
     from relationship_quest_chat.chat_generation_worker import __main__ as entrypoint
 
-    settings = object()
+    class Settings:
+        def validate_worker(self) -> None:
+            return None
+
+    settings = Settings()
     engine = object()
     content_source = object()
     roles: list[object] = []
     repository_calls: list[tuple[object, object]] = []
     monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
+    monkeypatch.setattr(
+        entrypoint,
+        "PocPipelineFactory",
+        lambda *args, **kwargs: object(),
+    )
+    monkeypatch.setattr(
+        entrypoint,
+        "PipelineTextGenerator",
+        lambda *args, **kwargs: object(),
+    )
     monkeypatch.setattr(
         entrypoint,
         "build_postgres_engine",
@@ -62,10 +113,16 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 class FakeText:
     values: tuple[str, ...]
 
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
-        return tuple(
+    def generate(
+        self, job: GenerationJob, *, on_sentence=None
+    ) -> tuple[TextSegment, ...]:
+        segments = tuple(
             TextSegment(f"segment-{index}", value) for index, value in enumerate(self.values)
         )
+        if on_sentence is not None:
+            for segment in segments:
+                on_sentence(segment)
+        return segments
 
 
 @dataclass
@@ -81,18 +138,18 @@ class FakeTts:
 @dataclass
 class FakeMedia:
     video_ref: str
-    calls: list[tuple[str, int, str, tuple[str, ...]]] = field(default_factory=list)
+    calls: list[tuple[str, int, str, str]] = field(default_factory=list)
 
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, audio_refs: tuple[str, ...]
+        self, run_id: str, turn_no: int, preset_id: str, character_text: str
     ) -> VideoResult:
-        self.calls.append((run_id, turn_no, preset_id, audio_refs))
+        self.calls.append((run_id, turn_no, preset_id, character_text))
         return VideoResult(self.video_ref)
 
 
 class FailingMedia:
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, audio_refs: tuple[str, ...]
+        self, run_id: str, turn_no: int, preset_id: str, character_text: str
     ) -> VideoResult:
         raise RuntimeError("media unavailable")
 
@@ -103,7 +160,7 @@ class FailingTts:
 
 
 class FailingText:
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
         raise RuntimeError("text unavailable")
 
 
@@ -112,11 +169,15 @@ class CountingText:
     values: tuple[str, ...]
     calls: int = 0
 
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
         self.calls += 1
-        return tuple(
+        segments = tuple(
             TextSegment(f"segment-{index}", value) for index, value in enumerate(self.values)
         )
+        if on_sentence is not None:
+            for segment in segments:
+                on_sentence(segment)
+        return segments
 
 
 class StaleTerminalRepository:
@@ -153,11 +214,14 @@ class FlakyText:
     def __init__(self) -> None:
         self.calls = 0
 
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
         self.calls += 1
         if self.calls == 1:
             raise RuntimeError("temporary provider failure")
-        return (TextSegment("segment-0", "재시도 성공."),)
+        segment = TextSegment("segment-0", "재시도 성공.")
+        if on_sentence is not None:
+            on_sentence(segment)
+        return (segment,)
 
 
 class TransientHeartbeatRepository:
@@ -180,12 +244,90 @@ class StaleHeartbeatRepository:
 
 
 def _repository_with_job() -> InMemorySplitRunRepository:
+    return _repository_with_jobs("run_1")
+
+
+def _repository_with_jobs(*run_ids: str) -> InMemorySplitRunRepository:
     repository = InMemorySplitRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
     )
-    _created(repository, "run_1")
-    repository.enqueue_generation("run_1", "message_1", "안녕")
+    for run_id in run_ids:
+        _created(repository, run_id, user_id=f"user_{run_id}")
+        repository.enqueue_generation(run_id, f"message_{run_id}", "안녕")
     return repository
+
+
+def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> None:
+    """Catch holding the first sentence until the writer finishes the whole turn."""
+    repository = _repository_with_job()
+    first_tts = threading.Event()
+
+    class StreamingText:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            first = TextSegment("segment-0", "첫 문장.")
+            if on_sentence is not None:
+                on_sentence(first)
+            assert first_tts.wait(timeout=2)
+            second = TextSegment("segment-1", "둘째 문장.")
+            if on_sentence is not None:
+                on_sentence(second)
+            return (first, second)
+
+    class FirstSentenceTts:
+        def synthesize(self, segment_id: str, text: str) -> AudioResult:
+            if segment_id == "segment-0":
+                first_tts.set()
+            return AudioResult(f"audio/{segment_id}")
+
+    GenerationWorker(
+        repository,
+        text=StreamingText(),
+        tts=FirstSentenceTts(),
+        media=FakeMedia("video/1"),
+    ).run_once()
+
+    types = [
+        event.event_type
+        for event in repository.generation_events_after("run_1", after_event_id=0)
+    ]
+    assert types[0] == "accepted"
+    assert types[1] == "sentence"
+    assert "audio" in types
+    assert types[-1] == "output_ready"
+    assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
+        1
+    ]
+
+
+def test_worker_starts_media_with_full_text_without_waiting_for_tts() -> None:
+    """Catch media waiting for every TTS file instead of starting from committed text."""
+    repository = _repository_with_job()
+    release = threading.Event()
+    media_text: list[str] = []
+
+    class SlowTts:
+        def synthesize(self, segment_id: str, text: str) -> AudioResult:
+            assert release.wait(timeout=2)
+            return AudioResult(f"audio/{segment_id}")
+
+    class ImmediateMedia:
+        def render_turn(
+            self, run_id: str, turn_no: int, preset_id: str, character_text: str
+        ) -> VideoResult:
+            media_text.append(character_text)
+            release.set()
+            return VideoResult("video/1")
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=SlowTts(),
+        media=ImmediateMedia(),
+    ).run_once()
+
+    assert media_text == ["첫 문장. 둘째 문장."]
+    jobs = repository.claim_assessment_jobs(batch=2, lease_seconds=30)
+    assert [job.turn_no for job in jobs] == [1]
 
 
 def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
@@ -205,7 +347,13 @@ def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
     assert ready.payload["audioRefs"] == ("audio/segment-0", "audio/segment-1")
     assert ready.payload["videoRef"] == "video/1"
     assert tts.calls == [("segment-0", "첫 문장."), ("segment-1", "둘째 문장.")]
-    assert media.calls == [("run_1", 1, "preset/cafe", ("audio/segment-0", "audio/segment-1"))]
+    assert media.calls == [("run_1", 1, "preset/cafe", "첫 문장. 둘째 문장.")]
+    types = [event.event_type for event in events]
+    assert types[0] == "accepted"
+    assert types[1:3] == ["sentence", "sentence"]
+    assert types[-1] == "output_ready"
+    assert types.count("audio") == 2
+    assert types.count("video") == 1
 
 
 def test_worker_uses_static_preset_when_media_fails() -> None:
@@ -236,7 +384,7 @@ def test_worker_keeps_text_output_when_tts_fails() -> None:
     assert ready.payload["segments"] == ({"segmentId": "segment-0", "text": "첫 문장."},)
     assert ready.payload["audioRefs"] == (None,)
     assert ready.payload["videoRef"] == "video/1"
-    assert media.calls == [("run_1", 1, "preset/cafe", ())]
+    assert media.calls == [("run_1", 1, "preset/cafe", "첫 문장.")]
 
 
 def test_worker_marks_job_failed_after_capped_text_retries() -> None:
@@ -440,3 +588,122 @@ def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None
     assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
         1
     ]
+
+
+def test_two_jobs_start_generate_before_either_finishes() -> None:
+    """Catch a sequential drain that starts the second generate only after the first ends."""
+    repository = _repository_with_jobs("run_1", "run_2")
+    first_started = threading.Event()
+    second_started = threading.Event()
+    release = threading.Event()
+
+    class GatedText:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if job.run_id == "run_1":
+                first_started.set()
+            else:
+                second_started.set()
+            assert release.wait(timeout=2)
+            segment = TextSegment("s0", "대사.")
+            if on_sentence is not None:
+                on_sentence(segment)
+            return (segment,)
+
+    def release_after_both_start() -> None:
+        assert first_started.wait(timeout=2)
+        assert second_started.wait(timeout=2)
+        release.set()
+
+    watcher = threading.Thread(target=release_after_both_start)
+    watcher.start()
+    claimed = GenerationWorker(
+        repository,
+        text=GatedText(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_in_flight=2,
+    ).run_once()
+    watcher.join(timeout=5)
+
+    assert claimed == 2
+    assert first_started.is_set()
+    assert second_started.is_set()
+    assert release.is_set()
+
+
+def test_third_job_waits_until_an_in_flight_slot_is_free() -> None:
+    """Catch claiming past K while the first two generates are still held."""
+    repository = _repository_with_jobs("run_1", "run_2", "run_3")
+    first_started = threading.Event()
+    second_started = threading.Event()
+    third_started = threading.Event()
+    release = threading.Event()
+
+    class GatedText:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if job.run_id == "run_1":
+                first_started.set()
+            elif job.run_id == "run_2":
+                second_started.set()
+            else:
+                third_started.set()
+            assert release.wait(timeout=2)
+            segment = TextSegment("s0", "대사.")
+            if on_sentence is not None:
+                on_sentence(segment)
+            return (segment,)
+
+    def release_after_cap() -> None:
+        assert first_started.wait(timeout=2)
+        assert second_started.wait(timeout=2)
+        third = repository.generation_job_for_run("run_3")
+        assert third is not None
+        assert third.status is GenerationStatus.PENDING
+        assert not third_started.is_set()
+        release.set()
+
+    watcher = threading.Thread(target=release_after_cap)
+    watcher.start()
+    claimed = GenerationWorker(
+        repository,
+        text=GatedText(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_in_flight=2,
+    ).run_once()
+    watcher.join(timeout=5)
+
+    assert claimed == 2
+    assert not third_started.is_set()
+    third = repository.generation_job_for_run("run_3")
+    assert third is not None
+    assert third.status is GenerationStatus.PENDING
+
+
+def test_one_failed_job_does_not_block_a_sibling_output_ready() -> None:
+    """Catch one Task failure cancelling or blocking a sibling's output_ready."""
+    repository = _repository_with_jobs("run_1", "run_2")
+
+    class MixedText:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if job.run_id == "run_1":
+                raise RuntimeError("text unavailable")
+            segment = TextSegment("s0", "대사.")
+            if on_sentence is not None:
+                on_sentence(segment)
+            return (segment,)
+
+    claimed = GenerationWorker(
+        repository,
+        text=MixedText(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_in_flight=2,
+    ).run_once()
+
+    assert claimed == 2
+    failed = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    ready = repository.generation_events_after("run_2", after_event_id=0)[-1]
+    assert failed.event_type == "failed"
+    assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
+    assert ready.event_type == "output_ready"
