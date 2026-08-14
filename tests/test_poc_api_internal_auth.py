@@ -51,6 +51,17 @@ def test_production_requires_user_and_internal_token_and_propagates_request_id(m
     assert accepted.headers["X-Request-Id"] == "req-accepted"
 
 
+def test_production_serves_openapi_documentation_without_identity_headers(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+
+    docs = client.get("/docs")
+    schema = client.get("/openapi.json")
+
+    assert docs.status_code == 200
+    assert schema.status_code == 200
+    assert schema.json()["openapi"]
+
+
 def test_production_rejects_blank_or_overlong_opaque_user_id(monkeypatch) -> None:
     client = _production_client(monkeypatch)
     headers = {"X-RQC-Internal-Token": "platform-secret"}

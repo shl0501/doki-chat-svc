@@ -223,7 +223,14 @@ async def _platform_identity_and_request_id(request: Request, call_next):
     if len(request_id) > 128:
         return _error(400, "REQUEST_ID_INVALID", "X-Request-Id must be at most 128 characters")
     request.state.request_id = request_id
-    if request.url.path not in {"/live", "/ready", "/health"}:
+    if request.url.path not in {
+        "/live",
+        "/ready",
+        "/health",
+        "/docs",
+        "/redoc",
+        "/openapi.json",
+    }:
         default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
         mode = os.getenv("RQC_AUTH_MODE", default_mode)
         if mode == "trusted-header":
