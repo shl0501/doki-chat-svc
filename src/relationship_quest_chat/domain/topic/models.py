@@ -11,6 +11,7 @@ MUSICAL_PREFERENCE_DISCLOSED = "CHARACTER_PREFERENCE_DISCLOSED:MUSICAL"
 
 class TopicActivity(StrEnum):
     MUSICAL = "MUSICAL"
+    PHOTO = "PHOTO"
 
 
 class TopicEventKind(StrEnum):

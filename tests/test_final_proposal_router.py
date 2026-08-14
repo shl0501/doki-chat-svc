@@ -2,11 +2,35 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.domain.activity.models import parse_activity_definition
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveActivity
+
+PHOTO_PAYLOAD = {
+    "schemaVersion": "activity-v1",
+    "activityRevision": "photo-v1",
+    "activityId": "PHOTO",
+    "displayName": "즉석사진",
+    "aliases": ["즉석사진", "사진 부스", "사진", "포토"],
+    "participationTerms": ["같이", "함께", "저랑", "저와", "우리 둘", "우리", "데이트"],
+    "invitationEndings": [
+        "찍으러 갈래요",
+        "찍으러 갈까요",
+        "찍으러 가요",
+        "찍으러 가자",
+        "찍을래요",
+        "찍을까요",
+        "찍어요",
+        "찍자",
+        "사진 어때요",
+        "사진은 어때요",
+        "사진이 어때요",
+        "찍을 수 있을까요",
+    ],
+}
 
 
 @pytest.mark.parametrize(
@@ -68,3 +92,13 @@ def test_router_keeps_questions_mentions_and_wishes_as_normal_chat(message: str)
     assert decision.route is ProposalRoute.NORMAL_CHAT
     assert decision.activity is None
     assert decision.evidence is None
+
+
+def test_photo_invitation_is_final_and_musical_is_not() -> None:
+    activity = parse_activity_definition("photo-v1", PHOTO_PAYLOAD, "d" * 64)
+    router = FinalProposalRouter(activity)
+    hit = router.route("저랑 즉석사진 찍으러 갈래요?")
+    assert hit.route is ProposalRoute.FINAL_PROPOSAL
+    assert hit.activity is ObjectiveActivity.PHOTO
+    miss = router.route("저랑 뮤지컬 보러 가실래요?")
+    assert miss.route is ProposalRoute.NORMAL_CHAT

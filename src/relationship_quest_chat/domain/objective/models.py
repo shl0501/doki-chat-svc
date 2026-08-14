@@ -13,6 +13,7 @@ NEXT_DATE_CONFIRMED_MUSICAL = "NEXT_DATE_CONFIRMED:MUSICAL"
 
 class ObjectiveActivity(StrEnum):
     MUSICAL = "MUSICAL"
+    PHOTO = "PHOTO"
 
 
 class ObjectiveAct(StrEnum):

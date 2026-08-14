@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "activity-v1",
+  "activityRevision": "photo-v1",
+  "activityId": "PHOTO",
+  "displayName": "즉석사진",
+  "aliases": [
+    "즉석사진",
+    "사진 부스",
+    "사진",
+    "포토"
+  ],
+  "participationTerms": [
+    "같이",
+    "함께",
+    "저랑",
+    "저와",
+    "우리 둘",
+    "우리",
+    "데이트"
+  ],
+  "invitationEndings": [
+    "찍으러 갈래요",
+    "찍으러 갈까요",
+    "찍으러 가요",
+    "찍으러 가자",
+    "찍을래요",
+    "찍을까요",
+    "찍어요",
+    "찍자",
+    "사진 어때요",
+    "사진은 어때요",
+    "사진이 어때요",
+    "찍을 수 있을까요"
+  ]
+}
