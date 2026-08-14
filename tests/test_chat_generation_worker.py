@@ -26,14 +26,23 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     from relationship_quest_chat.chat_generation_worker import __main__ as entrypoint
 
     settings = object()
+    engine = object()
+    content_source = object()
     roles: list[object] = []
+    repository_calls: list[tuple[object, object]] = []
     monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(
         entrypoint,
         "build_postgres_engine",
-        lambda received, *, role: roles.append((received, role)) or object(),
+        lambda received, *, role: roles.append((received, role)) or engine,
     )
-    monkeypatch.setattr(entrypoint, "PostgresSplitRunRepository", lambda engine: object())
+    monkeypatch.setattr(entrypoint, "PostgresContentSource", lambda received: content_source)
+    monkeypatch.setattr(
+        entrypoint,
+        "PostgresSplitRunRepository",
+        lambda received, *, content_source: repository_calls.append((received, content_source))
+        or object(),
+    )
     class Worker:
         def run_once(self) -> int:
             return 0
@@ -42,6 +51,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 
     assert entrypoint.main(["--once"]) == 0
     assert roles == [(settings, "runtime")]
+    assert repository_calls == [(engine, content_source)]
 
 
 @dataclass

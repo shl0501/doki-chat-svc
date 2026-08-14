@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import time
 
+from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
@@ -40,8 +41,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     settings = RuntimeSettings.from_env()
+    engine = build_postgres_engine(settings, role="runtime")
+    content_source = PostgresContentSource(engine)
     worker = GenerationWorker(
-        PostgresSplitRunRepository(build_postgres_engine(settings, role="runtime")),
+        PostgresSplitRunRepository(engine, content_source=content_source),
         text=_LocalText(),
         tts=_LocalTts(),
         media=_LocalMedia(),
