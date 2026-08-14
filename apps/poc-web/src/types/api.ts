@@ -135,7 +135,7 @@ export interface CreateRunResponse {
 
 export interface SendMessageRequest {
   userMessage: string;
-  clientMessageId?: string;
+  clientMessageId: string;
 }
 
 export interface FinalizeRunRequest {

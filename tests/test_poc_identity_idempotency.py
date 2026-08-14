@@ -192,7 +192,7 @@ def test_other_users_message_is_hidden_and_consumes_nothing(monkeypatch, reposit
 
     denied = client.post(
         f"/v1/runs/{run_id}/messages",
-        json={"userMessage": "남의 run에 보내는 말"},
+        json={"userMessage": "남의 run에 보내는 말", "clientMessageId": "cmid-foreign"},
         headers={"X-User-Id": "user-b"},
     )
 
@@ -281,8 +281,15 @@ def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repos
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
     url = f"/v1/runs/{run_id}/messages"
-    for message in _CH1_PASS_MESSAGES:
-        assert client.post(url, json={"userMessage": message}, headers=headers).status_code == 202
+    for index, message in enumerate(_CH1_PASS_MESSAGES):
+        assert (
+            client.post(
+                url,
+                json={"userMessage": message, "clientMessageId": f"cmid-final-{index}"},
+                headers=headers,
+            ).status_code
+            == 202
+        )
         _drain_async_turn(repository, pipeline)
     url = f"/v1/runs/{run_id}/finalize"
     body = {"clientActionId": "cmid-final"}
@@ -318,8 +325,18 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
     url = f"/v1/runs/{run_id}/messages"
-    for message in _CH1_PASS_MESSAGES:
-        assert client.post(url, json={"userMessage": message}, headers=headers).status_code == 202
+    for index, message in enumerate(_CH1_PASS_MESSAGES):
+        assert (
+            client.post(
+                url,
+                json={
+                    "userMessage": message,
+                    "clientMessageId": f"cmid-carryover-{index}",
+                },
+                headers=headers,
+            ).status_code
+            == 202
+        )
         _drain_async_turn(repository, pipeline)
     settled = client.post(
         f"/v1/runs/{run_id}/finalize",

@@ -31,7 +31,7 @@ from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
@@ -203,7 +203,14 @@ class CreateRunBody(BaseModel):
 
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
-    clientMessageId: str | None = Field(default=None, min_length=1, max_length=128)
+    clientMessageId: str = Field(min_length=1, max_length=128)
+
+    @field_validator("clientMessageId", "userMessage", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class FinalizeRunBody(BaseModel):

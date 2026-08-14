@@ -322,7 +322,10 @@ def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> 
 
     response = client.post(
         "/v1/runs/run_x/messages",
-        json={"userMessage": "다음에 같이 뮤지컬 보러 가실래요?"},
+        json={
+            "userMessage": "다음에 같이 뮤지컬 보러 가실래요?",
+            "clientMessageId": "cmid-terminal-like",
+        },
     )
 
     assert response.status_code == 202
@@ -336,7 +339,7 @@ def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     response = client.post(
         "/v1/runs/run_x/messages",
         headers={"Accept": "text/event-stream"},
-        json={"userMessage": "안녕하세요"},
+        json={"userMessage": "안녕하세요", "clientMessageId": "cmid-sse-post"},
     )
 
     assert response.status_code == 202

@@ -148,6 +148,33 @@ def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
+def test_message_without_client_message_id_is_rejected(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch optional clientMessageId minting a job the caller cannot retry."""
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕"},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert store._repository.generation_job_for_run("run_1") is None
+
+
+def test_message_with_blank_client_message_id_is_rejected(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "   "},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert store._repository.generation_job_for_run("run_1") is None
+
+
 def test_event_stream_maps_accepted_pending_to_generating(
     client: TestClient, headers: dict[str, str], store: PocRunStore
 ) -> None:

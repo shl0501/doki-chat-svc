@@ -1165,9 +1165,9 @@ class PocRunStore:
             raise ValueError("userMessage must not be empty")
         message_id = client_message_id.strip() if client_message_id is not None else ""
         if not message_id:
-            # Legacy clients did not send an idempotency key. They receive asynchronous
-            # acceptance too, but cannot replay this generated key after a timeout.
-            message_id = f"message_{uuid.uuid4().hex}"
+            # HTTP missing/blank is rejected by SendMessageBody before this path.
+            # Non-HTTP callers must supply a stable key so retries can resume the same job.
+            raise ValueError("clientMessageId must not be empty")
         job = self._repository.enqueue_generation(run_id, message_id, message)
         return {
             "runId": run_id,

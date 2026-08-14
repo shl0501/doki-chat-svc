@@ -114,7 +114,7 @@ def test_concurrent_run_update_has_stable_409_contract(monkeypatch) -> None:
 
     response = client.post(
         "/v1/runs/run-1/messages",
-        json={"userMessage": "hello"},
+        json={"userMessage": "hello", "clientMessageId": "cmid-concurrent"},
         headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "platform-secret"},
     )
 
@@ -127,7 +127,7 @@ def test_message_length_is_bounded_before_store_access(monkeypatch) -> None:
 
     response = client.post(
         "/v1/runs/run-1/messages",
-        json={"userMessage": "x" * 4001},
+        json={"userMessage": "x" * 4001, "clientMessageId": "cmid-too-long"},
         headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "platform-secret"},
     )
 

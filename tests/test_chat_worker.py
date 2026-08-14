@@ -534,7 +534,10 @@ def test_message_acceptance_does_not_enter_the_legacy_final_barrier(monkeypatch)
     monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore())
     client = TestClient(app_module.app)
 
-    response = client.post("/v1/runs/run_x/messages", json={"userMessage": _PROPOSAL})
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": _PROPOSAL, "clientMessageId": "cmid-final-barrier"},
+    )
 
     assert response.status_code == 202
     assert response.json()["generationJobId"] == "gen_1"
@@ -702,7 +705,13 @@ def test_message_acceptance_does_not_enter_the_legacy_beat_barrier(monkeypatch) 
     monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore(turn_unchanged=True))
     client = TestClient(app_module.app)
 
-    response = client.post("/v1/runs/run_x/messages", json={"userMessage": "이제 곧 시작하겠네요."})
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={
+            "userMessage": "이제 곧 시작하겠네요.",
+            "clientMessageId": "cmid-beat-barrier",
+        },
+    )
 
     assert response.status_code == 202
     assert response.json()["status"] == "GENERATING"
