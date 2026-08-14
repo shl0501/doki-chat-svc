@@ -42,6 +42,9 @@
 - 왕다경 Golden / live 스윕.
 - 오프닝 TTS. 발행된 definition에 `openingLine` 필드 추가.
 - `GET /v1/characters` 전체 목록 삭제(비권장으로 문서화만).
+- 챕터 7슬롯·페르소나·프로필을 SQL 컬럼/테이블로 분해하는 것.
+- 프로필을 페르소나 델타로 재저작하는 것.
+- 콘텐츠 어드민 서버, 초안 테이블, 폼 편집 API.
 
 ## 3. 제품 모델
 
@@ -76,7 +79,32 @@ character profile (플랫폼)
 
 다른 캐릭터가 `FIRST_MEETING_CAFE`를 쓰면 publish가 실패한다.
 
-## 4. `/ready`
+## 4. 콘텐츠 알갱이와 어드민 경계
+
+chat-svc의 서빙 정본은 **kind 하나 = 불변 revision 문서 한 행**이다.
+`content_definitions(kind, revision, content, content_hash)`.
+
+한 팩의 문서:
+
+| kind | 장수 | 역할 |
+|---|---|---|
+| `persona` | 1 | 캐릭터가 누구인가 |
+| `relationship_profile` | 3 | 이 챕터에서 얼마나 열고 어떤 루프인가 |
+| `chapter_definition` | 3 | 7슬롯 계약(장면·터미널·게이트 등) |
+| `chapter_asset` | 3 | 장면 사실 |
+| `quest` | 1 | 위 묶음과 순서 |
+
+챕터마다 달라지는 말투·공개 상한은 페르소나 컬럼이 아니라 **프로필 문서**다.
+7슬롯은 `chapter_definition` JSON의 고정 키이지 별도 테이블이 아니다.
+
+배포 런타임은 git `data/`를 읽지 않는다. `publish`가 위 행을 쓰고, 단건
+카탈로그·세션·재수화는 그 행(그리고 run pin)을 당긴다.
+
+이후 어드민 서버가 생겨도 역할은 나뉜다. 어드민은 초안·폼·한 칸 수정을
+자기 저장소에서 하고, publish가 새 revision 문서를 이 테이블에 쓴다.
+chat-svc는 초안을 소유하지 않고, 발행 문서를 컬럼으로 미리 쪼개 두지 않는다.
+
+## 5. `/ready`
 
 역할: 이 레플리카에 트래픽을 붙일 수 있는가. 제품 카탈로그가 아니다.
 인증 우회. LLM 호출 없음.
@@ -105,7 +133,7 @@ character profile (플랫폼)
 읽고, 불변 definition 본문만 `(kind, revision)` 캐시한다. publish 후 재시작 없이
 새 팩이 단건 카탈로그에 나타난다. 진행 중 run은 pin만 본다.
 
-## 5. 단건 카탈로그
+## 6. 단건 카탈로그
 
 ### `GET /v1/characters/{characterId}`
 
@@ -150,7 +178,7 @@ POC 웹: `chapterId`를
 좁혀 모르는 ID를 버린다. 단건 응답의 `chapterId`는 서버 문자열이다.
 그 필터를 풀어 왕다경 3장이 카드로 보이게 한다.
 
-## 6. v2 런타임 — 모듈은 폴백
+## 7. v2 런타임 — 모듈은 폴백
 
 서빙 생성은 이미 `chapter_definition.to_contract()`를 쓴다. 남은 게이트만 닫는다.
 
@@ -175,12 +203,12 @@ pin이 없는 v1·평가만 모듈 폴백.
 
 **모듈 레지스트리.** 한서윤 3 ID 유지. 왕다경 3 ID는 등록하지 않는다.
 
-## 7. 왕다경 팩
+## 8. 왕다경 팩
 
 기존 `wang-dagyeong-quest-v2`와 프로필 r1은 제자리 수정하지 않는다.
 pointer만 새 revision으로 옮긴다.
 
-### 7.1 활동 `PHOTO`
+### 8.1 활동 `PHOTO`
 
 뮤지컬이 아니다. `data/activities/photo-v1.json`:
 
@@ -201,7 +229,7 @@ pointer만 새 revision으로 옮긴다.
 `TopicEventCandidate.derived_key`의 뮤지컬 전용 분기는 이번 팩이 쓰지 않는다.
 일반화하지 않는다.
 
-### 7.2 챕터 세 장
+### 8.2 챕터 세 장
 
 저작 방법: 한서윤 definition/asset JSON 골격과 왕다경 기존 프로필 r1을 **새 파일**로
 복사한 뒤 장면·ID만 교체. `docs/character-authoring/r5-templates`의 exact-field
@@ -247,7 +275,7 @@ quest: `wang-dagyeong-quest-v3`, `character-quest-v2` 스키마, 위 3 바인딩
 
 한서윤 quest-v2와 공유 3 ID는 변경 없음.
 
-### 7.3 기존 왕다경 run
+### 8.3 기존 왕다경 run
 
 DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 
@@ -257,7 +285,7 @@ DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 이미 공유 ID로 PASS한 왕다경 플레이스루는 새 2·3챕터와 ID가 맞지 않는다.
 별칭 없이 이어가기 대상이 아니다. 새 여정으로 시작하면 된다.
 
-## 8. 오류와 기본값
+## 9. 오류와 기본값
 
 | 상황 | 응답 |
 |---|---|
@@ -270,7 +298,7 @@ DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 
 공개 경로에 `characterId` 기본값 `han-seoyun`을 두지 않는다.
 
-## 9. 테스트
+## 10. 테스트
 
 - `/ready`가 `han-seoyun`을 부르지 않고 `data/`를 열지 않는다. DB에 ACTIVE
   quest pointer가 하나 있고 마이그레이션·키가 맞으면 200. 무DB·빈 pointer는
@@ -288,7 +316,7 @@ DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 
 한서윤 Golden/live는 이 스펙의 통과 조건이 아니다.
 
-## 10. 문서
+## 11. 문서
 
 갱신: `docs/deployment/chat-svc-internal-api.md` / `.html`,
 `docs/deployment/platform-api-chat-contract.md`.
@@ -298,7 +326,7 @@ DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 - 전체 목록은 비권장.
 - 왕다경 예시 ID는 새 세 값. 한서윤 예시는 기존 ID.
 
-## 11. 구현 순서 (플랜이 쪼갤 단위)
+## 12. 구현 순서 (플랜이 쪼갤 단위)
 
 1. `/ready` 프로브화, `characterId` 필수, 단건 카탈로그 path.
 2. publish 팩 불변식, v2 생성/재수화에서 모듈 필수 제거.
