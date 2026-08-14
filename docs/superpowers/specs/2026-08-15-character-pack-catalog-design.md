@@ -81,16 +81,18 @@ character profile (플랫폼)
 역할: 이 레플리카에 트래픽을 붙일 수 있는가. 제품 카탈로그가 아니다.
 인증 우회. LLM 호출 없음.
 
+`/ready`는 배포 프로브다. **git `data/`와 `FileContentSource`를 읽지 않는다.**
+엔진이 없으면(무DB 로컬) 이미 1번에서 503이다.
+
 검사:
 
-1. DB 연결 (`SELECT 1`).
+1. DB 저장소가 구성되어 있고 연결된다 (`SELECT 1`).
 2. `alembic_version` == 애플리케이션 head.
-3. `list_quests` 결과가 **비어 있지 않다** — 프로브 시점의 ACTIVE quest pointer.
-   기동 스냅샷이 아니다. 캐릭터·챕터 본문을 풀지 않는다.
-4. 대화에 쓰는 모델 키 환경변수가 있다. `resolve_quest_chapter`를 호출하지
-   않는다. 대상은 콘텐츠 store의 `model_config` 정의 전부(파일 소스:
-   `data/models`, pg: `content_definitions.kind = 'model_config'`)의
-   `apiKeyEnv`다. 캐릭터 이름과 무관하다.
+3. `content_pointers`에 ACTIVE `quest`가 **하나 이상** 있다. 기동 스냅샷이
+   아니다. 캐릭터·챕터 definition 본문을 풀지 않는다.
+4. 모델 키: `content_definitions`에서 `kind = 'model_config'`인 행의
+   `apiKeyEnv`가 환경에 있다. `resolve_quest_chapter`를 호출하지 않는다.
+   캐릭터 이름과 무관하다. `data/models`를 스캔하지 않는다.
 
 삭제: `pointer_with_release("quest", "han-seoyun")`.
 
@@ -270,8 +272,9 @@ DB `chapter_id`를 고치지 않는다. 옛 행은 pin으로 재수화한다.
 
 ## 9. 테스트
 
-- `/ready`가 `han-seoyun`을 부르지 않는다. ACTIVE quest가 하나 있고 DB·키가
-  맞으면 200. 빈 카탈로그는 503.
+- `/ready`가 `han-seoyun`을 부르지 않고 `data/`를 열지 않는다. DB에 ACTIVE
+  quest pointer가 하나 있고 마이그레이션·키가 맞으면 200. 무DB·빈 pointer는
+  503.
 - publish가 챕터 2개인 퀘스트, 한서윤과 `chapterId`를 공유하는 퀘스트를 거절.
 - `GET /v1/characters/wang-dagyeong`이 새 ID 3장과 `PHOTO` 1챕터 목표를 주고,
   한서윤 ID를 포함하지 않는다. `GET /v1/characters/han-seoyun`은 기존 3 ID.
