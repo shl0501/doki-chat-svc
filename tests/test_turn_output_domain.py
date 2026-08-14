@@ -1,0 +1,61 @@
+from dataclasses import FrozenInstanceError
+
+import pytest
+
+from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
+
+
+def test_ready_output_keeps_text_when_audio_and_video_fallback() -> None:
+    """Catch a ready output that loses its playable text fallback."""
+    output = TurnOutput.ready(
+        run_id="run_1",
+        turn_no=1,
+        segments=(TextSegment("s1", "안녕"),),
+        audio_refs=(None,),
+        preset_ref="preset/cafe",
+        video_ref=None,
+    )
+
+    assert output.audio_fallback is True
+    assert output.presentation_ref == "preset/cafe"
+
+
+def test_ready_output_rejects_empty_text_segments() -> None:
+    """Catch a ready output that exposes an unusable blank dialogue segment."""
+    with pytest.raises(ValueError, match="segments"):
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", ""),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        )
+
+
+def test_ready_output_requires_a_video_or_static_preset() -> None:
+    """Catch a ready output with no presentation asset for the client."""
+    with pytest.raises(ValueError, match="video_ref or preset_ref"):
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "안녕"),),
+            audio_refs=("audio/s1",),
+            preset_ref=None,
+            video_ref=None,
+        )
+
+
+def test_ready_output_is_immutable() -> None:
+    """Catch mutable durable output records after they have been finalized."""
+    output = TurnOutput.ready(
+        run_id="run_1",
+        turn_no=1,
+        segments=(TextSegment("s1", "안녕"),),
+        audio_refs=("audio/s1",),
+        preset_ref="preset/cafe",
+        video_ref="video/1",
+    )
+
+    with pytest.raises(FrozenInstanceError):
+        output.video_ref = "video/2"  # type: ignore[misc]
