@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { fetchCharacter, type CatalogCharacter } from "../api/catalog";
 import { openChapterSession } from "../api/journey";
 import { finalizeRun, sendMessageStream } from "../api/runs";
 import { ApiError } from "../api/client";
 import { env } from "../config/env";
-import { useCatalog } from "../state/CatalogContext";
 import { useProgress } from "../state/ProgressContext";
 import { isChapterId } from "../types/api";
 import type {
@@ -23,12 +23,29 @@ export function ChatPage() {
   const nav = useNavigate();
   const location = useLocation();
   const { loadJourney } = useProgress();
-  const { characters } = useCatalog();
   // 부팅은 카탈로그를 기다리지 않는다 — 라우트 파라미터만으로 run을 만들 수 있어야
-  // 새로고침 직후 첫 프레임에서 대화가 시작된다. 카탈로그는 헤더 표시에만 쓴다.
+  // 새로고침 직후 첫 프레임에서 대화가 시작된다. 단건 카탈로그는 헤더·챕터 1 판별에만 쓴다.
   const routeChapterId = isChapterId(chapterId) ? chapterId : null;
-  const character = characters.find((c) => c.characterId === characterId);
+  const [character, setCharacter] = useState<CatalogCharacter | null>(null);
   const ch = character?.chapters.find((c) => c.chapterId === routeChapterId);
+
+  useEffect(() => {
+    if (!characterId) {
+      setCharacter(null);
+      return;
+    }
+    let cancelled = false;
+    fetchCharacter(characterId)
+      .then((row) => {
+        if (!cancelled) setCharacter(row);
+      })
+      .catch(() => {
+        if (!cancelled) setCharacter(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [characterId]);
   // Passed from ChapterSelectPage's radio selection via nav state — undefined
   // means "기억 없이 시작" (no carryover), same as the ChapterSelectPage default.
   const carryoverFromRunId = (location.state as { carryoverFromRunId?: string } | null)
@@ -213,9 +230,9 @@ export function ChatPage() {
   const outcome = evaluation?.outcome as ChapterOutcome | null | undefined;
   const locked = status !== "ACTIVE" || sending;
   const finalActionLabel =
-    routeChapterId === "FIRST_MEETING_CAFE"
+    ch?.number === 1
       ? "다음 약속 제안하기"
-      : routeChapterId === "FIRST_DATE_MUSICAL"
+      : ch?.number === 2
         ? "서로의 마음 확인하기"
         : "고백하기";
 

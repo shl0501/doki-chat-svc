@@ -22,7 +22,7 @@ chat DB 사이에 FK도 만들지 않는다. production에서 user ID와 interna
 ## 호출 순서
 
 ```text
-GET  /v1/characters
+GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
@@ -31,7 +31,7 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
-챕터 선택(카드 3장)은 `GET /v1/characters`의 `chapters[].goal`을 표시한다. journey는 잠금·진행만
+챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 챕터 선택 계약이 아니다. 전체 목록은 비권장이다. journey는 잠금·진행만
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.
 

@@ -62,3 +62,27 @@ def test_contracts_document_the_pinned_chapter_opening() -> None:
     assert "Resume returns the same pinned line" in html
     assert "does not include the opening" in html
     assert "카탈로그 `GET /v1/characters`에는 오프닝이 없다" in platform
+
+
+def test_contracts_prefer_single_character_catalog() -> None:
+    md = _read("chat-svc-internal-api.md")
+    platform = _read("platform-api-chat-contract.md")
+    html = _read("chat-svc-internal-api.html")
+    for text in (md, html, platform):
+        assert (
+            "GET  /v1/characters/{characterId}" in text
+            or "GET /v1/characters/{characterId}" in text
+        )
+    assert "챕터 선택" in platform and "/v1/characters/{characterId}" in platform
+    assert (
+        "챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 "
+        "chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 "
+        "챕터 선택 계약이 아니다."
+    ) in platform
+    assert "비권장" in platform
+    assert "not the chapter-select" in md.lower()
+    assert "WANG_FIRST_MEETING_NIGHT_STORE" in md
+    assert (
+        "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
+        "Does not resolve every chapter pack. Does not read git data/."
+    ) in md

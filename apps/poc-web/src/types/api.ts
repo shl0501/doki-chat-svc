@@ -1,21 +1,11 @@
 // 캐릭터는 콘텐츠(quest JSON)가 소유하므로 동적이다 — publish로 늘어난다.
 export type CharacterId = string;
 
-// 챕터 모듈은 코드가 소유하고 신규 챕터 저작은 이번 범위 밖이라 집합이 정적이다(§10.2).
-// **이 배열은 "아는 id 집합"일 뿐 진행 순서가 아니다** — 순서와 번호는 언제나
-// `GET /v1/characters`가 준 quest 배열이 정본이다. 순서 판단에 이 배열을 쓰지 말 것.
-export const CHAPTER_IDS = [
-  "FIRST_MEETING_CAFE",
-  "FIRST_DATE_MUSICAL",
-  "SOME_DATE_YAJANG",
-] as const;
-
-export type ChapterId = (typeof CHAPTER_IDS)[number];
+// chapterId는 서버 문자열이다. 한서윤 3값 유니온으로 좁히면 왕다경 팩이 카드에서 사라진다.
+export type ChapterId = string;
 
 export function isChapterId(value: unknown): value is ChapterId {
-  return (
-    typeof value === "string" && (CHAPTER_IDS as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && value.length > 0;
 }
 
 export type ChapterRuntimeStatus =

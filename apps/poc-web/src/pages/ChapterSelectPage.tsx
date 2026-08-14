@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { fetchCharacter, type CatalogCharacter } from "../api/catalog";
 import { fetchCarryoverOptions } from "../api/runs";
 import { env } from "../config/env";
-import { useCatalog } from "../state/CatalogContext";
 import { useProgress } from "../state/ProgressContext";
 import {
   chapterActionLabel,
@@ -25,11 +25,40 @@ function statusLabel(status: ChapterUiStatus, outcome: ChapterOutcome | null): s
 
 export function ChapterSelectPage() {
   const { characterId } = useParams();
-  const { characters, loading: catalogLoading, error: catalogError, reload } =
-    useCatalog();
-  const character = characters.find(
-    (candidate) => candidate.characterId === characterId,
-  );
+  const [character, setCharacter] = useState<CatalogCharacter | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogNonce, setCatalogNonce] = useState(0);
+  const reload = () => setCatalogNonce((n) => n + 1);
+
+  useEffect(() => {
+    if (!characterId) {
+      setCharacter(null);
+      setCatalogLoading(false);
+      setCatalogError(null);
+      return;
+    }
+    let cancelled = false;
+    setCatalogLoading(true);
+    setCatalogError(null);
+    fetchCharacter(characterId)
+      .then((row) => {
+        if (!cancelled) setCharacter(row);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setCharacter(null);
+          setCatalogError(error instanceof Error ? error.message : String(error));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [characterId, catalogNonce]);
+
   const { journeyFor, loadJourney } = useProgress();
   const journeyResource = characterId ? journeyFor(characterId) : null;
   const journey = journeyResource?.data ?? null;

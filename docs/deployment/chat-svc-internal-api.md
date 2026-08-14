@@ -34,7 +34,7 @@ the container/orchestrator network.
 ### Recommended call order
 
 ```text
-GET  /v1/characters
+GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
@@ -43,9 +43,10 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
-Chapter select (the three chapter cards) displays `GET /v1/characters` `chapters[].goal`. Journey is
-lock/progress only. After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the
-same copy as `chapter.goalSummary`. The two fields are the same wording under different names. There is no
+Chapter select (the three chapter cards) displays `GET /v1/characters/{characterId}` `chapters[].goal`.
+The full list `GET /v1/characters` is not the chapter-select contract. Journey is lock/progress only.
+After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the same copy as
+`chapter.goalSummary`. The two fields are the same wording under different names. There is no
 `GET /goals` path.
 
 ## 2. Common representations
@@ -158,16 +159,48 @@ it returns asynchronous generation acceptance only. Dialogue arrives on `GET /v1
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB reachable, migration at application head, content release/catalog valid, provider configuration present. No provider call. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. Does not resolve every chapter pack. Does not read git data/. No provider call. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 
 ## 4. Catalog and journey endpoints
 
+### `GET /v1/characters/{characterId}`
+
+Returns one published character pack. This is the chapter-select contract. It is not user-state-specific
+but still requires the internal service headers. A broken pack on another character does not fail this
+request.
+
+```json
+{
+  "characterId": "wang-dagyeong",
+  "name": "왕다경",
+  "tagline": "...",
+  "chapters": [
+    {
+      "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+      "number": 1,
+      "title": "친해지기",
+      "goal": "...",
+      "turnLimit": 15,
+      "entryStage": "STRANGER"
+    }
+  ]
+}
+```
+
+Chapter select uses this pack's `chapters[].goal`. It is the same copy as the run DTO's
+`chapter.goalSummary`, under a different field name. Journey does not own the goal text.
+The catalog does not include the opening. `chapterId` is a server-owned string, not a
+fixed three-value union.
+
+Failures: `404 CHARACTER_NOT_FOUND`, `500 CATALOG_UNRESOLVABLE` when this pack cannot be resolved.
+
 ### `GET /v1/characters`
 
-Returns the published character/chapters catalog. It is not user-state-specific but still requires the internal
-service headers.
+Returns the published character/chapters catalog. It remains available but is not the chapter-select
+contract (not recommended). A single broken pack can make the whole list `CATALOG_UNRESOLVABLE`.
+It is not user-state-specific but still requires the internal service headers.
 
 ```json
 [
@@ -189,8 +222,6 @@ service headers.
 ]
 ```
 
-Chapter select uses this catalog's `chapters[].goal`. It is the same copy as the run DTO's
-`chapter.goalSummary`, under a different field name. Journey does not own the goal text.
 The catalog does not include the opening.
 
 Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
