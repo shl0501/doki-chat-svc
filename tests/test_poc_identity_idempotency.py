@@ -345,7 +345,7 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     ).json()
     assert settled["settlement"]["outcome"] == "PASS"
 
-    params = {"chapterId": "FIRST_DATE_MUSICAL"}
+    params = {"characterId": "han-seoyun", "chapterId": "FIRST_DATE_MUSICAL"}
     owner = client.get("/v1/carryover-options", params=params, headers=headers).json()
     other = client.get(
         "/v1/carryover-options", params=params, headers={"X-User-Id": "user-b"}

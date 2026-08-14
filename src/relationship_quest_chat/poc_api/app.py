@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -412,6 +412,34 @@ def list_characters() -> list[dict[str, Any]]:
         ) from exc
 
 
+@app.get("/v1/characters/{characterId}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")
+def get_character(characterId: str) -> dict[str, Any]:
+    try:
+        return _store.character_catalog(characterId)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "CHARACTER_NOT_FOUND",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
+    except (ContentSourceError, ValueError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": {
+                    "code": "CATALOG_UNRESOLVABLE",
+                    "message": str(exc),
+                    "retryable": False,
+                }
+            },
+        ) from exc
+
+
 @app.post(
     "/v1/runs",
     tags=["Session"],
@@ -474,11 +502,25 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
 )
 def carryover_options(
     chapterId: str,
-    characterId: str = "han-seoyun",
+    characterId: str = Query(min_length=1),
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    character_id = characterId.strip()
+    if not character_id:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "characterId is required",
+                    "retryable": False,
+                }
+            },
+        )
     try:
-        return _store.carryover_options(characterId, chapterId, user_id=_resolve_user(x_user_id))
+        return _store.carryover_options(
+            character_id, chapterId, user_id=_resolve_user(x_user_id)
+        )
     except KeyError as exc:
         raise HTTPException(
             status_code=404,

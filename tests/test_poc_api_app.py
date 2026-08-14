@@ -253,7 +253,10 @@ def test_create_run_without_carryover_field_defaults_to_none(monkeypatch) -> Non
 def test_carryover_options_returns_store_payload(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
-    response = client.get("/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"})
+    response = client.get(
+        "/v1/carryover-options",
+        params={"characterId": "han-seoyun", "chapterId": "FIRST_DATE_MUSICAL"},
+    )
 
     assert response.status_code == 200
     assert response.json() == {
@@ -311,7 +314,10 @@ def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
 def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
     client, _store = _client_with_stub_store(monkeypatch)
 
-    response = client.get("/v1/carryover-options", params={"chapterId": "NOT_A_CHAPTER"})
+    response = client.get(
+        "/v1/carryover-options",
+        params={"characterId": "han-seoyun", "chapterId": "NOT_A_CHAPTER"},
+    )
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"

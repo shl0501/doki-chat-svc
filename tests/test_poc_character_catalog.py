@@ -116,6 +116,19 @@ class _CatalogStubStore:
         return self._payload
 
 
+class _OneCharacterStub(_CatalogStubStore):
+    def character_catalog(self, character_id: str) -> dict[str, object]:
+        if self._failure is not None:
+            raise self._failure
+        match = next(
+            (row for row in self._payload if row["characterId"] == character_id),
+            None,
+        )
+        if match is None:
+            raise KeyError(character_id)
+        return match
+
+
 def test_catalog_route_returns_the_store_payload(monkeypatch) -> None:
     payload = [
         {
@@ -217,3 +230,48 @@ def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
     # `create_run`의 KeyError 처리기가 만드는 `{"detail": {"error": {"message": ...}}}`
     # 포맷이다(§FastAPI HTTPException). 실제 JSON 모양에 맞춰 정정.
     assert "publish" in created.json()["detail"]["error"]["message"]
+
+
+def test_character_catalog_returns_one_pack() -> None:
+    body = _store().character_catalog("han-seoyun")
+    assert body["characterId"] == "han-seoyun"
+    assert [c["chapterId"] for c in body["chapters"]] == [
+        "FIRST_MEETING_CAFE",
+        "FIRST_DATE_MUSICAL",
+        "SOME_DATE_YAJANG",
+    ]
+    catalog = _store().list_characters()
+    assert body == next(e for e in catalog if e["characterId"] == "han-seoyun")
+
+
+def test_character_catalog_unknown_id_is_key_error() -> None:
+    with pytest.raises(KeyError):
+        _store().character_catalog("no-such-character")
+
+
+def test_character_catalog_route_returns_one_pack(monkeypatch) -> None:
+    payload = [
+        {
+            "characterId": "wang-dagyeong",
+            "name": "왕다경",
+            "tagline": "x",
+            "chapters": [],
+        }
+    ]
+    monkeypatch.setattr(app_module, "_store", _OneCharacterStub(payload))
+    response = TestClient(app_module.app).get("/v1/characters/wang-dagyeong")
+    assert response.status_code == 200
+    assert response.json()["characterId"] == "wang-dagyeong"
+
+
+def test_character_catalog_route_404(monkeypatch) -> None:
+    monkeypatch.setattr(app_module, "_store", _OneCharacterStub([]))
+    response = TestClient(app_module.app).get("/v1/characters/missing")
+    assert response.status_code == 404
+    assert response.json()["detail"]["error"]["code"] == "CHARACTER_NOT_FOUND"
+
+
+def test_carryover_options_require_character_id() -> None:
+    client = TestClient(app_module.app)
+    missing = client.get("/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"})
+    assert missing.status_code == 422

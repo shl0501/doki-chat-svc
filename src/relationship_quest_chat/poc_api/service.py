@@ -434,56 +434,60 @@ class PocRunStore:
         "왜 안 보이지"가 어디서도 관측되지 않는다.
         """
 
-        catalog: list[dict[str, Any]] = []
-        for quest in list_quests(self._content_source):
-            chapters: list[dict[str, Any]] = []
-            for number, binding in enumerate(quest.chapters, start=1):
-                resolved = (
-                    resolve_quest_chapter(self._content_source, quest, binding.chapter_id)
-                    if binding.chapter_revision is not None
-                    else None
-                )
-                module = chapter_module(binding.chapter_id) if resolved is None else None
-                chapters.append(
-                    {
-                        "chapterId": binding.chapter_id,
-                        "number": number,
-                        "title": (
-                            resolved.definition.display.title
-                            if resolved is not None
-                            else module.title
-                        ),
-                        "goal": (
-                            resolved.definition.display.goal_summary
-                            if resolved is not None
-                            else module.goal_summary
-                        ),
-                        "turnLimit": (
-                            resolved.definition.turn_limit
-                            if resolved is not None
-                            else module.turn_limit
-                        ),
-                        "entryStage": (
-                            resolved.definition.entry_stage.value
-                            if resolved is not None
-                            else module.entry_stage.value
-                        ),
-                        "kernelReady": (
-                            resolved.definition.display.kernel_ready
-                            if resolved is not None
-                            else module.kernel_ready
-                        ),
-                    }
-                )
-            catalog.append(
+        return [self._catalog_entry(quest) for quest in list_quests(self._content_source)]
+
+    def character_catalog(self, character_id: str) -> dict[str, Any]:
+        """`GET /v1/characters/{characterId}` — 그 캐릭터 quest pointer와 챕터만 해석한다."""
+
+        quest, _ = self._quest_with_release(character_id)
+        return self._catalog_entry(quest)
+
+    def _catalog_entry(self, quest: QuestSpec) -> dict[str, Any]:
+        chapters: list[dict[str, Any]] = []
+        for number, binding in enumerate(quest.chapters, start=1):
+            resolved = (
+                resolve_quest_chapter(self._content_source, quest, binding.chapter_id)
+                if binding.chapter_revision is not None
+                else None
+            )
+            module = chapter_module(binding.chapter_id) if resolved is None else None
+            chapters.append(
                 {
-                    "characterId": quest.character_id,
-                    "name": quest.display_name,
-                    "tagline": quest.tagline,
-                    "chapters": chapters,
+                    "chapterId": binding.chapter_id,
+                    "number": number,
+                    "title": (
+                        resolved.definition.display.title
+                        if resolved is not None
+                        else module.title
+                    ),
+                    "goal": (
+                        resolved.definition.display.goal_summary
+                        if resolved is not None
+                        else module.goal_summary
+                    ),
+                    "turnLimit": (
+                        resolved.definition.turn_limit
+                        if resolved is not None
+                        else module.turn_limit
+                    ),
+                    "entryStage": (
+                        resolved.definition.entry_stage.value
+                        if resolved is not None
+                        else module.entry_stage.value
+                    ),
+                    "kernelReady": (
+                        resolved.definition.display.kernel_ready
+                        if resolved is not None
+                        else module.kernel_ready
+                    ),
                 }
             )
-        return catalog
+        return {
+            "characterId": quest.character_id,
+            "name": quest.display_name,
+            "tagline": quest.tagline,
+            "chapters": chapters,
+        }
 
     def create(
         self,
