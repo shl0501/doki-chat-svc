@@ -107,7 +107,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
     "deltas": { "familiarity": 0, "trust": 0, "comfort": 0, "attraction": 0 },
     "blockers": []
   },
-  "messages": [{ "turnNo": 1, "role": "user", "text": "안녕하세요" }],
+  "messages": [{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }],
   "evaluation": {
     "phase": "IN_PROGRESS",
     "outcome": null,
@@ -122,6 +122,11 @@ operation-specific additions. Unknown fields must be ignored by callers.
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
+
+A newly created run's `messages` starts with
+`{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
+`turnNo: 0` is not a budgeted turn; `turn.used` is still 0.
+Resume returns the same pinned line. Catalog `GET /v1/characters` does not include the opening.
 
 ### Turn result DTO
 
@@ -186,6 +191,7 @@ service headers.
 
 Chapter select uses this catalog's `chapters[].goal`. It is the same copy as the run DTO's
 `chapter.goalSummary`, under a different field name. Journey does not own the goal text.
+The catalog does not include the opening.
 
 Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
 
@@ -264,9 +270,10 @@ Required header: `Idempotency-Key`.
 
 Both body fields are optional and capped at 128 characters. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
-`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO. Repeating
-the same logical request with the same key returns the same session result; callers must reuse the key after a
-timeout.
+`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO;
+a new session starts with the pinned `turnNo: 0` character opening, and resume returns the same line.
+Repeating the same logical request with the same key returns the same session result; callers must reuse the
+key after a timeout.
 
 Failures: `400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`,
 `409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.

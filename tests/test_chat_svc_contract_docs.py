@@ -42,3 +42,23 @@ def test_internal_api_drops_legacy_turn_result_story() -> None:
     assert "chapters[].<code>goal</code>" in html
     assert "never returns dialogue" in md
     assert "/messages` never returns dialogue" in html or "never returns dialogue" in html
+
+
+def test_contracts_document_the_pinned_chapter_opening() -> None:
+    """Catch a Run DTO that still looks empty at session create."""
+    md = _read("chat-svc-internal-api.md")
+    html = _read("chat-svc-internal-api.html")
+    platform = _read("platform-api-chat-contract.md")
+    opening = '{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }'
+    for text in (md, html, platform):
+        assert opening in text
+        assert "안녕하세요, 반가워요." in text
+    assert "A newly created run's `messages` starts with" in md
+    assert "`turnNo: 0` is not a budgeted turn; `turn.used` is still 0." in md
+    assert "Resume returns the same pinned line." in md
+    assert "Catalog `GET /v1/characters` does not include the opening." in md
+    assert "A newly created run's" in html
+    assert "is not a budgeted turn" in html
+    assert "Resume returns the same pinned line" in html
+    assert "does not include the opening" in html
+    assert "카탈로그 `GET /v1/characters`에는 오프닝이 없다" in platform

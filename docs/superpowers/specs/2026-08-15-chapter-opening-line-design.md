@@ -1,7 +1,8 @@
 # 챕터 시작 고정 오프닝 대사 설계
 
 - 작성일: 2026-08-15
-- 상태: DRAFT — 사용자 설계 승인. 스펙 파일 검토 대기
+- 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
+  `docs/superpowers/plans/2026-08-15-chapter-opening-line.md`
 - 선행: `docs/deployment/chat-svc-internal-api.md` (202 + `GET /events` 계약),
   `docs/superpowers/specs/2026-08-15-public-generation-contract-align-design.md`
 - 전제: `DialogueTurn`은 유저·캐릭터 쌍이다. 생성은 `POST /messages`의

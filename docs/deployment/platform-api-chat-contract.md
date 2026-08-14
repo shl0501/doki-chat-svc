@@ -35,6 +35,10 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.
 
+새 run의 `messages`는 `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`로
+시작한다. `turnNo: 0`은 예산 밖이라 create 직후 `turn.used`는 0이다. 재개는 같은 pin을 돌려준다.
+카탈로그 `GET /v1/characters`에는 오프닝이 없다.
+
 session body는 `{meetingContext?, carryoverFromRunId?}`다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
 열린 run이 있으면 전체 transcript를 가진 같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의
