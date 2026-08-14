@@ -213,23 +213,25 @@ profile에 넣지 않는다.
 - 장소, 사건, 데이트 내용, 대사, gate, terminal outcome
 - taxonomy, archetype, attachment type, 진단 label
 
-이 프로젝트의 authoring slot은 다음처럼 해석한다.
+이 프로젝트의 authoring slot은 다음처럼 해석한다. 모든 캐릭터 팩이 같은
+세 단계다. 장소·활동만 캐릭터 것이다.
 
-| authoring slot | stage | 의미 |
-|---|---|---|
-| `CHAPTER_1` | `STRANGER` | 낯선 성인 사이의 낮은 공개와 낮은 위험 |
-| `CHAPTER_2` | `ACQUAINTANCE` | 반복 관찰 뒤 공개 확대와 익숙함의 압력 |
-| `CHAPTER_3` | `FLIRTING` | 호감이 명료해진 상태의 높은 정서 비용 |
+| authoring slot | 제품 이름 | stage | 의미 |
+|---|---|---|---|
+| `CHAPTER_1` | 친해지기 | `STRANGER` | 낯선 성인 사이의 낮은 공개와 낮은 위험. 다음 만남 신청 |
+| `CHAPTER_2` | 썸타기 | `ACQUAINTANCE` | 반복 관찰 뒤 공개 확대와 익숙함의 압력. 상호 호감 확인 |
+| `CHAPTER_3` | 고백하기 | `FLIRTING` | 호감이 명료해진 상태의 높은 정서 비용. 사용자 고백 |
 
-이 값들은 runtime chapter ID가 아니다. 채택 시 실제 contract용 새 revision을 만든다.
+이 값들은 runtime chapter ID가 아니다. `chapterId`는 캐릭터 소유이며 전
+카탈로그에서 유일해야 한다. 채택 시 그 캐릭터의 전용 ID로 새 revision을 만든다.
 
-현재 runtime contract에 실제 교체할 때는 다음 pair를 사용한다.
+한서윤 본명 ID는 **예시 pin**이다. 신캐 프로필에 재사용하지 않는다.
 
-| authoring slot | runtime `chapterId` | `appliesToStage` |
-|---|---|---|
-| `CHAPTER_1` | `FIRST_MEETING_CAFE` | `STRANGER` |
-| `CHAPTER_2` | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
-| `CHAPTER_3` | `SOME_DATE_YAJANG` | `FLIRTING` |
+| authoring slot | 제품 이름 | 한서윤 예시 `chapterId` | `appliesToStage` |
+|---|---|---|---|
+| `CHAPTER_1` | 친해지기 | `FIRST_MEETING_CAFE` | `STRANGER` |
+| `CHAPTER_2` | 썸타기 | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
+| `CHAPTER_3` | 고백하기 | `SOME_DATE_YAJANG` | `FLIRTING` |
 
 `speechLevel`은 `POLITE_KOREAN`, `CASUAL_KOREAN`, `FLEXIBLE` 중 하나다. `loopModifiers`의 각 항목은 정확히 `{loopRef, adjustments}`이고, `loopRef`는 해당 profile의 `enabledLoopRefs`에 포함돼야 한다.
 
@@ -624,11 +626,11 @@ care cue
 
 ### 13.1 stage별 목적
 
-| stage | disclosure | affection | initiative | 결함 가시성 |
-|---|---|---|---|---|
-| `STRANGER` | 직업·일상·낮은 위험 선호 | 간접 관심·정확한 주의 | 작은 질문·제안 | 낮은 위험 bounded default 1회 가능 |
-| `ACQUAINTANCE` | 반복 태도와 제한된 과거 해석 | 선택적 돌봄·관심 확대 | 유한한 계획·수습 제안 | 익숙함 때문에 대표 방어가 더 분명해짐 |
-| `FLIRTING` | 호감·두려움·현재 의도 | 직접 호감, 독점 선점은 금지 | 실제 시간·우선순위 비용 | 높은 정서 압력의 default와 더 비싼 repair |
+| stage | 제품 슬롯 | disclosure | affection | initiative | 결함 가시성 |
+|---|---|---|---|---|---|
+| `STRANGER` | 친해지기 | 직업·일상·낮은 위험 선호 | 간접 관심·정확한 주의 | 작은 질문·제안 | 낮은 위험 bounded default 1회 가능 |
+| `ACQUAINTANCE` | 썸타기 | 반복 태도와 제한된 과거 해석 | 선택적 돌봄·관심 확대 | 유한한 계획·수습 제안 | 익숙함 때문에 대표 방어가 더 분명해짐 |
+| `FLIRTING` | 고백하기 | 호감·두려움·현재 의도 | 직접 호감, 독점 선점은 금지 | 실제 시간·우선순위 비용 | 높은 정서 압력의 default와 더 비싼 repair |
 
 ### 13.2 profile 작성 순서
 

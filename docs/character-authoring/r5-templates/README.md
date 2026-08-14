@@ -30,15 +30,58 @@
 
 ## 저작 슬롯과 runtime contract
 
-`CHAPTER_1/2/3`는 저작 과정에서만 쓰는 slot 이름이다. exact runtime profile의 `chapterId`에는 실제 contract ID를 쓴다.
+모든 캐릭터 팩의 챕터는 **같은 세 단계**다. 장소·활동만 캐릭터 것이다.
 
-| authoring slot | runtime `chapterId` | `appliesToStage` |
+| 슬롯 | 제품 이름 | `appliesToStage` | 터미널 |
+|---|---|---|---|
+| 1 | 친해지기 | `STRANGER` | 다음 만남 신청 (`USER_PROPOSE_ACTIVITY`) |
+| 2 | 썸타기 | `ACQUAINTANCE` | 상호 호감 확인 (`USER_CONFIRM_MUTUAL_INTEREST`) |
+| 3 | 고백하기 | `FLIRTING` | 사용자 고백 (`USER_CONFESS`) |
+
+`CHAPTER_1/2/3`는 저작 과정에서만 쓰는 slot 이름이다. exact runtime profile의
+`chapterId`에는 **그 캐릭터의** chapter ID를 쓴다. 전 카탈로그에서 유일해야 한다.
+
+이 디렉터리 JSON은 load·`validate_for` 실증용으로 한서윤 본명 ID를 예시 pin한다.
+신캐를 쓸 때는 이 세 ID를 복사하지 말고 그 캐릭터의 전용 ID로 바꾼다.
+
+| authoring slot | 제품 이름 | 이 템플릿의 예시 `chapterId` | `appliesToStage` |
+|---|---|---|---|
+| `CHAPTER_1` | 친해지기 | `FIRST_MEETING_CAFE` | `STRANGER` |
+| `CHAPTER_2` | 썸타기 | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
+| `CHAPTER_3` | 고백하기 | `SOME_DATE_YAJANG` | `FLIRTING` |
+
+저작 slot을 JSON 안에 `$comment`, `authoringSlot` 같은 추가 field로 넣으면
+exact-field 검증에 실패한다. slot 정보는 파일 분류, design brief 또는 별도
+sidecar가 소유한다.
+
+## Behavior loop
+
+루프 **본문**은 페르소나 `relationshipBehavior.loops`에 있다. 챕터 프로필은
+루프를 새로 쓰지 않고 `enabledLoopRefs`로 켜고 `loopModifiers`로 그 장 강도만
+적는다.
+
+페르소나 템플릿이 요구하는 다섯 루프:
+
+| loop id (바꿔야 함) | 기능 | 본문에 채울 것 |
 |---|---|---|
-| `CHAPTER_1` | `FIRST_MEETING_CAFE` | `STRANGER` |
-| `CHAPTER_2` | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
-| `CHAPTER_3` | `SOME_DATE_YAJANG` | `FLIRTING` |
+| `replace_loop_attraction` | 호감·접근 | trigger, appraisal, defaultChoice, repair, forbiddenShortcut |
+| `replace_loop_care_receipt` | 돌봄 오독 | 위와 동일. 돌봄을 빚·감시·연민 중 무엇으로 읽는지 |
+| `replace_loop_primary_failure` | 대표 결함 | 관찰 가능한 실패 동사와 침해 대상 |
+| `replace_loop_rupture_repair` | 파열 수습 | 권리 반환. 용서를 대가로 요구하지 말 것 |
+| `replace_loop_commitment` | 헌신 비용 | 평소 short-term gain을 실제로 포기하는 행동 |
 
-저작 slot을 JSON 안에 `$comment`, `authoringSlot` 같은 추가 field로 넣으면 exact-field 검증에 실패한다. slot 정보는 파일 분류, design brief 또는 별도 sidecar가 소유한다.
+슬롯별 프로필 템플릿이 이미 켜 두는 것:
+
+| 슬롯 | 켜는 루프 | modifier를 쓰는 루프 |
+|---|---|---|
+| 친해지기 | attraction, care, primary failure, rupture | failure, rupture (낮은 위험 1회) |
+| 썸타기 | 위 넷 + commitment | care, failure, rupture |
+| 고백하기 | 다섯 전부 | failure, rupture, commitment |
+
+`[교체 필수]`는 빈 칸이 아니다. trigger·defaultChoice·repair를 그 인물 동사로
+채운다. 방법론 §13(stage profile)·§19.2(루프 카드)가 검사 문장이다.
+
+챕터 **정의**(장면·게이트·터미널) JSON에는 루프가 없다. 루프는 페르소나+프로필이다.
 
 ## 교체 절차
 
@@ -58,8 +101,10 @@
 2. `profileId`, `revision`, `personaId`를 새 persona에 맞춘다.
 3. `revision`과 파일 stem을 정확히 일치시킨다.
 4. `enabledLoopRefs`와 `loopModifiers[].loopRef`를 새 persona의 실제 loop ID로 바꾼다.
-5. 현재 runtime contract를 대상으로 한다면 세 `chapterId`와 stage pair는 그대로 유지한다.
-6. 다른 contract를 대상으로 한다면 해당 `ChapterContract.chapter_id`와 `entry_stage`로 함께 바꾼다.
+5. `chapterId`를 그 캐릭터 전용 ID로 바꾼다. 한서윤 예시 ID(`FIRST_MEETING_CAFE` 등)를
+   신캐에 재사용하지 않는다. `appliesToStage`는 슬롯 그대로
+   (`STRANGER` / `ACQUAINTANCE` / `FLIRTING`)다.
+6. 세 장은 항상 친해지기 → 썸타기 → 고백하기 순서다. 장면만 캐릭터 것이다.
 
 ### 3. placeholder 제거
 
