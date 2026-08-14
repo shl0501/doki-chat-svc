@@ -118,16 +118,10 @@ class GenerationWorker:
         return len(jobs)
 
     async def _process(self, job: GenerationJob) -> None:
-        heartbeat = _GenerationLeaseHeartbeat(
-            self._repository,
-            job_id=job.job_id,
-            claim_attempt=job.attempts,
-            lease_seconds=self._lease_seconds,
-        )
-        heartbeat.start()
         segments: list[TextSegment] = []
         tts_tasks: dict[int, asyncio.Task[str | None]] = {}
-        repo_lock = asyncio.Lock()
+        repo_lock = threading.Lock()
+        heartbeat = asyncio.create_task(self._lease_heartbeat(job, repo_lock))
         try:
             try:
                 job = await self._generate_and_commit(job, segments, tts_tasks, repo_lock)
@@ -159,50 +153,46 @@ class GenerationWorker:
                     "stale generation completion ignored for %s", job.job_id, exc_info=True
                 )
         finally:
-            for task in tts_tasks.values():
-                if not task.done():
-                    task.cancel()
-            if tts_tasks:
-                await asyncio.gather(*tts_tasks.values(), return_exceptions=True)
-            heartbeat.stop()
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+            await self._abandon_attempt([], segments, tts_tasks)
+
+    async def _lease_heartbeat(self, job: GenerationJob, repo_lock: threading.Lock) -> None:
+        interval = max(0.01, min(10.0, self._lease_seconds / 3))
+        try:
+            while True:
+                await asyncio.sleep(interval)
+                try:
+                    await self._repo(
+                        repo_lock,
+                        self._repository.renew_generation_lease,
+                        job.job_id,
+                        claim_attempt=job.attempts,
+                        lease_seconds=self._lease_seconds,
+                    )
+                except StaleGenerationClaim:
+                    LOGGER.warning(
+                        "generation lease heartbeat lost for %s", job.job_id, exc_info=True
+                    )
+                    return
+                except Exception:
+                    LOGGER.warning(
+                        "generation lease heartbeat renewal failed for %s",
+                        job.job_id,
+                        exc_info=True,
+                    )
+        except asyncio.CancelledError:
+            raise
 
     async def _generate_and_commit(
         self,
         job: GenerationJob,
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
-        repo_lock: asyncio.Lock,
+        repo_lock: threading.Lock,
     ) -> GenerationJob:
         if job.committed_turn_no is None:
-            loop = asyncio.get_running_loop()
-            pending_accepts: list[asyncio.Task[None]] = []
-
-            def on_sentence(segment: TextSegment) -> None:
-                async def schedule() -> None:
-                    pending_accepts.append(
-                        asyncio.create_task(
-                            self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
-                        )
-                    )
-
-                # Wait only for the loop to own the Task. Awaiting emit/TTS here
-                # would pin the generate thread plus an executor thread (2K).
-                asyncio.run_coroutine_threadsafe(schedule(), loop).result(
-                    timeout=self._lease_seconds
-                )
-
-            produced = await asyncio.to_thread(
-                self._retry,
-                job,
-                lambda: self._text.generate(job, on_sentence=on_sentence),
-            )
-            if pending_accepts:
-                await asyncio.gather(*pending_accepts)
-            if not segments:
-                for segment in self._normalize_segments(produced):
-                    await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
-            if not segments or any(not segment.text.strip() for segment in segments):
-                raise ValueError("text generator returned no usable dialogue segments")
+            await self._generate_text(job, segments, tts_tasks, repo_lock)
             persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
             after = self._runtime.commit_dialogue(
                 persisted.snapshot,
@@ -224,12 +214,90 @@ class GenerationWorker:
             await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
         return job
 
+    async def _generate_text(
+        self,
+        job: GenerationJob,
+        segments: list[TextSegment],
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        repo_lock: threading.Lock,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        for attempt in range(self._max_attempts):
+            pending_accepts: list[asyncio.Task[None]] = []
+
+            def on_sentence(
+                segment: TextSegment, *, pending: list[asyncio.Task[None]] = pending_accepts
+            ) -> None:
+                async def schedule() -> None:
+                    pending.append(
+                        asyncio.create_task(
+                            self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+                        )
+                    )
+
+                # Wait only for the loop to own the Task. Awaiting emit/TTS here
+                # would pin the generate thread plus an executor thread (2K).
+                asyncio.run_coroutine_threadsafe(schedule(), loop).result(
+                    timeout=self._lease_seconds
+                )
+
+            try:
+                await self._repo(
+                    repo_lock,
+                    self._repository.renew_generation_lease,
+                    job.job_id,
+                    claim_attempt=job.attempts,
+                    lease_seconds=self._lease_seconds,
+                )
+                produced = await asyncio.to_thread(
+                    self._text.generate, job, on_sentence=on_sentence
+                )
+                if pending_accepts:
+                    await asyncio.gather(*pending_accepts)
+                if not segments:
+                    for segment in self._normalize_segments(produced):
+                        await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+                if not segments or any(not segment.text.strip() for segment in segments):
+                    raise ValueError("text generator returned no usable dialogue segments")
+                return
+            except SplitRepositoryError:
+                await self._abandon_attempt(pending_accepts, segments, tts_tasks)
+                raise
+            except Exception:
+                await self._abandon_attempt(pending_accepts, segments, tts_tasks)
+                if attempt + 1 == self._max_attempts:
+                    raise
+                delay = self._backoff_base_seconds * (2**attempt)
+                if delay > 0:
+                    await asyncio.to_thread(self._sleep, delay)
+        raise AssertionError("unreachable")
+
+    async def _abandon_attempt(
+        self,
+        pending_accepts: list[asyncio.Task[None]],
+        segments: list[TextSegment],
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+    ) -> None:
+        for task in pending_accepts:
+            if not task.done():
+                task.cancel()
+        if pending_accepts:
+            await asyncio.gather(*pending_accepts, return_exceptions=True)
+        pending_accepts.clear()
+        for task in tts_tasks.values():
+            if not task.done():
+                task.cancel()
+        if tts_tasks:
+            await asyncio.gather(*tts_tasks.values(), return_exceptions=True)
+        tts_tasks.clear()
+        segments.clear()
+
     async def _finish_presentation(
         self,
         job: GenerationJob,
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
-        repo_lock: asyncio.Lock,
+        repo_lock: threading.Lock,
     ) -> None:
         character_text = " ".join(segment.text for segment in segments)
         preset_ref = job.preset_id or DEFAULT_PRESET_ID
@@ -252,7 +320,7 @@ class GenerationWorker:
 
         async def take_media() -> None:
             video_holder[0] = await asyncio.to_thread(
-                self._render_or_fallback, job, preset_ref, character_text
+                self._render_or_fallback, job, preset_ref, character_text, repo_lock
             )
             video_ref = video_holder[0]
             await self._repo(
@@ -294,7 +362,7 @@ class GenerationWorker:
         segment: TextSegment,
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
-        repo_lock: asyncio.Lock,
+        repo_lock: threading.Lock,
     ) -> None:
         text = segment.text.strip()
         if not text:
@@ -312,18 +380,31 @@ class GenerationWorker:
             {"seq": seq, "segmentId": accepted.segment_id, "text": accepted.text},
         )
         tts_tasks[seq] = asyncio.create_task(
-            asyncio.to_thread(self._synthesize_or_fallback, job, accepted)
+            asyncio.to_thread(self._synthesize_or_fallback, job, accepted, repo_lock)
         )
 
-    async def _repo(self, repo_lock: asyncio.Lock, operation: Callable, *args, **kwargs):
-        """One in-flight repository call per job Task so the K+2 pool formula holds."""
-        async with repo_lock:
-            return await asyncio.to_thread(operation, *args, **kwargs)
+    async def _repo(self, repo_lock: threading.Lock, operation: Callable, *args, **kwargs):
+        """One in-flight repository call per job so the K+2 pool formula holds."""
+        return await asyncio.to_thread(self._locked_repo, repo_lock, operation, args, kwargs)
 
-    def _synthesize_or_fallback(self, job: GenerationJob, segment: TextSegment) -> str | None:
+    def _locked_repo(
+        self,
+        repo_lock: threading.Lock,
+        operation: Callable,
+        args: tuple,
+        kwargs: dict,
+    ):
+        with repo_lock:
+            return operation(*args, **kwargs)
+
+    def _synthesize_or_fallback(
+        self, job: GenerationJob, segment: TextSegment, repo_lock: threading.Lock
+    ) -> str | None:
         try:
             return self._retry(
-                job, lambda: self._tts.synthesize(segment.segment_id, segment.text).audio_ref
+                job,
+                lambda: self._tts.synthesize(segment.segment_id, segment.text).audio_ref,
+                repo_lock,
             )
         except Exception:
             LOGGER.exception("TTS failed for segment %s; using text fallback", segment.segment_id)
@@ -366,6 +447,7 @@ class GenerationWorker:
         job: GenerationJob,
         preset_id: str,
         character_text: str,
+        repo_lock: threading.Lock,
     ) -> str | None:
         try:
             return self._retry(
@@ -378,19 +460,23 @@ class GenerationWorker:
                         character_text,
                     ).video_ref
                 ),
+                repo_lock,
             )
         except Exception:
             LOGGER.exception("media render failed for %s; using static preset", job.job_id)
             return None
 
-    def _retry(self, job: GenerationJob, operation: Callable[[], object]):
+    def _retry(
+        self, job: GenerationJob, operation: Callable[[], object], repo_lock: threading.Lock
+    ):
         for attempt in range(self._max_attempts):
             try:
-                self._repository.renew_generation_lease(
-                    job.job_id,
-                    claim_attempt=job.attempts,
-                    lease_seconds=self._lease_seconds,
-                )
+                with repo_lock:
+                    self._repository.renew_generation_lease(
+                        job.job_id,
+                        claim_attempt=job.attempts,
+                        lease_seconds=self._lease_seconds,
+                    )
                 return operation()
             except Exception:
                 if attempt + 1 == self._max_attempts:
@@ -399,52 +485,3 @@ class GenerationWorker:
                 if delay > 0:
                     self._sleep(delay)
         raise AssertionError("unreachable")
-
-
-class _GenerationLeaseHeartbeat:
-    """Extends a claim while a provider call is blocking in a worker thread."""
-
-    def __init__(
-        self,
-        repository: SplitRunRepository,
-        *,
-        job_id: str,
-        claim_attempt: int,
-        lease_seconds: float,
-    ) -> None:
-        self._repository = repository
-        self._job_id = job_id
-        self._claim_attempt = claim_attempt
-        self._lease_seconds = lease_seconds
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-        self._thread.join()
-
-    def _run(self) -> None:
-        interval = max(0.01, min(10.0, self._lease_seconds / 3))
-        while not self._stop.wait(interval):
-            try:
-                self._repository.renew_generation_lease(
-                    self._job_id,
-                    claim_attempt=self._claim_attempt,
-                    lease_seconds=self._lease_seconds,
-                )
-            except StaleGenerationClaim:
-                LOGGER.warning(
-                    "generation lease heartbeat lost for %s", self._job_id, exc_info=True
-                )
-                return
-            except Exception:
-                # Transient database/network failures must not silently kill the
-                # daemon thread; the next interval gets another renewal attempt.
-                LOGGER.warning(
-                    "generation lease heartbeat renewal failed for %s",
-                    self._job_id,
-                    exc_info=True,
-                )

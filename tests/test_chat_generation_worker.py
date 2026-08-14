@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from dataclasses import dataclass, field
@@ -13,10 +14,7 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-from relationship_quest_chat.chat_generation_worker.loop import (
-    GenerationWorker,
-    _GenerationLeaseHeartbeat,
-)
+from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
@@ -404,6 +402,40 @@ def test_worker_marks_job_failed_after_capped_text_retries() -> None:
     assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
 
 
+def test_text_retry_commits_only_the_successful_attempt() -> None:
+    """Catch a failed streamed attempt leaking sentences into the committed transcript."""
+    repository = _repository_with_job()
+
+    class StreamThenFailThenReplace:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            self.calls += 1
+            if self.calls == 1:
+                if on_sentence is not None:
+                    on_sentence(TextSegment("s0", "첫 시도."))
+                raise RuntimeError("temporary provider failure")
+            segment = TextSegment("s1", "두번째 시도.")
+            if on_sentence is not None:
+                on_sentence(segment)
+            return (segment,)
+
+    GenerationWorker(
+        repository,
+        text=StreamThenFailThenReplace(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=2,
+    ).run_once()
+
+    persisted = repository.load_run("run_1")
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == "두번째 시도."
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["segments"] == ({"segmentId": "s1", "text": "두번째 시도."},)
+
+
 def test_worker_renews_the_claim_before_each_provider_retry() -> None:
     """Catch provider retries outliving a lease without extending its fence."""
     inner = _repository_with_job()
@@ -425,20 +457,43 @@ def test_worker_renews_the_claim_before_each_provider_retry() -> None:
     assert {attempt for _, attempt, _ in repository.renewals} == {1}
 
 
+def _heartbeat_job() -> GenerationJob:
+    return GenerationJob(
+        job_id="job_1",
+        run_id="run_1",
+        turn_no=1,
+        client_message_id="m_1",
+        user_text="안녕",
+    )
+
+
+def _heartbeat_worker(repository, *, lease_seconds: float) -> GenerationWorker:
+    return GenerationWorker(
+        repository,
+        text=FakeText(("x",)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        lease_seconds=lease_seconds,
+    )
+
+
 def test_lease_heartbeat_retries_after_a_transient_renewal_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Catch a temporary renewal failure permanently stopping the lease heartbeat."""
     repository = TransientHeartbeatRepository()
-    heartbeat = _GenerationLeaseHeartbeat(
-        repository, job_id="job_1", claim_attempt=1, lease_seconds=0.03
-    )
+    worker = _heartbeat_worker(repository, lease_seconds=0.03)
+    lock = threading.Lock()
 
-    heartbeat.start()
-    deadline = time.monotonic() + 1
-    while repository.calls < 2 and time.monotonic() < deadline:
-        time.sleep(0.01)
-    heartbeat.stop()
+    async def run() -> None:
+        task = asyncio.create_task(worker._lease_heartbeat(_heartbeat_job(), lock))
+        deadline = time.monotonic() + 1
+        while repository.calls < 2 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(run())
 
     assert repository.calls >= 2
     assert "generation lease heartbeat renewal failed" in caplog.text
@@ -447,16 +502,22 @@ def test_lease_heartbeat_retries_after_a_transient_renewal_error(
 def test_lease_heartbeat_stops_only_when_the_claim_is_fenced() -> None:
     """Catch stale claim renewal continuing to contend after the fence has been lost."""
     repository = StaleHeartbeatRepository()
-    heartbeat = _GenerationLeaseHeartbeat(
-        repository, job_id="job_1", claim_attempt=1, lease_seconds=0.03
-    )
+    worker = _heartbeat_worker(repository, lease_seconds=0.03)
+    lock = threading.Lock()
 
-    heartbeat.start()
-    deadline = time.monotonic() + 1
-    while repository.calls == 0 and time.monotonic() < deadline:
-        time.sleep(0.01)
-    time.sleep(0.05)
-    heartbeat.stop()
+    async def run() -> None:
+        task = asyncio.create_task(worker._lease_heartbeat(_heartbeat_job(), lock))
+        deadline = time.monotonic() + 1
+        while repository.calls == 0 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        else:
+            await task
+
+    asyncio.run(run())
 
     assert repository.calls == 1
 
