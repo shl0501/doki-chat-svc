@@ -609,11 +609,13 @@ class PocRunStore:
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
+        opening = chapter_module(chapter_id).opening_line
         snapshot = self._runtime.start(
             run_id,
             contract=contract,
             initial_state=initial_state,
             assets=assets,
+            opening_dialogue=opening,
         )
         new_run = NewRun(
             run_id=run_id,
@@ -2209,6 +2211,10 @@ class PocRunStore:
             }
 
         messages = []
+        if snap.opening_dialogue:
+            messages.append(
+                {"turnNo": 0, "role": "character", "text": snap.opening_dialogue}
+            )
         for t in snap.dialogue_turns:
             messages.append({"turnNo": t.turn_no, "role": "user", "text": t.user_message})
             messages.append(

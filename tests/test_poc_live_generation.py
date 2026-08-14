@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
+from relationship_quest_chat.domain.chapter.module_registry import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementMetrics,
@@ -331,7 +332,9 @@ def test_dialogue_failure_leaves_state_unchanged() -> None:
     assert excinfo.value.turn_unchanged is True
 
     unchanged = store.get(run_id)
-    assert unchanged["messages"] == []
+    assert unchanged["messages"] == [
+        {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
+    ]
     assert unchanged["turn"]["used"] == 0
 
     dto = store.send_message(run_id, "안녕하세요.")
@@ -359,7 +362,9 @@ def test_dialogue_transport_error_leaves_state_unchanged_and_recovers_on_retry()
     assert isinstance(excinfo.value.__cause__, AuthorClientError)
 
     unchanged = store.get(run_id)
-    assert unchanged["messages"] == []
+    assert unchanged["messages"] == [
+        {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
+    ]
     assert unchanged["turn"]["used"] == 0
 
     dto = store.send_message(run_id, "안녕하세요.")
@@ -399,8 +404,13 @@ def test_assessment_failure_then_retry_on_next_send() -> None:
     assert dto["turn"]["used"] == 2
     assert dto["debug"]["assessedThroughTurn"] == 2
     assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["messages"][1] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
-    assert dto["messages"][3] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
+    assert dto["messages"][0] == {
+        "turnNo": 0,
+        "role": "character",
+        "text": CHAPTER_OPENING_LINE,
+    }
+    assert dto["messages"][2] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
+    assert dto["messages"][4] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
 
 
 def test_assessment_transport_error_then_retry_on_next_send() -> None:
@@ -440,8 +450,13 @@ def test_assessment_transport_error_then_retry_on_next_send() -> None:
     assert dto["turn"]["used"] == 2
     assert dto["debug"]["assessedThroughTurn"] == 2
     assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["messages"][1] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
-    assert dto["messages"][3] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
+    assert dto["messages"][0] == {
+        "turnNo": 0,
+        "role": "character",
+        "text": CHAPTER_OPENING_LINE,
+    }
+    assert dto["messages"][2] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
+    assert dto["messages"][4] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
 
 
 class _FlakyRecordRepository:
