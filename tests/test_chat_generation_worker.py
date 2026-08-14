@@ -93,6 +93,11 @@ class FailingMedia:
         raise RuntimeError("media unavailable")
 
 
+class FailingTts:
+    def synthesize(self, segment_id: str, text: str) -> AudioResult:
+        raise RuntimeError("tts unavailable")
+
+
 class FailingText:
     def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
         raise RuntimeError("text unavailable")
@@ -151,6 +156,23 @@ def test_worker_uses_static_preset_when_media_fails() -> None:
     assert ready.event_type == "output_ready"
     assert ready.payload["presetRef"] == "preset/cafe"
     assert ready.payload["videoRef"] is None
+
+
+def test_worker_keeps_text_output_when_tts_fails() -> None:
+    """Catch a TTS outage discarding usable text instead of emitting a null audio fallback."""
+    repository = _repository_with_job()
+    media = FakeMedia("video/1")
+
+    GenerationWorker(
+        repository, text=FakeText(("첫 문장.",)), tts=FailingTts(), media=media
+    ).run_once()
+
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["segments"] == ({"segmentId": "segment-0", "text": "첫 문장."},)
+    assert ready.payload["audioRefs"] == (None,)
+    assert ready.payload["videoRef"] == "video/1"
+    assert media.calls == [("run_1", 1, "preset/cafe", ())]
 
 
 def test_worker_marks_job_failed_after_capped_text_retries() -> None:

@@ -292,8 +292,8 @@ for LLM, TTS, or media output.
 { "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
 ```
 
-The same `clientMessageId` returns the same job. A different message while a job is active returns
-`409 GENERATION_IN_PROGRESS`.
+The same `clientMessageId` returns the same job. A different message, or `/finalize`, while a job is active
+returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events before sending another turn.
 
 ### `POST /v1/runs/{runId}/finalize`
 
@@ -323,7 +323,9 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
 ```
 
 - `accepted`: generation job acceptance (`generationJobId`, `status`).
-- `output_ready`: ordered text segments, audio fallbacks, and either `videoRef` or `presetRef`.
+- `output_ready`: ordered `segments` and exactly one aligned `audioRefs` item per segment. A `null` audio reference
+  means the adapter renders that segment's text fallback. `videoRef` is present after media rendering; when media
+  rendering is unavailable, `videoRef` is `null` and `presetRef` supplies the static-preset fallback.
 - `failed`: stable worker failure code, retryability, and a user-safe message.
 
 Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`.

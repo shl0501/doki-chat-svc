@@ -14,6 +14,17 @@ def test_generation_worker_requires_enqueue_database_runtime(
     assert RuntimeSettings.from_env().database_url is not None
 
 
+def test_enqueue_mode_rejects_a_missing_runtime_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catch an enqueue configuration silently selecting the in-memory outbox."""
+    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+
+    with pytest.raises(SettingsError, match="RQC_DATABASE_URL"):
+        RuntimeSettings.from_env().validate_api()
+
+
 @pytest.fixture
 def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_ENV", "production")

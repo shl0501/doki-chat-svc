@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -48,8 +50,32 @@ def test_message_accepts_without_waiting_for_generation(
     )
 
     assert response.status_code == 202
-    assert response.json()["status"] == "GENERATING"
+    assert response.json() == {
+        "runId": "run_1",
+        "generationJobId": response.json()["generationJobId"],
+        "status": "GENERATING",
+    }
     assert response.json()["generationJobId"].startswith("gen_")
+
+
+def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Catch active jobs accepting a second turn instead of returning the documented 409."""
+    client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "다른 말", "clientMessageId": "m_2"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
 def test_event_stream_replays_after_last_event_id(
@@ -81,6 +107,21 @@ def test_event_stream_replays_after_last_event_id(
     assert "id: 2" in response.text
     assert "event: output_ready" in response.text
     assert "event: accepted" not in response.text
+    data_line = next(
+        line for line in response.text.splitlines() if line.startswith("data: ")
+    )
+    payload = json.loads(data_line[6:])
+    assert payload == {
+        "generationJobId": job.job_id,
+        "runId": "run_1",
+        "turnNo": 1,
+        "turnOutputId": job.job_id,
+        "segments": [{"segmentId": "segment_1", "text": "반가워요."}],
+        "audioRefs": [None],
+        "presetRef": "preset/cafe",
+        "videoRef": None,
+        "correlationId": "m_1",
+    }
 
 
 def test_finalize_is_rejected_until_turn_output_is_ready(
