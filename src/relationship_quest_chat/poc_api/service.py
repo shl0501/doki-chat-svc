@@ -84,6 +84,11 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpecError,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    GenerationStatus,
+    TurnOutputEvent,
+)
 from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.generation import (
     ASSESSOR_MODEL_CONFIG_VERSION,
@@ -97,6 +102,7 @@ from relationship_quest_chat.ports.content_registry import (
     ContentSourceError,
 )
 from relationship_quest_chat.ports.split_run_repository import (
+    GenerationInProgress,
     NewRun,
     OpenRunExists,
     PersistedRun,
@@ -108,6 +114,13 @@ from relationship_quest_chat.ports.split_run_repository import (
 # 한 quest session이 동시에 가질 수 있는 열린 run은 하나뿐이다 — 스키마의
 # `uq_chapter_runs_open` 부분 유니크 인덱스 술어와 같은 집합.
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
+_ACTIVE_GENERATION_STATUSES = frozenset(
+    {
+        GenerationStatus.PENDING,
+        GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.PREPARING_TURN_OUTPUT,
+    }
+)
 
 # 계보가 이미 열린 run에 점유돼 있을 때의 단일 메시지. 저장소의 `OpenRunExists`는
 # RuntimeError라 app.py에서 503(PROVIDER_UNCONFIGURED)으로 잘못 분류되므로, 이 조건은
@@ -1128,7 +1141,44 @@ class PocRunStore:
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
         rec = self._require(run_id, user_id=user_id)
-        return self._dto(rec, character_dialogue=None, route=None, reaction=None)
+        body = self._dto(rec, character_dialogue=None, route=None, reaction=None)
+        job = self._repository.generation_job_for_run(run_id)
+        if job is not None:
+            body["generation"] = _generation_payload(job)
+        return body
+
+    def accept_message(
+        self,
+        run_id: str,
+        user_message: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        client_message_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist one turn-generation request without waiting for provider output."""
+
+        self._require(run_id, user_id=user_id)
+        message = user_message.strip()
+        if not message:
+            raise ValueError("userMessage must not be empty")
+        message_id = client_message_id.strip() if client_message_id is not None else ""
+        if not message_id:
+            # Legacy clients did not send an idempotency key. They receive asynchronous
+            # acceptance too, but cannot replay this generated key after a timeout.
+            message_id = f"message_{uuid.uuid4().hex}"
+        job = self._repository.enqueue_generation(run_id, message_id, message)
+        return {"runId": run_id, "generationJobId": job.job_id, "status": "GENERATING"}
+
+    def generation_events(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+        after_event_id: int = 0,
+    ) -> tuple[TurnOutputEvent, ...]:
+        # Enforce ownership before exposing the durable replay log.
+        self._require(run_id, user_id=user_id)
+        return self._repository.generation_events_after(run_id, after_event_id=after_event_id)
 
     def playthrough_history(
         self,
@@ -1221,6 +1271,9 @@ class PocRunStore:
         if not action_id:
             raise ValueError("clientActionId must not be empty")
         rec = self._require(run_id, user_id=user_id)
+        job = self._repository.generation_job_for_run(run_id)
+        if job is not None and job.status in _ACTIVE_GENERATION_STATUSES:
+            raise GenerationInProgress(f"generation already active for run: {run_id}")
         replay = self._replay(rec, action_id)
         if replay is not None:
             return replay
@@ -2388,6 +2441,13 @@ def _axes(state: RelationshipState) -> dict[str, int]:
         "comfort": state.comfort,
         "attraction": state.attraction,
     }
+
+
+def _generation_payload(job: GenerationJob) -> dict[str, str]:
+    """Translate worker-internal states to the compact run DTO contract."""
+
+    status = "GENERATING" if job.status in _ACTIVE_GENERATION_STATUSES else job.status.value
+    return {"generationJobId": job.job_id, "status": status}
 
 
 def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:

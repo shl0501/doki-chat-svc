@@ -25,7 +25,7 @@ internal tokens, provider keys, database URLs, or OAuth credentials.
 | `X-User-Id` | yes | Platform-issued opaque stable ID; 1–128 characters after trimming. |
 | `X-RQC-Internal-Token` | yes | Shared service credential; never sent to browsers. |
 | `X-Request-Id` | no | Correlation ID, maximum 128 characters. chat-svc creates one if absent. |
-| `Accept: text/event-stream` | message streaming only | Selects the SSE representation of `POST /messages`. |
+| `Last-Event-ID` | event replay only | Optional non-negative durable SSE cursor for `GET /v1/runs/{runId}/events`. |
 | `Idempotency-Key` | chapter-session only | Mandatory non-blank retry key; reuse the same key for the same logical retry. |
 
 `/live`, `/ready`, and `/health` are unauthenticated internal probes. They must remain reachable only through
@@ -104,10 +104,12 @@ operation-specific additions. Unknown fields must be ignored by callers.
 
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
+When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
 ### Turn result DTO
 
-`POST /messages` and `POST /finalize` return a full canonical transcript plus the current state.
+`POST /finalize` returns a full canonical transcript plus the current state. `POST /messages` returns asynchronous
+generation acceptance only.
 
 ```json
 {
@@ -283,11 +285,15 @@ can close a chapter.
 ```
 
 `userMessage` is required and 1–4,000 characters. `clientMessageId` is optional but must be 1–128 characters
-when supplied; reuse it for every retry of the same turn. With normal JSON `Accept`, response is the Turn result
-DTO.
+when supplied; reuse it for every retry of the same turn. The response is always `202 Accepted`; it never waits
+for LLM, TTS, or media output.
 
-Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
-`502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
+```json
+{ "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
+```
+
+The same `clientMessageId` returns the same job. A different message while a job is active returns
+`409 GENERATION_IN_PROGRESS`.
 
 ### `POST /v1/runs/{runId}/finalize`
 
@@ -301,34 +307,26 @@ state, calculates deterministic settlement, then generates the final character d
 `clientActionId` is required and 1–128 characters; it is the retry/idempotency key. Returns the Turn result DTO
 with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`.
 
-Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
+Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
 
-### SSE representation for `POST /messages`
+### `GET /v1/runs/{runId}/events`
 
-Send `Accept: text/event-stream`; request body and auth are otherwise identical. The proxy must disable response
-buffering, compression/transformation, and body aggregation.
+Returns the owner-scoped durable generation event log as `text/event-stream`. Send `Last-Event-ID` to replay only
+events strictly after a previously received cursor. The proxy must disable response buffering,
+compression/transformation, and body aggregation.
 
 ```text
-: keep-alive
-
-event: sentence
-data: {"index":1,"text":"문장 하나"}
-
-event: turn_result
-data: {"runId":"run_01", "messages":[...]}
-
-event: error
-data: {"error":{"code":"GENERATION_FAILED","retryable":true},"requestId":"req_01"}
+id: 42
+event: output_ready
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
 ```
 
-- `sentence`: zero or more partial character-dialogue sentences.
-- `turn_result`: exactly once on successful completion; payload is the Turn result DTO.
-- `error`: emitted if the failure occurs after streaming starts; data is `{ "error": {...}, "requestId": "..." }`.
-- `: keep-alive`: comment emitted at most every 10 seconds while waiting.
+- `accepted`: generation job acceptance (`generationJobId`, `status`).
+- `output_ready`: ordered text segments, audio fallbacks, and either `videoRef` or `presetRef`.
+- `failed`: stable worker failure code, retryability, and a user-safe message.
 
-chat-svc has no durable `Last-Event-ID` replay. On disconnect, Platform API retries only when safe using the same
-`clientMessageId`, then reconciles from `GET /v1/runs/{runId}`.
+Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`.
 
 ## 7. Retry and error policy
 
@@ -337,6 +335,7 @@ chat-svc has no durable `Last-Event-ID` replay. On disconnect, Platform API retr
 | `400`, `401`, `404` | Do not retry unchanged input. Correct request/auth/state first. |
 | `409 RUN_CONCURRENTLY_MODIFIED` | Refresh the Run DTO, then retry only if the intended turn was not committed. |
 | `409 CHAPTER_NOT_ACTIVE` | Do not send another ordinary message; refresh the run/journey. |
+| `409 GENERATION_IN_PROGRESS` | Wait for or replay `/events`; do not submit another message or finalize. |
 | `502 GENERATION_FAILED` | Retry the same operation with the same `clientMessageId` or `clientActionId`; inspect `turnUnchanged`. |
 | `503 FINAL_BARRIER_TIMEOUT` | Retryable. If `turnUnchanged` is true, resend the same message; otherwise refresh/resume finalize. |
 | `503 NOT_READY | SESSION_CREATE_FAILED` | Retry with backoff after dependency recovery. |

@@ -875,6 +875,20 @@ class PostgresSplitRunRepository:
             )
             return self._generation_job_from_row(row)
 
+    def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
+        with self._engine.begin() as conn:
+            row = (
+                conn.execute(
+                    sa.select(schema.generation_jobs)
+                    .where(schema.generation_jobs.c.run_id == run_id)
+                    .order_by(schema.generation_jobs.c.created_at.desc())
+                    .limit(1)
+                )
+                .mappings()
+                .one_or_none()
+            )
+        return self._generation_job_from_row(row) if row is not None else None
+
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[GenerationJob, ...]:

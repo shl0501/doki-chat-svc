@@ -20,10 +20,8 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import queue
-import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
@@ -60,7 +58,10 @@ from relationship_quest_chat.ports.content_registry import (
     ContentDefinitionSource,
     ContentSourceError,
 )
-from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
+from relationship_quest_chat.ports.split_run_repository import (
+    ConcurrentRunUpdate,
+    GenerationInProgress,
+)
 
 
 def _cors_origins() -> list[str]:
@@ -584,7 +585,10 @@ def get_character_journey(
     "/v1/me/characters/{character_id}/chapters/{chapter_id}/session",
     tags=["Session"],
     summary="챕터 세션 생성 또는 재개",
-    description="챕터 세션을 생성하거나 기존 세션을 재개한다. Idempotency-Key는 필수이며, 타임아웃 재시도에도 같은 키를 사용한다.",
+    description=(
+        "챕터 세션을 생성하거나 기존 세션을 재개한다. Idempotency-Key는 필수이며, "
+        "타임아웃 재시도에도 같은 키를 사용한다."
+    ),
 )
 def open_chapter_session(
     character_id: str,
@@ -716,39 +720,24 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     "/v1/runs/{run_id}/messages",
     tags=["Dialogue"],
     summary="일반 대화 발화 전송",
-    description="챕터 실행에 일반 대화 발화를 전송한다. clientMessageId를 재시도에도 같은 값으로 사용한다. Accept: text/event-stream이면 SSE로 응답한다.",
+    description=(
+        "챕터 실행에 일반 대화 발화를 비동기로 접수한다. clientMessageId를 재시도에도 같은 "
+        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다."
+    ),
+    status_code=202,
 )
 def send_message(
     run_id: str,
     body: SendMessageBody,
-    request: Request,
     x_user_id: str | None = Header(default=None),
 ):
     user_id = _resolve_user(x_user_id)
-    if "text/event-stream" in request.headers.get("accept", "").lower():
-        return StreamingResponse(
-            _stream_message(
-                run_id=run_id,
-                user_message=body.userMessage,
-                user_id=user_id,
-                client_message_id=body.clientMessageId,
-                request_id=request.state.request_id,
-            ),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache, no-transform",
-                "X-Accel-Buffering": "no",
-            },
-        )
     try:
-        return _store.send_message(
+        return _store.accept_message(
             run_id,
             body.userMessage,
             user_id=user_id,
             client_message_id=body.clientMessageId,
-            # The product's explicit finalize command is the only terminal edge.
-            # A message that happens to match the legacy proposal regex stays chat.
-            allow_terminal_route=False,
         )
     except KeyError as exc:
         raise HTTPException(
@@ -769,6 +758,19 @@ def send_message(
             detail={
                 "error": {
                     "code": "CHAPTER_NOT_ACTIVE",
+                    "message": str(exc),
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
+    except GenerationInProgress as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "GENERATION_IN_PROGRESS",
                     "message": str(exc),
                     "retryable": False,
                     "runId": run_id,
@@ -833,11 +835,75 @@ def send_message(
         ) from exc
 
 
+@app.get(
+    "/v1/runs/{run_id}/events",
+    tags=["Dialogue"],
+    summary="비동기 대화 출력 이벤트 재생",
+    description="현재 사용자의 durable generation event를 Last-Event-ID 다음부터 SSE로 재생한다.",
+)
+def generation_events(
+    run_id: str,
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    x_user_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    try:
+        cursor = _last_event_id(last_event_id)
+        events = _store.generation_events(
+            run_id,
+            user_id=_resolve_user(x_user_id),
+            after_event_id=cursor,
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "RUN_NOT_FOUND",
+                    "message": "session not found",
+                    "retryable": False,
+                    "runId": run_id,
+                }
+            },
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "LAST_EVENT_ID_INVALID",
+                    "message": str(exc),
+                    "retryable": False,
+                    "runId": run_id,
+                }
+            },
+        ) from exc
+    return StreamingResponse(
+        (
+            _encode_sse(
+                event.event_type,
+                {
+                    "generationJobId": event.job_id,
+                    "runId": event.run_id,
+                    "turnNo": event.turn_no,
+                    **dict(event.payload),
+                },
+                event_id=str(event.event_id),
+            )
+            for event in events
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.post(
     "/v1/runs/{run_id}/finalize",
     tags=["Dialogue"],
     summary="챕터 종료 및 결과 정산",
-    description="챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, 재시도에도 같은 값을 사용한다.",
+    description=(
+        "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
+        "재시도에도 같은 값을 사용한다."
+    ),
 )
 def finalize_run(
     run_id: str,
@@ -869,6 +935,19 @@ def finalize_run(
             detail={
                 "error": {
                     "code": "CHAPTER_NOT_ACTIVE",
+                    "message": str(exc),
+                    "retryable": False,
+                    "runId": run_id,
+                    "turnUnchanged": True,
+                }
+            },
+        ) from exc
+    except GenerationInProgress as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "GENERATION_IN_PROGRESS",
                     "message": str(exc),
                     "retryable": False,
                     "runId": run_id,
@@ -927,61 +1006,16 @@ def finalize_run(
         ) from exc
 
 
-def _stream_message(
-    *,
-    run_id: str,
-    user_message: str,
-    user_id: str,
-    client_message_id: str | None,
-    request_id: str,
-) -> Iterator[str]:
-    """Bridge the blocking provider stream to ordered browser SSE events."""
-
-    events: queue.Queue[tuple[str, object]] = queue.Queue()
-
-    def emit_sentence(text: str) -> None:
-        events.put(("sentence", text))
-
-    def run() -> None:
-        try:
-            result = _store.send_message(
-                run_id,
-                user_message,
-                user_id=user_id,
-                client_message_id=client_message_id,
-                on_sentence=emit_sentence,
-                allow_terminal_route=False,
-            )
-        except Exception as exc:  # transported as an SSE error after headers are sent
-            events.put(("error", exc))
-        else:
-            events.put(("turn_result", result))
-
-    threading.Thread(target=run, name=f"poc-sse-{run_id}", daemon=True).start()
-    sentence_index = 0
-    while True:
-        try:
-            event, value = events.get(timeout=10.0)
-        except queue.Empty:
-            yield ": keep-alive\n\n"
-            continue
-        if event == "sentence":
-            sentence_index += 1
-            yield _encode_sse(
-                "sentence",
-                {"index": sentence_index, "text": value, "requestId": request_id},
-                event_id=str(sentence_index),
-            )
-            continue
-        if event == "turn_result":
-            assert isinstance(value, dict)
-            yield _encode_sse("turn_result", {**value, "requestId": request_id})
-            return
-        assert isinstance(value, Exception)
-        yield _encode_sse(
-            "error", _stream_error_payload(value, run_id=run_id, request_id=request_id)
-        )
-        return
+def _last_event_id(value: str | None) -> int:
+    if value is None or not value.strip():
+        return 0
+    try:
+        cursor = int(value)
+    except ValueError as exc:
+        raise ValueError("Last-Event-ID must be a non-negative integer") from exc
+    if cursor < 0:
+        raise ValueError("Last-Event-ID must be a non-negative integer")
+    return cursor
 
 
 def _encode_sse(event: str, payload: object, *, event_id: str | None = None) -> str:
@@ -989,57 +1023,20 @@ def _encode_sse(event: str, payload: object, *, event_id: str | None = None) -> 
     if event_id is not None:
         parts.append(f"id: {event_id}")
     parts.append(f"event: {event}")
-    parts.append("data: " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    parts.append(
+        "data: "
+        + json.dumps(_json_value(payload), ensure_ascii=False, separators=(",", ":"))
+    )
     return "\n".join(parts) + "\n\n"
 
 
-def _stream_error_payload(exc: Exception, *, run_id: str, request_id: str) -> dict[str, Any]:
-    if isinstance(exc, KeyError):
-        error = {
-            "code": "RUN_NOT_FOUND",
-            "message": "session not found",
-            "retryable": False,
-            "turnUnchanged": True,
-        }
-    elif isinstance(exc, PermissionError):
-        error = {
-            "code": "CHAPTER_NOT_ACTIVE",
-            "message": str(exc),
-            "retryable": False,
-            "turnUnchanged": True,
-        }
-    elif isinstance(exc, PocFinalBarrierTimeout):
-        error = {
-            "code": "FINAL_BARRIER_TIMEOUT",
-            "retryable": True,
-            "turnUnchanged": exc.turn_unchanged,
-        }
-    elif isinstance(exc, PocGenerationFailure):
-        error = {
-            "code": "GENERATION_FAILED",
-            "stage": exc.stage,
-            "retryable": True,
-            "turnUnchanged": exc.turn_unchanged,
-        }
-    elif isinstance(exc, ConcurrentRunUpdate):
-        error = {
-            "code": "RUN_CONCURRENTLY_MODIFIED",
-            "message": "run changed concurrently; refresh and retry",
-            "retryable": True,
-            "turnUnchanged": True,
-        }
-    elif isinstance(exc, (ValueError, RuntimeError)):
-        error = {
-            "code": "RUNTIME_ERROR",
-            "message": str(exc),
-            "retryable": True,
-            "turnUnchanged": True,
-        }
-    else:
-        error = {
-            "code": "INTERNAL_ERROR",
-            "message": "unexpected streaming failure",
-            "retryable": True,
-            "turnUnchanged": True,
-        }
-    return {"error": {**error, "runId": run_id}, "requestId": request_id}
+def _json_value(value: object) -> object:
+    """Thaw immutable durable-event payloads before handing them to ``json``."""
+
+    if isinstance(value, Mapping):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_json_value(item) for item in value]
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    return value

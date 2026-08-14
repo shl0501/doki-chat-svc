@@ -732,6 +732,13 @@ class InMemorySplitRunRepository:
             assert return_event.event_type == "accepted"
             return self._generation_job(job)
 
+    def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
+        with self._lock:
+            jobs = [job for job in self._generation_jobs.values() if job.run_id == run_id]
+            if not jobs:
+                return None
+            return self._generation_job(max(jobs, key=lambda job: job.created_seq))
+
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[GenerationJob, ...]:

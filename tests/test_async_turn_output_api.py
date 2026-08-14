@@ -1,0 +1,120 @@
+"""HTTP contract for durable asynchronous character-turn output."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
+
+@pytest.fixture
+def store() -> PocRunStore:
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        run_id="run_1",
+        user_id="user_1",
+    )
+    return store
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, store: PocRunStore) -> TestClient:
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_AUTH_MODE", "local")
+    monkeypatch.setattr(app_module, "_store", store)
+    return TestClient(app_module.app)
+
+
+@pytest.fixture
+def headers() -> dict[str, str]:
+    return {"X-User-Id": "user_1"}
+
+
+def test_message_accepts_without_waiting_for_generation(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Catch a POST route that still performs provider work before responding."""
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "GENERATING"
+    assert response.json()["generationJobId"].startswith("gen_")
+
+
+def test_event_stream_replays_after_last_event_id(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch reconnects that replay already acknowledged durable events."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("segment_1", "반가워요."),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+
+    response = client.get(
+        "/v1/runs/run_1/events",
+        headers={**headers, "Last-Event-ID": "1"},
+    )
+
+    assert response.status_code == 200
+    assert "id: 2" in response.text
+    assert "event: output_ready" in response.text
+    assert "event: accepted" not in response.text
+
+
+def test_finalize_is_rejected_until_turn_output_is_ready(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Catch terminal settlement starting while a character answer is pending."""
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+    response = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "f_1"},
+        headers=headers,
+    )
+
+    assert accepted.status_code == 202
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+
+
+def test_run_dto_exposes_current_generation_job_and_status(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Catch clients being unable to reconcile a reconnect with the active job."""
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+    response = client.get("/v1/runs/run_1", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["generation"] == {
+        "generationJobId": accepted.json()["generationJobId"],
+        "status": "GENERATING",
+    }

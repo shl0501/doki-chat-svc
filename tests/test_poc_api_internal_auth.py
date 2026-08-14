@@ -12,7 +12,7 @@ class _Store:
     def get(self, run_id: str, *, user_id: str):
         return {"runId": run_id, "userId": user_id}
 
-    def send_message(self, *args, **kwargs):
+    def accept_message(self, *args, **kwargs):
         raise ConcurrentRunUpdate("CAS failed")
 
 
@@ -76,7 +76,9 @@ def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch
     client = _production_client(monkeypatch)
 
     schema = client.get("/openapi.json").json()
-    session = schema["paths"]["/v1/me/characters/{character_id}/chapters/{chapter_id}/session"]["post"]
+    session = schema["paths"][
+        "/v1/me/characters/{character_id}/chapters/{chapter_id}/session"
+    ]["post"]
     message = schema["paths"]["/v1/runs/{run_id}/messages"]["post"]
 
     assert session["summary"] == "챕터 세션 생성 또는 재개"

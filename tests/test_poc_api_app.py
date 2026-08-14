@@ -11,7 +11,6 @@ constraint; this file does not repeat it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -84,25 +83,20 @@ class _StubStore:
             raise ValueError(f"unknown chapterId: {chapter_id}")
         return {"chapterId": chapter_id, "options": [], "ineligible": []}
 
-    def send_message(
+    def accept_message(
         self,
         run_id: str,
         user_message: str,
         *,
         user_id: str = DEFAULT_POC_USER_ID,
         client_message_id: str | None = None,
-        on_sentence: Callable[[str], None] | None = None,
-        allow_terminal_route: bool = True,
     ) -> dict[str, Any]:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
-        self.allow_terminal_routes.append(allow_terminal_route)
         if self.generation_failure is not None:
             raise self.generation_failure
-        if on_sentence is not None:
-            on_sentence("첫 문장입니다.")
-        return {"runId": run_id}
+        return {"runId": run_id, "generationJobId": "gen_stub", "status": "GENERATING"}
 
     def finalize(
         self,
@@ -323,23 +317,7 @@ def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
 
 
-def test_generation_failure_maps_to_502(monkeypatch) -> None:
-    client, store = _client_with_stub_store(monkeypatch)
-    store.generation_failure = PocGenerationFailure(stage="FINAL_DIALOGUE", turn_unchanged=False)
-
-    response = client.post("/v1/runs/run_x/messages", json={"userMessage": "안녕하세요"})
-
-    assert response.status_code == 502
-    body = response.json()
-    assert body["detail"]["error"] == {
-        "code": "GENERATION_FAILED",
-        "stage": "FINAL_DIALOGUE",
-        "retryable": True,
-        "turnUnchanged": False,
-    }
-
-
-def test_message_route_disables_legacy_terminal_regex(monkeypatch) -> None:
+def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
     response = client.post(
@@ -347,29 +325,23 @@ def test_message_route_disables_legacy_terminal_regex(monkeypatch) -> None:
         json={"userMessage": "다음에 같이 뮤지컬 보러 가실래요?"},
     )
 
-    assert response.status_code == 200
-    assert store.allow_terminal_routes == [False]
+    assert response.status_code == 202
+    assert response.json()["generationJobId"] == "gen_stub"
+    assert store.send_message_calls == [("run_x", "다음에 같이 뮤지컬 보러 가실래요?")]
 
 
-def test_message_route_streams_sentence_then_canonical_result(monkeypatch) -> None:
+def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
-    with client.stream(
-        "POST",
+    response = client.post(
         "/v1/runs/run_x/messages",
         headers={"Accept": "text/event-stream"},
         json={"userMessage": "안녕하세요"},
-    ) as response:
-        body = "".join(response.iter_text())
+    )
 
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    request_id = response.headers["X-Request-Id"]
-    assert (
-        f'event: sentence\ndata: {{"index":1,"text":"첫 문장입니다.","requestId":"{request_id}"}}'
-    ) in body
-    assert (f'event: turn_result\ndata: {{"runId":"run_x","requestId":"{request_id}"}}') in body
-    assert store.allow_terminal_routes == [False]
+    assert response.status_code == 202
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["status"] == "GENERATING"
 
 
 def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
