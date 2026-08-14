@@ -59,6 +59,75 @@ def test_message_accepts_without_waiting_for_generation(
     assert response.json()["generationJobId"].startswith("gen_")
 
 
+def test_message_retry_returns_ready_after_the_same_job_completes(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch a 202 that still says GENERATING after the job is READY."""
+    first = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+    job_id = first.json()["generationJobId"]
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.complete_generation(
+        job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "반가워요."),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+
+    retry = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+
+    assert retry.status_code == 202
+    assert retry.json() == {
+        "runId": "run_1",
+        "generationJobId": job_id,
+        "status": "READY",
+    }
+
+
+def test_message_retry_returns_failed_after_the_same_job_fails(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch a 202 that hides FAILED behind a hardcoded GENERATING."""
+    first = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_fail"},
+        headers=headers,
+    )
+    job_id = first.json()["generationJobId"]
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.fail_generation(
+        job_id,
+        error_code="TEXT_GENERATION_FAILED",
+        retryable=False,
+        message="Character response generation failed. Please try again.",
+        claim_attempt=claim.attempts,
+    )
+
+    retry = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_fail"},
+        headers=headers,
+    )
+
+    assert retry.status_code == 202
+    assert retry.json()["generationJobId"] == job_id
+    assert retry.json()["status"] == "FAILED"
+
+
 def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
     client: TestClient, headers: dict[str, str]
 ) -> None:

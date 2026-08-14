@@ -1169,7 +1169,11 @@ class PocRunStore:
             # acceptance too, but cannot replay this generated key after a timeout.
             message_id = f"message_{uuid.uuid4().hex}"
         job = self._repository.enqueue_generation(run_id, message_id, message)
-        return {"runId": run_id, "generationJobId": job.job_id, "status": "GENERATING"}
+        return {
+            "runId": run_id,
+            "generationJobId": job.job_id,
+            "status": public_generation_status(job.status),
+        }
 
     def generation_events(
         self,
