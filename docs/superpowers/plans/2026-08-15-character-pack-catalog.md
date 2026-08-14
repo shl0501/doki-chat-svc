@@ -11,6 +11,7 @@
 ## Global Constraints
 
 - 스펙: `docs/superpowers/specs/2026-08-15-character-pack-catalog-design.md`
+- 모든 팩의 챕터 슬롯은 동일하다: 1 친해지기, 2 썸타기, 3 고백하기. 새 팩 `title`은 이 세 단어. 장면·활동만 캐릭터 것.
 - 한서윤 `chapterId` (`FIRST_MEETING_CAFE`, `FIRST_DATE_MUSICAL`, `SOME_DATE_YAJANG`)는 본명으로 유지. 제자리 수정 금지.
 - 왕다경 기존 `*-r1` / `wang-dagyeong-quest-v2` / 옛 definition revision은 덮어쓰지 않는다. 새 파일 + pointer만 이동.
 - 왕다경 ID를 `module_registry`에 넣지 않는다. `_REQUIRED_PREDECESSOR_CHAPTER_IDS`에 넣지 않는다.
@@ -761,12 +762,12 @@ def test_wang_quest_v3_closes_photo_not_musical() -> None:
     ch1 = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     assert ch1.contract.objective_activity is ObjectiveActivity.PHOTO
     assert ch1.contract.gate_table.prerequisite_kind is None
-    assert ch1.definition.display.title == "심야 편의점"
+    assert ch1.definition.display.title == "친해지기"
     assert "즉석사진" in ch1.definition.display.goal_summary
     assert ch1.definition.beats == ()
     ch2 = resolve_quest_chapter(source, quest, "WANG_FIRST_DATE_PHOTO_BOOTH")
     assert ch2.definition.beats == ()
-    assert ch2.definition.display.title == "즉석사진 부스"
+    assert ch2.definition.display.title == "썸타기"
 ```
 
 이 테스트는 **pointer를 읽지 않는다.** `quest_for_character`가 아직 v2를 가리켜도 v3 파일만 검사한다.
@@ -793,8 +794,8 @@ ch3: 연수동 골목 포장마차. 야장 에셋 문장을 충주 골목으로 
 
 - `chapterRevision`: `wang-first-meeting-night-store-v1`
 - `chapterId`: `WANG_FIRST_MEETING_NIGHT_STORE`
-- `display.title`: `심야 편의점`
-- `display.goalSummary`: `즉석사진 한 컷을 신청하고 수락받는다`
+- `display.title`: `친해지기`
+- `display.goalSummary`: `대화를 나누고 다음 만남을 신청해 수락받는다`
 - `scene.sceneKey`: `NIGHT_STORE_FIRST_MEETING`
 - `scene.chapterAssetRevision`: `wang-first-meeting-night-store-context-v1`
 - `scene.activityRevision`: `photo-v1`
@@ -807,7 +808,7 @@ ch3: 연수동 골목 포장마차. 야장 에셋 문장을 충주 골목으로 
 
 **definition ch2** — `first-date-musical-v1.json` 복사:
 
-- 새 revision/id/title `즉석사진 부스` / goal `상호 호감을 확인하고 썸으로 진입한다`
+- 새 revision/id, `title`: `썸타기`, `goalSummary`: `상호 호감을 확인하고 썸으로 진입한다`
 - `sceneKey`: `PHOTO_BOOTH_FIRST_DATE`
 - `beats`: `[]`
 - `scene.activityRevision`: `null`. 터미널은 `USER_CONFIRM_MUTUAL_INTEREST` 유지
@@ -818,7 +819,7 @@ ch3: 연수동 골목 포장마차. 야장 에셋 문장을 충주 골목으로 
 
 **definition ch3** — `some-date-yajang-v1.json` 복사:
 
-- title `골목 포장마차`, goal `고백으로 연인 관계를 확정한다`
+- `title`: `고백하기`, `goalSummary`: `고백으로 연인 관계를 확정한다`
 - `sceneKey`: `POJANG_SOME_DATE`
 - completion 한서윤 ch3와 동일
 - bundle: `wang-some-date-pojang-r1`
@@ -1051,7 +1052,7 @@ def test_wang_catalog_is_the_photo_pack() -> None:
         "WANG_SOME_DATE_POJANG",
     ]
     assert "FIRST_MEETING_CAFE" not in {c["chapterId"] for c in body["chapters"]}
-    assert body["chapters"][0]["title"] == "심야 편의점"
+    assert body["chapters"][0]["title"] == "친해지기"
     assert "즉석사진" in body["chapters"][0]["goal"]
 
 
@@ -1071,7 +1072,7 @@ def test_wang_session_opens_without_a_module() -> None:
     assert created["messages"] == [
         {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
     ]
-    assert created["chapter"]["title"] == "심야 편의점"
+    assert created["chapter"]["title"] == "친해지기"
 
 
 def test_wang_cannot_start_han_seoyun_chapter_id() -> None:

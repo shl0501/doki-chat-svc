@@ -60,16 +60,17 @@ character profile (플랫폼)
 퀘스트는 그 캐릭터의 묶음이다. `chapters[]` 배열 순서가 선행 체인이다
 (`chapters[i]`의 선행은 `chapters[0..i-1]`).
 
-슬롯 골격만 공유한다.
+모든 캐릭터 팩의 챕터는 **같은 세 단계**다. 예외 없음.
 
-| 슬롯 | 스테이지 | 터미널 타입 |
-|---|---|---|
-| 1 | STRANGER → ACQUAINTANCE | `USER_PROPOSE_ACTIVITY` |
-| 2 | ACQUAINTANCE → FLIRTING | `USER_CONFIRM_MUTUAL_INTEREST` |
-| 3 | FLIRTING → DATING | `USER_CONFESS` |
+| 슬롯 | 제품 이름 | 스테이지 | 터미널 타입 |
+|---|---|---|---|
+| 1 | 친해지기 | STRANGER → ACQUAINTANCE | `USER_PROPOSE_ACTIVITY` |
+| 2 | 썸타기 | ACQUAINTANCE → FLIRTING | `USER_CONFIRM_MUTUAL_INTEREST` |
+| 3 | 고백하기 | FLIRTING → DATING | `USER_CONFESS` |
 
-장소·목표·활동·비트·게이트 수치는 그 챕터의 `chapter_definition`이 소유한다.
-한서윤 정의가 다른 캐릭의 기본 템플릿이 아니다.
+새 팩의 카탈로그 `title`/`goal`은 이 세 이름이다. 장소·활동·비트는 캐릭터
+definition이 소유한다. 한서윤 카페/뮤지컬이 전 캐릭 기본 장면이 아니다.
+이미 발행된 한서윤 definition 문구는 제자리 수정하지 않는다.
 
 `chapterId`는 전 카탈로그에서 유일하다. 한서윤은 기존 ID를 **본명**으로 유지한다.
 
@@ -149,8 +150,8 @@ chat-svc는 초안을 소유하지 않고, 발행 문서를 컬럼으로 미리 
     {
       "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
       "number": 1,
-      "title": "심야 편의점",
-      "goal": "즉석사진 한 컷을 신청하고 수락받는다",
+      "title": "친해지기",
+      "goal": "대화를 나누고 다음 만남을 신청해 수락받는다",
       "turnLimit": 15,
       "entryStage": "STRANGER",
       "kernelReady": true
@@ -236,11 +237,11 @@ pointer만 새 revision으로 옮긴다.
 복사한 뒤 장면·ID만 교체. `docs/character-authoring/r5-templates`의 exact-field
 규약을 지킨다. placeholder(`[교체 필수]`, `replace_`, `authoring-template`)는 0개.
 
-| 슬롯 | chapterId | 장면 | 목표 | 터미널 |
-|---|---|---|---|---|
-| 1 | `WANG_FIRST_MEETING_NIGHT_STORE` | 충주 연수동 심야 편의점 (소개/우연) | 즉석사진 한 컷을 신청하고 수락받는다 | `USER_PROPOSE_ACTIVITY` / `PHOTO` |
-| 2 | `WANG_FIRST_DATE_PHOTO_BOOTH` | 충주 시내 즉석사진 부스 | 상호 호감을 확인하고 썸으로 진입한다 | `USER_CONFIRM_MUTUAL_INTEREST` |
-| 3 | `WANG_SOME_DATE_POJANG` | 연수동 골목 포장마차 | 고백으로 연인 관계를 확정한다 | `USER_CONFESS` |
+| 슬롯 | chapterId | 제품 이름 (`title`) | 장면 | `goal` | 터미널 |
+|---|---|---|---|---|---|
+| 1 | `WANG_FIRST_MEETING_NIGHT_STORE` | 친해지기 | 충주 연수동 심야 편의점 | 대화를 나누고 다음 만남을 신청해 수락받는다 | `USER_PROPOSE_ACTIVITY` / `PHOTO` |
+| 2 | `WANG_FIRST_DATE_PHOTO_BOOTH` | 썸타기 | 충주 시내 즉석사진 부스 | 상호 호감을 확인하고 썸으로 진입한다 | `USER_CONFIRM_MUTUAL_INTEREST` |
+| 3 | `WANG_SOME_DATE_POJANG` | 고백하기 | 연수동 골목 포장마차 | 고백으로 연인 관계를 확정한다 | `USER_CONFESS` |
 
 공통:
 
