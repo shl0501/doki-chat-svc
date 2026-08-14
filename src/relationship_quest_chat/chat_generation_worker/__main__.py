@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import os
 import time
 
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 
@@ -39,11 +39,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    database_url = os.getenv("RQC_DATABASE_URL")
-    if not database_url:
-        raise RuntimeError("RQC_DATABASE_URL is required")
+    settings = RuntimeSettings.from_env()
     worker = GenerationWorker(
-        PostgresSplitRunRepository(build_postgres_engine(database_url)),
+        PostgresSplitRunRepository(build_postgres_engine(settings, role="runtime")),
         text=_LocalText(),
         tts=_LocalTts(),
         media=_LocalMedia(),

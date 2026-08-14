@@ -21,6 +21,29 @@ from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_split_run_repository_contract import _created
 
 
+def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None:
+    """Catch startup wiring that omits the required runtime database role."""
+    from relationship_quest_chat.chat_generation_worker import __main__ as entrypoint
+
+    settings = object()
+    roles: list[object] = []
+    monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
+    monkeypatch.setattr(
+        entrypoint,
+        "build_postgres_engine",
+        lambda received, *, role: roles.append((received, role)) or object(),
+    )
+    monkeypatch.setattr(entrypoint, "PostgresSplitRunRepository", lambda engine: object())
+    class Worker:
+        def run_once(self) -> int:
+            return 0
+
+    monkeypatch.setattr(entrypoint, "GenerationWorker", lambda *args, **kwargs: Worker())
+
+    assert entrypoint.main(["--once"]) == 0
+    assert roles == [(settings, "runtime")]
+
+
 @dataclass
 class FakeText:
     values: tuple[str, ...]
