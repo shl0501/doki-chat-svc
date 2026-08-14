@@ -1,7 +1,7 @@
 # chat-svc Internal API Specification
 
-**Version:** `v1`  
-**Audience:** Platform API, internal proxy, operations tooling  
+**Version:** `v1`
+**Audience:** Platform API, internal proxy, operations tooling
 **Service boundary:** `chat-svc` only. This is not a browser/public API contract.
 
 ## 1. Base URL and trust boundary
