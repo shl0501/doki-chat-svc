@@ -62,6 +62,21 @@ def test_production_serves_openapi_documentation_without_identity_headers(monkey
     assert schema.json()["openapi"]
 
 
+def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+
+    schema = client.get("/openapi.json").json()
+    session = schema["paths"]["/v1/me/characters/{character_id}/chapters/{chapter_id}/session"]["post"]
+    message = schema["paths"]["/v1/runs/{run_id}/messages"]["post"]
+
+    assert session["summary"] == "챕터 세션 생성 또는 재개"
+    assert session["tags"] == ["Session"]
+    assert "Idempotency-Key" in session["description"]
+    assert message["summary"] == "일반 대화 발화 전송"
+    assert message["tags"] == ["Dialogue"]
+    assert "clientMessageId" in message["description"]
+
+
 def test_production_rejects_blank_or_overlong_opaque_user_id(monkeypatch) -> None:
     client = _production_client(monkeypatch)
     headers = {"X-RQC-Internal-Token": "platform-secret"}
