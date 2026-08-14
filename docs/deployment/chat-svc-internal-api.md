@@ -325,8 +325,10 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
 ```
 
 - `accepted`: generation job acceptance (`generationJobId`, `status`).
-- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted as soon as
-  the full character text is committed so the client can render captions before audio/video.
+- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after
+  the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
+  transcript. Failed generate retries leave no `sentence` events. TTS may start earlier as
+  each sentence is accepted in memory.
 - `audio`: TTS result for one sentence (`seq`, `segmentId`, `audioRef`). `audioRef` may be `null`
   after a text fallback. Sentences may complete out of order; clients reorder by `seq`.
 - `video`: media result for the turn (`videoRef`, `presetRef`). Starts from the committed full

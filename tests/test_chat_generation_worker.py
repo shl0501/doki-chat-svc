@@ -15,33 +15,39 @@ from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySpl
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.topic.models import (
+    TopicActivity,
+    TopicActor,
+    TopicEventCandidate,
+    TopicEventKind,
+)
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
+from relationship_quest_chat.poc_api.service import PocFinalBarrierTimeout
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
     SplitRepositoryError,
     StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
-from tests.test_split_run_repository_contract import _created
+from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
+from tests.test_split_run_repository_contract import _created, _new_run
+from tests.test_split_serde import _start
+
+_DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> None:
     """Catch the dialogue adapter waiting on assessor JSON or swallowing on_sentence."""
-    from tests.test_poc_live_generation import (
-        ScriptedPipeline,
-        ScriptedPipelineFactory,
-        StubDialogue,
-    )
-
     repository = _repository_with_job()
     pipeline = ScriptedPipeline(dialogue_script=[StubDialogue("첫 문장이에요. 둘째도 왔어요.")])
     factory = ScriptedPipelineFactory(pipeline, user_display_name="차성우")
     heard: list[str] = []
 
-    segments = PipelineTextGenerator(
+    generated = PipelineTextGenerator(
         repository,
         factory,
-        FileContentSource(Path(__file__).resolve().parents[1] / "data"),
+        FileContentSource(_DATA),
     ).generate(
         GenerationJob(
             job_id="gen_1",
@@ -54,7 +60,8 @@ def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> 
     )
 
     assert heard
-    assert " ".join(segment.text for segment in segments)
+    assert generated.dialogue
+    assert " ".join(segment.text for segment in generated.segments)
     assert pipeline.assess_prompt_inputs == []
     assert pipeline.dialogue_prompt_inputs
     assert pipeline.dialogue_kwargs[0]["on_sentence"] is not None
@@ -451,9 +458,17 @@ def test_text_retry_commits_only_the_successful_attempt() -> None:
 
     persisted = repository.load_run("run_1")
     assert persisted.snapshot.dialogue_turns[-1].character_dialogue == "두번째 시도."
-    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    ready = events[-1]
     assert ready.event_type == "output_ready"
     assert ready.payload["segments"] == ({"segmentId": "s1", "text": "두번째 시도."},)
+    sentence_texts = [
+        event.payload["text"]
+        for event in events
+        if event.event_type == "sentence"
+    ]
+    assert sentence_texts == ["두번째 시도."]
+    assert "첫 시도." not in {event.payload.get("text") for event in events}
 
 
 def test_worker_renews_the_claim_before_each_provider_retry() -> None:
@@ -788,3 +803,245 @@ def test_one_failed_job_does_not_block_a_sibling_output_ready() -> None:
     assert failed.event_type == "failed"
     assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
     assert ready.event_type == "output_ready"
+
+
+def _ch2_window_steps() -> tuple[tuple[str, TurnAssessment], ...]:
+    selection = TurnAssessment(
+        topic_event_candidates=(
+            TopicEventCandidate(
+                activity=TopicActivity.MUSICAL,
+                kind=TopicEventKind.OPTION_SELECTED,
+                actor=TopicActor.USER,
+                evidence="유리 도시가 더 끌려요",
+                candidate_id="glass-city",
+            ),
+        ),
+    )
+    steps: list[tuple[str, TurnAssessment]] = []
+    for turn_no in range(1, 5):
+        if turn_no == 2:
+            steps.append(("저는 유리 도시가 더 끌려요", selection))
+        else:
+            steps.append((f"사용자 발화 {turn_no}", TurnAssessment()))
+    return tuple(steps)
+
+
+def _seed_ch2_window(repository: InMemorySplitRunRepository, *, project_assessments: bool) -> None:
+    runtime, snapshot = _start("run_1", "FIRST_DATE_MUSICAL")
+    repository.create_run(
+        _new_run("run_1", chapter_id="FIRST_DATE_MUSICAL", legacy=True),
+        initial_snapshot=snapshot,
+    )
+    persisted = repository.load_run("run_1")
+    snapshot = persisted.snapshot
+    version = persisted.state_version
+    for turn_no, (user_message, assessment) in enumerate(_ch2_window_steps(), start=1):
+        after = runtime.commit_dialogue(
+            snapshot,
+            user_message=user_message,
+            character_dialogue=f"캐릭터 대사 {turn_no}",
+        )
+        version = repository.commit_turn(
+            "run_1",
+            expected_state_version=version,
+            before=snapshot,
+            after=after,
+            client_message_id=f"m_{turn_no}",
+            enqueue_assessment=False,
+        )
+        snapshot = after
+        if project_assessments:
+            assessed = runtime.submit_assessment(
+                snapshot, turn_no=turn_no, assessment=assessment
+            )
+            repository.record_assessment(
+                "run_1", turn_no=turn_no, before=snapshot, after=assessed
+            )
+            snapshot = assessed
+    repository.enqueue_generation("run_1", "m_5", "이제 곧 시작하겠네요.")
+
+
+def _project_ch2_window(repository: InMemorySplitRunRepository) -> None:
+    runtime = SplitChapterRuntime()
+    snapshot = repository.load_run("run_1").snapshot
+    for turn_no, (_, assessment) in enumerate(_ch2_window_steps(), start=1):
+        assessed = runtime.submit_assessment(
+            snapshot, turn_no=turn_no, assessment=assessment
+        )
+        repository.record_assessment(
+            "run_1", turn_no=turn_no, before=snapshot, after=assessed
+        )
+        snapshot = assessed
+
+
+def _ch2_text_generator(
+    repository: InMemorySplitRunRepository,
+    pipeline,
+    **kwargs,
+) -> PipelineTextGenerator:
+    return PipelineTextGenerator(
+        repository,
+        ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
+        FileContentSource(_DATA),
+        **kwargs,
+    )
+
+
+def test_worker_persists_the_ch2_beat_pin_from_the_resolved_snapshot() -> None:
+    """Catch resolving SHOW_BEGINS in memory then committing the unpinned reload."""
+    repository = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    _seed_ch2_window(repository, project_assessments=True)
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
+    )
+
+    GenerationWorker(
+        repository,
+        text=_ch2_text_generator(repository, pipeline),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+    ).run_once()
+
+    persisted = repository.load_run("run_1")
+    resolution = persisted.snapshot.beat_resolution("SHOW_BEGINS")
+    assert resolution is not None
+    assert resolution.variant == "WITH_SELECTION"
+    assert resolution.todays_activity.candidate_id == "glass-city"
+    assert pipeline.dialogue_kwargs[0]["beat_variant"] == "WITH_SELECTION"
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == (
+        "유리 도시가 곧 시작해요. 같이 들어가요."
+    )
+
+
+def test_pipeline_text_generator_waits_for_the_beat_selection_window() -> None:
+    """Catch pinning SHOW_BEGINS before the selection window is projected."""
+    inner = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    _seed_ch2_window(inner, project_assessments=False)
+
+    class LoadWatch:
+        def __init__(self, wrapped: InMemorySplitRunRepository) -> None:
+            self._inner = wrapped
+            self.loads = 0
+            self.waiting = threading.Event()
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+        def load_run(self, *args, **kwargs):
+            persisted = self._inner.load_run(*args, **kwargs)
+            self.loads += 1
+            # generate() loads once before the barrier; the next load is the poll.
+            if persisted.snapshot.assessed_through_turn < 4 and self.loads >= 2:
+                self.waiting.set()
+            return persisted
+
+    repository = LoadWatch(inner)
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
+    )
+    generator = _ch2_text_generator(repository, pipeline)
+    job = inner.generation_job_for_run("run_1")
+    assert job is not None
+    result: dict[str, object] = {}
+
+    def run() -> None:
+        result["value"] = generator.generate(job)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert repository.waiting.wait(timeout=2)
+    assert inner.load_run("run_1").snapshot.beat_resolution("SHOW_BEGINS") is None
+    _project_ch2_window(inner)
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+
+    generated = result["value"]
+    assert pipeline.dialogue_kwargs[0]["beat_variant"] == "WITH_SELECTION"
+    assert generated.snapshot.beat_resolution("SHOW_BEGINS").variant == "WITH_SELECTION"
+    assert generated.persist_before.beat_resolution("SHOW_BEGINS") is None
+
+
+def test_pipeline_text_generator_times_out_without_pinning_the_beat() -> None:
+    """Catch a barrier timeout that still pins or consumes the trigger turn."""
+    repository = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    _seed_ch2_window(repository, project_assessments=False)
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
+    )
+    generator = _ch2_text_generator(repository, pipeline, barrier_timeout_seconds=0.05)
+    job = repository.generation_job_for_run("run_1")
+    assert job is not None
+
+    with pytest.raises(PocFinalBarrierTimeout) as raised:
+        generator.generate(job)
+
+    assert raised.value.turn_unchanged is True
+    stranded = repository.load_run("run_1").snapshot
+    assert stranded.beat_resolutions == ()
+    assert len(stranded.dialogue_turns) == 4
+    assert pipeline.dialogue_kwargs == []
+
+
+def test_pipeline_text_generator_returns_validated_dialogue_after_repair() -> None:
+    """Catch returning a streamed prefix that generate_dialogue later discarded."""
+
+    class RepairingPipeline:
+        def __init__(self) -> None:
+            self.assess_prompt_inputs: list[object] = []
+            self.dialogue_prompt_inputs: list[object] = []
+            self.dialogue_kwargs: list[dict[str, object]] = []
+
+        def generate_dialogue(self, *, persona, prompt_input, **kwargs):
+            self.dialogue_prompt_inputs.append(prompt_input)
+            self.dialogue_kwargs.append(kwargs)
+            on_sentence = kwargs.get("on_sentence")
+            if callable(on_sentence):
+                on_sentence("가드에 걸린 접두.")
+            return StubDialogue("검증된 대사예요.")
+
+    repository = _repository_with_job()
+    pipeline = RepairingPipeline()
+    heard: list[str] = []
+    generated = PipelineTextGenerator(
+        repository,
+        ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
+        FileContentSource(_DATA),
+    ).generate(
+        GenerationJob(
+            job_id="gen_1",
+            run_id="run_1",
+            turn_no=1,
+            client_message_id="m_1",
+            user_text="안녕",
+        ),
+        on_sentence=lambda segment: heard.append(segment.text),
+    )
+
+    assert generated.dialogue == "검증된 대사예요."
+    assert [segment.text for segment in generated.segments] == ["검증된 대사예요."]
+    assert "가드에 걸린 접두." in heard
+
+
+def test_worker_commits_validated_dialogue_not_a_streamed_repair_prefix() -> None:
+    """Catch committing the discarded streamed prefix instead of the repaired line."""
+
+    class RepairThenReplace:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if on_sentence is not None:
+                on_sentence(TextSegment("s0", "가드에 걸린 접두."))
+            return (TextSegment("s0", "검증된 대사예요."),)
+
+    repository = _repository_with_job()
+    GenerationWorker(
+        repository,
+        text=RepairThenReplace(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+    ).run_once()
+
+    persisted = repository.load_run("run_1")
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == "검증된 대사예요."
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert [
+        event.payload["text"] for event in events if event.event_type == "sentence"
+    ] == ["검증된 대사예요."]

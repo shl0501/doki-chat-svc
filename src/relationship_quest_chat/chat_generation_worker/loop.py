@@ -7,8 +7,10 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
     GenerationJob,
@@ -26,6 +28,19 @@ from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
 
 DEFAULT_PRESET_ID = "preset/cafe"
+
+
+def _spoken(text: str) -> str:
+    return " ".join(text.split())
+
+
+@dataclass(frozen=True, slots=True)
+class _GeneratedAttempt:
+    segments: tuple[TextSegment, ...]
+    dialogue: str | None = None
+    snapshot: object | None = None
+    persist_before: object | None = None
+    state_version: int | None = None
 
 
 class GenerationWorker:
@@ -192,26 +207,35 @@ class GenerationWorker:
         repo_lock: threading.Lock,
     ) -> GenerationJob:
         if job.committed_turn_no is None:
-            await self._generate_text(job, segments, tts_tasks, repo_lock)
-            persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
+            produced = await self._generate_text(job, segments, tts_tasks, repo_lock)
+            snapshot = produced.snapshot
+            persist_before = produced.persist_before
+            state_version = produced.state_version
+            if snapshot is None or persist_before is None or state_version is None:
+                persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
+                snapshot = persisted.snapshot
+                persist_before = persisted.snapshot
+                state_version = persisted.state_version
             after = self._runtime.commit_dialogue(
-                persisted.snapshot,
+                snapshot,
                 user_message=job.user_text,
-                character_dialogue=" ".join(segment.text for segment in segments),
+                character_dialogue=produced.dialogue
+                or " ".join(segment.text for segment in segments),
             )
-            return await self._repo(
+            job = await self._repo(
                 repo_lock,
                 self._repository.project_generation_text,
                 job.job_id,
-                before=persisted.snapshot,
+                before=persist_before,
                 after=after,
-                expected_state_version=persisted.state_version,
+                expected_state_version=state_version,
                 claim_attempt=job.attempts,
                 segments=tuple(segments),
             )
-
-        for segment in self._normalize_segments(job.committed_segments):
-            await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+        else:
+            for segment in self._normalize_segments(job.committed_segments):
+                await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+        await self._emit_sentence_events(job, segments, repo_lock)
         return job
 
     async def _generate_text(
@@ -220,9 +244,9 @@ class GenerationWorker:
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
         repo_lock: threading.Lock,
-    ) -> None:
+    ) -> _GeneratedAttempt:
         loop = asyncio.get_running_loop()
-        for attempt in range(self._max_attempts):
+        for retry in range(self._max_attempts):
             pending_accepts: list[asyncio.Task[None]] = []
 
             def on_sentence(
@@ -254,23 +278,60 @@ class GenerationWorker:
                 )
                 if pending_accepts:
                     await asyncio.gather(*pending_accepts)
-                if not segments:
-                    for segment in self._normalize_segments(produced):
+                attempt = self._unpack_generated(produced)
+                normalized = self._normalize_segments(attempt.segments)
+                streamed = " ".join(segment.text for segment in segments)
+                validated = attempt.dialogue or " ".join(segment.text for segment in normalized)
+                if normalized and (
+                    not segments or _spoken(streamed) != _spoken(validated)
+                ):
+                    if segments:
+                        await self._abandon_attempt(pending_accepts, segments, tts_tasks)
+                    for segment in normalized:
                         await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
                 if not segments or any(not segment.text.strip() for segment in segments):
                     raise ValueError("text generator returned no usable dialogue segments")
-                return
+                if not attempt.dialogue:
+                    spoken = " ".join(segment.text for segment in segments)
+                    attempt = replace(attempt, dialogue=spoken)
+                return attempt
             except SplitRepositoryError:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 raise
             except Exception:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
-                if attempt + 1 == self._max_attempts:
+                if retry + 1 == self._max_attempts:
                     raise
-                delay = self._backoff_base_seconds * (2**attempt)
+                delay = self._backoff_base_seconds * (2**retry)
                 if delay > 0:
                     await asyncio.to_thread(self._sleep, delay)
         raise AssertionError("unreachable")
+
+    def _unpack_generated(self, produced: object) -> _GeneratedAttempt:
+        if isinstance(produced, GeneratedTurnText):
+            return _GeneratedAttempt(
+                segments=produced.segments,
+                dialogue=produced.dialogue,
+                snapshot=produced.snapshot,
+                persist_before=produced.persist_before,
+                state_version=produced.state_version,
+            )
+        return _GeneratedAttempt(segments=tuple(produced))  # type: ignore[arg-type]
+
+    async def _emit_sentence_events(
+        self,
+        job: GenerationJob,
+        segments: list[TextSegment],
+        repo_lock: threading.Lock,
+    ) -> None:
+        for seq, segment in enumerate(segments):
+            await self._repo(
+                repo_lock,
+                self._emit_once,
+                job,
+                GenerationEventType.SENTENCE,
+                {"seq": seq, "segmentId": segment.segment_id, "text": segment.text},
+            )
 
     async def _abandon_attempt(
         self,
@@ -372,13 +433,6 @@ class GenerationWorker:
             return
         seq = len(segments)
         segments.append(accepted)
-        await self._repo(
-            repo_lock,
-            self._emit_once,
-            job,
-            GenerationEventType.SENTENCE,
-            {"seq": seq, "segmentId": accepted.segment_id, "text": accepted.text},
-        )
         tts_tasks[seq] = asyncio.create_task(
             asyncio.to_thread(self._synthesize_or_fallback, job, accepted, repo_lock)
         )

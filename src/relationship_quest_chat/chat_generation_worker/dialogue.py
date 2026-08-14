@@ -6,9 +6,14 @@ is not invoked here.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.split_runtime import (
+    SplitChapterRuntime,
+    SplitChapterSnapshot,
+)
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
@@ -19,9 +24,15 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
-from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
+from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, segment_dialogue
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
-from relationship_quest_chat.poc_api.service import _history_from_turns, pass_archive_of
+from relationship_quest_chat.poc_api.service import (
+    DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+    FINAL_BARRIER_POLL_SECONDS,
+    PocFinalBarrierTimeout,
+    _history_from_turns,
+    pass_archive_of,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import PersistedRun, SplitRunRepository
 
@@ -35,6 +46,34 @@ def _meeting_context(raw: str | None) -> MeetingContext | None:
         return None
 
 
+def _spoken(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _segments_from_dialogue(dialogue: str) -> tuple[TextSegment, ...]:
+    parts = segment_dialogue(dialogue)
+    if not parts:
+        text = dialogue.strip()
+        return (TextSegment("character-0", text),) if text else ()
+    return tuple(TextSegment(f"character-{index}", part) for index, part in enumerate(parts))
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedTurnText:
+    """Validated spoken text plus the snapshot `commit_dialogue` must receive.
+
+    `persist_before` is the post-barrier, pre-`resolve_beat` snapshot. Beat pins live on
+    the trigger turn row, so `project_generation_text` diffs this against the committed
+    after-snapshot. `snapshot` already has the pin and is what the worker commits.
+    """
+
+    segments: tuple[TextSegment, ...]
+    dialogue: str
+    snapshot: SplitChapterSnapshot
+    persist_before: SplitChapterSnapshot
+    state_version: int
+
+
 class PipelineTextGenerator:
     """Adapter: `generate_dialogue(on_sentence=...)` → generation-worker segments."""
 
@@ -43,24 +82,30 @@ class PipelineTextGenerator:
         repository: SplitRunRepository,
         pipeline_factory: PocPipelineFactory,
         content_source: ContentDefinitionSource,
+        *,
+        barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
         self._content_source = content_source
         self._runtime = SplitChapterRuntime()
+        self._barrier_timeout_seconds = barrier_timeout_seconds
+        self._sleep = sleep
 
     def generate(
         self,
         job: GenerationJob,
         *,
         on_sentence: Callable[[TextSegment], None] | None = None,
-    ) -> tuple[TextSegment, ...]:
+    ) -> GeneratedTurnText:
         persisted = self._repository.load_run(job.run_id)
-        snapshot = persisted.snapshot
         archives = self._prior_archives(persisted)
         pipeline = self._pipeline_for(persisted, archives)
         persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
-        beat_variant, todays_activity, snapshot = self._resolve_beat(snapshot)
+        beat_variant, todays_activity, snapshot, persist_before, state_version = (
+            self._resolve_beat(persisted)
+        )
         segments: list[TextSegment] = []
 
         def emit(sentence: str) -> None:
@@ -87,20 +132,75 @@ class PipelineTextGenerator:
             todays_activity=todays_activity,
             on_sentence=emit,
         )
+        validated = generated.dialogue.strip()
         if not segments:
-            emit(generated.dialogue)
-        return tuple(segments)
+            for segment in _segments_from_dialogue(validated):
+                segments.append(segment)
+                if on_sentence is not None:
+                    on_sentence(segment)
+            spoken_segments = tuple(segments)
+        elif _spoken(" ".join(segment.text for segment in segments)) == _spoken(validated):
+            spoken_segments = tuple(segments)
+        else:
+            # Inner writer repair discarded the streamed prefix. TTS may already have
+            # started on those accepts; the worker reconciles against this return value.
+            spoken_segments = _segments_from_dialogue(validated)
+        return GeneratedTurnText(
+            segments=spoken_segments,
+            dialogue=validated,
+            snapshot=snapshot,
+            persist_before=persist_before,
+            state_version=state_version,
+        )
 
-    def _resolve_beat(self, snapshot):
+    def _resolve_beat(
+        self, persisted: PersistedRun
+    ) -> tuple[str | None, object, SplitChapterSnapshot, SplitChapterSnapshot, int]:
+        snapshot = persisted.snapshot
+        persist_before = snapshot
+        state_version = persisted.state_version
         turn_no = len(snapshot.dialogue_turns) + 1
         for beat in snapshot.contract.beats:
             if beat.trigger_response_no != turn_no:
                 continue
+            # Same enqueue-mode barrier as `PocRunStore.send_message`: pin only after
+            # the selection window is projected. `resolve_beat` is forward-only.
+            persisted = self._await_assessment_barrier(
+                persisted,
+                cutoff=min(beat.selection_window_last_turn, len(snapshot.dialogue_turns)),
+            )
+            snapshot = persisted.snapshot
+            persist_before = snapshot
+            state_version = persisted.state_version
             snapshot = self._runtime.resolve_beat(snapshot, beat_id=beat.beat_id)
             resolution = snapshot.beat_resolution(beat.beat_id)
             assert resolution is not None
-            return resolution.variant, resolution.todays_activity, snapshot
-        return None, None, snapshot
+            return (
+                resolution.variant,
+                resolution.todays_activity,
+                snapshot,
+                persist_before,
+                state_version,
+            )
+        return None, None, snapshot, persist_before, state_version
+
+    def _await_assessment_barrier(self, persisted: PersistedRun, *, cutoff: int) -> PersistedRun:
+        started = time.monotonic()
+        deadline = started + self._barrier_timeout_seconds
+        while True:
+            if persisted.snapshot.assessed_through_turn >= cutoff:
+                return persisted
+            now = time.monotonic()
+            if now >= deadline:
+                raise PocFinalBarrierTimeout(
+                    run_id=persisted.run_id,
+                    cutoff_turn=cutoff,
+                    assessed_through_turn=persisted.snapshot.assessed_through_turn,
+                    waited_seconds=now - started,
+                    turn_unchanged=True,
+                )
+            self._sleep(min(FINAL_BARRIER_POLL_SECONDS, max(0.0, deadline - now)))
+            persisted = self._repository.load_run(persisted.run_id, user_id=persisted.user_id)
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
         pins = self._pins(persisted)
