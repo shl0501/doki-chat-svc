@@ -169,11 +169,13 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
     with pytest.raises(ValueError, match="different characterId"):
         store.create(
             character_id="wang-dagyeong",
-            chapter_id="FIRST_DATE_MUSICAL",
+            chapter_id="WANG_FIRST_DATE_PHOTO_BOOTH",
             carryover_from_run_id=han_run_id,
         )
 
-    wang_options = store.carryover_options("wang-dagyeong", "FIRST_DATE_MUSICAL")
+    wang_options = store.carryover_options(
+        "wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"
+    )
     assert all(option["runId"] != han_run_id for option in wang_options["options"])
     assert all(entry["runId"] != han_run_id for entry in wang_options["ineligible"])
 

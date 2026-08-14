@@ -128,15 +128,15 @@ def test_create_passes_quest_revisions_to_the_factory() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
-    seed_chapter_unlock(store, "wang-dagyeong", "SOME_DATE_YAJANG")
-    store.create(character_id="wang-dagyeong", chapter_id="SOME_DATE_YAJANG")
+    seed_chapter_unlock(store, "wang-dagyeong", "WANG_SOME_DATE_POJANG")
+    store.create(character_id="wang-dagyeong", chapter_id="WANG_SOME_DATE_POJANG")
 
     assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r1"
     assert factory.make_calls[0]["profile_revision"] == (
-        "wang-dagyeong-some-date-yajang-r1"
+        "wang-dagyeong-some-date-pojang-r1"
     )
-    assert factory.make_calls[0]["chapter_id"] == "SOME_DATE_YAJANG"
-    assert factory.make_calls[0]["assets"].chapter_id == "SOME_DATE_YAJANG"
+    assert factory.make_calls[0]["chapter_id"] == "WANG_SOME_DATE_POJANG"
+    assert factory.make_calls[0]["assets"].chapter_id == "WANG_SOME_DATE_POJANG"
 
 
 def test_unknown_character_is_not_found() -> None:
