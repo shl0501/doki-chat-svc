@@ -31,6 +31,10 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 
+# 세션 시작 고정 인사. 콘텐츠 revision이 아니라 모듈 표시 메타다 — 발행본을 고치면
+# publish가 중단되므로 여기서 저작한다.
+CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
+
 
 class UnknownChapterModule(ValueError):
     """등록되지 않은 chapterId를 조회했을 때.
@@ -55,6 +59,8 @@ class ChapterModule:
     entry_stage: Stage
     # 저작은 됐지만 런타임이 검증되지 않은 챕터를 프론트가 잠그는 데 쓴다.
     kernel_ready: bool
+    # 챕터 세션 시작 시 고정 캐릭터 인사(콘텐츠 revision이 아닌 모듈 메타).
+    opening_line: str
 
 
 # 시작 상태 수치는 현행 Golden pin(ch2 v0.2.0 / ch3 v0.2.0)의 시나리오 정본과 일치해야
@@ -70,6 +76,7 @@ _MODULES: dict[str, ChapterModule] = {
         turn_limit=15,
         entry_stage=Stage.STRANGER,
         kernel_ready=True,
+        opening_line=CHAPTER_OPENING_LINE,
     ),
     "FIRST_DATE_MUSICAL": ChapterModule(
         chapter_id="FIRST_DATE_MUSICAL",
@@ -82,6 +89,7 @@ _MODULES: dict[str, ChapterModule] = {
         turn_limit=15,
         entry_stage=Stage.ACQUAINTANCE,
         kernel_ready=True,
+        opening_line=CHAPTER_OPENING_LINE,
     ),
     "SOME_DATE_YAJANG": ChapterModule(
         chapter_id="SOME_DATE_YAJANG",
@@ -94,6 +102,7 @@ _MODULES: dict[str, ChapterModule] = {
         turn_limit=15,
         entry_stage=Stage.FLIRTING,
         kernel_ready=True,
+        opening_line=CHAPTER_OPENING_LINE,
     ),
 }
 
@@ -114,6 +123,7 @@ def chapter_module_ids() -> tuple[str, ...]:
 
 
 __all__ = [
+    "CHAPTER_OPENING_LINE",
     "ChapterModule",
     "UnknownChapterModule",
     "chapter_module",

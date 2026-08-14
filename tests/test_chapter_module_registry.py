@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.domain.chapter.module_registry import (
+    CHAPTER_OPENING_LINE,
     ChapterModule,
     UnknownChapterModule,
     chapter_module,
@@ -32,6 +33,13 @@ def _pinned_initial(dataset_dir: str) -> dict:
         .splitlines()[0]
     )
     return json.loads(line)["initialRelationshipState"]
+
+
+def test_every_chapter_module_pins_the_same_opening_line() -> None:
+    """Catch a chapter that starts without the authored greeting."""
+    assert CHAPTER_OPENING_LINE == "안녕하세요, 반가워요."
+    for chapter_id in chapter_module_ids():
+        assert chapter_module(chapter_id).opening_line == CHAPTER_OPENING_LINE
 
 
 def test_registry_order_is_the_authored_chapter_order() -> None:
