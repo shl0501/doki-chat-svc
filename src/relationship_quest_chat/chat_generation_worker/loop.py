@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, TurnOutput
 from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
 from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator, TtsClient
@@ -48,6 +49,7 @@ class GenerationWorker:
         self._max_attempts = max_attempts
         self._backoff_base_seconds = backoff_base_seconds
         self._sleep = sleep
+        self._runtime = SplitChapterRuntime()
 
     def run_once(self) -> int:
         """Recover expired work, claim available jobs, and process the claimed batch."""
@@ -63,9 +65,24 @@ class GenerationWorker:
 
     def _process(self, job: GenerationJob) -> None:
         try:
-            segments = self._retry(lambda: self._text.generate(job))
-            if not segments or any(not segment.text.strip() for segment in segments):
-                raise ValueError("text generator returned no usable dialogue segments")
+            if job.committed_turn_no is None:
+                segments = self._retry(lambda: self._text.generate(job))
+                if not segments or any(not segment.text.strip() for segment in segments):
+                    raise ValueError("text generator returned no usable dialogue segments")
+                persisted = self._repository.load_run(job.run_id)
+                after = self._runtime.commit_dialogue(
+                    persisted.snapshot,
+                    user_message=job.user_text,
+                    character_dialogue=" ".join(segment.text for segment in segments),
+                )
+                job = self._repository.project_generation_text(
+                    job.job_id,
+                    before=persisted.snapshot,
+                    after=after,
+                    claim_attempt=job.attempts,
+                    segments=segments,
+                )
+            segments = job.committed_segments
         except Exception:
             LOGGER.exception("text generation failed for %s", job.job_id)
             self._repository.fail_generation(
@@ -114,12 +131,14 @@ class GenerationWorker:
             # The media port only accepts concrete audio assets. If one segment
             # fell back to text, it receives the remaining playable segments.
             return self._retry(
-                lambda: self._media.render_turn(
-                    job.run_id,
-                    job.turn_no,
-                    preset_id,
-                    tuple(ref for ref in audio_refs if ref is not None),
-                ).video_ref
+                lambda: (
+                    self._media.render_turn(
+                        job.run_id,
+                        job.turn_no,
+                        preset_id,
+                        tuple(ref for ref in audio_refs if ref is not None),
+                    ).video_ref
+                )
             )
         except Exception:
             LOGGER.exception("media render failed for %s; using static preset", job.job_id)

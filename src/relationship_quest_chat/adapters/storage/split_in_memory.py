@@ -46,6 +46,7 @@ from relationship_quest_chat.domain.content.run_pins import (
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
+    TextSegment,
     TurnOutput,
     TurnOutputEvent,
 )
@@ -193,6 +194,8 @@ class _GenerationJob:
     status: GenerationStatus = GenerationStatus.PENDING
     attempts: int = 0
     lease_expires_at: float | None = None
+    committed_turn_no: int | None = None
+    committed_segments: tuple[TextSegment, ...] = ()
 
 
 @dataclass(slots=True)
@@ -391,9 +394,7 @@ class InMemorySplitRunRepository:
                 content_revisions=dict(new_run.content_revisions),
                 content_pin_version=new_run.content_pin_version,
                 content_release_id=new_run.content_release_id,
-                generation_pins={
-                    role: dict(pin) for role, pin in new_run.generation_pins.items()
-                },
+                generation_pins={role: dict(pin) for role, pin in new_run.generation_pins.items()},
                 assessor_version=assessor_version,
                 state_version=0,
                 dialogue_turns=list(rows.dialogue_turns),
@@ -408,9 +409,7 @@ class InMemorySplitRunRepository:
                 settlement=rows.settlement,
                 run_fields=rows.run_fields,
                 started_at=now,
-                completed_at=(
-                    now if rows.run_fields["status"] not in OPEN_STATUSES else None
-                ),
+                completed_at=(now if rows.run_fields["status"] not in OPEN_STATUSES else None),
             )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
@@ -441,10 +440,7 @@ class InMemorySplitRunRepository:
                 (playthrough_id, playthrough)
                 for playthrough_id, playthrough in self._sessions.items()
                 if playthrough.user_id == user_id
-                and (
-                    before is None
-                    or (playthrough.last_activity_at, playthrough_id) < before
-                )
+                and (before is None or (playthrough.last_activity_at, playthrough_id) < before)
             ]
             items.sort(key=lambda item: (item[1].last_activity_at, item[0]), reverse=True)
             summaries: list[PlaythroughSummary] = []
@@ -750,15 +746,59 @@ class InMemorySplitRunRepository:
                 (
                     job
                     for job in self._generation_jobs.values()
-                    if job.status is GenerationStatus.PENDING
+                    if job.status in {GenerationStatus.PENDING, GenerationStatus.TEXT_COMMITTED}
                 ),
                 key=lambda job: job.created_seq,
             )[:batch]
             for job in claimed:
                 job.attempts += 1
-                job.status = GenerationStatus.GENERATING_TEXT
+                job.status = (
+                    GenerationStatus.GENERATING_TEXT
+                    if job.status is GenerationStatus.PENDING
+                    else GenerationStatus.PREPARING_TURN_OUTPUT
+                )
                 job.lease_expires_at = now + lease_seconds
             return tuple(self._generation_job(job) for job in claimed)
+
+    def project_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationJob:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            self._require_active_generation_claim(job, claim_attempt)
+            if job.committed_turn_no is not None:
+                return self._generation_job(job)
+            run = self._require_run(job.run_id)
+            if run.state_version != self._persisted(job.run_id, run).state_version:
+                raise ConcurrentRunUpdate("relationship state version changed")
+            before_rows, after_rows = snapshot_to_rows(before), snapshot_to_rows(after)
+            plan = _plan_appends(run, before_rows, after_rows)
+            added = plan["dialogue_turns"]
+            if len(added) != 1 or int(added[0]["turn_no"]) != job.turn_no:
+                raise SplitRepositoryError(
+                    "generation projection must add its claimed dialogue turn"
+                )
+            if (
+                job.client_message_id in run.client_message_turns
+                or (job.run_id, job.turn_no) in self._jobs
+            ):
+                raise SplitRepositoryError("generation projection already exists")
+            _apply(run, plan, after_rows)
+            _write_transition_fields(run, after_rows)
+            run.client_message_turns[job.client_message_id] = job.turn_no
+            self._enqueue(job.run_id, job.turn_no)
+            run.state_version += 1
+            self._touch_playthrough(run)
+            job.status = GenerationStatus.TEXT_COMMITTED
+            job.committed_turn_no = job.turn_no
+            job.committed_segments = segments
+            return self._generation_job(job)
 
     def complete_generation(
         self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
@@ -828,12 +868,14 @@ class InMemorySplitRunRepository:
                     job.status
                     in {
                         GenerationStatus.GENERATING_TEXT,
+                        GenerationStatus.TEXT_COMMITTED,
                         GenerationStatus.PREPARING_TURN_OUTPUT,
                     }
                     and job.lease_expires_at is not None
                     and job.lease_expires_at <= now
                 ):
-                    job.status = GenerationStatus.PENDING
+                    if job.status is not GenerationStatus.TEXT_COMMITTED:
+                        job.status = GenerationStatus.PENDING
                     job.lease_expires_at = None
                     recovered += 1
             return recovered
@@ -857,6 +899,8 @@ class InMemorySplitRunRepository:
             user_text=job.user_text,
             status=job.status,
             attempts=job.attempts,
+            committed_turn_no=job.committed_turn_no,
+            committed_segments=job.committed_segments,
         )
 
     def _append_generation_event(
@@ -882,8 +926,10 @@ class InMemorySplitRunRepository:
 
     def _require_active_generation_claim(self, job: _GenerationJob, claim_attempt: int) -> None:
         if (
-            job.status not in {
+            job.status
+            not in {
                 GenerationStatus.GENERATING_TEXT,
+                GenerationStatus.TEXT_COMMITTED,
                 GenerationStatus.PREPARING_TURN_OUTPUT,
             }
             or job.lease_expires_at is None

@@ -402,6 +402,8 @@ generation_jobs = sa.Table(
     sa.Column("user_text", sa.Text, nullable=False),
     sa.Column("context_ref", sa.Text),
     sa.Column("preset_id", sa.Text),
+    sa.Column("committed_turn_no", sa.Integer),
+    sa.Column("committed_segments", JSONB),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column(
@@ -413,7 +415,8 @@ generation_jobs = sa.Table(
         "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
     ),
     sa.CheckConstraint(
-        "status IN ('PENDING','GENERATING_TEXT','PREPARING_TURN_OUTPUT','READY','FAILED')",
+        "status IN ('PENDING','GENERATING_TEXT','TEXT_COMMITTED',"
+        "'PREPARING_TURN_OUTPUT','READY','FAILED')",
         name="ck_generation_jobs_status",
     ),
     sa.UniqueConstraint("run_id", "client_message_id", name="uq_generation_jobs_client_message"),
@@ -421,7 +424,9 @@ generation_jobs = sa.Table(
         "uq_generation_jobs_active_run",
         "run_id",
         unique=True,
-        postgresql_where=sa.text("status IN ('PENDING','GENERATING_TEXT','PREPARING_TURN_OUTPUT')"),
+        postgresql_where=sa.text(
+            "status IN ('PENDING','GENERATING_TEXT','TEXT_COMMITTED','PREPARING_TURN_OUTPUT')"
+        ),
     ),
     sa.Index("idx_generation_jobs_claim", "status", "available_at"),
 )

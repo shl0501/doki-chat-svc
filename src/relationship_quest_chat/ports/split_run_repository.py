@@ -3,6 +3,7 @@
 Transaction boundaries mirror spec §6: each method is one atomic unit.
 Adapters own the mapping; domain objects never learn about rows.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -11,7 +12,12 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
-from relationship_quest_chat.domain.turn_output import GenerationJob, TurnOutput, TurnOutputEvent
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    TextSegment,
+    TurnOutput,
+    TurnOutputEvent,
+)
 
 
 class SplitRepositoryError(RuntimeError):
@@ -47,14 +53,14 @@ class NewRun:
     run_id: str
     user_id: str
     quest_session_id: str
-    new_quest_session: bool          # True → quest_sessions row도 INSERT
+    new_quest_session: bool  # True → quest_sessions row도 INSERT
     character_id: str
     chapter_id: str
     meeting_context: str | None
     carryover_from_run_id: str | None
     persona_revision: str
-    prompt_versions: Mapping[str, Mapping[str, str]]   # role → {"version": ..., "hash": ...}
-    model_configs: Mapping[str, str]                   # role → model config id
+    prompt_versions: Mapping[str, Mapping[str, str]]  # role → {"version": ..., "hash": ...}
+    model_configs: Mapping[str, str]  # role → model config id
     # §9.3: 이 run이 해석해 고정한 콘텐츠 revision. 키는 "quest" |
     # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
     # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
@@ -75,7 +81,7 @@ class PersistedRun:
     chapter_id: str
     meeting_context: str | None
     carryover_from_run_id: str | None
-    state_version: int               # chapter_runs 낙관 잠금 카운터
+    state_version: int  # chapter_runs 낙관 잠금 카운터
     # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
     assessor_version: str
     snapshot: SplitChapterSnapshot
@@ -154,6 +160,15 @@ class SplitRunRepository(Protocol):
     def complete_generation(
         self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
     ) -> TurnOutputEvent: ...
+    def project_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationJob: ...
     def fail_generation(
         self,
         job_id: str,
@@ -169,23 +184,52 @@ class SplitRunRepository(Protocol):
     ) -> tuple[TurnOutputEvent, ...]: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
-    def commit_turn(self, run_id: str, *, expected_state_version: int,
-                    before: SplitChapterSnapshot, after: SplitChapterSnapshot,
-                    client_message_id: str | None,
-                    enqueue_assessment: bool) -> int: ...
-    def record_assessment(self, run_id: str, *, turn_no: int,
-                          before: SplitChapterSnapshot,
-                          after: SplitChapterSnapshot) -> None: ...
-    def begin_final(self, run_id: str, *, expected_state_version: int,
-                    before: SplitChapterSnapshot, after: SplitChapterSnapshot) -> int: ...
-    def record_settlement(self, run_id: str, *, expected_state_version: int,
-                          before: SplitChapterSnapshot, after: SplitChapterSnapshot) -> int: ...
+    def commit_turn(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        client_message_id: str | None,
+        enqueue_assessment: bool,
+    ) -> int: ...
+    def record_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> None: ...
+    def begin_final(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> int: ...
+    def record_settlement(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+    ) -> int: ...
     # 종단 턴의 `dialogue_turns` 행은 완료 차분이 쓰므로, 그 행의 멱등 키도 여기서 받는다
     # (`commit_turn`은 일반 턴 전용) — 재전송된 proposal이 저장된 정산 결과를 되받는 근거.
-    def record_completion(self, run_id: str, *, expected_state_version: int,
-                          before: SplitChapterSnapshot, after: SplitChapterSnapshot,
-                          client_message_id: str | None = None,
-                          complete_playthrough: bool = False) -> int: ...
+    def record_completion(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        client_message_id: str | None = None,
+        complete_playthrough: bool = False,
+    ) -> int: ...
 
     # --- assessment jobs (outbox) ---
     def claim_assessment_jobs(

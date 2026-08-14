@@ -1,4 +1,5 @@
 """Durable models for asynchronously produced character turns."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ def _freeze_json(value: object) -> object:
 class GenerationStatus(StrEnum):
     PENDING = "PENDING"
     GENERATING_TEXT = "GENERATING_TEXT"
+    TEXT_COMMITTED = "TEXT_COMMITTED"
     PREPARING_TURN_OUTPUT = "PREPARING_TURN_OUTPUT"
     READY = "READY"
     FAILED = "FAILED"
@@ -45,6 +47,8 @@ class GenerationJob:
     attempts: int = 0
     context_ref: str | None = None
     preset_id: str | None = None
+    committed_turn_no: int | None = None
+    committed_segments: tuple[TextSegment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

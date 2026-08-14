@@ -51,6 +51,7 @@ from relationship_quest_chat.domain.content.run_pins import (
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
+    TextSegment,
     TurnOutput,
     TurnOutputEvent,
 )
@@ -86,20 +87,21 @@ ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
 _CLAIM_GENERATION_SQL = sa.text(
     """
     UPDATE runtime.generation_jobs
-       SET status = 'GENERATING_TEXT',
+       SET status = CASE WHEN status = 'PENDING' THEN 'GENERATING_TEXT'
+                         ELSE 'PREPARING_TURN_OUTPUT' END,
            attempts = attempts + 1,
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE job_id IN (
        SELECT job_id
          FROM runtime.generation_jobs
-        WHERE status = 'PENDING' AND available_at <= now()
+        WHERE status IN ('PENDING', 'TEXT_COMMITTED') AND available_at <= now()
         ORDER BY created_at, job_id
         LIMIT :batch
           FOR UPDATE SKIP LOCKED
      )
     RETURNING job_id, run_id, turn_no, client_message_id, user_text, status, attempts,
-              context_ref, preset_id
+              context_ref, preset_id, committed_turn_no, committed_segments
     """
 )
 
@@ -841,18 +843,22 @@ class PostgresSplitRunRepository:
             if turn_no is None:
                 raise UnknownRun(f"unknown run: {run_id}")
             job_id = f"gen_{uuid4().hex}"
-            row = conn.execute(
-                pg_insert(jobs)
-                .values(
-                    job_id=job_id,
-                    run_id=run_id,
-                    turn_no=int(turn_no) + 1,
-                    client_message_id=client_message_id,
-                    user_text=user_text,
+            row = (
+                conn.execute(
+                    pg_insert(jobs)
+                    .values(
+                        job_id=job_id,
+                        run_id=run_id,
+                        turn_no=int(turn_no) + 1,
+                        client_message_id=client_message_id,
+                        user_text=user_text,
+                    )
+                    .on_conflict_do_nothing()
+                    .returning(jobs)
                 )
-                .on_conflict_do_nothing()
-                .returning(jobs)
-            ).mappings().one_or_none()
+                .mappings()
+                .one_or_none()
+            )
             if row is None:
                 existing = (
                     conn.execute(
@@ -904,6 +910,58 @@ class PostgresSplitRunRepository:
                 .all()
             )
         return tuple(self._generation_job_from_row(row) for row in rows)
+
+    def project_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: SplitChapterSnapshot,
+        after: SplitChapterSnapshot,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationJob:
+        before_rows, after_rows = snapshot_to_rows(before), snapshot_to_rows(after)
+        plan = _added_rows(before_rows, after_rows)
+        added = plan["dialogue_turns"]
+        if len(added) != 1:
+            raise SplitRepositoryError("generation projection must add exactly one dialogue turn")
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            if row["committed_turn_no"] is not None:
+                return self._generation_job_from_row(row)
+            self._require_active_generation_claim(conn, row, claim_attempt)
+            turn_no = int(added[0]["turn_no"])
+            if turn_no != int(row["turn_no"]):
+                raise SplitRepositoryError("generation projection turn does not match its job")
+            header = self._header(conn, row["run_id"])
+            self._cas(conn, row["run_id"], header.state_version, after_rows.run_fields)
+            self._append(
+                conn,
+                row["run_id"],
+                plan,
+                assessor_version=header.assessor_version,
+                client_message_id=row["client_message_id"],
+            )
+            self._enqueue(conn, row["run_id"], turn_no)
+            updated = (
+                conn.execute(
+                    sa.update(schema.generation_jobs)
+                    .where(schema.generation_jobs.c.job_id == job_id)
+                    .values(
+                        status=GenerationStatus.TEXT_COMMITTED.value,
+                        committed_turn_no=turn_no,
+                        committed_segments=[
+                            {"segmentId": segment.segment_id, "text": segment.text}
+                            for segment in segments
+                        ],
+                        updated_at=sa.func.now(),
+                    )
+                    .returning(schema.generation_jobs)
+                )
+                .mappings()
+                .one()
+            )
+            return self._generation_job_from_row(updated)
 
     def complete_generation(
         self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
@@ -1001,6 +1059,7 @@ class PostgresSplitRunRepository:
                     schema.generation_jobs.c.status.in_(
                         [
                             GenerationStatus.GENERATING_TEXT.value,
+                            GenerationStatus.TEXT_COMMITTED.value,
                             GenerationStatus.PREPARING_TURN_OUTPUT.value,
                         ]
                     ),
@@ -1008,7 +1067,14 @@ class PostgresSplitRunRepository:
                     schema.generation_jobs.c.lease_expires_at <= sa.func.now(),
                 )
                 .values(
-                    status=GenerationStatus.PENDING.value,
+                    status=sa.case(
+                        (
+                            schema.generation_jobs.c.status
+                            == GenerationStatus.TEXT_COMMITTED.value,
+                            GenerationStatus.TEXT_COMMITTED.value,
+                        ),
+                        else_=GenerationStatus.PENDING.value,
+                    ),
                     lease_expires_at=None,
                     updated_at=sa.func.now(),
                 )
@@ -1055,6 +1121,11 @@ class PostgresSplitRunRepository:
             attempts=int(row["attempts"]),
             context_ref=row["context_ref"],
             preset_id=row["preset_id"],
+            committed_turn_no=row["committed_turn_no"],
+            committed_segments=tuple(
+                TextSegment(item["segmentId"], item["text"])
+                for item in (row["committed_segments"] or [])
+            ),
         )
 
     @staticmethod
@@ -1082,6 +1153,7 @@ class PostgresSplitRunRepository:
                 schema.generation_jobs.c.status.in_(
                     [
                         GenerationStatus.GENERATING_TEXT.value,
+                        GenerationStatus.TEXT_COMMITTED.value,
                         GenerationStatus.PREPARING_TURN_OUTPUT.value,
                     ]
                 ),
@@ -1096,15 +1168,19 @@ class PostgresSplitRunRepository:
     def _terminal_generation_event(
         conn: sa.Connection, job_id: str, event_type: str
     ) -> TurnOutputEvent:
-        event = conn.execute(
-            sa.select(schema.generation_events)
-            .where(
-                schema.generation_events.c.job_id == job_id,
-                schema.generation_events.c.event_type == event_type,
+        event = (
+            conn.execute(
+                sa.select(schema.generation_events)
+                .where(
+                    schema.generation_events.c.job_id == job_id,
+                    schema.generation_events.c.event_type == event_type,
+                )
+                .order_by(schema.generation_events.c.event_id.desc())
+                .limit(1)
             )
-            .order_by(schema.generation_events.c.event_id.desc())
-            .limit(1)
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
         return TurnOutputEvent(
             event_id=int(event["event_id"]),
             job_id=event["job_id"],

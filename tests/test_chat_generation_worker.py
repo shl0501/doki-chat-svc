@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
-from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
+from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from tests.test_split_run_repository_contract import _created
 
@@ -57,6 +59,18 @@ class FailingText:
         raise RuntimeError("text unavailable")
 
 
+@dataclass
+class CountingText:
+    values: tuple[str, ...]
+    calls: int = 0
+
+    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+        self.calls += 1
+        return tuple(
+            TextSegment(f"segment-{index}", value) for index, value in enumerate(self.values)
+        )
+
+
 def _repository_with_job() -> InMemorySplitRunRepository:
     repository = InMemorySplitRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
@@ -83,9 +97,7 @@ def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
     assert ready.payload["audioRefs"] == ("audio/segment-0", "audio/segment-1")
     assert ready.payload["videoRef"] == "video/1"
     assert tts.calls == [("segment-0", "첫 문장."), ("segment-1", "둘째 문장.")]
-    assert media.calls == [
-        ("run_1", 1, "preset/cafe", ("audio/segment-0", "audio/segment-1"))
-    ]
+    assert media.calls == [("run_1", 1, "preset/cafe", ("audio/segment-0", "audio/segment-1"))]
 
 
 def test_worker_uses_static_preset_when_media_fails() -> None:
@@ -117,3 +129,50 @@ def test_worker_marks_job_failed_after_capped_text_retries() -> None:
     failed = repository.generation_events_after("run_1", after_event_id=0)[-1]
     assert failed.event_type == "failed"
     assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
+
+
+def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready_output() -> None:
+    """Catch presentation readiness that bypasses the canonical transcript and assessor outbox."""
+    repository = _repository_with_job()
+
+    GenerationWorker(
+        repository, text=FakeText(("정식 대사.",)), tts=FakeTts("audio"), media=FakeMedia("video/1")
+    ).run_once()
+
+    persisted = repository.load_run("run_1")
+    assert persisted.snapshot.dialogue_turns[-1].user_message == "안녕"
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == "정식 대사."
+    assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
+        1
+    ]
+
+
+def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None:
+    """Catch a recovered job replaying text generation or its assessment enqueue."""
+    repository = _repository_with_job()
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    before = repository.load_run("run_1")
+    after = SplitChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
+    )
+    committed = repository.project_generation_text(
+        claimed.job_id,
+        before=before.snapshot,
+        after=after,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("segment-0", "정식 대사."),),
+    )
+    assert committed.status is GenerationStatus.TEXT_COMMITTED
+    time.sleep(0.01)
+    assert repository.recover_expired_generation_leases() == 1
+    text = CountingText(("다시 생성되면 안 됨",))
+
+    GenerationWorker(
+        repository, text=text, tts=FakeTts("audio"), media=FakeMedia("video/1")
+    ).run_once()
+
+    assert text.calls == 0
+    assert len(repository.load_run("run_1").snapshot.dialogue_turns) == 1
+    assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
+        1
+    ]
