@@ -8,9 +8,12 @@ evidence를 비동기로 쌓습니다. 사용자는 원하는 시점에 `/finali
 정산은 결정론적이고, final writer는 엔진이 고정한 act만 문장으로 씁니다. 15턴까지
 제안이 없으면 캐릭터에게 제안을 강제하지 않습니다.
 
-현재 라이브 챕터는 `FIRST_MEETING_CAFE`, `FIRST_DATE_MUSICAL`, `SOME_DATE_YAJANG`입니다.
-split runtime + persona r4가 서빙 경로입니다. Golden v1~v4와 결합형 writer는 역사 회귀
-자료이며 현재 제품 동작을 정의하지 않습니다.
+캐릭터 1명 = 퀘스트 1개 = 챕터 3장입니다. 슬롯은 항상 **친해지기 → 썸타기 → 고백하기**입니다.
+장소·활동만 캐릭터 것입니다. 한서윤 본명 ID는 `FIRST_MEETING_CAFE` /
+`FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`입니다. 왕다경은
+`WANG_FIRST_MEETING_NIGHT_STORE` / `WANG_FIRST_DATE_PHOTO_BOOTH` /
+`WANG_SOME_DATE_POJANG`입니다. split runtime이 서빙 경로입니다. Golden v1~v4와
+결합형 writer는 역사 회귀 자료이며 현재 제품 동작을 정의하지 않습니다.
 
 ## 타 팀이 먼저 볼 문서
 
@@ -50,7 +53,7 @@ HTML 뷰: [`docs/deployment/chat-svc-internal-api.html`](docs/deployment/chat-sv
 SSE replay는 `Last-Event-ID`. `/live` `/ready` `/health`는 프로브 전용, 인증 우회.
 
 ```text
-GET  /v1/characters
+GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
@@ -59,7 +62,8 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → 동기 Turn result
 ```
 
-- 챕터 선택(카드 3장)의 목표: `GET /v1/characters`의 `chapters[].goal`. 목표 전용 path 없음.
+- 챕터 선택(카드 3장): `GET /v1/characters/{characterId}`의 `chapters[].goal`.
+  전체 `GET /v1/characters`는 남지만 챕터 선택 계약이 아니다.
 - 세션 안 목표: `chapter.goalSummary` (같은 문구, 다른 이름). journey는 잠금·진행만.
 - 새 run `messages[0]`: `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
   `turn.used`는 0. 카탈로그에는 오프닝이 없음.
@@ -74,15 +78,15 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 로컬 스모크(헤더와 토큰은 환경에 맞게):
 
 ```bash
-# 카탈로그
+# 한 캐릭터의 챕터 3장
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
-  localhost:8010/v1/characters
+  localhost:8010/v1/characters/wang-dagyeong
 
-# 세션
+# 세션 — 왕다경은 WANG_* ID. 한서윤 FIRST_MEETING_CAFE를 왕다경에 쓰면 400
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
   -H "Idempotency-Key: session-1" -H "Content-Type: application/json" \
   -d '{"meetingContext":"CHANCE_ENCOUNTER"}' \
-  localhost:8010/v1/me/characters/han-seoyun/chapters/FIRST_MEETING_CAFE/session
+  localhost:8010/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session
 
 # 턴 접수 — 202. 대사 본문 없음
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
@@ -124,24 +128,41 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   HTTP 공개 API·정산·assessor는 바꾸지 않습니다.
 - 챕터 오프닝(`turnNo: 0`)과 `/finalize` 대사는 이 TTS 파이프를 타지 않습니다.
 
-## 로컬 실행
+## 클론 후 셋업
+
+왕다경·한서윤 팩은 git `data/`에 있습니다. 클론하면 파일이 옵니다. JSON을 다시
+손으로 넣지 않습니다. **남의 빈 Postgres에는 자동으로 안 올라갑니다.** 그 DB에
+`publish`를 한 번 해야 합니다. 같은 원격 DB를 같이 쓰면 누가 한 번 발행한 뒤에는
+다시 안 해도 됩니다. 각자 로컬 Postgres면 각자 publish입니다.
+
+### 도커 없이 (파일 콘텐츠)
 
 ```bash
+git clone <remote>
+cd relationship-quest-chat
+uv sync
 uv run pytest -q
 uv run ruff check .
 ```
 
-기본 스위트는 도커 없이 통과합니다. DB 게이트는 marker `pg`이고 `RQC_DATABASE_URL`이 없으면
-skip합니다.
+`RQC_DATABASE_URL`이 없으면 API는 `data/`를 직접 읽고 run은 메모리입니다. publish는
+필요 없습니다. 재시작하면 run이 사라집니다. 실제 대사는 provider 키
+(`GEMINI_API_KEY` 등)가 필요합니다. 기본 스위트는 도커 없이 통과합니다. DB 게이트는
+marker `pg`이고 URL이 없으면 skip합니다.
+
+### DB처럼 (로컬 Postgres)
 
 ```bash
 docker compose -f compose.yaml -f compose.local.yaml up -d postgres
 export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run alembic upgrade head
-uv run relationship-quest-content publish
+uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
+```
 
-# 운영과 같이 enqueue면 워커 두 개가 필요합니다.
+운영과 같이 enqueue면 워커 두 개가 필요합니다.
+
+```bash
 export RQC_ASSESSMENT_MODE=enqueue
 export RQC_AUTH_MODE=local
 uv run relationship-quest-poc-api
@@ -149,9 +170,13 @@ uv run relationship-quest-chat-worker
 uv run relationship-quest-generation-worker
 ```
 
-`RQC_DATABASE_URL`이 없으면 API는 파일 콘텐츠 + in-memory run으로 뜹니다. URL이 있으면
-콘텐츠는 DB pointer, run은 PostgreSQL입니다. 이미 발행된 revision 본문을 고치면 `publish`가
-전체 중단합니다. 내용을 바꾸려면 새 revision을 만듭니다.
+워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`입니다. enqueue인데 DB가 없으면
+기동을 거부합니다(인라인으로 조용히 강등하지 않음).
+
+URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL입니다. `publish`는 git `data/`
+전체를 투영합니다. 왕다경만 따로 INSERT하지 않습니다. 이미 발행된 revision 본문을
+고치면 전체 중단합니다. 내용을 바꾸려면 새 revision을 만듭니다. 반영은 카탈로그와
+**이후 새 run**입니다. 진행 중 run은 생성 때 pin을 유지합니다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -160,18 +185,20 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 ./scripts/chat_compose_smoke.sh
 ```
 
-프로덕션 기본은 `RQC_ASSESSMENT_MODE=enqueue`입니다. 로컬에서 워커 없이 API만 띄울 때는
-`inline`을 씁니다. enqueue인데 DB가 없으면 기동을 거부합니다(조용히 인라인으로 강등하지 않음).
+운영 compose는 `migrate` → `publish && verify` → API/워커 순입니다. 이미지에 `data/`가
+들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없습니다.
 
 ## 콘텐츠
 
-저작 정본은 git `data/`입니다. 캐릭터 추가는 quest + persona + 챕터별 프로필을 넣고
-`publish`하면 됩니다(서버 재시작 불필요, 반영은 카탈로그와 **이후 새 run**). 새 챕터는
-`module_registry.py` 항목 + `data/chapters/` 자산이 함께 필요합니다.
+저작 정본은 git `data/`입니다. 팩은 페르소나 1 + 프로필 3 + 챕터 정의/에셋 3 + quest입니다.
+슬롯 이름과 `chapterId`는 캐릭터 소유이며 전 카탈로그에서 유일해야 합니다. 한서윤
+카페/뮤지컬 ID를 신캐에 재사용하지 않습니다. 서버 재시작 없이 `publish`하면 카탈로그와
+이후 새 run에 반영됩니다.
 
 ## 프론트 (POC)
 
-`apps/poc-web`은 카탈로그를 서버에서 받습니다. 게이트는 `npm run build`입니다.
+`apps/poc-web`은 챕터 카드를 `GET /v1/characters/{characterId}`에서 받습니다.
+게이트는 `npm run build`입니다.
 
 ```bash
 cd apps/poc-web
