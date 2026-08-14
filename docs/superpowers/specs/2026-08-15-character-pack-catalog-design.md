@@ -1,7 +1,8 @@
 # 캐릭터 팩·단건 카탈로그·왕다경 전용 챕터 설계
 
 - 작성일: 2026-08-15
-- 상태: DRAFT — 대화에서 승인된 설계. 구현 플랜은 스펙 리뷰 후 작성
+- 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
+  `docs/superpowers/plans/2026-08-15-character-pack-catalog.md`
 - 선행:
   `docs/superpowers/specs/2026-08-12-content-definitions-db-serving-design.md`,
   `docs/superpowers/specs/2026-08-13-content-schema-v2-design.md`,
