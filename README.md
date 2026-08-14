@@ -21,7 +21,7 @@ evidence를 비동기로 쌓습니다. 사용자는 원하는 시점에 `/finali
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/) | 다섯 역할, migrate → publish → API/워커 |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/) | 다섯 역할, migrate → publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -74,6 +74,11 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
   프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush합니다.
 - 이미 `output_ready`/`failed`를 봤으면 재구독하지 말고 `GET /run`으로 맞춥니다.
 - `/finalize`만 동기입니다. 긴 타임아웃은 finalize와 `GET /events`에만 둡니다.
+- **일반 채팅으로 챕터는 안 끝납니다.** `POST /messages`에 신청·고백·애프터
+  같은 종료 대사를 쳐도 dialogue writer는 받아 줍니다. 정산은 안 타고 다음
+  일반 턴으로 이어집니다. `/finalize`를 들이기 전에는 자유 텍스트 라우터가
+  명시 패턴을 정산으로 넘겼습니다. 지금은 끝내려면 `POST /finalize`를 쳐야
+  합니다. 앱 종료 CTA는 여기로 보내세요.
 
 로컬 스모크(헤더와 토큰은 환경에 맞게):
 
@@ -107,6 +112,78 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
 
 `meetingContext`는 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이고 챕터 1만 의미가 있습니다.
 `BLIND_DATE`는 400입니다.
+
+## 배포 판정 (2026-08-15)
+
+**제품 오픈은 아직 아닙니다.** 내부 canary·플랫폼 연동 시험은 파이프라인과 계약이
+갖춰진 상태입니다. 빈 Postgres만 있으면 migrate → publish → `/ready`로 올릴 수
+있습니다.
+
+한 줄: 스키마·콘텐츠 투영·내부 API·용량 상자는 배포 가능한 골격입니다. 안전·관측·
+TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 오픈 조건이 아닙니다.
+
+### 파이프라인이 하는 일 (됨)
+
+| 단계 | 상태 |
+|---|---|
+| 이미지 한 digest, 다섯 역할 | compose에 고정. `data/` 포함 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0010`. 손 DDL 없음 |
+| 그다음 `publish && verify` | git `data/` → pointer. 왕다경 v3 포함 |
+| API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
+| `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
+| 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키 |
+| 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
+| 롤백 runbook | digest 고정, PITR, 중단 기준 |
+
+한 사람 로컬 DB에 찍은 publish는 운영 DB에 안 갑니다. 운영은 **그 환경의
+migrate + publish**가 같은 일을 합니다.
+
+### 지금 올릴 수 있는 제품 표면
+
+- 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
+- 대화하기: `GET /v1/characters/{characterId}` → 챕터 3장
+- 팩: 친해지기 / 썸타기 / 고백하기. 한서윤 옛 ID, 왕다경 `WANG_*` + `PHOTO`
+- 세션 오프닝 `turnNo: 0` 고정 인사
+- 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
+- run pin: publish해도 진행 중 대화는 안 바뀜
+
+플랫폼이 헤더만 맞추면 카탈로그·세션·턴 접수는 시험할 수 있습니다.
+
+### 운영 오픈을 막는 것
+
+1. **안전 하네스 없음** — PRD에서 의도적으로 뺀 상태. 외부 트래픽 전에 팀 합의
+   필요.
+2. **TTS/media는 스텁** — `audioRef`/`videoRef` 스킴 미합의. 앱에 재생 URL로
+   흘리면 안 됨.
+3. **왕다경 1장 `meetingContext`** — 정의에는 소개/우연이 있으나 런타임은
+   `FIRST_MEETING_CAFE`만 전제를 넣는다. 장면 사실은 가지만 소개/우연 전제는
+   죽는다.
+4. **사람 리뷰·반복 live** — 한서윤 Golden 이력은 있고, 왕다경 팩 live/Golden은
+   없음.
+5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
+   종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
+   자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
+   recall은 낮음). 지금은 공개 경로에서 그 라우터로 챕터가 닫히지 않는다.
+   앱 종료 CTA는 `/finalize`로 보내면 이 한계를 우회한다.
+6. **관측** — Langfuse Hobby 제약, annotation queue 1개. 운영 SLO 대시보드는
+   runbook 수준.
+7. **runbook 전제** — “restore smoke·PITR 검증 전 운영 금지”를 스스로 적어 둠.
+   이 절이 그 검증을 대신하지 않는다.
+8. **원격/CI** — 이미지 빌드·digest 푸시는 배포 팀이 한다. 로컬 publish가
+   운영을 채우지 않는다.
+
+### 판정
+
+| 질문 | 답 |
+|---|---|
+| 빈 DB에 스키마+콘텐츠를 올릴 수 있나 | 예. migrate → publish |
+| 플랫폼이 붙여 내부 시험하나 | 예. 계약 md가 정본 |
+| 사용자에게 열까 | 아니오 |
+| 타 팀이 TTS를 붙이나 | 이벤트 스키마는 준비. ref 스킴만 합의 |
+
+canary 한 줄: 같은 digest로 migrate → publish → `/ready` → 왕다경
+`GET /v1/characters/wang-dagyeong` → 세션 1턴 → 끝낼 때는 `/finalize`.
+실 TTS와 왕다경 소개/우연 전제는 기대하지 말 것.
 
 ## TTS·media 시임
 
