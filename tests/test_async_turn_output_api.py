@@ -148,6 +148,39 @@ def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
+def test_event_stream_maps_accepted_pending_to_generating(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch accepted events that leak the worker PENDING token."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("segment_1", "반가워요."),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+
+    response = client.get("/v1/runs/run_1/events", headers=headers)
+    accepted = next(
+        json.loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    )
+
+    assert "event: accepted" in response.text
+    assert accepted["status"] == "GENERATING"
+    stored = store._repository.generation_events_after("run_1", after_event_id=0)[0]
+    assert stored.payload["status"] == "PENDING"
+
+
 def test_event_stream_replays_after_last_event_id(
     client: TestClient, headers: dict[str, str], store: PocRunStore
 ) -> None:

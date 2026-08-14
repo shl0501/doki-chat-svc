@@ -48,6 +48,7 @@ from relationship_quest_chat.domain.content.resolvers import (
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
+    public_generation_status,
 )
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
@@ -891,14 +892,19 @@ async def generation_events(
         while True:
             for event in pending:
                 cursor = event.event_id
+                payload = {
+                    "generationJobId": event.job_id,
+                    "runId": event.run_id,
+                    "turnNo": event.turn_no,
+                    **dict(event.payload),
+                }
+                if event.event_type == "accepted":
+                    raw = payload.get("status")
+                    if isinstance(raw, str):
+                        payload["status"] = public_generation_status(raw)
                 yield _encode_sse(
                     event.event_type,
-                    {
-                        "generationJobId": event.job_id,
-                        "runId": event.run_id,
-                        "turnNo": event.turn_no,
-                        **dict(event.payload),
-                    },
+                    payload,
                     event_id=str(event.event_id),
                 )
                 if _closes_generation_stream(run_id, event, user_id=user_id):
