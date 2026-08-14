@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
+from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -46,12 +47,19 @@ from relationship_quest_chat.domain.content.run_pins import (
     RunPinContractError,
     validate_run_pin_contract,
 )
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    GenerationStatus,
+    TurnOutput,
+    TurnOutputEvent,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationInProgress,
     NewRun,
     OpenRunExists,
     PersistedRun,
@@ -74,6 +82,26 @@ JOB_FAILED = "FAILED"
 # 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
 OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
 ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
+ACTIVE_GENERATION_CONSTRAINT = "uq_generation_jobs_active_run"
+
+_CLAIM_GENERATION_SQL = sa.text(
+    """
+    UPDATE runtime.generation_jobs
+       SET status = 'GENERATING_TEXT',
+           lease_expires_at = now() + make_interval(secs => :lease_seconds),
+           updated_at = now()
+     WHERE job_id IN (
+       SELECT job_id
+         FROM runtime.generation_jobs
+        WHERE status = 'PENDING' AND available_at <= now()
+        ORDER BY created_at, job_id
+        LIMIT :batch
+          FOR UPDATE SKIP LOCKED
+     )
+    RETURNING job_id, run_id, turn_no, client_message_id, user_text, status, attempts,
+              context_ref, preset_id
+    """
+)
 
 
 def _dialogue_key(row: Mapping) -> tuple:
@@ -400,9 +428,7 @@ class PostgresSplitRunRepository:
                 "playthrough belongs to another owner, character, or release"
             )
         if owner.status != "ACTIVE":
-            raise SplitRepositoryError(
-                f"playthrough is not active: {new_run.quest_session_id}"
-            )
+            raise SplitRepositoryError(f"playthrough is not active: {new_run.quest_session_id}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -787,6 +813,266 @@ class PostgresSplitRunRepository:
             after,
             client_message_id,
             complete_playthrough=complete_playthrough,
+        )
+
+    # -- asynchronous turn output generation -----------------------------
+
+    def enqueue_generation(
+        self, run_id: str, client_message_id: str, user_text: str
+    ) -> GenerationJob:
+        jobs = schema.generation_jobs
+        with self._engine.begin() as conn:
+            existing = (
+                conn.execute(
+                    sa.select(jobs).where(
+                        jobs.c.run_id == run_id, jobs.c.client_message_id == client_message_id
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if existing is not None:
+                return self._generation_job_from_row(existing)
+            turn_no = conn.execute(
+                sa.select(schema.chapter_runs.c.current_turn_no).where(
+                    schema.chapter_runs.c.id == run_id
+                )
+            ).scalar_one_or_none()
+            if turn_no is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            job_id = f"gen_{uuid4().hex}"
+            try:
+                conn.execute(
+                    sa.insert(jobs).values(
+                        job_id=job_id,
+                        run_id=run_id,
+                        turn_no=int(turn_no) + 1,
+                        client_message_id=client_message_id,
+                        user_text=user_text,
+                    )
+                )
+            except IntegrityError as error:
+                existing = (
+                    conn.execute(
+                        sa.select(jobs).where(
+                            jobs.c.run_id == run_id,
+                            jobs.c.client_message_id == client_message_id,
+                        )
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if existing is not None:
+                    return self._generation_job_from_row(existing)
+                if _constraint_name(error) == ACTIVE_GENERATION_CONSTRAINT:
+                    raise GenerationInProgress(
+                        f"generation already active for run: {run_id}"
+                    ) from error
+                raise SplitRepositoryError("generation job could not be created") from error
+            row = conn.execute(sa.select(jobs).where(jobs.c.job_id == job_id)).mappings().one()
+            self._insert_generation_event(
+                conn,
+                row,
+                "accepted",
+                {"generationJobId": job_id, "status": GenerationStatus.PENDING.value},
+            )
+            return self._generation_job_from_row(row)
+
+    def claim_generation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[GenerationJob, ...]:
+        if batch <= 0:
+            return ()
+        with self._engine.begin() as conn:
+            rows = (
+                conn.execute(
+                    _CLAIM_GENERATION_SQL,
+                    {"batch": batch, "lease_seconds": float(lease_seconds)},
+                )
+                .mappings()
+                .all()
+            )
+        return tuple(self._generation_job_from_row(row) for row in rows)
+
+    def complete_generation(
+        self, job_id: str, output: TurnOutput, *, correlation_id: str
+    ) -> TurnOutputEvent:
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            if output.run_id != row["run_id"] or output.turn_no != row["turn_no"]:
+                raise SplitRepositoryError("turn output does not belong to generation job")
+            try:
+                conn.execute(
+                    sa.insert(schema.turn_outputs).values(
+                        turn_output_id=job_id,
+                        job_id=job_id,
+                        run_id=output.run_id,
+                        turn_no=output.turn_no,
+                        segments=[
+                            {"segmentId": segment.segment_id, "text": segment.text}
+                            for segment in output.segments
+                        ],
+                        audio_refs=list(output.audio_refs),
+                        preset_ref=output.preset_ref,
+                        video_ref=output.video_ref,
+                    )
+                )
+            except IntegrityError as error:
+                raise SplitRepositoryError(
+                    f"turn output already exists for job: {job_id}"
+                ) from error
+            conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(schema.generation_jobs.c.job_id == job_id)
+                .values(
+                    status=GenerationStatus.READY.value,
+                    lease_expires_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+            return self._insert_generation_event(
+                conn,
+                row,
+                "output_ready",
+                {
+                    "turnOutputId": job_id,
+                    "segments": [
+                        {"segmentId": segment.segment_id, "text": segment.text}
+                        for segment in output.segments
+                    ],
+                    "audioRefs": list(output.audio_refs),
+                    "presetRef": output.preset_ref,
+                    "videoRef": output.video_ref,
+                    "correlationId": correlation_id,
+                },
+            )
+
+    def fail_generation(
+        self, job_id: str, *, error_code: str, retryable: bool, message: str
+    ) -> TurnOutputEvent:
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(schema.generation_jobs.c.job_id == job_id)
+                .values(
+                    status=GenerationStatus.FAILED.value,
+                    lease_expires_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+            return self._insert_generation_event(
+                conn,
+                row,
+                "failed",
+                {"errorCode": error_code, "retryable": retryable, "message": message},
+            )
+
+    def recover_expired_generation_leases(self) -> int:
+        with self._engine.begin() as conn:
+            recovered = conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(
+                    schema.generation_jobs.c.status.in_(
+                        [
+                            GenerationStatus.GENERATING_TEXT.value,
+                            GenerationStatus.PREPARING_TURN_OUTPUT.value,
+                        ]
+                    ),
+                    schema.generation_jobs.c.lease_expires_at.is_not(None),
+                    schema.generation_jobs.c.lease_expires_at <= sa.func.now(),
+                )
+                .values(
+                    status=GenerationStatus.PENDING.value,
+                    lease_expires_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+            return recovered.rowcount
+
+    def generation_events_after(
+        self, run_id: str, *, after_event_id: int
+    ) -> tuple[TurnOutputEvent, ...]:
+        with self._engine.begin() as conn:
+            rows = (
+                conn.execute(
+                    sa.select(schema.generation_events)
+                    .where(
+                        schema.generation_events.c.run_id == run_id,
+                        schema.generation_events.c.event_id > after_event_id,
+                    )
+                    .order_by(schema.generation_events.c.event_id)
+                )
+                .mappings()
+                .all()
+            )
+        return tuple(
+            TurnOutputEvent(
+                event_id=int(row["event_id"]),
+                job_id=row["job_id"],
+                run_id=row["run_id"],
+                turn_no=int(row["turn_no"]),
+                event_type=row["event_type"],
+                payload=row["payload"],
+            )
+            for row in rows
+        )
+
+    @staticmethod
+    def _generation_job_from_row(row: Mapping) -> GenerationJob:
+        return GenerationJob(
+            job_id=row["job_id"],
+            run_id=row["run_id"],
+            turn_no=int(row["turn_no"]),
+            client_message_id=row["client_message_id"],
+            user_text=row["user_text"],
+            status=GenerationStatus(row["status"]),
+            attempts=int(row["attempts"]),
+            context_ref=row["context_ref"],
+            preset_id=row["preset_id"],
+        )
+
+    @staticmethod
+    def _locked_generation_job(conn: sa.Connection, job_id: str) -> Mapping:
+        row = (
+            conn.execute(
+                sa.select(schema.generation_jobs)
+                .where(schema.generation_jobs.c.job_id == job_id)
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise SplitRepositoryError(f"unknown generation job: {job_id}")
+        return row
+
+    @staticmethod
+    def _insert_generation_event(
+        conn: sa.Connection, row: Mapping, event_type: str, payload: Mapping[str, object]
+    ) -> TurnOutputEvent:
+        event = (
+            conn.execute(
+                sa.insert(schema.generation_events)
+                .values(
+                    job_id=row["job_id"],
+                    run_id=row["run_id"],
+                    turn_no=row["turn_no"],
+                    event_type=event_type,
+                    payload=dict(payload),
+                )
+                .returning(schema.generation_events)
+            )
+            .mappings()
+            .one()
+        )
+        return TurnOutputEvent(
+            event_id=int(event["event_id"]),
+            job_id=event["job_id"],
+            run_id=event["run_id"],
+            turn_no=int(event["turn_no"]),
+            event_type=event["event_type"],
+            payload=event["payload"],
         )
 
     # -- assessment jobs (outbox) -----------------------------------------
@@ -1311,6 +1597,7 @@ class _Header:
 
     def __getattr__(self, name: str):
         return getattr(self.row, name)
+
 
 _EMPTY_ROWS = RunRows(
     dialogue_turns=(),

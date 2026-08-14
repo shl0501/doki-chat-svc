@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import RLock
+from uuid import uuid4
 
 from relationship_quest_chat.adapters.storage.chapter_assets import (
     resolve_run_chapter_runtime,
@@ -42,12 +43,19 @@ from relationship_quest_chat.domain.content.run_pins import (
     RunPinContractError,
     validate_run_pin_contract,
 )
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    GenerationStatus,
+    TurnOutput,
+    TurnOutputEvent,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationInProgress,
     NewRun,
     OpenRunExists,
     PersistedRun,
@@ -66,6 +74,14 @@ JOB_PENDING = "PENDING"
 JOB_RUNNING = "RUNNING"
 JOB_DONE = "DONE"
 JOB_FAILED = "FAILED"
+
+_ACTIVE_GENERATION_STATUSES = frozenset(
+    {
+        GenerationStatus.PENDING,
+        GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.PREPARING_TURN_OUTPUT,
+    }
+)
 
 
 def _dialogue_key(row: dict) -> tuple:
@@ -167,6 +183,19 @@ class _Job:
 
 
 @dataclass(slots=True)
+class _GenerationJob:
+    job_id: str
+    run_id: str
+    turn_no: int
+    client_message_id: str
+    user_text: str
+    created_seq: int
+    status: GenerationStatus = GenerationStatus.PENDING
+    attempts: int = 0
+    lease_expires_at: float | None = None
+
+
+@dataclass(slots=True)
 class _StoredPlaythrough:
     user_id: str
     character_id: str
@@ -263,6 +292,11 @@ class InMemorySplitRunRepository:
         self._sessions: dict[str, _StoredPlaythrough] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
+        self._generation_jobs: dict[str, _GenerationJob] = {}
+        self._generation_by_client_message: dict[tuple[str, str], str] = {}
+        self._generation_events: list[TurnOutputEvent] = []
+        self._generation_event_id = 0
+        self._generation_seq = 0
 
     def bind_content_source(self, source: ContentDefinitionSource) -> None:
         """Supply the rehydration source when the repository was built independently."""
@@ -660,6 +694,160 @@ class InMemorySplitRunRepository:
             client_message_id,
             complete_playthrough=complete_playthrough,
         )
+
+    # -- asynchronous turn output generation -----------------------------
+
+    def enqueue_generation(
+        self, run_id: str, client_message_id: str, user_text: str
+    ) -> GenerationJob:
+        with self._lock:
+            run = self._require_run(run_id)
+            key = (run_id, client_message_id)
+            existing_id = self._generation_by_client_message.get(key)
+            if existing_id is not None:
+                return self._generation_job(self._generation_jobs[existing_id])
+            if any(
+                job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
+                for job in self._generation_jobs.values()
+            ):
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+            self._generation_seq += 1
+            job = _GenerationJob(
+                job_id=f"gen_{uuid4().hex}",
+                run_id=run_id,
+                turn_no=int(run.run_fields["current_turn_no"]) + 1,
+                client_message_id=client_message_id,
+                user_text=user_text,
+                created_seq=self._generation_seq,
+            )
+            self._generation_jobs[job.job_id] = job
+            self._generation_by_client_message[key] = job.job_id
+            return_event = self._append_generation_event(
+                job,
+                "accepted",
+                {"generationJobId": job.job_id, "status": job.status.value},
+            )
+            assert return_event.event_type == "accepted"
+            return self._generation_job(job)
+
+    def claim_generation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[GenerationJob, ...]:
+        if batch <= 0:
+            return ()
+        with self._lock:
+            now = self._clock()
+            claimed = sorted(
+                (
+                    job
+                    for job in self._generation_jobs.values()
+                    if job.status is GenerationStatus.PENDING
+                ),
+                key=lambda job: job.created_seq,
+            )[:batch]
+            for job in claimed:
+                job.status = GenerationStatus.GENERATING_TEXT
+                job.lease_expires_at = now + lease_seconds
+            return tuple(self._generation_job(job) for job in claimed)
+
+    def complete_generation(
+        self, job_id: str, output: TurnOutput, *, correlation_id: str
+    ) -> TurnOutputEvent:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            if output.run_id != job.run_id or output.turn_no != job.turn_no:
+                raise SplitRepositoryError("turn output does not belong to generation job")
+            job.status = GenerationStatus.READY
+            job.lease_expires_at = None
+            return self._append_generation_event(
+                job,
+                "output_ready",
+                {
+                    "turnOutputId": job.job_id,
+                    "segments": [
+                        {"segmentId": segment.segment_id, "text": segment.text}
+                        for segment in output.segments
+                    ],
+                    "audioRefs": list(output.audio_refs),
+                    "presetRef": output.preset_ref,
+                    "videoRef": output.video_ref,
+                    "correlationId": correlation_id,
+                },
+            )
+
+    def fail_generation(
+        self, job_id: str, *, error_code: str, retryable: bool, message: str
+    ) -> TurnOutputEvent:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            job.status = GenerationStatus.FAILED
+            job.lease_expires_at = None
+            return self._append_generation_event(
+                job,
+                "failed",
+                {"errorCode": error_code, "retryable": retryable, "message": message},
+            )
+
+    def recover_expired_generation_leases(self) -> int:
+        with self._lock:
+            now = self._clock()
+            recovered = 0
+            for job in self._generation_jobs.values():
+                if (
+                    job.status
+                    in {
+                        GenerationStatus.GENERATING_TEXT,
+                        GenerationStatus.PREPARING_TURN_OUTPUT,
+                    }
+                    and job.lease_expires_at is not None
+                    and job.lease_expires_at <= now
+                ):
+                    job.status = GenerationStatus.PENDING
+                    job.lease_expires_at = None
+                    recovered += 1
+            return recovered
+
+    def generation_events_after(
+        self, run_id: str, *, after_event_id: int
+    ) -> tuple[TurnOutputEvent, ...]:
+        with self._lock:
+            return tuple(
+                event
+                for event in self._generation_events
+                if event.run_id == run_id and event.event_id > after_event_id
+            )
+
+    def _generation_job(self, job: _GenerationJob) -> GenerationJob:
+        return GenerationJob(
+            job_id=job.job_id,
+            run_id=job.run_id,
+            turn_no=job.turn_no,
+            client_message_id=job.client_message_id,
+            user_text=job.user_text,
+            status=job.status,
+            attempts=job.attempts,
+        )
+
+    def _append_generation_event(
+        self, job: _GenerationJob, event_type: str, payload: Mapping[str, object]
+    ) -> TurnOutputEvent:
+        self._generation_event_id += 1
+        event = TurnOutputEvent(
+            event_id=self._generation_event_id,
+            job_id=job.job_id,
+            run_id=job.run_id,
+            turn_no=job.turn_no,
+            event_type=event_type,
+            payload=payload,
+        )
+        self._generation_events.append(event)
+        return event
+
+    def _require_generation_job(self, job_id: str) -> _GenerationJob:
+        try:
+            return self._generation_jobs[job_id]
+        except KeyError as error:
+            raise SplitRepositoryError(f"unknown generation job: {job_id}") from error
 
     # -- assessment jobs (outbox) -----------------------------------------
 

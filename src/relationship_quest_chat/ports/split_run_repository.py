@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+from relationship_quest_chat.domain.turn_output import GenerationJob, TurnOutput, TurnOutputEvent
 
 
 class SplitRepositoryError(RuntimeError):
@@ -35,6 +36,10 @@ class OpenRunExists(SplitRepositoryError):
 
 class ActivePlaythroughExists(SplitRepositoryError):
     """The user already has an ACTIVE playthrough for this character."""
+
+
+class GenerationInProgress(SplitRepositoryError):
+    """A different client message already has active generation work for this run."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +142,29 @@ class SplitRunRepository(Protocol):
         self, *, user_id: str, character_id: str
     ) -> PlaythroughSummary | None: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
+
+    # --- asynchronous turn output generation ---
+    def enqueue_generation(
+        self, run_id: str, client_message_id: str, user_text: str
+    ) -> GenerationJob: ...
+    def claim_generation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[GenerationJob, ...]: ...
+    def complete_generation(
+        self, job_id: str, output: TurnOutput, *, correlation_id: str
+    ) -> TurnOutputEvent: ...
+    def fail_generation(
+        self,
+        job_id: str,
+        *,
+        error_code: str,
+        retryable: bool,
+        message: str,
+    ) -> TurnOutputEvent: ...
+    def recover_expired_generation_leases(self) -> int: ...
+    def generation_events_after(
+        self, run_id: str, *, after_event_id: int
+    ) -> tuple[TurnOutputEvent, ...]: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
     def commit_turn(self, run_id: str, *, expected_state_version: int,

@@ -63,9 +63,7 @@ quest_playthroughs = sa.Table(
         "(status <> 'COMPLETED' AND completed_at IS NULL)",
         name="ck_quest_playthroughs_completion",
     ),
-    sa.UniqueConstraint(
-        "id", "content_release_id", name="uq_quest_playthroughs_id_release"
-    ),
+    sa.UniqueConstraint("id", "content_release_id", name="uq_quest_playthroughs_id_release"),
     # (user_id, character_id) 비유니크: 같은 캐릭터 재도전 계보 허용
     sa.Index(
         "idx_quest_playthroughs_user_activity",
@@ -392,4 +390,72 @@ assessment_jobs = sa.Table(
         "next_retry_at",
         postgresql_where=sa.text("status <> 'DONE'"),
     ),
+)
+
+generation_jobs = sa.Table(
+    "generation_jobs",
+    metadata,
+    sa.Column("job_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("client_message_id", sa.Text, nullable=False),
+    sa.Column("user_text", sa.Text, nullable=False),
+    sa.Column("context_ref", sa.Text),
+    sa.Column("preset_id", sa.Text),
+    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
+    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column(
+        "available_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
+    _created_at(),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING','GENERATING_TEXT','PREPARING_TURN_OUTPUT','READY','FAILED')",
+        name="ck_generation_jobs_status",
+    ),
+    sa.UniqueConstraint("run_id", "client_message_id", name="uq_generation_jobs_client_message"),
+    sa.Index(
+        "uq_generation_jobs_active_run",
+        "run_id",
+        unique=True,
+        postgresql_where=sa.text("status IN ('PENDING','GENERATING_TEXT','PREPARING_TURN_OUTPUT')"),
+    ),
+    sa.Index("idx_generation_jobs_claim", "status", "available_at"),
+)
+
+turn_outputs = sa.Table(
+    "turn_outputs",
+    metadata,
+    sa.Column("turn_output_id", sa.Text, primary_key=True),
+    sa.Column(
+        "job_id",
+        sa.Text,
+        sa.ForeignKey("runtime.generation_jobs.job_id"),
+        nullable=False,
+        unique=True,
+    ),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("segments", JSONB, nullable=False),
+    sa.Column("audio_refs", JSONB, nullable=False),
+    sa.Column("preset_ref", sa.Text),
+    sa.Column("video_ref", sa.Text),
+    _created_at(),
+    sa.UniqueConstraint("run_id", "turn_no", name="uq_turn_outputs_run_turn"),
+)
+
+generation_events = sa.Table(
+    "generation_events",
+    metadata,
+    sa.Column("event_id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("job_id", sa.Text, sa.ForeignKey("runtime.generation_jobs.job_id"), nullable=False),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("event_type", sa.Text, nullable=False),
+    sa.Column("payload", JSONB, nullable=False),
+    _created_at(),
+    sa.Index("idx_generation_events_replay", "run_id", "event_id"),
 )
