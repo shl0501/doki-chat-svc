@@ -294,6 +294,8 @@ for LLM, TTS, or media output.
 
 The same `clientMessageId` returns the same job. A different message, or `/finalize`, while a job is active
 returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events before sending another turn.
+Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K) jobs per process concurrently;
+Platform does not change its proxy or client contract for this capacity.
 
 ### `POST /v1/runs/{runId}/finalize`
 
@@ -323,10 +325,20 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
 ```
 
 - `accepted`: generation job acceptance (`generationJobId`, `status`).
+- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted as soon as
+  the full character text is committed so the client can render captions before audio/video.
+- `audio`: TTS result for one sentence (`seq`, `segmentId`, `audioRef`). `audioRef` may be `null`
+  after a text fallback. Sentences may complete out of order; clients reorder by `seq`.
+- `video`: media result for the turn (`videoRef`, `presetRef`). Starts from the committed full
+  text and does not wait for every audio segment. A null `videoRef` uses `presetRef`.
 - `output_ready`: ordered `segments` and exactly one aligned `audioRefs` item per segment. A `null` audio reference
   means the adapter renders that segment's text fallback. `videoRef` is present after media rendering; when media
   rendering is unavailable, `videoRef` is `null` and `presetRef` supplies the static-preset fallback.
 - `failed`: stable worker failure code, retryability, and a user-safe message.
+
+The stream stays open through incremental `sentence` / `audio` / `video` events and closes only
+after the latest generation job's `output_ready` or `failed`. Assessment is enqueued when text
+commits and runs on `chat-worker` in parallel with TTS/media.
 
 Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`.
 

@@ -1,8 +1,9 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-API, assessment worker, migration job, content publish job 네 역할로 실행한다. 운영 DB는
-Platform DB와 분리된 외부 PostgreSQL이어야 하며 `compose.yaml`은 PostgreSQL을 생성하지 않는다.
+API, assessment worker, generation worker, migration job, content publish job 다섯 역할로
+실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며 `compose.yaml`은
+PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
 
@@ -17,14 +18,15 @@ docker build \
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
 `/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-API/worker/migrate/content는 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가
-아니라 registry digest를 기록한다.
+API / assessment-worker / generation-worker / migrate / content 다섯 역할은 반드시 같은 image
+digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry digest를 기록한다.
 
 지원 command는 다음과 같다.
 
 ```text
 relationship-quest-poc-api
 relationship-quest-chat-worker [--once|--check]
+relationship-quest-generation-worker
 alembic upgrade head
 relationship-quest-content publish
 relationship-quest-content verify
@@ -44,6 +46,10 @@ relationship-quest-content verify
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - 현재 release가 pin한 provider credential (`GEMINI_API_KEY` 등)
 - `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
+- generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 32). 프로세스당 동시 generation job
+- generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
+  (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 34 / overflow 8
+- `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
 
 Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와
 job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
@@ -51,7 +57,7 @@ job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비�
 ```bash
 docker network inspect platform-chat >/dev/null
 docker compose config --quiet
-docker compose up -d chat-api chat-worker
+docker compose up -d chat-api chat-worker chat-generation-worker
 ```
 
 의존 순서는 Compose condition으로 고정된다.
@@ -59,7 +65,7 @@ docker compose up -d chat-api chat-worker
 ```text
 chat-migrate(success)
   -> chat-content-publish(publish && verify success)
-     -> chat-api / chat-worker
+     -> chat-api / chat-worker / chat-generation-worker
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
@@ -73,7 +79,7 @@ pointer 전환을 시도할 수 있기 때문이다.
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 export RQC_PLATFORM_CHAT_NETWORK=relationship-quest-chat-local
 docker build -f docker/chat-svc.Dockerfile -t "$RQC_CHAT_IMAGE" .
-docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker
+docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
 curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
 ```
@@ -90,8 +96,28 @@ curl --fail http://127.0.0.1:8010/ready
 
 ## 용량 계산
 
-API DB 최대 연결은 대략 `API replica × (RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW)`다. worker와
-one-shot job 연결 및 운영 여유를 더한 값이 DB connection limit 아래여야 한다. provider 동시 호출은
-`API replica × RQC_PROVIDER_MAX_CONCURRENCY + worker replica × RQC_WORKER_BATCH_SIZE` 상한으로
-계산하고 provider quota보다 낮게 둔다. worker lease는 provider timeout보다 길어야 한다.
+역할별 DB 연결 합은 대략 다음과 같고, 값이 DB connection limit 아래여야 한다.
+
+```text
+API replica × (API pool + overflow)
++ assessment replica × (assessment pool + overflow)
++ generation replica × (generation pool + overflow)
++ one-shot job 여유
+≤ Postgres max_connections − 운영 여유
+```
+
+generation-worker 한 프로세스의 풀 하한은 `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`다
+(K = `RQC_GENERATION_MAX_IN_FLIGHT`). 권장 배포는 **replica=2, K=32** → 동시 생성 상한
+`replica × K = 64`다. 큐 없이 서버 줄에 안 세우고 받을 동접 턴 수는 이 값 이하다.
+
+provider 동시 호출 상한은 대략
+
+```text
+API replica × RQC_PROVIDER_MAX_CONCURRENCY
++ assessment replica × RQC_WORKER_BATCH_SIZE
++ generation replica × RQC_GENERATION_MAX_IN_FLIGHT
+```
+
+이며 provider quota보다 낮게 둔다. `RQC_WORKER_BATCH_SIZE`는 assessment-only다. worker lease는
+provider timeout보다 길어야 한다.
 
