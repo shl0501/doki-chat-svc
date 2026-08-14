@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresSplitRunRepository,
+)
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from relationship_quest_chat.ports.split_run_repository import (
@@ -13,6 +18,13 @@ from relationship_quest_chat.ports.split_run_repository import (
 from tests.test_split_run_repository_contract import _created
 
 pytest_plugins = ("tests.test_split_run_repository_contract",)
+
+
+def test_postgres_renew_generation_lease_does_not_pass_secs_to_sqlalchemy_func() -> None:
+    """Catch the SQLAlchemy keyword that never becomes make_interval(secs => n)."""
+    source = inspect.getsource(PostgresSplitRunRepository.renew_generation_lease)
+    assert "sa.func.make_interval" not in source
+    assert "_db_now_plus" in source
 
 
 def test_same_client_message_id_returns_one_generation_job(repository) -> None:
@@ -85,6 +97,21 @@ def test_expired_generation_lease_can_be_claimed_again(repository) -> None:
     assert [
         item.job_id for item in repository.claim_generation_jobs(batch=1, lease_seconds=30)
     ] == [job.job_id]
+
+
+def test_renew_generation_lease_keeps_a_live_claim_from_being_stolen(repository) -> None:
+    """Catch a mid-generate renew that cannot even compile its interval SQL."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+
+    renewed = repository.renew_generation_lease(
+        job.job_id, claim_attempt=claimed.attempts, lease_seconds=30
+    )
+
+    assert renewed.job_id == job.job_id
+    assert repository.recover_expired_generation_leases() == 0
+    assert repository.claim_generation_jobs(batch=1, lease_seconds=30) == ()
 
 
 def test_generation_events_replay_strictly_after_cursor_in_order(repository) -> None:

@@ -926,8 +926,7 @@ class PostgresSplitRunRepository:
                     sa.update(schema.generation_jobs)
                     .where(schema.generation_jobs.c.job_id == job_id)
                     .values(
-                        lease_expires_at=sa.func.now()
-                        + sa.func.make_interval(secs=float(lease_seconds)),
+                        lease_expires_at=_db_now_plus(lease_seconds),
                         updated_at=sa.func.now(),
                     )
                     .returning(schema.generation_jobs)
