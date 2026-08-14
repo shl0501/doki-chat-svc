@@ -17,7 +17,6 @@ from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
     SplitModelPipeline,
 )
-from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -26,6 +25,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.content.resolvers import (
     chapter_assets_for_chapter,
     quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -213,13 +213,16 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
 
     assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r1"
     for binding in quest.chapters:
-        assets, _ = chapter_assets_for_chapter(source, binding.chapter_id)
+        content = resolve_quest_chapter(source, quest, binding.chapter_id)
         pipeline = factory.make(
             persona_revision=quest.persona_revision,
             profile_revision=binding.profile_revision,
             chapter_id=binding.chapter_id,
-            assets=assets,
+            assets=content.assets,
             prior_archives=(),
+            contract=content.contract,
+            chapter_definition=content.definition,
+            prompt_bundle=content.prompt_bundle,
         )
         assert pipeline.r5_context is not None
         assert pipeline.r5_context.persona.revision == quest.persona_revision
@@ -236,14 +239,16 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
     source = FileContentSource(REPO / "data")
     factory = _factory()
     quest = quest_for_character(source, "wang-dagyeong")
-    binding = quest.binding_for("FIRST_MEETING_CAFE")
-    assets, _ = chapter_assets_for_chapter(source, "FIRST_MEETING_CAFE")
+    content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     pipeline = factory.make(
         persona_revision=quest.persona_revision,
-        profile_revision=binding.profile_revision,
-        chapter_id="FIRST_MEETING_CAFE",
-        assets=assets,
+        profile_revision=content.binding.profile_revision,
+        chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
+        assets=content.assets,
         prior_archives=(),
+        contract=content.contract,
+        chapter_definition=content.definition,
+        prompt_bundle=content.prompt_bundle,
     )
     context = pipeline.r5_context
     assert context is not None
@@ -254,7 +259,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
         prompt_input=DialoguePromptInput(
             chapter_id=pipeline.contract.chapter_id,
             scene_key=pipeline.contract.scene_key,
-            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            meeting_context=None,
             history=(),
             current_user_message="안녕하세요.",
             prior_chapter_transcripts=(),
@@ -267,7 +272,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
 
     assert compiled.persona_revision == "wang-dagyeong-r1"
     assert compiled.relationship_profile_revision == (
-        "wang-dagyeong-first-meeting-cafe-r1"
+        "wang-dagyeong-first-meeting-night-store-r1"
     )
     assert "왕다경" in prompt_text
     assert "wang-dagyeong-r1" in prompt_text

@@ -10,6 +10,9 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
 )
+from relationship_quest_chat.domain.chapter.transcript import (
+    NO_CARRYOVER_EVALUATION_POLICY,
+)
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_persona_v5,
@@ -31,19 +34,19 @@ def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> No
         source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
     )
     wang = resolve_quest_chapter(
-        source, quest_for_character(source, "wang-dagyeong"), "FIRST_MEETING_CAFE"
+        source, quest_for_character(source, "wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
     )
 
     assert han.contract.gate_table.prerequisite_kind is TopicEventKind.PREFERENCE_DISCLOSED
     assert wang.contract.gate_table.prerequisite_kind is None
-    assert wang.definition.terminal.activity_revision == "musical-v1"
-    assert wang.activity is not None and wang.activity.activity_id == "MUSICAL"
+    assert wang.definition.terminal.activity_revision == "photo-v1"
+    assert wang.activity is not None and wang.activity.activity_id == "PHOTO"
 
 
 def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> None:
     source = FileContentSource(DATA)
     quest = quest_for_character(source, "wang-dagyeong")
-    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     compiler = SplitPromptCompiler(
         writer_register=content.prompt_bundle.writer_register,
         assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
@@ -64,6 +67,7 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
             prior_chapter_transcripts=(),
             user_display_name="차성우",
         ),
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -77,13 +81,14 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
 def test_v2_routers_receive_activity_and_character_identity_as_data() -> None:
     source = FileContentSource(DATA)
     wang = resolve_quest_chapter(
-        source, quest_for_character(source, "wang-dagyeong"), "FIRST_MEETING_CAFE"
+        source, quest_for_character(source, "wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
     )
     invitation = FinalProposalRouter(wang.activity)
     mutual_interest = MutualInterestConfirmRouter(character_display_name="왕다경")
 
     assert invitation.version == ACTIVITY_INVITATION_ROUTER_VERSION
-    assert invitation.route("저랑 뮤지컬 보러 가실래요?").route is ProposalRoute.FINAL_PROPOSAL
+    assert invitation.route("저랑 즉석사진 찍으러 갈래요?").route is ProposalRoute.FINAL_PROPOSAL
+    assert invitation.route("저랑 뮤지컬 보러 가실래요?").route is ProposalRoute.NORMAL_CHAT
     assert mutual_interest.version == MUTUAL_INTEREST_ROUTER_VERSION_V2
     assert (
         mutual_interest.route("왕다경 씨가 좋아서 앞으로 더 자주 보고 싶어요").route

@@ -35,13 +35,15 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
             repository=repository,
         )
 
-        created = store.create(character_id="wang-dagyeong", chapter_id="FIRST_MEETING_CAFE")
+        created = store.create(
+            character_id="wang-dagyeong", chapter_id="WANG_FIRST_MEETING_NIGHT_STORE"
+        )
         persisted = repository.load_run(created["runId"])
 
         assert persisted.content_pin_version == 2
         assert persisted.content_release_id == report.release_id
-        assert persisted.content_revisions["quest"] == "wang-dagyeong-quest-v2"
-        assert persisted.content_revisions["scene_activity"] == "musical-v1"
+        assert persisted.content_revisions["quest"] == "wang-dagyeong-quest-v3"
+        assert persisted.content_revisions["scene_activity"] == "photo-v1"
         assert set(persisted.generation_pins) == {"dialogue", "assessor", "final"}
         assert persisted.generation_pins["assessor"]["validator_rule_set_version"] == (
             "relationship-rules-v1"

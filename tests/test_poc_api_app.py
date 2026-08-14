@@ -190,7 +190,7 @@ def test_character_journey_is_owner_scoped(monkeypatch) -> None:
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
-    path = "/v1/me/characters/wang-dagyeong/chapters/FIRST_MEETING_CAFE/session"
+    path = "/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session"
 
     missing = client.post(path, json={})
     opened = client.post(
@@ -206,7 +206,7 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
     assert store.session_calls == [
         {
             "character_id": "wang-dagyeong",
-            "chapter_id": "FIRST_MEETING_CAFE",
+            "chapter_id": "WANG_FIRST_MEETING_NIGHT_STORE",
             "user_id": "oauth-user-7",
             "meeting_context": "CHANCE_ENCOUNTER",
             "carryover_from_run_id": None,

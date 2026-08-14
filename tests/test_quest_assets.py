@@ -53,7 +53,7 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
 def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     quest = quest_for_character(_source(), "wang-dagyeong")
 
-    assert quest.quest_revision == "wang-dagyeong-quest-v2"
+    assert quest.quest_revision == "wang-dagyeong-quest-v3"
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
@@ -61,14 +61,14 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     assert quest.display_order == 2
     assert quest.persona_revision == "wang-dagyeong-r1"
     assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
-        ("FIRST_MEETING_CAFE", "wang-dagyeong-first-meeting-cafe-r1"),
-        ("FIRST_DATE_MUSICAL", "wang-dagyeong-first-date-musical-r1"),
-        ("SOME_DATE_YAJANG", "wang-dagyeong-some-date-yajang-r1"),
+        ("WANG_FIRST_MEETING_NIGHT_STORE", "wang-dagyeong-first-meeting-night-store-r1"),
+        ("WANG_FIRST_DATE_PHOTO_BOOTH", "wang-dagyeong-first-date-photo-booth-r1"),
+        ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r1"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
-        "first-meeting-cafe-wang-musical-v1",
-        "first-date-musical-v1",
-        "some-date-yajang-v1",
+        "wang-first-meeting-night-store-v1",
+        "wang-first-date-photo-booth-v1",
+        "wang-some-date-pojang-v1",
     ]
 
 
@@ -102,17 +102,17 @@ def test_real_data_tree_passes_every_cross_reference_rule() -> None:
 def test_quest_sequences_agree_with_the_legacy_predecessor_table() -> None:
     """§9.4: 선행 정본이 두 곳으로 갈라지지 않게 못 박는다.
 
-    `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자를 위해 남지만, 현행
-    두 quest에서 유도한 선행 목록과 **반드시** 같아야 한다. 새 챕터를 quest에만
-    끼워 넣고 이 테이블을 잊으면 여기서 걸린다.
+    `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자를 위해 남지만, 한서윤
+    quest에서 유도한 선행 목록과 **반드시** 같아야 한다. 왕다경은 전용 chapterId를
+    쓰므로 이 글로벌 테이블의 대상이 아니다.
     """
 
     from relationship_quest_chat.domain.chapter.transcript import (
         required_predecessor_chapter_ids,
     )
 
-    for quest in list_quests(_source()):
-        for binding in quest.chapters:
-            assert quest.predecessors(binding.chapter_id) == (
-                required_predecessor_chapter_ids(binding.chapter_id)
-            ), (quest.character_id, binding.chapter_id)
+    quest = quest_for_character(_source(), "han-seoyun")
+    for binding in quest.chapters:
+        assert quest.predecessors(binding.chapter_id) == (
+            required_predecessor_chapter_ids(binding.chapter_id)
+        ), (quest.character_id, binding.chapter_id)

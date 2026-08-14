@@ -120,7 +120,9 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     )
     store = PocRunStore(pipeline_factory=factory)
     han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    wang = store.create(character_id="wang-dagyeong", chapter_id="FIRST_MEETING_CAFE")
+    wang = store.create(
+        character_id="wang-dagyeong", chapter_id="WANG_FIRST_MEETING_NIGHT_STORE"
+    )
 
     store.send_message(han["runId"], "한서윤에게 보내는 말")
     store.send_message(wang["runId"], "왕다경에게 보내는 말")
@@ -131,7 +133,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     assert store._runs[wang["runId"]].persona == "WANG_PERSONA"
     assert [call["chapter_id"] for call in factory.make_calls] == [
         "FIRST_MEETING_CAFE",
-        "FIRST_MEETING_CAFE",
+        "WANG_FIRST_MEETING_NIGHT_STORE",
     ]
     assert factory.make_calls[0]["persona_revision"] == "han-seoyun-musical-r5"
     assert factory.make_calls[1]["persona_revision"] == "wang-dagyeong-r1"

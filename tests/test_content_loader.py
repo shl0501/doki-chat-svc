@@ -39,7 +39,7 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
     assert ("quest", "han-seoyun", "han-seoyun-quest-v2") in tree.pointers
-    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v2") in tree.pointers
+    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v3") in tree.pointers
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:
@@ -224,4 +224,35 @@ def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Pat
         },
     )
     with pytest.raises(ContentLoadError, match="exactly 3 chapters"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_active_quests_that_share_a_chapter_id(tmp_path: Path) -> None:
+    data_dir = build_fixture_data_tree(tmp_path)
+    other = dict(FIXTURE_QUEST_PAYLOAD)
+    other["questRevision"] = "fixture-other-quest-v1"
+    other["characterId"] = "fixture-other"
+    write_json(data_dir / "quests" / "fixture-other-quest-v1.json", other)
+    (data_dir / "pointers").mkdir(parents=True, exist_ok=True)
+    write_json(
+        data_dir / "pointers" / "content-pointers-v1.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v1",
+            "pointers": [
+                {
+                    "kind": "quest",
+                    "key": FIXTURE_CHARACTER_ID,
+                    "state": "ACTIVE",
+                    "revision": FIXTURE_QUEST_REVISION,
+                },
+                {
+                    "kind": "quest",
+                    "key": "fixture-other",
+                    "state": "ACTIVE",
+                    "revision": "fixture-other-quest-v1",
+                },
+            ],
+        },
+    )
+    with pytest.raises(ContentLoadError, match="duplicate chapterId"):
         validate_tree(load_data_tree(data_dir))

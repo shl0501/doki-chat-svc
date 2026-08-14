@@ -73,7 +73,7 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
 
     assert source.list_pointers("quest") == (
         ("han-seoyun", "han-seoyun-quest-v2"),
-        ("wang-dagyeong", "wang-dagyeong-quest-v2"),
+        ("wang-dagyeong", "wang-dagyeong-quest-v3"),
     )
 
 
