@@ -168,7 +168,13 @@
 
 - [ ] **Step 3: Implement worker lifecycle**
 
-  Claim one job, obtain canonical dialogue segments, call TTS for ordered segments, call media with the resolved preset and audio refs, write exactly one output/event, and complete the job. Retry provider failures with existing lease/backoff policy; after the capped TTS/media retries persist fallbacks; after capped text generation retries persist `failed` event.
+  Claim one job and obtain canonical dialogue segments. In a short CAS transaction, commit the canonical
+  user/character turn to the run transcript and enqueue its assessment job; persist the committed turn
+  number on the generation job. Only then call TTS for ordered segments and media with the resolved preset
+  and audio refs, write exactly one output/event, and complete the job. A reclaimed `TEXT_COMMITTED` job
+  reads the committed turn and resumes presentation without regenerating text or duplicating assessment.
+  Retry provider failures with existing lease/backoff policy; after capped TTS/media retries persist
+  fallbacks; after capped text generation retries persist `failed` event.
 
 - [ ] **Step 4: Run focused worker tests and verify they pass**
 
@@ -222,7 +228,7 @@
 
 - [ ] **Step 3: Implement acceptance and SSE endpoints**
 
-  Keep `clientMessageId`; return the same job for its retry. Replace POST-bound SSE with `GET /events`, set `id` to durable event ID, honour `Last-Event-ID`, and retain authenticated owner checks. Reject message/finalize attempts while the run has an active generation job. Update Swagger descriptions and the internal API contract document with the breaking 202/SSE contract.
+  Keep `clientMessageId`; return the same job for its retry. Replace POST-bound SSE with `GET /events`, set `id` to durable event ID, honour `Last-Event-ID`, and retain authenticated owner checks. Reject message/finalize attempts while the run has an active generation job, including `TEXT_COMMITTED` presentation work. Update Swagger descriptions and the internal API contract document with the breaking 202/SSE contract.
 
 - [ ] **Step 4: Run focused API tests and verify they pass**
 

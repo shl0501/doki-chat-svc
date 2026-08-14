@@ -31,6 +31,7 @@ run당 활성 generation job은 정확히 하나다.
 ```text
 PENDING
   → GENERATING_TEXT
+  → TEXT_COMMITTED
   → PREPARING_TURN_OUTPUT
   → READY
   ↘ FAILED
@@ -38,6 +39,8 @@ PENDING
 
 - `PENDING`: 사용자 입력과 job이 같은 DB 트랜잭션으로 기록됐고 worker를 기다린다.
 - `GENERATING_TEXT`: generation worker가 LLM 대화 출력을 생성한다.
+- `TEXT_COMMITTED`: canonical user/character turn이 run transcript에 CAS로 반영되고 assessment
+  outbox가 enqueue됐다. presentation 작업은 아직 완료되지 않았으므로 다음 사용자 입력은 막는다.
 - `PREPARING_TURN_OUTPUT`: TTS 요청/결과 수집, media 립싱크 요청/결과 수집, fallback
   결정을 수행한다. 이 이름은 영상 합성만 뜻하지 않는다.
 - `READY`: text, audio 참조 또는 text fallback, video 참조 또는 정적 preset fallback을
@@ -58,7 +61,9 @@ PostgreSQL outbox/job 테이블이다.
 - 활성 상태(`PENDING`, `GENERATING_TEXT`, `PREPARING_TURN_OUTPUT`)는 run당 하나만 허용한다.
 
 사용자 메시지·generation job·run의 `GENERATING` 표시를 하나의 짧은 DB 트랜잭션에서
-기록한다. 어떤 provider 호출도 이 트랜잭션 안에서 수행하지 않는다.
+기록한다. 어떤 provider 호출도 이 트랜잭션 안에서 수행하지 않는다. 텍스트 생성 성공 뒤에는
+기존 canonical turn commit과 assessment enqueue를 하나의 별도 짧은 트랜잭션에서 수행하고,
+그 결과 turn number를 generation job에 기록한다.
 
 ### generation_events
 
@@ -114,11 +119,17 @@ DB 트랜잭션 밖에서 수행한다.
 ```text
 generation-worker
   → LLM: canonical text segments
+  → run transcript CAS commit + assessment outbox enqueue
   → tts-svc: segment text + voice configuration
   ← audioRef | retryable/non-retryable failure
   → media-svc: runId, turnNo, videoPresetId, audioSegments 또는 turnAudioRef
   ← videoRef | mediaJobId then completion | failure
 ```
+
+텍스트 projection은 presentation보다 먼저 수행한다. worker가 projection 뒤에 종료되면 lease를
+회수한 worker는 job에 기록된 turn number와 client message ID로 이미 commit된 canonical turn을
+읽어 TTS/media 단계만 재개한다. LLM 텍스트를 다시 생성하거나 assessment job을 중복 enqueue하지
+않는다.
 
 `mediaJobId` 방식일 경우 generation worker는 completion callback, durable completion event,
 또는 polling adapter 중 media 팀이 제공하는 방식으로 결과를 기다린다. 이 선택은 adapter
@@ -140,6 +151,9 @@ TTS 및 media의 provider 동시성은 공유 전역 limiter로 관리한다. �
 ## 동시성·순서 보장
 
 - 동일 run의 generation은 하나만 활성화해 사용자 입력과 캐릭터 출력 순서를 보장한다.
+- canonical transcript/assessment는 `TEXT_COMMITTED`에서 진행되고, 사용자에게 보이는 최종
+  출력은 `READY`의 `output_ready` event에서만 전달된다. 따라서 게임 상태와 presentation
+  준비의 장애 경계가 분리된다.
 - generation worker는 전역 provider limiter를 획득한 뒤 호출한다. limiter가 포화되면 job은
   `PENDING` 상태로 남고 API 프로세스는 점유되지 않는다.
 - job과 event의 정본은 PostgreSQL이다. API/worker 컨테이너 수를 늘려도 lease·unique constraint·CAS로
