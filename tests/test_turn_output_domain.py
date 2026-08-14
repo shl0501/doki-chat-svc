@@ -91,3 +91,23 @@ def test_event_payload_is_copied_and_immutable() -> None:
     assert event.payload == {"turnOutputId": "output_1"}
     with pytest.raises(TypeError):
         event.payload["turnOutputId"] = "output_3"  # type: ignore[index]
+
+
+def test_event_payload_freezes_nested_json_values() -> None:
+    """Catch event snapshots that retain mutable nested JSON containers."""
+    source_payload = {"segments": [{"text": "안녕"}]}
+    event = TurnOutputEvent(
+        event_id=1,
+        job_id="job_1",
+        run_id="run_1",
+        turn_no=1,
+        event_type="output_ready",
+        payload=source_payload,
+    )
+
+    source_payload["segments"][0]["text"] = "변경됨"
+
+    segments = event.payload["segments"]
+    assert segments[0]["text"] == "안녕"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        segments[0]["text"] = "변경됨"  # type: ignore[index]
