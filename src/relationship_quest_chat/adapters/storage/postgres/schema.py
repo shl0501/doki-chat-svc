@@ -101,6 +101,8 @@ chapter_runs = sa.Table(
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     sa.Column("current_turn_no", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("assessed_through_turn", sa.Integer, nullable=False, server_default=sa.text("0")),
+    # 챕터 시작 인사. 턴이 아니라 run pin. 구 행은 NULL
+    sa.Column("opening_dialogue", sa.Text),
     # 낙관 잠금: 모든 상태 전이 UPDATE는 WHERE state_version = :expected
     sa.Column("state_version", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column(

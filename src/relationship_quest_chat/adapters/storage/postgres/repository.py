@@ -183,8 +183,9 @@ _SETTLEMENT_COLUMNS = (
     "metrics_version",
     "payload",
 )
-_RUN_FIELD_COLUMNS = ("status", "current_turn_no", "assessed_through_turn")
+_RUN_FIELD_COLUMNS = ("status", "current_turn_no", "assessed_through_turn", "opening_dialogue")
 # 쓰기 분할(포트 docstring): 전이 경로가 쓰는 run 필드 ↔ assessment 경로가 쓰는 커서.
+# opening_dialogue는 create 때만 쓰고 전이가 덮지 않는다.
 _TRANSITION_RUN_FIELDS = ("status", "current_turn_no")
 _CURSOR_RUN_FIELD = "assessed_through_turn"
 
@@ -1599,7 +1600,7 @@ class PostgresSplitRunRepository:
 
     @staticmethod
     def _initial_run_values(run_fields: Mapping) -> dict:
-        """`create_run`만 세 필드를 한꺼번에 쓴다 — 그 뒤로는 쓰기 분할이 적용된다."""
+        """`create_run`만 run_fields를 한꺼번에 쓴다 — 그 뒤로는 쓰기 분할이 적용된다."""
 
         values = {name: run_fields[name] for name in _RUN_FIELD_COLUMNS}
         if run_fields["status"] not in OPEN_STATUSES:

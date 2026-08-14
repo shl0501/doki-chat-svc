@@ -123,6 +123,7 @@ class SplitChapterSnapshot:
     # what fired, independent of `objective_ledger`'s MUSICAL-only pacing model (which
     # chapters without an `objective_activity`, e.g. ch2, never populate).
     completion_events: tuple[str, ...] = ()
+    opening_dialogue: str | None = None
 
     @property
     def pending_assessment_turns(self) -> tuple[int, ...]:
@@ -156,6 +157,7 @@ class SplitChapterRuntime:
         initial_state: RelationshipState | None = None,
         contract: ChapterContract | None = None,
         assets: ChapterPromptAssets | None = None,
+        opening_dialogue: str | None = None,
     ) -> SplitChapterSnapshot:
         if not run_id.strip():
             raise SplitRuntimeViolation("run_id must not be empty")
@@ -197,6 +199,7 @@ class SplitChapterRuntime:
             objective_ledger=ObjectiveEventLedger(run_id=run_id),
             contract=chapter_contract,
             assets=chapter_assets,
+            opening_dialogue=opening_dialogue,
         )
 
     def commit_dialogue(

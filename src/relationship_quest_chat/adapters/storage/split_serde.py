@@ -157,6 +157,7 @@ def snapshot_to_rows(snapshot: SplitChapterSnapshot) -> RunRows:
                 else len(snapshot.dialogue_turns)
             ),
             "assessed_through_turn": snapshot.assessed_through_turn,
+            "opening_dialogue": snapshot.opening_dialogue,
         },
     )
 
@@ -590,6 +591,7 @@ def snapshot_from_rows(
             status=status,
             final_character_dialogue=final_character_dialogue,
         ),
+        opening_dialogue=rows.run_fields.get("opening_dialogue"),
     )
 
 

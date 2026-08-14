@@ -626,10 +626,38 @@ def test_run_fields_and_aggregate_carry_projector_state() -> None:
         "status": "ACTIVE",
         "current_turn_no": 3,
         "assessed_through_turn": 1,
+        "opening_dialogue": None,
     }
     assert rows.aggregate["assessed_through_turn"] == 1
     assert rows.aggregate["familiarity"] == snapshot.state.familiarity
     assert rows.aggregate["attraction"] == snapshot.state.attraction
+
+
+def test_opening_dialogue_survives_row_round_trip() -> None:
+    """Catch a pin that dies because run_fields omit opening_dialogue."""
+    snapshot = SplitChapterRuntime().start(
+        "run_open",
+        opening_dialogue="안녕하세요, 반가워요.",
+    )
+    rows = snapshot_to_rows(snapshot)
+    assert rows.run_fields["opening_dialogue"] == "안녕하세요, 반가워요."
+    rebuilt = snapshot_from_rows(
+        run_id="run_open",
+        chapter_id=snapshot.contract.chapter_id,
+        rows=rows,
+    )
+    assert rebuilt.opening_dialogue == "안녕하세요, 반가워요."
+    assert rebuilt.dialogue_turns == ()
+
+
+def test_missing_opening_dialogue_round_trips_as_none() -> None:
+    snapshot = SplitChapterRuntime().start("run_old")
+    rebuilt = snapshot_from_rows(
+        run_id="run_old",
+        chapter_id=snapshot.contract.chapter_id,
+        rows=snapshot_to_rows(snapshot),
+    )
+    assert rebuilt.opening_dialogue is None
 
 
 # ---------------------------------------------------------------------------
