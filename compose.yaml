@@ -134,7 +134,11 @@ services:
   chat-generation-worker:
     <<: [*chat-image, *chat-hardening]
     command: ["relationship-quest-generation-worker"]
-    environment: *runtime-environment
+    environment:
+      <<: *runtime-environment
+      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-32}
+      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-34}
+      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-8}
     restart: unless-stopped
     stop_grace_period: 90s
     depends_on:

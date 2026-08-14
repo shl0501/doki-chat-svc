@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import time
+import asyncio
+import signal
+from concurrent.futures import ThreadPoolExecutor
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
+from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
+from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
-
-
-class _LocalText:
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
-        return (TextSegment("character-0", job.user_text),)
 
 
 class _LocalTts:
@@ -26,7 +24,7 @@ class _LocalTts:
 
 class _LocalMedia:
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, audio_refs: tuple[str, ...]
+        self, run_id: str, turn_no: int, preset_id: str, character_text: str
     ) -> VideoResult:
         return VideoResult(f"local-video://{run_id}/{turn_no}")
 
@@ -34,27 +32,56 @@ class _LocalMedia:
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="relationship-quest-generation-worker")
     parser.add_argument("--once", action="store_true", help="drain one claimed batch and exit")
-    parser.add_argument("--poll-seconds", type=float, default=0.5)
+    parser.add_argument("--poll-seconds", type=float, default=None)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     settings = RuntimeSettings.from_env()
+    settings.validate_generation()
+    loop = asyncio.new_event_loop()
+    executor = ThreadPoolExecutor(max_workers=settings.generation_max_in_flight + 8)
+    loop.set_default_executor(executor)
+    try:
+        return loop.run_until_complete(_async_main(args, settings))
+    finally:
+        executor.shutdown(wait=True)
+        loop.close()
+
+
+async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> int:
     engine = build_postgres_engine(settings, role="runtime")
     content_source = PostgresContentSource(engine)
+    repository = PostgresSplitRunRepository(engine, content_source=content_source)
+    pipeline_factory = PocPipelineFactory(None, content_source=content_source)
+    poll_seconds = (
+        args.poll_seconds if args.poll_seconds is not None else settings.worker_poll_seconds
+    )
     worker = GenerationWorker(
-        PostgresSplitRunRepository(engine, content_source=content_source),
-        text=_LocalText(),
+        repository,
+        text=PipelineTextGenerator(repository, pipeline_factory, content_source),
         tts=_LocalTts(),
         media=_LocalMedia(),
+        max_in_flight=settings.generation_max_in_flight,
+        lease_seconds=settings.worker_lease_seconds,
+        max_attempts=settings.worker_max_attempts,
+        backoff_base_seconds=settings.worker_backoff_base_seconds,
+        poll_seconds=poll_seconds,
     )
     if args.once:
-        worker.run_once()
+        await worker._drain_claimed()
         return 0
-    while True:
-        if worker.run_once() == 0:
-            time.sleep(args.poll_seconds)
+    stop = asyncio.Event()
+    running = asyncio.get_running_loop()
+
+    def _request_stop() -> None:
+        stop.set()
+
+    running.add_signal_handler(signal.SIGTERM, _request_stop)
+    running.add_signal_handler(signal.SIGINT, _request_stop)
+    await worker.run_forever(stop)
+    return 0
 
 
 if __name__ == "__main__":

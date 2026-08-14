@@ -65,7 +65,13 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     from relationship_quest_chat.chat_generation_worker import __main__ as entrypoint
 
     class Settings:
-        def validate_worker(self) -> None:
+        generation_max_in_flight = 32
+        worker_poll_seconds = 0.5
+        worker_lease_seconds = 120.0
+        worker_max_attempts = 3
+        worker_backoff_base_seconds = 2.0
+
+        def validate_generation(self) -> None:
             return None
 
     settings = Settings()
@@ -73,6 +79,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     content_source = object()
     roles: list[object] = []
     repository_calls: list[tuple[object, object]] = []
+    captured: dict[str, object] = {}
     monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(
         entrypoint,
@@ -96,15 +103,28 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
         lambda received, *, content_source: repository_calls.append((received, content_source))
         or object(),
     )
-    class Worker:
-        def run_once(self) -> int:
-            return 0
 
-    monkeypatch.setattr(entrypoint, "GenerationWorker", lambda *args, **kwargs: Worker())
+    def fake_worker(*args, **kwargs):
+        captured.update(kwargs)
+
+        class Worker:
+            def run_once(self) -> int:
+                return 0
+
+            async def run_forever(self, stop):
+                return None
+
+            async def _drain_claimed(self) -> int:
+                return 0
+
+        return Worker()
+
+    monkeypatch.setattr(entrypoint, "GenerationWorker", fake_worker)
 
     assert entrypoint.main(["--once"]) == 0
     assert roles == [(settings, "runtime")]
     assert repository_calls == [(engine, content_source)]
+    assert captured["max_in_flight"] == 32
 
 
 @dataclass
