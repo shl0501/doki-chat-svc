@@ -2,7 +2,20 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput, TurnOutputEvent
+from relationship_quest_chat.domain.turn_output import (
+    TextSegment,
+    TurnOutput,
+    TurnOutputEvent,
+    segment_dialogue,
+)
+
+
+def test_segment_dialogue_keeps_punctuation_and_merges_tiny_fragments() -> None:
+    """Catch TTS over-splitting short acknowledgements into their own synthesis calls."""
+    assert segment_dialogue("반가워요. 네. 오늘 날씨 좋네요.") == (
+        "반가워요.",
+        "네. 오늘 날씨 좋네요.",
+    )
 
 
 def test_ready_output_keeps_text_when_audio_and_video_fallback() -> None:

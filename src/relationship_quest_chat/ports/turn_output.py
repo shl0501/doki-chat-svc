@@ -1,6 +1,7 @@
 """Adapter boundaries for asynchronous turn generation."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -18,7 +19,12 @@ class VideoResult:
 
 
 class TextGenerator(Protocol):
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]: ...
+    def generate(
+        self,
+        job: GenerationJob,
+        *,
+        on_sentence: Callable[[TextSegment], None] | None = None,
+    ) -> tuple[TextSegment, ...]: ...
 
 
 class TtsClient(Protocol):
@@ -31,5 +37,5 @@ class MediaClient(Protocol):
         run_id: str,
         turn_no: int,
         preset_id: str,
-        audio_refs: tuple[str, ...],
+        character_text: str,
     ) -> VideoResult: ...

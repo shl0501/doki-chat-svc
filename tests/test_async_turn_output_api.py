@@ -171,6 +171,53 @@ def test_event_stream_waits_for_output_ready_persisted_after_subscription(
     assert "event: output_ready" in body
 
 
+def test_event_stream_replays_sentence_audio_and_video_before_ready(
+    client: TestClient, headers: dict[str, str], store: PocRunStore
+) -> None:
+    """Catch a stream that hides incremental presentation behind the terminal ready event."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.append_generation_event(
+        job.job_id,
+        "sentence",
+        {"seq": 0, "segmentId": "s1", "text": "반가워요."},
+        claim_attempt=claim.attempts,
+    )
+    store._repository.append_generation_event(
+        job.job_id,
+        "audio",
+        {"seq": 0, "segmentId": "s1", "audioRef": "audio/s1"},
+        claim_attempt=claim.attempts,
+    )
+    store._repository.append_generation_event(
+        job.job_id,
+        "video",
+        {"videoRef": "video/1", "presetRef": None},
+        claim_attempt=claim.attempts,
+    )
+    store._repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "반가워요."),),
+            audio_refs=("audio/s1",),
+            preset_ref=None,
+            video_ref="video/1",
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+
+    response = client.get("/v1/runs/run_1/events", headers=headers)
+
+    assert response.status_code == 200
+    body = response.text
+    assert body.index("event: sentence") < body.index("event: audio")
+    assert "event: video" in body
+    assert body.index("event: video") < body.index("event: output_ready")
+
+
 def test_finalize_is_rejected_until_turn_output_is_ready(
     client: TestClient, headers: dict[str, str]
 ) -> None:

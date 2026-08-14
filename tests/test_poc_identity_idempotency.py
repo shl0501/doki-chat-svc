@@ -49,9 +49,12 @@ class _ScriptedText:
     def __init__(self, pipeline: ScriptedPipeline) -> None:
         self._pipeline = pipeline
 
-    def generate(self, job: GenerationJob) -> tuple[TextSegment, ...]:
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
         dialogue = self._pipeline._consume(self._pipeline._dialogue_script).dialogue
-        return (TextSegment(f"segment-{job.turn_no}", dialogue),)
+        segment = TextSegment(f"segment-{job.turn_no}", dialogue)
+        if on_sentence is not None:
+            on_sentence(segment)
+        return (segment,)
 
 
 class _Tts:
@@ -60,13 +63,18 @@ class _Tts:
 
 
 class _Media:
-    def render_turn(self, run_id: str, turn_no: int, preset_id: str, audio_refs: tuple[str, ...]) -> VideoResult:
+    def render_turn(
+        self, run_id: str, turn_no: int, preset_id: str, character_text: str
+    ) -> VideoResult:
         return VideoResult(f"video/{run_id}/{turn_no}")
 
 
 def _drain_async_turn(repository, pipeline: ScriptedPipeline) -> None:
     """Run the durable text/presentation worker then project the assessment."""
-    assert GenerationWorker(repository, text=_ScriptedText(pipeline), tts=_Tts(), media=_Media()).run_once() == 1
+    worker = GenerationWorker(
+        repository, text=_ScriptedText(pipeline), tts=_Tts(), media=_Media()
+    )
+    assert worker.run_once() == 1
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),

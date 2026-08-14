@@ -1181,6 +1181,15 @@ class PocRunStore:
         self._require(run_id, user_id=user_id)
         return self._repository.generation_events_after(run_id, after_event_id=after_event_id)
 
+    def latest_generation_job(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_POC_USER_ID,
+    ):
+        self._require(run_id, user_id=user_id)
+        return self._repository.generation_job_for_run(run_id)
+
     def playthrough_history(
         self,
         *,

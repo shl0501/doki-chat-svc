@@ -749,6 +749,7 @@ class InMemorySplitRunRepository:
                     job
                     for job in self._generation_jobs.values()
                     if job.status in {GenerationStatus.PENDING, GenerationStatus.TEXT_COMMITTED}
+                    and (job.lease_expires_at is None or job.lease_expires_at <= now)
                 ),
                 key=lambda job: job.created_seq,
             )[:batch]
@@ -870,6 +871,19 @@ class InMemorySplitRunRepository:
             )
             self._generation_terminal_events[job_id] = event
             return event
+
+    def append_generation_event(
+        self,
+        job_id: str,
+        event_type: str,
+        payload: Mapping[str, object],
+        *,
+        claim_attempt: int,
+    ) -> TurnOutputEvent:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            self._require_active_generation_claim(job, claim_attempt)
+            return self._append_generation_event(job, event_type, payload)
 
     def recover_expired_generation_leases(self) -> int:
         with self._lock:

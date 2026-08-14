@@ -187,6 +187,14 @@ class SplitRunRepository(Protocol):
         claim_attempt: int,
     ) -> TurnOutputEvent: ...
     def recover_expired_generation_leases(self) -> int: ...
+    def append_generation_event(
+        self,
+        job_id: str,
+        event_type: str,
+        payload: Mapping[str, object],
+        *,
+        claim_attempt: int,
+    ) -> TurnOutputEvent: ...
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
     ) -> tuple[TurnOutputEvent, ...]: ...

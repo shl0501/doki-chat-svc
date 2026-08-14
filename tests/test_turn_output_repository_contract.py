@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from relationship_quest_chat.ports.split_run_repository import (
     GenerationInProgress,
@@ -31,6 +32,45 @@ def test_active_generation_blocks_a_different_message(repository) -> None:
 
     with pytest.raises(GenerationInProgress):
         repository.enqueue_generation("run_1", "m_2", "again")
+
+
+def test_live_text_committed_lease_is_not_stolen_by_another_claim(repository) -> None:
+    """Catch a healthy TTS/media worker losing its job the moment text is committed."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = repository.load_run("run_1")
+    after = SplitChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
+    )
+    repository.project_generation_text(
+        job.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("s1", "정식 대사."),),
+    )
+
+    assert repository.claim_generation_jobs(batch=1, lease_seconds=30) == ()
+
+
+def test_append_generation_event_records_an_incremental_sentence(repository) -> None:
+    """Catch presentation pieces that never become durable SSE events."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+
+    event = repository.append_generation_event(
+        job.job_id,
+        "sentence",
+        {"seq": 0, "segmentId": "s1", "text": "반가워요."},
+        claim_attempt=claimed.attempts,
+    )
+
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert [item.event_type for item in events] == ["accepted", "sentence"]
+    assert event.payload["text"] == "반가워요."
 
 
 def test_expired_generation_lease_can_be_claimed_again(repository) -> None:

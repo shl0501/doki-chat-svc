@@ -96,7 +96,9 @@ _CLAIM_GENERATION_SQL = sa.text(
      WHERE job_id IN (
        SELECT job_id
          FROM runtime.generation_jobs
-        WHERE status IN ('PENDING', 'TEXT_COMMITTED') AND available_at <= now()
+        WHERE status IN ('PENDING', 'TEXT_COMMITTED')
+          AND available_at <= now()
+          AND (lease_expires_at IS NULL OR lease_expires_at <= now())
         ORDER BY created_at, job_id
         LIMIT :batch
           FOR UPDATE SKIP LOCKED
@@ -1074,6 +1076,19 @@ class PostgresSplitRunRepository:
                 "failed",
                 {"errorCode": error_code, "retryable": retryable, "message": message},
             )
+
+    def append_generation_event(
+        self,
+        job_id: str,
+        event_type: str,
+        payload: Mapping[str, object],
+        *,
+        claim_attempt: int,
+    ) -> TurnOutputEvent:
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            self._require_active_generation_claim(conn, row, claim_attempt)
+            return self._insert_generation_event(conn, row, event_type, payload)
 
     def recover_expired_generation_leases(self) -> int:
         with self._engine.begin() as conn:

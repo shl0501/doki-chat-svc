@@ -45,6 +45,10 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_model_config,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.turn_output import (
+    TERMINAL_GENERATION_EVENTS,
+    GenerationStatus,
+)
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -850,9 +854,10 @@ async def generation_events(
 ) -> StreamingResponse:
     try:
         cursor = _last_event_id(last_event_id)
+        user_id = _resolve_user(x_user_id)
         events = _store.generation_events(
             run_id,
-            user_id=_resolve_user(x_user_id),
+            user_id=user_id,
             after_event_id=cursor,
         )
     except KeyError as exc:
@@ -896,7 +901,7 @@ async def generation_events(
                     },
                     event_id=str(event.event_id),
                 )
-                if event.event_type in {"output_ready", "failed"}:
+                if _closes_generation_stream(run_id, event, user_id=user_id):
                     return
             if await request.is_disconnected():
                 return
@@ -905,9 +910,10 @@ async def generation_events(
                 yield ": keepalive\n\n"
                 last_keepalive = now
             await asyncio.sleep(0.25)
-            pending = _store.generation_events(
+            pending = await asyncio.to_thread(
+                _store.generation_events,
                 run_id,
-                user_id=_resolve_user(x_user_id),
+                user_id=user_id,
                 after_event_id=cursor,
             )
 
@@ -1026,6 +1032,20 @@ def finalize_run(
                 }
             },
         ) from exc
+
+
+def _closes_generation_stream(run_id: str, event, *, user_id: str) -> bool:
+    """Close after the latest job's terminal event, not a previous turn's ready/failed."""
+
+    if event.event_type not in {item.value for item in TERMINAL_GENERATION_EVENTS}:
+        return False
+    latest = _store.latest_generation_job(run_id, user_id=user_id)
+    if latest is None:
+        return True
+    return event.job_id == latest.job_id and latest.status in {
+        GenerationStatus.READY,
+        GenerationStatus.FAILED,
+    }
 
 
 def _last_event_id(value: str | None) -> int:

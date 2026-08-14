@@ -2,11 +2,45 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…~\n])\s+")
+_MIN_TTS_CHARS = 4
+
+
+def segment_dialogue(text: str) -> tuple[str, ...]:
+    """Split committed dialogue into TTS-sized sentences, keeping punctuation.
+
+    Fragments shorter than four characters are merged into the following sentence
+    so acknowledgements like "네." do not become their own synthesis calls.
+    """
+
+    stripped = text.strip()
+    if not stripped:
+        return ()
+    parts = [part.strip() for part in _SENTENCE_SPLIT.split(stripped) if part.strip()]
+    if not parts:
+        return (stripped,)
+    merged: list[str] = []
+    pending = ""
+    for part in parts:
+        candidate = f"{pending} {part}".strip() if pending else part
+        if len(candidate) < _MIN_TTS_CHARS:
+            pending = candidate
+            continue
+        merged.append(candidate)
+        pending = ""
+    if pending:
+        if merged:
+            merged[-1] = f"{merged[-1]} {pending}".strip()
+        else:
+            merged.append(pending)
+    return tuple(merged)
 
 
 def _freeze_json(value: object) -> object:
@@ -24,6 +58,20 @@ class GenerationStatus(StrEnum):
     PREPARING_TURN_OUTPUT = "PREPARING_TURN_OUTPUT"
     READY = "READY"
     FAILED = "FAILED"
+
+
+class GenerationEventType(StrEnum):
+    ACCEPTED = "accepted"
+    SENTENCE = "sentence"
+    AUDIO = "audio"
+    VIDEO = "video"
+    OUTPUT_READY = "output_ready"
+    FAILED = "failed"
+
+
+TERMINAL_GENERATION_EVENTS = frozenset(
+    {GenerationEventType.OUTPUT_READY, GenerationEventType.FAILED}
+)
 
 
 @dataclass(frozen=True, slots=True)
