@@ -1,0 +1,360 @@
+# chat-svc Internal API Specification
+
+**Version:** `v1`
+**Audience:** Platform API, internal proxy, operations tooling
+**Service boundary:** `chat-svc` only. This is not a browser/public API contract.
+
+## 1. Base URL and trust boundary
+
+Platform API completes OAuth and browser-session validation, strips incoming identity-related headers, then calls
+chat-svc over its private network. The production service does not accept browser OAuth tokens.
+
+```text
+https://chat-svc.internal
+```
+
+For a valid caller-supplied or server-generated request ID, normal responses include `X-Request-Id`; callers
+should log it for correlation. This is not a universal-header guarantee: an overlong `X-Request-Id` is rejected
+before request state is set, and an unhandled outer failure can also prevent the header. Never log raw user text,
+internal tokens, provider keys, database URLs, or OAuth credentials.
+
+### Required headers for `/v1/*`
+
+| Header | Required | Contract |
+|---|---:|---|
+| `X-User-Id` | yes | Platform-issued opaque stable ID; 1–128 characters after trimming. |
+| `X-RQC-Internal-Token` | yes | Shared service credential; never sent to browsers. |
+| `X-Request-Id` | no | Correlation ID, maximum 128 characters. chat-svc creates one if absent. |
+| `Accept: text/event-stream` | message streaming only | Selects the SSE representation of `POST /messages`. |
+| `Idempotency-Key` | chapter-session only | Mandatory non-blank retry key; reuse the same key for the same logical retry. |
+
+`/live`, `/ready`, and `/health` are unauthenticated internal probes. They must remain reachable only through
+the container/orchestrator network.
+
+## 2. Common representations
+
+### Error envelope
+
+For REST/SSE HTTP responses, distinguish these error categories:
+
+1. Normal route-handler errors use the `{"detail":{"error":...}}` JSON body and the `X-Request-Id` response
+   header when the request ID was validly supplied or generated; the body has no top-level `requestId` field.
+2. Early middleware rejections after request ID resolution (authentication or invalid auth mode) use
+   `{"detail":{"error":...},"requestId":"..."}` and the same ID in the `X-Request-Id` response header.
+3. An overlong `X-Request-Id` rejected before request state is set has only the detail error body; it has neither a
+   body `requestId` nor an `X-Request-Id` response header.
+4. FastAPI request-validation errors normally use HTTP `422` with `{"detail":[...]}` and the `X-Request-Id`
+   response header; they do not use the normal error envelope.
+
+After an SSE stream has started, a streaming failure is instead emitted as an `error` event with data in the form
+`{"error":...,"requestId":"..."}`. Do not infer a universal response header from these categories.
+
+```json
+{
+  "detail": {
+    "error": {
+      "code": "RUN_NOT_FOUND",
+      "message": "session not found",
+      "retryable": false,
+      "runId": "run_...",
+      "turnUnchanged": true,
+      "stage": "DIALOGUE"
+    }
+  }
+}
+```
+
+Only `code`, `message`, and `retryable` are generally present. `runId`, `turnUnchanged`, and `stage` are
+operation-specific additions. Unknown fields must be ignored by callers.
+
+### Run DTO
+
+`CreateRunResponse` and `GET /v1/runs/{runId}` return the complete current run snapshot.
+
+```json
+{
+  "runId": "run_01",
+  "characterId": "han-seoyun",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "chapter": {
+    "status": "ACTIVE",
+    "title": "카페 첫 만남",
+    "goalSummary": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
+    "entryStage": "STRANGER",
+    "turnLimit": 15
+  },
+  "turn": { "used": 0, "remaining": 15, "maximum": 15 },
+  "relationship": {
+    "stage": "STRANGER",
+    "axes": { "familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5 },
+    "deltas": { "familiarity": 0, "trust": 0, "comfort": 0, "attraction": 0 },
+    "blockers": []
+  },
+  "messages": [{ "turnNo": 1, "role": "user", "text": "안녕하세요" }],
+  "evaluation": {
+    "phase": "IN_PROGRESS",
+    "outcome": null,
+    "completionAction": null,
+    "summary": null
+  },
+  "settlement": null,
+  "unlockedChapterId": null
+}
+```
+
+`chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
+`PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
+
+### Turn result DTO
+
+`POST /messages` and `POST /finalize` return a full canonical transcript plus the current state.
+
+```json
+{
+  "runId": "run_01",
+  "characterDialogue": "저도 반가워요.",
+  "userFinalMessage": "혹시 다음에 같이 보러 가실래요?",
+  "turn": { "used": 1, "remaining": 14, "maximum": 15 },
+  "relationship": { "stage": "STRANGER", "axes": {}, "deltas": {}, "blockers": [] },
+  "chapter": { "status": "ACTIVE" },
+  "messages": [],
+  "evaluation": { "phase": "IN_PROGRESS", "outcome": null, "completionAction": null, "summary": null },
+  "settlement": null,
+  "unlockedChapterId": null,
+  "reaction": { "polarity": "POSITIVE", "label": "...", "reasonCodes": [] }
+}
+```
+
+`userFinalMessage` appears only for `POST /finalize`. `reaction` is present when an assessment is available;
+enqueue mode may return the dialogue before its asynchronous assessment is reflected.
+
+## 3. Health endpoints
+
+| Method | Path | Success | Meaning |
+|---|---|---|---|
+| `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
+| `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB reachable, migration at application head, content release/catalog valid, provider configuration present. No provider call. |
+
+`/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
+
+## 4. Catalog and journey endpoints
+
+### `GET /v1/characters`
+
+Returns the published character/chapters catalog. It is not user-state-specific but still requires the internal
+service headers.
+
+```json
+[
+  {
+    "characterId": "han-seoyun",
+    "name": "한서윤",
+    "tagline": "...",
+    "chapters": [
+      {
+        "chapterId": "FIRST_MEETING_CAFE",
+        "number": 1,
+        "title": "카페 첫 만남",
+        "goal": "...",
+        "turnLimit": 15,
+        "entryStage": "STRANGER"
+      }
+    ]
+  }
+]
+```
+
+Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
+
+### `GET /v1/me/characters/{characterId}/journey`
+
+Returns the caller's journey for one character.
+
+```json
+{
+  "characterId": "han-seoyun",
+  "playthroughId": "playthrough_01",
+  "journeyStatus": "IN_PROGRESS",
+  "chapters": [
+    {
+      "chapterId": "FIRST_MEETING_CAFE",
+      "status": "IN_PROGRESS",
+      "activeRunId": "run_01",
+      "latestOutcome": null,
+      "lastActivityAt": "2026-08-14T00:00:00Z"
+    }
+  ],
+  "capabilities": { "freeChat": { "unlocked": false, "unlockedAt": null } }
+}
+```
+
+Chapter card status is `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`; `latestOutcome` distinguishes
+`HOLD` from `FAIL`. Failures: `404 CHARACTER_NOT_FOUND`.
+
+### `GET /v1/me/playthroughs?limit=20&cursor={cursor}`
+
+Returns the caller's paginated playthrough history. `limit` defaults to `20`; callers must treat the cursor as
+opaque. Invalid input returns `400 BAD_CURSOR`.
+
+### `GET /v1/me/playthroughs/{playthroughId}/runs`
+
+Returns runs belonging to one caller-owned playthrough. A missing or non-owned playthrough returns
+`404 PLAYTHROUGH_NOT_FOUND`.
+
+### `GET /v1/carryover-options?characterId={id}&chapterId={id}`
+
+Returns eligible prior successful runs for an explicit carryover choice.
+
+```json
+{
+  "chapterId": "FIRST_DATE_MUSICAL",
+  "options": [
+    {
+      "runId": "run_01",
+      "questSessionId": "playthrough_01",
+      "chapterId": "FIRST_MEETING_CAFE",
+      "resultingStage": "ACQUAINTANCE",
+      "turnCount": 6,
+      "eligible": true
+    }
+  ],
+  "ineligible": [{ "runId": "run_old", "reason": "..." }]
+}
+```
+
+Failures: `404 CHARACTER_NOT_FOUND`, `400 BAD_REQUEST`.
+
+## 5. Session and run endpoints
+
+### `POST /v1/me/characters/{characterId}/chapters/{chapterId}/session`
+
+Create or resume the caller's open chapter run. This is the recommended entry point.
+
+Required header: `Idempotency-Key`.
+
+```json
+{
+  "meetingContext": "CHANCE_ENCOUNTER",
+  "carryoverFromRunId": "run_previous"
+}
+```
+
+Both body fields are optional and capped at 128 characters. The response is the Run DTO. Repeating the same
+logical request with the same key returns the same session result; callers must reuse the key after a timeout.
+
+Failures: `400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`,
+`409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
+
+### `POST /v1/runs`
+
+Legacy/direct run creation endpoint. Platform integrations should prefer the session endpoint above because it
+preserves canonical active-playthrough semantics.
+
+```json
+{
+  "characterId": "han-seoyun",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "meetingContext": "CHANCE_ENCOUNTER",
+  "carryoverFromRunId": "run_previous"
+}
+```
+
+All IDs are 1–128 characters; context and carryover are optional. Returns the Run DTO. Failures:
+`400 BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`, `503 PROVIDER_UNCONFIGURED`.
+
+### `GET /v1/runs/{runId}`
+
+Returns the canonical Run DTO for its owner. Missing and non-owned runs both return `404 RUN_NOT_FOUND`; callers
+must not infer whether another user's run exists.
+
+## 6. Dialogue and settlement
+
+### `POST /v1/runs/{runId}/messages`
+
+Submit one ordinary user chat turn. Proposal/finalization-like prose remains ordinary chat: only `/finalize`
+can close a chapter.
+
+```json
+{
+  "userMessage": "안녕하세요. 오늘 이야기 나눌 수 있어서 반가워요.",
+  "clientMessageId": "message-retry-key-01"
+}
+```
+
+`userMessage` is required and 1–4,000 characters. `clientMessageId` is optional but must be 1–128 characters
+when supplied; reuse it for every retry of the same turn. With normal JSON `Accept`, response is the Turn result
+DTO.
+
+Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
+`502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
+
+### `POST /v1/runs/{runId}/finalize`
+
+Executes the one-click terminal action. chat-svc generates the final user message, waits for required assessment
+state, calculates deterministic settlement, then generates the final character dialogue.
+
+```json
+{ "clientActionId": "finalize-retry-key-01" }
+```
+
+`clientActionId` is required and 1–128 characters; it is the retry/idempotency key. Returns the Turn result DTO
+with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`.
+
+Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
+`502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
+
+### SSE representation for `POST /messages`
+
+Send `Accept: text/event-stream`; request body and auth are otherwise identical. The proxy must disable response
+buffering, compression/transformation, and body aggregation.
+
+```text
+: keep-alive
+
+event: sentence
+data: {"index":1,"text":"문장 하나"}
+
+event: turn_result
+data: {"runId":"run_01", "messages":[...]}
+
+event: error
+data: {"error":{"code":"GENERATION_FAILED","retryable":true},"requestId":"req_01"}
+```
+
+- `sentence`: zero or more partial character-dialogue sentences.
+- `turn_result`: exactly once on successful completion; payload is the Turn result DTO.
+- `error`: emitted if the failure occurs after streaming starts; data is `{ "error": {...}, "requestId": "..." }`.
+- `: keep-alive`: comment emitted at most every 10 seconds while waiting.
+
+chat-svc has no durable `Last-Event-ID` replay. On disconnect, Platform API retries only when safe using the same
+`clientMessageId`, then reconciles from `GET /v1/runs/{runId}`.
+
+## 7. Retry and error policy
+
+| Status/code | Caller action |
+|---|---|
+| `400`, `401`, `404` | Do not retry unchanged input. Correct request/auth/state first. |
+| `409 RUN_CONCURRENTLY_MODIFIED` | Refresh the Run DTO, then retry only if the intended turn was not committed. |
+| `409 CHAPTER_NOT_ACTIVE` | Do not send another ordinary message; refresh the run/journey. |
+| `502 GENERATION_FAILED` | Retry the same operation with the same `clientMessageId` or `clientActionId`; inspect `turnUnchanged`. |
+| `503 FINAL_BARRIER_TIMEOUT` | Retryable. If `turnUnchanged` is true, resend the same message; otherwise refresh/resume finalize. |
+| `503 NOT_READY | SESSION_CREATE_FAILED` | Retry with backoff after dependency recovery. |
+
+`turnUnchanged: false` means the server may already have committed durable state; never invent a new idempotency
+key before reconciliation.
+
+## 8. Platform proxy obligations
+
+1. Authenticate browser traffic and issue/resolve stable opaque user IDs.
+2. Remove browser-provided `X-User-Id`, `X-RQC-Internal-Token`, and `X-Request-Id`; add trusted values itself.
+3. Preserve HTTP status, error code, `retryable`, `turnUnchanged`, and (when present) `X-Request-Id` in its public adapter.
+4. For SSE, pass through bytes immediately and keep upstream timeout longer than provider timeout plus settlement
+   buffer.
+5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
+
+## Related documents
+
+- [Platform API integration summary](platform-api-chat-contract.md)
+- [Docker deployment contract](chat-svc-docker.md)
+- [Incident runbook](../runbooks/chat-svc-incidents.md)

@@ -79,7 +79,17 @@ def _cors_origins() -> list[str]:
     return origins
 
 
-app = FastAPI(title="Relationship Quest POC API", version="0.1.0")
+app = FastAPI(
+    title="Relationship Quest POC API",
+    version="0.1.0",
+    openapi_tags=[
+        {"name": "Health", "description": "서비스 및 의존성 준비 상태 확인"},
+        {"name": "Catalog", "description": "발행된 캐릭터·챕터 콘텐츠 조회"},
+        {"name": "Journey", "description": "사용자별 진행 기록과 이어하기 후보 조회"},
+        {"name": "Session", "description": "챕터 실행의 생성·재개·조회"},
+        {"name": "Dialogue", "description": "대화 발화, 스트리밍, 챕터 종료 처리"},
+    ],
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
@@ -223,7 +233,15 @@ async def _platform_identity_and_request_id(request: Request, call_next):
     if len(request_id) > 128:
         return _error(400, "REQUEST_ID_INVALID", "X-Request-Id must be at most 128 characters")
     request.state.request_id = request_id
-    if request.url.path not in {"/live", "/ready", "/health"}:
+    if request.url.path not in {
+        "/live",
+        "/ready",
+        "/health",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/redoc",
+        "/openapi.json",
+    }:
         default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
         mode = os.getenv("RQC_AUTH_MODE", default_mode)
         if mode == "trusted-header":
@@ -298,13 +316,23 @@ def _resolve_user(x_user_id: str | None) -> str:
     )
 
 
-@app.get("/live")
+@app.get(
+    "/live",
+    tags=["Health"],
+    summary="서비스 생존 확인",
+    description="프로세스의 생존 상태를 확인한다.",
+)
 def live() -> dict[str, str]:
     """Process liveness only; never touches DB/content/provider state."""
     return {"status": "ok"}
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="호환용 생존 확인",
+    description="기존 클라이언트 호환을 위해 프로세스의 생존 상태를 확인한다.",
+)
 def health() -> dict[str, str]:
     """Compatibility alias for /live; scheduled for removal after one release."""
     return {"status": "ok", "deprecated": "use /live"}
@@ -348,7 +376,12 @@ def _assert_ready() -> None:
             raise RuntimeError("a provider credential is not configured")
 
 
-@app.get("/ready")
+@app.get(
+    "/ready",
+    tags=["Health"],
+    summary="서비스 준비 상태 확인",
+    description="데이터베이스, 콘텐츠, 제공자 설정을 포함한 서비스 준비 상태를 확인한다.",
+)
 def ready() -> dict[str, str]:
     """Readiness validates local dependencies; it must never call an LLM provider."""
     try:
@@ -368,7 +401,12 @@ def ready() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/v1/characters")
+@app.get(
+    "/v1/characters",
+    tags=["Catalog"],
+    summary="캐릭터·챕터 카탈로그 조회",
+    description="발행된 캐릭터와 챕터 카탈로그를 조회한다.",
+)
 def list_characters() -> list[dict[str, Any]]:
     """콘텐츠(quest) × 코드(챕터 모듈)로 조립한 캐릭터·챕터 카탈로그.
 
@@ -396,7 +434,12 @@ def list_characters() -> list[dict[str, Any]]:
         ) from exc
 
 
-@app.post("/v1/runs")
+@app.post(
+    "/v1/runs",
+    tags=["Session"],
+    summary="직접 챕터 실행 생성",
+    description="지정한 캐릭터와 챕터로 새 실행을 생성한다.",
+)
 def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
     try:
         return _store.create(
@@ -445,7 +488,12 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         ) from exc
 
 
-@app.get("/v1/carryover-options")
+@app.get(
+    "/v1/carryover-options",
+    tags=["Journey"],
+    summary="이어하기 후보 조회",
+    description="사용자가 이어서 진행할 수 있는 챕터 실행 후보를 조회한다.",
+)
 def carryover_options(
     chapterId: str,
     characterId: str = "han-seoyun",
@@ -477,7 +525,12 @@ def carryover_options(
         ) from exc
 
 
-@app.get("/v1/me/playthroughs")
+@app.get(
+    "/v1/me/playthroughs",
+    tags=["Journey"],
+    summary="플레이스루 기록 조회",
+    description="현재 사용자의 플레이스루 기록을 조회한다.",
+)
 def list_my_playthroughs(
     limit: int = 20,
     cursor: str | None = None,
@@ -502,7 +555,12 @@ def list_my_playthroughs(
         ) from exc
 
 
-@app.get("/v1/me/characters/{character_id}/journey")
+@app.get(
+    "/v1/me/characters/{character_id}/journey",
+    tags=["Journey"],
+    summary="캐릭터 진행 상태 조회",
+    description="현재 사용자의 캐릭터별 챕터 진행 상태를 조회한다.",
+)
 def get_character_journey(
     character_id: str,
     x_user_id: str | None = Header(default=None),
@@ -522,7 +580,12 @@ def get_character_journey(
         ) from exc
 
 
-@app.post("/v1/me/characters/{character_id}/chapters/{chapter_id}/session")
+@app.post(
+    "/v1/me/characters/{character_id}/chapters/{chapter_id}/session",
+    tags=["Session"],
+    summary="챕터 세션 생성 또는 재개",
+    description="챕터 세션을 생성하거나 기존 세션을 재개한다. Idempotency-Key는 필수이며, 타임아웃 재시도에도 같은 키를 사용한다.",
+)
 def open_chapter_session(
     character_id: str,
     chapter_id: str,
@@ -596,7 +659,12 @@ def open_chapter_session(
         ) from exc
 
 
-@app.get("/v1/me/playthroughs/{playthrough_id}/runs")
+@app.get(
+    "/v1/me/playthroughs/{playthrough_id}/runs",
+    tags=["Journey"],
+    summary="플레이스루 실행 기록 조회",
+    description="현재 사용자의 플레이스루에 속한 실행 기록을 조회한다.",
+)
 def list_my_playthrough_runs(
     playthrough_id: str,
     x_user_id: str | None = Header(default=None),
@@ -619,7 +687,12 @@ def list_my_playthrough_runs(
         ) from exc
 
 
-@app.get("/v1/runs/{run_id}")
+@app.get(
+    "/v1/runs/{run_id}",
+    tags=["Session"],
+    summary="챕터 실행 상태 조회",
+    description="현재 사용자의 챕터 실행 상태를 조회한다.",
+)
 def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
     try:
         # A run owned by someone else raises the same `KeyError` a missing run does —
@@ -639,7 +712,12 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
         ) from exc
 
 
-@app.post("/v1/runs/{run_id}/messages")
+@app.post(
+    "/v1/runs/{run_id}/messages",
+    tags=["Dialogue"],
+    summary="일반 대화 발화 전송",
+    description="챕터 실행에 일반 대화 발화를 전송한다. clientMessageId를 재시도에도 같은 값으로 사용한다. Accept: text/event-stream이면 SSE로 응답한다.",
+)
 def send_message(
     run_id: str,
     body: SendMessageBody,
@@ -755,7 +833,12 @@ def send_message(
         ) from exc
 
 
-@app.post("/v1/runs/{run_id}/finalize")
+@app.post(
+    "/v1/runs/{run_id}/finalize",
+    tags=["Dialogue"],
+    summary="챕터 종료 및 결과 정산",
+    description="챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, 재시도에도 같은 값을 사용한다.",
+)
 def finalize_run(
     run_id: str,
     body: FinalizeRunBody,

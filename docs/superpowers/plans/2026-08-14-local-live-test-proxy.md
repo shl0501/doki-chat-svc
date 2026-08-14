@@ -93,7 +93,7 @@ Commit: `git add apps/poc-web/src/config/localLiveProxy.ts apps/poc-web/src/conf
 - Consume Task 1 resolver.
 - Produce `npm run dev:live` and `npm test`.
 
-- [ ] **Step 1: Add a failing target-override test**
+- [ ] **Step 1: Add a target-override regression test**
 
 ```ts
 it("uses the caller target", () => {
@@ -102,11 +102,12 @@ it("uses the caller target", () => {
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [ ] **Step 2: Verify the existing policy remains GREEN**
 
 Run: `cd apps/poc-web && npm exec vitest run src/config/localLiveProxy.test.ts`
 
-Expected: FAIL until resolver accepts the override.
+Expected: PASS. Task 1 already owns target-override behavior, so this test guards that
+established policy while Task 2 wires the resolver into Vite.
 
 - [ ] **Step 3: Implement Vite wiring and scripts**
 
