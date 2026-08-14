@@ -207,6 +207,11 @@
       response = client.get("/v1/runs/run_1/events", headers={**headers, "Last-Event-ID": "3"})
       assert "id: 4" in response.text
       assert "event: output_ready" in response.text
+
+  def test_finalize_is_rejected_until_turn_output_is_ready(client, headers) -> None:
+      response = client.post("/v1/runs/run_1/finalize", json={"clientActionId": "f_1"}, headers=headers)
+      assert response.status_code == 409
+      assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
   ```
 
 - [ ] **Step 2: Run focused API tests and verify they fail**
@@ -300,26 +305,11 @@
 - Consumes all prior task contracts.
 - Produces an implementation-ready chat-svc contract for Platform API and future TTS/media HTTP adapters.
 
-- [ ] **Step 1: Write failing compatibility assertions**
-
-  ```python
-  def test_finalize_is_rejected_until_turn_output_is_ready(client, headers) -> None:
-      response = client.post("/v1/runs/run_1/finalize", json={"clientActionId": "f_1"}, headers=headers)
-      assert response.status_code == 409
-      assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
-  ```
-
-- [ ] **Step 2: Run focused compatibility test and verify it fails before the guard exists**
-
-  Run: `uv run pytest -q tests/test_async_turn_output_api.py::test_finalize_is_rejected_until_turn_output_is_ready`
-
-  Expected: a non-409 response before Task 4's guard is complete.
-
-- [ ] **Step 3: Complete compatibility docs and assertions**
+- [ ] **Step 1: Complete compatibility docs and assertions**
 
   Document 202 acceptance, active-job 409, `Last-Event-ID` replay, `output_ready` payload, and text/static-preset fallbacks. Ensure the static HTML and Markdown agree byte-for-byte on event names and response examples.
 
-- [ ] **Step 4: Run full verification**
+- [ ] **Step 2: Run full verification**
 
   Run:
 
@@ -331,7 +321,7 @@
 
   Expected: all suites and build pass; diff check emits no output.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 3: Commit**
 
   ```bash
   git add docs/deployment/chat-svc-internal-api.md docs/deployment/chat-svc-internal-api.html tests/test_async_turn_output_api.py
