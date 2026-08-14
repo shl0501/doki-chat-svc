@@ -14,9 +14,9 @@ https://chat-svc.internal
 ```
 
 For a valid caller-supplied or server-generated request ID, normal responses include `X-Request-Id`; callers
-should log it for correlation. Clients must not rely on a request ID in the response header or body when an
-overlong `X-Request-Id` is rejected before request state is set, or for an unhandled outer failure. Never log raw
-user text, internal tokens, provider keys, database URLs, or OAuth credentials.
+should log it for correlation. This is not a universal-header guarantee: an overlong `X-Request-Id` is rejected
+before request state is set, and an unhandled outer failure can also prevent the header. Never log raw user text,
+internal tokens, provider keys, database URLs, or OAuth credentials.
 
 ### Required headers for `/v1/*`
 
@@ -35,9 +35,19 @@ the container/orchestrator network.
 
 ### Error envelope
 
-Normal handler errors use the `{"detail":{"error":...}}` JSON body. Their correlation ID is supplied in the
-`X-Request-Id` response header, not as a top-level JSON field. FastAPI request-validation errors instead use HTTP
-`422` with `{ "detail": [...] }`.
+For REST/SSE HTTP responses, distinguish these error categories:
+
+1. Normal route-handler errors use the `{"detail":{"error":...}}` JSON body and the `X-Request-Id` response
+   header when the request ID was validly supplied or generated; the body has no top-level `requestId` field.
+2. Early middleware rejections after request ID resolution (authentication or invalid auth mode) use
+   `{"detail":{"error":...},"requestId":"..."}` and the same ID in the `X-Request-Id` response header.
+3. An overlong `X-Request-Id` rejected before request state is set has only the detail error body; it has neither a
+   body `requestId` nor an `X-Request-Id` response header.
+4. FastAPI request-validation errors normally use HTTP `422` with `{"detail":[...]}` and the `X-Request-Id`
+   response header; they do not use the normal error envelope.
+
+After an SSE stream has started, a streaming failure is instead emitted as an `error` event with data in the form
+`{"error":...,"requestId":"..."}`. Do not infer a universal response header from these categories.
 
 ```json
 {
@@ -338,7 +348,7 @@ key before reconciliation.
 
 1. Authenticate browser traffic and issue/resolve stable opaque user IDs.
 2. Remove browser-provided `X-User-Id`, `X-RQC-Internal-Token`, and `X-Request-Id`; add trusted values itself.
-3. Preserve HTTP status, error code, `retryable`, `turnUnchanged`, and `X-Request-Id` in its public adapter.
+3. Preserve HTTP status, error code, `retryable`, `turnUnchanged`, and (when present) `X-Request-Id` in its public adapter.
 4. For SSE, pass through bytes immediately and keep upstream timeout longer than provider timeout plus settlement
    buffer.
 5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
