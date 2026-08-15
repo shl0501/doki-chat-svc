@@ -1,0 +1,126 @@
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
+from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.domain.prompting.bundles import (
+    AssessmentPromptDefinition,
+    FinalPromptDefinition,
+    PromptRoleDefinition,
+    SplitPromptBundle,
+)
+from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+class _NeverCalledClient:
+    def complete_structured(self, request):
+        raise AssertionError("provider must not be called during client assembly")
+
+
+def _file_source() -> FileContentSource:
+    return FileContentSource(REPO / "data")
+
+
+def test_env_factory_matches_role_client_factory_protocol() -> None:
+    factory = EnvRoleClientFactory(FileContentSource(Path("data")))
+    assert isinstance(factory, RoleClientFactory)
+
+
+def test_clients_for_loads_dotenv_from_repo_root(monkeypatch) -> None:
+    seen: list[Path] = []
+    monkeypatch.setattr(
+        role_clients_mod, "load_dotenv", lambda path, **kwargs: seen.append(Path(path))
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        role_clients_mod, "build_author_client", lambda **kwargs: _NeverCalledClient()
+    )
+
+    EnvRoleClientFactory(_file_source()).clients_for(None)
+
+    assert seen == [REPO / ".env"]
+
+
+def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    seen: list[tuple[str, str]] = []
+
+    def _fake_build(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
+        seen.append((config.config_version, api_key))
+        return _NeverCalledClient()
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+
+    clients = EnvRoleClientFactory(_file_source()).clients_for(None)
+
+    assert isinstance(clients, RoleClients)
+    assert seen == [
+        (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
+        (role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+    ]
+
+
+def test_clients_for_names_the_missing_variable(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+        EnvRoleClientFactory(_file_source()).clients_for(None)
+
+
+def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    seen: list[str] = []
+
+    def _fake_build(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
+        seen.append(config.config_version)
+        return _NeverCalledClient()
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+
+    bundle = SplitPromptBundle(
+        schema_version="split-prompt-bundle-v1",
+        revision="test-bundle",
+        dialogue=PromptRoleDefinition(
+            prompt_version="p",
+            response_schema_version="s",
+            model_config_revision="dialogue-gemini-3-6-flash-low-v1",
+            contract="",
+        ),
+        assessment=AssessmentPromptDefinition(
+            prompt_version="p",
+            response_schema_version="s",
+            model_config_revision="assessor-gemini-3-6-flash-medium-v1",
+            contract="",
+            relationship_rule_set_version="r",
+        ),
+        final_dialogue=FinalPromptDefinition(
+            prompt_version="p",
+            response_schema_version="s",
+            model_config_revision="final-dialogue-gemini-3-6-flash-low-v1",
+            contract="",
+            response_focus=None,
+            response_contexts=(),
+        ),
+        beat_instructions=(),
+        writer_register="v2",
+        assessor_vocabulary="v2",
+        source_digest="d",
+    )
+
+    clients = EnvRoleClientFactory(_file_source()).clients_for(bundle)
+
+    assert isinstance(clients, RoleClients)
+    assert seen == [
+        "dialogue-gemini-3-6-flash-low-v1",
+        "assessor-gemini-3-6-flash-medium-v1",
+        "final-dialogue-gemini-3-6-flash-low-v1",
+    ]
+

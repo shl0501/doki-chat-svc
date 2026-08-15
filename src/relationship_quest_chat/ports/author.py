@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage
 
 
@@ -51,3 +52,17 @@ class StreamingStructuredAuthorClient(Protocol):
         request: StructuredAuthorRequest,
         on_text_delta: Callable[[str], None],
     ) -> StructuredAuthorCompletion: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RoleClients:
+    """The three independent split-role provider clients for one run."""
+
+    dialogue: StructuredAuthorClient
+    assessor: StructuredAuthorClient
+    final: StructuredAuthorClient
+
+
+@runtime_checkable
+class RoleClientFactory(Protocol):
+    def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients: ...
