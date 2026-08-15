@@ -62,3 +62,14 @@ def test_worker_pins_reject_empty_content_revisions():
         worker._content_source = source
         with pytest.raises((RuntimeUseCaseError, ValueError), match="content pin"):
             worker._pins(_Empty())
+
+
+def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
+    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    source = FileContentSource(DATA)
+    payload, digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest = parse_quest("han-seoyun-quest-v1", payload, digest)
+
+    monkeypatch.setattr(store._handle, "quest_with_release", lambda _cid: (quest, None))
+    body = store.character_catalog("han-seoyun")
+    assert body["chapters"] == []

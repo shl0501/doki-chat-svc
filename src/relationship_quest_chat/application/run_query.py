@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_support import (
     DEFAULT_POC_USER_ID,
@@ -9,7 +10,6 @@ from relationship_quest_chat.application.run_support import (
     _axes,
     _generation_payload,
 )
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 
 
@@ -63,11 +63,11 @@ class RunQuery:
         axes = _axes(snap.state)
         baseline = prev_axes if prev_axes is not None else rec.prev_axes
         deltas = {k: axes[k] - baseline.get(k, axes[k]) for k in axes}
-        spec = (
-            rec.chapter_content.definition.display
-            if rec.chapter_content is not None
-            else chapter_module(rec.chapter_id)
-        )
+        if rec.chapter_content is None:
+            raise RuntimeUseCaseError(
+                f"run {rec.run_id} is missing chapter definition content for display"
+            )
+        display = rec.chapter_content.definition.display
         settlement = None
         evaluation: dict[str, Any]
         unlocked = None
@@ -137,8 +137,8 @@ class RunQuery:
             "chapterId": rec.chapter_id,
             "chapter": {
                 "status": snap.status.value,
-                "title": spec.title,
-                "goalSummary": spec.goal_summary,
+                "title": display.title,
+                "goalSummary": display.goal_summary,
                 "entryStage": snap.contract.entry_stage.value,
                 "turnLimit": maximum,
             },
