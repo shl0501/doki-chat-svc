@@ -10,6 +10,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
+from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.run_support import (
+    DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+    FINAL_BARRIER_POLL_SECONDS,
+    history_from_turns,
+)
 from relationship_quest_chat.application.split_runtime import (
     SplitChapterRuntime,
     SplitChapterSnapshot,
@@ -25,14 +33,6 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, segment_dialogue
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
-from relationship_quest_chat.poc_api.service import (
-    DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
-    FINAL_BARRIER_POLL_SECONDS,
-    PocFinalBarrierTimeout,
-    _history_from_turns,
-    pass_archive_of,
-)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import PersistedRun, SplitRunRepository
 
@@ -80,7 +80,7 @@ class PipelineTextGenerator:
     def __init__(
         self,
         repository: SplitRunRepository,
-        pipeline_factory: PocPipelineFactory,
+        pipeline_factory: PipelineFactory,
         content_source: ContentDefinitionSource,
         *,
         barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -123,7 +123,7 @@ class PipelineTextGenerator:
                 chapter_id=snapshot.contract.chapter_id,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
-                history=_history_from_turns(snapshot.dialogue_turns),
+                history=history_from_turns(snapshot.dialogue_turns),
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
                 user_display_name=self._pipeline_factory.user_display_name,
@@ -192,7 +192,7 @@ class PipelineTextGenerator:
                 return persisted
             now = time.monotonic()
             if now >= deadline:
-                raise PocFinalBarrierTimeout(
+                raise AssessmentBarrierTimeout(
                     run_id=persisted.run_id,
                     cutoff_turn=cutoff,
                     assessed_through_turn=persisted.snapshot.assessed_through_turn,

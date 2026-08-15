@@ -1,0 +1,208 @@
+"""Typed use-case exceptions map through one HTTP table.
+
+Route handlers no longer translate KeyError/ValueError themselves. The table in
+`poc_api/http_errors.py` is the contract.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout,
+    BadRequest,
+    CharacterNotFound,
+    GenerationFailure,
+    RunNotFound,
+)
+from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.poc_api.http_errors import HTTP_EXCEPTION_TABLE
+from relationship_quest_chat.poc_api.service import DEFAULT_POC_USER_ID
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+
+_FORBIDDEN_ROUTE_EXCEPTIONS = {
+    "KeyError",
+    "ValueError",
+    "PermissionError",
+    "RuntimeError",
+    "GenerationInProgress",
+    "PocFinalBarrierTimeout",
+    "PocGenerationFailure",
+    "ConcurrentRunUpdate",
+    "ContentSourceError",
+}
+
+
+class _RaisingStore:
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+
+    def create(self, **kwargs):
+        raise self.exc
+
+    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID):
+        raise self.exc
+
+    def accept_message(self, run_id: str, user_message: str, **kwargs):
+        raise self.exc
+
+    def finalize(self, run_id: str, **kwargs):
+        raise self.exc
+
+    def character_catalog(self, character_id: str):
+        raise self.exc
+
+    def character_journey(self, character_id: str, *, user_id: str):
+        raise self.exc
+
+    def resume_or_create_session(self, *args, **kwargs):
+        raise self.exc
+
+
+def _client(monkeypatch, exc: BaseException) -> TestClient:
+    monkeypatch.setattr(app_module, "_store", _RaisingStore(exc))
+    return TestClient(app_module.app, raise_server_exceptions=False)
+
+
+def _is_route_decorator(node: ast.expr) -> bool:
+    call = node
+    if isinstance(call, ast.Call):
+        call = call.func
+    if isinstance(call, ast.Attribute):
+        return call.attr in {"get", "post", "put", "patch", "delete"}
+    return False
+
+
+def _except_type_names(handler: ast.ExceptHandler) -> set[str]:
+    if handler.type is None:
+        return {"Exception"}
+    names: set[str] = set()
+
+    def collect(expr: ast.expr) -> None:
+        if isinstance(expr, ast.Name):
+            names.add(expr.id)
+        elif isinstance(expr, ast.Attribute):
+            names.add(expr.attr)
+        elif isinstance(expr, ast.Tuple):
+            for item in expr.elts:
+                collect(item)
+
+    collect(handler.type)
+    return names
+
+
+def test_http_table_does_not_map_ambiguous_builtins() -> None:
+    mapped = {exc_type for exc_type, _mapping in HTTP_EXCEPTION_TABLE}
+    assert KeyError not in mapped
+    assert ValueError not in mapped
+    assert RuntimeError not in mapped
+    assert PermissionError not in mapped
+
+
+def test_http_routes_do_not_translate_use_case_exceptions() -> None:
+    tree = ast.parse((SRC / "poc_api" / "app.py").read_text())
+    leaked: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not any(_is_route_decorator(decorator) for decorator in node.decorator_list):
+            continue
+        if node.name == "ready":
+            continue
+        for child in ast.walk(node):
+            if not isinstance(child, ast.ExceptHandler):
+                continue
+            overlap = _except_type_names(child) & _FORBIDDEN_ROUTE_EXCEPTIONS
+            leaked.extend(f"{node.name}:{name}" for name in sorted(overlap))
+    assert leaked == []
+
+
+def test_character_not_found_is_not_run_not_found(monkeypatch) -> None:
+    missing_character = _client(monkeypatch, CharacterNotFound("unknown characterId: ghost"))
+    catalog = missing_character.get("/v1/characters/ghost")
+    journey = missing_character.get("/v1/me/characters/ghost/journey")
+    create = missing_character.post(
+        "/v1/runs",
+        json={"characterId": "ghost", "chapterId": "FIRST_MEETING_CAFE"},
+    )
+
+    assert catalog.status_code == journey.status_code == create.status_code == 404
+    assert catalog.json()["detail"]["error"]["code"] == "CHARACTER_NOT_FOUND"
+    assert "unknown characterId" in catalog.json()["detail"]["error"]["message"]
+    assert journey.json()["detail"]["error"]["message"] == "character not found"
+
+    missing_run = _client(monkeypatch, RunNotFound("run_x"))
+    gotten = missing_run.get("/v1/runs/run_x")
+    sent = missing_run.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": "hi", "clientMessageId": "cmid-1"},
+    )
+
+    assert gotten.status_code == sent.status_code == 404
+    assert gotten.json()["detail"]["error"] == {
+        "code": "RUN_NOT_FOUND",
+        "message": "session not found",
+        "retryable": False,
+        "runId": "run_x",
+    }
+    assert sent.json()["detail"]["error"]["turnUnchanged"] is True
+    assert "turnUnchanged" not in gotten.json()["detail"]["error"]
+
+
+def test_generation_failure_and_barrier_keep_stage_envelopes(monkeypatch) -> None:
+    generation = _client(
+        monkeypatch, GenerationFailure(stage="DIALOGUE", turn_unchanged=True)
+    ).post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": "hi", "clientMessageId": "cmid-2"},
+    )
+    barrier = _client(
+        monkeypatch,
+        AssessmentBarrierTimeout(
+            run_id="run_x",
+            cutoff_turn=3,
+            assessed_through_turn=1,
+            waited_seconds=10.0,
+            turn_unchanged=False,
+        ),
+    ).post(
+        "/v1/runs/run_x/finalize",
+        json={"clientActionId": "action-1"},
+    )
+
+    assert generation.status_code == 502
+    assert generation.json()["detail"]["error"] == {
+        "code": "GENERATION_FAILED",
+        "stage": "DIALOGUE",
+        "retryable": True,
+        "turnUnchanged": True,
+    }
+    assert barrier.status_code == 503
+    assert barrier.json()["detail"]["error"] == {
+        "code": "FINAL_BARRIER_TIMEOUT",
+        "retryable": True,
+        "turnUnchanged": False,
+    }
+
+
+def test_bad_request_is_not_runtime_error(monkeypatch) -> None:
+    client = _client(monkeypatch, BadRequest("chapter is not in this character's quest"))
+    response = client.post(
+        "/v1/runs",
+        json={"characterId": "han-seoyun", "chapterId": "NOT_A_CHAPTER"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_bare_key_error_is_not_silently_mapped(monkeypatch) -> None:
+    client = _client(monkeypatch, KeyError("run_x"))
+    response = client.get("/v1/runs/run_x")
+
+    assert response.status_code == 500
+    assert "RUN_NOT_FOUND" not in response.text

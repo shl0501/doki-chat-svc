@@ -42,6 +42,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from relationship_quest_chat.application.assessment_input import (
+    build_assessment_prompt_input,
+    pass_archive_of,
+)
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
@@ -59,11 +64,6 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_chapter_assets,
     resolve_quest,
     resolve_quest_chapter,
-)
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
-from relationship_quest_chat.poc_api.service import (
-    build_assessment_prompt_input,
-    pass_archive_of,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -130,7 +130,7 @@ class AssessmentWorker:
         self,
         *,
         repository: SplitRunRepository,
-        pipeline_factory: PocPipelineFactory,
+        pipeline_factory: PipelineFactory,
         content_source: ContentDefinitionSource,
         # B008 is a false positive for a frozen dataclass: the default is an immutable
         # value, not per-call mutable state, and every worker shares it harmlessly.

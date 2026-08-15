@@ -1,0 +1,506 @@
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from typing import Any
+
+from relationship_quest_chat.application.errors import BadRequest
+from relationship_quest_chat.application.pipeline import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+)
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
+from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
+from relationship_quest_chat.domain.chapter.module_registry import (
+    CHAPTER_OPENING_LINE,
+    UnknownChapterModule,
+    chapter_module,
+)
+from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
+from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.content.resolvers import ResolvedChapterContent
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.split import _r5_prompt_version_for
+from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
+
+# Final-proposal assessment barrier (spec §6). Only enqueue mode ever waits: inline
+# mode has already projected every turn by the time a proposal is routed.
+DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS: float = 10.0
+FINAL_BARRIER_POLL_SECONDS: float = 0.25
+
+# 한 quest session이 동시에 가질 수 있는 열린 run은 하나뿐이다 — 스키마의
+# `uq_chapter_runs_open` 부분 유니크 인덱스 술어와 같은 집합.
+OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
+
+# 계보가 이미 열린 run에 점유돼 있을 때의 단일 메시지. 저장소의 `OpenRunExists`는
+# SplitRepositoryError라 세션 경로에서 SessionCreateFailed(503)로 갈 수 있으므로,
+# 이 조건은 반드시 BadRequest(400)로 바꿔서 내보낸다.
+CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
+
+# 후속 챕터는 선행 PASS가 있을 때만 연다. carryover를 고르지 않은 「기억 없이
+# 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
+CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
+
+# The owner a request is attributed to when it carries no identity. The POC has no
+# gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
+# to this fixed local user and every store entry point defaults its `user_id` to it —
+# which is also what keeps every pre-identity call site (tests, scripts) working
+# unchanged. Runs created before this task were stored under exactly this id.
+DEFAULT_POC_USER_ID = "local-dev-user"
+
+ASSESSMENT_MODE_INLINE = "inline"
+ASSESSMENT_MODE_ENQUEUE = "enqueue"
+
+# The POC's fixed r5 wire: `PipelineFactory` compiles every prompt with
+# `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
+# The two knobs are handed to the compiler's own version resolver below rather than
+# re-typing the resulting names here — a run's stored pin cannot drift from the wire
+# that actually compiled its prompts.
+POC_WRITER_REGISTER = "v2"
+POC_ASSESSOR_VOCABULARY = "v2"
+
+# quest-v1 compatibility defaults. quest-v2 takes all three revisions from its pinned
+# split prompt bundle.
+POC_MODEL_CONFIGS: dict[str, str] = {
+    "dialogue": DIALOGUE_MODEL_CONFIG_VERSION,
+    "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
+    "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+}
+
+
+def history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
+    """Committed dialogue turns as an alternating user/character `ChatMessage`
+    tuple — the same shape `evaluation/split_chapter_live.py`'s turn loop builds
+    for `DialoguePromptInput.history`/`AssessmentPromptInput.history`."""
+
+    messages: list[ChatMessage] = []
+    for turn in turns:
+        messages.append(ChatMessage(ChatRole.USER, turn.user_message))
+        messages.append(ChatMessage(ChatRole.ASSISTANT, turn.character_dialogue))
+    return tuple(messages)
+
+
+@dataclass(frozen=True, slots=True)
+class PendingAssessment:
+    """A committed dialogue turn whose assessment call failed and still needs a
+    retry — consumed and cleared on the run's next `send_message`."""
+
+    turn_no: int
+    user_message: str
+    character_dialogue: str
+
+
+@dataclass
+class RunRecord:
+    """A process-local handle over one persisted run.
+
+    Everything here is either rebuilt from `character_id`/`chapter_id` (pipeline,
+    persona), reconstructed from the repository (snapshot, lineage archives), or
+    deliberately not persisted (`prev_axes`). Losing the whole dict costs nothing but
+    a rebuild — `_record` re-creates any entry from `repository.load_run`.
+    """
+
+    run_id: str
+    character_id: str
+    chapter_id: str
+    quest_session_id: str
+    # Authoritative copy lives in the repository; this field is the value loaded for
+    # the current request, advanced in step with each successful port write.
+    snapshot: SplitChapterSnapshot
+    # Required (no default) so every construction site — app and test — states its
+    # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
+    # `pipeline=None` since they never reach `send_message`.
+    pipeline: SplitModelPipeline | None
+    persona: PersonaSpecV5
+    meeting_context: MeetingContext | None
+    # The run's owner, as persisted in `chapter_runs.user_id`. Held here so the
+    # process-local cache can be filtered by owner too — `_record`'s fallback and
+    # `_records_for` both read `_runs` directly, and without this a second user could be
+    # handed a cached record the repository would have hidden. Defaulted (rather than
+    # required) for the same backward-compatibility reason the store's `user_id`
+    # parameters are: a hand-built bookkeeping record belongs to the local user.
+    user_id: str = DEFAULT_POC_USER_ID
+    prev_axes: dict[str, int] = field(default_factory=dict)
+    # Lineage (계보): the PASS archives of chapters this run's quest session already
+    # completed, and — once this run itself completes with PASS — its own archive.
+    # Neither is stored: both are pure projections of the runs' own transcripts
+    # (`build_successful_chapter_archive`), rebuilt when a record is rehydrated.
+    prior_archives: tuple[ChapterDialogueArchive, ...] = ()
+    pass_archive: ChapterDialogueArchive | None = None
+    carryover_from_run_id: str | None = None
+    # `chapter_runs.state_version` as of the last load/write — passed back as
+    # `expected_state_version` on the next transition (optimistic lock).
+    state_version: int = 0
+    # Present for quest-v2 runs. It carries only immutable resolved definitions and
+    # lets routing/final dialogue use the same pinned activity and prompt bundle.
+    chapter_content: ResolvedChapterContent | None = None
+    character_display_name: str | None = None
+
+    @property
+    def pending_final(self) -> bool:
+        """Whether a committed final proposal is still missing its character line.
+
+        Derived, not stored, and covers **both** ways the terminal turn can stop
+        halfway, because the proposal must never be resubmitted either way:
+
+        * settlement written, `generate_final_dialogue` failed — the common case;
+        * settlement NOT written, because `begin_final` and `record_settlement` are two
+          atomic writes and the second one failed. Without this, such a run has a
+          proposal but no settlement, is no longer ACTIVE, and every later message
+          answers `CHAPTER_NOT_ACTIVE` forever.
+
+        Either way the next `send_message` (with ANY message) resumes through
+        `_retry_final`, which settles first when the settlement is the missing piece.
+        Because this reads the persisted snapshot, a restarted process resumes too.
+        """
+
+        snapshot = self.snapshot
+        if snapshot is None:  # carryover-bookkeeping-only record
+            return False
+        return (
+            snapshot.status is ChapterStatus.RESOLVING
+            and snapshot.final_proposal is not None
+            and snapshot.final_character_dialogue is None
+        )
+
+    @property
+    def pending_no_proposal_settlement(self) -> bool:
+        """Whether an exhausted, proposal-less chapter is still missing its settlement.
+
+        The sibling of `pending_final` for the 15-turn path: `commit_turn` persists the
+        turn-limit `ACTIVE → RESOLVING` transition, and `record_settlement` is a second
+        write. If that second write fails, the run is RESOLVING with neither a proposal
+        nor a settlement — `pending_final` is False (it needs a proposal) and the run is
+        no longer ACTIVE, so without this every later message answers
+        `CHAPTER_NOT_ACTIVE` forever.
+
+        Recovery is deterministic: the no-proposal `settle` reads only committed state
+        (ledgers, cutoff = the exhausted turn budget) and sets COMPLETED directly — no
+        final dialogue is involved.
+        """
+
+        snapshot = self.snapshot
+        if snapshot is None:  # carryover-bookkeeping-only record
+            return False
+        return (
+            snapshot.status is ChapterStatus.RESOLVING
+            and snapshot.final_proposal is None
+            and snapshot.settlement is None
+        )
+
+
+def opening_line_for(chapter_id: str) -> str:
+    """Session-start greeting for a chapter.
+
+    Registered modules own their line; content-only chapterIds (no code module)
+    fall back to the shared ``CHAPTER_OPENING_LINE`` so create does not require
+    a registry entry.
+    """
+
+    try:
+        return chapter_module(chapter_id).opening_line
+    except UnknownChapterModule:
+        return CHAPTER_OPENING_LINE
+
+
+def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
+    """This run's predecessors plus its own PASS archive."""
+
+    if rec.pass_archive is None:
+        raise ValueError("carryover run is not a PASS run")
+    return (*rec.prior_archives, rec.pass_archive)
+
+
+def stored_dialogue(snapshot: SplitChapterSnapshot, turn_no: int) -> str | None:
+    """The character line committed for `turn_no`, normal turn or terminal turn.
+
+    The terminal turn is not in the snapshot's `dialogue_turns` — it is the proposal
+    plus the final line — so it is matched separately here. Its key is written by
+    `record_completion` rather than `commit_turn`, but the lookup is the same one.
+    """
+
+    for turn in snapshot.dialogue_turns:
+        if turn.turn_no == turn_no:
+            return turn.character_dialogue
+    if (
+        snapshot.final_proposal is not None
+        and snapshot.final_proposal.turn_no == turn_no
+        and snapshot.final_character_dialogue is not None
+    ):
+        return snapshot.final_character_dialogue
+    return None
+
+
+def archive_digest(archive: ChapterDialogueArchive) -> str:
+    """Identity of one carried-over archive for the pipeline cache key.
+
+    `run_id` alone already identifies the transcript (one run produces one archive);
+    the chapter id and message count make a stale key impossible to hide.
+    """
+
+    return f"{archive.run_id}:{archive.chapter_id}:{len(archive.messages)}"
+
+
+def prompt_version_pins(
+    contract: ChapterContract, bundle: SplitPromptBundle | None = None
+) -> dict[str, dict[str, str]]:
+    """The three prompt versions this run's generation will actually compile with.
+
+    Resolved through the compiler's own version resolver from the chapter's dialogue
+    policy id plus the POC's two fixed knobs, so the stored pin cannot name a wire the
+    POC does not run. The `hash` key the port allows is deliberately absent: compile-time
+    prompt hashes are observability work this task does not do.
+    """
+
+    if bundle is not None:
+        return {
+            "dialogue": {"version": bundle.dialogue.prompt_version},
+            "assessor": {"version": bundle.assessment.prompt_version},
+            "final": {"version": bundle.final_dialogue.prompt_version},
+        }
+    policy_id = contract.dialogue_policy_id
+    return {
+        "dialogue": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="dialogue", writer_register=POC_WRITER_REGISTER
+            )
+        },
+        "assessor": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="assessment", vocabulary=POC_ASSESSOR_VOCABULARY
+            )
+        },
+        "final": {
+            "version": _r5_prompt_version_for(
+                policy_id, kind="final", writer_register=POC_WRITER_REGISTER
+            )
+        },
+    }
+
+
+def model_config_pins(
+    chapter_content: ResolvedChapterContent | None,
+) -> dict[str, str]:
+    if chapter_content is None:
+        return dict(POC_MODEL_CONFIGS)
+    bundle = chapter_content.prompt_bundle
+    return {
+        "dialogue": bundle.dialogue.model_config_revision,
+        "assessor": bundle.assessment.model_config_revision,
+        "final": bundle.final_dialogue.model_config_revision,
+    }
+
+
+def generation_pins(
+    chapter_content: ResolvedChapterContent | None,
+) -> dict[str, dict[str, str | None]]:
+    if chapter_content is None:
+        return {}
+    bundle = chapter_content.prompt_bundle
+    return {
+        "dialogue": {
+            "prompt_version": bundle.dialogue.prompt_version,
+            "response_schema_version": bundle.dialogue.response_schema_version,
+            "validator_rule_set_version": None,
+            "model_config_slot": "dialogue_model_config",
+        },
+        "assessor": {
+            "prompt_version": bundle.assessment.prompt_version,
+            "response_schema_version": bundle.assessment.response_schema_version,
+            "validator_rule_set_version": bundle.assessment.relationship_rule_set_version,
+            "model_config_slot": "assessor_model_config",
+        },
+        "final": {
+            "prompt_version": bundle.final_dialogue.prompt_version,
+            "response_schema_version": bundle.final_dialogue.response_schema_version,
+            "validator_rule_set_version": None,
+            "model_config_slot": "final_model_config",
+        },
+    }
+
+
+def axes(state: RelationshipState) -> dict[str, int]:
+    return {
+        "familiarity": state.familiarity,
+        "trust": state.trust,
+        "comfort": state.comfort,
+        "attraction": state.attraction,
+    }
+
+
+def generation_payload(job: GenerationJob) -> dict[str, str]:
+    """Translate worker-internal states to the compact run DTO contract."""
+
+    return {
+        "generationJobId": job.job_id,
+        "status": public_generation_status(job.status),
+    }
+
+
+def session_run_id(
+    *, user_id: str, character_id: str, chapter_id: str, idempotency_key: str
+) -> str:
+    """Stable opaque aggregate id for a durable session-open command replay."""
+
+    material = "\x1f".join((user_id, character_id, chapter_id, idempotency_key))
+    return f"run_{hashlib.sha256(material.encode('utf-8')).hexdigest()[:24]}"
+
+
+def resolve_meeting_context(
+    chapter_id: str,
+    raw: str | None,
+    *,
+    authored_contexts: tuple[tuple[str, str], ...] | None = None,
+) -> MeetingContext | None:
+    """Keep a meeting-context fact only when this chapter authored one.
+
+    Authored `meetingContexts` (any first-meeting definition, including Wang) win.
+    The `FIRST_MEETING_CAFE` id is the legacy module-path fallback. Unspecified
+    first-meeting runs default to a chance encounter. Chapters with an empty
+    map (ch2/ch3) pass `None` through.
+    """
+
+    if authored_contexts is not None:
+        if not authored_contexts:
+            return None
+        if raw is None:
+            return MeetingContext.CHANCE_ENCOUNTER
+        if raw not in dict(authored_contexts):
+            raise BadRequest(f"unknown meetingContext: {raw}")
+        return MeetingContext(raw)
+    if chapter_id != "FIRST_MEETING_CAFE":
+        return None
+    if raw is None:
+        return MeetingContext.CHANCE_ENCOUNTER
+    try:
+        return MeetingContext(raw)
+    except ValueError as exc:
+        raise BadRequest(f"unknown meetingContext: {raw}") from exc
+
+
+def reaction(
+    prev: dict[str, int],
+    state: RelationshipState,
+    assessment: TurnAssessment,
+) -> dict[str, Any]:
+    current = axes(state)
+    total = sum(current[k] - prev.get(k, current[k]) for k in current)
+    if total > 0:
+        polarity = "POSITIVE"
+    elif total < 0:
+        polarity = "NEGATIVE"
+    else:
+        polarity = "NEUTRAL"
+    reasons = [i.reason_code for i in assessment.impacts]
+    return {
+        "polarity": polarity,
+        "label": f"이번 턴 변화 합 {total:+d}",
+        "reasonCodes": reasons,
+    }
+
+
+# quest-v1 compatibility copies of each chapter's evaluation response context.
+# quest-v2 reads these strings from its pinned split prompt bundle.
+#
+# Byte-verbatim copies of each chapter's own evaluation-runner response-context
+# source. `poc_api` runtime code must not import `relationship_quest_chat.evaluation.*`,
+# so these are duplicates, not re-exports — `tests/test_poc_live_generation.py`'s
+# `test_response_context_matches_evaluation_source_ch{1,2,3}` import each evaluation
+# original (in a test only) and assert byte-identical output, so the three cannot
+# silently drift.
+#
+# The three dicts are genuinely different, not one shared source split three ways:
+# ch1's `pass_act` is ACCEPT_WITH_CONDITION (no ACCEPT entry), while ch2 and ch3 both
+# use ACCEPT — but ch2 and ch3 still carry their own distinct wording, confirmed by
+# reading both evaluation modules directly (they are not the same dict reused).
+#
+# ch1 source: `evaluation.split_chapter_live._response_context`'s inline dict
+# (split_chapter_live.py:1065-1074).
+_CH1_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT_WITH_CONDITION: (
+        "제안은 반갑게 받아들이되 작품과 구체적인 일정은 함께 정하도록 선택권을 남긴다."
+    ),
+    ObjectiveAct.DEFER: (
+        "제안을 비난하지 않되 아직 이르다는 뜻을 분명히 하고 약속을 확정하지 않는다."
+    ),
+    ObjectiveAct.DECLINE: ("불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."),
+}
+
+# ch2 source: `evaluation.first_date_chapter_live._FIRST_DATE_RESPONSE_CONTEXTS`
+# (first_date_chapter_live.py:61-73).
+_CH2_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT: (
+        "서로의 마음이 같다는 것을 분명하고 따뜻하게 받아들이고, 과장된 선언 없이 더 "
+        "자주 보고 싶다는 뜻을 전한다."
+    ),
+    ObjectiveAct.DEFER: (
+        "확인 발화를 비난하지 않되 아직 서로를 더 알아가야 한다는 뜻을 분명히 하고 "
+        "관계를 확정하지 않는다."
+    ),
+    ObjectiveAct.DECLINE: (
+        "정중하지만 분명하게 마음이 같지 않다는 뜻을 전하고 관계 진전을 거절한다."
+    ),
+}
+
+# ch3 source: `evaluation.some_date_chapter_live._SOME_DATE_RESPONSE_CONTEXTS`
+# (some_date_chapter_live.py:53-65).
+_CH3_RESPONSE_CONTEXTS: dict[ObjectiveAct, str] = {
+    ObjectiveAct.ACCEPT: (
+        "고백을 분명하고 따뜻하게 받아들이고, 술기운이나 분위기 탓으로 돌리지 않은 채 "
+        "서로 연인이 되자는 뜻을 전한다."
+    ),
+    ObjectiveAct.DEFER: (
+        "고백을 비난하지 않되 지금 바로 관계를 확정하지 않고 더 천천히 확인하자는 뜻을 "
+        "분명히 전한다."
+    ),
+    ObjectiveAct.DECLINE: (
+        "정중하지만 분명하게 같은 마음이 아니라는 뜻을 전하고 연인 관계 진전을 거절한다."
+    ),
+}
+
+_RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
+    "FIRST_MEETING_CAFE": _CH1_RESPONSE_CONTEXTS,
+    "FIRST_DATE_MUSICAL": _CH2_RESPONSE_CONTEXTS,
+    "SOME_DATE_YAJANG": _CH3_RESPONSE_CONTEXTS,
+}
+
+
+def poc_response_context(
+    chapter_id: str,
+    settlement: FinalSettlementDecision,
+    chapter_content: ResolvedChapterContent | None = None,
+) -> str:
+    """Chapter-aware response-context resolver — dispatches to the chapter's own
+    verbatim-copied dict by `chapter_id`. A single ch1-only dict cannot serve every
+    chapter: ch2/ch3's `pass_act` is `ACCEPT`, which does not exist in ch1's
+    ACCEPT_WITH_CONDITION/DEFER/DECLINE dict and would `KeyError`."""
+    if chapter_content is not None:
+        assert settlement.required_character_act is not None
+        return chapter_content.prompt_bundle.final_dialogue.response_context_for(
+            settlement.required_character_act.value
+        )
+    return _RESPONSE_CONTEXTS_BY_CHAPTER[chapter_id][settlement.required_character_act]
+
+
+# Underscore aliases so moved method bodies keep the original local names.
+_history_from_turns = history_from_turns
+_stored_dialogue = stored_dialogue
+_archive_digest = archive_digest
+_prompt_version_pins = prompt_version_pins
+_model_config_pins = model_config_pins
+_generation_pins = generation_pins
+_axes = axes
+_generation_payload = generation_payload
+_session_run_id = session_run_id
+_resolve_meeting_context = resolve_meeting_context
+_reaction = reaction
+_poc_response_context = poc_response_context
+_lineage_chain = lineage_chain

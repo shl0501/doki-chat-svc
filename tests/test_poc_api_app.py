@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.application.errors import BadRequest, ProviderUnconfigured
 from relationship_quest_chat.poc_api import app as app_module
 from relationship_quest_chat.poc_api.service import (
     DEFAULT_POC_USER_ID,
@@ -46,7 +47,7 @@ class _StubStore:
         self.journey_calls: list[tuple[str, str]] = []
         self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: PocGenerationFailure | None = None
-        self.provider_unconfigured: RuntimeError | None = None
+        self.provider_unconfigured: ProviderUnconfigured | None = None
 
     def create(
         self,
@@ -80,7 +81,7 @@ class _StubStore:
         self.carryover_calls.append((character_id, chapter_id))
         self.user_ids.append(user_id)
         if chapter_id == "NOT_A_CHAPTER":
-            raise ValueError(f"unknown chapterId: {chapter_id}")
+            raise BadRequest(f"unknown chapterId: {chapter_id}")
         return {"chapterId": chapter_id, "options": [], "ineligible": []}
 
     def accept_message(
@@ -283,14 +284,11 @@ def test_carryover_options_passes_explicit_character_id(monkeypatch) -> None:
 
 
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
-    """`_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises a bare
-    `RuntimeError` naming the missing `apiKeyEnv` variable when it is unset.
-    `create_run` previously caught only `ValueError`, so that RuntimeError fell
-    through to FastAPI's unhandled-exception path (a bare 500 with no error
-    body). This pins the same `RuntimeError` -> 503 `PROVIDER_UNCONFIGURED`
-    mapping, offline, via a stub store whose `create()` raises it directly."""
+    """`_LazyPipelineFactory._ensure()` -> `EnvRoleClientFactory.clients_for()`
+    raises `ProviderUnconfigured` naming the missing `apiKeyEnv` variable when it
+    is unset. The HTTP table maps that type to 503 `PROVIDER_UNCONFIGURED`."""
     client, store = _client_with_stub_store(monkeypatch)
-    store.provider_unconfigured = RuntimeError(
+    store.provider_unconfigured = ProviderUnconfigured(
         "model config dialogue-gemini-3-6-flash-minimal-v1 requires environment "
         "variable GEMINI_API_KEY; copy .env.example to .env and set it"
     )

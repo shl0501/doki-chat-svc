@@ -12,6 +12,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
+from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
@@ -23,7 +24,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
-from relationship_quest_chat.poc_api.service import PocFinalBarrierTimeout
 from relationship_quest_chat.ports.split_run_repository import (
     ConcurrentRunUpdate,
     SplitRepositoryError,
@@ -90,7 +90,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(
         entrypoint,
-        "PocPipelineFactory",
+        "PipelineFactory",
         lambda *args, **kwargs: object(),
     )
     monkeypatch.setattr(
@@ -972,7 +972,7 @@ def test_pipeline_text_generator_times_out_without_pinning_the_beat() -> None:
     job = repository.generation_job_for_run("run_1")
     assert job is not None
 
-    with pytest.raises(PocFinalBarrierTimeout) as raised:
+    with pytest.raises(AssessmentBarrierTimeout) as raised:
         generator.generate(job)
 
     assert raised.value.turn_unchanged is True
