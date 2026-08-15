@@ -1,1 +1,1 @@
-"""Outbound internal HTTP clients. Inbound public routes stay in `poc_api`."""
+"""Outbound internal HTTP clients. Inbound routes live in `adapters.http`."""

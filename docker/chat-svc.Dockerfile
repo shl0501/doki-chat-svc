@@ -44,4 +44,4 @@ COPY --chown=10001:10001 data ./data
 
 USER 10001:10001
 EXPOSE 8010
-CMD ["relationship-quest-poc-api"]
+CMD ["relationship-quest-chat-api"]

@@ -6,6 +6,7 @@ import json
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.adapters.http.readiness import assert_ready
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     content_definitions,
     content_kinds,
@@ -14,7 +15,6 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     content_release_head,
     content_releases,
 )
-from relationship_quest_chat.poc_api.readiness import assert_ready
 
 
 def _hash(text: str) -> str:

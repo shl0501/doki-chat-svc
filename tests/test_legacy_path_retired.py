@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
 from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
@@ -24,7 +25,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipState,
 )
 from relationship_quest_chat.evaluation import cli as evaluation_cli
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.content_contracts import chapter_contract
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -185,7 +185,7 @@ def test_progression_accepts_wang_night_store_from_quest_array():
 
 PRODUCT = (
     "application",
-    "poc_api",
+    "adapters/http",
     "chat_worker",
     "chat_generation_worker",
 )

@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
 )
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import chapter_content, chapter_contract
 from tests.test_poc_live_generation import (

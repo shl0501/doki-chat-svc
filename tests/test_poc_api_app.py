@@ -1,4 +1,4 @@
-"""FastAPI route-contract tests for `poc_api.app` — Task 5's app-layer wiring:
+"""FastAPI route-contract tests for `adapters.http.app` — Task 5's app-layer wiring:
 `carryoverFromRunId` passthrough on `POST /v1/runs`, the new `GET
 /v1/carryover-options`, and the `PocGenerationFailure -> 502 GENERATION_FAILED`
 mapping (replacing the interim 400 mapping from Task 4).
@@ -16,12 +16,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.application.errors import BadRequest, ProviderUnconfigured
-from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.service import (
+from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http.service import (
     DEFAULT_POC_USER_ID,
     PocGenerationFailure,
 )
+from relationship_quest_chat.application.errors import BadRequest, ProviderUnconfigured
 
 
 class _StubStore:

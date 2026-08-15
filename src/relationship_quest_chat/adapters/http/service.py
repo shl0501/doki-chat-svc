@@ -1,7 +1,7 @@
 """POC chapter runs — HTTP-facing delegation shell over application services.
 
 `PocRunStore` keeps the public method signatures that `tests/test_poc_*` and
-`poc_api/app.py` already call. Bodies live in `application` use-case services.
+`adapters.http.app` already call. Bodies live in `application` use-case services.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.generation import PocPipelineFactory
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -42,11 +43,11 @@ from relationship_quest_chat.application.run_support import (
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+# adapters/http/service.py → repo root (one level deeper than the old poc_api/).
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 def default_content_source() -> ContentDefinitionSource:

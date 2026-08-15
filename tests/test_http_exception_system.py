@@ -1,7 +1,7 @@
 """Typed use-case exceptions map through one HTTP table.
 
 Route handlers no longer translate KeyError/ValueError themselves. The table in
-`poc_api/http_errors.py` is the contract.
+`adapters/http/http_errors.py` is the contract.
 """
 
 from __future__ import annotations
@@ -11,6 +11,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http.http_errors import HTTP_EXCEPTION_TABLE
+from relationship_quest_chat.adapters.http.service import DEFAULT_POC_USER_ID
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     BadRequest,
@@ -18,9 +21,6 @@ from relationship_quest_chat.application.errors import (
     GenerationFailure,
     RunNotFound,
 )
-from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.http_errors import HTTP_EXCEPTION_TABLE
-from relationship_quest_chat.poc_api.service import DEFAULT_POC_USER_ID
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
 
@@ -104,7 +104,7 @@ def test_http_table_does_not_map_ambiguous_builtins() -> None:
 
 
 def test_http_routes_do_not_translate_use_case_exceptions() -> None:
-    tree = ast.parse((SRC / "poc_api" / "app.py").read_text())
+    tree = ast.parse((SRC / "adapters" / "http" / "app.py").read_text())
     leaked: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

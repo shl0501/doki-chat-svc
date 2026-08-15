@@ -22,6 +22,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    DEFAULT_POC_USER_ID,
+    PocFinalBarrierTimeout,
+    PocRunStore,
+)
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -31,13 +38,6 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.service import (
-    ASSESSMENT_MODE_ENQUEUE,
-    DEFAULT_POC_USER_ID,
-    PocFinalBarrierTimeout,
-    PocRunStore,
-)
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
     ConflictingAssessment,

@@ -5,7 +5,7 @@
 ```bash
 # 터미널 1 — API (커널 + stub 대사, 포트 8010)
 cd ../..
-uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
+uv run uvicorn relationship_quest_chat.adapters.http.app:app --port 8010
 
 # 터미널 2 — Web
 cd apps/poc-web

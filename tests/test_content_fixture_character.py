@@ -15,13 +15,13 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.http.generation import PocPipelineFactory, PocRoleClients
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.resolvers import list_quests
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
-from relationship_quest_chat.poc_api.service import PocRunStore
 
 REPO = Path(__file__).resolve().parents[1]
 

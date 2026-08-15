@@ -1,5 +1,5 @@
+from relationship_quest_chat.adapters.http.service import PocRunStore, opening_line_for
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
-from relationship_quest_chat.poc_api.service import PocRunStore, opening_line_for
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 OPENING = {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}

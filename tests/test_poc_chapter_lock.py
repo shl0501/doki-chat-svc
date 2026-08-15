@@ -10,8 +10,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.service import CHAPTER_LOCKED, PocRunStore
+from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED, PocRunStore
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 

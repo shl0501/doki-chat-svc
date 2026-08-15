@@ -19,20 +19,20 @@ def _imported_modules(root: Path) -> set[str]:
     return found
 
 
-def test_workers_do_not_import_poc_api() -> None:
+def test_workers_do_not_import_http_adapter() -> None:
     imported = _imported_modules(SRC / "chat_worker") | _imported_modules(
         SRC / "chat_generation_worker"
     )
     leaked = {
         name
         for name in imported
-        if name == "relationship_quest_chat.poc_api"
-        or name.startswith("relationship_quest_chat.poc_api.")
+        if name == "relationship_quest_chat.adapters.http"
+        or name.startswith("relationship_quest_chat.adapters.http.")
     }
     assert leaked == set()
 
 
-def test_application_does_not_import_adapters_or_poc_api() -> None:
+def test_application_does_not_import_adapters() -> None:
     imported = _imported_modules(SRC / "application")
     leaked = {
         name
@@ -55,27 +55,32 @@ def test_domain_does_not_import_outer_layers() -> None:
     assert leaked == set()
 
 
-def test_storage_llm_content_do_not_import_poc_api() -> None:
+def test_driven_adapters_do_not_import_http_adapter() -> None:
     imported = set()
-    for name in ("storage", "llm", "content"):
+    for name in ("storage", "llm", "content", "internal"):
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {
         name
         for name in imported
-        if name == "relationship_quest_chat.poc_api"
-        or name.startswith("relationship_quest_chat.poc_api.")
+        if name == "relationship_quest_chat.adapters.http"
+        or name.startswith("relationship_quest_chat.adapters.http.")
     }
     assert leaked == set()
 
 
-def test_application_service_tests_do_not_import_poc_api() -> None:
+def test_application_service_tests_do_not_import_http_adapter() -> None:
     imported = _imported_modules(
         Path(__file__).resolve().parent / "test_application_services.py"
     )
     leaked = {
         name
         for name in imported
-        if name == "relationship_quest_chat.poc_api"
-        or name.startswith("relationship_quest_chat.poc_api.")
+        if name == "relationship_quest_chat.adapters.http"
+        or name.startswith("relationship_quest_chat.adapters.http.")
+        or name.startswith("relationship_quest_chat.poc_api")
     }
     assert leaked == set()
+
+
+def test_poc_api_package_is_gone() -> None:
+    assert not (SRC / "poc_api").exists()

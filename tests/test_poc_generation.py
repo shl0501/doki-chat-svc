@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http import generation
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.application.split_generation import (
@@ -35,7 +36,6 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation import cli as evaluation_cli
-from relationship_quest_chat.poc_api import generation
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 from tests.content_contracts import split_compiler
 

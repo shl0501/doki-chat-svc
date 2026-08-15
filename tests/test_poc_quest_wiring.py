@@ -14,6 +14,11 @@ from typing import Any
 import pytest
 
 from relationship_quest_chat.adapters.content import file_source
+from relationship_quest_chat.adapters.http import generation
+from relationship_quest_chat.adapters.http.service import (
+    PocRunStore,
+    default_content_source,
+)
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
@@ -29,8 +34,6 @@ from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegist
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.poc_api import generation
-from relationship_quest_chat.poc_api.service import PocRunStore
 from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,
     UnknownContentRevision,
@@ -110,6 +113,18 @@ def dict_source_from_data() -> DictContentSource:
 
 def _store(factory: ScriptedPipelineFactory, source: DictContentSource) -> PocRunStore:
     return PocRunStore(pipeline_factory=factory, content_source=source)
+
+
+def test_default_content_source_reads_git_data_tree() -> None:
+    """The HTTP adapter sits one directory deeper than the old `poc_api` package.
+
+    `Path(__file__).parents[3]` now resolves to `src/`, which has no `data/quests`.
+    A wrong parent count shows up as `CharacterNotFound: han-seoyun` in every
+    store that uses the default file source.
+    """
+
+    keys = {key for key, _revision in default_content_source().list_pointers("quest")}
+    assert {"han-seoyun", "wang-dagyeong"} <= keys
 
 
 def test_create_pins_every_resolved_content_revision() -> None:

@@ -94,13 +94,13 @@ class _ReleaseBoundRepository:
         return getattr(self._inner, name)
 
     def create_run(self, new_run: NewRun, *, initial_snapshot) -> None:
+        from relationship_quest_chat.adapters.http.service import (
+            _generation_pins,
+            _model_config_pins,
+        )
         from relationship_quest_chat.domain.content.resolvers import (
             resolve_quest,
             resolve_quest_chapter,
-        )
-        from relationship_quest_chat.poc_api.service import (
-            _generation_pins,
-            _model_config_pins,
         )
 
         quest = resolve_quest(self.content_source, "han-seoyun-quest-v2")

@@ -1,4 +1,4 @@
-from relationship_quest_chat.poc_api.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

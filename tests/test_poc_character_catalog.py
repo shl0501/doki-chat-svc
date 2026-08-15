@@ -10,8 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 REPO = Path(__file__).resolve().parents[1]
@@ -92,9 +92,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from relationship_quest_chat.adapters.content.pg_source import (  # noqa: E402
     PostgresContentSource,
 )
+from relationship_quest_chat.adapters.http import app as app_module  # noqa: E402
+from relationship_quest_chat.adapters.http.app import _LazyPipelineFactory  # noqa: E402
 from relationship_quest_chat.application.errors import CharacterNotFound  # noqa: E402
-from relationship_quest_chat.poc_api import app as app_module  # noqa: E402
-from relationship_quest_chat.poc_api.app import _LazyPipelineFactory  # noqa: E402
 from relationship_quest_chat.ports.content_registry import (  # noqa: E402
     UnknownContentPointer,
 )

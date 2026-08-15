@@ -14,7 +14,7 @@ def main() -> None:
     settings.validate_api()
 
     uvicorn.run(
-        "relationship_quest_chat.poc_api.app:app",
+        "relationship_quest_chat.adapters.http.app:app",
         host=settings.api_host,
         port=settings.api_port,
         reload=False,

@@ -8,10 +8,10 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
-from relationship_quest_chat.poc_api import app as app_module
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

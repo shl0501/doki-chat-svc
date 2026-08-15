@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (

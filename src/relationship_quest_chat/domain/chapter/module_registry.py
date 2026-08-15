@@ -39,7 +39,7 @@ CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
 class UnknownChapterModule(ValueError):
     """등록되지 않은 chapterId를 조회했을 때.
 
-    `ValueError`를 상속하는 것은 호환 요구다 — `poc_api/service.py`의 unknown chapterId
+    `ValueError`를 상속하는 것은 호환 요구다 — journey/create의 unknown chapterId
     경로와 `_resolve_carryover`가 `ValueError`로 잡는다.
     """
 

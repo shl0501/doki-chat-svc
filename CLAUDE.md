@@ -61,7 +61,7 @@
 bundle·챕터 자산 본문·모델 설정은 `content_definitions`(불변 revision 본문)와
 `content_pointers`(현재 서빙본)에서 온다. `RQC_DATABASE_URL`이 없으면 POC는 의도적으로
 파일 adapter(`FileContentSource`, git `data/` 트리를 직접 읽음)로 폴백한다 —
-`poc_api/app.py`의 `default_content_source()` 분기가 그 지점이고, 무DB 로컬 개발과 기본
+`adapters/http/app.py`의 `default_content_source()` 분기가 그 지점이고, 무DB 로컬 개발과 기본
 테스트 스위트가 실제로 이 경로를 탄다.
 
 제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
@@ -275,7 +275,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `src/relationship_quest_chat/chat_worker/__main__.py`
   - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와 `relationship-quest-chat-worker`
     엔트리포인트(`--once`, SIGTERM graceful)
-- `src/relationship_quest_chat/poc_api/service.py`
+- `src/relationship_quest_chat/adapters/http/service.py`
   - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
@@ -298,8 +298,8 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `migrations/versions/0002_content_definitions.py`
   - 콘텐츠 테이블 2개(**chat metadata와 분리된 별도 MetaData** — 0001의 `create_all`이
     건드리지 않는다)와 `chapter_runs.content_revisions` nullable 컬럼
-- `src/relationship_quest_chat/poc_api/service.py`의 `list_characters()`,
-  `src/relationship_quest_chat/poc_api/app.py`의 `GET /v1/characters`,
+- `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
+  `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
   - 카탈로그 API와 그 프론트 소비자. `apps/poc-web/src/config/catalog.ts`의 하드코딩
     카탈로그는 삭제됐고, 캐릭터·챕터 목록·문구·`kernelReady`는 전부 서버에서 온다

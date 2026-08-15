@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import uuid
 
-from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.poc_api.service import (
+from relationship_quest_chat.adapters.http.service import (
     DEFAULT_POC_USER_ID,
     PocRunStore,
     RunRecord,
 )
+from relationship_quest_chat.domain.relationship.models import Stage
 from tests.test_poc_generation import make_pass_archive
 
 _RESULTING_STAGE = {

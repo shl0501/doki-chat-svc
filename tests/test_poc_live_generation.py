@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -45,7 +46,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from relationship_quest_chat.poc_api.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
@@ -1068,10 +1068,10 @@ def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> No
     """`_poc_response_context("FIRST_MEETING_CAFE", ...)` must be byte-identical to
     `evaluation.split_chapter_live._response_context` — the evaluation module is
     imported here, in a test, only; `poc_api` runtime code must never import it."""
+    from relationship_quest_chat.adapters.http.service import _poc_response_context
     from relationship_quest_chat.evaluation.split_chapter_live import (
         _response_context as ch1_evaluation_response_context,
     )
-    from relationship_quest_chat.poc_api.service import _poc_response_context
 
     settlement = _fake_settlement(act)
 
@@ -1090,10 +1090,10 @@ def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> No
     (`evaluation/first_date_chapter_live.py:61-73`), keyed ACCEPT/DEFER/DECLINE — not
     ch1's ACCEPT_WITH_CONDITION/DEFER/DECLINE dict, which has no ACCEPT entry even
     though ACCEPT is ch2's `pass_act` (`domain/chapter/contract.py:154`)."""
+    from relationship_quest_chat.adapters.http.service import _poc_response_context
     from relationship_quest_chat.evaluation.first_date_chapter_live import (
         _FIRST_DATE_RESPONSE_CONTEXTS,
     )
-    from relationship_quest_chat.poc_api.service import _poc_response_context
 
     settlement = _fake_settlement(act)
 
@@ -1112,10 +1112,10 @@ def test_response_context_matches_evaluation_source_ch3(act: ObjectiveAct) -> No
     (`evaluation/some_date_chapter_live.py:53-65`) — ch3 does NOT share ch2's dict;
     it has its own genuine (differently worded) source, confirmed by reading both
     modules directly."""
+    from relationship_quest_chat.adapters.http.service import _poc_response_context
     from relationship_quest_chat.evaluation.some_date_chapter_live import (
         _SOME_DATE_RESPONSE_CONTEXTS,
     )
-    from relationship_quest_chat.poc_api.service import _poc_response_context
 
     settlement = _fake_settlement(act)
 

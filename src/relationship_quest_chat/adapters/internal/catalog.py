@@ -1,6 +1,6 @@
 """Catalog of chat-svc outbound internal HTTP calls.
 
-Inbound Platform→chat routes live in `poc_api/app.py` and
+Inbound Platform→chat routes live in `adapters/http/app.py` and
 `docs/deployment/chat-svc-internal-api.md`. This module is the matching table
 for chat→other services. Clients must take `path` from here, not hardcode it.
 """

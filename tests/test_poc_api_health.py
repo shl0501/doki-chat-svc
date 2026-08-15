@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.poc_api import app as app_module
+from relationship_quest_chat.adapters.http import app as app_module
 
 
 def test_live_is_process_only_and_health_is_a_deprecated_alias(monkeypatch) -> None:

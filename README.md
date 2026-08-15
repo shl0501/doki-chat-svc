@@ -37,7 +37,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 |---|---|---|
 | migrate | `alembic upgrade head` | DDL만. 지금 head는 `0010_opening_dialogue` |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
-| API | `relationship-quest-poc-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
+| API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-chat-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 스트림 → 문장 TTS → 턴 media → durable events |
 
@@ -248,7 +248,7 @@ uv run relationship-quest-content verify
 ```bash
 export RQC_ASSESSMENT_MODE=enqueue
 export RQC_AUTH_MODE=local
-uv run relationship-quest-poc-api
+uv run relationship-quest-chat-api
 uv run relationship-quest-chat-worker
 uv run relationship-quest-generation-worker
 ```

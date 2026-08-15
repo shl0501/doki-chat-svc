@@ -1,7 +1,7 @@
 """FastAPI entry for Frontend Pipeline POC.
 
 Run:
-  uv run uvicorn relationship_quest_chat.poc_api.app:app --port 8010
+  uv run uvicorn relationship_quest_chat.adapters.http.app:app --port 8010
 
 Persistence is chosen by `RQC_DATABASE_URL`:
 
@@ -32,6 +32,19 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.http.http_errors import (
+    LastEventIdInvalid,
+    error_response,
+    http_exception,
+    register_exception_handlers,
+)
+from relationship_quest_chat.adapters.http.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    ASSESSMENT_MODE_INLINE,
+    DEFAULT_POC_USER_ID,
+    PocRunStore,
+    default_content_source,
+)
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
@@ -44,19 +57,6 @@ from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
     public_generation_status,
-)
-from relationship_quest_chat.poc_api.http_errors import (
-    LastEventIdInvalid,
-    error_response,
-    http_exception,
-    register_exception_handlers,
-)
-from relationship_quest_chat.poc_api.service import (
-    ASSESSMENT_MODE_ENQUEUE,
-    ASSESSMENT_MODE_INLINE,
-    DEFAULT_POC_USER_ID,
-    PocRunStore,
-    default_content_source,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -103,7 +103,7 @@ class _LazyPipelineFactory:
     construction — and therefore its provider-key `.env` access via
     `EnvRoleClientFactory.clients_for` (§9.6) — until the store's first actual use.
 
-    `import relationship_quest_chat.poc_api.app` must not touch the environment
+    `import relationship_quest_chat.adapters.http.app` must not touch the environment
     (global POC constraint); a plain `PocRunStore(pipeline_factory=
     PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source))`
     at module scope would build the real factory eagerly at import time, which is
@@ -329,7 +329,7 @@ def _assert_ready() -> None:
     engine = _database_engine()
     if engine is None:
         raise RuntimeError("database repository is not configured")
-    from relationship_quest_chat.poc_api.readiness import assert_ready
+    from relationship_quest_chat.adapters.http.readiness import assert_ready
 
     assert_ready(engine)
 

@@ -6,12 +6,12 @@ import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.publish import publish
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.conftest import truncate_content_tables
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 

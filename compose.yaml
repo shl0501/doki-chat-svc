@@ -121,7 +121,7 @@ services:
 
   chat-api:
     <<: [*chat-image, *chat-hardening, *runtime-box]
-    command: ["relationship-quest-poc-api"]
+    command: ["relationship-quest-chat-api"]
     environment: *runtime-environment
     expose: ["8010"]
     restart: unless-stopped

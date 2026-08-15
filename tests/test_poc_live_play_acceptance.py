@@ -30,10 +30,10 @@ import json
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.generation import PocPipelineFactory, PocRoleClients
+from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory, PocRoleClients
-from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.chapter_unlock import seed_chapter_unlock
 
 REPO = Path(__file__).resolve().parents[1]

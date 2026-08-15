@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.http.service import PocRunStore, RunRecord
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
-from relationship_quest_chat.poc_api.service import PocRunStore, RunRecord
 from tests.test_poc_generation import make_pass_archive
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
