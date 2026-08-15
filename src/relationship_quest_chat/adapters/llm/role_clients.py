@@ -10,7 +10,11 @@ from dotenv import load_dotenv
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.ports.author import RoleClients, StructuredAuthorClient
+from relationship_quest_chat.ports.author import (
+    ProviderUnconfigured,
+    RoleClients,
+    StructuredAuthorClient,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 # adapters/llm/role_clients.py → repo root (one level deeper than application/pipeline.py).
@@ -63,7 +67,7 @@ def _role_client(source: ContentDefinitionSource, config_version: str) -> Struct
     config = resolve_model_config(source, config_version)
     api_key = os.environ.get(config.api_key_env)
     if not api_key:
-        raise RuntimeError(
+        raise ProviderUnconfigured(
             f"model config {config.config_version} requires environment variable "
             f"{config.api_key_env}; copy .env.example to .env and set it"
         )

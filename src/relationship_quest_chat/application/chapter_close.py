@@ -6,7 +6,12 @@ from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.collaborators import TurnRecovery
-from relationship_quest_chat.application.errors import AssessmentBarrierTimeout, GenerationFailure
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout,
+    ChapterNotActive,
+    GenerationFailure,
+    RuntimeUseCaseError,
+)
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
@@ -62,7 +67,7 @@ class ChapterClose:
 
         action_id = client_action_id.strip()
         if not action_id:
-            raise ValueError("clientActionId must not be empty")
+            raise RuntimeUseCaseError("clientActionId must not be empty")
         rec = self._handle.require(run_id, user_id=user_id)
         job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None and job.status in _ACTIVE_GENERATION_STATUSES:
@@ -82,7 +87,7 @@ class ChapterClose:
 
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
-            raise PermissionError("CHAPTER_NOT_ACTIVE")
+            raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
         assert rec.pipeline is not None
         activity_display_name = (
             rec.chapter_content.activity.display_name
@@ -134,7 +139,7 @@ class ChapterClose:
         except SplitRuntimeViolation as exc:
             # Both runtime steps run before either is written, so a violation in
             # `settle` leaves the run exactly as it was — no half-committed proposal.
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         # Persist the RESOLVING+settled state now: if final dialogue generation
         # below fails, the retry must resume from here (proposal already
         # committed) rather than re-running `begin_final_proposal`.
@@ -187,7 +192,7 @@ class ChapterClose:
                 before, user_message=message, evidence=evidence
             )
         except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         rec.state_version = self._handle._repository.begin_final(
             rec.run_id,
             expected_state_version=rec.state_version,
@@ -288,7 +293,7 @@ class ChapterClose:
         try:
             settled = self._handle._runtime.settle(before)
         except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         rec.state_version = self._handle._repository.record_settlement(
             rec.run_id,
             expected_state_version=rec.state_version,
@@ -350,7 +355,7 @@ class ChapterClose:
                     snap, final_character_dialogue=generated_final.dialogue
                 )
             except SplitRuntimeViolation as exc:
-                raise RuntimeError(str(exc)) from exc
+                raise RuntimeUseCaseError(str(exc)) from exc
         else:
             # HOLD without a character act (no proposal was ever present) — this
             # path is only reached via a proposal, so the settlement judge always

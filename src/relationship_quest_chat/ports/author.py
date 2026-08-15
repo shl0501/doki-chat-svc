@@ -12,6 +12,10 @@ class AuthorClientError(RuntimeError):
     """Provider-neutral failure raised by structured author adapters."""
 
 
+class ProviderUnconfigured(AuthorClientError):
+    """The process is missing the `apiKeyEnv` named by a model config."""
+
+
 @dataclass(frozen=True, slots=True)
 class StructuredAuthorRequest:
     messages: tuple[ChatMessage, ...]

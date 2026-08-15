@@ -8,6 +8,13 @@ from datetime import datetime
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.errors import (
+    BadCursor,
+    BadRequest,
+    ChapterNotAvailable,
+    PlaythroughNotFound,
+    SessionCreateFailed,
+)
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
@@ -108,7 +115,7 @@ class JourneyService:
                 character_id, chapter_id, carryover_from_run_id, user_id=user_id
             )
             if playthrough_id is not None and quest_session_id != playthrough_id:
-                raise ValueError("carryover run belongs to another playthrough")
+                raise BadRequest("carryover run belongs to another playthrough")
             creates_playthrough = False
         elif playthrough_id is not None:
             # A retry stays in the canonical playthrough without pretending that the
@@ -118,7 +125,7 @@ class JourneyService:
                 user_id=user_id, character_id=character_id
             )
             if active is None or active.playthrough_id != playthrough_id:
-                raise ValueError("active playthrough not found")
+                raise BadRequest("active playthrough not found")
             quest_session_id = playthrough_id
             prior_archives = self._passed_predecessor_archives(
                 playthrough_id=playthrough_id,
@@ -151,7 +158,7 @@ class JourneyService:
                 if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
                     character_id, chapter_id, user_id=user_id
                 ):
-                    raise ValueError(CHAPTER_LOCKED)
+                    raise BadRequest(CHAPTER_LOCKED)
                 quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
                 prior_archives = ()
                 creates_playthrough = True
@@ -207,9 +214,8 @@ class JourneyService:
             self._handle._repository.create_run(new_run, initial_snapshot=snapshot)
         except OpenRunExists as exc:
             # Defense in depth for the race between `_resolve_carryover`'s check and
-            # this insert: the storage error is a RuntimeError, which app.py maps to
-            # 503 PROVIDER_UNCONFIGURED. Losing this race must still read as 400.
-            raise ValueError(CARRYOVER_LINEAGE_OPEN) from exc
+            # this insert: a storage race must read as 400, not SessionCreateFailed.
+            raise BadRequest(CARRYOVER_LINEAGE_OPEN) from exc
         rec = RunRecord(
             run_id=run_id,
             user_id=user_id,
@@ -353,7 +359,7 @@ class JourneyService:
         """
 
         if not idempotency_key.strip():
-            raise ValueError("Idempotency-Key must not be empty")
+            raise BadRequest("Idempotency-Key must not be empty")
         quest = self._handle.quest(character_id)
         self._handle.binding(quest, chapter_id)
         requested_run_id = _session_run_id(
@@ -368,16 +374,16 @@ class JourneyService:
             pass
         else:
             if persisted.character_id != character_id or persisted.chapter_id != chapter_id:
-                raise ValueError("Idempotency-Key was used for another chapter session")
+                raise BadRequest("Idempotency-Key was used for another chapter session")
             return self._query.get(requested_run_id, user_id=user_id)
         journey = self.character_journey(character_id, user_id=user_id)
         card = next(item for item in journey["chapters"] if item["chapterId"] == chapter_id)
         if card["activeRunId"] is not None:
             return self._query.get(card["activeRunId"], user_id=user_id)
         if card["status"] == "LOCKED":
-            raise PermissionError(CHAPTER_LOCKED)
+            raise ChapterNotAvailable(CHAPTER_LOCKED)
         if card["status"] == "PASSED":
-            raise PermissionError("chapter has already been passed")
+            raise ChapterNotAvailable("chapter has already been passed")
 
         playthrough_id = (
             journey["playthroughId"]
@@ -399,7 +405,7 @@ class JourneyService:
                 None,
             )
             if open_elsewhere is not None:
-                raise PermissionError("another chapter session is already in progress")
+                raise ChapterNotAvailable("another chapter session is already in progress")
 
         predecessor_id = carryover_from_run_id
         if playthrough_id is not None and predecessor_id is None:
@@ -419,7 +425,7 @@ class JourneyService:
                 run_id=requested_run_id,
                 user_id=user_id,
             )
-        except (OpenRunExists, SplitRepositoryError, ValueError):
+        except (OpenRunExists, SplitRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter
             # now has an open run. All genuine validation errors retain their meaning.
             refreshed = self.character_journey(character_id, user_id=user_id)
@@ -428,6 +434,8 @@ class JourneyService:
             )
             if refreshed_card["activeRunId"] is not None:
                 return self._query.get(refreshed_card["activeRunId"], user_id=user_id)
+            if isinstance(exc, SplitRepositoryError) and not isinstance(exc, OpenRunExists):
+                raise SessionCreateFailed(str(exc)) from exc
             raise
 
     def _passed_predecessor_archives(
@@ -454,10 +462,10 @@ class JourneyService:
                 None,
             )
             if selected is None:
-                raise PermissionError(CHAPTER_LOCKED)
+                raise ChapterNotAvailable(CHAPTER_LOCKED)
             archive = pass_archive_of(selected.snapshot, playthrough_id)
             if archive is None:
-                raise RuntimeError("PASS run could not be archived")
+                raise SessionCreateFailed("PASS run could not be archived")
             archives.append(archive)
         return tuple(archives)
 
@@ -501,15 +509,15 @@ class JourneyService:
         quest = self._handle.quest(character_id)
         required = self._handle.binding(quest, chapter_id) and quest.predecessors(chapter_id)
         if not required:
-            raise ValueError("this chapter does not accept carryover")
+            raise BadRequest("this chapter does not accept carryover")
         rec = self._handle.record(from_run_id, user_id=user_id)
         if rec is None:
-            raise ValueError("carryover run not found")
+            raise BadRequest("carryover run not found")
         if rec.character_id != character_id:
-            raise ValueError("carryover run belongs to a different characterId")
+            raise BadRequest("carryover run belongs to a different characterId")
         chain = lineage_chain(rec)
         if tuple(a.chapter_id for a in chain) != required:
-            raise ValueError(
+            raise BadRequest(
                 "carryover chain does not satisfy required predecessors: "
                 f"expected={required}, actual={tuple(a.chapter_id for a in chain)}"
             )
@@ -518,7 +526,7 @@ class JourneyService:
         # user re-entered the chapter picker and started the same next chapter twice)
         # is a legitimate 400, not a storage accident — see `CARRYOVER_LINEAGE_OPEN`.
         if self._lineage_has_open_run(rec):
-            raise ValueError(CARRYOVER_LINEAGE_OPEN)
+            raise BadRequest(CARRYOVER_LINEAGE_OPEN)
         return rec.quest_session_id, chain
 
     def _has_eligible_carryover(
@@ -574,8 +582,8 @@ class JourneyService:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        quest = self._handle.quest(character_id)  # 알 수 없는 characterId는 KeyError → 404
-        self._handle.binding(quest, chapter_id)  # quest 밖 chapterId는 ValueError → 400
+        quest = self._handle.quest(character_id)  # 알 수 없는 characterId는 CharacterNotFound
+        self._handle.binding(quest, chapter_id)  # quest 밖 chapterId는 BadRequest
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._handle.records_for(character_id, user_id=user_id).items():
@@ -611,7 +619,7 @@ class JourneyService:
         """Return an owner-scoped, stable keyset page of gameplay lineages."""
 
         if not 1 <= limit <= 100:
-            raise ValueError("limit must be between 1 and 100")
+            raise BadCursor("limit must be between 1 and 100")
         before = _decode_playthrough_cursor(cursor) if cursor else None
         rows = self._handle._repository.list_playthroughs(
             user_id=user_id,
@@ -659,7 +667,7 @@ class JourneyService:
                 user_id=user_id,
             )
         except UnknownRun as exc:
-            raise KeyError(playthrough_id) from exc
+            raise PlaythroughNotFound(playthrough_id) from exc
         return {
             "playthroughId": playthrough_id,
             "runs": [
@@ -690,7 +698,7 @@ def _decode_playthrough_cursor(cursor: str) -> tuple[datetime, str]:
         timestamp = datetime.fromisoformat(value[0])
         playthrough_id = value[1]
         if timestamp.tzinfo is None or not isinstance(playthrough_id, str) or not playthrough_id:
-            raise ValueError
+            raise BadCursor
         return timestamp, playthrough_id
     except (binascii.Error, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
-        raise ValueError("invalid playthrough cursor") from error
+        raise BadCursor("invalid playthrough cursor") from error

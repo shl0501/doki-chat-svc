@@ -24,7 +24,7 @@
 |---|---|---|---|
 | 1 | `ContextBound` (~900줄) | 재수화·파이프라인 캐시·배리어·정산이 모든 서비스에 보임. `CatalogService`도 `_resume_settlement`를 부를 수 있음 | **이번** |
 | 2 | `TurnIntake` ↔ `ChapterClose` | `bind_turns` 뒤 `_replay` / `_handle_final` 교차 호출. 한쪽을 빼먹으면 `assert` | **이번** (1과 동일) |
-| 3 | `poc_api/app.py` ~1100줄 | 라우트마다 같은 예외→envelope 복붙. 계층 결합은 아님 | 다음 |
+| 3 | `poc_api/app.py` ~1100줄 | 라우트마다 같은 예외→envelope 복붙. 계층 결합은 아님 | **이번** (`2026-08-15-http-exception-system-design.md`) |
 | 4 | 테스트가 `PocRunStore`만 탐 | 서비스 단위 테스트가 거의 없음. 1+2 뒤에 자연스럽게  follo | 다음 |
 
 3은 HTTP 표면 정리, 4는 1+2로 공개 메서드가 생긴 뒤에 껍데기를 우회하면 된다.
@@ -125,6 +125,6 @@ settle을 볼 수 없다). Quest-only 포트로 더 줄이는 것은 다음이�
 
 ## 7. 다음 사이클 (이 스펙이 기억만 함)
 
-3. `app.py` — 예외 표를 한 함수로 접어 줄만 줄인다. 유스케이스를 넣지 않는다.
+3. `app.py` — 예외 표는 `poc_api/http_errors.py`로 옮겼다. 라우트는 유스케이스 예외를 잡지 않는다.
 4. 서비스 공개 메서드(`replay`, `handle_final`)를 `application`에서 직접 부르는
    테스트를 몇 개 추가한다. 기존 껍데기 테스트는 지우지 않는다.

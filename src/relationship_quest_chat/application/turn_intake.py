@@ -5,7 +5,11 @@ from typing import Any
 
 from relationship_quest_chat.application.assessment_input import build_assessment_prompt_input
 from relationship_quest_chat.application.collaborators import ChapterSettlement
-from relationship_quest_chat.application.errors import GenerationFailure
+from relationship_quest_chat.application.errors import (
+    ChapterNotActive,
+    GenerationFailure,
+    RuntimeUseCaseError,
+)
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
@@ -56,12 +60,12 @@ class TurnIntake:
         self._handle.require(run_id, user_id=user_id)
         message = user_message.strip()
         if not message:
-            raise ValueError("userMessage must not be empty")
+            raise RuntimeUseCaseError("userMessage must not be empty")
         message_id = client_message_id.strip() if client_message_id is not None else ""
         if not message_id:
             # HTTP missing/blank is rejected by SendMessageBody before this path.
             # Non-HTTP callers must supply a stable key so retries can resume the same job.
-            raise ValueError("clientMessageId must not be empty")
+            raise RuntimeUseCaseError("clientMessageId must not be empty")
         job = self._handle._repository.enqueue_generation(run_id, message_id, message)
         return {
             "runId": run_id,
@@ -123,10 +127,10 @@ class TurnIntake:
 
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
-            raise PermissionError("CHAPTER_NOT_ACTIVE")
+            raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
         message = user_message.strip()
         if not message:
-            raise ValueError("userMessage must not be empty")
+            raise RuntimeUseCaseError("userMessage must not be empty")
 
         route_decision = self._route(rec, message) if allow_terminal_route else None
         prev = _axes(snap.state)
@@ -224,7 +228,7 @@ class TurnIntake:
                 character_dialogue=dialogue,
             )
         except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         # The dialogue turn is committed from here on — an assessment failure below
         # must not roll this back.
         rec.state_version = self._handle._repository.commit_turn(
@@ -269,7 +273,7 @@ class TurnIntake:
                 snap, turn_no=turn_no, assessment=assessment
             )
         except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         try:
             self._handle._repository.record_assessment(
                 rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
@@ -376,7 +380,7 @@ class TurnIntake:
             # this store (the key is written in the same `commit_turn` that appends the
             # turn), so proceeding would be guesswork on inconsistent storage — refuse
             # instead of committing a second turn for the same client message.
-            raise RuntimeError(
+            raise RuntimeUseCaseError(
                 f"client_message_id {client_message_id} maps to unknown turn {turn_no}"
             )
         return self._query._dto(
@@ -410,7 +414,7 @@ class TurnIntake:
                 snap, turn_no=pending.turn_no, assessment=generated_assessment.assessment
             )
         except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeUseCaseError(str(exc)) from exc
         self._handle._repository.record_assessment(
             rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
         )
@@ -431,7 +435,7 @@ class TurnIntake:
             try:
                 snap = self._handle._runtime.settle(snap)
             except SplitRuntimeViolation as exc:
-                raise RuntimeError(str(exc)) from exc
+                raise RuntimeUseCaseError(str(exc)) from exc
             rec.state_version = self._handle._repository.record_settlement(
                 rec.run_id,
                 expected_state_version=rec.state_version,
@@ -452,7 +456,7 @@ class TurnIntake:
             )
             expected = rec.chapter_content.definition.terminal.router_version
             if router.version != expected:
-                raise RuntimeError(
+                raise RuntimeUseCaseError(
                     f"router version differs from chapter pin: {router.version} != {expected}"
                 )
             return router.route(message)

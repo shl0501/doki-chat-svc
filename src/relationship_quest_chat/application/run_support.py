@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from relationship_quest_chat.application.errors import BadRequest
 from relationship_quest_chat.application.pipeline import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
@@ -40,8 +41,8 @@ FINAL_BARRIER_POLL_SECONDS: float = 0.25
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
 
 # 계보가 이미 열린 run에 점유돼 있을 때의 단일 메시지. 저장소의 `OpenRunExists`는
-# RuntimeError라 app.py에서 503(PROVIDER_UNCONFIGURED)으로 잘못 분류되므로, 이 조건은
-# 반드시 도메인 오류(ValueError → 400)로 바꿔서 내보낸다.
+# SplitRepositoryError라 세션 경로에서 SessionCreateFailed(503)로 갈 수 있으므로,
+# 이 조건은 반드시 BadRequest(400)로 바꿔서 내보낸다.
 CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 
 # 후속 챕터는 선행 PASS가 있을 때만 연다. carryover를 고르지 않은 「기억 없이
@@ -365,7 +366,7 @@ def resolve_meeting_context(chapter_id: str, raw: str | None) -> MeetingContext 
     try:
         return MeetingContext(raw)
     except ValueError as exc:
-        raise ValueError(f"unknown meetingContext: {raw}") from exc
+        raise BadRequest(f"unknown meetingContext: {raw}") from exc
 
 
 def reaction(

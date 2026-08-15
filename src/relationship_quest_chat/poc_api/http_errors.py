@@ -1,0 +1,314 @@
+"""HTTP exception table for the chat-svc adapter.
+
+Application and port exceptions carry meaning. This module is the only place
+that turns those types into the public `detail.error` envelope. Route handlers
+must not catch use-case exceptions.
+
+Java analogue: `@ControllerAdvice` + an error-code enum.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout,
+    BadCursor,
+    BadRequest,
+    CatalogUnresolvable,
+    ChapterNotActive,
+    ChapterNotAvailable,
+    CharacterNotFound,
+    GenerationFailure,
+    PlaythroughNotFound,
+    ProviderUnconfigured,
+    RunNotFound,
+    RuntimeUseCaseError,
+    SessionCreateFailed,
+)
+from relationship_quest_chat.ports.content_registry import ContentSourceError
+from relationship_quest_chat.ports.split_run_repository import (
+    ConcurrentRunUpdate,
+    GenerationInProgress,
+)
+
+
+class LastEventIdInvalid(ValueError):
+    """`Last-Event-ID` is missing as an integer. HTTP-boundary only."""
+
+    def __init__(self) -> None:
+        super().__init__("Last-Event-ID must be a non-negative integer")
+
+
+def error_detail(
+    code: str,
+    message: str | None = None,
+    *,
+    retryable: bool = False,
+    **extra: Any,
+) -> dict[str, Any]:
+    error: dict[str, Any] = {"code": code, "retryable": retryable}
+    if message is not None:
+        error["message"] = message
+    error.update(extra)
+    return {"error": error}
+
+
+def error_response(
+    status_code: int,
+    code: str,
+    message: str | None = None,
+    *,
+    retryable: bool = False,
+    request_id: str | None = None,
+    **extra: Any,
+) -> JSONResponse:
+    payload: dict[str, Any] = {
+        "detail": error_detail(code, message, retryable=retryable, **extra)
+    }
+    if request_id is not None:
+        payload["requestId"] = request_id
+    response = JSONResponse(status_code=status_code, content=payload)
+    if request_id is not None:
+        response.headers["X-Request-Id"] = request_id
+    return response
+
+
+def http_exception(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    retryable: bool = False,
+    **extra: Any,
+) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail=error_detail(code, message, retryable=retryable, **extra),
+    )
+
+
+def _run_id(request: Request) -> str | None:
+    value = request.path_params.get("run_id")
+    return value if isinstance(value, str) else None
+
+
+def _mutating_run(request: Request) -> bool:
+    path = request.url.path
+    return path.endswith("/messages") or path.endswith("/finalize")
+
+
+def _run_extras(request: Request) -> dict[str, Any]:
+    extras: dict[str, Any] = {}
+    run_id = _run_id(request)
+    if run_id is not None:
+        extras["runId"] = run_id
+        if _mutating_run(request):
+            extras["turnUnchanged"] = True
+    return extras
+
+
+def _character_message(request: Request, exc: BaseException) -> str:
+    if request.url.path.startswith("/v1/me/characters/"):
+        return "character not found"
+    return str(exc)
+
+
+Envelope = Callable[[Request, BaseException], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class HttpMapping:
+    status_code: int
+    envelope: Envelope
+
+
+def _static(
+    code: str,
+    *,
+    retryable: bool,
+    message: str | None | Callable[[Request, BaseException], str] = None,
+    extras: Callable[[Request, BaseException], Mapping[str, Any]] | None = None,
+    include_message: bool = True,
+) -> Envelope:
+    def build(request: Request, exc: BaseException) -> dict[str, Any]:
+        resolved: str | None
+        if not include_message:
+            resolved = None
+        elif callable(message):
+            resolved = message(request, exc)
+        elif message is None:
+            resolved = str(exc)
+        else:
+            resolved = message
+        extra = dict(extras(request, exc)) if extras is not None else {}
+        return error_detail(code, resolved, retryable=retryable, **extra)
+
+    return build
+
+
+HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
+    (
+        CharacterNotFound,
+        HttpMapping(
+            404,
+            _static("CHARACTER_NOT_FOUND", retryable=False, message=_character_message),
+        ),
+    ),
+    (
+        RunNotFound,
+        HttpMapping(
+            404,
+            _static(
+                "RUN_NOT_FOUND",
+                retryable=False,
+                message="session not found",
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+    (
+        PlaythroughNotFound,
+        HttpMapping(
+            404,
+            _static(
+                "PLAYTHROUGH_NOT_FOUND",
+                retryable=False,
+                message="playthrough not found",
+            ),
+        ),
+    ),
+    (
+        ChapterNotActive,
+        HttpMapping(
+            409,
+            _static(
+                "CHAPTER_NOT_ACTIVE",
+                retryable=False,
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+    (
+        ChapterNotAvailable,
+        HttpMapping(409, _static("CHAPTER_NOT_AVAILABLE", retryable=False)),
+    ),
+    (
+        GenerationInProgress,
+        HttpMapping(
+            409,
+            _static(
+                "GENERATION_IN_PROGRESS",
+                retryable=False,
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+    (
+        ConcurrentRunUpdate,
+        HttpMapping(
+            409,
+            _static(
+                "RUN_CONCURRENTLY_MODIFIED",
+                retryable=True,
+                message="run changed concurrently; refresh and retry",
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+    (
+        GenerationFailure,
+        HttpMapping(
+            502,
+            lambda _request, exc: error_detail(
+                "GENERATION_FAILED",
+                retryable=True,
+                stage=exc.stage,
+                turnUnchanged=exc.turn_unchanged,
+            ),
+        ),
+    ),
+    (
+        AssessmentBarrierTimeout,
+        HttpMapping(
+            503,
+            lambda _request, exc: error_detail(
+                "FINAL_BARRIER_TIMEOUT",
+                retryable=True,
+                turnUnchanged=exc.turn_unchanged,
+            ),
+        ),
+    ),
+    (
+        ProviderUnconfigured,
+        HttpMapping(503, _static("PROVIDER_UNCONFIGURED", retryable=False)),
+    ),
+    (
+        SessionCreateFailed,
+        HttpMapping(503, _static("SESSION_CREATE_FAILED", retryable=True)),
+    ),
+    (
+        CatalogUnresolvable,
+        HttpMapping(500, _static("CATALOG_UNRESOLVABLE", retryable=False)),
+    ),
+    (
+        ContentSourceError,
+        HttpMapping(500, _static("CATALOG_UNRESOLVABLE", retryable=False)),
+    ),
+    (
+        BadCursor,
+        HttpMapping(400, _static("BAD_CURSOR", retryable=False)),
+    ),
+    (
+        LastEventIdInvalid,
+        HttpMapping(
+            400,
+            _static(
+                "LAST_EVENT_ID_INVALID",
+                retryable=False,
+                extras=lambda request, _exc: (
+                    {"runId": request.path_params["run_id"]}
+                    if "run_id" in request.path_params
+                    else {}
+                ),
+            ),
+        ),
+    ),
+    (
+        BadRequest,
+        HttpMapping(400, _static("BAD_REQUEST", retryable=False)),
+    ),
+    (
+        RuntimeUseCaseError,
+        HttpMapping(
+            400,
+            _static(
+                "RUNTIME_ERROR",
+                retryable=True,
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+)
+
+
+def _handler_for(mapping: HttpMapping):
+    async def handle(request: Request, exc: BaseException) -> JSONResponse:
+        return JSONResponse(
+            status_code=mapping.status_code,
+            content={"detail": mapping.envelope(request, exc)},
+        )
+
+    return handle
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    """Attach one FastAPI handler per mapped type. Most-specific type wins."""
+
+    for exc_type, mapping in HTTP_EXCEPTION_TABLE:
+        app.add_exception_handler(exc_type, _handler_for(mapping))

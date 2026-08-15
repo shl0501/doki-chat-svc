@@ -5,6 +5,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.errors import (
+    BadRequest,
+    CharacterNotFound,
+    RunNotFound,
+    RuntimeUseCaseError,
+)
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
     DEFAULT_POC_USER_ID,
@@ -106,7 +112,7 @@ class RunHandle:
     def require(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord:
         rec = self.record(run_id, user_id=user_id)
         if rec is None:
-            raise KeyError(run_id)
+            raise RunNotFound(run_id)
         return rec
 
     def record(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord | None:
@@ -121,7 +127,7 @@ class RunHandle:
         so the `_runs` fallback must re-apply the owner check itself — otherwise a run
         this process happens to have cached would be visible to everyone, which is
         exactly what the repository refused. The caller sees the same `None` either way
-        (→ `KeyError` → 404): ownership is existence hiding, not a 403.
+        (→ `RunNotFound` → 404): ownership is existence hiding, not a 403.
         """
 
         try:
@@ -158,7 +164,7 @@ class RunHandle:
             # is rehydrated by whoever it belongs to, and its lineage is theirs.
             predecessor = self.record(persisted.carryover_from_run_id, user_id=persisted.user_id)
             if predecessor is None:
-                raise ValueError("carryover run not found")
+                raise RuntimeUseCaseError("carryover run not found")
             prior_archives = lineage_chain(predecessor)
         character_id = persisted.character_id
         pins = dict(persisted.content_revisions)
@@ -171,7 +177,7 @@ class RunHandle:
         )
         persona_revision = pins.get("persona") or quest.persona_revision
         if persona_revision != quest.persona_revision:
-            raise ValueError("run persona pin differs from its quest definition")
+            raise RuntimeUseCaseError("run persona pin differs from its quest definition")
         profile_revision = (
             pins.get("relationship_profile")
             or quest.binding_for(persisted.chapter_id).profile_revision
@@ -186,7 +192,9 @@ class RunHandle:
             for kind, revision in chapter_content.content_revisions.items():
                 pinned = pins.get(kind)
                 if pinned is not None and pinned != revision:
-                    raise ValueError(f"run {kind} pin differs from its chapter definition")
+                    raise RuntimeUseCaseError(
+                        f"run {kind} pin differs from its chapter definition"
+                    )
             assets = chapter_content.assets
             asset_revision = chapter_content.definition.scene.chapter_asset_revision
         else:
@@ -269,7 +277,7 @@ class RunHandle:
                 release_id = None
             return resolve_quest(self._content_source, revision), release_id
         except ContentSourceError as exc:
-            raise KeyError(
+            raise CharacterNotFound(
                 f"unknown characterId: {character_id} "
                 "(has content been published? run relationship-quest-content publish)"
             ) from exc
@@ -278,7 +286,9 @@ class RunHandle:
         try:
             binding = quest.binding_for(chapter_id)
         except QuestSpecError as exc:
-            raise ValueError(f"chapter is not in this character's quest: {chapter_id}") from exc
+            raise BadRequest(
+                f"chapter is not in this character's quest: {chapter_id}"
+            ) from exc
         if binding.chapter_revision is None:
             chapter_module(chapter_id)  # legacy v1 module validation
         return binding

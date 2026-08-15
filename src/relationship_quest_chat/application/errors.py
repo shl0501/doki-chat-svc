@@ -1,5 +1,72 @@
 from __future__ import annotations
 
+from relationship_quest_chat.ports.author import ProviderUnconfigured
+
+__all__ = [
+    "ApplicationError",
+    "AssessmentBarrierTimeout",
+    "BadCursor",
+    "BadRequest",
+    "CatalogUnresolvable",
+    "ChapterNotActive",
+    "ChapterNotAvailable",
+    "CharacterNotFound",
+    "GenerationFailure",
+    "PlaythroughNotFound",
+    "ProviderUnconfigured",
+    "RunNotFound",
+    "RuntimeUseCaseError",
+    "SessionCreateFailed",
+]
+
+
+class ApplicationError(Exception):
+    """Use-case failure. The HTTP adapter maps the concrete subclass.
+
+    Subclasses that replace a builtin (`KeyError`, `ValueError`, …) also inherit
+    that builtin so existing `pytest.raises(KeyError)` callers keep working.
+    """
+
+
+class CharacterNotFound(ApplicationError, KeyError):
+    """No published quest pointer for this characterId (existence hiding)."""
+
+
+class RunNotFound(ApplicationError, KeyError):
+    """No such run, or not this user's run (existence hiding)."""
+
+
+class PlaythroughNotFound(ApplicationError, KeyError):
+    """No such playthrough for this user."""
+
+
+class ChapterNotActive(ApplicationError, PermissionError):
+    """The chapter run is not ACTIVE — a turn or finalize is rejected."""
+
+
+class ChapterNotAvailable(ApplicationError, PermissionError):
+    """The chapter card cannot be opened (locked, passed, or another session)."""
+
+
+class BadRequest(ApplicationError, ValueError):
+    """Caller-supplied create/session/carryover input is invalid."""
+
+
+class BadCursor(ApplicationError, ValueError):
+    """Playthrough history page token or limit is invalid."""
+
+
+class CatalogUnresolvable(ApplicationError):
+    """Published catalog content cannot be interpreted."""
+
+
+class SessionCreateFailed(ApplicationError, RuntimeError):
+    """Session open failed after validation (archive or storage)."""
+
+
+class RuntimeUseCaseError(ApplicationError, RuntimeError):
+    """Turn/finalize operational failure. Maps to HTTP 400 RUNTIME_ERROR."""
+
 
 class GenerationFailure(RuntimeError):
     """A split-pipeline call exhausted its one-shot repair and stayed invalid.

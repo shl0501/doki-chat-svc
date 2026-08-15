@@ -92,6 +92,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from relationship_quest_chat.adapters.content.pg_source import (  # noqa: E402
     PostgresContentSource,
 )
+from relationship_quest_chat.application.errors import CharacterNotFound  # noqa: E402
 from relationship_quest_chat.poc_api import app as app_module  # noqa: E402
 from relationship_quest_chat.poc_api.app import _LazyPipelineFactory  # noqa: E402
 from relationship_quest_chat.ports.content_registry import (  # noqa: E402
@@ -125,7 +126,7 @@ class _OneCharacterStub(_CatalogStubStore):
             None,
         )
         if match is None:
-            raise KeyError(character_id)
+            raise CharacterNotFound(character_id)
         return match
 
 

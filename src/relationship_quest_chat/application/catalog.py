@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from relationship_quest_chat.application.errors import (
+    CatalogUnresolvable,
+    CharacterNotFound,
+)
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest_chapter
 from relationship_quest_chat.domain.quest.models import QuestSpec
+from relationship_quest_chat.ports.content_registry import ContentSourceError
 
 
 class CatalogService:
@@ -26,13 +31,24 @@ class CatalogService:
         "왜 안 보이지"가 어디서도 관측되지 않는다.
         """
 
-        return [self._catalog_entry(quest) for quest in list_quests(self._handle._content_source)]
+        try:
+            return [
+                self._catalog_entry(quest)
+                for quest in list_quests(self._handle._content_source)
+            ]
+        except (ContentSourceError, ValueError) as exc:
+            raise CatalogUnresolvable(str(exc)) from exc
 
     def character_catalog(self, character_id: str) -> dict[str, Any]:
         """`GET /v1/characters/{characterId}` — 그 캐릭터 quest pointer와 챕터만 해석한다."""
 
-        quest, _ = self._handle.quest_with_release(character_id)
-        return self._catalog_entry(quest)
+        try:
+            quest, _ = self._handle.quest_with_release(character_id)
+            return self._catalog_entry(quest)
+        except CharacterNotFound:
+            raise
+        except (ContentSourceError, ValueError) as exc:
+            raise CatalogUnresolvable(str(exc)) from exc
 
     def _catalog_entry(self, quest: QuestSpec) -> dict[str, Any]:
         chapters: list[dict[str, Any]] = []

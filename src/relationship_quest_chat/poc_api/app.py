@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -45,23 +45,20 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     public_generation_status,
 )
+from relationship_quest_chat.poc_api.http_errors import (
+    LastEventIdInvalid,
+    error_response,
+    http_exception,
+    register_exception_handlers,
+)
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
     DEFAULT_POC_USER_ID,
-    PocFinalBarrierTimeout,
-    PocGenerationFailure,
     PocRunStore,
     default_content_source,
 )
-from relationship_quest_chat.ports.content_registry import (
-    ContentDefinitionSource,
-    ContentSourceError,
-)
-from relationship_quest_chat.ports.split_run_repository import (
-    ConcurrentRunUpdate,
-    GenerationInProgress,
-)
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 
 def _cors_origins() -> list[str]:
@@ -98,6 +95,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+register_exception_handlers(app)
 
 
 class _LazyPipelineFactory:
@@ -220,15 +218,7 @@ class OpenChapterSessionBody(BaseModel):
 def _error(
     status_code: int, code: str, message: str, *, request_id: str | None = None
 ) -> JSONResponse:
-    payload: dict[str, Any] = {
-        "detail": {"error": {"code": code, "message": message, "retryable": False}}
-    }
-    if request_id is not None:
-        payload["requestId"] = request_id
-    response = JSONResponse(status_code=status_code, content=payload)
-    if request_id is not None:
-        response.headers["X-Request-Id"] = request_id
-    return response
+    return error_response(status_code, code, message, request_id=request_id)
 
 
 @app.middleware("http")
@@ -300,28 +290,16 @@ def _resolve_user(x_user_id: str | None) -> str:
     if mode == "trusted-header":
         user_id = (x_user_id or "").strip()
         if not 1 <= len(user_id) <= 128:
-            raise HTTPException(
-                status_code=401,
-                detail={
-                    "error": {
-                        "code": "AUTHENTICATION_REQUIRED",
-                        "message": "authenticated user identity is required",
-                        "retryable": False,
-                    }
-                },
+            raise http_exception(
+                401,
+                "AUTHENTICATION_REQUIRED",
+                "authenticated user identity is required",
             )
         return user_id
     if mode == "local":
         return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_POC_USER_ID).strip()
-    raise HTTPException(
-        status_code=500,
-        detail={
-            "error": {
-                "code": "AUTH_MODE_INVALID",
-                "message": f"unsupported RQC_AUTH_MODE: {mode}",
-                "retryable": False,
-            }
-        },
+    raise http_exception(
+        500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}"
     )
 
 
@@ -368,15 +346,11 @@ def ready() -> dict[str, str]:
         _assert_ready()
     except Exception as exc:
         # Deliberately do not leak DSNs, provider config, or content internals.
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "code": "NOT_READY",
-                    "message": "service dependencies are not ready",
-                    "retryable": True,
-                }
-            },
+        raise http_exception(
+            503,
+            "NOT_READY",
+            "service dependencies are not ready",
+            retryable=True,
         ) from exc
     return {"status": "ok"}
 
@@ -395,51 +369,12 @@ def list_characters() -> list[dict[str, Any]]:
     서버 재시작 없이 새 캐릭터가 나타난다(§7.3).
     """
 
-    try:
-        return _store.list_characters()
-    except (ContentSourceError, ValueError) as exc:
-        # 해석 실패한 캐릭터만 빼고 부분 목록을 주지 않는다(§10.1). publish 검증을
-        # 통과한 상태에서는 불가능한 조건이라, 조용한 부분 성공은 운영에서 원인
-        # 없는 "캐릭터가 사라짐"으로만 관측된다. `ValueError`는 `UnknownChapterModule`·
-        # `QuestSpecError`를 함께 잡는다.
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "error": {
-                    "code": "CATALOG_UNRESOLVABLE",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.list_characters()
 
 
 @app.get("/v1/characters/{characterId}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")
 def get_character(characterId: str) -> dict[str, Any]:
-    try:
-        return _store.character_catalog(characterId)
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "CHARACTER_NOT_FOUND",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except (ContentSourceError, ValueError) as exc:
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "error": {
-                    "code": "CATALOG_UNRESOLVABLE",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.character_catalog(characterId)
 
 
 @app.post(
@@ -449,52 +384,13 @@ def get_character(characterId: str) -> dict[str, Any]:
     description="지정한 캐릭터와 챕터로 새 실행을 생성한다.",
 )
 def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
-    try:
-        return _store.create(
-            character_id=body.characterId,
-            chapter_id=body.chapterId,
-            meeting_context=body.meetingContext,
-            carryover_from_run_id=body.carryoverFromRunId,
-            user_id=_resolve_user(x_user_id),
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "CHARACTER_NOT_FOUND",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "BAD_REQUEST",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except RuntimeError as exc:
-        # `_LazyPipelineFactory._ensure()` -> `EnvRoleClientFactory.clients_for()`
-        # raises this helpful `RuntimeError` naming the missing `apiKeyEnv`
-        # variable — without this catch it falls through to FastAPI's
-        # unhandled-exception 500, which hides the actionable message from the
-        # client.
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "code": "PROVIDER_UNCONFIGURED",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.create(
+        character_id=body.characterId,
+        chapter_id=body.chapterId,
+        meeting_context=body.meetingContext,
+        carryover_from_run_id=body.carryoverFromRunId,
+        user_id=_resolve_user(x_user_id),
+    )
 
 
 @app.get(
@@ -510,42 +406,10 @@ def carryover_options(
 ) -> dict[str, Any]:
     character_id = characterId.strip()
     if not character_id:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "error": {
-                    "code": "BAD_REQUEST",
-                    "message": "characterId is required",
-                    "retryable": False,
-                }
-            },
-        )
-    try:
-        return _store.carryover_options(
-            character_id, chapterId, user_id=_resolve_user(x_user_id)
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "CHARACTER_NOT_FOUND",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "BAD_REQUEST",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
+        raise http_exception(422, "BAD_REQUEST", "characterId is required")
+    return _store.carryover_options(
+        character_id, chapterId, user_id=_resolve_user(x_user_id)
+    )
 
 
 @app.get(
@@ -559,23 +423,11 @@ def list_my_playthroughs(
     cursor: str | None = None,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    try:
-        return _store.playthrough_history(
-            user_id=_resolve_user(x_user_id),
-            limit=limit,
-            cursor=cursor,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "BAD_CURSOR",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.playthrough_history(
+        user_id=_resolve_user(x_user_id),
+        limit=limit,
+        cursor=cursor,
+    )
 
 
 @app.get(
@@ -588,19 +440,7 @@ def get_character_journey(
     character_id: str,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    try:
-        return _store.character_journey(character_id, user_id=_resolve_user(x_user_id))
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "CHARACTER_NOT_FOUND",
-                    "message": "character not found",
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.character_journey(character_id, user_id=_resolve_user(x_user_id))
 
 
 @app.post(
@@ -620,69 +460,17 @@ def open_chapter_session(
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     if not idempotency_key or not idempotency_key.strip():
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "IDEMPOTENCY_KEY_REQUIRED",
-                    "message": "Idempotency-Key header is required",
-                    "retryable": False,
-                }
-            },
+        raise http_exception(
+            400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required"
         )
-    try:
-        return _store.resume_or_create_session(
-            character_id,
-            chapter_id,
-            user_id=_resolve_user(x_user_id),
-            meeting_context=body.meetingContext,
-            carryover_from_run_id=body.carryoverFromRunId,
-            idempotency_key=idempotency_key,
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "CHARACTER_NOT_FOUND",
-                    "message": "character not found",
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "CHAPTER_NOT_AVAILABLE",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "BAD_REQUEST",
-                    "message": str(exc),
-                    "retryable": False,
-                }
-            },
-        ) from exc
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "code": "SESSION_CREATE_FAILED",
-                    "message": str(exc),
-                    "retryable": True,
-                }
-            },
-        ) from exc
+    return _store.resume_or_create_session(
+        character_id,
+        chapter_id,
+        user_id=_resolve_user(x_user_id),
+        meeting_context=body.meetingContext,
+        carryover_from_run_id=body.carryoverFromRunId,
+        idempotency_key=idempotency_key,
+    )
 
 
 @app.get(
@@ -695,22 +483,10 @@ def list_my_playthrough_runs(
     playthrough_id: str,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    try:
-        return _store.playthrough_runs(
-            playthrough_id,
-            user_id=_resolve_user(x_user_id),
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "PLAYTHROUGH_NOT_FOUND",
-                    "message": "playthrough not found",
-                    "retryable": False,
-                }
-            },
-        ) from exc
+    return _store.playthrough_runs(
+        playthrough_id,
+        user_id=_resolve_user(x_user_id),
+    )
 
 
 @app.get(
@@ -720,22 +496,9 @@ def list_my_playthrough_runs(
     description="현재 사용자의 챕터 실행 상태를 조회한다.",
 )
 def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
-    try:
-        # A run owned by someone else raises the same `KeyError` a missing run does —
-        # 404, not 403 (existence hiding).
-        return _store.get(run_id, user_id=_resolve_user(x_user_id))
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "RUN_NOT_FOUND",
-                    "message": "session not found",
-                    "retryable": False,
-                    "runId": run_id,
-                }
-            },
-        ) from exc
+    # A run owned by someone else raises the same `RunNotFound` a missing run does —
+    # 404, not 403 (existence hiding).
+    return _store.get(run_id, user_id=_resolve_user(x_user_id))
 
 
 @app.post(
@@ -753,108 +516,12 @@ def send_message(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ):
-    user_id = _resolve_user(x_user_id)
-    try:
-        return _store.accept_message(
-            run_id,
-            body.userMessage,
-            user_id=user_id,
-            client_message_id=body.clientMessageId,
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "RUN_NOT_FOUND",
-                    "message": "session not found",
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "CHAPTER_NOT_ACTIVE",
-                    "message": str(exc),
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except GenerationInProgress as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "GENERATION_IN_PROGRESS",
-                    "message": str(exc),
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except PocFinalBarrierTimeout as exc:
-        # Enqueue mode only: an assessment barrier gave up waiting for the worker.
-        # Always retryable, but `turnUnchanged` depends on which barrier — the
-        # proposal barrier has already committed the proposal (False, resume at the
-        # barrier), the beat barrier has committed nothing (True, resend the same
-        # message). The error carries that; do not hardcode it here. Must precede the
-        # `RuntimeError` catch below, which would otherwise report it as a 400.
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "code": "FINAL_BARRIER_TIMEOUT",
-                    "retryable": True,
-                    "turnUnchanged": exc.turn_unchanged,
-                }
-            },
-        ) from exc
-    except PocGenerationFailure as exc:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": {
-                    "code": "GENERATION_FAILED",
-                    "stage": exc.stage,
-                    "retryable": True,
-                    "turnUnchanged": exc.turn_unchanged,
-                }
-            },
-        ) from exc
-    except ConcurrentRunUpdate as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "RUN_CONCURRENTLY_MODIFIED",
-                    "message": "run changed concurrently; refresh and retry",
-                    "retryable": True,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "RUNTIME_ERROR",
-                    "message": str(exc),
-                    "retryable": True,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
+    return _store.accept_message(
+        run_id,
+        body.userMessage,
+        user_id=_resolve_user(x_user_id),
+        client_message_id=body.clientMessageId,
+    )
 
 
 @app.get(
@@ -869,38 +536,13 @@ async def generation_events(
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
-    try:
-        cursor = _last_event_id(last_event_id)
-        user_id = _resolve_user(x_user_id)
-        events = _store.generation_events(
-            run_id,
-            user_id=user_id,
-            after_event_id=cursor,
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "RUN_NOT_FOUND",
-                    "message": "session not found",
-                    "retryable": False,
-                    "runId": run_id,
-                }
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "LAST_EVENT_ID_INVALID",
-                    "message": str(exc),
-                    "retryable": False,
-                    "runId": run_id,
-                }
-            },
-        ) from exc
+    cursor = _last_event_id(last_event_id)
+    user_id = _resolve_user(x_user_id)
+    events = _store.generation_events(
+        run_id,
+        user_id=user_id,
+        after_event_id=cursor,
+    )
     async def stream():
         nonlocal cursor
         pending = events
@@ -960,100 +602,11 @@ def finalize_run(
     body: FinalizeRunBody,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    try:
-        return _store.finalize(
-            run_id,
-            user_id=_resolve_user(x_user_id),
-            client_action_id=body.clientActionId,
-        )
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error": {
-                    "code": "RUN_NOT_FOUND",
-                    "message": "session not found",
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "CHAPTER_NOT_ACTIVE",
-                    "message": str(exc),
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except GenerationInProgress as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "GENERATION_IN_PROGRESS",
-                    "message": str(exc),
-                    "retryable": False,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except PocFinalBarrierTimeout as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "code": "FINAL_BARRIER_TIMEOUT",
-                    "retryable": True,
-                    "turnUnchanged": exc.turn_unchanged,
-                }
-            },
-        ) from exc
-    except PocGenerationFailure as exc:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": {
-                    "code": "GENERATION_FAILED",
-                    "stage": exc.stage,
-                    "retryable": True,
-                    "turnUnchanged": exc.turn_unchanged,
-                }
-            },
-        ) from exc
-    except ConcurrentRunUpdate as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "code": "RUN_CONCURRENTLY_MODIFIED",
-                    "message": "run changed concurrently; refresh and retry",
-                    "retryable": True,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "code": "RUNTIME_ERROR",
-                    "message": str(exc),
-                    "retryable": True,
-                    "runId": run_id,
-                    "turnUnchanged": True,
-                }
-            },
-        ) from exc
+    return _store.finalize(
+        run_id,
+        user_id=_resolve_user(x_user_id),
+        client_action_id=body.clientActionId,
+    )
 
 
 def _closes_generation_stream(run_id: str, event, *, user_id: str) -> bool:
@@ -1076,9 +629,9 @@ def _last_event_id(value: str | None) -> int:
     try:
         cursor = int(value)
     except ValueError as exc:
-        raise ValueError("Last-Event-ID must be a non-negative integer") from exc
+        raise LastEventIdInvalid() from exc
     if cursor < 0:
-        raise ValueError("Last-Event-ID must be a non-negative integer")
+        raise LastEventIdInvalid()
     return cursor
 
 
