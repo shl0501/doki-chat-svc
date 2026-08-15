@@ -40,3 +40,28 @@ def test_application_does_not_import_adapters_or_poc_api() -> None:
         or name.startswith("relationship_quest_chat.poc_api")
     }
     assert leaked == set()
+
+
+def test_domain_does_not_import_outer_layers() -> None:
+    imported = _imported_modules(SRC / "domain")
+    leaked = {
+        name
+        for name in imported
+        if name.startswith("relationship_quest_chat.application")
+        or name.startswith("relationship_quest_chat.poc_api")
+        or name.startswith("relationship_quest_chat.adapters")
+    }
+    assert leaked == set()
+
+
+def test_storage_llm_content_do_not_import_poc_api() -> None:
+    imported = set()
+    for name in ("storage", "llm", "content"):
+        imported |= _imported_modules(SRC / "adapters" / name)
+    leaked = {
+        name
+        for name in imported
+        if name == "relationship_quest_chat.poc_api"
+        or name.startswith("relationship_quest_chat.poc_api.")
+    }
+    assert leaked == set()

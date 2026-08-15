@@ -2,15 +2,50 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import Stage
 
-if TYPE_CHECKING:
-    from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+
+class _ArchiveDialogueTurn(Protocol):
+    turn_no: int
+    user_message: str
+    character_dialogue: str
+
+
+class _ArchiveProposal(Protocol):
+    turn_no: int
+    user_message: str
+
+
+class _ArchiveSettlement(Protocol):
+    outcome: ChapterOutcome
+    target_stage: Stage | None
+
+
+class _ArchiveContract(Protocol):
+    chapter_id: str
+    target_stage: Stage | None
+
+
+class ChapterArchiveSource(Protocol):
+    """Snapshot surface needed to project a PASS archive.
+
+    Application `SplitChapterSnapshot` matches this structurally. Domain must not
+    import application types — even under `TYPE_CHECKING`.
+    """
+
+    run_id: str
+    status: ChapterStatus
+    dialogue_turns: Sequence[_ArchiveDialogueTurn]
+    final_proposal: _ArchiveProposal | None
+    settlement: _ArchiveSettlement | None
+    final_character_dialogue: str | None
+    contract: _ArchiveContract
 
 
 SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION = "successful-chapter-transcript-v1"
@@ -119,7 +154,7 @@ def required_predecessor_chapter_ids(chapter_id: str) -> tuple[str, ...]:
 
 
 def build_successful_chapter_archive(
-    snapshot: SplitChapterSnapshot,
+    snapshot: ChapterArchiveSource,
     quest_session_id: str,
 ) -> ChapterDialogueArchive:
     """Build canonical raw dialogue from a completed PASS snapshot.
@@ -180,6 +215,7 @@ def build_successful_chapter_archive(
 
 __all__ = [
     "SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION",
+    "ChapterArchiveSource",
     "ChapterDialogueArchive",
     "ChapterTranscriptViolation",
     "build_successful_chapter_archive",
