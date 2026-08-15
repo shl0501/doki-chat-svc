@@ -55,7 +55,7 @@ from relationship_quest_chat.evaluation.split_chapter_live import (
     SplitChapterLiveEvaluationRunner,
 )
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import model_pipeline, published_prompt_versions
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CH1_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
@@ -849,6 +849,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
         } == {
             pin.prompt_kind.value: pin.version for pin in arms.candidate.model_configs
         }
+        published = published_prompt_versions(chapter_id=result.chapter_id)
         for prompt_kind, client in zip(
             ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE"),
             clients,
@@ -856,7 +857,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
         ):
             pin = prompt_pin_by_key[(result.chapter_id, prompt_kind)]
             request = client.requests[0]
-            assert dict(request.metadata)["promptVersion"] == pin.prompt_version
+            assert dict(request.metadata)["promptVersion"] == published[prompt_kind]
             assert request.model_config_version == pin.model_config_version
 
 

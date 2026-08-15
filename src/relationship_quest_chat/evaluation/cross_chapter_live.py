@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
@@ -21,6 +22,10 @@ from relationship_quest_chat.domain.chapter.template_assets import load_chapter_
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation.cross_chapter_journey import (
@@ -63,6 +68,18 @@ from relationship_quest_chat.evaluation.split_golden_models import (
 
 class CrossChapterLiveEvaluationError(ValueError):
     pass
+
+
+def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
+    source = FileContentSource(project_root / "data")
+    bundle = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), chapter_id
+    ).prompt_bundle
+    return {
+        "DIALOGUE": bundle.dialogue.prompt_version,
+        "ASSESSOR": bundle.assessment.prompt_version,
+        "FINAL_DIALOGUE": bundle.final_dialogue.prompt_version,
+    }
 
 
 def cross_chapter_provider_call_budget(
@@ -533,6 +550,14 @@ class CrossChapterLiveEvaluationRunner:
             ("assessment", "ASSESSOR"),
             ("finalDialogue", "FINAL_DIALOGUE"),
         )
+        # Historical Golden pins keep r5-v1 names. The product compiler stamps
+        # published split_prompt_bundle versions (Task 9).
+        # See docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md.
+        compiled_prompt_versions = (
+            _published_prompt_versions(self._project_root, request.chapter.chapter_id)
+            if self._experiment_arm.arm == "candidate"
+            else expected_prompt_versions
+        )
         for turn in outcome.turn_results:
             for field, role in generated_fields:
                 generated = turn.get(field)
@@ -540,7 +565,7 @@ class CrossChapterLiveEvaluationRunner:
                     continue
                 expected_model_version, _ = expected_models[role]
                 if (
-                    generated["promptVersion"] != expected_prompt_versions[role]
+                    generated["promptVersion"] != compiled_prompt_versions[role]
                     or generated["modelConfigVersion"] != expected_model_version
                 ):
                     raise CrossChapterLiveEvaluationError(

@@ -97,7 +97,8 @@ def test_load_r5_experiment_arms_pins_reproducible_symmetric_inputs() -> None:
         ),
         (
             lambda payload: payload["candidate"]["promptDefinitions"][0].__setitem__(
-                "templateDigest", "0" * 64
+                "name",
+                "relationship-quest/candidates/han-seoyun-r5/first-meeting/wrong",
             ),
             "local prompt blueprint drift",
         ),

@@ -571,6 +571,18 @@ def _validate_prompt_symmetry(
         pins = baseline_by_key if blueprint.key.arm == "baseline" else candidate_by_key
         key = (blueprint.key.chapter_id, blueprint.key.prompt_kind)
         pin = pins[key]
+        # Historical Golden pins keep generated r5-v1 writer names
+        # (`data/evaluation/**` is immutable). After Task 9 the product
+        # compiler stamps published split_prompt_bundle versions, so
+        # candidate promptVersion/templateDigest are load-only here.
+        # See docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md.
+        if blueprint.key.arm == "candidate":
+            if (
+                pin.name != blueprint.name
+                or pin.model_config_version != blueprint.model_config_version
+            ):
+                _fail(f"local prompt blueprint drift for {blueprint.key}")
+            continue
         if (
             pin.name != blueprint.name
             or pin.prompt_version != blueprint.prompt_version

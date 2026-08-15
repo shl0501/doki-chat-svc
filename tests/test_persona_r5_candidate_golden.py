@@ -37,7 +37,7 @@ from relationship_quest_chat.evaluation.some_date_golden_loader import (
 from relationship_quest_chat.evaluation.split_golden_loader import (
     SplitGoldenDatasetLoader,
 )
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import model_pipeline, published_prompt_versions
 
 PROJECT_ROOT = Path(__file__).parents[1]
 EVALUATION_ROOT = PROJECT_ROOT / "data" / "evaluation"
@@ -211,9 +211,11 @@ def test_r5_candidate_stub_dry_run_uses_pinned_raw_context_for_all_three_calls(
     assert {item.prior_archive_digests for item in compiled} == {
         context.prior_archive_digests
     }
+    # Golden JSON keeps historical r5-v1 names; the product compiler stamps
+    # the published split_prompt_bundle (Task 9).
+    published = published_prompt_versions(chapter_id=contract.chapter_id)
     assert tuple(item.prompt_version for item in compiled) == tuple(
-        dict(context.prompt_versions)[kind]
-        for kind in ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
+        published[kind] for kind in ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
     )
     assert all(client.requests for client in (dialogue_client, assessor_client, final_client))
     assert all(

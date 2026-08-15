@@ -76,3 +76,17 @@ def model_pipeline(**kwargs) -> SplitModelPipeline:
         "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
     )
     return SplitModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))
+
+
+def published_prompt_versions(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+) -> dict[str, str]:
+    """Prompt versions stamped by the published split_prompt_bundle."""
+
+    bundle = chapter_content(character_id, chapter_id).prompt_bundle
+    return {
+        "DIALOGUE": bundle.dialogue.prompt_version,
+        "ASSESSOR": bundle.assessment.prompt_version,
+        "FINAL_DIALOGUE": bundle.final_dialogue.prompt_version,
+    }

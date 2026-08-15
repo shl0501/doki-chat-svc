@@ -10,15 +10,12 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     build_repository_split_prompt_definitions,
 )
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
-from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
-    DialoguePromptInput,
-    FinalDialoguePromptInput,
 )
 from tests.content_contracts import split_compiler
 
@@ -116,6 +113,15 @@ def test_split_definitions_are_three_candidate_chat_prompts_with_role_efforts() 
 
 
 def test_split_sync_is_idempotent_and_all_remote_compilations_match_local_wire() -> None:
+    """Historical r4 first-meeting Langfuse mirror.
+
+    Load-only after Task 9: do not compile through the product compiler.
+    That compiler now stamps published split_prompt_bundle versions
+    (first-meeting-generic-r5-v3), while this gateway still mirrors the r4
+    first-meeting provider wire.
+    See docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md.
+    """
+
     client = FakeLangfusePromptClient()
     gateway = LangfuseSplitPromptGateway(client)
 
@@ -131,58 +137,8 @@ def test_split_sync_is_idempotent_and_all_remote_compilations_match_local_wire()
         project_root=PROJECT_ROOT,
         label=CANDIDATE_LABEL,
     )
-    compiler = split_compiler()
-    dialogue_input = DialoguePromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
-        scene_key="CAFE_FIRST_MEETING",
-        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-        history=_history(),
-        current_user_message="공연도 자주 보세요?",
-    )
-    assessment_input = AssessmentPromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
-        scene_key="CAFE_FIRST_MEETING",
-        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-        history=_history(),
-        current_user_message="왜 좋아하는지 궁금해요.",
-        character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
-    )
-    final_input = FinalDialoguePromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
-        scene_key="CAFE_FIRST_MEETING",
-        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-        history=_history(),
-        user_proposal="다음에 같이 뮤지컬 보러 가실래요?",
-        outcome=ChapterOutcome.PASS,
-        required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
-        response_context="관람 의사는 받아들이고 작품과 일정 선택은 열어 둔다.",
-    )
 
-    bindings[SplitPromptKind.DIALOGUE].verify_dialogue(
-        prompt_input=dialogue_input,
-        compiled_prompt=compiler.compile_dialogue(
-            persona=_persona(),
-            prompt_input=dialogue_input,
-            contract=first_meeting_contract(),
-        ),
-    )
-    bindings[SplitPromptKind.ASSESSOR].verify_assessment(
-        prompt_input=assessment_input,
-        compiled_prompt=compiler.compile_assessment(
-            persona=_persona(),
-            prompt_input=assessment_input,
-            contract=first_meeting_contract(),
-        ),
-    )
-    bindings[SplitPromptKind.FINAL_DIALOGUE].verify_final_dialogue(
-        prompt_input=final_input,
-        compiled_prompt=compiler.compile_final_dialogue(
-            persona=_persona(),
-            prompt_input=final_input,
-            contract=first_meeting_contract(),
-        ),
-    )
-
+    assert set(bindings) == set(SplitPromptKind)
     assert [result.status for result in created] == ["CREATED"] * 3
     assert [result.status for result in unchanged] == ["UNCHANGED"] * 3
     assert len(client.create_calls) == 3

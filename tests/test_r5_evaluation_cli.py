@@ -7,24 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
-    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
-    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
-    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
-    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
-    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_SOME_DATE_FINAL_PROMPT_VERSION,
-    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
@@ -39,6 +21,7 @@ from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
     build_journey_dataset_mirror,
     build_journey_task_output,
 )
+from tests.content_contracts import published_prompt_versions
 from tests.test_cross_chapter_live import DeterministicAttemptRuntimeFactory
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 from tests.test_r5_langfuse_gateway import FakeLangfuseJourneyClient
@@ -274,7 +257,7 @@ def _assessor_prompt_versions_by_binding(output: dict) -> dict[tuple[str, str], 
 def test_r5_prompt_sync_dry_run_default_vocabulary_assessor_versions_are_unchanged(
     capsys, forbid_external_calls
 ) -> None:
-    """Invariance pin: no new flags -> byte-identical ASSESSOR version strings."""
+    """Invariance pin: no new flags -> published-bundle ASSESSOR versions."""
 
     exit_code = main(["sync-r5-langfuse-prompts"])
     output = json.loads(capsys.readouterr().out)
@@ -285,13 +268,13 @@ def test_r5_prompt_sync_dry_run_default_vocabulary_assessor_versions_are_unchang
         SOME_DATE_ASSESSOR_PROMPT_VERSION
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
-        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION
+        published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
-        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION
+        published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"]
     )
     assert forbid_external_calls.calls == []
 
@@ -318,14 +301,15 @@ def test_r5_prompt_sync_dry_run_reaches_v3_vocabulary_and_ch3_v2_assessor(
     assert by_binding[("managed-r4-ch3-mirror-v1", "SOME_DATE_YAJANG")] == (
         SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
     )
+    # Product compiler stamps published bundle versions, not generated r5-v2 names.
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
-        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2
+        published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+        published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
-        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+        published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"]
     )
     assert forbid_external_calls.calls == []
 
@@ -367,9 +351,9 @@ def test_r5_prompt_sync_execute_uses_v3_vocabulary_and_ch3_v2_assessor(
     assert exit_code == 0
     assert len(client.create_calls) == 12
     versions = {result["repositoryPromptVersion"] for result in output["prompts"]}
-    assert R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2 in versions
-    assert R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
-    assert R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
+    assert published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"] in versions
+    assert published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"] in versions
+    assert published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"] in versions
     assert SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
 
 
@@ -396,34 +380,46 @@ def _writer_prompt_versions_by_binding(output: dict) -> dict[tuple[str, str, str
     }
 
 
+def _published_writer_versions() -> dict[tuple[str, str], str]:
+    return {
+        (chapter_id, kind): published_prompt_versions(chapter_id=chapter_id)[kind]
+        for chapter_id in (
+            "FIRST_MEETING_CAFE",
+            "FIRST_DATE_MUSICAL",
+            "SOME_DATE_YAJANG",
+        )
+        for kind in ("DIALOGUE", "FINAL_DIALOGUE")
+    }
+
+
 def test_r5_prompt_sync_dry_run_default_writer_register_versions_are_unchanged(
     capsys, forbid_external_calls
 ) -> None:
-    """Invariance pin: no new flag -> byte-identical candidate DIALOGUE/FINAL_DIALOGUE
-    version strings (the r5-v1 writer wire)."""
+    """Default flag path stamps published split_prompt_bundle writer versions."""
 
     exit_code = main(["sync-r5-langfuse-prompts"])
     output = json.loads(capsys.readouterr().out)
+    published = _published_writer_versions()
 
     assert exit_code == 0
     by_binding = _writer_prompt_versions_by_binding(output)
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "DIALOGUE")] == (
-        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION
+        published[("FIRST_MEETING_CAFE", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "FINAL_DIALOGUE")] == (
-        R5_FIRST_MEETING_FINAL_PROMPT_VERSION
+        published[("FIRST_MEETING_CAFE", "FINAL_DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "DIALOGUE")] == (
-        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION
+        published[("FIRST_DATE_MUSICAL", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")] == (
-        R5_FIRST_DATE_FINAL_PROMPT_VERSION
+        published[("FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "DIALOGUE")] == (
-        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION
+        published[("SOME_DATE_YAJANG", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "FINAL_DIALOGUE")] == (
-        R5_SOME_DATE_FINAL_PROMPT_VERSION
+        published[("SOME_DATE_YAJANG", "FINAL_DIALOGUE")]
     )
     assert forbid_external_calls.calls == []
 
@@ -433,27 +429,29 @@ def test_r5_prompt_sync_dry_run_reaches_writer_register_v2(capsys, forbid_extern
 
     exit_code = main(["sync-r5-langfuse-prompts", "--writer-register", "v2"])
     output = json.loads(capsys.readouterr().out)
+    published = _published_writer_versions()
 
     assert exit_code == 0
     assert output["newPromptDefinitionCount"] == 12
     by_binding = _writer_prompt_versions_by_binding(output)
+    # Product compiler stamps published bundle versions, not generated r5-v2 names.
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "DIALOGUE")] == (
-        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2
+        published[("FIRST_MEETING_CAFE", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE", "FINAL_DIALOGUE")] == (
-        R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2
+        published[("FIRST_MEETING_CAFE", "FINAL_DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "DIALOGUE")] == (
-        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
+        published[("FIRST_DATE_MUSICAL", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")] == (
-        R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2
+        published[("FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "DIALOGUE")] == (
-        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2
+        published[("SOME_DATE_YAJANG", "DIALOGUE")]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG", "FINAL_DIALOGUE")] == (
-        R5_SOME_DATE_FINAL_PROMPT_VERSION_V2
+        published[("SOME_DATE_YAJANG", "FINAL_DIALOGUE")]
     )
     assert forbid_external_calls.calls == []
 
@@ -485,12 +483,13 @@ def test_r5_prompt_sync_execute_uses_writer_register_v2(
     assert exit_code == 0
     assert len(client.create_calls) == 12
     versions = {result["repositoryPromptVersion"] for result in output["prompts"]}
-    assert R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2 in versions
-    assert R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2 in versions
-    assert R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2 in versions
-    assert R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2 in versions
-    assert R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2 in versions
-    assert R5_SOME_DATE_FINAL_PROMPT_VERSION_V2 in versions
+    published = _published_writer_versions()
+    assert published[("FIRST_MEETING_CAFE", "DIALOGUE")] in versions
+    assert published[("FIRST_MEETING_CAFE", "FINAL_DIALOGUE")] in versions
+    assert published[("FIRST_DATE_MUSICAL", "DIALOGUE")] in versions
+    assert published[("FIRST_DATE_MUSICAL", "FINAL_DIALOGUE")] in versions
+    assert published[("SOME_DATE_YAJANG", "DIALOGUE")] in versions
+    assert published[("SOME_DATE_YAJANG", "FINAL_DIALOGUE")] in versions
 
 
 def test_r5_journey_dataset_sync_without_execute_reports_the_mirror_only(
