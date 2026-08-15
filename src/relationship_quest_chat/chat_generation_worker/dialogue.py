@@ -11,7 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
-from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout,
+    RuntimeUseCaseError,
+)
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -25,8 +28,6 @@ from relationship_quest_chat.application.split_runtime import (
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
-    chapter_assets_for_chapter,
-    quest_for_character,
     resolve_chapter_assets,
     resolve_quest,
     resolve_quest_chapter,
@@ -232,16 +233,12 @@ class PipelineTextGenerator:
         )
 
     def _pins(self, persisted: PersistedRun) -> dict[str, str]:
-        if persisted.content_revisions:
-            return dict(persisted.content_revisions)
-        quest = quest_for_character(self._content_source, persisted.character_id)
-        _, asset_revision = chapter_assets_for_chapter(self._content_source, persisted.chapter_id)
-        return {
-            "quest": quest.quest_revision,
-            "persona": quest.persona_revision,
-            "relationship_profile": quest.binding_for(persisted.chapter_id).profile_revision,
-            "chapter_asset": asset_revision,
-        }
+        if not persisted.content_revisions:
+            raise RuntimeUseCaseError("run is missing required content pins")
+        pins = dict(persisted.content_revisions)
+        if not pins.get("quest") or not pins.get("chapter_definition"):
+            raise RuntimeUseCaseError("run is missing required content pins")
+        return pins
 
     def _persona_revision(self, persisted: PersistedRun) -> str:
         pins = self._pins(persisted)

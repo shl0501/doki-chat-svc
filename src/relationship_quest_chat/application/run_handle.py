@@ -27,8 +27,6 @@ from relationship_quest_chat.domain.chapter.template_assets import ChapterPrompt
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
-    chapter_assets_for_chapter,
-    resolve_chapter_assets,
     resolve_quest,
     resolve_quest_chapter,
 )
@@ -167,13 +165,17 @@ class RunHandle:
             prior_archives = lineage_chain(predecessor)
         character_id = persisted.character_id
         pins = dict(persisted.content_revisions)
-        # pin이 권위다. 비어 있는 행(0002 이전)만 현행 quest/pointer로 폴백한다.
-        pinned_quest_revision = pins.get("quest")
-        quest = (
-            resolve_quest(self._content_source, pinned_quest_revision)
-            if pinned_quest_revision
-            else self.quest(character_id)
+        # pin이 권위다. quest + chapter_definition이 없으면 현행 pointer로 채우지 않는다.
+        if not pins.get("quest") or not pins.get("chapter_definition"):
+            raise RuntimeUseCaseError("run is missing required content pins")
+        quest = resolve_quest(self._content_source, pins["quest"])
+        chapter_content = resolve_quest_chapter(
+            self._content_source, quest, persisted.chapter_id
         )
+        if chapter_content.definition.chapter_revision != pins["chapter_definition"]:
+            raise RuntimeUseCaseError(
+                "run chapter_definition pin differs from its quest binding"
+            )
         persona_revision = pins.get("persona") or quest.persona_revision
         if persona_revision != quest.persona_revision:
             raise RuntimeUseCaseError("run persona pin differs from its quest definition")
@@ -181,29 +183,14 @@ class RunHandle:
             pins.get("relationship_profile")
             or quest.binding_for(persisted.chapter_id).profile_revision
         )
-        binding = quest.binding_for(persisted.chapter_id)
-        chapter_content = (
-            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
-            if binding.chapter_revision is not None
-            else None
-        )
-        if chapter_content is not None:
-            for kind, revision in chapter_content.content_revisions.items():
-                pinned = pins.get(kind)
-                if pinned is not None and pinned != revision:
-                    raise RuntimeUseCaseError(
-                        f"run {kind} pin differs from its chapter definition"
-                    )
-            assets = chapter_content.assets
-            asset_revision = chapter_content.definition.scene.chapter_asset_revision
-        else:
-            asset_revision = pins.get("chapter_asset")
-            if asset_revision:
-                assets = resolve_chapter_assets(self._content_source, asset_revision)
-            else:
-                assets, asset_revision = chapter_assets_for_chapter(
-                    self._content_source, persisted.chapter_id
+        for kind, revision in chapter_content.content_revisions.items():
+            pinned = pins.get(kind)
+            if pinned is not None and pinned != revision:
+                raise RuntimeUseCaseError(
+                    f"run {kind} pin differs from its chapter definition"
                 )
+        assets = chapter_content.assets
+        asset_revision = chapter_content.definition.scene.chapter_asset_revision
         return RunRecord(
             run_id=persisted.run_id,
             user_id=persisted.user_id,
