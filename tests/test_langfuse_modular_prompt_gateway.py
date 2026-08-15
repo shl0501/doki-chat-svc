@@ -321,7 +321,8 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         part.get("content", "") for part in assessor_definition.prompt
     )
     assert "FLIRTATIOUS_TENSION" in assessor_text
-    assert assessor_definition.prompt_version.endswith("-r5-v2")
+    # Published bundles pin the assessor version name; v3 changes the body, not the pin.
+    assert assessor_definition.prompt_version.endswith(("-r5-v1", "-r5-v2"))
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)
@@ -395,7 +396,8 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
     for kind, definition in writer_definitions.items():
         text = "\n".join(part.get("content", "") for part in definition.prompt)
         assert "SPOKEN_REGISTER_NORM" in text, kind
-        assert definition.prompt_version.endswith("-r5-v2"), kind
+        # Published first-meeting writer is r5-v3; ch2/ch3 stay r5-v2.
+        assert definition.prompt_version.endswith(("-r5-v2", "-r5-v3")), kind
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)

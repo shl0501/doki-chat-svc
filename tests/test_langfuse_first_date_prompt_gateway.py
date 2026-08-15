@@ -90,7 +90,7 @@ def test_first_date_dialogue_binding_round_trips_including_beat_turns(
     todays_activity = (
         _ASSETS.activity_candidates[0] if beat_variant is not None else None
     )
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
@@ -115,7 +115,7 @@ def test_first_date_assessment_binding_round_trips() -> None:
         current_user_message="저는 달빛 도서관이 더 끌려요.",
         character_dialogue="그럼 그걸로 볼까요? 저도 그 작품 좋아해요.",
     )
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
@@ -150,7 +150,9 @@ def test_first_date_assessor_v2_candidate_binding_round_trips() -> None:
         character_dialogue="무대가 잘 보이는 중앙 쪽이에요.",
     )
     compiled = split_compiler(
-        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=prompt_input,
@@ -205,7 +207,9 @@ def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
     compiled = split_compiler(
-        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=prompt_input,
@@ -233,7 +237,7 @@ def test_first_date_final_binding_round_trips() -> None:
         required_character_act=ObjectiveAct.ACCEPT,
         response_context="서로의 마음이 같다는 것을 분명하고 따뜻하게 받아들인다.",
     )
-    compiled = split_compiler().compile_final_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,

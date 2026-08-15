@@ -278,7 +278,9 @@ class SplitModelPipeline:
                 carryover_policy=r5_context.carryover_policy,
                 required_predecessors=r5_context.required_predecessors,
             )
-        self._prompt_compiler = prompt_compiler or SplitPromptCompiler()
+        if prompt_compiler is None:
+            raise ValueError("pipeline requires a prompt compiler")
+        self._prompt_compiler = prompt_compiler
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
         self._assessment_validator = assessment_validator or TurnAssessmentValidator()
         self._final_dialogue_validator = (

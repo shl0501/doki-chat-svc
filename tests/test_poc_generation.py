@@ -267,7 +267,9 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
     context = pipeline.r5_context
     assert context is not None
 
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler(
+        "wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"
+    ).compile_dialogue(
         persona=context.persona,
         relationship_profile=context.relationship_profile,
         prompt_input=DialoguePromptInput(

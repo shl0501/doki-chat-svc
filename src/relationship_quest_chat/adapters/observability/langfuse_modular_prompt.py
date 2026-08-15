@@ -303,7 +303,7 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         project_root: Path,
         label: str = DEFAULT_MODULAR_PROMPT_LABEL,
         vocabulary: str = "v2",
-        writer_register: str = "v1",
+        writer_register: str = "v2",
     ) -> tuple[LangfuseSplitPromptSyncResult, ...]:
         definitions = build_repository_modular_prompt_definitions(
             project_root=project_root,
@@ -320,7 +320,7 @@ class LangfuseModularPromptGateway(LangfuseSplitPromptGateway):
         label: str = DEFAULT_MODULAR_PROMPT_LABEL,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         vocabulary: str = "v2",
-        writer_register: str = "v1",
+        writer_register: str = "v2",
     ) -> dict[ArmPromptKey, ModularPromptBinding]:
         """Resolve the nine candidate bindings for the policy this run will use.
 
@@ -403,20 +403,14 @@ def build_repository_modular_prompt_definitions(
     project_root: Path,
     primary_label: str = DEFAULT_MODULAR_PROMPT_LABEL,
     vocabulary: str = "v2",
-    writer_register: str = "v1",
+    writer_register: str = "v2",
 ) -> tuple[RepositorySplitPromptDefinition, ...]:
-    """Build the nine r5 candidate definitions.
+    """Build the nine r5 candidate definitions from published chapter bundles.
 
-    `vocabulary="v2"` (default) is the current r5-v1 ASSESSOR wire, byte-unchanged
-    from before this parameter existed. `vocabulary="v3"` swaps in the rebalanced
-    (r5-v2) ASSESSOR body via `_r5_assessor_contract(vocabulary=...)` (Task 5) — only
-    the three ASSESSOR definitions change.
-
-    `writer_register="v1"` (default) is the current r5-v1 DIALOGUE/FINAL_DIALOGUE
-    wire, byte-unchanged from before this parameter existed. `writer_register="v2"`
-    swaps in the spoken-register writer body via `_r5_author_frame_text(...)`
-    (writer-spoken-register-username design) — only the six DIALOGUE/FINAL_DIALOGUE
-    definitions (across three chapters) change. The two knobs are independent.
+    Defaults match the authored split prompt bundles (`writer_register="v2"`,
+    `vocabulary="v2"`). `vocabulary="v3"` still A/B's the assessor body; 
+    `writer_register="v1"` still A/B's the spoken-register writer off. The two
+    knobs are independent.
     """
 
     if not primary_label.strip() or primary_label.strip() == "production":
@@ -522,7 +516,7 @@ def _candidate_blueprint_index(
     project_root: Path,
     *,
     vocabulary: str = "v2",
-    writer_register: str = "v1",
+    writer_register: str = "v2",
 ) -> dict[ArmPromptKey, LocalChatPromptBlueprint]:
     candidates = tuple(
         blueprint

@@ -37,6 +37,25 @@ class _UnusedRoleClients:
         raise AssertionError("pipeline.make must reject missing pins before clients")
 
 
+def test_pipeline_requires_a_prompt_compiler() -> None:
+    from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+    from relationship_quest_chat.application.split_generation import SplitModelPipeline
+
+    content = resolve_quest_chapter(
+        FileContentSource(DATA),
+        quest_for_character(FileContentSource(DATA), "han-seoyun"),
+        "FIRST_MEETING_CAFE",
+    )
+    with pytest.raises(ValueError, match="prompt compiler"):
+        SplitModelPipeline(
+            dialogue_client=StubStructuredAuthorClient([]),
+            assessor_client=StubStructuredAuthorClient([]),
+            final_dialogue_client=StubStructuredAuthorClient([]),
+            contract=content.contract,
+            assets=content.assets,
+        )
+
+
 def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
     source = FileContentSource(DATA)
     factory = PipelineFactory(_UnusedRoleClients(), content_source=source)

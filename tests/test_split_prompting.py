@@ -450,7 +450,7 @@ def test_first_date_beat_with_selection_renders_selected_candidate_block() -> No
         candidate for candidate in assets.activity_candidates if not candidate.is_default
     )
 
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -482,7 +482,7 @@ def test_first_date_beat_default_pick_renders_default_candidate_without_reasking
         candidate for candidate in assets.activity_candidates if candidate.is_default
     )
 
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -511,7 +511,7 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = split_compiler().compile_final_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -544,7 +544,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -588,7 +588,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id=contract.chapter_id,
@@ -632,14 +632,16 @@ def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version()
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    baseline = split_compiler().compile_assessment(
+    baseline = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=contract,
         assets=assets,
     )
     with_ch1_v2 = split_compiler(
-        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
@@ -653,7 +655,7 @@ def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version()
 
 
 def test_first_date_assessment_pins_reason_axis_matrix_near_output() -> None:
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=first_date_contract(),
@@ -671,7 +673,9 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
     assets = _first_date_assets()
 
     baseline = split_compiler(
-        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
@@ -679,7 +683,9 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
         assets=assets,
     )
     candidate = split_compiler(
-        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
@@ -720,7 +726,7 @@ def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
 
 
 def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=first_date_contract(),
@@ -807,7 +813,7 @@ def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
 
 
 def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None:
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=some_date_contract(),
@@ -833,7 +839,7 @@ def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None
 def test_some_date_assessment_pins_reason_axis_matrix_near_output() -> None:
     """Ch3's assessor is v1, but only ch1's *v1* predates the near-output matrix — every
     later chapter pins it from birth."""
-    compiled = split_compiler().compile_assessment(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=some_date_contract(),
@@ -849,13 +855,15 @@ def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() 
     contract = some_date_contract()
     assets = _some_date_assets()
 
-    baseline = split_compiler().compile_assessment(
+    baseline = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=contract,
         assets=assets,
     )
     with_other_knobs = split_compiler(
+        "han-seoyun",
+        "SOME_DATE_YAJANG",
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION,
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ).compile_assessment(
@@ -873,7 +881,7 @@ def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() 
 def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
     contract = some_date_contract()
 
-    compiled = split_compiler().compile_final_dialogue(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -901,7 +909,7 @@ def test_some_date_scene_contract_renders_yajang_canon() -> None:
     contract = some_date_contract()
     assets = _some_date_assets()
 
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,

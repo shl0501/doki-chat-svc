@@ -78,7 +78,7 @@ def test_some_date_fake_sync_is_idempotent_and_all_roles_match_local_wire() -> N
     created = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     unchanged = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
-    compiler = split_compiler()
+    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
     common = {
         "chapter_id": CONTRACT.chapter_id,
         "scene_key": CONTRACT.scene_key,
@@ -180,7 +180,9 @@ def test_some_date_assessor_v2_candidate_binding_round_trips() -> None:
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
     compiled = split_compiler(
-        some_date_assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
+        "han-seoyun",
+        "SOME_DATE_YAJANG",
+        some_date_assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     ).compile_assessment(
         persona=_persona(),
         prompt_input=prompt_input,
@@ -224,7 +226,7 @@ def test_some_date_binding_rejects_compiled_hash_or_schema_drift() -> None:
         history=_history(),
         current_user_message="마감 끝난 날에는 보통 어떻게 쉬어요?",
     )
-    compiled = split_compiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=CONTRACT,

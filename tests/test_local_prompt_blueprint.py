@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     SplitPromptKind,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     ArmPromptKey,
@@ -13,40 +17,25 @@ from relationship_quest_chat.evaluation.local_prompt_blueprint import (
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]
-ARM_MANIFEST = (
-    PROJECT_ROOT
-    / "data"
-    / "evaluation"
-    / "persona-r5-cross-chapter-candidate-v1"
-    / "manifest.json"
-)
 
 
-def test_missing_local_prompt_blueprints_pin_exact_manifest_preimages() -> None:
+def test_candidate_blueprints_use_published_bundle_versions() -> None:
+    source = FileContentSource(PROJECT_ROOT / "data")
+    quest = quest_for_character(source, "han-seoyun")
     blueprints = build_missing_local_prompt_blueprints(PROJECT_ROOT)
-    payload = json.loads(ARM_MANIFEST.read_text(encoding="utf-8"))
-    pinned = {
-        ArmPromptKey(arm["arm"], prompt["chapterId"], SplitPromptKind(prompt["promptKind"])): (
-            prompt["name"],
-            prompt["promptVersion"],
-            prompt["modelConfigVersion"],
-            prompt["templateDigest"],
-        )
-        for arm in (payload["baseline"], payload["candidate"])
-        for prompt in arm["promptDefinitions"]
-        if arm["arm"] == "candidate" or prompt["chapterId"] == "SOME_DATE_YAJANG"
-    }
+    candidates = tuple(item for item in blueprints if item.key.arm == "candidate")
 
-    assert len(blueprints) == len(pinned) == 12
-    assert {
-        blueprint.key: (
-            blueprint.name,
-            blueprint.prompt_version,
-            blueprint.model_config_version,
-            blueprint.template_digest,
-        )
-        for blueprint in blueprints
-    } == pinned
+    assert len(candidates) == 9
+    for blueprint in candidates:
+        content = resolve_quest_chapter(source, quest, blueprint.key.chapter_id)
+        expected = {
+            SplitPromptKind.DIALOGUE: content.prompt_bundle.dialogue.prompt_version,
+            SplitPromptKind.ASSESSOR: content.prompt_bundle.assessment.prompt_version,
+            SplitPromptKind.FINAL_DIALOGUE: (
+                content.prompt_bundle.final_dialogue.prompt_version
+            ),
+        }[blueprint.key.prompt_kind]
+        assert blueprint.prompt_version == expected
 
 
 def test_candidate_blueprints_separate_prior_and_current_history_placeholders() -> None:
