@@ -269,10 +269,103 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 
 ## 콘텐츠
 
-저작 정본은 git `data/`다. 팩은 페르소나 1 + 프로필 3 + 챕터 정의/에셋 3 + quest다.
-슬롯 이름과 `chapterId`는 캐릭터 소유이며 전 카탈로그에서 유일해야 한다. 한서윤
-카페/뮤지컬 ID를 신캐에 재사용하지 않는다. 서버 재시작 없이 `publish`하면 카탈로그와
-이후 새 run에 반영된다.
+저작 정본은 git `data/`의 **이름 붙은 JSON revision**이다. 파이썬
+`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다.
+
+배포에서 `RQC_DATABASE_URL`이 있으면 서버는 `data/`를 열지 않는다.
+`publish`가 같은 JSON을 PostgreSQL `content_definitions`에 넣고, quest
+**pointer**만 “지금 이 캐릭터의 플레이북”을 가리킨다. URL이 없으면 로컬/테스트가
+`data/`를 직접 읽는다. 파서가 같다.
+
+```text
+git data/*.json
+  → relationship-quest-content publish
+  → DB content_definitions (불변 본문)
+     DB content_pointers   (quest: han-seoyun → han-seoyun-quest-v2)
+
+POST 세션
+  → pointer로 현재 quest revision을 고른 뒤
+  → 그 revision 클로저를 run pin에 고정
+```
+
+이미 열린 run은 pointer를 다시 보지 않는다. publish는 카탈로그와 **이후 새
+run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish가 전체 중단한다.
+고치려면 새 파일을 만든다.
+
+| kind | 디렉터리 | 파일명 = revision |
+|---|---|---|
+| persona | `data/personas/` | `wang-dagyeong-r1.json` |
+| relationship_profile | `data/relationship_profiles/` | 챕터마다 하나 |
+| chapter_definition | `data/chapter_definitions/` | 게이트·장면·번들 pin |
+| chapter_asset | `data/chapters/` | 장면 사실. `chapterAssetId`가 revision |
+| split_prompt_bundle | `data/split_prompt_bundles/` | writer/assessor/final 문안 |
+| activity | `data/activities/` | 지금 `musical-v1`, `photo-v1` |
+| quest | `data/quests/` | 캐릭터 = 챕터 3장의 순서 |
+| pointer | `data/pointers/content-pointers-v1.json` | 캐릭터 ID → 현재 quest |
+
+복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v3`와 `data/chapter_definitions/wang-*.json`)과
+[`docs/character-authoring/r5-templates/`](docs/character-authoring/r5-templates/)다.
+
+슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다. `chapterId`는 캐릭터 소유이고
+전 카탈로그에서 유일해야 한다. 한서윤 `FIRST_MEETING_CAFE` /
+`FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`를 신캐에 재사용하지 않는다.
+
+### 캐릭터 만들기
+
+코드에 캐릭터를 등록하지 않는다. JSON만 추가하고 pointer를 옮긴다.
+
+1. **persona** — r5 스키마. 템플릿
+   `docs/character-authoring/r5-templates/personas/authoring-template-r1.json`을
+   복사해 `data/personas/<id>-r1.json`. 파일 stem = `revision`.
+2. **활동** — 터미널이 뮤지컬/즉석사진이면 기존 `musical-v1` / `photo-v1`을 쓴다.
+   새 활동 ID는 `data/activities/`만으로는 부족하다. `ObjectiveActivity` /
+   `TopicActivity` enum이 아직 `MUSICAL`·`PHOTO`만 받는다.
+3. **챕터 3장** — 아래 **챕터 넣기**대로 definition + asset + bundle + profile.
+   슬롯별 터미널:
+   | 슬롯 | `entryStage` | `terminalAction.type` | `routerStrategy` |
+   |---|---|---|---|
+   | 친해지기 | `STRANGER` | `USER_PROPOSE_ACTIVITY` | `ACTIVITY_INVITATION` |
+   | 썸타기 | `ACQUAINTANCE` | `USER_CONFIRM_MUTUAL_INTEREST` | `MUTUAL_INTEREST_CONFIRMATION` |
+   | 고백하기 | `FLIRTING` | `USER_CONFESS` | `CONFESSION` |
+4. **quest-v2** — `data/quests/<id>-quest-v1.json` 예:
+   `schemaVersion: character-quest-v2`, `personaRevision`, `chapters[]`에
+   `chapterId` + `chapterRevision` + `profileRevision`. 배열 순서가 선행 챕터다.
+5. **pointer** — `data/pointers/content-pointers-v1.json`에
+   `{ "kind": "quest", "key": "<characterId>", "state": "ACTIVE", "revision": "<questRevision>" }`.
+   `chapter_asset` pointer는 넣지 않는다. 자산 revision은 definition이 직접 pin한다.
+6. **검증**
+   ```bash
+   uv run relationship-quest-content publish --data-dir data
+   uv run relationship-quest-content verify
+   uv run pytest tests/test_content_runtime_definitions.py tests/test_wang_pack_runtime.py -q
+   ```
+   DB 없이 돌리면 publish는 스킵하고 `FileContentSource`가 `data/`를 읽는다.
+
+`module_registry.py`나 `first_meeting_contract()`에 항목을 추가하지 않는다.
+새 `TerminalActionType` / 라우터 전략 / 관계 단계가 필요하면 그건 코드 배포다.
+
+### 챕터 넣기 (기존 캐릭터에 장면을 바꾸거나 한 장을 고칠 때)
+
+한 챕터는 네 JSON이 한 세트다. 제자리 수정 금지, 새 revision.
+
+1. **asset** — `data/chapters/<scene>-context-vN.json`. `chapterAssetId`, `chapterId`,
+   `sceneFacts`, 필요하면 `relationshipCanon` / `activityCandidates`.
+2. **bundle** — `data/split_prompt_bundles/<name>-rN.json`. dialogue / assessment /
+   final 문안과 `modelConfigRevision`. 왕다경 초면은
+   `wang-first-meeting-night-store-r1.json`을 복사해 장소·활동 문장만 바꾼다.
+3. **definition** — `data/chapter_definitions/<name>-vN.json`.
+   `chapterAssetRevision`, `splitPromptBundleRevision`, 게이트
+   (`minPositiveMeaningful`, prerequisite, `passAct`), `terminalAction`.
+   `chapterId`는 그 캐릭터 전용이어야 한다.
+4. **profile** — `data/relationship_profiles/<id>-<slot>-rN.json`. persona revision·
+   `chapterId`·`appliesToStage`가 definition과 맞아야 `validate_for`를 통과한다.
+5. **quest를 새 revision으로** — `chapters[i].chapterRevision` /
+   `profileRevision`만 바꾼 파일을 하나 더 만들고, pointer의 quest revision을
+   그 이름으로 옮긴다. 진행 중 run은 옛 quest pin을 유지한다.
+
+한서윤 게이트 숫자(15턴, meaningful 4 등)를 바꾸려면
+`data/chapter_definitions/first-meeting-cafe-han-musical-v1.json`을 고치지 말고
+`…-v2`를 만든 뒤 `han-seoyun-quest-v3`가 그걸 pin하게 한다.
 
 ## 프론트 (POC)
 
