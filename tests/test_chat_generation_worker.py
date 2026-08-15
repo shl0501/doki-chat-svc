@@ -77,6 +77,13 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
         worker_lease_seconds = 120.0
         worker_max_attempts = 3
         worker_backoff_base_seconds = 2.0
+        tts_base_url = None
+        tts_internal_token = None
+        tts_timeout_seconds = 10.0
+        vod_base_url = None
+        vod_internal_token = None
+        vod_timeout_seconds = 30.0
+        internal_auth_token = None
 
         def validate_generation(self) -> None:
             return None
@@ -164,17 +171,31 @@ class FakeTts:
 class FakeMedia:
     video_ref: str
     calls: list[tuple[str, int, str, str]] = field(default_factory=list)
+    histories: list[tuple[object, ...]] = field(default_factory=list)
 
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, character_text: str
+        self,
+        run_id: str,
+        turn_no: int,
+        preset_id: str,
+        character_text: str,
+        *,
+        history: tuple[object, ...] = (),
     ) -> VideoResult:
         self.calls.append((run_id, turn_no, preset_id, character_text))
+        self.histories.append(history)
         return VideoResult(self.video_ref)
 
 
 class FailingMedia:
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, character_text: str
+        self,
+        run_id: str,
+        turn_no: int,
+        preset_id: str,
+        character_text: str,
+        *,
+        history: tuple[object, ...] = (),
     ) -> VideoResult:
         raise RuntimeError("media unavailable")
 
@@ -337,7 +358,13 @@ def test_worker_starts_media_with_full_text_without_waiting_for_tts() -> None:
 
     class ImmediateMedia:
         def render_turn(
-            self, run_id: str, turn_no: int, preset_id: str, character_text: str
+            self,
+            run_id: str,
+            turn_no: int,
+            preset_id: str,
+            character_text: str,
+            *,
+            history=(),
         ) -> VideoResult:
             media_text.append(character_text)
             release.set()
@@ -373,6 +400,8 @@ def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
     assert ready.payload["videoRef"] == "video/1"
     assert tts.calls == [("segment-0", "첫 문장."), ("segment-1", "둘째 문장.")]
     assert media.calls == [("run_1", 1, "preset/cafe", "첫 문장. 둘째 문장.")]
+    assert media.histories[0][-1] == {"role": "user", "text": "안녕"}
+    assert all(item["text"] != "첫 문장. 둘째 문장." for item in media.histories[0])
     types = [event.event_type for event in events]
     assert types[0] == "accepted"
     assert types[1:3] == ["sentence", "sentence"]

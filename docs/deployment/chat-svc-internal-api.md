@@ -3,6 +3,7 @@
 **Version:** `v1`
 **Audience:** Platform API, internal proxy, operations tooling
 **Service boundary:** `chat-svc` only. This is not a browser/public API contract.
+Outbound chat→tts/video calls are catalogued in `chat-svc-outbound-internal-api.md`.
 
 ## 1. Base URL and trust boundary
 

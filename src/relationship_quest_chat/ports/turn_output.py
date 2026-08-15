@@ -1,7 +1,7 @@
 """Adapter boundaries for asynchronous turn generation."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -38,4 +38,6 @@ class MediaClient(Protocol):
         turn_no: int,
         preset_id: str,
         character_text: str,
+        *,
+        history: tuple[Mapping[str, str], ...] = (),
     ) -> VideoResult: ...

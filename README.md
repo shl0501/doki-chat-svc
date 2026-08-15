@@ -203,8 +203,12 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 - TTS는 **문장 단위**. media는 **턴 전체 확정 대사**. media는 모든 오디오를 기다리지 않는다.
 - 워커는 동기 클라이언트를 `to_thread`로 돌린다. 실패 시 TTS는 `audioRef: null`(텍스트
   fallback), media는 `videoRef: null` + `presetRef`.
-- 갈아끼우는 위치는 `chat_generation_worker/__main__.py`의 `_LocalTts` / `_LocalMedia`다.
-  HTTP 공개 API·정산·assessor는 바꾸지 않는다.
+- outbound 계약은 `adapters/internal/catalog.py`와
+  `docs/deployment/chat-svc-outbound-internal-api.md`다.
+  `RQC_TTS_BASE_URL`이 있으면 문장 `text`만 `POST /v1/synthesize`.
+  `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
+  `POST /v1/render`. URL이 없으면 각각 local stub.
+- HTTP 공개 API·정산·assessor는 바꾸지 않는다.
 - 챕터 오프닝(`turnNo: 0`)과 `/finalize` 대사는 이 TTS 파이프를 타지 않는다.
 
 ## 클론 후 셋업

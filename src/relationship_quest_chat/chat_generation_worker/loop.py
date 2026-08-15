@@ -9,7 +9,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.split_runtime import (
+    SplitChapterRuntime,
+    SplitChapterSnapshot,
+)
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
@@ -32,6 +35,30 @@ DEFAULT_PRESET_ID = "preset/cafe"
 
 def _spoken(text: str) -> str:
     return " ".join(text.split())
+
+
+def chapter_session_history(
+    snapshot: SplitChapterSnapshot, *, generated_text: str
+) -> tuple[dict[str, str], ...]:
+    """This chapter run's dialogue so far, excluding the new character line.
+
+    vod-svc gets that line separately as `text` (full turn, not sentence-split).
+    """
+
+    messages: list[dict[str, str]] = []
+    if snapshot.opening_dialogue:
+        messages.append({"role": "character", "text": snapshot.opening_dialogue})
+    for turn in snapshot.dialogue_turns:
+        messages.append({"role": "user", "text": turn.user_message})
+        messages.append({"role": "character", "text": turn.character_dialogue})
+    spoken = _spoken(generated_text)
+    if (
+        messages
+        and messages[-1]["role"] == "character"
+        and _spoken(messages[-1]["text"]) == spoken
+    ):
+        messages.pop()
+    return tuple(messages)
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,18 +531,20 @@ class GenerationWorker:
         repo_lock: threading.Lock,
     ) -> str | None:
         try:
-            return self._retry(
-                job,
-                lambda: (
-                    self._media.render_turn(
-                        job.run_id,
-                        job.turn_no,
-                        preset_id,
-                        character_text,
-                    ).video_ref
-                ),
-                repo_lock,
-            )
+            def _call() -> str:
+                persisted = self._repository.load_run(job.run_id)
+                history = chapter_session_history(
+                    persisted.snapshot, generated_text=character_text
+                )
+                return self._media.render_turn(
+                    job.run_id,
+                    job.turn_no,
+                    preset_id,
+                    character_text,
+                    history=history,
+                ).video_ref
+
+            return self._retry(job, _call, repo_lock)
         except Exception:
             LOGGER.exception("media render failed for %s; using static preset", job.job_id)
             return None

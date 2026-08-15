@@ -64,7 +64,13 @@ class _Tts:
 
 class _Media:
     def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, character_text: str
+        self,
+        run_id: str,
+        turn_no: int,
+        preset_id: str,
+        character_text: str,
+        *,
+        history=(),
     ) -> VideoResult:
         return VideoResult(f"video/{run_id}/{turn_no}")
 

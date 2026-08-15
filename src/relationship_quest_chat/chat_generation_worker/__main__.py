@@ -8,6 +8,8 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.internal.tts import tts_client_for
+from relationship_quest_chat.adapters.internal.vod import vod_client_for
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
@@ -15,19 +17,6 @@ from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
-
-
-class _LocalTts:
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
-        return AudioResult(f"local-audio://{segment_id}")
-
-
-class _LocalMedia:
-    def render_turn(
-        self, run_id: str, turn_no: int, preset_id: str, character_text: str
-    ) -> VideoResult:
-        return VideoResult(f"local-video://{run_id}/{turn_no}")
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -64,8 +53,16 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
     worker = GenerationWorker(
         repository,
         text=PipelineTextGenerator(repository, pipeline_factory, content_source),
-        tts=_LocalTts(),
-        media=_LocalMedia(),
+        tts=tts_client_for(
+            base_url=settings.tts_base_url,
+            internal_token=settings.tts_internal_token or settings.internal_auth_token,
+            timeout_seconds=settings.tts_timeout_seconds,
+        ),
+        media=vod_client_for(
+            base_url=settings.vod_base_url,
+            internal_token=settings.vod_internal_token or settings.internal_auth_token,
+            timeout_seconds=settings.vod_timeout_seconds,
+        ),
         max_in_flight=settings.generation_max_in_flight,
         lease_seconds=settings.worker_lease_seconds,
         max_attempts=settings.worker_max_attempts,

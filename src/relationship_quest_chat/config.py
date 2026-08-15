@@ -84,6 +84,12 @@ class RuntimeSettings:
     worker_max_attempts: int
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
+    tts_base_url: str | None
+    tts_internal_token: str | None
+    tts_timeout_seconds: float
+    vod_base_url: str | None
+    vod_internal_token: str | None
+    vod_timeout_seconds: float
     cors_origins: tuple[str, ...]
 
     @classmethod
@@ -122,6 +128,12 @@ class RuntimeSettings:
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
             generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
+            tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
+            tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
+            tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
+            vod_base_url=_optional(env, "RQC_VOD_BASE_URL"),
+            vod_internal_token=_optional(env, "RQC_VOD_INTERNAL_TOKEN"),
+            vod_timeout_seconds=_positive_float(env, "RQC_VOD_TIMEOUT_SECONDS", 30.0),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),
