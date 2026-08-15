@@ -14,17 +14,13 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
-from relationship_quest_chat.application.catalog import CatalogService
-from relationship_quest_chat.application.chapter_close import ChapterClose
+from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout as PocFinalBarrierTimeout,
 )
 from relationship_quest_chat.application.errors import (
     GenerationFailure as PocGenerationFailure,
 )
-from relationship_quest_chat.application.journey import JourneyService
-from relationship_quest_chat.application.run_handle import AppContext, RunHandle
-from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -45,7 +41,6 @@ from relationship_quest_chat.application.run_support import (
     history_from_turns as _history_from_turns,
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
-from relationship_quest_chat.application.turn_intake import TurnIntake
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -111,8 +106,6 @@ class PocRunStore:
                 "assessment path is removed; inject a real PocPipelineFactory "
                 "(or a test double shaped like one)"
             )
-        if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
-            raise ValueError(f"unknown assessment mode: {assessment_mode}")
         # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
         # `test_serving_reads_no_files`가 그 경로에서 파일이 안 열리는지 고정한다.
         repository_source = getattr(repository, "content_source", None)
@@ -128,25 +121,21 @@ class PocRunStore:
             bind_content_source = getattr(repository, "bind_content_source", None)
             if callable(bind_content_source):
                 bind_content_source(resolved_source)
-        self._ctx = AppContext(
-            repository=repository,
+        self._app = assemble_application(
             pipeline_factory=pipeline_factory,
             content_source=resolved_source,
-            runtime=SplitChapterRuntime(),
-            runs={},
-            pending_assessments={},
+            repository=repository,
             assessment_mode=assessment_mode,
             final_barrier_timeout_seconds=final_barrier_timeout_seconds,
             include_debug=include_debug,
         )
-        handle = RunHandle(self._ctx)
-        self._handle = handle
-        self._query = RunQuery(handle)
-        self._close = ChapterClose(handle, self._query)
-        self._turns = TurnIntake(handle, self._query, settlement=self._close)
-        self._close.set_recovery(self._turns)
-        self._catalog = CatalogService(handle)
-        self._journey = JourneyService(handle, self._query)
+        self._ctx = self._app.ctx
+        self._handle = self._app.handle
+        self._query = self._app.query
+        self._close = self._app.close
+        self._turns = self._app.turns
+        self._catalog = self._app.catalog
+        self._journey = self._app.journey
 
     @property
     def _repository(self) -> SplitRunRepository:
