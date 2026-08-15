@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+
+class GenerationFailure(RuntimeError):
+    """A split-pipeline call exhausted its one-shot repair and stayed invalid.
+
+    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` |
+    `"ASSESSMENT_PERSISTENCE"` | `"FINAL_DIALOGUE"`) and `turn_unchanged` tells the
+    caller whether anything was committed to the run's transcript before the failure —
+    `True` for a dialogue-stage failure (nothing committed), `False` for an
+    assessment-stage failure (the dialogue turn is already committed; the store now
+    holds a `PendingAssessment` for the run, retried on the next `send_message`).
+
+    `ASSESSMENT_PERSISTENCE` is the storage half of the same window: the provider
+    answered but the write failed. It is a `SplitRepositoryError` underneath and would
+    otherwise surface as a 400 that claims `turnUnchanged: true` — false, since the turn
+    is durable. It carries the same recovery as `ASSESSMENT` (pending marker + retry).
+    """
+
+    def __init__(self, *, stage: str, turn_unchanged: bool) -> None:
+        self.stage = stage
+        self.turn_unchanged = turn_unchanged
+        super().__init__(
+            f"split generation failed at stage={stage} (turn_unchanged={turn_unchanged})"
+        )
+
+
+class AssessmentBarrierTimeout(RuntimeError):
+    """An assessment barrier gave up waiting for the outbox worker.
+
+    Spec §6's barrier discipline (and CLAUDE.md §9.4's older pitfall): when the
+    assessments a decision depends on have not landed, the decision is **not** made
+    from an estimated state.
+
+    `turn_unchanged` says what the client's message did before the wait, and the two
+    barriers differ:
+
+    * final proposal (default, `False`) — the proposal is already durable and the run
+      stays RESOLVING, so a re-request resumes at the barrier rather than re-consuming
+      the proposal;
+    * beat resolution (`True`) — nothing was committed and the beat was deliberately
+      **not** pinned (pinning is forward-only, so pinning on a lagging projection would
+      permanently discard the user's selection). The same message may simply be sent
+      again.
+    """
+
+    def __init__(
+        self,
+        *,
+        run_id: str,
+        cutoff_turn: int,
+        assessed_through_turn: int,
+        waited_seconds: float,
+        turn_unchanged: bool = False,
+    ) -> None:
+        self.run_id = run_id
+        self.cutoff_turn = cutoff_turn
+        self.assessed_through_turn = assessed_through_turn
+        self.waited_seconds = waited_seconds
+        self.turn_unchanged = turn_unchanged
+        super().__init__(
+            f"assessment barrier timed out for {run_id} after {waited_seconds:.1f}s "
+            f"(assessed through {assessed_through_turn}, cutoff {cutoff_turn})"
+        )

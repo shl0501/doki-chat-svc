@@ -29,6 +29,23 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
+from relationship_quest_chat.application.assessment_input import (
+    build_assessment_prompt_input,
+    pass_archive_of,
+)
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout as PocFinalBarrierTimeout,
+)
+from relationship_quest_chat.application.errors import (
+    GenerationFailure as PocGenerationFailure,
+)
+from relationship_quest_chat.application.run_support import (
+    DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+    FINAL_BARRIER_POLL_SECONDS,
+)
+from relationship_quest_chat.application.run_support import (
+    history_from_turns as _history_from_turns,
+)
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
@@ -60,10 +77,7 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
 )
-from relationship_quest_chat.domain.chapter.transcript import (
-    ChapterDialogueArchive,
-    build_successful_chapter_archive,
-)
+from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
     chapter_assets_for_chapter,
@@ -74,10 +88,8 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
-    AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
     _r5_prompt_version_for,
@@ -147,11 +159,6 @@ DEFAULT_POC_USER_ID = "local-dev-user"
 ASSESSMENT_MODE_INLINE = "inline"
 ASSESSMENT_MODE_ENQUEUE = "enqueue"
 
-# Final-proposal assessment barrier (spec §6). Only enqueue mode ever waits: inline
-# mode has already projected every turn by the time a proposal is routed.
-DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS = 10.0
-FINAL_BARRIER_POLL_SECONDS = 0.25
-
 # The POC's fixed r5 wire: `PocPipelineFactory` compiles every prompt with
 # `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
 # The two knobs are handed to the compiler's own version resolver below rather than
@@ -167,69 +174,6 @@ POC_MODEL_CONFIGS: dict[str, str] = {
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
-
-
-class PocGenerationFailure(RuntimeError):
-    """A split-pipeline call exhausted its one-shot repair and stayed invalid.
-
-    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` |
-    `"ASSESSMENT_PERSISTENCE"` | `"FINAL_DIALOGUE"`) and `turn_unchanged` tells the
-    caller whether anything was committed to the run's transcript before the failure —
-    `True` for a dialogue-stage failure (nothing committed), `False` for an
-    assessment-stage failure (the dialogue turn is already committed; the store now
-    holds a `PendingAssessment` for the run, retried on the next `send_message`).
-
-    `ASSESSMENT_PERSISTENCE` is the storage half of the same window: the provider
-    answered but the write failed. It is a `SplitRepositoryError` underneath and would
-    otherwise surface as a 400 that claims `turnUnchanged: true` — false, since the turn
-    is durable. It carries the same recovery as `ASSESSMENT` (pending marker + retry).
-    """
-
-    def __init__(self, *, stage: str, turn_unchanged: bool) -> None:
-        self.stage = stage
-        self.turn_unchanged = turn_unchanged
-        super().__init__(
-            f"POC split generation failed at stage={stage} (turn_unchanged={turn_unchanged})"
-        )
-
-
-class PocFinalBarrierTimeout(RuntimeError):
-    """An assessment barrier gave up waiting for the outbox worker.
-
-    Spec §6's barrier discipline (and CLAUDE.md §9.4's older pitfall): when the
-    assessments a decision depends on have not landed, the decision is **not** made
-    from an estimated state.
-
-    `turn_unchanged` says what the client's message did before the wait, and the two
-    barriers differ:
-
-    * final proposal (default, `False`) — the proposal is already durable and the run
-      stays RESOLVING, so a re-request resumes at the barrier rather than re-consuming
-      the proposal;
-    * beat resolution (`True`) — nothing was committed and the beat was deliberately
-      **not** pinned (pinning is forward-only, so pinning on a lagging projection would
-      permanently discard the user's selection). The same message may simply be sent
-      again.
-    """
-
-    def __init__(
-        self,
-        *,
-        run_id: str,
-        cutoff_turn: int,
-        assessed_through_turn: int,
-        waited_seconds: float,
-        turn_unchanged: bool = False,
-    ) -> None:
-        self.run_id = run_id
-        self.cutoff_turn = cutoff_turn
-        self.assessed_through_turn = assessed_through_turn
-        self.waited_seconds = waited_seconds
-        self.turn_unchanged = turn_unchanged
-        super().__init__(
-            f"assessment barrier timed out for {run_id} after {waited_seconds:.1f}s "
-            f"(assessed through {assessed_through_turn}, cutoff {cutoff_turn})"
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2305,56 +2249,6 @@ class PocRunStore:
         return body
 
 
-def build_assessment_prompt_input(
-    snapshot: SplitChapterSnapshot,
-    *,
-    turn_no: int,
-    meeting_context: MeetingContext | None,
-    prior_archives: tuple[ChapterDialogueArchive, ...] = (),
-) -> AssessmentPromptInput:
-    """The assessor input for one **already committed** turn of `snapshot`.
-
-    Reads everything from the persisted transcript rather than from whatever the
-    caller happens to hold: the turn's own user message and character line come from
-    the committed `DialogueTurn`, and `history` is every turn before it. That is what
-    lets the same builder serve both callers — `PocRunStore.send_message`, which has
-    just committed the turn inline, and the outbox worker, which only ever sees the
-    run as the repository stored it (spec §6: the assessor call happens outside the
-    transaction that committed the dialogue, possibly in another process).
-    """
-
-    turn = next((turn for turn in snapshot.dialogue_turns if turn.turn_no == turn_no), None)
-    if turn is None:
-        raise ValueError(f"run {snapshot.run_id} has no committed dialogue turn {turn_no}")
-    return AssessmentPromptInput(
-        chapter_id=snapshot.contract.chapter_id,
-        scene_key=snapshot.contract.scene_key,
-        meeting_context=meeting_context,
-        history=_history_from_turns(
-            tuple(earlier for earlier in snapshot.dialogue_turns if earlier.turn_no < turn_no)
-        ),
-        current_user_message=turn.user_message,
-        character_dialogue=turn.character_dialogue,
-        prior_chapter_transcripts=prior_archives,
-    )
-
-
-def pass_archive_of(
-    snapshot: SplitChapterSnapshot, quest_session_id: str
-) -> ChapterDialogueArchive | None:
-    """This run's own PASS archive, or None if it did not complete with PASS.
-
-    A pure projection of the run's transcript, so it is rebuilt on rehydration rather
-    than stored — the archive can never disagree with the dialogue rows it comes from.
-    """
-
-    if snapshot.status is not ChapterStatus.COMPLETED:
-        return None
-    if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
-        return None
-    return build_successful_chapter_archive(snapshot, quest_session_id)
-
-
 def _stored_dialogue(snapshot: SplitChapterSnapshot, turn_no: int) -> str | None:
     """The character line committed for `turn_no`, normal turn or terminal turn.
 
@@ -2493,18 +2387,6 @@ def _generation_payload(job: GenerationJob) -> dict[str, str]:
         "generationJobId": job.job_id,
         "status": public_generation_status(job.status),
     }
-
-
-def _history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
-    """Committed dialogue turns as an alternating user/character `ChatMessage`
-    tuple — the same shape `evaluation/split_chapter_live.py`'s turn loop builds
-    for `DialoguePromptInput.history`/`AssessmentPromptInput.history`."""
-
-    messages: list[ChatMessage] = []
-    for turn in turns:
-        messages.append(ChatMessage(ChatRole.USER, turn.user_message))
-        messages.append(ChatMessage(ChatRole.ASSISTANT, turn.character_dialogue))
-    return tuple(messages)
 
 
 def _session_run_id(
