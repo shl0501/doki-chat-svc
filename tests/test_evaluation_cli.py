@@ -50,7 +50,7 @@ def test_evaluate_cli_rejects_incomplete_candidate_run(tmp_path: Path, capsys) -
     assert "candidate coverage mismatch" in output["error"]
 
 
-def test_run_live_defaults_to_cost_free_dry_run(tmp_path: Path, capsys) -> None:
+def test_run_live_command_is_retired(tmp_path: Path, capsys) -> None:
     output_dir = tmp_path / "not-created"
 
     exit_code = main(
@@ -66,19 +66,14 @@ def test_run_live_defaults_to_cost_free_dry_run(tmp_path: Path, capsys) -> None:
             str(output_dir),
         ]
     )
-    output = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
 
-    assert exit_code == 0
-    assert output["runStatus"] == "DRY_RUN"
-    assert output["plannedExecutions"] == 3
-    assert output["maximumProviderCallsWithRepair"] == 6
-    assert output["provider"] == "google-gemini"
-    assert output["configuredModel"] == "gemini-3.6-flash"
-    assert output["reasoningEffort"] == "low"
+    assert exit_code == 2
+    assert "retired" in captured.err.lower()
     assert not output_dir.exists()
 
 
-def test_run_live_execute_requires_api_key_before_creating_output(
+def test_run_live_execute_is_retired_before_provider_or_output(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -100,15 +95,14 @@ def test_run_live_execute_requires_api_key_before_creating_output(
             "--execute",
         ]
     )
-    output = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
 
     assert exit_code == 2
-    assert output["runStatus"] == "INVALID"
-    assert "GEMINI_API_KEY" in output["error"]
+    assert "retired" in captured.err.lower()
     assert not output_dir.exists()
 
 
-def test_run_chapter_live_defaults_to_cost_free_15_turn_dry_run(tmp_path: Path, capsys) -> None:
+def test_run_chapter_live_command_is_retired(tmp_path: Path, capsys) -> None:
     output_dir = tmp_path / "not-created"
 
     exit_code = main(
@@ -124,14 +118,10 @@ def test_run_chapter_live_defaults_to_cost_free_15_turn_dry_run(tmp_path: Path, 
             str(output_dir),
         ]
     )
-    output = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
 
-    assert exit_code == 0
-    assert output["runStatus"] == "DRY_RUN"
-    assert output["expectedOutcome"] == "PASS"
-    assert output["plannedTurns"] == 15
-    assert output["maximumProviderCallsWithRepair"] == 30
-    assert output["langfuseTracePlanned"] is True
+    assert exit_code == 2
+    assert "retired" in captured.err.lower()
     assert not output_dir.exists()
 
 

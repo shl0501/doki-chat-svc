@@ -21,11 +21,18 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
+from relationship_quest_chat.evaluation import cli as evaluation_cli
 from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.content_contracts import chapter_contract
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 DATA = Path(__file__).resolve().parents[1] / "data"
+
+
+def test_run_live_command_is_retired(capsys):
+    rc = evaluation_cli.main(["run-live", "--dataset", "unused", "--execute"])
+    assert rc == 2
+    assert "retired" in capsys.readouterr().err.lower()
 
 
 def test_han_first_meeting_contract_matches_chapter_definition():

@@ -618,6 +618,13 @@ def _dataset_summary(snapshot) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command in {"run-live", "run-chapter-live"}:
+        print(
+            "retired: combined core-dating live runners are archive-only. "
+            "Use the split live commands.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         project_root = Path(__file__).parents[3]
         if args.command == "plan-r5-langfuse-evaluation":
