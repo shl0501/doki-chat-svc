@@ -11,12 +11,7 @@ from relationship_quest_chat.application.split_runtime import (
     SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.contract import (
-    ChapterContract,
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
-)
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
 from relationship_quest_chat.domain.chapter.template_assets import (
@@ -47,6 +42,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
     TopicEventRecord,
 )
+from tests.content_contracts import chapter_contract
 
 
 def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> TurnAssessment:
@@ -111,13 +107,13 @@ def _ready_snapshot(*, disclose_musical: bool = True):
 
 
 def _ch2_snapshot():
-    """Ch2 (`first_date_contract()`) run, not yet advanced past turn 0.
+    """Ch2 (`FIRST_DATE_MUSICAL`) run, not yet advanced past turn 0.
 
     Uses an explicit ch2-matching entry stage. Later chapters may never silently fall
     back to the legacy ch1 STRANGER state, even in a beat-focused unit fixture.
     """
     runtime = SplitChapterRuntime()
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     snapshot = runtime.start(
         "split-ch2-beat",
@@ -536,9 +532,9 @@ def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:
     """Binding fix (C2 review, addressed here): `SplitChapterRuntime.settle()` used to
     always delegate to `FinalSettlementJudge`, a compatibility wrapper hard-bound to
-    `first_meeting_contract()` at class-definition time — so settling a ch2
-    (`first_date_contract()`) snapshot would silently apply ch1's gate table (wrong
-    prerequisite, wrong pass_act, wrong phase gate) instead of `snapshot.contract`'s own.
+    ch1 at class-definition time — so settling a ch2 (`FIRST_DATE_MUSICAL`) snapshot
+    would silently apply ch1's gate table (wrong prerequisite, wrong pass_act, wrong
+    phase gate) instead of `snapshot.contract`'s own.
     `complete()` also hardcoded `ObjectiveActivity.MUSICAL` and the MUSICAL-specific
     `NEXT_DATE_CONFIRMED_MUSICAL` ledger key, which ch2's mutual-interest confirmation
     (no activity being proposed) cannot honestly produce.
@@ -548,9 +544,9 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     AFFECTION_DISCLOSED topic record yields ch2's own pass_codes, ACCEPT act, and
     FLIRTING/SOME_DATE_YAJANG transition (all sourced from `contract`, not ch1's
     literals) — and `complete()` succeeds without needing a MUSICAL objective (since
-    `first_date_contract().objective_activity is None`), recording the contract's
-    `completion_events` on the completed snapshot."""
-    contract = first_date_contract()
+    ch2's `objective_activity is None`), recording the contract's `completion_events`
+    on the completed snapshot."""
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     runtime = SplitChapterRuntime()
     snapshot = runtime.start(
@@ -617,7 +613,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
     template's default (15) makes the single source observable: the contract must win."""
-    contract = replace(first_meeting_contract(), turn_limit=3)
+    contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = SplitChapterRuntime()
     snapshot = runtime.start("split-contract-turn-limit", contract=contract)
 
@@ -643,7 +639,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     """The same single-source rule on `begin_final_proposal`: with a 2-turn contract, a
     proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
     template would still allow it."""
-    contract = replace(first_meeting_contract(), turn_limit=2)
+    contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=2)
     runtime = SplitChapterRuntime()
     snapshot = runtime.start("split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
@@ -683,7 +679,8 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
     does not match `contract.entry_stage` must reject the run before any snapshot is
     produced."""
     runtime = SplitChapterRuntime()
-    contract = first_date_contract()  # entry_stage=Stage.ACQUAINTANCE
+    # entry_stage=Stage.ACQUAINTANCE
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     mismatched_state = RelationshipState()  # defaults to Stage.STRANGER
 
@@ -699,14 +696,20 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
 def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted() -> None:
     snapshot = SplitChapterRuntime().start(
         "split-ch1-default",
-        contract=first_meeting_contract(),
+        contract=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"),
     )
 
     assert snapshot.state == RelationshipState()
     assert snapshot.state.stage is Stage.STRANGER
 
 
-@pytest.mark.parametrize("contract", [first_date_contract(), some_date_contract()])
+@pytest.mark.parametrize(
+    "contract",
+    [
+        chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"),
+        chapter_contract("han-seoyun", "SOME_DATE_YAJANG"),
+    ],
+)
 def test_start_requires_explicit_initial_state_after_first_chapter(
     contract: ChapterContract,
 ) -> None:

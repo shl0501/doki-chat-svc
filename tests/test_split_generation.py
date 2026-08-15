@@ -11,11 +11,6 @@ from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
 )
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
-)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
@@ -39,6 +34,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from tests.content_contracts import chapter_contract
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -218,7 +214,7 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
 
     generated = pipeline.generate_user_final_message(
         history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
-        terminal_action=first_meeting_contract().terminal_action,
+        terminal_action=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").terminal_action,
         character_display_name="한서윤",
         activity_display_name="뮤지컬",
     )
@@ -255,7 +251,7 @@ def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
-        contract=first_date_contract(),
+        contract=chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"),
         assets=load_chapter_assets("FIRST_DATE_MUSICAL"),
     )
 
@@ -461,7 +457,7 @@ def test_assessment_repair_request_includes_violation_details() -> None:
 def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     archive = _ch1_archive()
     prior = (archive,)
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     profile = _relationship_profile("han-seoyun-first-date-r1")
     history = (
         ChatMessage(ChatRole.USER, "오늘 공연 기대돼요."),
@@ -614,7 +610,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
 
 
 def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
-    contract = first_meeting_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     client = StubStructuredAuthorClient(
         [
             {
@@ -666,7 +662,7 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
 def test_r5_invalid_profile_fails_before_compile_or_author_call(
     profile: ChapterRelationshipProfileSpec,
 ) -> None:
-    contract = first_meeting_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
 
@@ -725,7 +721,7 @@ def test_r5_call_requires_constructor_context_before_compile_or_author_call() ->
 def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_call(
     persona_change: dict[str, str],
 ) -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     archive = _ch1_archive()
     context = _r5_context(
         profile_revision="han-seoyun-first-date-r1",
@@ -776,7 +772,7 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
 def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
     archive_change: dict[str, object],
 ) -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     archive = _ch1_archive()
     context = _r5_context(
         profile_revision="han-seoyun-first-date-r1",
@@ -811,7 +807,7 @@ def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
 
 
 def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call() -> None:
-    contract = some_date_contract()
+    contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
 
@@ -833,7 +829,7 @@ def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call
 
 
 def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     past_only_assessment = {
         "schemaVersion": "turn-assessment-v1",
         "impacts": [
@@ -882,7 +878,7 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
 
 
 def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     client = StubStructuredAuthorClient(
         [
             {

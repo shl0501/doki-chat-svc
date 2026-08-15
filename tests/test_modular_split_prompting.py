@@ -6,11 +6,6 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.application.split_generation import R5SplitGenerationContext
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
-)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
@@ -33,6 +28,7 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from tests.content_contracts import chapter_contract
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -122,7 +118,7 @@ def _compile_ch2_dialogue(
     prior: tuple[ChapterDialogueArchive, ...] | None = None,
     history: tuple[ChatMessage, ...] = (),
 ):
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     return SplitPromptCompiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
@@ -142,8 +138,8 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
     """The controlled arm holds memory at zero so only the prompt structure varies."""
 
     for contract, profile_revision in (
-        (first_date_contract(), "han-seoyun-first-date-r1"),
-        (some_date_contract(), "han-seoyun-some-date-r1"),
+        (chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"), "han-seoyun-first-date-r1"),
+        (chapter_contract("han-seoyun", "SOME_DATE_YAJANG"), "han-seoyun-some-date-r1"),
     ):
         compiled = SplitPromptCompiler().compile_dialogue(
             persona=_r5(),
@@ -173,7 +169,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
 def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -> None:
     """Pinned off means pinned off: passing memory under this policy is an error."""
 
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
 
     with pytest.raises(ValueError, match="no-carryover"):
         SplitPromptCompiler().compile_dialogue(
@@ -224,7 +220,7 @@ def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> No
 
 
 def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
-    contract = first_meeting_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     prompt_input = _dialogue_input(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,
@@ -285,7 +281,7 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
 
 
 def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() -> None:
-    ch1_contract = first_meeting_contract()
+    ch1_contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     ch1 = SplitPromptCompiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
@@ -353,7 +349,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
 
 
 def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() -> None:
-    contract = some_date_contract()
+    contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
     compiler = SplitPromptCompiler()
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
@@ -421,7 +417,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
 
 
 def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
-    contract = some_date_contract()
+    contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
@@ -526,7 +522,7 @@ def test_r5_rejects_wrong_predecessor_stage() -> None:
 
 
 def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets(contract.chapter_id)
     compiled = _compile_ch2_dialogue()
     wire = "\n".join(message.content for message in compiled.messages)
@@ -542,7 +538,7 @@ def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
 
 
 def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative() -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
     compiler = SplitPromptCompiler()
@@ -605,7 +601,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
 
 
 def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities() -> None:
-    contract = first_date_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
     compiler = SplitPromptCompiler()
@@ -672,7 +668,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
 
 
 def test_legacy_persona_rejects_prior_transcript_instead_of_changing_r4_wire() -> None:
-    contract = first_meeting_contract()
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="legacy persona"):
         SplitPromptCompiler().compile_dialogue(

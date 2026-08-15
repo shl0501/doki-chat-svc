@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NoReturn
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
-from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     CoreChapterTemplate,
@@ -25,6 +26,10 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
     FINAL_SETTLEMENT_RULE_SET_VERSION,
     FinalSettlementJudge,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
@@ -69,6 +74,20 @@ SUPPORTED_SPLIT_GOLDEN_SCENARIO_SCHEMA_VERSIONS = frozenset(
     }
 )
 SPLIT_PERSONA_REVISION = "han-seoyun-musical-r4"
+_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+_HAN_FIRST_MEETING_CHAPTER_ID = "FIRST_MEETING_CAFE"
+
+
+def _han_first_meeting_contract() -> ChapterContract:
+    """ChapterContract for Han ch1 from published definitions (not the Python builder)."""
+
+    source = FileContentSource(_DATA_DIR)
+    return resolve_quest_chapter(
+        source,
+        quest_for_character(source, "han-seoyun"),
+        _HAN_FIRST_MEETING_CHAPTER_ID,
+    ).contract
+
 
 _MANIFEST_FIELDS = frozenset(
     {
@@ -160,7 +179,7 @@ class SplitGoldenDatasetLoader:
             load_modular_golden_context(
                 payload,
                 directory=directory,
-                contract=first_meeting_contract(),
+                contract=_han_first_meeting_contract(),
                 error_type=SplitGoldenDatasetError,
             )
             if modular
