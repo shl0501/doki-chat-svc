@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.evaluation.some_date_chapter_live import (
@@ -16,6 +15,7 @@ from relationship_quest_chat.evaluation.some_date_golden_loader import (
 from relationship_quest_chat.evaluation.split_chapter_live import (
     SplitChapterLiveEvaluationRequest,
 )
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
@@ -47,7 +47,7 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
     runner = SomeDateChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=_SNAPSHOT,
-        pipeline=SplitModelPipeline(
+        pipeline=model_pipeline(
             dialogue_client=StubStructuredAuthorClient(
                 [_dialogue(f"야장 대화 {index}에 대한 응답이에요.") for index in range(1, 7)]
             ),

@@ -53,7 +53,6 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
@@ -73,6 +72,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
+from tests.content_contracts import split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 QUEST_SESSION_ID = "quest-three-chapter-acceptance"
@@ -489,7 +489,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # evidence remains invalid because validation is grounded against the current pair.
     ch2_contract = first_date_contract()
     old_user_sentence = ch1_archive.messages[0].content
-    compiled_assessment = SplitPromptCompiler().compile_assessment(
+    compiled_assessment = split_compiler().compile_assessment(
         **_r5_compiler_context(ch2_contract),
         prompt_input=AssessmentPromptInput(
             chapter_id=ch2_contract.chapter_id,
@@ -606,7 +606,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     )
     assert prior_for_ch3 == (ch1_archive, ch2_archive)
     ch3_contract = some_date_contract()
-    compiled_ch3 = SplitPromptCompiler().compile_dialogue(
+    compiled_ch3 = split_compiler().compile_dialogue(
         **_r5_compiler_context(ch3_contract),
         prompt_input=DialoguePromptInput(
             chapter_id=ch3_contract.chapter_id,

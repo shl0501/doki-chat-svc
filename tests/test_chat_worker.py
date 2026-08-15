@@ -29,6 +29,7 @@ from relationship_quest_chat.application.split_runtime import SplitChapterRuntim
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.poc_api import app as app_module
 from relationship_quest_chat.poc_api.service import (
@@ -897,6 +898,7 @@ def _persisted_run(
         run_id,
         contract=module.contract_factory(),
         initial_state=module.initial_state,
+        assets=load_chapter_assets(chapter_id),
     )
     snapshot = runtime.commit_dialogue(
         snapshot, user_message=_TURNS[0][0], character_dialogue=_TURNS[0][1]

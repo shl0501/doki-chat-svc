@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     LangfuseSplitPromptBinding,
     SplitPromptKind,
@@ -30,6 +31,10 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 )
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
@@ -659,10 +664,16 @@ class SplitChapterLiveEvaluationRunner:
     def _start_chapter(
         self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
     ) -> SplitChapterSnapshot:
+        source = FileContentSource(self._project_root / "data")
+        content = resolve_quest_chapter(
+            source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+        )
         return runtime.start(
             run_id,
             template=CoreChapterTemplate.bootstrap(),
             initial_state=scenario.initial_state,
+            contract=content.contract,
+            assets=content.assets,
         )
 
     def _router(self) -> Any:

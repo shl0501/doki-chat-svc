@@ -10,12 +10,10 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     TerminalActionType,
-    first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
-    load_chapter_assets,
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     CARRYOVER_POLICIES,
@@ -240,11 +238,6 @@ class _ValidatedCompletion[T]:
 
 T = TypeVar("T")
 
-# Module-level singleton so it can be used as a parameter default (ruff B008) without
-# re-evaluating first_meeting_contract() on every call.
-_DEFAULT_CONTRACT: ChapterContract = first_meeting_contract()
-
-
 class SplitModelPipeline:
     """Provider-neutral invocation boundary for the three split model responsibilities."""
 
@@ -254,8 +247,8 @@ class SplitModelPipeline:
         dialogue_client: StructuredAuthorClient,
         assessor_client: StructuredAuthorClient,
         final_dialogue_client: StructuredAuthorClient,
-        contract: ChapterContract = _DEFAULT_CONTRACT,
-        assets: ChapterPromptAssets | None = None,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
         r5_context: R5SplitGenerationContext | None = None,
         prompt_compiler: SplitPromptCompiler | None = None,
         dialogue_validator: CharacterDialogueValidator | None = None,
@@ -270,7 +263,7 @@ class SplitModelPipeline:
         self._assessor_client = assessor_client
         self._final_dialogue_client = final_dialogue_client
         self._contract = contract
-        self._assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        self._assets = assets
         self._r5_context = r5_context
         self._resolved_r5_context: ResolvedCharacterContext | None = None
         if r5_context is not None:

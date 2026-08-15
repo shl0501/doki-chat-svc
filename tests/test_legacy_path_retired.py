@@ -13,6 +13,7 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.content.resolvers import quest_for_character
+from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 from relationship_quest_chat.domain.quest.models import parse_quest
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
@@ -33,6 +34,11 @@ def test_run_live_command_is_retired(capsys):
     rc = evaluation_cli.main(["run-live", "--dataset", "unused", "--execute"])
     assert rc == 2
     assert "retired" in capsys.readouterr().err.lower()
+
+
+def test_compiler_requires_a_prompt_bundle():
+    with pytest.raises(ValueError, match="prompt bundle"):
+        SplitPromptCompiler()
 
 
 def test_han_first_meeting_contract_matches_chapter_definition():

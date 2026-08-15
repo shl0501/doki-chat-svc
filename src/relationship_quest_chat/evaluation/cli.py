@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
@@ -55,6 +56,10 @@ from relationship_quest_chat.domain.chapter.template_assets import load_chapter_
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.registry import (
@@ -1108,6 +1113,34 @@ _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2 = {
 # --assessor-vocabulary v3 resolves to on the baseline arm, and the argparse attribute
 # carrying the operator's explicit choice for that kwarg — `None` where the live
 # command exposes no such flag at all, which is `run-some-date-live` today).
+def _han_chapter_content(project_root: Path, chapter_id: str):
+    source = FileContentSource(project_root / "data")
+    return resolve_quest_chapter(source, quest_for_character(source, "han-seoyun"), chapter_id)
+
+
+def _split_compiler_for(project_root: Path, chapter_id: str, **kwargs) -> SplitPromptCompiler:
+    content = _han_chapter_content(project_root, chapter_id)
+    bundle = content.prompt_bundle
+    writer_register = kwargs.get("writer_register", bundle.writer_register)
+    assessor_vocabulary = kwargs.get("assessor_vocabulary", bundle.assessor_vocabulary)
+    if (
+        writer_register != bundle.writer_register
+        or assessor_vocabulary != bundle.assessor_vocabulary
+    ):
+        bundle = replace(
+            bundle,
+            writer_register=writer_register,
+            assessor_vocabulary=assessor_vocabulary,
+        )
+    kwargs.setdefault("writer_register", bundle.writer_register)
+    kwargs.setdefault("assessor_vocabulary", bundle.assessor_vocabulary)
+    return SplitPromptCompiler(
+        bundle=bundle,
+        chapter_definition=content.definition,
+        **kwargs,
+    )
+
+
 _BASELINE_ASSESSOR_VERSION_PLAN: dict[str, tuple[str, str, str, str | None]] = {
     "FIRST_MEETING_CAFE": (
         "assessor_prompt_version",
@@ -1789,6 +1822,7 @@ def _r5_attempt_runtime_factory(
                 final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
                 contract=contract,
                 assets=load_chapter_assets(chapter_id),
+                prompt_compiler=_split_compiler_for(project_root, chapter_id),
                 r5_context=r5_context,
                 dialogue_prompt_verifier=chapter_bindings[SplitPromptKind.DIALOGUE],
                 assessment_prompt_verifier=chapter_bindings[SplitPromptKind.ASSESSOR],
@@ -2111,7 +2145,11 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
                 directory=project_root / "data" / "chapters",
             ),
             r5_context=arm_context.r5_generation_context,
-            prompt_compiler=SplitPromptCompiler(assessor_model_config_version=versions["ASSESSOR"]),
+            prompt_compiler=_split_compiler_for(
+                project_root,
+                scenario.chapter_id,
+                assessor_model_config_version=versions["ASSESSOR"],
+            ),
         )
 
     if args.langfuse:
@@ -2505,8 +2543,11 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
             final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
             contract=contract,
             assets=assets,
-            prompt_compiler=SplitPromptCompiler(
-                **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+            prompt_compiler=_split_compiler_for(
+                project_root,
+                contract.chapter_id,
+                **plan.compiler_kwargs,
+                writer_register=_resolve_writer_register(args),
             ),
             r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
             assessment_validator=plan.assessment_validator,
@@ -2773,12 +2814,18 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
             langfuse_prompt=bindings[SplitPromptKind.FINAL_DIALOGUE].prompt_client,
         ),
     }
+    han_ch1 = _han_chapter_content(project_root, "FIRST_MEETING_CAFE")
     pipeline = SplitModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
-        prompt_compiler=SplitPromptCompiler(
-            **compiler_kwargs, writer_register=_resolve_writer_register(args)
+        contract=han_ch1.contract,
+        assets=han_ch1.assets,
+        prompt_compiler=_split_compiler_for(
+            project_root,
+            "FIRST_MEETING_CAFE",
+            **compiler_kwargs,
+            writer_register=_resolve_writer_register(args),
         ),
         r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
         assessment_validator=plan.assessment_validator,
@@ -2924,8 +2971,11 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
         contract=contract,
         assets=assets,
-        prompt_compiler=SplitPromptCompiler(
-            **plan.compiler_kwargs, writer_register=_resolve_writer_register(args)
+        prompt_compiler=_split_compiler_for(
+            project_root,
+            contract.chapter_id,
+            **plan.compiler_kwargs,
+            writer_register=_resolve_writer_register(args),
         ),
         r5_context=(arm_context.r5_generation_context if arm_context is not None else None),
         assessment_validator=plan.assessment_validator,

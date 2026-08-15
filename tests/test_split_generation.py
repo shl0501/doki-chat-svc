@@ -34,9 +34,20 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_contract
+from tests.content_contracts import chapter_content, chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _pipeline(**kwargs):
+    contract = kwargs.get("contract")
+    chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
+    content = chapter_content("han-seoyun", chapter_id)
+    kwargs.setdefault("contract", content.contract)
+    kwargs.setdefault("assets", content.assets)
+    if "prompt_compiler" not in kwargs:
+        kwargs["prompt_compiler"] = split_compiler("han-seoyun", chapter_id)
+    return SplitModelPipeline(**kwargs)
 
 
 class RejectingDialogueVerifier:
@@ -132,7 +143,7 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
         streamed=True,
         time_to_first_token_ms=250,
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -180,7 +191,7 @@ def test_dialogue_pipeline_emits_complete_sentences_before_canonical_result() ->
             }
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -212,7 +223,7 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
             }
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -253,7 +264,7 @@ def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
             },
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -283,7 +294,7 @@ def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
 
 def test_managed_prompt_is_verified_before_dialogue_provider_call() -> None:
     client = StubStructuredAuthorClient([])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -336,7 +347,7 @@ def test_assessment_pipeline_uses_independent_contract() -> None:
             }
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=client,
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -373,7 +384,7 @@ def test_final_pipeline_pins_engine_act_in_schema_and_validation() -> None:
             }
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=client,
@@ -435,7 +446,7 @@ def test_assessment_repair_request_includes_violation_details() -> None:
         ],
     }
     client = StubStructuredAuthorClient([invalid, valid])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=client,
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -504,7 +515,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
         prior_chapter_transcripts=prior,
         required_predecessors=tuple(archive.chapter_id for archive in prior),
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=dialogue_client,
         assessor_client=assessor_client,
         final_dialogue_client=final_client,
@@ -630,7 +641,7 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
             },
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -674,7 +685,7 @@ def test_r5_invalid_profile_fails_before_compile_or_author_call(
     client = StubStructuredAuthorClient([])
 
     with pytest.raises(ValueError):
-        SplitModelPipeline(
+        _pipeline(
             dialogue_client=client,
             assessor_client=StubStructuredAuthorClient([]),
             final_dialogue_client=StubStructuredAuthorClient([]),
@@ -695,7 +706,7 @@ def test_r5_invalid_profile_fails_before_compile_or_author_call(
 def test_r5_call_requires_constructor_context_before_compile_or_author_call() -> None:
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -737,7 +748,7 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
     )
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -788,7 +799,7 @@ def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
     )
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -820,7 +831,7 @@ def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call
     client = StubStructuredAuthorClient([])
 
     with pytest.raises(ValueError, match="archive"):
-        SplitModelPipeline(
+        _pipeline(
             dialogue_client=client,
             assessor_client=StubStructuredAuthorClient([]),
             final_dialogue_client=StubStructuredAuthorClient([]),
@@ -855,7 +866,7 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
         "meaningful": True,
     }
     client = StubStructuredAuthorClient([past_only_assessment, past_only_assessment])
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=client,
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -901,7 +912,7 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
             },
         ]
     )
-    pipeline = SplitModelPipeline(
+    pipeline = _pipeline(
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=client,

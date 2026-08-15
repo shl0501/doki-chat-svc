@@ -25,10 +25,9 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_contract
+from tests.content_contracts import chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -119,7 +118,7 @@ def _compile_ch2_dialogue(
     history: tuple[ChatMessage, ...] = (),
 ):
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
-    return SplitPromptCompiler().compile_dialogue(
+    return split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
         prompt_input=_dialogue_input(
@@ -142,7 +141,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
         (chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"), "han-seoyun-first-date-r1"),
         (chapter_contract("han-seoyun", "SOME_DATE_YAJANG"), "han-seoyun-some-date-r1"),
     ):
-        compiled = SplitPromptCompiler().compile_dialogue(
+        compiled = split_compiler("han-seoyun", contract.chapter_id).compile_dialogue(
             persona=_r5(),
             relationship_profile=_profile(profile_revision),
             prompt_input=_dialogue_input(
@@ -173,7 +172,7 @@ def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
 
     with pytest.raises(ValueError, match="no-carryover"):
-        SplitPromptCompiler().compile_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-date-r1"),
             prompt_input=_dialogue_input(
@@ -229,13 +228,13 @@ def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
     )
 
     with pytest.raises(ValueError, match="relationship profile"):
-        SplitPromptCompiler().compile_dialogue(
+        split_compiler().compile_dialogue(
             persona=_r5(),
             prompt_input=prompt_input,
             contract=contract,
         )
     with pytest.raises(ValueError, match="legacy persona"):
-        SplitPromptCompiler().compile_dialogue(
+        split_compiler().compile_dialogue(
             persona=_r4(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=prompt_input,
@@ -283,7 +282,7 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
 
 def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() -> None:
     ch1_contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
-    ch1 = SplitPromptCompiler().compile_dialogue(
+    ch1 = split_compiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=_dialogue_input(
@@ -352,7 +351,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
 
 def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() -> None:
     contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
@@ -426,7 +425,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
     )
     prior = (_ch1_archive(), _ch2_archive())
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
     common = {
         "persona": _r5(),
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
@@ -545,7 +544,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
@@ -609,7 +608,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
@@ -670,14 +669,14 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         for prompt in prompts
     }
     assert len(metadata) == 1
-    assert prompts[0].prompt_version.endswith("-r5-v1")
+    assert prompts[0].prompt_version.endswith("-r5-v2")
 
 
 def test_legacy_persona_rejects_prior_transcript_instead_of_changing_r4_wire() -> None:
     contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="legacy persona"):
-        SplitPromptCompiler().compile_dialogue(
+        split_compiler().compile_dialogue(
             persona=_r4(),
             prompt_input=_dialogue_input(
                 chapter_id=contract.chapter_id,

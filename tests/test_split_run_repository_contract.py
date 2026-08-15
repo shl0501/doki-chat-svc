@@ -35,6 +35,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     UnknownRun,
 )
 from tests.conftest import impact
+from tests.content_contracts import start_kwargs
 from tests.test_split_serde import (
     _MUSICAL_LINE,
     SCENARIOS,
@@ -365,6 +366,7 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     snapshot = SplitChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
+        **start_kwargs(),
     )
     repository.create_run(_new_run("run_open"), initial_snapshot=snapshot)
 

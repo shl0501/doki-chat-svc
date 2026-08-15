@@ -28,8 +28,9 @@ from relationship_quest_chat.adapters.content.pg_source import PostgresContentSo
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.content import resolvers
-from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, SplitPromptCompiler
+from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.ports.content_registry import CONTENT_KINDS
+from tests.content_contracts import split_compiler
 from tests.content_fixtures import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_REVISION,
@@ -179,7 +180,7 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> N
 
     file_source = FileContentSource(REPO / "data")
     pg_source = PostgresContentSource(pg_published)
-    compiler = SplitPromptCompiler(writer_register="v2")
+    compiler = split_compiler(writer_register="v2")
     module = chapter_module("FIRST_MEETING_CAFE")
 
     assets_file, asset_revision = resolvers.chapter_assets_for_chapter(

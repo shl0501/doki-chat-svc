@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
@@ -252,8 +252,8 @@ class SplitPromptCompiler:
         assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
         first_date_assessor_prompt_version: str = (DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION),
         some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
-        assessor_vocabulary: str = "v2",
-        writer_register: str = "v1",
+        assessor_vocabulary: str | None = None,
+        writer_register: str | None = None,
         # 2026-08-12 assessor vendor A/B seam (assessor-vendor-ab design): the model
         # config `compile_assessment` stamps onto every compiled assessment prompt
         # when its own `model_config_version` argument is left at its `None` default.
@@ -261,10 +261,25 @@ class SplitPromptCompiler:
         # `compile_assessment` without that argument, so this ctor knob is the single
         # source of truth an operator overrides to route the ASSESSOR role at a
         # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.
-        assessor_model_config_version: str = ASSESSOR_MODEL_CONFIG_VERSION,
+        assessor_model_config_version: str | None = None,
         bundle: SplitPromptBundle | None = None,
         chapter_definition: ChapterDefinition | None = None,
     ) -> None:
+        if bundle is None:
+            raise ValueError("prompt bundle is required")
+        resolved_writer_register = (
+            writer_register if writer_register is not None else bundle.writer_register
+        )
+        resolved_assessor_vocabulary = (
+            assessor_vocabulary
+            if assessor_vocabulary is not None
+            else bundle.assessor_vocabulary
+        )
+        resolved_assessor_model_config_version = (
+            assessor_model_config_version
+            if assessor_model_config_version is not None
+            else bundle.assessment.model_config_revision
+        )
         if assessor_prompt_version not in {
             ASSESSOR_PROMPT_VERSION,
             ASSESSOR_PROMPT_VERSION_V2,
@@ -288,10 +303,19 @@ class SplitPromptCompiler:
                 "unsupported some-date assessor prompt version: "
                 f"{some_date_assessor_prompt_version}"
             )
-        if assessor_vocabulary not in {"v2", "v3"}:
-            raise ValueError(f"unsupported assessor vocabulary: {assessor_vocabulary}")
-        if writer_register not in {"v1", "v2"}:
-            raise ValueError(f"unsupported writer register: {writer_register}")
+        if resolved_assessor_vocabulary not in {"v2", "v3"}:
+            raise ValueError(f"unsupported assessor vocabulary: {resolved_assessor_vocabulary}")
+        if resolved_writer_register not in {"v1", "v2"}:
+            raise ValueError(f"unsupported writer register: {resolved_writer_register}")
+        if bundle.writer_register != resolved_writer_register:
+            raise ValueError("prompt bundle writerRegister differs from compiler")
+        if bundle.assessor_vocabulary != resolved_assessor_vocabulary:
+            raise ValueError("prompt bundle assessorVocabulary differs from compiler")
+        if (
+            chapter_definition is not None
+            and chapter_definition.split_prompt_bundle_revision != bundle.revision
+        ):
+            raise ValueError("chapter definition pins a different prompt bundle")
         self._assessor_prompt_version = assessor_prompt_version
         self._first_date_assessor_prompt_version = first_date_assessor_prompt_version
         self._some_date_assessor_prompt_version = some_date_assessor_prompt_version
@@ -299,31 +323,23 @@ class SplitPromptCompiler:
         # renders for the modular (`PersonaSpecV5`) assessment compile path. The legacy
         # (r3/r4) `compile_assessment` branch keeps its own per-chapter ctor knobs above
         # and never reads this one.
-        self._assessor_vocabulary = assessor_vocabulary
+        self._assessor_vocabulary = resolved_assessor_vocabulary
         # r5-lineage-only knob, disjoint from `assessor_vocabulary`: selects whether
         # `_compile_modular_dialogue`/`_compile_modular_final_dialogue` render the
         # always-on spoken-register norm (+ optional partner-name block) and mint
         # r5-v2 writer version names. Default "v1" is byte-identical to before this
         # knob existed — legacy writer branches and every assessment compile path
         # never read this one.
-        self._writer_register = writer_register
+        self._writer_register = resolved_writer_register
         # 2026-08-12 assessor vendor A/B seam: `compile_assessment` falls back to this
         # when its own `model_config_version` argument is left at `None` (the default
         # every real call site — including `assess_turn` — uses). Both the legacy and
         # r5/modular assessment compile paths read it, since the pipeline builds the
         # assessor's provider client from the same override string (single source of
         # truth in the CLI handler).
-        self._assessor_model_config_version = assessor_model_config_version
+        self._assessor_model_config_version = resolved_assessor_model_config_version
         self._bundle = bundle
         self._chapter_definition = chapter_definition
-        if bundle is not None:
-            if bundle.writer_register != writer_register:
-                raise ValueError("prompt bundle writerRegister differs from compiler")
-            if bundle.assessor_vocabulary != assessor_vocabulary:
-                raise ValueError("prompt bundle assessorVocabulary differs from compiler")
-        if chapter_definition is not None and bundle is not None:
-            if chapter_definition.split_prompt_bundle_revision != bundle.revision:
-                raise ValueError("chapter definition pins a different prompt bundle")
 
     @property
     def assessor_vocabulary(self) -> str:
@@ -335,9 +351,7 @@ class SplitPromptCompiler:
     def dialogue_model_config_version(self) -> str:
         """Return the dialogue-role model pin used by every writer call."""
 
-        if self._bundle is not None:
-            return self._bundle.dialogue.model_config_revision
-        return DIALOGUE_MODEL_CONFIG_VERSION
+        return self._bundle.dialogue.model_config_revision
 
     def _meeting_context_fact(self, meeting_context: MeetingContext | None) -> str | None:
         if meeting_context is None or self._chapter_definition is None:
@@ -359,10 +373,8 @@ class SplitPromptCompiler:
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
-        resolved_model_config_version = model_config_version or (
-            self._bundle.dialogue.model_config_revision
-            if self._bundle is not None
-            else DIALOGUE_MODEL_CONFIG_VERSION
+        resolved_model_config_version = (
+            model_config_version or self._bundle.dialogue.model_config_revision
         )
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
@@ -405,7 +417,7 @@ class SplitPromptCompiler:
                     )
                 ),
             ),
-            ChatMessage(ChatRole.USER, _service_contract_for(contract.dialogue_policy_id)),
+            ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
             ChatMessage(ChatRole.USER, _dialogue_output_contract()),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
@@ -445,10 +457,8 @@ class SplitPromptCompiler:
         # back to the instance's `assessor_model_config_version` ctor knob so a single
         # per-run override (Task 3, assessor-vendor-ab) can be set once at compiler
         # construction instead of threaded through every call site.
-        resolved_model_config_version = model_config_version or (
-            self._bundle.assessment.model_config_revision
-            if self._bundle is not None
-            else self._assessor_model_config_version
+        resolved_model_config_version = (
+            model_config_version or self._assessor_model_config_version
         )
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
         if isinstance(persona, PersonaSpecV5):
@@ -559,10 +569,8 @@ class SplitPromptCompiler:
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
-        resolved_model_config_version = model_config_version or (
-            self._bundle.final_dialogue.model_config_revision
-            if self._bundle is not None
-            else FINAL_DIALOGUE_MODEL_CONFIG_VERSION
+        resolved_model_config_version = (
+            model_config_version or self._bundle.final_dialogue.model_config_revision
         )
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
@@ -684,13 +692,7 @@ class SplitPromptCompiler:
             ),
             ChatMessage(
                 ChatRole.USER,
-                (
-                    self._bundle.dialogue.contract
-                    if self._bundle is not None
-                    else _service_contract_for(contract.dialogue_policy_id)
-                )
-                + "\n\n"
-                + render_loop_application_rules(),
+                self._bundle.dialogue.contract + "\n\n" + render_loop_application_rules(),
             ),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
             ChatMessage(ChatRole.USER, _dialogue_output_contract()),
@@ -703,29 +705,15 @@ class SplitPromptCompiler:
                     persona=persona,
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
-                    beat_instructions=(
-                        dict(self._bundle.beat_instructions) if self._bundle is not None else None
-                    ),
+                    beat_instructions=dict(self._bundle.beat_instructions),
                 ),
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
         return _compiled(
             messages=messages,
-            prompt_version=(
-                self._bundle.dialogue.prompt_version
-                if self._bundle is not None
-                else _r5_prompt_version_for(
-                    contract.dialogue_policy_id,
-                    kind="dialogue",
-                    writer_register=self._writer_register,
-                )
-            ),
-            response_schema_version=(
-                self._bundle.dialogue.response_schema_version
-                if self._bundle is not None
-                else CHARACTER_DIALOGUE_SCHEMA_VERSION
-            ),
+            prompt_version=self._bundle.dialogue.prompt_version,
+            response_schema_version=self._bundle.dialogue.response_schema_version,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
@@ -752,24 +740,11 @@ class SplitPromptCompiler:
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
         )
-        generated_assessor_contract, response_schema = _r5_assessor_contract(
+        assessor_contract_text = self._bundle.assessment.contract
+        prompt_version = self._bundle.assessment.prompt_version
+        response_schema = _assessment_response_schema(
             contract.dialogue_policy_id,
-            assets,
             vocabulary=self._assessor_vocabulary,
-        )
-        assessor_contract_text = (
-            self._bundle.assessment.contract
-            if self._bundle is not None
-            else generated_assessor_contract
-        )
-        prompt_version = (
-            self._bundle.assessment.prompt_version
-            if self._bundle is not None
-            else _r5_prompt_version_for(
-                contract.dialogue_policy_id,
-                kind="assessment",
-                vocabulary=self._assessor_vocabulary,
-            )
         )
         matrix_rules = (
             RelationshipRuleSet.v2()
@@ -808,8 +783,8 @@ class SplitPromptCompiler:
                     current_pair,
                     prompt_version=prompt_version,
                     # Must track `_assessor_vocabulary`: the near-output matrix has to
-                    # match whichever body `_r5_assessor_contract` rendered above, or
-                    # the prompt would show two different rule sets to the model.
+                    # match the published bundle's reason vocabulary, or the prompt
+                    # would show two different rule sets to the model.
                     rules=matrix_rules,
                 ),
             ),
@@ -817,11 +792,7 @@ class SplitPromptCompiler:
         return _compiled(
             messages=messages,
             prompt_version=prompt_version,
-            response_schema_version=(
-                self._bundle.assessment.response_schema_version
-                if self._bundle is not None
-                else TURN_ASSESSMENT_SCHEMA_VERSION
-            ),
+            response_schema_version=self._bundle.assessment.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
@@ -852,14 +823,7 @@ class SplitPromptCompiler:
             PROMPT_FRAME_VERSION_V5
         )
         final_contract = (
-            (
-                _bundle_final_settlement_contract(prompt_input, self._bundle)
-                if self._bundle is not None
-                else _final_settlement_contract(
-                    prompt_input,
-                    policy_id=contract.dialogue_policy_id,
-                )
-            )
+            _bundle_final_settlement_contract(prompt_input, self._bundle)
             + "\n\n"
             + render_final_loop_priority()
         )
@@ -913,20 +877,8 @@ class SplitPromptCompiler:
         }
         return _compiled(
             messages=messages,
-            prompt_version=(
-                self._bundle.final_dialogue.prompt_version
-                if self._bundle is not None
-                else _r5_prompt_version_for(
-                    contract.dialogue_policy_id,
-                    kind="final",
-                    writer_register=self._writer_register,
-                )
-            ),
-            response_schema_version=(
-                self._bundle.final_dialogue.response_schema_version
-                if self._bundle is not None
-                else FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION
-            ),
+            prompt_version=self._bundle.final_dialogue.prompt_version,
+            response_schema_version=self._bundle.final_dialogue.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
             **_modular_metadata(context, history=prompt_input.history),
@@ -1060,6 +1012,22 @@ _LEGACY_FINAL_RESPONSE_FOCUS: dict[str, str] = {
     "first-date-v1": "첫 데이트의 관계 확인에 대한 응답",
     "some-date-v1": "썸 데이트의 고백에 대한 응답",
 }
+
+
+def _assessment_response_schema(policy_id: str, *, vocabulary: str) -> dict[str, Any]:
+    if policy_id == "first-date-v1":
+        return (
+            FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+            if vocabulary == "v3"
+            else FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+        )
+    if policy_id in {"first-meeting-v1", "some-date-v1"}:
+        return (
+            TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+            if vocabulary == "v3"
+            else TURN_ASSESSMENT_JSON_SCHEMA
+        )
+    raise ValueError(f"unsupported dialogue policy id: {policy_id}")
 
 
 def _service_contract_for(policy_id: str) -> str:
@@ -1794,4 +1762,33 @@ __all__ = [
     "SplitCompiledPrompt",
     "SplitPromptCompiler",
     "assessment_current_turn_text",
+    "compiler_for_bundle",
 ]
+
+
+def compiler_for_bundle(
+    bundle: SplitPromptBundle,
+    *,
+    chapter_definition: ChapterDefinition | None = None,
+    **kwargs: Any,
+) -> SplitPromptCompiler:
+    """Build a compiler whose knobs match a published (or test-replaced) bundle."""
+
+    writer_register = kwargs.pop("writer_register", bundle.writer_register)
+    assessor_vocabulary = kwargs.pop("assessor_vocabulary", bundle.assessor_vocabulary)
+    if (
+        writer_register != bundle.writer_register
+        or assessor_vocabulary != bundle.assessor_vocabulary
+    ):
+        bundle = replace(
+            bundle,
+            writer_register=writer_register,
+            assessor_vocabulary=assessor_vocabulary,
+        )
+    return SplitPromptCompiler(
+        writer_register=writer_register,
+        assessor_vocabulary=assessor_vocabulary,
+        bundle=bundle,
+        chapter_definition=chapter_definition,
+        **kwargs,
+    )

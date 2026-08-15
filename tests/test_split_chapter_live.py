@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.evaluation.golden_conversation import (
     response_contract_dict,
 )
@@ -18,6 +17,7 @@ from relationship_quest_chat.evaluation.split_chapter_live import (
     split_provider_call_budget,
 )
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
@@ -139,7 +139,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=SplitModelPipeline(
+        pipeline=model_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -380,7 +380,7 @@ def test_split_runner_run_config_reports_assessor_model_override_and_skips_bindi
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=SplitModelPipeline(
+        pipeline=model_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -465,7 +465,7 @@ def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=SplitModelPipeline(
+        pipeline=model_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -562,7 +562,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=SplitModelPipeline(
+        pipeline=model_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=StubStructuredAuthorClient([]),

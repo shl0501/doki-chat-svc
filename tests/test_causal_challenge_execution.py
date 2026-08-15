@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.application.split_generation import (
-    SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
@@ -58,6 +57,7 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASET_DIRECTORY = PROJECT_ROOT / "data" / "evaluation" / "character-chat-causal-challenge-v1.0.0"
@@ -874,7 +874,7 @@ def test_generator_pipeline_preflight_rejects_wrong_pipeline_before_provider_cal
         clients["DIALOGUE"] = _ConfiguredNoCallClient(
             replace(configs["DIALOGUE"], model="wrong-generator-model")
         )
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=clients["DIALOGUE"],
         assessor_client=clients["ASSESSOR"],
         final_dialogue_client=clients["FINAL_DIALOGUE"],
@@ -919,7 +919,7 @@ def test_generator_pipeline_preflight_accepts_the_exact_pinned_pipeline(
         project_root=PROJECT_ROOT,
     )
     clients = {role: _ConfiguredNoCallClient(config) for role, config in configs.items()}
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=clients["DIALOGUE"],
         assessor_client=clients["ASSESSOR"],
         final_dialogue_client=clients["FINAL_DIALOGUE"],

@@ -25,7 +25,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    chapter_assets_for_chapter,
     quest_for_character,
     resolve_quest_chapter,
 )
@@ -33,14 +32,12 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.domain.prompting.split import (
-    DialoguePromptInput,
-    SplitPromptCompiler,
-)
+from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation import cli as evaluation_cli
 from relationship_quest_chat.poc_api import generation
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
+from tests.content_contracts import split_compiler
 
 REPO = Path(__file__).resolve().parents[1]
 AUTHORING_ROOT = REPO / "docs" / "character-authoring" / "modern-women-100-v1"
@@ -135,20 +132,26 @@ def _factory() -> generation.PocPipelineFactory:
     )
 
 
+def _make(factory, quest, chapter_id, **kwargs):
+    source = FileContentSource(REPO / "data")
+    content = resolve_quest_chapter(source, quest, chapter_id)
+    kwargs.setdefault("assets", content.assets)
+    return factory.make(
+        persona_revision=quest.persona_revision,
+        profile_revision=content.binding.profile_revision,
+        chapter_id=chapter_id,
+        contract=content.contract,
+        chapter_definition=content.definition,
+        prompt_bundle=content.prompt_bundle,
+        **kwargs,
+    )
+
+
 def test_factory_builds_pipeline_for_each_chapter():
     factory = _factory()
     quest = quest_for_character(FileContentSource(REPO / "data"), "han-seoyun")
     for binding in quest.chapters:
-        assets, _ = chapter_assets_for_chapter(
-            FileContentSource(REPO / "data"), binding.chapter_id
-        )
-        pipeline = factory.make(
-            persona_revision=quest.persona_revision,
-            profile_revision=binding.profile_revision,
-            chapter_id=binding.chapter_id,
-            assets=assets,
-            prior_archives=(),
-        )
+        pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
         assert isinstance(pipeline, SplitModelPipeline)
         assert pipeline.contract.chapter_id == binding.chapter_id
 
@@ -264,7 +267,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
     context = pipeline.r5_context
     assert context is not None
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=context.persona,
         relationship_profile=context.relationship_profile,
         prompt_input=DialoguePromptInput(
@@ -301,14 +304,7 @@ def test_memoryless_pipeline_forbids_archives():
     factory = _factory()
     quest = quest_for_character(source, "han-seoyun")
     binding = quest.binding_for("FIRST_DATE_MUSICAL")
-    assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
-    pipeline = factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=binding.profile_revision,
-        chapter_id="FIRST_DATE_MUSICAL",
-        assets=assets,
-        prior_archives=(),
-    )
+    pipeline = _make(factory, quest, "FIRST_DATE_MUSICAL", prior_archives=())
     assert pipeline.r5_context is not None
     assert pipeline.r5_context.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
 
@@ -331,13 +327,10 @@ def test_carryover_pipeline_accepts_matching_chain():
     factory = _factory()
     quest = quest_for_character(source, "han-seoyun")
 
-    ch2_binding = quest.binding_for("FIRST_DATE_MUSICAL")
-    ch2_assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
-    ch2_pipeline = factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=ch2_binding.profile_revision,
-        chapter_id="FIRST_DATE_MUSICAL",
-        assets=ch2_assets,
+    ch2_pipeline = _make(
+        factory,
+        quest,
+        "FIRST_DATE_MUSICAL",
         prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
         required_predecessors=quest.predecessors("FIRST_DATE_MUSICAL"),
     )
@@ -347,13 +340,10 @@ def test_carryover_pipeline_accepts_matching_chain():
         == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
     )
 
-    ch3_binding = quest.binding_for("SOME_DATE_YAJANG")
-    ch3_assets, _ = chapter_assets_for_chapter(source, "SOME_DATE_YAJANG")
-    ch3_pipeline = factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=ch3_binding.profile_revision,
-        chapter_id="SOME_DATE_YAJANG",
-        assets=ch3_assets,
+    ch3_pipeline = _make(
+        factory,
+        quest,
+        "SOME_DATE_YAJANG",
         prior_archives=(
             make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
             make_pass_archive("FIRST_DATE_MUSICAL", Stage.FLIRTING),
@@ -371,14 +361,11 @@ def test_carryover_pipeline_rejects_wrong_chain():
     source = FileContentSource(REPO / "data")
     factory = _factory()
     quest = quest_for_character(source, "han-seoyun")
-    binding = quest.binding_for("SOME_DATE_YAJANG")
-    assets, _ = chapter_assets_for_chapter(source, "SOME_DATE_YAJANG")
     with pytest.raises(ValueError):
-        factory.make(
-            persona_revision=quest.persona_revision,
-            profile_revision=binding.profile_revision,
-            chapter_id="SOME_DATE_YAJANG",
-            assets=assets,
+        _make(
+            factory,
+            quest,
+            "SOME_DATE_YAJANG",
             prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
             required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
         )

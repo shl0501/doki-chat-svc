@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.mutual_interest_router import (
     MUTUAL_INTEREST_ROUTER_VERSION_V2,
@@ -27,6 +30,27 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.topic.models import TopicEventKind
 
 DATA = Path(__file__).parents[1] / "data"
+
+
+class _UnusedRoleClients:
+    def clients_for(self, _bundle):
+        raise AssertionError("pipeline.make must reject missing pins before clients")
+
+
+def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
+    source = FileContentSource(DATA)
+    factory = PipelineFactory(_UnusedRoleClients(), content_source=source)
+    quest = quest_for_character(source, "han-seoyun")
+    binding = quest.binding_for("FIRST_MEETING_CAFE")
+    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    with pytest.raises(ValueError, match="prompt bundle"):
+        factory.make(
+            persona_revision=quest.persona_revision,
+            profile_revision=binding.profile_revision,
+            chapter_id="FIRST_MEETING_CAFE",
+            assets=content.assets,
+            prior_archives=(),
+        )
 
 
 def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> None:

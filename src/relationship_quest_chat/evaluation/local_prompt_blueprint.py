@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -26,7 +26,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import (
@@ -239,18 +242,36 @@ def build_missing_local_prompt_blueprints(
     profiles = LocalRelationshipProfileRegistry(
         project_root / "data" / "relationship_profiles"
     )
-    compiler = SplitPromptCompiler(
-        some_date_assessor_prompt_version=some_date_assessor_prompt_version,
-        assessor_vocabulary=vocabulary,
-        writer_register=writer_register,
-    )
+    source = FileContentSource(project_root / "data")
+    quest = quest_for_character(source, "han-seoyun")
+
+    def _compiler_for(chapter_id: str) -> SplitPromptCompiler:
+        content = resolve_quest_chapter(source, quest, chapter_id)
+        bundle = content.prompt_bundle
+        if (
+            writer_register != bundle.writer_register
+            or vocabulary != bundle.assessor_vocabulary
+        ):
+            bundle = replace(
+                bundle,
+                writer_register=writer_register,
+                assessor_vocabulary=vocabulary,
+            )
+        return SplitPromptCompiler(
+            some_date_assessor_prompt_version=some_date_assessor_prompt_version,
+            assessor_vocabulary=vocabulary,
+            writer_register=writer_register,
+            bundle=bundle,
+            chapter_definition=content.definition,
+        )
+
     blueprints: list[LocalChatPromptBlueprint] = []
 
     baseline_persona = personas.resolve("han-seoyun-musical-r4")
     blueprints.extend(
         _build_chapter_blueprints(
             project_root=project_root,
-            compiler=compiler,
+            compiler=_compiler_for("SOME_DATE_YAJANG"),
             arm="baseline",
             chapter_id="SOME_DATE_YAJANG",
             persona=baseline_persona,
@@ -264,7 +285,7 @@ def build_missing_local_prompt_blueprints(
         blueprints.extend(
             _build_chapter_blueprints(
                 project_root=project_root,
-                compiler=compiler,
+                compiler=_compiler_for(chapter_id),
                 arm="candidate",
                 chapter_id=chapter_id,
                 persona=candidate_persona,

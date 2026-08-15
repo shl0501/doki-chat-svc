@@ -28,8 +28,8 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-    SplitPromptCompiler,
 )
+from tests.content_contracts import split_compiler
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
@@ -78,7 +78,7 @@ def test_some_date_fake_sync_is_idempotent_and_all_roles_match_local_wire() -> N
     created = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     unchanged = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler()
     common = {
         "chapter_id": CONTRACT.chapter_id,
         "scene_key": CONTRACT.scene_key,
@@ -179,7 +179,7 @@ def test_some_date_assessor_v2_candidate_binding_round_trips() -> None:
         current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
-    compiled = SplitPromptCompiler(
+    compiled = split_compiler(
         some_date_assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(
         persona=_persona(),
@@ -224,7 +224,7 @@ def test_some_date_binding_rejects_compiled_hash_or_schema_drift() -> None:
         history=_history(),
         current_user_message="마감 끝난 날에는 보통 어떻게 쉬어요?",
     )
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=CONTRACT,

@@ -26,7 +26,6 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
 )
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
@@ -54,6 +53,7 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation.local_prompt_blueprint import ArmPromptKey
+from tests.content_contracts import model_pipeline, split_compiler
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
@@ -72,6 +72,17 @@ PROFILE_REVISIONS = {
 
 
 class _ProfileDriftCompiler(SplitPromptCompiler):
+    def __init__(self) -> None:
+        from tests.content_contracts import chapter_content
+
+        content = chapter_content("han-seoyun", "SOME_DATE_YAJANG")
+        super().__init__(
+            writer_register=content.prompt_bundle.writer_register,
+            assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
+            bundle=content.prompt_bundle,
+            chapter_definition=content.definition,
+        )
+
     def compile_dialogue(self, **kwargs):
         return replace(
             super().compile_dialogue(**kwargs),
@@ -182,9 +193,9 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
     created = gateway.sync_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
     unchanged = gateway.sync_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
-    compiler = SplitPromptCompiler()
 
     for chapter_id, contract in CONTRACTS.items():
+        compiler = split_compiler("han-seoyun", chapter_id)
         assets = load_chapter_assets(chapter_id)
         profile = _profile(chapter_id)
         common = {
@@ -267,7 +278,7 @@ def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | 
         current_user_message="공연이 곧 시작하나 봐요.",
         prior_chapter_transcripts=(CH1_ARCHIVE,),
     )
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile(contract.chapter_id),
         prompt_input=prompt_input,
@@ -341,7 +352,9 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
         **common,
     )
-    compiled = SplitPromptCompiler(assessor_vocabulary="v3").compile_assessment(
+    compiled = split_compiler(
+        "han-seoyun", chapter_id, assessor_vocabulary="v3"
+    ).compile_assessment(
         persona=_persona(),
         relationship_profile=profile,
         prompt_input=assessment_input,
@@ -419,7 +432,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
         response_context="현재 관계 범위에서 따뜻하게 보류한다.",
         **common,
     )
-    compiler = SplitPromptCompiler(writer_register="v2")
+    compiler = split_compiler("han-seoyun", chapter_id, writer_register="v2")
     compiled_dialogue = compiler.compile_dialogue(
         persona=_persona(),
         relationship_profile=profile,
@@ -464,7 +477,7 @@ def test_modular_binding_rejects_profile_persona_transcript_or_wire_drift() -> N
         current_user_message="오늘은 솔직한 얘기를 하고 싶어요.",
         prior_chapter_transcripts=(CH1_ARCHIVE, CH2_ARCHIVE),
     )
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile(contract.chapter_id),
         prompt_input=prompt_input,
@@ -518,7 +531,7 @@ def test_modular_profile_drift_stops_before_author_client_call() -> None:
     contract = CONTRACTS["SOME_DATE_YAJANG"]
     persona = _persona()
     profile = _profile(contract.chapter_id)
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=author,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
@@ -676,7 +689,7 @@ def test_bindings_can_be_resolved_for_the_no_carryover_evaluation_policy() -> No
         current_user_message="오늘 공연 기대돼요.",
         prior_chapter_transcripts=(),
     )
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile("FIRST_DATE_MUSICAL"),
         prompt_input=prompt_input,
@@ -705,7 +718,7 @@ def test_default_resolve_still_rejects_a_no_carryover_compiled_prompt() -> None:
         current_user_message="오늘 공연 기대돼요.",
         prior_chapter_transcripts=(),
     )
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile("FIRST_DATE_MUSICAL"),
         prompt_input=prompt_input,

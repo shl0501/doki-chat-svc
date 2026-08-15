@@ -9,7 +9,6 @@ import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
@@ -56,6 +55,7 @@ from relationship_quest_chat.evaluation.split_chapter_live import (
     SplitChapterLiveEvaluationRunner,
 )
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CH1_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
@@ -161,7 +161,7 @@ def test_explicit_r5_arm_overrides_candidate_neutral_manifest_for_all_three_role
         journey_snapshot=journey,
     )
     contract = first_meeting_contract()
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=dialogue_client,
         assessor_client=assessor_client,
         final_dialogue_client=final_client,
@@ -217,7 +217,7 @@ def test_runner_rejects_different_pipeline_context_before_any_stub_call(
         required_predecessors=(),
     )
     clients = tuple(StubStructuredAuthorClient([]) for _ in range(3))
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=clients[0],
         assessor_client=clients[1],
         final_dialogue_client=clients[2],
@@ -411,7 +411,7 @@ class DeterministicAttemptRuntimeFactory:
                 request.experiment_arm.persona_revision
             )
         return AttemptRuntime(
-            pipeline=SplitModelPipeline(
+            pipeline=model_pipeline(
                 dialogue_client=clients[0],
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],
@@ -639,7 +639,7 @@ def test_cross_runner_rejects_runtime_persona_drift_before_stub_call(
         clients = base_factory.clients_by_attempt[request.attempt.attempt_id]
         contract = first_meeting_contract()
         return AttemptRuntime(
-            pipeline=SplitModelPipeline(
+            pipeline=model_pipeline(
                 dialogue_client=clients[0],
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],
@@ -969,7 +969,7 @@ def test_cross_runner_rejects_wrong_pipeline_contract_before_that_attempt_calls(
         clients = base_factory.clients_by_attempt[request.attempt.attempt_id]
         wrong_contract = first_meeting_contract()
         return AttemptRuntime(
-            pipeline=SplitModelPipeline(
+            pipeline=model_pipeline(
                 dialogue_client=clients[0],
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],

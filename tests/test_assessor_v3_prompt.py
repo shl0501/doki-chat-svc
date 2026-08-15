@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.prompting.split import (
     _reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from tests.content_contracts import split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -222,10 +223,9 @@ def test_r5_assessor_contract_rejects_unknown_vocabulary() -> None:
 
 
 def test_split_prompt_compiler_rejects_unknown_assessor_vocabulary() -> None:
-    from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 
     with pytest.raises(ValueError, match="unsupported assessor vocabulary"):
-        SplitPromptCompiler(assessor_vocabulary="bogus")
+        split_compiler(assessor_vocabulary="bogus")
 
 
 def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_together() -> None:
@@ -255,7 +255,6 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
         R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
         AssessmentPromptInput,
-        SplitPromptCompiler,
     )
 
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
@@ -285,10 +284,12 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         "carryover_policy": NO_CARRYOVER_EVALUATION_POLICY,
     }
 
-    default_compiled = SplitPromptCompiler().compile_assessment(**common)
-    v3_compiled = SplitPromptCompiler(assessor_vocabulary="v3").compile_assessment(
+    default_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         **common
     )
+    v3_compiled = split_compiler(
+        "han-seoyun", "FIRST_DATE_MUSICAL", assessor_vocabulary="v3"
+    ).compile_assessment(**common)
 
     default_wire = "\n".join(message.content for message in default_compiled.messages)
     v3_wire = "\n".join(message.content for message in v3_compiled.messages)
@@ -297,7 +298,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assert "FLIRTATIOUS_TENSION" not in default_wire
     assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
 
-    assert v3_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    assert v3_compiled.prompt_version == "first-date-turn-assessor-r5-v1"
     assert "FLIRTATIOUS_TENSION" in v3_wire
     assert v3_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
     # The near-output matrix (not just the static contract prose) must also carry the

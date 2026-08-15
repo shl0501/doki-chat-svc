@@ -6,7 +6,6 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     BeatDefinition,
     ChapterContract,
-    first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
@@ -19,7 +18,6 @@ from relationship_quest_chat.domain.chapter.settlement import (
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
-    load_chapter_assets,
 )
 from relationship_quest_chat.domain.objective.engine import ObjectiveEventEngine
 from relationship_quest_chat.domain.objective.models import (
@@ -155,17 +153,15 @@ class SplitChapterRuntime:
         *,
         template: CoreChapterTemplate | None = None,
         initial_state: RelationshipState | None = None,
-        contract: ChapterContract | None = None,
-        assets: ChapterPromptAssets | None = None,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
         opening_dialogue: str | None = None,
     ) -> SplitChapterSnapshot:
         if not run_id.strip():
             raise SplitRuntimeViolation("run_id must not be empty")
         chapter_template = template or CoreChapterTemplate.bootstrap()
-        chapter_contract = contract or first_meeting_contract()
-        chapter_assets = (
-            assets if assets is not None else load_chapter_assets(chapter_contract.chapter_id)
-        )
+        chapter_contract = contract
+        chapter_assets = assets
         # Only the original ch1 call shape keeps the implicit STRANGER default. Later
         # chapters must carry their predecessor-derived state explicitly; silently
         # manufacturing STRANGER for an ACQUAINTANCE/FLIRTING entry would discard the

@@ -9,17 +9,70 @@ quest_for_character + resolve_quest_chapter.
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.content.resolvers import (
+    ResolvedChapterContent,
     quest_for_character,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler, compiler_for_bundle
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 _SOURCE = FileContentSource(DATA)
 
 
-def chapter_contract(character_id: str, chapter_id: str) -> ChapterContract:
+def chapter_content(character_id: str, chapter_id: str) -> ResolvedChapterContent:
     return resolve_quest_chapter(
         _SOURCE, quest_for_character(_SOURCE, character_id), chapter_id
-    ).contract
+    )
+
+
+def chapter_contract(character_id: str, chapter_id: str) -> ChapterContract:
+    return chapter_content(character_id, chapter_id).contract
+
+
+def split_compiler(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    **kwargs,
+) -> SplitPromptCompiler:
+    content = chapter_content(character_id, chapter_id)
+    return compiler_for_bundle(
+        kwargs.pop("bundle", content.prompt_bundle),
+        chapter_definition=kwargs.pop("chapter_definition", content.definition),
+        **kwargs,
+    )
+
+
+def start_kwargs(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    **kwargs,
+) -> dict:
+    content = chapter_content(character_id, chapter_id)
+    kwargs.setdefault("contract", content.contract)
+    kwargs.setdefault("assets", content.assets)
+    return kwargs
+
+
+def pipeline_kwargs(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    **kwargs,
+) -> dict:
+    content = chapter_content(character_id, chapter_id)
+    kwargs.setdefault("contract", content.contract)
+    kwargs.setdefault("assets", content.assets)
+    if "prompt_compiler" not in kwargs:
+        kwargs["prompt_compiler"] = split_compiler(character_id, chapter_id)
+    return kwargs
+
+
+def model_pipeline(**kwargs) -> SplitModelPipeline:
+    contract = kwargs.get("contract")
+    chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
+    character_id = (
+        "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
+    )
+    return SplitModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))

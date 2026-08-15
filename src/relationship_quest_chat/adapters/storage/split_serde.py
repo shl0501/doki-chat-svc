@@ -64,6 +64,7 @@ from relationship_quest_chat.domain.chapter.settlement import (
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
+    load_chapter_assets,
 )
 from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
@@ -530,11 +531,14 @@ def snapshot_from_rows(
     resolved_initial_state = (
         initial_state if initial_state is not None else module.initial_state  # type: ignore[union-attr]
     )
+    resolved_assets = (
+        assets if assets is not None else load_chapter_assets(resolved_contract.chapter_id)
+    )
     base = SplitChapterRuntime().start(
         run_id,
         contract=resolved_contract,
         initial_state=resolved_initial_state,
-        assets=assets,
+        assets=resolved_assets,
     )
     status = ChapterStatus(rows.run_fields["status"])
     assessed_through_turn = int(rows.run_fields["assessed_through_turn"])

@@ -19,6 +19,7 @@ from relationship_quest_chat.evaluation.first_date_golden_loader import (
 from relationship_quest_chat.evaluation.split_chapter_live import (
     SplitChapterLiveEvaluationRequest,
 )
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
@@ -60,7 +61,7 @@ def _pipeline(
     finals: list[dict[str, object]],
 ) -> SplitModelPipeline:
     contract = first_date_contract()
-    return SplitModelPipeline(
+    return model_pipeline(
         dialogue_client=StubStructuredAuthorClient(dialogues),
         assessor_client=StubStructuredAuthorClient(assessments),
         final_dialogue_client=StubStructuredAuthorClient(finals),

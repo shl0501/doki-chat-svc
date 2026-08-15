@@ -29,8 +29,6 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
     AssessmentPromptInput,
@@ -38,6 +36,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
+from tests.content_contracts import split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -152,26 +151,34 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
 
 
 def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiled = _compile_ch2_dialogue(SplitPromptCompiler())
+    compiled = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    )
 
     assert compiled.messages[0].content == render_author_frame(
         _r5().display_name, version=PROMPT_FRAME_VERSION_V5
     )
-    assert compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION
+    assert compiled.prompt_version == "first-date-dialogue-writer-r5-v2"
 
 
 def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiled = _compile_ch2_final(SplitPromptCompiler())
+    compiled = _compile_ch2_final(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    )
 
     assert compiled.messages[0].content == render_author_frame(
         _r5().display_name, version=PROMPT_FRAME_VERSION_V5
     )
-    assert compiled.prompt_version == R5_FIRST_DATE_FINAL_PROMPT_VERSION
+    assert compiled.prompt_version == "first-date-final-dialogue-writer-r5-v2"
 
 
 def test_explicit_v1_register_matches_default() -> None:
-    default = _compile_ch2_dialogue(SplitPromptCompiler())
-    explicit = _compile_ch2_dialogue(SplitPromptCompiler(writer_register="v1"))
+    default = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    )
+    explicit = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    )
 
     assert default.messages == explicit.messages
     assert default.prompt_version == explicit.prompt_version
@@ -184,7 +191,9 @@ def test_explicit_v1_register_matches_default() -> None:
 
 
 def test_v2_register_dialogue_renders_spoken_register_norm_and_mints_v2_version() -> None:
-    compiled = _compile_ch2_dialogue(SplitPromptCompiler(writer_register="v2"))
+    compiled = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+    )
     wire = _wire(compiled.messages)
 
     for term in _SPOKEN_REGISTER_TERMS:
@@ -194,7 +203,9 @@ def test_v2_register_dialogue_renders_spoken_register_norm_and_mints_v2_version(
 
 
 def test_v2_register_final_renders_spoken_register_norm_and_mints_v2_version() -> None:
-    compiled = _compile_ch2_final(SplitPromptCompiler(writer_register="v2"))
+    compiled = _compile_ch2_final(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+    )
     wire = _wire(compiled.messages)
 
     for term in _SPOKEN_REGISTER_TERMS:
@@ -211,7 +222,8 @@ def test_v2_register_final_renders_spoken_register_norm_and_mints_v2_version() -
 
 def test_v2_register_with_user_display_name_renders_partner_name_block_dialogue() -> None:
     compiled = _compile_ch2_dialogue(
-        SplitPromptCompiler(writer_register="v2"), user_display_name=_POC_NAME
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2"),
+        user_display_name=_POC_NAME,
     )
     wire = _wire(compiled.messages)
 
@@ -223,7 +235,8 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_dialogue(
 
 def test_v2_register_with_user_display_name_renders_partner_name_block_final() -> None:
     compiled = _compile_ch2_final(
-        SplitPromptCompiler(writer_register="v2"), user_display_name=_POC_NAME
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2"),
+        user_display_name=_POC_NAME,
     )
     wire = _wire(compiled.messages)
 
@@ -234,7 +247,9 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_final() -
 
 
 def test_v2_register_without_name_renders_no_partner_name_block() -> None:
-    compiled = _compile_ch2_dialogue(SplitPromptCompiler(writer_register="v2"))
+    compiled = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+    )
     wire = _wire(compiled.messages)
 
     assert _POC_NAME not in wire
@@ -243,9 +258,15 @@ def test_v2_register_without_name_renders_no_partner_name_block() -> None:
 
 def test_v1_register_rejects_user_display_name_instead_of_silently_dropping_it() -> None:
     with pytest.raises(ValueError, match="writer_register"):
-        _compile_ch2_dialogue(SplitPromptCompiler(), user_display_name=_POC_NAME)
+        _compile_ch2_dialogue(
+            split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1"),
+            user_display_name=_POC_NAME,
+        )
     with pytest.raises(ValueError, match="writer_register"):
-        _compile_ch2_final(SplitPromptCompiler(), user_display_name=_POC_NAME)
+        _compile_ch2_final(
+            split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1"),
+            user_display_name=_POC_NAME,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -255,13 +276,17 @@ def test_v1_register_rejects_user_display_name_instead_of_silently_dropping_it()
 
 
 def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -> None:
-    default_compiled = _compile_ch2_dialogue(SplitPromptCompiler())
-    v2_compiled = _compile_ch2_dialogue(SplitPromptCompiler(writer_register="v2"))
+    default_compiled = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    )
+    v2_compiled = _compile_ch2_dialogue(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+    )
 
     default_wire = _wire(default_compiled.messages)
     v2_wire = _wire(v2_compiled.messages)
 
-    assert default_compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION
+    assert default_compiled.prompt_version == "first-date-dialogue-writer-r5-v2"
     assert "SPOKEN_REGISTER_NORM" not in default_wire
 
     assert v2_compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
@@ -287,8 +312,8 @@ def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -
             first_meeting_contract,
             "han-seoyun-first-meeting-r1",
             MeetingContext.ARRANGED_INTRODUCTION,
-            R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
-            R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+            "first-meeting-dialogue-writer-r5-v3",
+            "first-meeting-final-dialogue-writer-r5-v3",
         ),
         (
             first_date_contract,
@@ -311,7 +336,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 ) -> None:
     contract = contract_factory()
     assets = load_chapter_assets(contract.chapter_id)
-    compiler = SplitPromptCompiler(writer_register="v2")
+    compiler = split_compiler("han-seoyun", contract.chapter_id, writer_register="v2")
     common = {
         "persona": _r5(),
         "relationship_profile": _profile(profile_revision),
@@ -360,8 +385,12 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 
 
 def test_assessor_compile_is_byte_unaffected_by_writer_register() -> None:
-    default_assessment = _compile_ch2_assessment(SplitPromptCompiler())
-    v2_writer_assessment = _compile_ch2_assessment(SplitPromptCompiler(writer_register="v2"))
+    default_assessment = _compile_ch2_assessment(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
+    )
+    v2_writer_assessment = _compile_ch2_assessment(
+        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+    )
 
     assert default_assessment.messages == v2_writer_assessment.messages
     assert default_assessment.prompt_version == v2_writer_assessment.prompt_version
@@ -378,7 +407,7 @@ def test_assessor_compile_is_byte_unaffected_by_writer_register() -> None:
 
 def test_split_prompt_compiler_rejects_unknown_writer_register() -> None:
     with pytest.raises(ValueError, match="unsupported writer register"):
-        SplitPromptCompiler(writer_register="bogus")
+        split_compiler(writer_register="bogus")
 
 
 def test_dialogue_prompt_input_rejects_blank_user_display_name() -> None:

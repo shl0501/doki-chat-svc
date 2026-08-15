@@ -7,7 +7,6 @@ import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -38,6 +37,7 @@ from relationship_quest_chat.evaluation.some_date_golden_loader import (
 from relationship_quest_chat.evaluation.split_golden_loader import (
     SplitGoldenDatasetLoader,
 )
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]
 EVALUATION_ROOT = PROJECT_ROOT / "data" / "evaluation"
@@ -141,7 +141,7 @@ def test_r5_candidate_stub_dry_run_uses_pinned_raw_context_for_all_three_calls(
     final_act = scenario.expectation.expected_character_act
     assert final_act is not None
     final_client = StubStructuredAuthorClient([_final_payload(final_act)])
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=dialogue_client,
         assessor_client=assessor_client,
         final_dialogue_client=final_client,

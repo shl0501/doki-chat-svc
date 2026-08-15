@@ -18,7 +18,6 @@ from relationship_quest_chat.application.split_generation import (
 )
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
@@ -77,10 +76,6 @@ class PipelineFactory:
         self._user_display_name = user_profile_display_name
         self._personas: dict[str, PersonaSpecV5] = {}
         self._profiles: dict[str, ChapterRelationshipProfileSpec] = {}
-        # writer-spoken-register-username: POC는 언제나 r5 writer를 v2 register로
-        # 컴파일한다. 컴파일러는 `contract.dialogue_policy_id`로 챕터를 내부 분기하므로
-        # 인스턴스 하나를 모든 `make()`가 공유한다.
-        self._legacy_compiler = SplitPromptCompiler(writer_register="v2")
 
     @property
     def user_display_name(self) -> str:
@@ -113,38 +108,33 @@ class PipelineFactory:
         prompt_bundle: SplitPromptBundle | None = None,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitModelPipeline:
+        if prompt_bundle is None or contract is None:
+            raise ValueError(
+                f"pipeline requires a chapter contract and prompt bundle for {chapter_id}"
+            )
         persona = self.persona_for(persona_revision)
         profile = self.profile_for(profile_revision)
-        resolved_contract = (
-            contract
-            if contract is not None
-            else chapter_module(chapter_id).contract_factory(assets=assets)
-        )
         # publish 시점에도 검증하지만(§6.2-2), 여기서도 한 번 더 본다 — pin이 가리키는
         # 조합이 실제로 이 계약과 맞는지가 프롬프트 조립 직전의 마지막 방어선이다.
-        profile.validate_for(persona=persona, contract=resolved_contract)
+        profile.validate_for(persona=persona, contract=contract)
         carryover_policy = (
             NO_CARRYOVER_EVALUATION_POLICY
             if not prior_archives
             else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
         )
         clients = self._clients_for(prompt_bundle)
-        compiler = (
-            SplitPromptCompiler(
-                writer_register=prompt_bundle.writer_register,
-                assessor_vocabulary=prompt_bundle.assessor_vocabulary,
-                assessor_model_config_version=(prompt_bundle.assessment.model_config_revision),
-                bundle=prompt_bundle,
-                chapter_definition=chapter_definition,
-            )
-            if prompt_bundle is not None
-            else self._legacy_compiler
+        compiler = SplitPromptCompiler(
+            writer_register=prompt_bundle.writer_register,
+            assessor_vocabulary=prompt_bundle.assessor_vocabulary,
+            assessor_model_config_version=(prompt_bundle.assessment.model_config_revision),
+            bundle=prompt_bundle,
+            chapter_definition=chapter_definition,
         )
         return SplitModelPipeline(
             dialogue_client=clients.dialogue,
             assessor_client=clients.assessor,
             final_dialogue_client=clients.final,
-            contract=resolved_contract,
+            contract=contract,
             assets=assets,
             prompt_compiler=compiler,
             r5_context=R5SplitGenerationContext(

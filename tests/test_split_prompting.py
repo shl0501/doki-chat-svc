@@ -43,9 +43,9 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from tests.content_contracts import split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,7 +74,6 @@ def _legacy_r4_prompt_hash_fixture() -> dict[str, object]:
 
 def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
     fixture = _legacy_r4_prompt_hash_fixture()
-    compiler = SplitPromptCompiler()
     chapters = (
         (
             first_meeting_contract(),
@@ -98,6 +97,7 @@ def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
 
     for contract, meeting_context, proposal, required_act in chapters:
         assets = load_chapter_assets(contract.chapter_id)
+        compiler = split_compiler("han-seoyun", contract.chapter_id)
         prompts = {
             "dialogue": compiler.compile_dialogue(
                 persona=_persona(),
@@ -145,7 +145,7 @@ def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
 
 
 def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -171,7 +171,7 @@ def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
 
 
 def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority() -> None:
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -194,7 +194,7 @@ def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority()
 
 
 def test_final_prompt_receives_fixed_act_without_relationship_scores() -> None:
-    compiled = SplitPromptCompiler().compile_final_dialogue(
+    compiled = split_compiler().compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -243,7 +243,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
         == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     )
 
-    ch1_compiled = SplitPromptCompiler().compile_assessment(
+    ch1_compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -257,7 +257,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
     assert ch1_compiled.prompt_version == ASSESSOR_PROMPT_VERSION_V2
     assert "[REASON_AXIS_MATRIX]" in ch1_compiled.messages[-1].content
 
-    ch2_compiled = SplitPromptCompiler().compile_assessment(
+    ch2_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=first_date_contract(),
@@ -272,7 +272,7 @@ def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> Non
     is what `assess_turn` relies on (it calls `compile_assessment` without a
     `model_config_version` argument), so the override must flow through the instance
     default."""
-    compiler = SplitPromptCompiler(assessor_model_config_version="assessor-xai-grok-4-5-v1")
+    compiler = split_compiler(assessor_model_config_version="assessor-xai-grok-4-5-v1")
 
     compiled = compiler.compile_assessment(
         persona=_persona(),
@@ -290,7 +290,7 @@ def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> Non
 
 
 def test_compiler_default_assessor_model_config_unchanged() -> None:
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -315,10 +315,10 @@ def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
         current_user_message="쉬는 날엔 주로 뭐 하세요?",
         character_dialogue="쉬는 날엔 공연을 보러 가요.",
     )
-    baseline = SplitPromptCompiler(
+    baseline = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION
     ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
-    candidate = SplitPromptCompiler(
+    candidate = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
 
@@ -359,7 +359,7 @@ def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input()
         activity_candidates=(),
     )
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -393,7 +393,7 @@ def test_scene_contract_rejects_meeting_context_when_relationship_canon_is_autho
     )
 
     with pytest.raises(ValueError, match="meeting_context"):
-        SplitPromptCompiler().compile_dialogue(
+        split_compiler().compile_dialogue(
             persona=_persona(),
             prompt_input=DialoguePromptInput(
                 chapter_id="FIRST_MEETING_CAFE",
@@ -417,7 +417,7 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -450,7 +450,7 @@ def test_first_date_beat_with_selection_renders_selected_candidate_block() -> No
         candidate for candidate in assets.activity_candidates if not candidate.is_default
     )
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -482,7 +482,7 @@ def test_first_date_beat_default_pick_renders_default_candidate_without_reasking
         candidate for candidate in assets.activity_candidates if candidate.is_default
     )
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -511,7 +511,7 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = SplitPromptCompiler().compile_final_dialogue(
+    compiled = split_compiler().compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -544,7 +544,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -565,7 +565,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     assert "meeting_context=" not in wire
     assert "소개를 통해" not in wire
 
-    ch1_compiled = SplitPromptCompiler().compile_dialogue(
+    ch1_compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -588,7 +588,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id=contract.chapter_id,
@@ -632,13 +632,13 @@ def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version()
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    baseline = SplitPromptCompiler().compile_assessment(
+    baseline = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=contract,
         assets=assets,
     )
-    with_ch1_v2 = SplitPromptCompiler(
+    with_ch1_v2 = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(
         persona=_persona(),
@@ -653,7 +653,7 @@ def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version()
 
 
 def test_first_date_assessment_pins_reason_axis_matrix_near_output() -> None:
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=first_date_contract(),
@@ -670,7 +670,7 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
     contract = first_date_contract()
     assets = _first_date_assets()
 
-    baseline = SplitPromptCompiler(
+    baseline = split_compiler(
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION
     ).compile_assessment(
         persona=_persona(),
@@ -678,7 +678,7 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
         contract=contract,
         assets=assets,
     )
-    candidate = SplitPromptCompiler(
+    candidate = split_compiler(
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(
         persona=_persona(),
@@ -708,10 +708,10 @@ def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
         current_user_message="왜 좋아하는지 궁금해요.",
         character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
     )
-    baseline = SplitPromptCompiler().compile_assessment(
+    baseline = split_compiler().compile_assessment(
         persona=_persona(), prompt_input=prompt_input
     )
-    with_ch2_v2 = SplitPromptCompiler(
+    with_ch2_v2 = split_compiler(
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
 
@@ -720,7 +720,7 @@ def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
 
 
 def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
         contract=first_date_contract(),
@@ -733,7 +733,7 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
     assert "candidateId" in item["required"]
     assert "candidateId를 null" in wire
 
-    ch1_compiled = SplitPromptCompiler().compile_assessment(
+    ch1_compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
             chapter_id="FIRST_MEETING_CAFE",
@@ -774,7 +774,7 @@ def _some_date_assessment_input() -> AssessmentPromptInput:
 def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
     contract = some_date_contract()
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -807,7 +807,7 @@ def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
 
 
 def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None:
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=some_date_contract(),
@@ -833,7 +833,7 @@ def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None
 def test_some_date_assessment_pins_reason_axis_matrix_near_output() -> None:
     """Ch3's assessor is v1, but only ch1's *v1* predates the near-output matrix — every
     later chapter pins it from birth."""
-    compiled = SplitPromptCompiler().compile_assessment(
+    compiled = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=some_date_contract(),
@@ -849,13 +849,13 @@ def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() 
     contract = some_date_contract()
     assets = _some_date_assets()
 
-    baseline = SplitPromptCompiler().compile_assessment(
+    baseline = split_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
         contract=contract,
         assets=assets,
     )
-    with_other_knobs = SplitPromptCompiler(
+    with_other_knobs = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION,
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     ).compile_assessment(
@@ -873,7 +873,7 @@ def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() 
 def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
     contract = some_date_contract()
 
-    compiled = SplitPromptCompiler().compile_final_dialogue(
+    compiled = split_compiler().compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_id,
@@ -901,7 +901,7 @@ def test_some_date_scene_contract_renders_yajang_canon() -> None:
     contract = some_date_contract()
     assets = _some_date_assets()
 
-    compiled = SplitPromptCompiler().compile_dialogue(
+    compiled = split_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id=contract.chapter_id,

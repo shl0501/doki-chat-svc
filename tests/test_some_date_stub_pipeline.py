@@ -51,6 +51,7 @@ from relationship_quest_chat.domain.split_contracts import (
     SplitOutputValidationError,
 )
 from relationship_quest_chat.domain.topic.models import TopicEventKind
+from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _CONTRACT = some_date_contract()
@@ -117,7 +118,7 @@ def _pipeline(
     assessments: list[dict[str, object]],
     finals: list[dict[str, object]],
 ) -> SplitModelPipeline:
-    return SplitModelPipeline(
+    return model_pipeline(
         dialogue_client=StubStructuredAuthorClient(dialogues),
         assessor_client=StubStructuredAuthorClient(assessments),
         final_dialogue_client=StubStructuredAuthorClient(finals),

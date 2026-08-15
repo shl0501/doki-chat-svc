@@ -3,9 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
@@ -20,6 +21,10 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     load_chapter_assets,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.model_config import (
     LocalModelConfigRegistry,
@@ -737,9 +742,19 @@ def _canonical_generator_prompt_hashes(
         project_root=project_root,
     )
     contract = _CONTRACT_FACTORIES[scenario.chapter_id](assets=assets)
+    source = FileContentSource(project_root / "data")
+    content = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), scenario.chapter_id
+    )
+    bundle = content.prompt_bundle
+    vocabulary = snapshot.manifest.assessor_vocabulary
+    if vocabulary != bundle.assessor_vocabulary:
+        bundle = replace(bundle, assessor_vocabulary=vocabulary)
     compiler = SplitPromptCompiler(
-        assessor_vocabulary=snapshot.manifest.assessor_vocabulary,
+        assessor_vocabulary=vocabulary,
         assessor_model_config_version=configs["ASSESSOR"].config_version,
+        bundle=bundle,
+        chapter_definition=content.definition,
     )
     rows = tuple(outcome.turn_results)
     responses = tuple(row.get("dialogue") for row in rows)

@@ -58,6 +58,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from tests.conftest import impact
+from tests.content_contracts import start_kwargs
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
 _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
@@ -77,6 +78,7 @@ def _start(run_id: str, chapter_id: str) -> tuple[SplitChapterRuntime, SplitChap
         run_id,
         contract=module.contract_factory(),
         initial_state=module.initial_state,
+        assets=load_chapter_assets(chapter_id),
     )
     return runtime, snapshot
 
@@ -638,6 +640,7 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
     snapshot = SplitChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
+        **start_kwargs(),
     )
     rows = snapshot_to_rows(snapshot)
     assert rows.run_fields["opening_dialogue"] == "안녕하세요, 반가워요."
@@ -651,7 +654,7 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
 
 
 def test_missing_opening_dialogue_round_trips_as_none() -> None:
-    snapshot = SplitChapterRuntime().start("run_old")
+    snapshot = SplitChapterRuntime().start("run_old", **start_kwargs())
     rebuilt = snapshot_from_rows(
         run_id="run_old",
         chapter_id=snapshot.contract.chapter_id,

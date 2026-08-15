@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V3,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
@@ -23,7 +22,6 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.evaluation import cli
@@ -39,6 +37,7 @@ from relationship_quest_chat.evaluation.split_chapter_live import (
     SplitChapterLiveEvaluationRunner,
 )
 from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
+from tests.content_contracts import model_pipeline, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CH1_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
@@ -533,7 +532,7 @@ def test_candidate_v3_run_wires_relationship_rules_v2_into_the_engine(
     _spy_on_split_chapter_runtime(monkeypatch, captured)
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
         assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
         final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
@@ -568,7 +567,7 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
     _spy_on_split_chapter_runtime(monkeypatch, captured)
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
         assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
         final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
@@ -615,11 +614,11 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
     _spy_on_split_chapter_runtime(monkeypatch, captured)
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
         assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
         final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
-        prompt_compiler=SplitPromptCompiler(**plan.compiler_kwargs),
+        prompt_compiler=split_compiler(**plan.compiler_kwargs),
         assessment_validator=plan.assessment_validator,
     )
     runner = SplitChapterLiveEvaluationRunner(
@@ -680,7 +679,7 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
     scenario = snapshot.scenario_map()["yajang_no_vulnerability_fail_12"]
     normal_turn_count = len(scenario.turns) - 1
     contract = some_date_contract()
-    pipeline = SplitModelPipeline(
+    pipeline = model_pipeline(
         dialogue_client=StubStructuredAuthorClient(
             [
                 {
@@ -717,7 +716,7 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
         ),
         contract=contract,
         assets=load_chapter_assets(contract.chapter_id),
-        prompt_compiler=SplitPromptCompiler(**plan.compiler_kwargs),
+        prompt_compiler=split_compiler(**plan.compiler_kwargs),
         assessment_validator=plan.assessment_validator,
     )
     runner = SomeDateChapterLiveEvaluationRunner(

@@ -42,7 +42,15 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
     TopicEventRecord,
 )
-from tests.content_contracts import chapter_contract
+from tests.content_contracts import chapter_content, chapter_contract
+
+_HAN_CH1 = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+
+
+def _start(runtime: SplitChapterRuntime, run_id: str, **kwargs):
+    kwargs.setdefault("contract", _HAN_CH1.contract)
+    kwargs.setdefault("assets", _HAN_CH1.assets)
+    return runtime.start(run_id, **kwargs)
 
 
 def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> TurnAssessment:
@@ -83,7 +91,7 @@ def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> Tur
 
 def _ready_snapshot(*, disclose_musical: bool = True):
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-ready")
+    snapshot = _start(runtime, "split-ready")
     for turn_no in range(1, 5):
         dialogue = (
             "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있어요."
@@ -126,7 +134,7 @@ def _ch2_snapshot():
 
 def test_dialogue_commit_does_not_wait_for_assessment() -> None:
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-pending")
+    snapshot = _start(runtime, "split-pending")
 
     snapshot = runtime.commit_dialogue(
         snapshot,
@@ -147,7 +155,7 @@ def test_dialogue_commit_does_not_wait_for_assessment() -> None:
 
 def test_out_of_order_assessments_are_projected_only_when_contiguous() -> None:
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-out-of-order")
+    snapshot = _start(runtime, "split-out-of-order")
     snapshot = runtime.commit_dialogue(
         snapshot,
         user_message="첫 사용자 발화",
@@ -188,7 +196,7 @@ def test_out_of_order_assessments_are_projected_only_when_contiguous() -> None:
 
 def test_final_proposal_freezes_input_and_waits_for_pending_assessment() -> None:
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-barrier")
+    snapshot = _start(runtime, "split-barrier")
     for turn_no in range(1, 3):
         snapshot = runtime.commit_dialogue(
             snapshot,
@@ -319,7 +327,7 @@ def test_terminal_blocker_overrides_ready_relationship() -> None:
 
 def test_turn_limit_without_user_proposal_resolves_to_hold_after_assessment_barrier() -> None:
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-turn-limit")
+    snapshot = _start(runtime, "split-turn-limit")
     for turn_no in range(1, 16):
         snapshot = runtime.commit_dialogue(
             snapshot,
@@ -615,7 +623,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     template's default (15) makes the single source observable: the contract must win."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-contract-turn-limit", contract=contract)
+    snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)
 
     for turn_no in (1, 2, 3):
         snapshot = runtime.commit_dialogue(
@@ -641,7 +649,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     template would still allow it."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=2)
     runtime = SplitChapterRuntime()
-    snapshot = runtime.start("split-contract-proposal-limit", contract=contract)
+    snapshot = _start(runtime, "split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
         snapshot, user_message="사용자 발화 1", character_dialogue="캐릭터 응답 1"
     )
@@ -694,7 +702,8 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
 
 
 def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted() -> None:
-    snapshot = SplitChapterRuntime().start(
+    snapshot = _start(
+        SplitChapterRuntime(),
         "split-ch1-default",
         contract=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"),
     )

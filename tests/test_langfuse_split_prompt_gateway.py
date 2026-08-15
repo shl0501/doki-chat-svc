@@ -18,8 +18,8 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-    SplitPromptCompiler,
 )
+from tests.content_contracts import split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CANDIDATE_LABEL = "split-runtime-v1"
@@ -130,7 +130,7 @@ def test_split_sync_is_idempotent_and_all_remote_compilations_match_local_wire()
         project_root=PROJECT_ROOT,
         label=CANDIDATE_LABEL,
     )
-    compiler = SplitPromptCompiler()
+    compiler = split_compiler()
     dialogue_input = DialoguePromptInput(
         chapter_id="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
@@ -226,7 +226,7 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
         current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
-    compiled = SplitPromptCompiler(
+    compiled = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3
     ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
 
