@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from relationship_quest_chat.application.run_support import AppContext, ContextBound
+from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest_chapter
 from relationship_quest_chat.domain.quest.models import QuestSpec
 
 
-class CatalogService(ContextBound):
-    def __init__(self, ctx: AppContext) -> None:
-        super().__init__(ctx)
+class CatalogService:
+    def __init__(self, handle: RunHandle) -> None:
+        self._handle = handle
 
     def list_characters(self) -> list[dict[str, Any]]:
         """`GET /v1/characters`의 본문 — quest 정의(콘텐츠) × 챕터 모듈 registry(코드).
@@ -26,19 +26,19 @@ class CatalogService(ContextBound):
         "왜 안 보이지"가 어디서도 관측되지 않는다.
         """
 
-        return [self._catalog_entry(quest) for quest in list_quests(self._content_source)]
+        return [self._catalog_entry(quest) for quest in list_quests(self._handle._content_source)]
 
     def character_catalog(self, character_id: str) -> dict[str, Any]:
         """`GET /v1/characters/{characterId}` — 그 캐릭터 quest pointer와 챕터만 해석한다."""
 
-        quest, _ = self._quest_with_release(character_id)
+        quest, _ = self._handle.quest_with_release(character_id)
         return self._catalog_entry(quest)
 
     def _catalog_entry(self, quest: QuestSpec) -> dict[str, Any]:
         chapters: list[dict[str, Any]] = []
         for number, binding in enumerate(quest.chapters, start=1):
             resolved = (
-                resolve_quest_chapter(self._content_source, quest, binding.chapter_id)
+                resolve_quest_chapter(self._handle._content_source, quest, binding.chapter_id)
                 if binding.chapter_revision is not None
                 else None
             )

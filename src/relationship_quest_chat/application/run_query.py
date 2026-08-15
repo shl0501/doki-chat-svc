@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_support import (
     DEFAULT_POC_USER_ID,
-    AppContext,
-    ContextBound,
     RunRecord,
     _axes,
     _generation_payload,
@@ -14,14 +13,14 @@ from relationship_quest_chat.domain.chapter.module_registry import chapter_modul
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 
 
-class RunQuery(ContextBound):
-    def __init__(self, ctx: AppContext) -> None:
-        super().__init__(ctx)
+class RunQuery:
+    def __init__(self, handle: RunHandle) -> None:
+        self._handle = handle
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
-        rec = self._require(run_id, user_id=user_id)
+        rec = self._handle.require(run_id, user_id=user_id)
         body = self._dto(rec, character_dialogue=None, route=None, reaction=None)
-        job = self._repository.generation_job_for_run(run_id)
+        job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None:
             body["generation"] = _generation_payload(job)
         return body
@@ -34,8 +33,10 @@ class RunQuery(ContextBound):
         after_event_id: int = 0,
     ) -> tuple[TurnOutputEvent, ...]:
         # Enforce ownership before exposing the durable replay log.
-        self._require(run_id, user_id=user_id)
-        return self._repository.generation_events_after(run_id, after_event_id=after_event_id)
+        self._handle.require(run_id, user_id=user_id)
+        return self._handle._repository.generation_events_after(
+            run_id, after_event_id=after_event_id
+        )
 
     def latest_generation_job(
         self,
@@ -43,8 +44,8 @@ class RunQuery(ContextBound):
         *,
         user_id: str = DEFAULT_POC_USER_ID,
     ):
-        self._require(run_id, user_id=user_id)
-        return self._repository.generation_job_for_run(run_id)
+        self._handle.require(run_id, user_id=user_id)
+        return self._handle._repository.generation_job_for_run(run_id)
 
     def _dto(
         self,
@@ -165,7 +166,7 @@ class RunQuery(ContextBound):
                 "fromRunId": rec.carryover_from_run_id,
                 "priorChapterIds": [archive.chapter_id for archive in rec.prior_archives],
             }
-        if self._include_debug:
+        if self._handle._include_debug:
             body["debug"] = {
                 "route": route,
                 "assessedThroughTurn": snap.assessed_through_turn,

@@ -23,6 +23,7 @@ from relationship_quest_chat.application.errors import (
     GenerationFailure as PocGenerationFailure,
 )
 from relationship_quest_chat.application.journey import JourneyService
+from relationship_quest_chat.application.run_handle import AppContext, RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -33,7 +34,6 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_POC_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     OPEN_STATUSES,
-    AppContext,
     PendingAssessment,
     RunRecord,
     _generation_pins,
@@ -139,12 +139,14 @@ class PocRunStore:
             final_barrier_timeout_seconds=final_barrier_timeout_seconds,
             include_debug=include_debug,
         )
-        self._catalog = CatalogService(self._ctx)
-        self._query = RunQuery(self._ctx)
-        self._journey = JourneyService(self._ctx, self._query)
-        self._close = ChapterClose(self._ctx, self._query)
-        self._turns = TurnIntake(self._ctx, self._query, self._close)
-        self._close.bind_turns(self._turns)
+        handle = RunHandle(self._ctx)
+        self._handle = handle
+        self._query = RunQuery(handle)
+        self._close = ChapterClose(handle, self._query)
+        self._turns = TurnIntake(handle, self._query, settlement=self._close)
+        self._close.set_recovery(self._turns)
+        self._catalog = CatalogService(handle)
+        self._journey = JourneyService(handle, self._query)
 
     @property
     def _repository(self) -> SplitRunRepository:
@@ -327,7 +329,7 @@ class PocRunStore:
         )
 
     def _quest(self, character_id: str):
-        return self._journey._quest(character_id)
+        return self._handle.quest(character_id)
 
     def _resolve_carryover(
         self,

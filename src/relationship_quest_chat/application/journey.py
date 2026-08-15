@@ -8,14 +8,13 @@ from datetime import datetime
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
     DEFAULT_POC_USER_ID,
     OPEN_STATUSES,
-    AppContext,
-    ContextBound,
     RunRecord,
     _axes,
     _generation_pins,
@@ -23,6 +22,7 @@ from relationship_quest_chat.application.run_support import (
     _prompt_version_pins,
     _resolve_meeting_context,
     _session_run_id,
+    lineage_chain,
     opening_line_for,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
@@ -41,9 +41,9 @@ from relationship_quest_chat.ports.split_run_repository import (
 )
 
 
-class JourneyService(ContextBound):
-    def __init__(self, ctx: AppContext, query: RunQuery) -> None:
-        super().__init__(ctx)
+class JourneyService:
+    def __init__(self, handle: RunHandle, query: RunQuery) -> None:
+        self._handle = handle
         self._query = query
 
     def create(
@@ -57,10 +57,10 @@ class JourneyService(ContextBound):
         run_id: str | None = None,
         user_id: str = DEFAULT_POC_USER_ID,
     ) -> dict[str, Any]:
-        quest, content_release_id = self._quest_with_release(character_id)
-        binding = self._binding(quest, chapter_id)
+        quest, content_release_id = self._handle.quest_with_release(character_id)
+        binding = self._handle.binding(quest, chapter_id)
         chapter_content = (
-            resolve_quest_chapter(self._content_source, quest, chapter_id)
+            resolve_quest_chapter(self._handle._content_source, quest, chapter_id)
             if binding.chapter_revision is not None
             else None
         )
@@ -72,7 +72,9 @@ class JourneyService(ContextBound):
             initial_state = chapter_content.definition.initial_state
         else:
             module = chapter_module(chapter_id)
-            assets, asset_revision = chapter_assets_for_chapter(self._content_source, chapter_id)
+            assets, asset_revision = chapter_assets_for_chapter(
+                self._handle._content_source, chapter_id
+            )
             contract = module.contract_factory(assets=assets)
             initial_state = module.initial_state
         # §9.3: 해석한 revision 전부를 run 행에 pin 한다. 이후 이 run의 모든 rehydration은
@@ -112,7 +114,7 @@ class JourneyService(ContextBound):
             # A retry stays in the canonical playthrough without pretending that the
             # failed run is a successful memory/carryover source. Previous PASS
             # chapters are reconstructed independently below.
-            active = self._repository.find_active_playthrough(
+            active = self._handle._repository.find_active_playthrough(
                 user_id=user_id, character_id=character_id
             )
             if active is None or active.playthrough_id != playthrough_id:
@@ -130,7 +132,7 @@ class JourneyService(ContextBound):
             # playthrough. The user-scoped session command is preferred, but leaving
             # this path capable of creating a second ACTIVE lineage would defeat the
             # storage invariant and make card projection ambiguous.
-            active = self._repository.find_active_playthrough(
+            active = self._handle._repository.find_active_playthrough(
                 user_id=user_id, character_id=character_id
             )
             if active is not None:
@@ -157,8 +159,8 @@ class JourneyService(ContextBound):
         resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
         if chapter_content is not None and resolved_meeting_context is not None:
             chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
-        persona = self._pipeline_factory.persona_for(quest.persona_revision)
-        pipeline = self._pipeline_for(
+        persona = self._handle._pipeline_factory.persona_for(quest.persona_revision)
+        pipeline = self._handle.pipeline_for(
             character_id=character_id,
             chapter_id=chapter_id,
             persona_revision=quest.persona_revision,
@@ -171,7 +173,7 @@ class JourneyService(ContextBound):
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         opening = opening_line_for(chapter_id)
-        snapshot = self._runtime.start(
+        snapshot = self._handle._runtime.start(
             run_id,
             contract=contract,
             initial_state=initial_state,
@@ -202,7 +204,7 @@ class JourneyService(ContextBound):
             generation_pins=_generation_pins(chapter_content) if uses_v2_pins else {},
         )
         try:
-            self._repository.create_run(new_run, initial_snapshot=snapshot)
+            self._handle._repository.create_run(new_run, initial_snapshot=snapshot)
         except OpenRunExists as exc:
             # Defense in depth for the race between `_resolve_carryover`'s check and
             # this insert: the storage error is a RuntimeError, which app.py maps to
@@ -224,7 +226,7 @@ class JourneyService(ContextBound):
             chapter_content=chapter_content,
             character_display_name=quest.display_name,
         )
-        self._runs[run_id] = rec
+        self._handle._runs[run_id] = rec
         return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
 
     def character_journey(
@@ -241,16 +243,16 @@ class JourneyService(ContextBound):
         boolean copied into another table.
         """
 
-        quest = self._quest(character_id)
-        active = self._repository.find_active_playthrough(
+        quest = self._handle.quest(character_id)
+        active = self._handle._repository.find_active_playthrough(
             user_id=user_id, character_id=character_id
         )
-        completed = self._repository.find_latest_completed_playthrough(
+        completed = self._handle._repository.find_latest_completed_playthrough(
             user_id=user_id, character_id=character_id
         )
         selected = active or completed
         runs = (
-            self._repository.list_playthrough_runs(
+            self._handle._repository.list_playthrough_runs(
                 playthrough_id=selected.playthrough_id, user_id=user_id
             )
             if selected is not None
@@ -352,8 +354,8 @@ class JourneyService(ContextBound):
 
         if not idempotency_key.strip():
             raise ValueError("Idempotency-Key must not be empty")
-        quest = self._quest(character_id)
-        self._binding(quest, chapter_id)
+        quest = self._handle.quest(character_id)
+        self._handle.binding(quest, chapter_id)
         requested_run_id = _session_run_id(
             user_id=user_id,
             character_id=character_id,
@@ -361,7 +363,7 @@ class JourneyService(ContextBound):
             idempotency_key=idempotency_key.strip(),
         )
         try:
-            persisted = self._repository.load_run(requested_run_id, user_id=user_id)
+            persisted = self._handle._repository.load_run(requested_run_id, user_id=user_id)
         except UnknownRun:
             pass
         else:
@@ -389,7 +391,7 @@ class JourneyService(ContextBound):
             open_elsewhere = next(
                 (
                     run
-                    for run in self._repository.list_playthrough_runs(
+                    for run in self._handle._repository.list_playthrough_runs(
                         playthrough_id=playthrough_id, user_id=user_id
                     )
                     if run.snapshot.status in OPEN_STATUSES
@@ -436,7 +438,7 @@ class JourneyService(ContextBound):
         quest: QuestSpec,
         chapter_id: str,
     ) -> tuple[ChapterDialogueArchive, ...]:
-        runs = self._repository.list_playthrough_runs(
+        runs = self._handle._repository.list_playthrough_runs(
             playthrough_id=playthrough_id, user_id=user_id
         )
         archives: list[ChapterDialogueArchive] = []
@@ -470,7 +472,7 @@ class JourneyService(ContextBound):
         predecessors = quest.predecessors(chapter_id)
         if not predecessors:
             return None
-        runs = self._repository.list_playthrough_runs(
+        runs = self._handle._repository.list_playthrough_runs(
             playthrough_id=playthrough_id, user_id=user_id
         )
         required = predecessors[-1]
@@ -496,16 +498,16 @@ class JourneyService(ContextBound):
         # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
         # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
         # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
-        quest = self._quest(character_id)
-        required = self._binding(quest, chapter_id) and quest.predecessors(chapter_id)
+        quest = self._handle.quest(character_id)
+        required = self._handle.binding(quest, chapter_id) and quest.predecessors(chapter_id)
         if not required:
             raise ValueError("this chapter does not accept carryover")
-        rec = self._record(from_run_id, user_id=user_id)
+        rec = self._handle.record(from_run_id, user_id=user_id)
         if rec is None:
             raise ValueError("carryover run not found")
         if rec.character_id != character_id:
             raise ValueError("carryover run belongs to a different characterId")
-        chain = self._lineage_chain(rec)
+        chain = lineage_chain(rec)
         if tuple(a.chapter_id for a in chain) != required:
             raise ValueError(
                 "carryover chain does not satisfy required predecessors: "
@@ -534,7 +536,7 @@ class JourneyService(ContextBound):
         holds that chain).
         """
 
-        for run_id in self._records_for(character_id, user_id=user_id):
+        for run_id in self._handle.records_for(character_id, user_id=user_id):
             try:
                 self._resolve_carryover(character_id, chapter_id, run_id, user_id=user_id)
             except ValueError:
@@ -550,7 +552,7 @@ class JourneyService(ContextBound):
 
         return any(
             run.quest_session_id == rec.quest_session_id and run.snapshot.status in OPEN_STATUSES
-            for run in self._repository.list_runs(
+            for run in self._handle._repository.list_runs(
                 user_id=rec.user_id, character_id=rec.character_id
             )
         )
@@ -572,11 +574,11 @@ class JourneyService(ContextBound):
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        quest = self._quest(character_id)  # 알 수 없는 characterId는 KeyError → 404
-        self._binding(quest, chapter_id)  # quest 밖 chapterId는 ValueError → 400
+        quest = self._handle.quest(character_id)  # 알 수 없는 characterId는 KeyError → 404
+        self._handle.binding(quest, chapter_id)  # quest 밖 chapterId는 ValueError → 400
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
-        for run_id, rec in self._records_for(character_id, user_id=user_id).items():
+        for run_id, rec in self._handle.records_for(character_id, user_id=user_id).items():
             if rec.character_id != character_id:
                 continue
             try:
@@ -611,7 +613,7 @@ class JourneyService(ContextBound):
         if not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
         before = _decode_playthrough_cursor(cursor) if cursor else None
-        rows = self._repository.list_playthroughs(
+        rows = self._handle._repository.list_playthroughs(
             user_id=user_id,
             limit=limit + 1,
             before=before,
@@ -652,7 +654,7 @@ class JourneyService(ContextBound):
         """Return a lineage transcript index after enforcing ownership in storage."""
 
         try:
-            runs = self._repository.list_playthrough_runs(
+            runs = self._handle._repository.list_playthrough_runs(
                 playthrough_id=playthrough_id,
                 user_id=user_id,
             )

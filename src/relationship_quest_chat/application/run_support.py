@@ -1,24 +1,16 @@
 from __future__ import annotations
 
 import hashlib
-import inspect
-import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.application.pipeline import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-    PipelineFactory,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
-    SplitRuntimeViolation,
-)
+from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
@@ -28,36 +20,15 @@ from relationship_quest_chat.domain.chapter.module_registry import (
     chapter_module,
 )
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
-from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import (
-    ResolvedChapterContent,
-    chapter_assets_for_chapter,
-    resolve_chapter_assets,
-    resolve_quest,
-    resolve_quest_chapter,
-)
+from relationship_quest_chat.domain.content.resolvers import ResolvedChapterContent
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import _r5_prompt_version_for
-from relationship_quest_chat.domain.quest.models import (
-    QuestChapterBinding,
-    QuestSpec,
-    QuestSpecError,
-)
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
-from relationship_quest_chat.ports.content_registry import (
-    ContentDefinitionSource,
-    ContentSourceError,
-)
-from relationship_quest_chat.ports.split_run_repository import (
-    PersistedRun,
-    SplitRunRepository,
-    UnknownRun,
-)
 
 # Final-proposal assessment barrier (spec §6). Only enqueue mode ever waits: inline
 # mode has already projected every turn by the time a proposal is routed.
@@ -102,13 +73,6 @@ POC_MODEL_CONFIGS: dict[str, str] = {
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
-
-
-def _pass_archive_of(snapshot: SplitChapterSnapshot, quest_session_id: str):
-    # Local import: assessment_input imports history_from_turns from this module.
-    from relationship_quest_chat.application.assessment_input import pass_archive_of
-
-    return pass_archive_of(snapshot, quest_session_id)
 
 
 def history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
@@ -244,383 +208,6 @@ def opening_line_for(chapter_id: str) -> str:
         return chapter_module(chapter_id).opening_line
     except UnknownChapterModule:
         return CHAPTER_OPENING_LINE
-
-
-@dataclass
-class AppContext:
-    repository: SplitRunRepository
-    pipeline_factory: PipelineFactory
-    content_source: ContentDefinitionSource
-    runtime: SplitChapterRuntime
-    runs: dict[str, RunRecord]
-    pending_assessments: dict[str, PendingAssessment]
-    assessment_mode: str
-    final_barrier_timeout_seconds: float
-    include_debug: bool
-    pipelines: dict[tuple[Any, ...], SplitModelPipeline] = field(default_factory=dict)
-
-
-class ContextBound:
-    """Shared handle access so moved methods keep `self._repository` etc."""
-
-    def __init__(self, ctx: AppContext) -> None:
-        self._ctx = ctx
-
-    @property
-    def _repository(self) -> SplitRunRepository:
-        return self._ctx.repository
-
-    @property
-    def _pipeline_factory(self) -> PipelineFactory:
-        return self._ctx.pipeline_factory
-
-    @property
-    def _content_source(self) -> ContentDefinitionSource:
-        return self._ctx.content_source
-
-    @property
-    def _runtime(self) -> SplitChapterRuntime:
-        return self._ctx.runtime
-
-    @property
-    def _runs(self) -> dict[str, RunRecord]:
-        return self._ctx.runs
-
-    @property
-    def _pending_assessments(self) -> dict[str, PendingAssessment]:
-        return self._ctx.pending_assessments
-
-    @property
-    def _assessment_mode(self) -> str:
-        return self._ctx.assessment_mode
-
-    @property
-    def _final_barrier_timeout_seconds(self) -> float:
-        return self._ctx.final_barrier_timeout_seconds
-
-    @property
-    def _include_debug(self) -> bool:
-        return self._ctx.include_debug
-
-    @property
-    def _pipelines(self) -> dict[tuple[Any, ...], SplitModelPipeline]:
-        return self._ctx.pipelines
-
-    def _require(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord:
-        rec = self._record(run_id, user_id=user_id)
-        if rec is None:
-            raise KeyError(run_id)
-        return rec
-
-    def _record(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord | None:
-        """This run's process-local handle, refreshed from the repository.
-
-        Every request re-reads the run, so a store that never saw it (a restart, a
-        second process) is indistinguishable from the one that created it. A run that
-        the repository does not know is only ever a lineage-bookkeeping record placed
-        directly into `_runs`; it is returned as is.
-
-        `load_run` raises `UnknownRun` for both "no such run" and "not this user's run",
-        so the `_runs` fallback must re-apply the owner check itself — otherwise a run
-        this process happens to have cached would be visible to everyone, which is
-        exactly what the repository refused. The caller sees the same `None` either way
-        (→ `KeyError` → 404): ownership is existence hiding, not a 403.
-        """
-
-        try:
-            persisted = self._repository.load_run(run_id, user_id=user_id)
-        except UnknownRun:
-            cached = self._runs.get(run_id)
-            return cached if cached is not None and cached.user_id == user_id else None
-        return self._sync(persisted)
-
-    def _sync(self, persisted: PersistedRun) -> RunRecord:
-        rec = self._runs.get(persisted.run_id)
-        if rec is None:
-            rec = self._rehydrate(persisted)
-            self._runs[persisted.run_id] = rec
-            return rec
-        rec.snapshot = persisted.snapshot
-        rec.state_version = persisted.state_version
-        if rec.pass_archive is None:
-            rec.pass_archive = _pass_archive_of(persisted.snapshot, rec.quest_session_id)
-        return rec
-
-    def _rehydrate(self, persisted: PersistedRun) -> RunRecord:
-        """Rebuild a run's handle from its persisted row + snapshot.
-
-        Nothing here is read from a cache of the previous process: the pipeline and
-        persona come from `character_id`, the chapter facts from `chapter_id`, and the
-        lineage from walking `carryover_from_run_id` and re-projecting each ancestor's
-        PASS archive out of its own transcript.
-        """
-
-        prior_archives: tuple[ChapterDialogueArchive, ...] = ()
-        if persisted.carryover_from_run_id is not None:
-            # The predecessor is read as this run's own owner, not as the caller: a run
-            # is rehydrated by whoever it belongs to, and its lineage is theirs.
-            predecessor = self._record(persisted.carryover_from_run_id, user_id=persisted.user_id)
-            if predecessor is None:
-                raise ValueError("carryover run not found")
-            prior_archives = lineage_chain(predecessor)
-        character_id = persisted.character_id
-        pins = dict(persisted.content_revisions)
-        # pin이 권위다. 비어 있는 행(0002 이전)만 현행 quest/pointer로 폴백한다.
-        pinned_quest_revision = pins.get("quest")
-        quest = (
-            resolve_quest(self._content_source, pinned_quest_revision)
-            if pinned_quest_revision
-            else self._quest(character_id)
-        )
-        persona_revision = pins.get("persona") or quest.persona_revision
-        if persona_revision != quest.persona_revision:
-            raise ValueError("run persona pin differs from its quest definition")
-        profile_revision = (
-            pins.get("relationship_profile")
-            or quest.binding_for(persisted.chapter_id).profile_revision
-        )
-        binding = quest.binding_for(persisted.chapter_id)
-        chapter_content = (
-            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
-            if binding.chapter_revision is not None
-            else None
-        )
-        if chapter_content is not None:
-            for kind, revision in chapter_content.content_revisions.items():
-                pinned = pins.get(kind)
-                if pinned is not None and pinned != revision:
-                    raise ValueError(f"run {kind} pin differs from its chapter definition")
-            assets = chapter_content.assets
-            asset_revision = chapter_content.definition.scene.chapter_asset_revision
-        else:
-            asset_revision = pins.get("chapter_asset")
-            if asset_revision:
-                assets = resolve_chapter_assets(self._content_source, asset_revision)
-            else:
-                assets, asset_revision = chapter_assets_for_chapter(
-                    self._content_source, persisted.chapter_id
-                )
-        return RunRecord(
-            run_id=persisted.run_id,
-            user_id=persisted.user_id,
-            character_id=character_id,
-            chapter_id=persisted.chapter_id,
-            quest_session_id=persisted.quest_session_id,
-            snapshot=persisted.snapshot,
-            pipeline=self._pipeline_for(
-                character_id=character_id,
-                chapter_id=persisted.chapter_id,
-                persona_revision=persona_revision,
-                profile_revision=profile_revision,
-                assets=assets,
-                asset_revision=asset_revision,
-                prior_archives=prior_archives,
-                chapter_content=chapter_content,
-            ),
-            persona=self._pipeline_factory.persona_for(persona_revision),
-            meeting_context=(
-                MeetingContext(persisted.meeting_context)
-                if persisted.meeting_context is not None
-                else None
-            ),
-            # Request-scoped baseline: the axes as of this load. A turn's own deltas are
-            # still exact (`send_message` captures `prev` before generating), but the
-            # first `get` after a restart reports zeroes — the same thing a live store's
-            # `get` reports between turns.
-            prev_axes=axes(persisted.snapshot.state),
-            prior_archives=prior_archives,
-            pass_archive=_pass_archive_of(persisted.snapshot, persisted.quest_session_id),
-            carryover_from_run_id=persisted.carryover_from_run_id,
-            state_version=persisted.state_version,
-            chapter_content=chapter_content,
-            character_display_name=quest.display_name,
-        )
-
-    def _records_for(
-        self, character_id: str, *, user_id: str = DEFAULT_POC_USER_ID
-    ) -> dict[str, RunRecord]:
-        """Every known run of one character **owned by `user_id`**, repository first.
-
-        `list_runs` returns all statuses; eligibility filtering stays in
-        `carryover_options`/`_resolve_carryover`. The returned dict is still the
-        process-local cache (not just the listing) so lineage-bookkeeping-only records —
-        the ones the repository does not know — keep taking part, but it is filtered by
-        owner: the cache holds every run this process has touched, including other
-        users', and handing those back would undo the filter `list_runs` just applied.
-        """
-
-        for persisted in self._repository.list_runs(user_id=user_id, character_id=character_id):
-            self._sync(persisted)
-        return {run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id}
-
-    @staticmethod
-    def _lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
-        return lineage_chain(rec)
-
-    def _quest(self, character_id: str) -> QuestSpec:
-        """이 캐릭터의 현재 quest. 없으면 404다(존재하지 않는 캐릭터)."""
-
-        return self._quest_with_release(character_id)[0]
-
-    def _quest_with_release(self, character_id: str) -> tuple[QuestSpec, str | None]:
-        """Resolve one mutable pointer once and retain its release provenance."""
-
-        try:
-            pointer_with_release = getattr(self._content_source, "pointer_with_release", None)
-            if callable(pointer_with_release):
-                revision, release_id = pointer_with_release("quest", character_id)
-            else:
-                revision = self._content_source.pointer("quest", character_id)
-                # File-backed and legacy sources have no release table, so they stay
-                # on the v1 JSONB contract instead of inventing unverifiable provenance.
-                release_id = None
-            return resolve_quest(self._content_source, revision), release_id
-        except ContentSourceError as exc:
-            raise KeyError(
-                f"unknown characterId: {character_id} "
-                "(has content been published? run relationship-quest-content publish)"
-            ) from exc
-
-    @staticmethod
-    def _binding(quest: QuestSpec, chapter_id: str) -> QuestChapterBinding:
-        try:
-            binding = quest.binding_for(chapter_id)
-        except QuestSpecError as exc:
-            raise ValueError(f"chapter is not in this character's quest: {chapter_id}") from exc
-        if binding.chapter_revision is None:
-            chapter_module(chapter_id)  # legacy v1 module validation
-        return binding
-
-    def _pipeline_for(
-        self,
-        *,
-        character_id: str,
-        chapter_id: str,
-        persona_revision: str,
-        profile_revision: str,
-        assets: ChapterPromptAssets,
-        asset_revision: str,
-        prior_archives: tuple[ChapterDialogueArchive, ...],
-        chapter_content: ResolvedChapterContent | None = None,
-    ) -> SplitModelPipeline:
-        """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
-
-        Live provider clients are not persistable state, they are rebuildable state —
-        every rehydrated record reconstructs its pipeline through here instead of
-        asking the factory again per request.
-        """
-
-        key = (
-            character_id,
-            chapter_id,
-            persona_revision,
-            profile_revision,
-            asset_revision,
-            (
-                chapter_content.definition.chapter_revision
-                if chapter_content is not None
-                else "legacy"
-            ),
-            (chapter_content.prompt_bundle.revision if chapter_content is not None else "legacy"),
-            tuple(archive_digest(a) for a in prior_archives),
-        )
-        pipeline = self._pipelines.get(key)
-        if pipeline is None:
-            make_kwargs: dict[str, Any] = {
-                "persona_revision": persona_revision,
-                "profile_revision": profile_revision,
-                "chapter_id": chapter_id,
-                "assets": assets,
-                "prior_archives": prior_archives,
-            }
-            make_signature = inspect.signature(self._pipeline_factory.make)
-            supports_v2 = "contract" in make_signature.parameters or any(
-                parameter.kind is inspect.Parameter.VAR_KEYWORD
-                for parameter in make_signature.parameters.values()
-            )
-            if supports_v2:
-                make_kwargs.update(
-                    contract=(chapter_content.contract if chapter_content is not None else None),
-                    chapter_definition=(
-                        chapter_content.definition if chapter_content is not None else None
-                    ),
-                    prompt_bundle=(
-                        chapter_content.prompt_bundle if chapter_content is not None else None
-                    ),
-                )
-            pipeline = self._pipeline_factory.make(
-                **make_kwargs,
-            )
-            self._pipelines[key] = pipeline
-        return pipeline
-
-    def _await_assessment_barrier(
-        self, rec: RunRecord, *, cutoff: int, turn_unchanged: bool = False
-    ) -> None:
-        """Block until this run's assessments reach `cutoff`, or raise.
-
-        Inline mode returns immediately: `send_message` assesses each turn before it
-        returns, so `assessed_through_turn` is never behind. Enqueue mode polls the
-        repository (the worker is another process — there is nothing in-process to
-        await) and, on timeout, refuses to decide rather than deciding on an estimate.
-
-        Every iteration re-reads the run **before** deciding, so an already-drained run
-        costs one load and no sleep, and the caller's `rec` is left holding the exact
-        snapshot the decision will be made from.
-
-        `turn_unchanged` is passed straight to the timeout error — it belongs to the
-        caller (which knows whether anything has been committed yet), not to the wait.
-        """
-
-        if self._assessment_mode != ASSESSMENT_MODE_ENQUEUE:
-            return
-        started = time.monotonic()
-        deadline = started + self._final_barrier_timeout_seconds
-        while True:
-            self._sync(self._repository.load_run(rec.run_id, user_id=rec.user_id))
-            if rec.snapshot.assessed_through_turn >= cutoff:
-                return
-            now = time.monotonic()
-            if now >= deadline:
-                raise AssessmentBarrierTimeout(
-                    run_id=rec.run_id,
-                    cutoff_turn=cutoff,
-                    assessed_through_turn=rec.snapshot.assessed_through_turn,
-                    waited_seconds=now - started,
-                    turn_unchanged=turn_unchanged,
-                )
-            time.sleep(min(FINAL_BARRIER_POLL_SECONDS, deadline - now))
-
-    def _resume_settlement(self, rec: RunRecord) -> None:
-        """Settle a RESOLVING run from committed state — after the barrier, if any.
-
-        The barrier belongs here rather than at each caller because every path that
-        settles goes through this one method: the proposal turn itself
-        (`_handle_final_enqueued`), the 15-turn exhaustion turn, and both derived
-        recovery branches (`_retry_final` with a missing settlement,
-        `_resume_no_proposal_settlement`). In enqueue mode all four must wait for the
-        same cutoff, and a resumed run has no other way to learn it is still waiting —
-        `RESOLVING + proposal + settlement is None` is both the stranded-write state
-        those branches recover and the ordinary state of a run parked at the barrier.
-        In inline mode `_await_assessment_barrier` returns without doing anything, so
-        this method behaves exactly as it did before enqueue mode existed.
-        """
-
-        cutoff = rec.snapshot.settlement_cutoff_turn
-        if cutoff is not None:
-            self._await_assessment_barrier(rec, cutoff=cutoff)
-        before = rec.snapshot
-        try:
-            settled = self._runtime.settle(before)
-        except SplitRuntimeViolation as exc:
-            raise RuntimeError(str(exc)) from exc
-        rec.state_version = self._repository.record_settlement(
-            rec.run_id,
-            expected_state_version=rec.state_version,
-            before=before,
-            after=settled,
-        )
-        rec.snapshot = settled
 
 
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
