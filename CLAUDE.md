@@ -57,22 +57,42 @@
 ## 2. 현재 파이프라인
 
 런타임 앞에 콘텐츠 해석 단계가 하나 있다. **`RQC_DATABASE_URL`이 설정된 배포에서는**
-서빙 서버가 `data/`를 읽지 않는다 — persona·관계 프로필·quest·챕터 자산·모델 설정 5종은
-`content_definitions`(불변 revision 본문)와 `content_pointers`(현재 서빙본)에서 온다.
-`RQC_DATABASE_URL`이 없으면 POC는 의도적으로 파일 adapter(`FileContentSource`, git
-`data/` 트리를 직접 읽음)로 폴백한다 — `poc_api/app.py`의 `default_content_source()`
-분기가 그 지점이고, 무DB 로컬 개발과 기본 테스트 스위트가 실제로 이 경로를 탄다.
+서빙 서버가 `data/`를 읽지 않는다 — persona·관계 프로필·quest·챕터 정의·split prompt
+bundle·챕터 자산 본문·모델 설정은 `content_definitions`(불변 revision 본문)와
+`content_pointers`(현재 서빙본)에서 온다. `RQC_DATABASE_URL`이 없으면 POC는 의도적으로
+파일 adapter(`FileContentSource`, git `data/` 트리를 직접 읽음)로 폴백한다 —
+`poc_api/app.py`의 `default_content_source()` 분기가 그 지점이고, 무DB 로컬 개발과 기본
+테스트 스위트가 실제로 이 경로를 탄다.
+
+제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
+
+```text
+quest pointer(characterId) → quest-v2
+  → chapters[chapterId].chapterRevision → ChapterDefinition
+  → ChapterDefinition.to_contract() + split_prompt_bundle + chapter_asset 본문
+  → run pin (chapter_runs.content_revisions)
+  → 이후 턴·워커 재수화·챕터 진행은 pin과 그 quest revision만
+```
+
+**새 챕터는 파이썬에 등록하지 않는다.** `data/chapter_definitions/` + quest-v2 binding +
+`data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 저작하고
+`relationship-quest-content publish`로 반영한다. `module_registry` /
+`first_meeting_contract()` 는 서빙 SSOT가 아니다(평가·역사 경로에만 남을 수 있음).
 
 ```text
 POST /v1/runs
-  → quest pointer(characterId) → quest 정의
-  → personaRevision / chapters[chapterId].profileRevision / chapter_asset pointer(chapterId)
+  → quest pointer(characterId) → quest-v2 (chapterRevision 필수)
+  → personaRevision / profileRevision / chapter_definition / split_prompt_bundle /
+    chapter_asset 본문 revision
   → 해석된 revision 전부를 chapter_runs.content_revisions 에 pin
   → 이후 이 run의 rehydration은 pointer가 아니라 pin을 읽는다
+  → pin 없음 · quest-v1 · chapter_asset pointer 폴백은 거절
 
 GET /v1/characters
-  → list_quests(정렬: display.order → characterId) × chapter_module(chapterId)
-  → number는 quest chapters 배열의 1-기반 인덱스, 챕터 메타 문구는 모듈이 소유
+  → list_quests(정렬: display.order → characterId) × ChapterDefinition(binding.chapterRevision)
+  → number는 quest chapters 배열의 1-기반 인덱스
+  → 챕터 메타(title/goal/turnLimit/entryStage/kernelReady)는 definition.display 소유
+  → chapterRevision 없는 바인딩(historical quest-v1)은 카탈로그에서 생략
 ```
 
 pin이 권위이므로 콘텐츠를 publish해 pointer를 옮겨도 **이미 ACTIVE/RESOLVING인 run은
@@ -116,6 +136,8 @@ assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5
 
 콘텐츠 정의 설계 정본은
 `docs/superpowers/specs/2026-08-12-content-definitions-db-serving-design.md`다.
+구 파이썬 폴백(module_registry·contract builder·chapter_asset pointer) 퇴역 정본은
+`docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md`다.
 
 ## 3. 정산 규칙
 
@@ -208,14 +230,23 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `data/models/assessor-gemini-3-6-flash-low-v1.json`
 - `data/models/final-dialogue-gemini-3-6-flash-minimal-v1.json`
 - `src/relationship_quest_chat/domain/chapter/contract.py`
-  - `ChapterContract`/`GateTable`/`PhaseGate`/`BeatDefinition`/`TerminalActionType`, 7-슬롯을
-    코드화한 `first_meeting_contract()`/`first_date_contract()`
+  - `ChapterContract`/`GateTable`/`PhaseGate`/`BeatDefinition`/`TerminalActionType` 커널
+    타입. 제품 인스턴스는 `ChapterDefinition.to_contract()`가 채운다.
+    `first_meeting_contract()`/`first_date_contract()`/`some_date_contract()` 파이썬
+    빌더는 평가·역사 경로용으로만 남으며 **서빙 SSOT가 아니다**
+- `src/relationship_quest_chat/domain/chapter/definitions.py`,
+  `data/chapter_definitions/`, `data/split_prompt_bundles/`
+  - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
+    **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
+    `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
+    `publish`한다
 - `src/relationship_quest_chat/domain/chapter/router_registry.py`,
   `src/relationship_quest_chat/domain/chapter/mutual_interest_router.py`
   - 터미널 액션 타입별 라우터 레지스트리, 챕터 2 `first-date-confirm-router-v1`
 - `src/relationship_quest_chat/domain/chapter/template_assets.py`,
   `data/chapters/first-meeting-cafe-v2.json`, `data/chapters/first-date-musical-v1.json`
-  - 챕터별 장면 사실·시작 관계 정본·작품 후보를 `chapterId`로 조회하는 자산 로더
+  - 챕터별 장면 사실·시작 관계 정본·작품 후보 **본문**. 서빙은 chapter_asset pointer가
+    아니라 definition이 pin한 asset revision으로 본문을 읽는다
 - `data/personas/han-seoyun-musical-r4.json`
   - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
 - `src/relationship_quest_chat/evaluation/first_date_golden_loader.py`
@@ -248,20 +279,18 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
-  - chapterId → 계약 빌더·시작 관계 정본·표시 메타(`title`/`goal_summary`/`turn_limit`/
-    `entry_stage`/`kernel_ready`). 흩어져 있던 `poc_api/chapters.py:CHAPTERS`와
-    `chapter_progression.py:_CONTRACT_BUILDERS`가 여기로 수렴했다. **새 캐릭터와 달리 새
-    챕터는 콘텐츠 릴리스만으로 안 된다** — 이 registry에 항목을 하나 추가하는 코드 변경과
-    `data/chapters/`에 그 챕터의 `chapter_asset` 자산을 저작하는 콘텐츠 변경이 함께
-    필요하고, 후자만 `publish`로 반영된다
+  - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사
+    import용으로 디스크에만 남는다. 새 챕터를 여기에 추가하지 않는다
 - `src/relationship_quest_chat/ports/content_registry.py`,
   `src/relationship_quest_chat/adapters/content/file_source.py`,
   `src/relationship_quest_chat/adapters/content/pg_source.py`
   - 콘텐츠 정의 포트와 파일/pg 이중 adapter. **평가·테스트는 파일, 서빙은 pg**이며
     두 구현이 같은 revision에 같은 스펙을 돌려주는지를 계약 테스트가 고정한다
 - `src/relationship_quest_chat/domain/quest/models.py`, `data/quests/`
-  - `character-quest-v1` — 캐릭터의 챕터 시퀀스 + 챕터별 profileRevision + personaRevision
-    + display. "연결"의 정본이고 선행 DAG와 카탈로그 `number`가 여기서 파생된다
+  - 현행 pointer 정본은 quest-v2(`han-seoyun-quest-v2`, `wang-dagyeong-quest-v3` 등) —
+    캐릭터 챕터 시퀀스 + 챕터별 `chapterRevision`/`profileRevision` + personaRevision +
+    display. 선행 DAG와 카탈로그 `number`가 여기서 파생된다. quest-v1 JSON은 역사 자료이며
+    create/카탈로그 서빙 경로에서 거절·생략된다
 - `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
   - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
     바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
