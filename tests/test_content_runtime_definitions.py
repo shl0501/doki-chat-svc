@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.mutual_interest_router import (
     MUTUAL_INTEREST_ROUTER_VERSION_V2,
     MutualInterestConfirmRouter,
@@ -76,6 +77,39 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
     assert content.prompt_bundle.dialogue.contract in wire
     assert "페르소나에 정의된 자기 취향과 경험" in wire
     assert "뮤지컬을 좋아한다는 자기 취향" not in wire
+
+
+def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_context() -> None:
+    source = FileContentSource(DATA)
+    quest = quest_for_character(source, "wang-dagyeong")
+    content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
+    compiler = SplitPromptCompiler(
+        writer_register=content.prompt_bundle.writer_register,
+        assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
+        bundle=content.prompt_bundle,
+        chapter_definition=content.definition,
+    )
+    compiled = compiler.compile_dialogue(
+        persona=resolve_persona_v5(source, quest.persona_revision),
+        relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
+        contract=content.contract,
+        assets=content.assets,
+        prompt_input=DialoguePromptInput(
+            chapter_id=content.contract.chapter_id,
+            scene_key=content.contract.scene_key,
+            meeting_context=MeetingContext.CHANCE_ENCOUNTER,
+            history=(),
+            current_user_message="안녕하세요.",
+            prior_chapter_transcripts=(),
+            user_display_name="차성우",
+        ),
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert "meeting_context=CHANCE_ENCOUNTER" in wire
+    assert "이 편의점 앞에서 우연히 처음 대화를 시작했다" in wire
+    assert "이 카페에서" not in wire
 
 
 def test_v2_routers_receive_activity_and_character_identity_as_data() -> None:

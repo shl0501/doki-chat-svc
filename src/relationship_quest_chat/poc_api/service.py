@@ -615,7 +615,15 @@ class PocRunStore:
                 prior_archives = ()
                 creates_playthrough = True
 
-        resolved_meeting_context = _resolve_meeting_context(chapter_id, meeting_context)
+        resolved_meeting_context = _resolve_meeting_context(
+            chapter_id,
+            meeting_context,
+            authored_contexts=(
+                chapter_content.definition.scene.meeting_contexts
+                if chapter_content is not None
+                else None
+            ),
+        )
         if chapter_content is not None and resolved_meeting_context is not None:
             chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
         persona = self._pipeline_factory.persona_for(quest.persona_revision)
@@ -2537,11 +2545,28 @@ def _decode_playthrough_cursor(cursor: str) -> tuple[datetime, str]:
         raise ValueError("invalid playthrough cursor") from error
 
 
-def _resolve_meeting_context(chapter_id: str, raw: str | None) -> MeetingContext | None:
-    """Only ch1 (`FIRST_MEETING_CAFE`) has a meeting-context prompt fact; ch2/ch3
-    pass `None` through. Unspecified ch1 defaults to the old synthetic-era default,
-    a chance encounter."""
+def _resolve_meeting_context(
+    chapter_id: str,
+    raw: str | None,
+    *,
+    authored_contexts: tuple[tuple[str, str], ...] | None = None,
+) -> MeetingContext | None:
+    """Keep a meeting-context fact only when this chapter authored one.
 
+    Authored `meetingContexts` (any first-meeting definition, including Wang) win.
+    The `FIRST_MEETING_CAFE` id is the legacy module-path fallback. Unspecified
+    first-meeting runs default to a chance encounter. Chapters with an empty
+    map (ch2/ch3) pass `None` through.
+    """
+
+    if authored_contexts is not None:
+        if not authored_contexts:
+            return None
+        if raw is None:
+            return MeetingContext.CHANCE_ENCOUNTER
+        if raw not in dict(authored_contexts):
+            raise ValueError(f"unknown meetingContext: {raw}")
+        return MeetingContext(raw)
     if chapter_id != "FIRST_MEETING_CAFE":
         return None
     if raw is None:

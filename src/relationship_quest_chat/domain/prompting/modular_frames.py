@@ -139,8 +139,13 @@ def render_current_relationship_context(
     meeting_context_fact_override: str | None = None,
 ) -> str:
     profile = context.relationship_profile
-    if meeting_context is not None and context.contract.chapter_id != "FIRST_MEETING_CAFE":
-        raise ValueError("meeting_context is only valid for the first-meeting chapter")
+    meeting_fact = None
+    if meeting_context is not None:
+        meeting_fact = meeting_context_fact_override
+        if meeting_fact is None and context.contract.chapter_id == "FIRST_MEETING_CAFE":
+            meeting_fact = meeting_context_fact(meeting_context)
+        if meeting_fact is None:
+            raise ValueError("meeting_context is only valid when the chapter authored a fact")
 
     modifier_map = {modifier.loop_ref: modifier.adjustments for modifier in profile.loop_modifiers}
     loop_blocks = "\n\n".join(
@@ -154,7 +159,7 @@ def render_current_relationship_context(
     if meeting_context is not None:
         scene_lines += (
             f"meeting_context={meeting_context.value}",
-            f"- {meeting_context_fact_override or meeting_context_fact(meeting_context)}",
+            f"- {meeting_fact}",
         )
     scene_lines += tuple(f"- {fact}" for fact in context.assets.scene_facts)
     scene_parts = ["\n".join(scene_lines)]
