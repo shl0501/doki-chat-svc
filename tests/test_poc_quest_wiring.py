@@ -15,6 +15,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content import file_source
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application import pipeline as application_pipeline
 from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
@@ -425,7 +426,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
 
     source = dict_source_from_data()
     _forbid_file_content(monkeypatch)
-    monkeypatch.setattr(generation, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(application_pipeline, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
     stubs = {
@@ -439,7 +440,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
         assert api_key == "test-key"
         return stubs[next(roles)]
 
-    monkeypatch.setattr(generation, "build_author_client", _stub_client)
+    monkeypatch.setattr(application_pipeline, "build_author_client", _stub_client)
 
     factory = generation.PocPipelineFactory(
         generation.build_role_clients(source), content_source=source
