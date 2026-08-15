@@ -7,7 +7,7 @@ uv run relationship-quest-chat-worker --once   # 실제 잡 한 바퀴 처리
 uv run relationship-quest-chat-worker --check  # DB·schema·content 무변경 점검
 ```
 
-배선은 API와 같은 자산을 쓴다 — 같은 저장소, 같은 `PocPipelineFactory`. 다른 것은 HTTP가
+배선은 API와 같은 자산을 쓴다 — 같은 저장소, 같은 `PipelineFactory`. 다른 것은 HTTP가
 없다는 것뿐이다. 잘못된 배선은 조용히 강등하지 않고 종료 코드 2로 죽는다.
 """
 
@@ -35,15 +35,13 @@ from relationship_quest_chat.adapters.storage.postgres.engine import (
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     resolve_model_config,
     resolve_quest_chapter,
-)
-from relationship_quest_chat.poc_api.generation import (
-    PocPipelineFactory,
 )
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_worker")
@@ -138,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
         # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
-        pipeline_factory = PocPipelineFactory(
+        pipeline_factory = PipelineFactory(
             None, content_source=content_source
         )
     except (RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:

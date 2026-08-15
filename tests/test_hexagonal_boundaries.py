@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+
+
+def _imported_modules(root: Path) -> set[str]:
+    found: set[str] = set()
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                found.add(node.module)
+    return found
+
+
+def test_workers_do_not_import_poc_api() -> None:
+    imported = _imported_modules(SRC / "chat_worker") | _imported_modules(
+        SRC / "chat_generation_worker"
+    )
+    leaked = {
+        name
+        for name in imported
+        if name == "relationship_quest_chat.poc_api"
+        or name.startswith("relationship_quest_chat.poc_api.")
+    }
+    assert leaked == set()

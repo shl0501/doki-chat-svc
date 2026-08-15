@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application import pipeline as application_pipeline
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
     SplitModelPipeline,
@@ -374,7 +375,7 @@ def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch)
     """§9.6: 세 역할이 각자 모델 설정의 `apiKeyEnv`가 지목하는 변수를 읽는다.
     현행 세 설정은 모두 `GEMINI_API_KEY`이므로 그 변수 하나로 셋 다 구성된다."""
 
-    monkeypatch.setattr(generation, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(application_pipeline, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     seen: list[tuple[str, str]] = []
 
@@ -382,7 +383,7 @@ def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch)
         seen.append((config.config_version, api_key))
         return NeverCalledClient()
 
-    monkeypatch.setattr(generation, "build_author_client", _fake_build)
+    monkeypatch.setattr(application_pipeline, "build_author_client", _fake_build)
 
     clients = generation.build_role_clients(_file_source())
 
@@ -398,7 +399,7 @@ def test_build_role_clients_names_the_missing_variable(monkeypatch):
     """vendor를 콘텐츠만으로 갈아끼울 수 있게 되는 순간, 없는 키는 '어느 변수가
     없는지'를 말하며 실패해야 한다(§9.6)."""
 
-    monkeypatch.setattr(generation, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(application_pipeline, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):

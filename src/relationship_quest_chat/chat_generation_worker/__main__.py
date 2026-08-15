@@ -10,10 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 
 
@@ -54,7 +54,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
     engine = build_postgres_engine(settings, role="runtime")
     content_source = PostgresContentSource(engine)
     repository = PostgresSplitRunRepository(engine, content_source=content_source)
-    pipeline_factory = PocPipelineFactory(None, content_source=content_source)
+    pipeline_factory = PipelineFactory(None, content_source=content_source)
     poll_seconds = (
         args.poll_seconds if args.poll_seconds is not None else settings.worker_poll_seconds
     )
