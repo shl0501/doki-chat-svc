@@ -104,6 +104,7 @@ def _r5_context(
         persona=persona,
         relationship_profile=profile,
         prior_chapter_transcripts=prior,
+        required_predecessors=tuple(archive.chapter_id for archive in prior),
     )
 
 
@@ -213,6 +214,7 @@ def test_runner_rejects_different_pipeline_context_before_any_stub_call(
         persona=context.persona,
         relationship_profile=context.relationship_profile,
         prior_chapter_transcripts=(),
+        required_predecessors=(),
     )
     clients = tuple(StubStructuredAuthorClient([]) for _ in range(3))
     pipeline = SplitModelPipeline(
@@ -632,6 +634,7 @@ def test_cross_runner_rejects_runtime_persona_drift_before_stub_call(
             persona=wrong_persona,
             relationship_profile=context.relationship_profile,
             prior_chapter_transcripts=context.prior_chapter_transcripts,
+            required_predecessors=context.required_predecessors,
         )
         clients = base_factory.clients_by_attempt[request.attempt.attempt_id]
         contract = first_meeting_contract()

@@ -339,6 +339,7 @@ def test_carryover_pipeline_accepts_matching_chain():
         chapter_id="FIRST_DATE_MUSICAL",
         assets=ch2_assets,
         prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
+        required_predecessors=quest.predecessors("FIRST_DATE_MUSICAL"),
     )
     assert ch2_pipeline.r5_context is not None
     assert (
@@ -357,6 +358,7 @@ def test_carryover_pipeline_accepts_matching_chain():
             make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
             make_pass_archive("FIRST_DATE_MUSICAL", Stage.FLIRTING),
         ),
+        required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
     )
     assert ch3_pipeline.r5_context is not None
     assert (
@@ -378,6 +380,7 @@ def test_carryover_pipeline_rejects_wrong_chain():
             chapter_id="SOME_DATE_YAJANG",
             assets=assets,
             prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
+            required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
         )
 
 

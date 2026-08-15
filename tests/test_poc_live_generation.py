@@ -172,6 +172,7 @@ class ScriptedPipelineFactory:
         contract=None,
         chapter_definition=None,
         prompt_bundle=None,
+        required_predecessors=None,
     ):
         self.make_calls.append(
             {

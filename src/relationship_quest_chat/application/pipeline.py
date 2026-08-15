@@ -111,6 +111,7 @@ class PipelineFactory:
         contract: ChapterContract | None = None,
         chapter_definition: ChapterDefinition | None = None,
         prompt_bundle: SplitPromptBundle | None = None,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitModelPipeline:
         persona = self.persona_for(persona_revision)
         profile = self.profile_for(profile_revision)
@@ -151,6 +152,7 @@ class PipelineFactory:
                 relationship_profile=profile,
                 prior_chapter_transcripts=prior_archives,
                 carryover_policy=carryover_policy,
+                required_predecessors=required_predecessors,
             ),
         )
 

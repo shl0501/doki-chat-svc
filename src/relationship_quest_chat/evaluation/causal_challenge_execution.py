@@ -778,6 +778,7 @@ def _canonical_generator_prompt_hashes(
                 assets=assets,
                 model_config_version=configs["FINAL_DIALOGUE"].config_version,
                 carryover_policy=generation_context.carryover_policy,
+                required_predecessors=generation_context.required_predecessors,
             )
             prompts[(turn.turn_no, "FINAL_DIALOGUE")] = (
                 final.prompt_hash,
@@ -816,6 +817,7 @@ def _canonical_generator_prompt_hashes(
             todays_activity=todays_activity,
             model_config_version=configs["DIALOGUE"].config_version,
             carryover_policy=generation_context.carryover_policy,
+            required_predecessors=generation_context.required_predecessors,
         )
         prompts[(turn.turn_no, "DIALOGUE")] = (
             dialogue.prompt_hash,
@@ -837,6 +839,7 @@ def _canonical_generator_prompt_hashes(
             assets=assets,
             model_config_version=configs["ASSESSOR"].config_version,
             carryover_policy=generation_context.carryover_policy,
+            required_predecessors=generation_context.required_predecessors,
         )
         prompts[(turn.turn_no, "ASSESSOR")] = (
             assessment.prompt_hash,

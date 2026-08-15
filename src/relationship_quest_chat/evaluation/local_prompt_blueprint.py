@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     SplitPromptKind,
 )
@@ -25,6 +26,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import (
@@ -316,6 +318,9 @@ def _build_chapter_blueprints(
         response_context=_RESPONSE_CONTEXT,
         **common,
     )
+    required_predecessors = quest_for_character(
+        FileContentSource(project_root / "data"), "han-seoyun"
+    ).predecessors(chapter_id)
     compiled_by_kind = {
         SplitPromptKind.DIALOGUE: compiler.compile_dialogue(
             persona=persona,  # type: ignore[arg-type]
@@ -323,6 +328,7 @@ def _build_chapter_blueprints(
             prompt_input=dialogue_input,
             contract=contract,
             assets=assets,
+            required_predecessors=required_predecessors,
         ),
         SplitPromptKind.ASSESSOR: compiler.compile_assessment(
             persona=persona,  # type: ignore[arg-type]
@@ -330,6 +336,7 @@ def _build_chapter_blueprints(
             prompt_input=assessment_input,
             contract=contract,
             assets=assets,
+            required_predecessors=required_predecessors,
         ),
         SplitPromptKind.FINAL_DIALOGUE: compiler.compile_final_dialogue(
             persona=persona,  # type: ignore[arg-type]
@@ -337,6 +344,7 @@ def _build_chapter_blueprints(
             prompt_input=final_input,
             contract=contract,
             assets=assets,
+            required_predecessors=required_predecessors,
         ),
     }
     inputs = {

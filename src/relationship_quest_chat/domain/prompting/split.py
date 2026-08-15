@@ -356,6 +356,7 @@ class SplitPromptCompiler:
         beat_variant: str | None = None,
         todays_activity: ActivityCandidate | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
         resolved_model_config_version = model_config_version or (
@@ -376,6 +377,7 @@ class SplitPromptCompiler:
                 beat_variant=beat_variant,
                 todays_activity=todays_activity,
                 carryover_policy=carryover_policy,
+                required_predecessors=required_predecessors,
             )
         _validate_legacy_context(
             relationship_profile=relationship_profile,
@@ -436,6 +438,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         # `None` (every real call site's default, including `assess_turn` — see
         # `application/split_generation.py:336-343`, which is never touched) falls
@@ -459,6 +462,7 @@ class SplitPromptCompiler:
                 assets=chapter_assets,
                 model_config_version=resolved_model_config_version,
                 carryover_policy=carryover_policy,
+                required_predecessors=required_predecessors,
             )
         _validate_legacy_context(
             relationship_profile=relationship_profile,
@@ -552,6 +556,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
         resolved_model_config_version = model_config_version or (
@@ -570,6 +575,7 @@ class SplitPromptCompiler:
                 assets=chapter_assets,
                 model_config_version=resolved_model_config_version,
                 carryover_policy=carryover_policy,
+                required_predecessors=required_predecessors,
             )
         _validate_legacy_context(
             relationship_profile=relationship_profile,
@@ -640,6 +646,7 @@ class SplitPromptCompiler:
         beat_variant: str | None,
         todays_activity: ActivityCandidate | None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -648,6 +655,7 @@ class SplitPromptCompiler:
             assets=assets,
             prompt_input=prompt_input,
             carryover_policy=carryover_policy,
+            required_predecessors=required_predecessors,
         )
         author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
             PROMPT_FRAME_VERSION_V5
@@ -733,6 +741,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -741,6 +750,7 @@ class SplitPromptCompiler:
             assets=assets,
             prompt_input=prompt_input,
             carryover_policy=carryover_policy,
+            required_predecessors=required_predecessors,
         )
         generated_assessor_contract, response_schema = _r5_assessor_contract(
             contract.dialogue_policy_id,
@@ -827,6 +837,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -835,6 +846,7 @@ class SplitPromptCompiler:
             assets=assets,
             prompt_input=prompt_input,
             carryover_policy=carryover_policy,
+            required_predecessors=required_predecessors,
         )
         author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
             PROMPT_FRAME_VERSION_V5
@@ -1605,6 +1617,7 @@ def _resolve_modular_context(
     assets: ChapterPromptAssets,
     prompt_input: DialoguePromptInput | AssessmentPromptInput | FinalDialoguePromptInput,
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    required_predecessors: tuple[str, ...] | None = None,
 ) -> ResolvedCharacterContext:
     if prompt_input.chapter_id != contract.chapter_id:
         raise ValueError("prompt input chapter differs from the chapter contract")
@@ -1617,6 +1630,7 @@ def _resolve_modular_context(
         assets=assets,
         prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         carryover_policy=carryover_policy,
+        required_predecessors=required_predecessors,
     )
 
 

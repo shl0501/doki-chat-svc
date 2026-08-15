@@ -230,6 +230,7 @@ class PipelineTextGenerator:
             prompt_bundle=(
                 chapter_content.prompt_bundle if chapter_content is not None else None
             ),
+            required_predecessors=quest.predecessors(persisted.chapter_id),
         )
 
     def _pins(self, persisted: PersistedRun) -> dict[str, str]:

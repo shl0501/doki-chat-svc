@@ -131,6 +131,7 @@ def _compile_ch2_dialogue(
         ),
         contract=contract,
         assets=load_chapter_assets(contract.chapter_id),
+        required_predecessors=("FIRST_MEETING_CAFE",),
     )
 
 
@@ -292,6 +293,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         ),
         contract=ch1_contract,
         assets=load_chapter_assets(ch1_contract.chapter_id),
+        required_predecessors=(),
     )
     assert "PAST_CHAPTER_" not in "\n".join(message.content for message in ch1.messages)
     assert tuple(message.role for message in ch1.messages) == (
@@ -360,6 +362,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
         "contract": contract,
         "assets": load_chapter_assets(contract.chapter_id),
+        "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
     }
     compiled = compiler.compile_dialogue(
         **kwargs,
@@ -429,6 +432,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
         "contract": contract,
         "assets": load_chapter_assets(contract.chapter_id),
+        "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
     }
     assessment = compiler.compile_assessment(
         **common,
@@ -547,6 +551,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
         "relationship_profile": profile,
         "contract": contract,
         "assets": load_chapter_assets(contract.chapter_id),
+        "required_predecessors": ("FIRST_MEETING_CAFE",),
     }
     dialogue = compiler.compile_dialogue(
         **common,
@@ -610,6 +615,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         "relationship_profile": profile,
         "contract": contract,
         "assets": load_chapter_assets(contract.chapter_id),
+        "required_predecessors": ("FIRST_MEETING_CAFE",),
     }
     prompts = (
         compiler.compile_dialogue(

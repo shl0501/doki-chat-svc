@@ -207,6 +207,7 @@ class RunHandle:
                 asset_revision=asset_revision,
                 prior_archives=prior_archives,
                 chapter_content=chapter_content,
+                quest=quest,
             ),
             persona=self._pipeline_factory.persona_for(persona_revision),
             meeting_context=(
@@ -292,6 +293,7 @@ class RunHandle:
         asset_revision: str,
         prior_archives: tuple[ChapterDialogueArchive, ...],
         chapter_content: ResolvedChapterContent | None = None,
+        quest: QuestSpec | None = None,
     ) -> SplitModelPipeline:
         """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
 
@@ -338,6 +340,14 @@ class RunHandle:
                         chapter_content.prompt_bundle if chapter_content is not None else None
                     ),
                 )
+            if quest is not None and (
+                "required_predecessors" in make_signature.parameters
+                or any(
+                    parameter.kind is inspect.Parameter.VAR_KEYWORD
+                    for parameter in make_signature.parameters.values()
+                )
+            ):
+                make_kwargs["required_predecessors"] = quest.predecessors(chapter_id)
             pipeline = self._pipeline_factory.make(
                 **make_kwargs,
             )

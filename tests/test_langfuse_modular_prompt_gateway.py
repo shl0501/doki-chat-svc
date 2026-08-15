@@ -115,6 +115,10 @@ def _prior(chapter_id: str) -> tuple[ChapterDialogueArchive, ...]:
     }[chapter_id]
 
 
+def _required(chapter_id: str) -> tuple[str, ...]:
+    return tuple(archive.chapter_id for archive in _prior(chapter_id))
+
+
 def _history() -> tuple[ChatMessage, ...]:
     return (
         ChatMessage(ChatRole.USER, "현재 사용자 history"),
@@ -219,6 +223,7 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
                 prompt_input=dialogue_input,
                 contract=contract,
                 assets=assets,
+                required_predecessors=_required(chapter_id),
             ),
         )
         bindings[assessor_key].verify_assessment(
@@ -229,6 +234,7 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
                 prompt_input=assessment_input,
                 contract=contract,
                 assets=assets,
+                required_predecessors=_required(chapter_id),
             ),
         )
         bindings[final_key].verify_final_dialogue(
@@ -239,6 +245,7 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
                 prompt_input=final_input,
                 contract=contract,
                 assets=assets,
+                required_predecessors=_required(chapter_id),
             ),
         )
 
@@ -268,6 +275,7 @@ def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | 
         assets=assets,
         beat_variant=beat_variant,
         todays_activity=assets.activity_candidates[0] if beat_variant else None,
+        required_predecessors=_required(contract.chapter_id),
     )
 
     bindings[
@@ -339,6 +347,7 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         prompt_input=assessment_input,
         contract=contract,
         assets=assets,
+        required_predecessors=_required(chapter_id),
     )
 
     assert "[REASON_AXIS_MATRIX]" in compiled.messages[-1].content
@@ -417,6 +426,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
         prompt_input=dialogue_input,
         contract=contract,
         assets=assets,
+        required_predecessors=_required(chapter_id),
     )
     compiled_final = compiler.compile_final_dialogue(
         persona=_persona(),
@@ -424,6 +434,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
         prompt_input=final_input,
         contract=contract,
         assets=assets,
+        required_predecessors=_required(chapter_id),
     )
 
     assert "SPOKEN_REGISTER_NORM" in compiled_dialogue.messages[0].content
@@ -459,6 +470,7 @@ def test_modular_binding_rejects_profile_persona_transcript_or_wire_drift() -> N
         prompt_input=prompt_input,
         contract=contract,
         assets=assets,
+        required_predecessors=_required(contract.chapter_id),
     )
     binding = bindings[ArmPromptKey("candidate", contract.chapter_id, SplitPromptKind.DIALOGUE)]
 
@@ -516,6 +528,7 @@ def test_modular_profile_drift_stops_before_author_client_call() -> None:
             persona=persona,
             relationship_profile=profile,
             prior_chapter_transcripts=(CH1_ARCHIVE, CH2_ARCHIVE),
+            required_predecessors=("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
         ),
         prompt_compiler=_ProfileDriftCompiler(),
         dialogue_prompt_verifier=bindings[

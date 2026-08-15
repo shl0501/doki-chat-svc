@@ -94,11 +94,17 @@ def _r5_context(
     *,
     profile_revision: str,
     prior: tuple[ChapterDialogueArchive, ...] = (),
+    required_predecessors: tuple[str, ...] | None = None,
 ) -> R5SplitGenerationContext:
     return R5SplitGenerationContext(
         persona=_r5_persona(),
         relationship_profile=_relationship_profile(profile_revision),
         prior_chapter_transcripts=prior,
+        required_predecessors=(
+            required_predecessors
+            if required_predecessors is not None
+            else tuple(archive.chapter_id for archive in prior)
+        ),
     )
 
 
@@ -496,6 +502,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
         persona=_r5_persona(),
         relationship_profile=profile,
         prior_chapter_transcripts=prior,
+        required_predecessors=tuple(archive.chapter_id for archive in prior),
     )
     pipeline = SplitModelPipeline(
         dialogue_client=dialogue_client,
@@ -676,6 +683,7 @@ def test_r5_invalid_profile_fails_before_compile_or_author_call(
                 persona=_r5_persona(),
                 relationship_profile=profile,
                 prior_chapter_transcripts=(),
+                required_predecessors=(),
             ),
             prompt_compiler=compiler,  # type: ignore[arg-type]
         )

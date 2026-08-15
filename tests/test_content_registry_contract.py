@@ -206,6 +206,7 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> N
                     scene_key=contract.scene_key,
                     user_display_name="차성우",
                 ),
+                required_predecessors=(),
             )
         )
 

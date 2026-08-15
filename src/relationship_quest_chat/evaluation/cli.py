@@ -1770,6 +1770,9 @@ def _r5_attempt_runtime_factory(
                 persona=persona,
                 relationship_profile=profiles.resolve(profile_pin.revision),
                 prior_chapter_transcripts=request.prior_chapter_transcripts,
+                required_predecessors=tuple(
+                    archive.chapter_id for archive in request.prior_chapter_transcripts
+                ),
             )
         contract = contracts[chapter_id]
         return AttemptRuntime(

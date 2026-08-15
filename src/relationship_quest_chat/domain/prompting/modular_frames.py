@@ -10,7 +10,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
-    required_predecessor_chapter_ids,
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import (
@@ -21,7 +20,6 @@ from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
-from relationship_quest_chat.domain.relationship.models import Stage
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +41,7 @@ def resolve_character_context(
     assets: ChapterPromptAssets,
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+    required_predecessors: tuple[str, ...] | None = None,
 ) -> ResolvedCharacterContext:
     relationship_profile.validate_for(persona=persona, contract=contract)
     if assets.chapter_id != contract.chapter_id:
@@ -59,11 +58,14 @@ def resolve_character_context(
                 f"no-carryover evaluation policy forbids prior archives: actual={actual_chapters}"
             )
     else:
-        expected_chapters = required_predecessor_chapter_ids(contract.chapter_id)
-        if actual_chapters != expected_chapters:
+        if required_predecessors is None:
+            raise ValueError(
+                "carryover compile requires required_predecessors from the quest"
+            )
+        if actual_chapters != required_predecessors:
             raise ValueError(
                 "prior archive chapter order differs from required predecessors: "
-                f"expected={expected_chapters}, actual={actual_chapters}"
+                f"expected={required_predecessors}, actual={actual_chapters}"
             )
     if len(actual_chapters) != len(set(actual_chapters)):
         raise ValueError("prior archive chapters must not contain duplicates")
@@ -75,7 +77,6 @@ def resolve_character_context(
         and prior_chapter_transcripts[-1].resulting_stage is not contract.entry_stage
     ):
         raise ValueError("last prior archive stage differs from contract entry stage")
-    _validate_archive_transition_stages(prior_chapter_transcripts)
 
     loops_by_id = {loop.id: loop for loop in persona.relationship_behavior.loops}
     enabled_loops = tuple(
@@ -285,19 +286,6 @@ def _render_behavior_loop(
     if adjustments:
         lines.extend(("profile_adjustments:", _bullets(adjustments)))
     return "\n".join(lines)
-
-
-def _validate_archive_transition_stages(
-    archives: tuple[ChapterDialogueArchive, ...],
-) -> None:
-    expected_resulting_stage = {
-        "FIRST_MEETING_CAFE": Stage.ACQUAINTANCE,
-        "FIRST_DATE_MUSICAL": Stage.FLIRTING,
-    }
-    for archive in archives:
-        expected = expected_resulting_stage.get(archive.chapter_id)
-        if expected is None or archive.resulting_stage is not expected:
-            raise ValueError(f"prior archive {archive.chapter_id} resulting stage is invalid")
 
 
 def _section(label: str, values: tuple[str, ...]) -> str:

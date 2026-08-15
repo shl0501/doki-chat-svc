@@ -138,10 +138,12 @@ def build_causal_challenge_arm_runtime_context(
         revision=scenario.relationship_profile_revision,
         digest=profile.source_digest,
     )
+    prior = snapshot.context_archives_for(scenario.scenario_id)
     generation_context = R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
-        prior_chapter_transcripts=snapshot.context_archives_for(scenario.scenario_id),
+        prior_chapter_transcripts=prior,
+        required_predecessors=tuple(archive.chapter_id for archive in prior),
     )
     return EvaluationArmRuntimeContext(
         arm="candidate",

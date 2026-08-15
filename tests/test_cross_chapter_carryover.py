@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application import chapter_progression
 from relationship_quest_chat.application.chapter_progression import (
     ChapterProgressionStore,
@@ -33,15 +34,14 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module_ids
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     ChapterTranscriptViolation,
-    required_predecessor_chapter_ids,
 )
+from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
@@ -76,6 +76,7 @@ from relationship_quest_chat.domain.topic.models import (
 
 PROJECT_ROOT = Path(__file__).parents[1]
 QUEST_SESSION_ID = "quest-three-chapter-acceptance"
+HAN_QUEST = quest_for_character(FileContentSource(PROJECT_ROOT / "data"), "han-seoyun")
 
 _CONTRACT_BUILDERS = (
     first_meeting_contract,
@@ -136,12 +137,13 @@ class _DeterministicQuestCards:
 
     def __init__(self, quest_session_id: str) -> None:
         self.quest_session_id = quest_session_id
+        self.quest = HAN_QUEST
         self.store = ChapterProgressionStore()
         self.active_run: str | None = None
         self._recorded_chapter_ids: set[str] = set()
 
     def is_unlocked(self, chapter_id: str) -> bool:
-        predecessors = required_predecessor_chapter_ids(chapter_id)
+        predecessors = self.quest.predecessors(chapter_id)
         return all(
             predecessor in self._recorded_chapter_ids for predecessor in predecessors
         )
@@ -162,6 +164,7 @@ class _DeterministicQuestCards:
         prior_archives = self.store.archive_for_next_chapter(
             self.quest_session_id,
             chapter_id,
+            quest=self.quest,
         )
         if (
             prior_archives
@@ -201,7 +204,7 @@ class _DeterministicQuestCards:
     ) -> ChapterDialogueArchive:
         if self.active_run != snapshot.run_id:
             raise ChapterProgressionViolation("snapshot is not the selected active run")
-        archive = self.store.record(snapshot, self.quest_session_id)
+        archive = self.store.record(snapshot, self.quest_session_id, quest=self.quest)
         self._recorded_chapter_ids.add(archive.chapter_id)
         # Recording the PASS unlocks a card only.  The user remains on no active run
         # until select_and_create is called explicitly.
@@ -497,6 +500,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
             character_dialogue="저도 기대돼요. 천천히 들어가요.",
             prior_chapter_transcripts=(ch1_archive,),
         ),
+        required_predecessors=HAN_QUEST.predecessors(ch2_contract.chapter_id),
     )
     assert ChatMessage(ChatRole.USER, old_user_sentence) in compiled_assessment.messages
     with pytest.raises(SplitOutputValidationError) as past_evidence_error:
@@ -525,7 +529,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # Chapter 2 first attempt: a proposal strictly before turn 5 is frozen and settles
     # HOLD_BEFORE_SHOW.  It cannot replace the canonical Ch1 archive or unlock Ch3.
     assert quest.store.archive_for_next_chapter(
-        QUEST_SESSION_ID, ch2_contract.chapter_id
+        QUEST_SESSION_ID, ch2_contract.chapter_id, quest=HAN_QUEST
     ) == (ch1_archive,)
     created_early_ch2 = quest.select_and_create(
         ch2_contract.chapter_id,
@@ -554,11 +558,13 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     assert early_ch2.settlement.reason_codes == ("HOLD_BEFORE_SHOW",)
     assert early_ch2.settlement.target_stage is None
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        quest.store.record(early_ch2, QUEST_SESSION_ID)
+        quest.store.record(early_ch2, QUEST_SESSION_ID, quest=HAN_QUEST)
     quest.close_non_pass(early_ch2)
     assert quest.active_run is None
     with pytest.raises(ChapterProgressionViolation, match="FIRST_DATE_MUSICAL"):
-        quest.store.archive_for_next_chapter(QUEST_SESSION_ID, "SOME_DATE_YAJANG")
+        quest.store.archive_for_next_chapter(
+            QUEST_SESSION_ID, "SOME_DATE_YAJANG", quest=HAN_QUEST
+        )
     assert not quest.is_unlocked("SOME_DATE_YAJANG")
 
     # Chapter 2 retry: T4 selection must be projected before response #5 is authored.
@@ -596,7 +602,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # Chapter 3 consumes Ch1 then Ch2 raw archives and clears all three readiness slots:
     # vulnerability prerequisite, >=5 positive turns, >=3 reasons including TSD.
     prior_for_ch3 = quest.store.archive_for_next_chapter(
-        QUEST_SESSION_ID, "SOME_DATE_YAJANG"
+        QUEST_SESSION_ID, "SOME_DATE_YAJANG", quest=HAN_QUEST
     )
     assert prior_for_ch3 == (ch1_archive, ch2_archive)
     ch3_contract = some_date_contract()
@@ -610,6 +616,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
             current_user_message="오늘은 제 이야기도 솔직히 해볼게요.",
             prior_chapter_transcripts=prior_for_ch3,
         ),
+        required_predecessors=HAN_QUEST.predecessors(ch3_contract.chapter_id),
     )
     assert compiled_ch3.prior_chapter_ids == (
         "FIRST_MEETING_CAFE",
@@ -683,7 +690,7 @@ def test_common_terminal_blocker_fails_and_never_archives(contract_builder) -> N
     assert snapshot.settlement is not None
     assert snapshot.settlement.reason_codes == ("FAIL_TERMINAL_BLOCKER",)
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        ChapterProgressionStore().record(snapshot, "quest-blocker")
+        ChapterProgressionStore().record(snapshot, "quest-blocker", quest=HAN_QUEST)
 
 
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
@@ -712,7 +719,9 @@ def test_missing_prerequisite_fails_even_when_readiness_is_met(contract_builder)
         contract.gate_table.fail_prerequisite_code,
     )
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        ChapterProgressionStore().record(snapshot, "quest-missing-prerequisite")
+        ChapterProgressionStore().record(
+            snapshot, "quest-missing-prerequisite", quest=HAN_QUEST
+        )
 
 
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
@@ -743,7 +752,9 @@ def test_low_readiness_holds_and_never_archives(contract_builder) -> None:
     )
     assert snapshot.settlement.metrics.positive_meaningful_turns == positive_count
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        ChapterProgressionStore().record(snapshot, "quest-low-readiness")
+        ChapterProgressionStore().record(
+            snapshot, "quest-low-readiness", quest=HAN_QUEST
+        )
 
 
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
@@ -769,7 +780,9 @@ def test_no_terminal_proposal_at_turn_limit_holds_and_never_archives(
         contract.gate_table.hold_no_proposal_code,
     )
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        ChapterProgressionStore().record(snapshot, "quest-no-proposal")
+        ChapterProgressionStore().record(
+            snapshot, "quest-no-proposal", quest=HAN_QUEST
+        )
 
 
 def test_terminal_confession_is_not_readiness_evidence() -> None:
@@ -848,21 +861,21 @@ def test_terminal_confession_is_not_readiness_evidence() -> None:
     )
 
 
-def test_progression_reads_supported_chapters_from_the_module_registry() -> None:
-    """진행 가능 챕터 집합의 정본은 모듈 registry 하나다(설계 §9.1).
-
-    `_CONTRACT_BUILDERS`는 `poc_api/chapters.py:CHAPTERS`와 같은 사실의 두 번째 사본이었고,
-    한쪽에만 챕터를 추가하면 "카탈로그에는 있는데 진행이 안 되는" 상태가 조용히 생겼다.
-    """
+def test_progression_reads_supported_chapters_from_the_quest() -> None:
+    """진행 가능 챕터 집합의 정본은 pin된 quest 배열이다."""
 
     store = ChapterProgressionStore()
 
-    # 첫 챕터는 선행이 없으므로, 등록돼 있기만 하면 빈 튜플이 나온다.
-    assert store.archive_for_next_chapter("quest_registry_1", chapter_module_ids()[0]) == ()
+    # 첫 챕터는 선행이 없으므로, quest에 있기만 하면 빈 튜플이 나온다.
+    assert store.archive_for_next_chapter(
+        "quest_registry_1", HAN_QUEST.chapters[0].chapter_id, quest=HAN_QUEST
+    ) == ()
 
     with pytest.raises(
         ChapterProgressionViolation, match="unsupported chapter progression target"
     ):
-        store.archive_for_next_chapter("quest_registry_1", "UNKNOWN_CHAPTER")
+        store.archive_for_next_chapter(
+            "quest_registry_1", "UNKNOWN_CHAPTER", quest=HAN_QUEST
+        )
 
     assert not hasattr(chapter_progression, "_CONTRACT_BUILDERS")

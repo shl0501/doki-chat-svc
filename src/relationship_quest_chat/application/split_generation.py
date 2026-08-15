@@ -72,6 +72,7 @@ class R5SplitGenerationContext:
     relationship_profile: ChapterRelationshipProfileSpec
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+    required_predecessors: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.persona, PersonaSpecV5):
@@ -282,6 +283,7 @@ class SplitModelPipeline:
                 assets=self._assets,
                 prior_chapter_transcripts=r5_context.prior_chapter_transcripts,
                 carryover_policy=r5_context.carryover_policy,
+                required_predecessors=r5_context.required_predecessors,
             )
         self._prompt_compiler = prompt_compiler or SplitPromptCompiler()
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
@@ -298,6 +300,11 @@ class SplitModelPipeline:
         if self._r5_context is None:
             return SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
         return self._r5_context.carryover_policy
+
+    def _required_predecessors(self) -> tuple[str, ...] | None:
+        if self._r5_context is None:
+            return None
+        return self._r5_context.required_predecessors
 
     @property
     def r5_context(self) -> R5SplitGenerationContext | None:
@@ -365,6 +372,7 @@ class SplitModelPipeline:
             beat_variant=beat_variant,
             todays_activity=todays_activity,
             carryover_policy=self._carryover_policy(),
+            required_predecessors=self._required_predecessors(),
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
@@ -558,6 +566,7 @@ class SplitModelPipeline:
             contract=self._contract,
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
+            required_predecessors=self._required_predecessors(),
         )
         if self._assessment_prompt_verifier is not None:
             self._assessment_prompt_verifier.verify_assessment(
@@ -613,6 +622,7 @@ class SplitModelPipeline:
             contract=self._contract,
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
+            required_predecessors=self._required_predecessors(),
         )
         if self._final_dialogue_prompt_verifier is not None:
             self._final_dialogue_prompt_verifier.verify_final_dialogue(

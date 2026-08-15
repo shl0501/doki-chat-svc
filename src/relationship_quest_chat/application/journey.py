@@ -172,6 +172,7 @@ class JourneyService:
             asset_revision=asset_revision,
             prior_archives=prior_archives,
             chapter_content=chapter_content,
+            quest=quest,
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"

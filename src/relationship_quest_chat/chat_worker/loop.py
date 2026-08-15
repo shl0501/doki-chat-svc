@@ -404,6 +404,7 @@ class AssessmentWorker:
                 prompt_bundle=(
                     chapter_content.prompt_bundle if chapter_content is not None else None
                 ),
+                required_predecessors=quest.predecessors(persisted.chapter_id),
             )
             self._pipelines[key] = pipeline
         return pipeline

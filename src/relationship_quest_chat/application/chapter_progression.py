@@ -2,16 +2,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from relationship_quest_chat.domain.chapter.module_registry import (
-    UnknownChapterModule,
-    chapter_module,
-)
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
-    ChapterTranscriptViolation,
     build_successful_chapter_archive,
-    required_predecessor_chapter_ids,
 )
+from relationship_quest_chat.domain.quest.models import QuestSpec, QuestSpecError
 
 if TYPE_CHECKING:
     from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
@@ -22,7 +17,7 @@ class ChapterProgressionViolation(ValueError):
 
 
 class ChapterProgressionStore:
-    """Process-local canonical archive store for one three-chapter quest sequence."""
+    """Process-local canonical archive store for one quest sequence."""
 
     def __init__(self) -> None:
         self._archives_by_session: dict[str, dict[str, ChapterDialogueArchive]] = {}
@@ -32,9 +27,11 @@ class ChapterProgressionStore:
         self,
         snapshot: SplitChapterSnapshot,
         quest_session_id: str,
+        *,
+        quest: QuestSpec,
     ) -> ChapterDialogueArchive:
         archive = build_successful_chapter_archive(snapshot, quest_session_id)
-        self._require_supported_chapter(archive.chapter_id)
+        self._require_supported_chapter(archive.chapter_id, quest)
 
         by_chapter = self._archives_by_session.get(quest_session_id, {})
         if archive.chapter_id in by_chapter:
@@ -50,9 +47,12 @@ class ChapterProgressionStore:
         predecessors = self.archive_for_next_chapter(
             quest_session_id,
             archive.chapter_id,
+            quest=quest,
         )
-        contract = chapter_module(archive.chapter_id).contract_factory()
-        if predecessors and predecessors[-1].resulting_stage is not contract.entry_stage:
+        if (
+            predecessors
+            and predecessors[-1].resulting_stage is not snapshot.contract.entry_stage
+        ):
             raise ChapterProgressionViolation(
                 "predecessor resulting stage does not match chapter entry stage"
             )
@@ -70,12 +70,14 @@ class ChapterProgressionStore:
         self,
         quest_session_id: str,
         next_chapter_id: str,
+        *,
+        quest: QuestSpec,
     ) -> tuple[ChapterDialogueArchive, ...]:
         if not quest_session_id.strip():
             raise ChapterProgressionViolation("quest_session_id must not be empty")
-        self._require_supported_chapter(next_chapter_id)
+        self._require_supported_chapter(next_chapter_id, quest)
         by_chapter = self._archives_by_session.get(quest_session_id, {})
-        predecessor_ids = required_predecessor_chapter_ids(next_chapter_id)
+        predecessor_ids = quest.predecessors(next_chapter_id)
         missing = tuple(
             chapter_id for chapter_id in predecessor_ids if chapter_id not in by_chapter
         )
@@ -83,43 +85,16 @@ class ChapterProgressionStore:
             raise ChapterProgressionViolation(
                 "missing required predecessor archive(s): " + ", ".join(missing)
             )
-        archives = tuple(by_chapter[chapter_id] for chapter_id in predecessor_ids)
-        self._validate_stage_chain(archives, next_chapter_id)
-        return archives
+        return tuple(by_chapter[chapter_id] for chapter_id in predecessor_ids)
 
     @staticmethod
-    def _require_supported_chapter(chapter_id: str) -> None:
+    def _require_supported_chapter(chapter_id: str, quest: QuestSpec) -> None:
         try:
-            chapter_module(chapter_id)
-        except UnknownChapterModule as exc:
+            quest.binding_for(chapter_id)
+        except QuestSpecError as exc:
             raise ChapterProgressionViolation(
                 f"unsupported chapter progression target: {chapter_id}"
             ) from exc
-        try:
-            required_predecessor_chapter_ids(chapter_id)
-        except ChapterTranscriptViolation as exc:
-            raise ChapterProgressionViolation(str(exc)) from exc
-
-    @staticmethod
-    def _validate_stage_chain(
-        archives: tuple[ChapterDialogueArchive, ...],
-        next_chapter_id: str,
-    ) -> None:
-        predecessor_ids = required_predecessor_chapter_ids(next_chapter_id)
-        following_chapter_ids = (
-            (*predecessor_ids[1:], next_chapter_id) if predecessor_ids else ()
-        )
-        for archive, following_chapter_id in zip(
-            archives,
-            following_chapter_ids,
-            strict=True,
-        ):
-            entry_stage = chapter_module(following_chapter_id).contract_factory().entry_stage
-            if archive.resulting_stage is not entry_stage:
-                raise ChapterProgressionViolation(
-                    f"{archive.chapter_id} resulting stage does not match "
-                    f"{following_chapter_id} entry stage"
-                )
 
 
 __all__ = ["ChapterProgressionStore", "ChapterProgressionViolation"]
