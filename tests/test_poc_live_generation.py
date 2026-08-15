@@ -533,9 +533,9 @@ def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
     caller's own next message hits CHAPTER_NOT_ACTIVE once status leaves ACTIVE. The
     retry itself must settle a no-proposal exhausted chapter, or it is stuck in
     RESOLVING forever."""
-    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from tests.content_contracts import chapter_contract
 
-    turn_limit = first_meeting_contract().turn_limit
+    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
     dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
     assess_script: list[object] = [
         StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
@@ -583,9 +583,10 @@ def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
     `settle()` call at the turn-limit HOLD path (reached only after a
     *successful* assess_turn + submit_assessment) is otherwise never reached
     and the run would be stuck in RESOLVING forever."""
-    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from tests.content_contracts import chapter_contract
 
-    turn_limit = first_meeting_contract().turn_limit
+    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
+
     dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
     assess_script: list[object] = [
         StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))

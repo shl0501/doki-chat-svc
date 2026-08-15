@@ -400,9 +400,9 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
     `pending_final`을 넓히는 것으로는 덮을 수 없고 별도 복구 갈래가 필요하다.
     """
 
-    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from tests.content_contracts import chapter_contract
 
-    turn_limit = first_meeting_contract().turn_limit
+    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
         assess_script=[
@@ -460,9 +460,9 @@ def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
     다시 부르지 않는다(스크립트가 정확히 소진되는 것으로 증명된다).
     """
 
-    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from tests.content_contracts import chapter_contract
 
-    turn_limit = first_meeting_contract().turn_limit
+    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
     assess_script: list[object] = [
         StubAssessment(
             simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)

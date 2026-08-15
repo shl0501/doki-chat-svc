@@ -9,9 +9,18 @@ from relationship_quest_chat.chat_generation_worker.dialogue import PipelineText
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker
 from relationship_quest_chat.domain.quest.models import parse_quest
 from relationship_quest_chat.poc_api.service import PocRunStore
+from tests.content_contracts import chapter_contract
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 DATA = Path(__file__).resolve().parents[1] / "data"
+
+
+def test_han_first_meeting_contract_matches_chapter_definition():
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    assert contract.turn_limit == 15
+    assert contract.gate_table.min_positive_meaningful == 4
+    assert contract.gate_table.min_distinct_reasons == 2
+
 
 
 def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):

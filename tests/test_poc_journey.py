@@ -91,9 +91,9 @@ def test_session_command_requires_nonempty_idempotency_key() -> None:
 
 
 def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
-    from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
+    from tests.content_contracts import chapter_contract
 
-    turn_limit = first_meeting_contract().turn_limit
+    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(
             ScriptedPipeline(
