@@ -155,22 +155,16 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
     )
 
     # 3) 카탈로그에 등장한다 — display.order=99라 결정론적으로 맨 뒤다.
+    # quest-v1 bindings have no chapterRevision: publishable as archive, but catalog
+    # omits chapters and create refuses (Tasks 1 + 3 + 4).
     catalog = store.list_characters()
     assert catalog[-1]["characterId"] == FIXTURE_CHARACTER_ID
     entry = catalog[-1]
     assert entry["name"] == "윤하린"
     assert entry["tagline"] == "픽스처 전용 합성 캐릭터"
-    assert [chapter["chapterId"] for chapter in entry["chapters"]] == [
-        chapter_id for chapter_id, _ in FIXTURE_CHAPTERS
-    ]
-    assert [chapter["number"] for chapter in entry["chapters"]] == [1, 2, 3]
-    # 챕터 메타는 코드가 소유하므로 실 캐릭터와 같은 문자열이다.
-    assert entry["chapters"][0]["title"] == "카페 첫 만남"
+    assert entry["chapters"] == []
 
-    # Legacy quest-v1 has no chapter definition, prompt bundle, model pins, or
-    # release-complete closure. The normalized runtime schema deliberately refuses
-    # to persist such a run; authored content must be upgraded to quest-v2 first.
-    from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+    from relationship_quest_chat.application.errors import BadRequest
 
-    with pytest.raises(SplitRepositoryError, match="generation_pins"):
+    with pytest.raises(BadRequest, match="chapter definition"):
         store.create(character_id=FIXTURE_CHARACTER_ID, chapter_id="FIRST_MEETING_CAFE")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,22 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
     assert ("quest", "han-seoyun", "han-seoyun-quest-v2") in tree.pointers
     assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v3") in tree.pointers
+
+
+def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
+    """quest-v1 is archive-only: publish must not need chapter_module (Task 10 deletes it)."""
+
+    import relationship_quest_chat.content_cli.loader as loader_mod
+
+    assert not hasattr(loader_mod, "chapter_module")
+    assert not hasattr(loader_mod, "chapter_module_ids")
+
+    tree = load_data_tree(REAL_DATA)
+    validate_tree(tree)
+
+    quest_revisions = {d.revision for d in tree.definitions if d.kind == "quest"}
+    assert "han-seoyun-quest-v1" in quest_revisions
+    assert "wang-dagyeong-quest-v1" in quest_revisions
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:
@@ -150,12 +167,18 @@ def test_rejects_two_quests_for_the_same_character(tmp_path: Path) -> None:
         load_data_tree(data_dir)
 
 
-def test_rejects_a_quest_chapter_outside_the_module_registry(tmp_path: Path) -> None:
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
-    quest["chapters"] = [{"chapterId": "NO_SUCH_CHAPTER", "profileRevision": "x"}]
+def test_archive_quest_v1_accepts_unknown_chapter_id(tmp_path: Path) -> None:
+    """Without chapterRevision, bindings are archive-only — no module_registry gate."""
 
-    with pytest.raises(ContentLoadError, match="unknown chapterId"):
-        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["chapters"] = [
+        {
+            "chapterId": "NO_SUCH_CHAPTER",
+            "profileRevision": "han-seoyun-first-meeting-r1",
+        }
+    ]
+
+    validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
 
 
 def test_rejects_a_quest_pinning_a_missing_profile(tmp_path: Path) -> None:
@@ -169,14 +192,20 @@ def test_rejects_a_quest_pinning_a_missing_profile(tmp_path: Path) -> None:
 
 
 def test_rejects_a_profile_that_does_not_validate_against_the_persona(tmp_path: Path) -> None:
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
-    # ch2용 프로필을 ch1 슬롯에 꽂으면 `validate_for`가 chapterId 불일치로 막는다(§6.2-2).
-    quest["chapters"] = [
-        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "han-seoyun-first-date-r1"}
-    ]
+    """quest-v2 profile.validate_for still rejects chapterId mismatches (§6.2-2)."""
+
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    # Keep the pointer manifest so dual v1/v2 definitions for the same character
+    # stay loadable; only the ACTIVE v2 revision is mutated.
+    quest_path = data_dir / "quests" / "han-seoyun-quest-v2.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    # ch2 profile on ch1 binding — validate_for fails on chapterId.
+    quest["chapters"][0]["profileRevision"] = "han-seoyun-first-date-r1"
+    write_json(quest_path, quest)
 
     with pytest.raises(ContentLoadError, match="chapterId"):
-        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+        validate_tree(load_data_tree(data_dir))
 
 
 def test_rejects_a_quest_pinning_a_legacy_persona(tmp_path: Path) -> None:
@@ -192,15 +221,39 @@ def test_rejects_a_quest_pinning_a_legacy_persona(tmp_path: Path) -> None:
 
 
 def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
-    # ch1(STRANGER→ACQUAINTANCE) 다음에 ch3(entry FLIRTING)를 두면 체인이 끊긴다(§6.2-4).
-    quest["chapters"] = [
-        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "han-seoyun-first-meeting-r1"},
-        {"chapterId": "SOME_DATE_YAJANG", "profileRevision": "han-seoyun-some-date-r1"},
-    ]
+    """quest-v2 stage chain: ch1 then ch3 skips ACQUAINTANCE→FLIRTING (§6.2-4)."""
+
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    quest_path = data_dir / "quests" / "han-seoyun-quest-v2.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    quest["chapters"] = [quest["chapters"][0], quest["chapters"][2]]
+    write_json(quest_path, quest)
+    # Retire the ACTIVE pointer so the 3-chapter pack rule does not mask the
+    # stage-chain error on this intentionally incomplete definition.
+    write_json(
+        data_dir / "pointers" / "content-pointers-v1.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v1",
+            "pointers": [
+                {
+                    "kind": "quest",
+                    "key": "han-seoyun",
+                    "state": "RETIRED",
+                    "revision": None,
+                },
+                {
+                    "kind": "quest",
+                    "key": "wang-dagyeong",
+                    "state": "ACTIVE",
+                    "revision": "wang-dagyeong-quest-v3",
+                },
+            ],
+        },
+    )
 
     with pytest.raises(ContentLoadError, match="stage chain"):
-        validate_tree(load_data_tree(build_fixture_data_tree(tmp_path, quest=quest)))
+        validate_tree(load_data_tree(data_dir))
 
 
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:

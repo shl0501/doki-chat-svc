@@ -27,10 +27,6 @@ from relationship_quest_chat.domain.chapter.definitions import (
     ChapterDefinition,
     parse_chapter_definition,
 )
-from relationship_quest_chat.domain.chapter.module_registry import (
-    chapter_module,
-    chapter_module_ids,
-)
 from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     parse_chapter_assets,
@@ -46,7 +42,6 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
 from relationship_quest_chat.domain.quest.models import (
-    QUEST_SCHEMA_VERSION_V2,
     QuestSpec,
     parse_quest,
 )
@@ -312,88 +307,8 @@ def _validate_quest(
     prompt_bundles: dict[str, SplitPromptBundle],
 ) -> None:
     persona = _persona_v5(quest, definitions)
-    known = set(chapter_module_ids())
     previous = None
-    quest_chapter_ids = {binding.chapter_id for binding in quest.chapters}
     for index, binding in enumerate(quest.chapters):
-        if quest.schema_version == QUEST_SCHEMA_VERSION_V2:
-            assert binding.chapter_revision is not None
-            chapter_definition = chapter_definitions.get(binding.chapter_revision)
-            if chapter_definition is None:
-                raise ContentLoadError(
-                    f"quest {quest.quest_revision} pins an unknown chapterRevision: "
-                    f"{binding.chapter_revision}"
-                )
-            if chapter_definition.chapter_id != binding.chapter_id:
-                raise ContentLoadError(
-                    f"quest {quest.quest_revision} chapterId differs from its definition: "
-                    f"{binding.chapter_id} != {chapter_definition.chapter_id}"
-                )
-            chapter_assets = assets.get(chapter_definition.scene.chapter_asset_revision)
-            if chapter_assets is None:
-                raise ContentLoadError(
-                    f"chapter {binding.chapter_revision} pins an unknown "
-                    f"chapterAssetRevision: {chapter_definition.scene.chapter_asset_revision}"
-                )
-            if chapter_assets.chapter_id != binding.chapter_id:
-                raise ContentLoadError(
-                    f"chapter {binding.chapter_revision} asset targets a different chapterId"
-                )
-            bundle = prompt_bundles.get(chapter_definition.split_prompt_bundle_revision)
-            if bundle is None:
-                raise ContentLoadError(
-                    f"chapter {binding.chapter_revision} pins an unknown "
-                    f"splitPromptBundleRevision: "
-                    f"{chapter_definition.split_prompt_bundle_revision}"
-                )
-            for role in (bundle.dialogue, bundle.assessment, bundle.final_dialogue):
-                if ("model_config", role.model_config_revision) not in definitions:
-                    raise ContentLoadError(
-                        f"prompt bundle {bundle.revision} pins an unknown "
-                        f"modelConfigRevision: {role.model_config_revision}"
-                    )
-            activity_revisions = {
-                revision
-                for revision in (
-                    chapter_definition.scene.activity_revision,
-                    chapter_definition.terminal.activity_revision,
-                    chapter_definition.gate.prerequisite_activity_revision,
-                )
-                if revision is not None
-            }
-            for revision in activity_revisions:
-                activity = activities.get(revision)
-                if activity is None:
-                    raise ContentLoadError(
-                        f"chapter {binding.chapter_revision} pins an unknown "
-                        f"activityRevision: {revision}"
-                    )
-                # The current kernel enum seam accepts a validated activity id; this
-                # conversion also rejects a definition whose revision and id disagree.
-                if not revision.lower().startswith(activity.activity_id.lower() + "-"):
-                    raise ContentLoadError(
-                        f"activity revision/id differ: {revision} != {activity.activity_id}"
-                    )
-            next_chapter_id = (
-                quest.chapters[index + 1].chapter_id if index + 1 < len(quest.chapters) else None
-            )
-            contract = chapter_definition.to_contract(
-                starting_relationship_canon=chapter_assets.relationship_canon,
-                next_chapter_id=next_chapter_id,
-            )
-        else:
-            if binding.chapter_id not in known:
-                raise ContentLoadError(
-                    f"quest {quest.quest_revision} references an unknown chapterId: "
-                    f"{binding.chapter_id}"
-                )
-            # v1 compatibility path: the legacy code registry remains readable while
-            # existing runs and old quest definitions drain.
-            legacy_assets = next(
-                (item for item in assets.values() if item.chapter_id == binding.chapter_id),
-                None,
-            )
-            contract = chapter_module(binding.chapter_id).contract_factory(assets=legacy_assets)
         profile_definition = definitions.get(("relationship_profile", binding.profile_revision))
         if profile_definition is None:
             raise ContentLoadError(
@@ -405,34 +320,93 @@ def _validate_quest(
             profile_definition.payload,
             profile_definition.content_hash,
         )
+        if binding.chapter_revision is None:
+            # Archive-only binding (historical quest-v1): still publishable as an
+            # immutable definition, but not serveable — no runtime contract, stage
+            # chain, or profile.validate_for against module_registry.
+            continue
+
+        chapter_definition = chapter_definitions.get(binding.chapter_revision)
+        if chapter_definition is None:
+            raise ContentLoadError(
+                f"quest {quest.quest_revision} pins an unknown chapterRevision: "
+                f"{binding.chapter_revision}"
+            )
+        if chapter_definition.chapter_id != binding.chapter_id:
+            raise ContentLoadError(
+                f"quest {quest.quest_revision} chapterId differs from its definition: "
+                f"{binding.chapter_id} != {chapter_definition.chapter_id}"
+            )
+        chapter_assets = assets.get(chapter_definition.scene.chapter_asset_revision)
+        if chapter_assets is None:
+            raise ContentLoadError(
+                f"chapter {binding.chapter_revision} pins an unknown "
+                f"chapterAssetRevision: {chapter_definition.scene.chapter_asset_revision}"
+            )
+        if chapter_assets.chapter_id != binding.chapter_id:
+            raise ContentLoadError(
+                f"chapter {binding.chapter_revision} asset targets a different chapterId"
+            )
+        bundle = prompt_bundles.get(chapter_definition.split_prompt_bundle_revision)
+        if bundle is None:
+            raise ContentLoadError(
+                f"chapter {binding.chapter_revision} pins an unknown "
+                f"splitPromptBundleRevision: "
+                f"{chapter_definition.split_prompt_bundle_revision}"
+            )
+        for role in (bundle.dialogue, bundle.assessment, bundle.final_dialogue):
+            if ("model_config", role.model_config_revision) not in definitions:
+                raise ContentLoadError(
+                    f"prompt bundle {bundle.revision} pins an unknown "
+                    f"modelConfigRevision: {role.model_config_revision}"
+                )
+        activity_revisions = {
+            revision
+            for revision in (
+                chapter_definition.scene.activity_revision,
+                chapter_definition.terminal.activity_revision,
+                chapter_definition.gate.prerequisite_activity_revision,
+            )
+            if revision is not None
+        }
+        for revision in activity_revisions:
+            activity = activities.get(revision)
+            if activity is None:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} pins an unknown "
+                    f"activityRevision: {revision}"
+                )
+            # The current kernel enum seam accepts a validated activity id; this
+            # conversion also rejects a definition whose revision and id disagree.
+            if not revision.lower().startswith(activity.activity_id.lower() + "-"):
+                raise ContentLoadError(
+                    f"activity revision/id differ: {revision} != {activity.activity_id}"
+                )
+        next_chapter_id = (
+            quest.chapters[index + 1].chapter_id if index + 1 < len(quest.chapters) else None
+        )
+        contract = chapter_definition.to_contract(
+            starting_relationship_canon=chapter_assets.relationship_canon,
+            next_chapter_id=next_chapter_id,
+        )
         try:
             profile.validate_for(persona=persona, contract=contract)
         except ValueError as exc:
             raise ContentLoadError(
                 f"quest {quest.quest_revision} chapter {binding.chapter_id}: {exc}"
             ) from exc
-        if previous is not None:
-            if previous.target_stage is not contract.entry_stage:
-                raise ContentLoadError(
-                    f"quest {quest.quest_revision} stage chain breaks before "
-                    f"{binding.chapter_id}: {previous.target_stage} != {contract.entry_stage}"
-                )
-            if quest.schema_version != QUEST_SCHEMA_VERSION_V2 and (
-                previous.next_chapter_id is not None
-                and previous.next_chapter_id != binding.chapter_id
-            ):
-                raise ContentLoadError(
-                    f"quest {quest.quest_revision} contradicts contract next_chapter_id: "
-                    f"{previous.next_chapter_id} != {binding.chapter_id}"
-                )
+        if previous is not None and previous.target_stage is not contract.entry_stage:
+            raise ContentLoadError(
+                f"quest {quest.quest_revision} stage chain breaks before "
+                f"{binding.chapter_id}: {previous.target_stage} != {contract.entry_stage}"
+            )
         previous = contract
-    assert previous is not None  # QuestSpec.__post_init__이 빈 배열을 막는다
-    if quest.schema_version != QUEST_SCHEMA_VERSION_V2 and (
-        previous.next_chapter_id in quest_chapter_ids
+    # Pure archive quests never produce a contract; serveable quests must.
+    if previous is None and any(
+        binding.chapter_revision is not None for binding in quest.chapters
     ):
         raise ContentLoadError(
-            f"quest {quest.quest_revision} ends before its contract's next chapter: "
-            f"{previous.next_chapter_id}"
+            f"quest {quest.quest_revision} has chapterRevision pins but no contract"
         )
 
 

@@ -119,11 +119,18 @@ def test_changing_a_published_revision_aborts_everything(pg_content_clean, tree:
 
 
 def test_cross_reference_failure_writes_nothing(pg_content_clean, tmp_path: Path) -> None:
+    # Archive quest-v1 no longer gates on module_registry chapterId; missing profile
+    # FK still aborts publish before any DB write.
     quest = dict(FIXTURE_QUEST_PAYLOAD)
-    quest["chapters"] = [{"chapterId": "NO_SUCH_CHAPTER", "profileRevision": "x"}]
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_MEETING_CAFE",
+            "profileRevision": "fixture-missing-profile-r1",
+        }
+    ]
     data_dir = build_fixture_data_tree(tmp_path, quest=quest)
 
-    with pytest.raises(ContentLoadError, match="unknown chapterId"):
+    with pytest.raises(ContentLoadError, match="unknown profileRevision"):
         publish(data_dir=data_dir, engine=pg_content_clean)
 
     assert _counts(pg_content_clean) == (0, 0)
