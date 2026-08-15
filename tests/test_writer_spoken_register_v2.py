@@ -25,9 +25,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 )
 from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,

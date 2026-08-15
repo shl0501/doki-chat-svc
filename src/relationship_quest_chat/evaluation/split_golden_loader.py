@@ -463,7 +463,8 @@ class SplitGoldenDatasetLoader:
             self._fail("split Golden scenario IDs must be unique")
         template = CoreChapterTemplate.bootstrap()
         router = FinalProposalRouter()
-        allowed_blockers = FinalSettlementJudge.terminal_blockers
+        judge = FinalSettlementJudge(_han_first_meeting_contract())
+        allowed_blockers = judge.terminal_blockers
         for scenario in scenarios:
             if (
                 scenario.chapter_id != template.chapter_id
@@ -519,9 +520,9 @@ class SplitGoldenDatasetLoader:
             if expectation.outcome is ChapterOutcome.PASS:
                 if (
                     expectation.minimum_positive_meaningful_turns
-                    != FinalSettlementJudge.minimum_positive_meaningful_turns
+                    != judge.minimum_positive_meaningful_turns
                     or expectation.minimum_distinct_positive_reasons
-                    != FinalSettlementJudge.minimum_distinct_positive_reasons
+                    != judge.minimum_distinct_positive_reasons
                     or expectation.requires_musical_preference_disclosed is not True
                     or expectation.required_terminal_blockers
                     or expectation.forbidden_terminal_blockers != allowed_blockers

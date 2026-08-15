@@ -253,7 +253,6 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
         R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
         AssessmentPromptInput,
     )
 

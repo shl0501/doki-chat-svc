@@ -9,6 +9,7 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     SplitPromptKind,
     build_repository_split_prompt_definitions,
 )
+from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -160,19 +161,25 @@ def test_split_sync_is_idempotent_and_all_remote_compilations_match_local_wire()
     bindings[SplitPromptKind.DIALOGUE].verify_dialogue(
         prompt_input=dialogue_input,
         compiled_prompt=compiler.compile_dialogue(
-            persona=_persona(), prompt_input=dialogue_input
+            persona=_persona(),
+            prompt_input=dialogue_input,
+            contract=first_meeting_contract(),
         ),
     )
     bindings[SplitPromptKind.ASSESSOR].verify_assessment(
         prompt_input=assessment_input,
         compiled_prompt=compiler.compile_assessment(
-            persona=_persona(), prompt_input=assessment_input
+            persona=_persona(),
+            prompt_input=assessment_input,
+            contract=first_meeting_contract(),
         ),
     )
     bindings[SplitPromptKind.FINAL_DIALOGUE].verify_final_dialogue(
         prompt_input=final_input,
         compiled_prompt=compiler.compile_final_dialogue(
-            persona=_persona(), prompt_input=final_input
+            persona=_persona(),
+            prompt_input=final_input,
+            contract=first_meeting_contract(),
         ),
     )
 
@@ -228,7 +235,11 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
     )
     compiled = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+    ).compile_assessment(
+        persona=_persona(),
+        prompt_input=prompt_input,
+        contract=first_meeting_contract(),
+    )
 
     # Discriminating for the rules= threading trap: the near-output matrix (last
     # message), not just the static contract prose, must carry the rebalanced set.

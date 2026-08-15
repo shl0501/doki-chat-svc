@@ -1,6 +1,6 @@
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.module_registry import (
-    CHAPTER_OPENING_LINE,
     UnknownChapterModule,
     chapter_module,
 )

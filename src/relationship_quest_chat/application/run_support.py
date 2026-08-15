@@ -15,11 +15,6 @@ from relationship_quest_chat.application.split_runtime import SplitChapterSnapsh
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
-from relationship_quest_chat.domain.chapter.module_registry import (
-    CHAPTER_OPENING_LINE,
-    UnknownChapterModule,
-    chapter_module,
-)
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import ResolvedChapterContent
@@ -74,6 +69,10 @@ POC_MODEL_CONFIGS: dict[str, str] = {
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
+
+# Session-start greeting. This is application display text, not a content
+# revision — publish would reject an in-place edit of an issued asset.
+CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
 
 
 def history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
@@ -200,15 +199,13 @@ class RunRecord:
 def opening_line_for(chapter_id: str) -> str:
     """Session-start greeting for a chapter.
 
-    Registered modules own their line; content-only chapterIds (no code module)
-    fall back to the shared ``CHAPTER_OPENING_LINE`` so create does not require
-    a registry entry.
+    Every living chapter uses the shared greeting. Chapter-specific copy belongs
+    on the chapter definition when one is authored; create must not look up a
+    Python module registry.
     """
 
-    try:
-        return chapter_module(chapter_id).opening_line
-    except UnknownChapterModule:
-        return CHAPTER_OPENING_LINE
+    del chapter_id
+    return CHAPTER_OPENING_LINE
 
 
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:

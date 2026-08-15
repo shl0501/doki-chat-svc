@@ -17,6 +17,7 @@ from relationship_quest_chat.adapters.content import file_source
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.adapters.storage import split_serde
 from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
@@ -414,8 +415,10 @@ def _forbid_file_content(monkeypatch) -> None:
         split_runtime,
         split_generation,
         split_prompting,
+        split_serde,
     ):
-        monkeypatch.setattr(module, "load_chapter_assets", _boom, raising=True)
+        if hasattr(module, "load_chapter_assets"):
+            monkeypatch.setattr(module, "load_chapter_assets", _boom, raising=True)
     monkeypatch.setattr(LocalPersonaRegistry, "resolve", _boom, raising=True)
     monkeypatch.setattr(LocalRelationshipProfileRegistry, "resolve", _boom, raising=True)
     monkeypatch.setattr(LocalModelConfigRegistry, "resolve", _boom, raising=True)

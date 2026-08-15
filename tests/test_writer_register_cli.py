@@ -566,4 +566,4 @@ def test_langfuse_modular_prompt_gateway_resolve_all_accepts_writer_register_kwa
 
     parameters = inspect.signature(LangfuseModularPromptGateway.resolve_all).parameters
     assert "writer_register" in parameters
-    assert parameters["writer_register"].default == "v1"
+    assert parameters["writer_register"].default == "v2"

@@ -1,3 +1,4 @@
+import ast
 from dataclasses import replace
 from pathlib import Path
 
@@ -180,3 +181,33 @@ def test_progression_accepts_wang_night_store_from_quest_array():
     assert tuple(archive.chapter_id for archive in archives) == (
         "WANG_FIRST_MEETING_NIGHT_STORE",
     )
+
+
+PRODUCT = (
+    "application",
+    "poc_api",
+    "chat_worker",
+    "chat_generation_worker",
+)
+FORBIDDEN = {
+    "first_meeting_contract",
+    "first_date_contract",
+    "some_date_contract",
+    "chapter_module",
+    "chapter_assets_for_chapter",
+    "_LEGACY_SERVICE_CONTRACTS",
+}
+
+
+def test_product_modules_do_not_import_legacy_content_fallbacks():
+    root = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+    hits: list[str] = []
+    for package in PRODUCT:
+        for path in (root / package).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if alias.name in FORBIDDEN:
+                            hits.append(f"{path}:{alias.name}")
+    assert hits == []

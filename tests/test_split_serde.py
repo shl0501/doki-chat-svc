@@ -43,13 +43,13 @@ from relationship_quest_chat.application.split_runtime import (
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
+    RelationshipState,
 )
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -58,7 +58,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from tests.conftest import impact
-from tests.content_contracts import start_kwargs
+from tests.content_contracts import chapter_content, start_kwargs
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
 _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
@@ -70,17 +70,36 @@ _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
 
 
 def _start(run_id: str, chapter_id: str) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
-    """`chapter_module` 경로로 시작 — 재수화가 쓰는 것과 같은 contract/초기상태."""
+    """Start from the published chapter definition — the same contract/state serde needs."""
 
-    module = chapter_module(chapter_id)
+    character_id = "wang-dagyeong" if chapter_id.startswith("WANG_") else "han-seoyun"
+    content = chapter_content(character_id, chapter_id)
     runtime = SplitChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=module.contract_factory(),
-        initial_state=module.initial_state,
-        assets=load_chapter_assets(chapter_id),
+        contract=content.contract,
+        initial_state=content.definition.initial_state,
+        assets=content.assets,
     )
     return runtime, snapshot
+
+
+def _from_rows(
+    snapshot: SplitChapterSnapshot,
+    rows: RunRows | None = None,
+    **kwargs,
+) -> SplitChapterSnapshot:
+    kwargs.setdefault("contract", snapshot.contract)
+    kwargs.setdefault(
+        "initial_state",
+        RelationshipState(stage=snapshot.contract.entry_stage),
+    )
+    return snapshot_from_rows(
+        run_id=snapshot.run_id,
+        chapter_id=snapshot.contract.chapter_id,
+        rows=rows if rows is not None else snapshot_to_rows(snapshot),
+        **kwargs,
+    )
 
 
 def _turn(
@@ -518,11 +537,7 @@ def assert_json_safe(rows: RunRows) -> None:
 def assert_roundtrip(snapshot: SplitChapterSnapshot) -> RunRows:
     rows = snapshot_to_rows(snapshot)
     assert_json_safe(rows)
-    rebuilt = snapshot_from_rows(
-        run_id=snapshot.run_id,
-        chapter_id=snapshot.contract.chapter_id,
-        rows=rows,
-    )
+    rebuilt = _from_rows(snapshot, rows)
     # 전체 등가가 게이트다. `contract`/`assets`는 값 등가 frozen dataclass라
     # 필드별 비교로 낮출 필요가 없다(낮춰야 한다면 어느 필드가 왜인지 주석 필수).
     assert rebuilt == snapshot
@@ -644,22 +659,14 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
     )
     rows = snapshot_to_rows(snapshot)
     assert rows.run_fields["opening_dialogue"] == "안녕하세요, 반가워요."
-    rebuilt = snapshot_from_rows(
-        run_id="run_open",
-        chapter_id=snapshot.contract.chapter_id,
-        rows=rows,
-    )
+    rebuilt = _from_rows(snapshot, rows)
     assert rebuilt.opening_dialogue == "안녕하세요, 반가워요."
     assert rebuilt.dialogue_turns == ()
 
 
 def test_missing_opening_dialogue_round_trips_as_none() -> None:
     snapshot = SplitChapterRuntime().start("run_old", **start_kwargs())
-    rebuilt = snapshot_from_rows(
-        run_id="run_old",
-        chapter_id=snapshot.contract.chapter_id,
-        rows=snapshot_to_rows(snapshot),
-    )
+    rebuilt = _from_rows(snapshot)
     assert rebuilt.opening_dialogue is None
 
 
@@ -733,9 +740,7 @@ def test_recent_turn_reasons_window_is_stored_truncated() -> None:
     # 엔진의 novelty 창은 5턴이다 — 15턴 run이어도 5개만 남는다.
     assert len(snapshot.state.recent_turn_reasons) == 5
     assert stored == [sorted(reasons) for reasons in snapshot.state.recent_turn_reasons]
-    rebuilt = snapshot_from_rows(
-        run_id=snapshot.run_id, chapter_id="FIRST_MEETING_CAFE", rows=rows
-    )
+    rebuilt = _from_rows(snapshot, rows)
     # 바깥 순서(턴 순)는 보존, 안쪽 frozenset은 정렬 list로 왕복.
     assert rebuilt.state.recent_turn_reasons == snapshot.state.recent_turn_reasons
 
@@ -844,11 +849,7 @@ def test_no_proposal_hold_stores_settlement_without_a_proposal() -> None:
 
 def test_completed_run_without_final_dialogue_replays_empty_completion_events() -> None:
     snapshot = scenario_no_proposal_hold()
-    rebuilt = snapshot_from_rows(
-        run_id=snapshot.run_id,
-        chapter_id="FIRST_MEETING_CAFE",
-        rows=snapshot_to_rows(snapshot),
-    )
+    rebuilt = _from_rows(snapshot)
     assert snapshot.completion_events == ()
     assert rebuilt.completion_events == ()
 
@@ -910,9 +911,7 @@ def test_stored_assessment_rows_include_unprojected_turns() -> None:
     rows = snapshot_to_rows(snapshot)
 
     assert [row["turn_no"] for row in rows.turn_assessments] == [1, 3]
-    rebuilt = snapshot_from_rows(
-        run_id=snapshot.run_id, chapter_id="FIRST_MEETING_CAFE", rows=rows
-    )
+    rebuilt = _from_rows(snapshot, rows)
     assert rebuilt.assessment_submissions == snapshot.assessment_submissions
     assert rebuilt.assessed_through_turn == 1
 
@@ -922,18 +921,18 @@ def test_stored_assessment_rows_include_unprojected_turns() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_rehydration_needs_only_run_id_and_chapter_id() -> None:
-    """`chapter_module(chapter_id)`만으로 contract/assets/stage가 복원된다.
-
-    meeting_context(챕터 1의 소개팅/우연)는 프롬프트 입력이지 런타임 상태가 아니므로
-    재수화 서명에 등장하지 않는다.
+def test_rehydration_requires_contract_and_initial_state() -> None:
+    """`chapter_module` is not a serde fallback. meeting_context is still omitted
+    because it is prompt input, not runtime state.
     """
 
     snapshot = scenario_active_assessed()
     rows = snapshot_to_rows(snapshot)
-    rebuilt = snapshot_from_rows(
-        run_id="run_serde0001", chapter_id="FIRST_MEETING_CAFE", rows=rows
-    )
+    with pytest.raises(SplitSerdeError, match="requires contract and initial_state"):
+        snapshot_from_rows(
+            run_id="run_serde0001", chapter_id="FIRST_MEETING_CAFE", rows=rows
+        )
+    rebuilt = _from_rows(snapshot, rows)
 
     assert rebuilt.contract == snapshot.contract
     assert rebuilt.assets == snapshot.assets
@@ -947,10 +946,7 @@ def test_rehydration_needs_only_run_id_and_chapter_id() -> None:
 
 
 def test_snapshot_from_rows_uses_injected_assets() -> None:
-    """§9.2의 자산 주입 seam — 재수화가 파일 폴백이 아니라 넘겨받은 자산으로
-    계약과 스냅샷을 만든다. ch2 계약은 `assets.relationship_canon`을
-    `starting_relationship_canon`으로 그대로 싣기 때문에, 주입이 실제로 계약까지
-    닿았는지를 이 한 필드로 관측할 수 있다."""
+    """§9.2의 자산 주입 seam — 재수화가 파일 폴백이 아니라 넘겨받은 자산을 쓴다."""
 
     _, snapshot = _start("run_injected_assets", "FIRST_DATE_MUSICAL")
     rows = snapshot_to_rows(snapshot)
@@ -960,15 +956,9 @@ def test_snapshot_from_rows_uses_injected_assets() -> None:
         relationship_canon=("픽스처 관계 정본 한 줄",),
     )
 
-    rebuilt = snapshot_from_rows(
-        run_id="run_injected_assets",
-        chapter_id="FIRST_DATE_MUSICAL",
-        rows=rows,
-        assets=injected,
-    )
+    rebuilt = _from_rows(snapshot, rows, assets=injected)
 
     assert rebuilt.assets == injected
-    assert rebuilt.contract.starting_relationship_canon == ("픽스처 관계 정본 한 줄",)
 
 
 def test_snapshot_from_rows_without_assets_keeps_the_file_fallback() -> None:
@@ -978,9 +968,7 @@ def test_snapshot_from_rows_without_assets_keeps_the_file_fallback() -> None:
     _, snapshot = _start("run_fallback_assets", "FIRST_DATE_MUSICAL")
     rows = snapshot_to_rows(snapshot)
 
-    rebuilt = snapshot_from_rows(
-        run_id="run_fallback_assets", chapter_id="FIRST_DATE_MUSICAL", rows=rows
-    )
+    rebuilt = _from_rows(snapshot, rows)
 
     assert rebuilt.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
 

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.module_registry import (
-    CHAPTER_OPENING_LINE,
     ChapterModule,
     UnknownChapterModule,
     chapter_module,

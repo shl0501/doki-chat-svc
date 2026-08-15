@@ -28,7 +28,6 @@ from relationship_quest_chat.application.split_runtime import (
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
-    resolve_chapter_assets,
     resolve_quest,
     resolve_quest_chapter,
 )
@@ -206,30 +205,18 @@ class PipelineTextGenerator:
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
         pins = self._pins(persisted)
         quest = resolve_quest(self._content_source, pins["quest"])
-        binding = quest.binding_for(persisted.chapter_id)
-        chapter_content = (
-            resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
-            if binding.chapter_revision is not None
-            else None
-        )
-        assets = (
-            chapter_content.assets
-            if chapter_content is not None
-            else resolve_chapter_assets(self._content_source, pins["chapter_asset"])
+        chapter_content = resolve_quest_chapter(
+            self._content_source, quest, persisted.chapter_id
         )
         return self._pipeline_factory.make(
             persona_revision=self._persona_revision(persisted),
             profile_revision=pins["relationship_profile"],
             chapter_id=persisted.chapter_id,
-            assets=assets,
+            assets=chapter_content.assets,
             prior_archives=archives,
-            contract=(chapter_content.contract if chapter_content is not None else None),
-            chapter_definition=(
-                chapter_content.definition if chapter_content is not None else None
-            ),
-            prompt_bundle=(
-                chapter_content.prompt_bundle if chapter_content is not None else None
-            ),
+            contract=chapter_content.contract,
+            chapter_definition=chapter_content.definition,
+            prompt_bundle=chapter_content.prompt_bundle,
             required_predecessors=quest.predecessors(persisted.chapter_id),
         )
 

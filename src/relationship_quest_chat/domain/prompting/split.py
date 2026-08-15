@@ -6,7 +6,6 @@ from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
-    first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
 from relationship_quest_chat.domain.chapter.models import (
@@ -131,12 +130,6 @@ DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION = FIRST_DATE_ASSESSOR_PROMPT_VERSION_
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
-
-# Module-level singleton so it can be used as a parameter default (ruff B008) without
-# re-evaluating first_meeting_contract() on every call. Chapters beyond ch1 pass their own
-# ChapterContract explicitly; this is only the ch1 fallback for legacy/direct call sites.
-_DEFAULT_CONTRACT: ChapterContract = first_meeting_contract()
-
 
 @dataclass(frozen=True, slots=True)
 class DialoguePromptInput:
@@ -364,7 +357,7 @@ class SplitPromptCompiler:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
-        contract: ChapterContract = _DEFAULT_CONTRACT,
+        contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         beat_variant: str | None = None,
@@ -446,7 +439,7 @@ class SplitPromptCompiler:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
-        contract: ChapterContract = _DEFAULT_CONTRACT,
+        contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -562,7 +555,7 @@ class SplitPromptCompiler:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
-        contract: ChapterContract = _DEFAULT_CONTRACT,
+        contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,

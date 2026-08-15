@@ -35,11 +35,12 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventLedger,
     TopicEventRecord,
 )
+from tests.content_contracts import chapter_contract
 
 
 def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
-    contract = first_meeting_contract()
-    judge = FinalSettlementJudge()
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    judge = FinalSettlementJudge(contract)
     assert contract.gate_table.terminal_blockers == judge.terminal_blockers
     assert (
         contract.gate_table.min_positive_meaningful

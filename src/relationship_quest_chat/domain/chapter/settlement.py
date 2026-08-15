@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     GateTable,
-    first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
@@ -19,8 +18,8 @@ from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicEventLedger
 
-# 정본은 first_meeting_contract()의 settlement_rule_set_version/metric_catalog_version이다.
-# 이 두 모듈 상수는 FinalSettlementJudge(ch1 호환 래퍼)의 레거시 참조용 사본이며,
+# 정본은 the chapter contract's settlement_rule_set_version/metric_catalog_version이다.
+# 이 두 모듈 상수는 FinalSettlementJudge의 레거시 참조용 사본이며,
 # tests/test_chapter_contract.py의 동기화 assert가 두 값의 값 일치를 강제한다.
 FINAL_SETTLEMENT_RULE_SET_VERSION = "first-meeting-settlement-rules-v2"
 FINAL_SETTLEMENT_METRIC_CATALOG_VERSION = "first-meeting-success-metrics-v5"
@@ -266,22 +265,18 @@ class ChapterSettlementJudge:
 
 
 class FinalSettlementJudge:
-    """Deterministically settles a user-initiated musical proposal.
+    """Deterministically settles a user-initiated proposal.
 
-    Compatibility wrapper: binds the first-meeting chapter contract and
-    delegates to `ChapterSettlementJudge`. Kept so existing callers/tests
-    that construct `FinalSettlementJudge()` with no arguments, read its
-    `terminal_blockers`/`minimum_*` class attributes, or call `decide(...)`
-    with the legacy `template=` keyword keep working unchanged.
+    Compatibility wrapper around `ChapterSettlementJudge`. Callers supply the
+    chapter contract; the wrapper does not bind a first-meeting builder.
     """
 
-    _contract: ChapterContract = first_meeting_contract()
-    terminal_blockers = _contract.gate_table.terminal_blockers
-    minimum_positive_meaningful_turns = _contract.gate_table.min_positive_meaningful
-    minimum_distinct_positive_reasons = _contract.gate_table.min_distinct_reasons
-
-    def __init__(self) -> None:
+    def __init__(self, contract: ChapterContract) -> None:
+        self._contract = contract
         self._interpreter = ChapterSettlementJudge()
+        self.terminal_blockers = contract.gate_table.terminal_blockers
+        self.minimum_positive_meaningful_turns = contract.gate_table.min_positive_meaningful
+        self.minimum_distinct_positive_reasons = contract.gate_table.min_distinct_reasons
 
     def decide(
         self,
@@ -294,7 +289,7 @@ class FinalSettlementJudge:
         settlement_cutoff_turn: int,
         proposal_present: bool = True,
     ) -> FinalSettlementDecision:
-        del template  # ch1 contract already carries chapter identity/targets
+        del template  # the injected contract already carries chapter identity/targets
         return self._interpreter.decide(
             contract=self._contract,
             state_before_proposal=state_before_proposal,

@@ -15,9 +15,9 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
 )
-from relationship_quest_chat.poc_api.chapters import chapter_spec
 from relationship_quest_chat.poc_api.service import PocRunStore
 from tests.chapter_unlock import seed_chapter_unlock
+from tests.content_contracts import chapter_content, chapter_contract
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -52,37 +52,33 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
 
 
 def test_chapter_ids_match_the_live_contracts() -> None:
-    """`_dto` now reads title/goalSummary from `chapters.py`'s catalog by
-    chapter_id (the CHAPTER_META duplicate was deleted) — a contract rename that
-    misses a catalog entry must raise here (`chapter_spec` raises `ValueError`
-    for an unknown id) instead of silently describing a chapter that no longer
-    exists."""
-    assert chapter_spec(first_date_contract().chapter_id).chapter_id == (
+    """DTO title/goalSummary come from the pinned chapter definition, so a
+    contract rename that misses a published definition must fail here instead
+    of silently describing a chapter that no longer exists."""
+    assert chapter_contract("han-seoyun", first_date_contract().chapter_id).chapter_id == (
         first_date_contract().chapter_id
     )
-    assert chapter_spec(some_date_contract().chapter_id).chapter_id == (
+    assert chapter_contract("han-seoyun", some_date_contract().chapter_id).chapter_id == (
         some_date_contract().chapter_id
     )
 
 
 def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     """The DTO's `chapter.title`/`chapter.goalSummary` must be byte-identical to
-    `chapters.py`'s catalog entry — pins the I2 fix that removed the duplicated,
-    drifted `CHAPTER_META` dict (ch3's goalSummary there still carried the stale
-    "(POC 미배선)" suffix) in favor of a single catalog source."""
+    the pinned chapter definition display — a single catalog source."""
     pipeline = ScriptedPipeline()
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
     run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
-    spec = chapter_spec("SOME_DATE_YAJANG")
-    assert run["chapter"]["title"] == spec.title
-    assert run["chapter"]["goalSummary"] == spec.goal_summary
+    display = chapter_content("han-seoyun", "SOME_DATE_YAJANG").definition.display
+    assert run["chapter"]["title"] == display.title
+    assert run["chapter"]["goalSummary"] == display.goal_summary
     assert "POC 미배선" not in run["chapter"]["goalSummary"]
 
 
 def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
-    """`create` now resolves every chapter through `chapter_spec`, so ch3 is no
+    """`create` now resolves every chapter through its definition, so ch3 is no
     longer hardcoded-rejected. Real ch3 PASS needs a real pipeline (Task 7); here a
     stub pipeline stands in to confirm create and a normal turn still work."""
     pipeline = ScriptedPipeline(

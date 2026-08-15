@@ -9,16 +9,14 @@
 **행 dict가 담지 않는 것**: `run_id`(호출자가 이미 안다), `turn_assessments.assessor_version`,
 `dialogue_turns.client_message_id`, 모든 timestamp. 전부 adapter가 채운다.
 
-**재수화 요령**: `snapshot_from_rows`는 `chapter_module(chapter_id)`로
+**재수화 요령**: `snapshot_from_rows`는 호출자가 넘긴 `contract`와 `initial_state`로
 `SplitChapterRuntime().start(...)`를 한 번 돌려 빈 스냅샷을 만든 뒤 `dataclasses.replace`로
 덮는다. 그래서 `template`/`contract`/`assets`는 저장하지 않고 생성 경로와 같은 값으로
-재파생된다. 재수화 필수 입력은 `run_id`와 `chapter_id`뿐이다 — `meeting_context`는 프롬프트
-입력이지 런타임 상태가 아니다. `chapter_module`은 `domain/chapter/module_registry.py`의
-챕터 카탈로그 정본이다(설계 §9.1). 이전에는 같은 값을 `poc_api.chapters`에서 읽었는데,
-그것이 `adapters/storage → poc_api` 역방향 결합이라 §8.4의 방향 규약에 따라 끊었다.
-선택 입력으로 `assets`(§9.2의 자산 주입 seam)를 받는다 — 넘기면 그 `ChapterPromptAssets`로
-계약과 스냅샷을 만들고, 생략하면 기존 `load_chapter_assets` 파일 폴백을 그대로 탄다. 서빙
-경로는 run에 pin된 content revision으로 해석한 자산을 넘기고, 평가·테스트 경로는 생략한다.
+재파생된다. 재수화 필수 입력은 `run_id`, `chapter_id`, `contract`, `initial_state`다 —
+`meeting_context`는 프롬프트 입력이지 런타임 상태가 아니다. 선택 입력으로 `assets`(§9.2의
+자산 주입 seam)를 받는다 — 넘기면 그 `ChapterPromptAssets`로 스냅샷을 만들고, 생략하면
+기존 `load_chapter_assets` 파일 폴백을 그대로 탄다. 서빙 경로는 run에 pin된 content
+revision으로 해석한 계약·자산·시작 상태를 넘긴다.
 
 **저장하지 않고 파생하는 값**(전부 `snapshot_to_rows`가 스냅샷과 일치하는지 검사하고
 어긋나면 `SplitSerdeError`를 던진다 — 조용히 손실되는 필드를 만들지 않기 위해서다):
@@ -56,7 +54,6 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     CoreChapterTemplate,
 )
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementMetrics,
@@ -517,20 +514,17 @@ def snapshot_from_rows(
 ) -> SplitChapterSnapshot:
     """저장 행 → 스냅샷.
 
-    `assets`는 §9.2의 자산 주입 seam이다. 서빙 경로는 run에 pin된 chapter_asset
-    revision으로 해석한 자산을 넘기고, 평가·테스트 경로는 생략해 기존
-    `load_chapter_assets` 폴백을 그대로 탄다. 계약 빌더와 `start()` **양쪽**에
-    같은 값을 넘겨야 한다 — ch2·ch3 계약이 `relationship_canon`을 자산에서
-    읽으므로, 한쪽만 주입하면 계약과 스냅샷의 자산이 어긋난다.
+    `contract`와 `initial_state`는 필수다. `assets`는 §9.2의 자산 주입 seam이다.
+    서빙 경로는 run에 pin된 chapter_asset revision으로 해석한 자산을 넘기고,
+    평가·테스트 경로는 생략해 기존 `load_chapter_assets` 폴백을 그대로 탄다.
     """
 
-    module = chapter_module(chapter_id) if contract is None or initial_state is None else None
-    resolved_contract = (
-        contract if contract is not None else module.contract_factory(assets=assets)  # type: ignore[union-attr]
-    )
-    resolved_initial_state = (
-        initial_state if initial_state is not None else module.initial_state  # type: ignore[union-attr]
-    )
+    if contract is None or initial_state is None:
+        raise SplitSerdeError("snapshot_from_rows requires contract and initial_state")
+    if contract.chapter_id != chapter_id:
+        raise SplitSerdeError("snapshot_from_rows contract does not match chapter_id")
+    resolved_contract = contract
+    resolved_initial_state = initial_state
     resolved_assets = (
         assets if assets is not None else load_chapter_assets(resolved_contract.chapter_id)
     )

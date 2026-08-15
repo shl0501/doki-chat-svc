@@ -18,6 +18,7 @@ import pytest
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.application.split_generation import (
     SplitOutputInvalidAfterRepair,
 )
@@ -27,7 +28,6 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
-from relationship_quest_chat.domain.chapter.module_registry import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementMetrics,

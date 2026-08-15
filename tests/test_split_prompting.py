@@ -45,7 +45,11 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_contract, split_compiler
+
+
+def _ch1():
+    return chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +158,7 @@ def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
             history=_history(),
             current_user_message="공연도 자주 보세요?",
         ),
+        contract=_ch1(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -181,6 +186,7 @@ def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority()
             current_user_message="왜 좋아하는지 궁금해요.",
             character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
         ),
+        contract=_ch1(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -206,6 +212,7 @@ def test_final_prompt_receives_fixed_act_without_relationship_scores() -> None:
             required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
             response_context="관람 의사는 받아들이고 작품과 일정 선택은 열어 둔다.",
         ),
+        contract=_ch1(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -253,6 +260,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
+        contract=_ch1(),
     )
     assert ch1_compiled.prompt_version == ASSESSOR_PROMPT_VERSION_V2
     assert "[REASON_AXIS_MATRIX]" in ch1_compiled.messages[-1].content
@@ -284,6 +292,7 @@ def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> Non
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
+        contract=_ch1(),
     )
 
     assert compiled.model_config_version == "assessor-xai-grok-4-5-v1"
@@ -300,6 +309,7 @@ def test_compiler_default_assessor_model_config_unchanged() -> None:
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
+        contract=_ch1(),
     )
 
     assert compiled.model_config_version == ASSESSOR_MODEL_CONFIG_VERSION
@@ -317,10 +327,10 @@ def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
     )
     baseline = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
     candidate = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
 
     assert baseline.prompt_version == ASSESSOR_PROMPT_VERSION
     assert "[REASON_AXIS_MATRIX]" not in baseline.messages[-1].content
@@ -402,6 +412,7 @@ def test_scene_contract_rejects_meeting_context_when_relationship_canon_is_autho
                 history=_history(),
                 current_user_message="공연도 자주 보세요?",
             ),
+            contract=_ch1(),
             assets=custom_assets,
         )
 
@@ -574,6 +585,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
             history=_history(),
             current_user_message="공연도 자주 보세요?",
         ),
+        contract=_ch1(),
     )
     ch1_wire = "\n".join(message.content for message in ch1_compiled.messages)
     assert "[ACTIVITY_CANDIDATES]" not in ch1_wire
@@ -715,11 +727,11 @@ def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
         character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
     )
     baseline = split_compiler().compile_assessment(
-        persona=_persona(), prompt_input=prompt_input
+        persona=_persona(), prompt_input=prompt_input, contract=_ch1()
     )
     with_ch2_v2 = split_compiler(
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input)
+    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
 
     assert with_ch2_v2.prompt_version == DEFAULT_ASSESSOR_PROMPT_VERSION
     assert with_ch2_v2.prompt_hash == baseline.prompt_hash
@@ -749,6 +761,7 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
             current_user_message="왜 좋아하는지 궁금해요.",
             character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
         ),
+        contract=_ch1(),
     )
     ch1_item = ch1_compiled.response_schema["properties"]["topicEventCandidates"][
         "items"
