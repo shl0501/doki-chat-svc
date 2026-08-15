@@ -8,7 +8,8 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
 
 def _imported_modules(root: Path) -> set[str]:
     found: set[str] = set()
-    for path in root.rglob("*.py"):
+    paths = [root] if root.is_file() else root.rglob("*.py")
+    for path in paths:
         tree = ast.parse(path.read_text(), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -58,6 +59,19 @@ def test_storage_llm_content_do_not_import_poc_api() -> None:
     imported = set()
     for name in ("storage", "llm", "content"):
         imported |= _imported_modules(SRC / "adapters" / name)
+    leaked = {
+        name
+        for name in imported
+        if name == "relationship_quest_chat.poc_api"
+        or name.startswith("relationship_quest_chat.poc_api.")
+    }
+    assert leaked == set()
+
+
+def test_application_service_tests_do_not_import_poc_api() -> None:
+    imported = _imported_modules(
+        Path(__file__).resolve().parent / "test_application_services.py"
+    )
     leaked = {
         name
         for name in imported
