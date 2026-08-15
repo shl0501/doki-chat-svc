@@ -33,12 +33,8 @@ from relationship_quest_chat.application.run_support import (
     opening_line_for,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import (
-    chapter_assets_for_chapter,
-    resolve_quest_chapter,
-)
+from relationship_quest_chat.domain.content.resolvers import resolve_quest_chapter
 from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.ports.split_run_repository import (
     NewRun,
@@ -71,19 +67,14 @@ class JourneyService:
             if binding.chapter_revision is not None
             else None
         )
-        if chapter_content is not None:
-            module = None
-            assets = chapter_content.assets
-            asset_revision = chapter_content.definition.scene.chapter_asset_revision
-            contract = chapter_content.contract
-            initial_state = chapter_content.definition.initial_state
-        else:
-            module = chapter_module(chapter_id)
-            assets, asset_revision = chapter_assets_for_chapter(
-                self._handle._content_source, chapter_id
+        if chapter_content is None:
+            raise BadRequest(
+                f"quest chapter is not bound to a chapter definition: {chapter_id}"
             )
-            contract = module.contract_factory(assets=assets)
-            initial_state = module.initial_state
+        assets = chapter_content.assets
+        asset_revision = chapter_content.definition.scene.chapter_asset_revision
+        contract = chapter_content.contract
+        initial_state = chapter_content.definition.initial_state
         # §9.3: 해석한 revision 전부를 run 행에 pin 한다. 이후 이 run의 모든 rehydration은
         # pointer가 아니라 이 pin을 읽으므로, publish로 pointer를 옮겨도 진행 중인 run이
         # 도중에 다른 persona·프로필·자산으로 바뀌지 않는다.
@@ -93,11 +84,8 @@ class JourneyService:
             "relationship_profile": binding.profile_revision,
             "chapter_asset": asset_revision,
         }
-        if chapter_content is not None:
-            revisions.update(chapter_content.content_revisions)
-            model_configs = _model_config_pins(chapter_content)
-        else:
-            model_configs = _model_config_pins(None)
+        revisions.update(chapter_content.content_revisions)
+        model_configs = _model_config_pins(chapter_content)
         uses_v2_pins = chapter_content is not None and content_release_id is not None
         if uses_v2_pins:
             revisions.update(

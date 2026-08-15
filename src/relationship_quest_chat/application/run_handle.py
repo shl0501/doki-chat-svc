@@ -23,7 +23,6 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.chapter.models import MeetingContext
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
@@ -290,7 +289,9 @@ class RunHandle:
                 f"chapter is not in this character's quest: {chapter_id}"
             ) from exc
         if binding.chapter_revision is None:
-            chapter_module(chapter_id)  # legacy v1 module validation
+            raise BadRequest(
+                f"quest chapter is not bound to a chapter definition: {chapter_id}"
+            )
         return binding
 
     def pipeline_for(
