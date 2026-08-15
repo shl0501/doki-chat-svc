@@ -826,10 +826,25 @@ def _ch2_window_steps() -> tuple[tuple[str, TurnAssessment], ...]:
     return tuple(steps)
 
 
+_CH2_HAN_CONTENT_PINS = {
+    "quest": "han-seoyun-quest-v2",
+    "persona": "han-seoyun-musical-r5",
+    "relationship_profile": "han-seoyun-first-date-r1",
+    "chapter_definition": "first-date-musical-v1",
+    "chapter_asset": "first-date-musical-context-v1",
+    "scene_activity": "musical-v1",
+    "split_prompt_bundle": "first-date-musical-r5-v2",
+}
+
+
 def _seed_ch2_window(repository: InMemorySplitRunRepository, *, project_assessments: bool) -> None:
     runtime, snapshot = _start("run_1", "FIRST_DATE_MUSICAL")
     repository.create_run(
-        _new_run("run_1", chapter_id="FIRST_DATE_MUSICAL", legacy=True),
+        _new_run(
+            "run_1",
+            chapter_id="FIRST_DATE_MUSICAL",
+            content_revisions=dict(_CH2_HAN_CONTENT_PINS),
+        ),
         initial_snapshot=snapshot,
     )
     persisted = repository.load_run("run_1")
