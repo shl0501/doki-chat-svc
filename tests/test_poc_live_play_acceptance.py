@@ -38,6 +38,14 @@ from tests.chapter_unlock import seed_chapter_unlock
 
 REPO = Path(__file__).resolve().parents[1]
 
+
+class _FixedRoleClientFactory:
+    def __init__(self, clients: PocRoleClients) -> None:
+        self._clients = clients
+
+    def clients_for(self, bundle: object) -> PocRoleClients:
+        return self._clients
+
 # ---------------------------------------------------------------------------
 # Payload builders — raw JSON dicts matching the three schemas in
 # `domain/split_contracts.py` exactly (schemaVersion + required fields), so the
@@ -118,7 +126,10 @@ def _factory(
         final=StubStructuredAuthorClient(final_payloads),
     )
     return (
-        PocPipelineFactory(clients, content_source=FileContentSource(REPO / "data")),
+        PocPipelineFactory(
+            _FixedRoleClientFactory(clients),
+            content_source=FileContentSource(REPO / "data"),
+        ),
         clients,
     )
 

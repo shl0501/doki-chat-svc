@@ -29,3 +29,14 @@ def test_workers_do_not_import_poc_api() -> None:
         or name.startswith("relationship_quest_chat.poc_api.")
     }
     assert leaked == set()
+
+
+def test_application_does_not_import_adapters_or_poc_api() -> None:
+    imported = _imported_modules(SRC / "application")
+    leaked = {
+        name
+        for name in imported
+        if name.startswith("relationship_quest_chat.adapters")
+        or name.startswith("relationship_quest_chat.poc_api")
+    }
+    assert leaked == set()

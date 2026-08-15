@@ -32,10 +32,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.turn_output import (
@@ -43,7 +45,6 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     public_generation_status,
 )
-from relationship_quest_chat.poc_api.generation import PocPipelineFactory
 from relationship_quest_chat.poc_api.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -100,26 +101,27 @@ app.add_middleware(
 
 
 class _LazyPipelineFactory:
-    """`PocPipelineFactory`-shaped proxy that defers the real factory's
+    """`PipelineFactory`-shaped proxy that defers the real factory's
     construction — and therefore its provider-key `.env` access via
-    `build_role_clients(source)` (§9.6) — until the store's first actual use.
+    `EnvRoleClientFactory.clients_for` (§9.6) — until the store's first actual use.
 
     `import relationship_quest_chat.poc_api.app` must not touch the environment
     (global POC constraint); a plain `PocRunStore(pipeline_factory=
-    PocPipelineFactory(build_role_clients(content_source)))` at module scope would
-    build the real factory eagerly at import time, which is what this class avoids.
-    This module (`app.py`) is the app assembly; `_LazyPipelineFactory` is its
-    permanent lazy-construction seam, not a placeholder for a later task.
+    PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source))`
+    at module scope would build the real factory eagerly at import time, which is
+    what this class avoids. This module (`app.py`) is the app assembly;
+    `_LazyPipelineFactory` is its permanent lazy-construction seam, not a
+    placeholder for a later task.
     """
 
     def __init__(self, content_source: ContentDefinitionSource) -> None:
         self._content_source = content_source
-        self._factory: PocPipelineFactory | None = None
+        self._factory: PipelineFactory | None = None
 
-    def _ensure(self) -> PocPipelineFactory:
+    def _ensure(self) -> PipelineFactory:
         if self._factory is None:
-            self._factory = PocPipelineFactory(
-                None,
+            self._factory = PipelineFactory(
+                EnvRoleClientFactory(self._content_source),
                 content_source=self._content_source,
             )
         return self._factory
@@ -478,10 +480,11 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
             },
         ) from exc
     except RuntimeError as exc:
-        # `_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises this
-        # helpful `RuntimeError` naming the missing `apiKeyEnv` variable — without
-        # this catch it falls through to FastAPI's unhandled-exception 500, which
-        # hides the actionable message from the client.
+        # `_LazyPipelineFactory._ensure()` -> `EnvRoleClientFactory.clients_for()`
+        # raises this helpful `RuntimeError` naming the missing `apiKeyEnv`
+        # variable — without this catch it falls through to FastAPI's
+        # unhandled-exception 500, which hides the actionable message from the
+        # client.
         raise HTTPException(
             status_code=503,
             detail={

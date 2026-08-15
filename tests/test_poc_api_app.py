@@ -283,8 +283,9 @@ def test_carryover_options_passes_explicit_character_id(monkeypatch) -> None:
 
 
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
-    """`_LazyPipelineFactory._ensure()` -> `build_role_clients()` raises a bare
-    `RuntimeError` naming the missing `apiKeyEnv` variable when it is unset.
+    """`_LazyPipelineFactory._ensure()` -> `EnvRoleClientFactory.clients_for()`
+    raises a bare `RuntimeError` naming the missing `apiKeyEnv` variable when it
+    is unset.
     `create_run` previously caught only `ValueError`, so that RuntimeError fell
     through to FastAPI's unhandled-exception path (a bare 500 with no error
     body). This pins the same `RuntimeError` -> 503 `PROVIDER_UNCONFIGURED`

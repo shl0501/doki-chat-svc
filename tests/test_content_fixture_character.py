@@ -43,6 +43,14 @@ class _NeverCalledAuthorClient:
         raise AssertionError(f"provider called: {request.operation_name}")
 
 
+class _FixedRoleClientFactory:
+    def __init__(self, clients: PocRoleClients) -> None:
+        self._clients = clients
+
+    def clients_for(self, bundle: object) -> PocRoleClients:
+        return self._clients
+
+
 def _never_called_clients() -> PocRoleClients:
     client = _NeverCalledAuthorClient()
     return PocRoleClients(dialogue=client, assessor=client, final=client)
@@ -140,7 +148,7 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
 
     store = PocRunStore(
         pipeline_factory=PocPipelineFactory(
-            _never_called_clients(), content_source=source
+            _FixedRoleClientFactory(_never_called_clients()), content_source=source
         ),
         repository=PostgresSplitRunRepository(engine),
         content_source=source,

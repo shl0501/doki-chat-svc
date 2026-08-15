@@ -6,19 +6,12 @@
 `domain.content.resolvers`/`domain.quest.models`가 소유하고, 이 모듈은 그 revision을
 provider client·prompt compiler와 묶어 `SplitModelPipeline`을 조립하는 일만 한다.
 
-`build_role_clients(source)` (§9.6) reads `.env`/environment only when called, never
-at import time, so importing this module never touches the environment.
+역할 클라이언트는 주입된 `RoleClientFactory`가 만든다. 이 모듈은 환경을 읽지 않고
+provider adapter를 직접 만들지 않는다.
 """
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
-from pathlib import Path
-
-from dotenv import load_dotenv
-
-from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
     SplitModelPipeline,
@@ -33,7 +26,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    resolve_model_config,
     resolve_persona_v5,
     resolve_relationship_profile,
 )
@@ -43,10 +35,8 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
-from relationship_quest_chat.ports.author import StructuredAuthorClient
+from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
@@ -64,60 +54,6 @@ FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v
 DEFAULT_USER_PROFILE_DISPLAY_NAME = "차성우"
 
 
-@dataclass(frozen=True, slots=True)
-class RoleClients:  # 임시. Task 5에서 ports로 이동
-    """The three independent split-role provider clients for one POC run."""
-
-    dialogue: StructuredAuthorClient
-    assessor: StructuredAuthorClient
-    final: StructuredAuthorClient
-
-
-def build_role_clients(
-    source: ContentDefinitionSource, bundle: SplitPromptBundle | None = None
-) -> RoleClients:
-    """세 역할 클라이언트를 콘텐츠 registry의 모델 설정으로 만든다.
-
-    §9.6: revision 문자열은 코드 상수로 남고(quest는 모델을 소유하지 않는다) 본문만
-    콘텐츠에서 온다. 키도 더 이상 `GEMINI_API_KEY` 하나가 아니다 — 각 설정의
-    `apiKeyEnv`가 지목하는 변수를 읽으므로, 콘텐츠만으로 vendor를 갈아끼워도
-    잘못된 키로 호출되지 않는다.
-
-    `.env` 적재는 여기서(호출 시점에) 한다. import는 환경을 건드리지 않는다.
-    """
-
-    load_dotenv(_REPO_ROOT / ".env")
-    revisions = (
-        (
-            bundle.dialogue.model_config_revision,
-            bundle.assessment.model_config_revision,
-            bundle.final_dialogue.model_config_revision,
-        )
-        if bundle is not None
-        else (
-            DIALOGUE_MODEL_CONFIG_VERSION,
-            ASSESSOR_MODEL_CONFIG_VERSION,
-            FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-        )
-    )
-    return RoleClients(
-        dialogue=_role_client(source, revisions[0]),
-        assessor=_role_client(source, revisions[1]),
-        final=_role_client(source, revisions[2]),
-    )
-
-
-def _role_client(source: ContentDefinitionSource, config_version: str) -> StructuredAuthorClient:
-    config = resolve_model_config(source, config_version)
-    api_key = os.environ.get(config.api_key_env)
-    if not api_key:
-        raise RuntimeError(
-            f"model config {config.config_version} requires environment variable "
-            f"{config.api_key_env}; copy .env.example to .env and set it"
-        )
-    return build_author_client(config=config, api_key=api_key, langfuse_tracing=False)
-
-
 class PipelineFactory:
     """revision 키로 persona·관계 프로필을 **지연 해석**해 run 하나의
     `SplitModelPipeline`을 조립한다.
@@ -131,12 +67,12 @@ class PipelineFactory:
 
     def __init__(
         self,
-        clients: RoleClients | None,
+        role_clients: RoleClientFactory,
         *,
         content_source: ContentDefinitionSource,
         user_profile_display_name: str = DEFAULT_USER_PROFILE_DISPLAY_NAME,
     ) -> None:
-        self._clients = clients
+        self._role_clients = role_clients
         self._source = content_source
         self._user_display_name = user_profile_display_name
         self._personas: dict[str, PersonaSpecV5] = {}
@@ -145,7 +81,6 @@ class PipelineFactory:
         # 컴파일한다. 컴파일러는 `contract.dialogue_policy_id`로 챕터를 내부 분기하므로
         # 인스턴스 하나를 모든 `make()`가 공유한다.
         self._legacy_compiler = SplitPromptCompiler(writer_register="v2")
-        self._dynamic_clients: dict[tuple[str, str, str], RoleClients] = {}
 
     @property
     def user_display_name(self) -> str:
@@ -220,20 +155,7 @@ class PipelineFactory:
         )
 
     def _clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
-        if self._clients is not None:
-            return self._clients
-        if bundle is None:
-            return build_role_clients(self._source)
-        key = (
-            bundle.dialogue.model_config_revision,
-            bundle.assessment.model_config_revision,
-            bundle.final_dialogue.model_config_revision,
-        )
-        clients = self._dynamic_clients.get(key)
-        if clients is None:
-            clients = build_role_clients(self._source, bundle)
-            self._dynamic_clients[key] = clients
-        return clients
+        return self._role_clients.clients_for(bundle)
 
 
 __all__ = [
@@ -242,6 +164,4 @@ __all__ = [
     "DIALOGUE_MODEL_CONFIG_VERSION",
     "FINAL_DIALOGUE_MODEL_CONFIG_VERSION",
     "PipelineFactory",
-    "RoleClients",
-    "build_role_clients",
 ]

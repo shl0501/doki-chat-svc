@@ -14,8 +14,9 @@ from typing import Any
 import pytest
 
 from relationship_quest_chat.adapters.content import file_source
+from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
+from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application import pipeline as application_pipeline
 from relationship_quest_chat.application import split_generation, split_runtime
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
@@ -41,6 +42,14 @@ from tests.test_poc_live_generation import (
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "data"
+
+
+class _FixedRoleClientFactory:
+    def __init__(self, clients: generation.PocRoleClients) -> None:
+        self._clients = clients
+
+    def clients_for(self, bundle: object) -> generation.PocRoleClients:
+        return self._clients
 
 
 class DictContentSource:
@@ -241,8 +250,10 @@ def test_factory_resolves_personas_lazily_by_revision() -> None:
     source = dict_source_from_data()
     recorder = _CallRecordingSource(source)
     factory = generation.PocPipelineFactory(
-        generation.PocRoleClients(
-            dialogue=object(), assessor=object(), final=object()
+        _FixedRoleClientFactory(
+            generation.PocRoleClients(
+                dialogue=object(), assessor=object(), final=object()
+            )
         ),
         content_source=recorder,
     )
@@ -261,8 +272,10 @@ def test_factory_sees_a_persona_published_after_construction() -> None:
 
     empty = _MutableContentSource()
     factory = generation.PocPipelineFactory(
-        generation.PocRoleClients(
-            dialogue=object(), assessor=object(), final=object()
+        _FixedRoleClientFactory(
+            generation.PocRoleClients(
+                dialogue=object(), assessor=object(), final=object()
+            )
         ),
         content_source=empty,
     )
@@ -426,7 +439,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
 
     source = dict_source_from_data()
     _forbid_file_content(monkeypatch)
-    monkeypatch.setattr(application_pipeline, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
     stubs = {
@@ -440,10 +453,10 @@ def test_serving_reads_no_files(monkeypatch) -> None:
         assert api_key == "test-key"
         return stubs[next(roles)]
 
-    monkeypatch.setattr(application_pipeline, "build_author_client", _stub_client)
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _stub_client)
 
     factory = generation.PocPipelineFactory(
-        generation.build_role_clients(source), content_source=source
+        EnvRoleClientFactory(source), content_source=source
     )
     store = PocRunStore(pipeline_factory=factory, content_source=source)
 

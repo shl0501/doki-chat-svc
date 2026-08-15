@@ -8,6 +8,7 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
 from relationship_quest_chat.application.pipeline import PipelineFactory
@@ -54,7 +55,9 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
     engine = build_postgres_engine(settings, role="runtime")
     content_source = PostgresContentSource(engine)
     repository = PostgresSplitRunRepository(engine, content_source=content_source)
-    pipeline_factory = PipelineFactory(None, content_source=content_source)
+    pipeline_factory = PipelineFactory(
+        EnvRoleClientFactory(content_source), content_source=content_source
+    )
     poll_seconds = (
         args.poll_seconds if args.poll_seconds is not None else settings.worker_poll_seconds
     )

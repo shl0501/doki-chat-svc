@@ -25,6 +25,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     content_release_head,
 )
@@ -134,10 +135,10 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 engine.dispose()
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
-        # `build_role_clients()`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
+        # `EnvRoleClientFactory`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PipelineFactory(
-            None, content_source=content_source
+            EnvRoleClientFactory(content_source), content_source=content_source
         )
     except (RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
         if engine is not None:
