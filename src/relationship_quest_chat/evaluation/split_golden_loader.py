@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
 from relationship_quest_chat.domain.chapter.contract import ChapterContract

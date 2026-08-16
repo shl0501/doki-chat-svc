@@ -12,10 +12,10 @@ from __future__ import annotations
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_WITH_SELECTION,
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -108,8 +108,8 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
         return FIRST_DATE_MODEL_CONFIG_VERSIONS
 
     def _start_chapter(
-        self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
-    ) -> SplitChapterSnapshot:
+        self, runtime: ChapterRuntime, run_id: str, scenario: Any
+    ) -> ChapterSnapshot:
         return runtime.start(
             run_id,
             contract=self._contract,
@@ -125,10 +125,10 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
 
     def _resolve_beat_if_due(
         self,
-        runtime: SplitChapterRuntime,
-        chapter: SplitChapterSnapshot,
+        runtime: ChapterRuntime,
+        chapter: ChapterSnapshot,
         turn_no: int,
-    ) -> tuple[SplitChapterSnapshot, str | None, Any]:
+    ) -> tuple[ChapterSnapshot, str | None, Any]:
         beat = self._beats_by_trigger.get(turn_no)
         if beat is None:
             return chapter, None, None
@@ -146,7 +146,7 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             raise ValueError("first-date final dialogue requires a character act")
         return _FIRST_DATE_RESPONSE_CONTEXTS[settlement.required_character_act]
 
-    def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
+    def _evaluate(self, scenario: Any, chapter: ChapterSnapshot) -> dict[str, Any]:
         return _evaluate_first_date_expectation(scenario, chapter, contract=self._contract)
 
     def _call_budget(self, scenario: Any) -> SplitProviderCallBudget:
@@ -172,7 +172,7 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
 
 def _evaluate_first_date_expectation(
     scenario: FirstDateGoldenScenario,
-    chapter: SplitChapterSnapshot,
+    chapter: ChapterSnapshot,
     *,
     contract: ChapterContract,
 ) -> dict[str, Any]:

@@ -5,11 +5,11 @@ from dataclasses import replace
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
-    SplitChapterRuntime,
-    SplitRuntimeViolation,
+    ChapterRuntime,
+    ChapterRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
@@ -45,7 +45,7 @@ from tests.content_contracts import chapter_content, chapter_contract
 _HAN_CH1 = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
 
 
-def _start(runtime: SplitChapterRuntime, run_id: str, **kwargs):
+def _start(runtime: ChapterRuntime, run_id: str, **kwargs):
     kwargs.setdefault("contract", _HAN_CH1.contract)
     kwargs.setdefault("assets", _HAN_CH1.assets)
     return runtime.start(run_id, **kwargs)
@@ -88,7 +88,7 @@ def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> Tur
 
 
 def _ready_snapshot(*, disclose_musical: bool = True):
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-ready")
     for turn_no in range(1, 5):
         dialogue = (
@@ -118,7 +118,7 @@ def _ch2_snapshot():
     Uses an explicit ch2-matching entry stage. Later chapters may never silently fall
     back to the legacy ch1 STRANGER state, even in a beat-focused unit fixture.
     """
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     snapshot = runtime.start(
@@ -131,7 +131,7 @@ def _ch2_snapshot():
 
 
 def test_dialogue_commit_does_not_wait_for_assessment() -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-pending")
 
     snapshot = runtime.commit_dialogue(
@@ -152,7 +152,7 @@ def test_dialogue_commit_does_not_wait_for_assessment() -> None:
 
 
 def test_out_of_order_assessments_are_projected_only_when_contiguous() -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-out-of-order")
     snapshot = runtime.commit_dialogue(
         snapshot,
@@ -193,7 +193,7 @@ def test_out_of_order_assessments_are_projected_only_when_contiguous() -> None:
 
 
 def test_final_proposal_freezes_input_and_waits_for_pending_assessment() -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-barrier")
     for turn_no in range(1, 3):
         snapshot = runtime.commit_dialogue(
@@ -215,7 +215,7 @@ def test_final_proposal_freezes_input_and_waits_for_pending_assessment() -> None
 
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.settlement_cutoff_turn == 2
-    with pytest.raises(SplitRuntimeViolation, match="RESOLVING"):
+    with pytest.raises(ChapterRuntimeViolation, match="RESOLVING"):
         runtime.commit_dialogue(
             snapshot,
             user_message="추가 발화",
@@ -324,7 +324,7 @@ def test_terminal_blocker_overrides_ready_relationship() -> None:
 
 
 def test_turn_limit_without_user_proposal_resolves_to_hold_after_assessment_barrier() -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-turn-limit")
     for turn_no in range(1, 16):
         snapshot = runtime.commit_dialogue(
@@ -536,7 +536,7 @@ def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -
 
 
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:
-    """Binding fix (C2 review, addressed here): `SplitChapterRuntime.settle()` used to
+    """Binding fix (C2 review, addressed here): `ChapterRuntime.settle()` used to
     always delegate to `FinalSettlementJudge`, a compatibility wrapper hard-bound to
     ch1 at class-definition time — so settling a ch2 (`FIRST_DATE_MUSICAL`) snapshot
     would silently apply ch1's gate table (wrong prerequisite, wrong pass_act, wrong
@@ -554,7 +554,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     on the completed snapshot."""
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         "split-ch2-settle",
         contract=contract,
@@ -620,7 +620,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
     template's default (15) makes the single source observable: the contract must win."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)
 
     for turn_no in (1, 2, 3):
@@ -635,7 +635,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
 
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.settlement_cutoff_turn == 3
-    with pytest.raises(SplitRuntimeViolation):
+    with pytest.raises(ChapterRuntimeViolation):
         runtime.commit_dialogue(
             snapshot, user_message="4턴", character_dialogue="응답 4"
         )
@@ -646,7 +646,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
     template would still allow it."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=2)
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
         snapshot, user_message="사용자 발화 1", character_dialogue="캐릭터 응답 1"
@@ -666,7 +666,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     )
     # Committing turn 2 exhausted the budget, so the chapter is already RESOLVING and no
     # turn-3 proposal is possible at all.
-    with pytest.raises(SplitRuntimeViolation):
+    with pytest.raises(ChapterRuntimeViolation):
         runtime.begin_final_proposal(
             snapshot,
             user_message="같이 뮤지컬 보러 갈래요?",
@@ -684,13 +684,13 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
     first direct proof of the raise path itself: an explicit `initial_state` whose stage
     does not match `contract.entry_stage` must reject the run before any snapshot is
     produced."""
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     # entry_stage=Stage.ACQUAINTANCE
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     mismatched_state = RelationshipState()  # defaults to Stage.STRANGER
 
-    with pytest.raises(SplitRuntimeViolation, match="entry stage"):
+    with pytest.raises(ChapterRuntimeViolation, match="entry stage"):
         runtime.start(
             "split-entry-stage-mismatch",
             contract=contract,
@@ -701,7 +701,7 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
 
 def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted() -> None:
     snapshot = _start(
-        SplitChapterRuntime(),
+        ChapterRuntime(),
         "split-ch1-default",
         contract=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"),
     )
@@ -720,8 +720,8 @@ def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted()
 def test_start_requires_explicit_initial_state_after_first_chapter(
     contract: ChapterContract,
 ) -> None:
-    with pytest.raises(SplitRuntimeViolation, match="initial_state"):
-        SplitChapterRuntime().start(
+    with pytest.raises(ChapterRuntimeViolation, match="initial_state"):
+        ChapterRuntime().start(
             f"split-missing-state-{contract.chapter_id}",
             contract=contract,
             assets=load_chapter_assets(contract.chapter_id),

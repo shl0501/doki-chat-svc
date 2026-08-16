@@ -458,7 +458,7 @@ def test_summary_assessor_version_matches_the_resolved_plan(arm: str, vocabulary
 
 # ---------------------------------------------------------------------------------
 # Runner-level wiring: proves split_chapter_live.py's run() actually reads the
-# resolved plan and constructs SplitChapterRuntime accordingly, not just that the
+# resolved plan and constructs ChapterRuntime accordingly, not just that the
 # plan/context carry the right values unread.
 # ---------------------------------------------------------------------------------
 
@@ -499,13 +499,13 @@ _EARLY_HOLD_FINAL_PAYLOAD = {
 def _spy_on_split_chapter_runtime(
     monkeypatch: pytest.MonkeyPatch, captured: dict[str, object]
 ) -> None:
-    real_runtime_cls = split_chapter_live_module.SplitChapterRuntime
+    real_runtime_cls = split_chapter_live_module.ChapterRuntime
 
     def _spy_runtime(*, relationship_rules=None):
         captured["relationship_rules"] = relationship_rules
         return real_runtime_cls(relationship_rules=relationship_rules)
 
-    monkeypatch.setattr(split_chapter_live_module, "SplitChapterRuntime", _spy_runtime)
+    monkeypatch.setattr(split_chapter_live_module, "ChapterRuntime", _spy_runtime)
 
 
 def test_candidate_v3_run_wires_relationship_rules_v2_into_the_engine(

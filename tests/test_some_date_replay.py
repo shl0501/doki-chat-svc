@@ -3,7 +3,7 @@
 Scope and limits — the ch2 replay's contract, adjusted for a chapter with no beat:
 `router_for(TerminalActionType.USER_CONFESS)` must route only the terminal utterance of
 every scenario to FINAL_PROPOSAL (every earlier turn, and every turn of the 15-turn
-no-confession scenario, stays NORMAL_CHAT), and `SplitChapterRuntime.settle` must reach
+no-confession scenario, stays NORMAL_CHAT), and `ChapterRuntime.settle` must reach
 the expected outcome. Every run starts from the scenario's own
 `initialRelationshipState` (FLIRTING 55/50/55/50).
 
@@ -29,9 +29,9 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -215,7 +215,7 @@ def _assessment(scenario_id: str, turn_no: int, user_message: str) -> TurnAssess
 
 def _run_scenario(
     scenario: SomeDateGoldenScenario,
-) -> tuple[SplitChapterRuntime, SplitChapterSnapshot, dict[int, ProposalRoute]]:
+) -> tuple[ChapterRuntime, ChapterSnapshot, dict[int, ProposalRoute]]:
     """Replay one Golden scenario's turns through the ch3 split runtime.
 
     Every user turn is classified through the same `router_for(...)` registry lookup the
@@ -225,7 +225,7 @@ def _run_scenario(
     proposal-freezes-input behavior. Ch3 declares no beats, so — unlike the ch2 replay —
     there is no beat resolution step between routing and dialogue.
     """
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         f"replay-{scenario.scenario_id}",
         contract=_CONTRACT,
@@ -504,7 +504,7 @@ def test_low_meaningful_and_low_diversity_holds_miss_different_thresholds() -> N
     threshold cannot silently turn both into PASSes."""
     _, count_miss, _ = _run_scenario(_SCENARIOS["yajang_low_meaningful_hold_07"])
     _, diversity_miss, _ = _run_scenario(_SCENARIOS["yajang_low_diversity_hold_08"])
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     gate = _CONTRACT.gate_table
 
     count_metrics = runtime.settle(count_miss).settlement.metrics

@@ -8,10 +8,10 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -736,10 +736,10 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
         journey_snapshot=snapshot,
     )
     factory = DeterministicAttemptRuntimeFactory()
-    archive_inputs: list[tuple[SplitChapterSnapshot, str]] = []
+    archive_inputs: list[tuple[ChapterSnapshot, str]] = []
 
     def archive_spy(
-        terminal: SplitChapterSnapshot,
+        terminal: ChapterSnapshot,
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append((terminal, quest_session_id))
@@ -872,10 +872,10 @@ def test_continuous_baseline_uses_legacy_persona_and_never_builds_r5_archives(
         journey_snapshot=snapshot,
     )
     factory = DeterministicAttemptRuntimeFactory()
-    archive_inputs: list[SplitChapterSnapshot] = []
+    archive_inputs: list[ChapterSnapshot] = []
 
     def forbidden_archive(
-        terminal: SplitChapterSnapshot,
+        terminal: ChapterSnapshot,
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append(terminal)
@@ -1010,7 +1010,7 @@ def test_cross_runner_rejects_noncanonical_archive_before_downstream(
     factory = DeterministicAttemptRuntimeFactory()
 
     def corrupt_archive(
-        terminal: SplitChapterSnapshot,
+        terminal: ChapterSnapshot,
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         canonical = build_successful_chapter_archive(terminal, quest_session_id)
@@ -1095,10 +1095,10 @@ def test_negative_matrix_stops_without_target_archive_or_downstream(
     )
     journey_id = f"r5_cross_chapter_{chapter_id.lower()}_{case_name}_01"
     factory = DeterministicAttemptRuntimeFactory()
-    archive_inputs: list[SplitChapterSnapshot] = []
+    archive_inputs: list[ChapterSnapshot] = []
 
     def archive_spy(
-        terminal: SplitChapterSnapshot,
+        terminal: ChapterSnapshot,
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append(terminal)

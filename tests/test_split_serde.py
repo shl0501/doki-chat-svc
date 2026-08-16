@@ -1,6 +1,6 @@
 """`split_serde` 라운드트립 — 실제 runtime 산출 스냅샷의 무손실 왕복 고정.
 
-모든 시나리오는 **실제 `SplitChapterRuntime`**을 합성 `TurnAssessment`로 구동해 만든다
+모든 시나리오는 **실제 `ChapterRuntime`**을 합성 `TurnAssessment`로 구동해 만든다
 (도메인 수정 없음). 저장 표현을 손으로 조립한 스냅샷으로 검증하면 실제로 도달 가능한
 상태가 아닌 것을 왕복시키게 되므로, 빌더는 전부 runtime API(`commit_dialogue` /
 `submit_assessment` / `resolve_beat` / `begin_final_proposal` / `settle` / `complete`)만
@@ -35,12 +35,12 @@ from relationship_quest_chat.adapters.storage.split_serde import (
     turn_assessment_from_payload,
     turn_assessment_to_payload,
 )
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
     BeatResolution,
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
@@ -69,12 +69,12 @@ _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
 # ---------------------------------------------------------------------------
 
 
-def _start(run_id: str, chapter_id: str) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
+def _start(run_id: str, chapter_id: str) -> tuple[ChapterRuntime, ChapterSnapshot]:
     """Start from the published chapter definition — the same contract/state serde needs."""
 
     character_id = "wang-dagyeong" if chapter_id.startswith("WANG_") else "han-seoyun"
     content = chapter_content(character_id, chapter_id)
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
         contract=content.contract,
@@ -85,10 +85,10 @@ def _start(run_id: str, chapter_id: str) -> tuple[SplitChapterRuntime, SplitChap
 
 
 def _from_rows(
-    snapshot: SplitChapterSnapshot,
+    snapshot: ChapterSnapshot,
     rows: RunRows | None = None,
     **kwargs,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     kwargs.setdefault("contract", snapshot.contract)
     kwargs.setdefault("assets", snapshot.assets)
     kwargs.setdefault(
@@ -104,14 +104,14 @@ def _from_rows(
 
 
 def _turn(
-    runtime: SplitChapterRuntime,
-    snapshot: SplitChapterSnapshot,
+    runtime: ChapterRuntime,
+    snapshot: ChapterSnapshot,
     *,
     user_message: str,
     character_dialogue: str,
     assessment: TurnAssessment | None = None,
     assess: bool = True,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     snapshot = runtime.commit_dialogue(
         snapshot, user_message=user_message, character_dialogue=character_dialogue
     )
@@ -133,7 +133,7 @@ def _musical_disclosure() -> TopicEventCandidate:
     )
 
 
-def _ch1_ready(run_id: str) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
+def _ch1_ready(run_id: str) -> tuple[ChapterRuntime, ChapterSnapshot]:
     """PASS 직전의 ch1 run: positive 4턴 / distinct reason 4종 / 뮤지컬 취향 공개."""
 
     runtime, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
@@ -189,7 +189,7 @@ def _ch1_ready(run_id: str) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
     return runtime, snapshot
 
 
-def scenario_active_assessed() -> SplitChapterSnapshot:
+def scenario_active_assessed() -> ChapterSnapshot:
     """① 일반 턴 2개 + assessment 전부 도착(ACTIVE)."""
 
     runtime, snapshot = _start("run_serde0001", "FIRST_MEETING_CAFE")
@@ -219,7 +219,7 @@ def scenario_active_assessed() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_pending_out_of_order() -> SplitChapterSnapshot:
+def scenario_pending_out_of_order() -> ChapterSnapshot:
     """② assessment 미도착 + 역순 도착(assessed_through < 커밋 턴 수).
 
     턴 1은 impacts 0개(빈 evidence 턴)라 relationship_events가 envelope 한 행뿐이고,
@@ -262,7 +262,7 @@ def scenario_pending_out_of_order() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_ch2_beat_with_selection() -> SplitChapterSnapshot:
+def scenario_ch2_beat_with_selection() -> ChapterSnapshot:
     """③ ch2 `SHOW_BEGINS` beat을 WITH_SELECTION으로 해석한 ACTIVE run."""
 
     runtime, snapshot = _start("run_serde0003", "FIRST_DATE_MUSICAL")
@@ -325,7 +325,7 @@ def scenario_ch2_beat_with_selection() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_resolving_pass() -> SplitChapterSnapshot:
+def scenario_resolving_pass() -> ChapterSnapshot:
     """④ proposal → settle(PASS)까지. 아직 final 대사 없음(RESOLVING)."""
 
     runtime, snapshot = _ch1_ready("run_serde0004")
@@ -342,7 +342,7 @@ def scenario_resolving_pass() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_completed_pass() -> SplitChapterSnapshot:
+def scenario_completed_pass() -> ChapterSnapshot:
     """⑤ complete까지(COMPLETED, objective event 2건 + completion_events 3건)."""
 
     runtime, snapshot = _ch1_ready("run_serde0005")
@@ -362,7 +362,7 @@ def scenario_completed_pass() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_no_proposal_hold() -> SplitChapterSnapshot:
+def scenario_no_proposal_hold() -> ChapterSnapshot:
     """⑥ 15턴 무제안 HOLD(COMPLETED, final_proposal 없음)."""
 
     runtime, snapshot = _start("run_serde0006", "FIRST_MEETING_CAFE")
@@ -392,7 +392,7 @@ def scenario_no_proposal_hold() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_ch2_completed_fail() -> SplitChapterSnapshot:
+def scenario_ch2_completed_fail() -> ChapterSnapshot:
     """⑦ ch2 FAIL 완주 — objective record 0건인데 processed_turns는 proposal 턴.
 
     `objective_activity=None`인 챕터도 `complete()`가 objective engine을 한 번 돌리므로
@@ -438,7 +438,7 @@ def scenario_ch2_completed_fail() -> SplitChapterSnapshot:
     return snapshot
 
 
-def scenario_meaningful_not_positive() -> SplitChapterSnapshot:
+def scenario_meaningful_not_positive() -> ChapterSnapshot:
     """meaningful이지만 positive가 아닌 턴을 포함한 ch1 run.
 
     엔진의 `positive`는 `meaningful and 적용 delta 합 > 0 and not blockers_added`다
@@ -535,7 +535,7 @@ def assert_json_safe(rows: RunRows) -> None:
     assert json.loads(json.dumps(view)) == view
 
 
-def assert_roundtrip(snapshot: SplitChapterSnapshot) -> RunRows:
+def assert_roundtrip(snapshot: ChapterSnapshot) -> RunRows:
     rows = snapshot_to_rows(snapshot)
     assert_json_safe(rows)
     rebuilt = _from_rows(snapshot, rows)
@@ -653,7 +653,7 @@ def test_run_fields_and_aggregate_carry_projector_state() -> None:
 
 def test_opening_dialogue_survives_row_round_trip() -> None:
     """Catch a pin that dies because run_fields omit opening_dialogue."""
-    snapshot = SplitChapterRuntime().start(
+    snapshot = ChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
         **start_kwargs(),
@@ -666,7 +666,7 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
 
 
 def test_missing_opening_dialogue_round_trips_as_none() -> None:
-    snapshot = SplitChapterRuntime().start("run_old", **start_kwargs())
+    snapshot = ChapterRuntime().start("run_old", **start_kwargs())
     rebuilt = _from_rows(snapshot)
     assert rebuilt.opening_dialogue is None
 

@@ -33,7 +33,7 @@ from relationship_quest_chat.adapters.http.service import (
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
@@ -295,7 +295,7 @@ class _RacingRepository:
 def _record_directly(repository, run_id: str, turn_no: int, user_message: str) -> None:
     """다른 워커가 이미 이 턴을 기록한 상태를 만든다(파이프라인과 같은 assessment)."""
 
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     before = repository.load_run(run_id).snapshot
     after = runtime.submit_assessment(
         before, turn_no=turn_no, assessment=_default_assessments()[user_message]
@@ -893,7 +893,7 @@ def _persisted_run(
     """턴 1이 이미 커밋된 최소 `PersistedRun` — `_pins`가 읽을 pin을 자유롭게 override한다."""
 
     module = chapter_module(chapter_id)
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
         contract=module.contract_factory(assets=load_chapter_assets(chapter_id)),

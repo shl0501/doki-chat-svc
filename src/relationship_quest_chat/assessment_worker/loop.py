@@ -26,7 +26,7 @@ out-of-order 도착(6턴이 5턴보다 먼저)은 런타임이 이미 처리한�
   다시 불러도 통과할 수 없다.
 * `ConcurrentRunUpdate` — 같은 assessment로 새 스냅샷 위에서 재시도한다(attempts 불변,
   provider 재호출 없음). 이미 저장돼 있으면 그때만 완료로 본다.
-* `UnknownRun` / `SplitRuntimeViolation` — 즉시 FAILED. 상태에서 오는 거부라 재시도가
+* `UnknownRun` / `ChapterRuntimeViolation` — 즉시 FAILED. 상태에서 오는 거부라 재시도가
   바꿀 수 없다(잡은 FK로 run에 묶여 있으므로 방어적 분기다).
 
 FAILED가 된 잡은 그 run의 커서를 영원히 그 턴 앞에 세워 둔다. 정산은 barrier에서 멈추고,
@@ -46,15 +46,15 @@ from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
     pass_archive_of,
 )
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterRuntimeViolation,
+)
 from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
-)
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitRuntimeViolation,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import MeetingContext
@@ -140,7 +140,7 @@ class AssessmentWorker:
         self._content_source = content_source
         self._config = config
         self._clock = clock
-        self._runtime = SplitChapterRuntime()
+        self._runtime = ChapterRuntime()
         self._pipelines: dict[tuple[object, ...], SplitModelPipeline] = {}
         self._last_stats_log = 0.0
 
@@ -227,7 +227,7 @@ class AssessmentWorker:
             LOGGER.error("conflicting assessment for %s turn %d: %s", job.run_id, job.turn_no, exc)
             self._fail(job, retry_delay_seconds=None)
             return
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             # 런타임이 이 제출을 거부했다(완료된 챕터, 없는 턴 등). 상태에서 오는 거부라
             # 재시도가 바꿀 수 없다.
             LOGGER.error(

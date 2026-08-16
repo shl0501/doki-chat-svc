@@ -1,4 +1,4 @@
-"""`SplitChapterSnapshot` ↔ DB 행 dict 무손실 직렬화.
+"""`ChapterSnapshot` ↔ DB 행 dict 무손실 직렬화.
 
 정본: `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`의 "의도적 편차(D0~D6)"와
 그 아래 `relationship_events` 컬럼 매핑 문단. 스키마 정본은
@@ -51,9 +51,9 @@ from relationship_quest_chat.domain.chapter.settlement import (
 from relationship_quest_chat.domain.chapter.snapshot import (
     AssessmentSubmission,
     BeatResolution,
+    ChapterSnapshot,
     DialogueTurn,
     FinalProposal,
-    SplitChapterSnapshot,
     initial_snapshot,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
@@ -127,7 +127,7 @@ class RunRows:
 # ---------------------------------------------------------------------------
 
 
-def snapshot_to_rows(snapshot: SplitChapterSnapshot) -> RunRows:
+def snapshot_to_rows(snapshot: ChapterSnapshot) -> RunRows:
     _assert_representable(snapshot)
     return RunRows(
         dialogue_turns=_dialogue_turn_rows(snapshot),
@@ -157,7 +157,7 @@ def snapshot_to_rows(snapshot: SplitChapterSnapshot) -> RunRows:
     )
 
 
-def _assert_representable(snapshot: SplitChapterSnapshot) -> None:
+def _assert_representable(snapshot: ChapterSnapshot) -> None:
     """저장 표현이 되살릴 수 없는 스냅샷을 조용히 통과시키지 않는다."""
 
     contract = snapshot.contract
@@ -199,7 +199,7 @@ def _beat_by_trigger_turn(contract: ChapterContract) -> dict[int, BeatDefinition
     return {beat.trigger_response_no: beat for beat in contract.beats}
 
 
-def _dialogue_turn_rows(snapshot: SplitChapterSnapshot) -> tuple[dict, ...]:
+def _dialogue_turn_rows(snapshot: ChapterSnapshot) -> tuple[dict, ...]:
     beats = _beat_by_trigger_turn(snapshot.contract)
     trigger_by_beat_id = {beat.beat_id: turn_no for turn_no, beat in beats.items()}
     committed = len(snapshot.dialogue_turns)
@@ -364,7 +364,7 @@ def _objective_event_rows(ledger: ObjectiveEventLedger) -> tuple[dict, ...]:
     )
 
 
-def _aggregate_row(snapshot: SplitChapterSnapshot) -> dict:
+def _aggregate_row(snapshot: ChapterSnapshot) -> dict:
     state = snapshot.state
     records = snapshot.evidence_ledger.records
     return {
@@ -401,7 +401,7 @@ def _final_proposal_row(proposal: FinalProposal | None) -> dict | None:
     }
 
 
-def _settlement_row(snapshot: SplitChapterSnapshot) -> dict | None:
+def _settlement_row(snapshot: ChapterSnapshot) -> dict | None:
     decision = snapshot.settlement
     if decision is None:
         return None
@@ -508,7 +508,7 @@ def snapshot_from_rows(
     assets: ChapterPromptAssets | None = None,
     contract: ChapterContract | None = None,
     initial_state: RelationshipState | None = None,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     """저장 행 → 스냅샷.
 
     `contract`와 `initial_state`는 필수다. `assets`는 §9.2의 자산 주입 seam이다.

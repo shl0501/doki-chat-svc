@@ -16,6 +16,7 @@ from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout as PocFinalBarrierTimeout,
 )
@@ -43,7 +44,6 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.application.run_support import (
     history_from_turns as _history_from_turns,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
@@ -157,7 +157,7 @@ class RunStore:
         self._ctx.content_source = value
 
     @property
-    def _runtime(self) -> SplitChapterRuntime:
+    def _runtime(self) -> ChapterRuntime:
         return self._ctx.runtime
 
     @property

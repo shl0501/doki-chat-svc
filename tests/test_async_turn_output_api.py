@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import PocRunStore
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -374,7 +374,7 @@ def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pendin
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = store._repository.load_run("run_1")
-    after = SplitChapterRuntime().commit_dialogue(
+    after = ChapterRuntime().commit_dialogue(
         before.snapshot,
         user_message=job.user_text,
         character_dialogue="반가워요.",
@@ -405,7 +405,7 @@ def test_message_is_rejected_while_text_is_committed_but_presentation_is_pending
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = store._repository.load_run("run_1")
-    after = SplitChapterRuntime().commit_dialogue(
+    after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=job.user_text, character_dialogue="반가워요."
     )
     store._repository.project_generation_text(

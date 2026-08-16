@@ -2,12 +2,12 @@ from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
     pass_archive_of,
 )
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, DialogueTurn
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     GenerationFailure,
 )
 from relationship_quest_chat.application.run_support import history_from_turns
-from relationship_quest_chat.application.split_runtime import DialogueTurn, SplitChapterRuntime
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 
 
@@ -39,5 +39,5 @@ def test_moved_application_names_are_exported() -> None:
     assert timeout.turn_unchanged is False
     assert callable(build_assessment_prompt_input)
     assert callable(pass_archive_of)
-    assert SplitChapterRuntime is not DialogueTurn
+    assert ChapterRuntime is not DialogueTurn
     assert MeetingContext.ARRANGED_INTRODUCTION.value == "ARRANGED_INTRODUCTION"

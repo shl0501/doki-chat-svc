@@ -31,7 +31,7 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     SplitPromptKind,
     _assert_remote_matches,
 )
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
 from relationship_quest_chat.domain.chapter.contract import (

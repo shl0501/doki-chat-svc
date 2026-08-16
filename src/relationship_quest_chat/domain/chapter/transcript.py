@@ -35,7 +35,7 @@ class _ArchiveContract(Protocol):
 class ChapterArchiveSource(Protocol):
     """Snapshot surface needed to project a PASS archive.
 
-    Application `SplitChapterSnapshot` matches this structurally. Domain must not
+    Application `ChapterSnapshot` matches this structurally. Domain must not
     import application types — even under `TYPE_CHECKING`.
     """
 

@@ -1,6 +1,6 @@
 """`SplitRunRepository`의 in-memory adapter — **직렬형만** 들고 있는다.
 
-살아있는 `SplitChapterSnapshot`을 캐시하지 않는 것이 이 adapter의 설계 핵심이다. 저장은
+살아있는 `ChapterSnapshot`을 캐시하지 않는 것이 이 adapter의 설계 핵심이다. 저장은
 `snapshot_to_rows`가 만든 행 dict뿐이고 `load_run`은 매번 `snapshot_from_rows`로 재수화한다.
 그래서 도커 없이 도는 기본 스위트가 serde 왕복을 그대로 관통하고, PostgreSQL adapter(태스크 4)는
 같은 serde 위에서 SQL·트랜잭션·잠금만 다르게 구현하면 된다.
@@ -38,7 +38,7 @@ from relationship_quest_chat.adapters.storage.split_serde import (
     snapshot_to_rows,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
-from relationship_quest_chat.domain.chapter.snapshot import SplitChapterSnapshot
+from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.run_pins import (
     RunPinContractError,
     validate_run_pin_contract,
@@ -313,7 +313,7 @@ class InMemorySplitRunRepository:
 
     # -- 생성·조회 ---------------------------------------------------------
 
-    def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None:
+    def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         with self._lock:
             if new_run.run_id in self._runs:
                 raise SplitRepositoryError(f"run already exists: {new_run.run_id}")
@@ -550,8 +550,8 @@ class InMemorySplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None,
         enqueue_assessment: bool,
     ) -> int:
@@ -596,8 +596,8 @@ class InMemorySplitRunRepository:
         run_id: str,
         *,
         turn_no: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> None:
         """assessment UPSERT + 이벤트 append + aggregate 갱신을 한 단위로.
 
@@ -648,8 +648,8 @@ class InMemorySplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int:
         """proposal 행 기록 + `ACTIVE → RESOLVING`."""
 
@@ -660,8 +660,8 @@ class InMemorySplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int:
         """정산 행 기록."""
 
@@ -672,8 +672,8 @@ class InMemorySplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None = None,
         complete_playthrough: bool = False,
     ) -> int:
@@ -776,8 +776,8 @@ class InMemorySplitRunRepository:
         self,
         job_id: str,
         *,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
@@ -1098,8 +1098,8 @@ class InMemorySplitRunRepository:
         self,
         run_id: str,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None = None,
         *,
         complete_playthrough: bool = False,

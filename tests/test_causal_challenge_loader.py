@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -1516,7 +1516,7 @@ def test_all_repository_reference_contracts_have_an_exact_settlement_route() -> 
     for scenario in dataset.scenarios:
         assets = load_chapter_assets(scenario.chapter_id)
         contract = _CONTRACT_FACTORIES[scenario.chapter_id](assets=assets)
-        runtime = SplitChapterRuntime(relationship_rules=RelationshipRuleSet.bootstrap())
+        runtime = ChapterRuntime(relationship_rules=RelationshipRuleSet.bootstrap())
         runtime_snapshot = runtime.start(
             f"reference-feasibility-{scenario.scenario_id}",
             initial_state=scenario.initial_state,

@@ -11,6 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
+)
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     RuntimeUseCaseError,
@@ -20,10 +24,6 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     FINAL_BARRIER_POLL_SECONDS,
     history_from_turns,
-)
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -69,8 +69,8 @@ class GeneratedTurnText:
 
     segments: tuple[TextSegment, ...]
     dialogue: str
-    snapshot: SplitChapterSnapshot
-    persist_before: SplitChapterSnapshot
+    snapshot: ChapterSnapshot
+    persist_before: ChapterSnapshot
     state_version: int
 
 
@@ -89,7 +89,7 @@ class PipelineTextGenerator:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
         self._content_source = content_source
-        self._runtime = SplitChapterRuntime()
+        self._runtime = ChapterRuntime()
         self._barrier_timeout_seconds = barrier_timeout_seconds
         self._sleep = sleep
 
@@ -155,7 +155,7 @@ class PipelineTextGenerator:
 
     def _resolve_beat(
         self, persisted: PersistedRun
-    ) -> tuple[str | None, object, SplitChapterSnapshot, SplitChapterSnapshot, int]:
+    ) -> tuple[str | None, object, ChapterSnapshot, ChapterSnapshot, int]:
         snapshot = persisted.snapshot
         persist_before = snapshot
         state_version = persisted.state_version

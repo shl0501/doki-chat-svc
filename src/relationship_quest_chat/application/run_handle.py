@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import (
     BadRequest,
     CharacterNotFound,
@@ -21,7 +22,6 @@ from relationship_quest_chat.application.run_support import (
     lineage_chain,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -51,7 +51,7 @@ class AppContext:
     repository: SplitRunRepository
     pipeline_factory: PipelineFactory
     content_source: ContentDefinitionSource
-    runtime: SplitChapterRuntime
+    runtime: ChapterRuntime
     runs: dict[str, RunRecord]
     pending_assessments: dict[str, PendingAssessment]
     assessment_mode: str
@@ -79,7 +79,7 @@ class RunHandle:
         return self._ctx.content_source
 
     @property
-    def _runtime(self) -> SplitChapterRuntime:
+    def _runtime(self) -> ChapterRuntime:
         return self._ctx.runtime
 
     @property

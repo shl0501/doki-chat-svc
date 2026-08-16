@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -99,8 +99,8 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
         return SOME_DATE_MODEL_CONFIG_VERSIONS
 
     def _start_chapter(
-        self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
-    ) -> SplitChapterSnapshot:
+        self, runtime: ChapterRuntime, run_id: str, scenario: Any
+    ) -> ChapterSnapshot:
         return runtime.start(
             run_id,
             contract=self._contract,
@@ -119,7 +119,7 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             raise ValueError("some-date final dialogue requires a character act")
         return _SOME_DATE_RESPONSE_CONTEXTS[settlement.required_character_act]
 
-    def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
+    def _evaluate(self, scenario: Any, chapter: ChapterSnapshot) -> dict[str, Any]:
         return _evaluate_some_date_expectation(
             scenario,
             chapter,
@@ -149,7 +149,7 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
 
 def _evaluate_some_date_expectation(
     scenario: SomeDateGoldenScenario,
-    chapter: SplitChapterSnapshot,
+    chapter: ChapterSnapshot,
     *,
     contract: ChapterContract,
 ) -> dict[str, Any]:

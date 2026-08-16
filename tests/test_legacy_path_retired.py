@@ -8,8 +8,8 @@ from relationship_quest_chat.adapters.content.chapter_files import load_chapter_
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -115,7 +115,7 @@ def _wang_night_store_pass_snapshot():
     """PASS snapshot in the same runtime style as tests/test_cross_chapter_carryover.py."""
 
     contract = chapter_contract("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         "wang-night-store-pass",
         contract=contract,

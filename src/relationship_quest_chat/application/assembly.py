@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from relationship_quest_chat.application.catalog import CatalogService
 from relationship_quest_chat.application.chapter_close import ChapterClose
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.journey import JourneyService
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_handle import AppContext, RunHandle
@@ -13,7 +14,6 @@ from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_INLINE,
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.application.turn_intake import TurnIntake
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
@@ -45,7 +45,7 @@ def assemble_application(
         repository=repository,
         pipeline_factory=pipeline_factory,
         content_source=content_source,
-        runtime=SplitChapterRuntime(),
+        runtime=ChapterRuntime(),
         runs={},
         pending_assessments={},
         assessment_mode=assessment_mode,

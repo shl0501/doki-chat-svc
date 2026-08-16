@@ -4,7 +4,7 @@
 `params`로 늘리면 태스크 4의 PostgreSQL adapter가 같은 스위트를 그대로 통과해야 한다
 (`params=["memory", "postgres"]`).
 
-시나리오는 손으로 조립하지 않고 전부 실제 `SplitChapterRuntime` 산출 스냅샷이다
+시나리오는 손으로 조립하지 않고 전부 실제 `ChapterRuntime` 산출 스냅샷이다
 (`tests/test_split_serde.py`의 빌더 재사용) — in-memory adapter가 직렬형만 저장하므로
 이 스위트는 serde 왕복까지 함께 관통한다.
 
@@ -21,7 +21,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
@@ -284,7 +284,7 @@ def _created(
 
 def _commit(
     repository,
-    runtime: SplitChapterRuntime,
+    runtime: ChapterRuntime,
     run_id: str,
     snapshot,
     version: int,
@@ -363,7 +363,7 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
 def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     """Header SELECT must include opening_dialogue or PG load/list AttributeError."""
 
-    snapshot = SplitChapterRuntime().start(
+    snapshot = ChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
         **start_kwargs(),

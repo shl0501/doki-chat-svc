@@ -13,16 +13,16 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     LangfuseSplitPromptBinding,
     SplitPromptKind,
 )
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
+)
 from relationship_quest_chat.application.split_generation import (
     GeneratedAssessment,
     GeneratedDialogue,
     GeneratedFinalDialogue,
     R5SplitGenerationContext,
     SplitModelPipeline,
-)
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, CoreChapterTemplate
 from relationship_quest_chat.domain.chapter.proposal_router import (
@@ -145,7 +145,7 @@ class SplitChapterLiveEvaluationOutcome:
     turn_results: tuple[dict[str, Any], ...]
     transcript: dict[str, Any]
     summary: dict[str, Any]
-    terminal_snapshot: SplitChapterSnapshot
+    terminal_snapshot: ChapterSnapshot
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,7 +344,7 @@ class SplitChapterLiveEvaluationRunner:
         }
         run_config = self._run_config(request, scenario, persona, model_configs)
         started_at = _timestamp(datetime.now(UTC))
-        runtime = SplitChapterRuntime(relationship_rules=self._relationship_rules)
+        runtime = ChapterRuntime(relationship_rules=self._relationship_rules)
         chapter = self._start_chapter(runtime, request.run_id, scenario)
         router = self._router()
         meeting_context = self._meeting_context(scenario)
@@ -662,8 +662,8 @@ class SplitChapterLiveEvaluationRunner:
         )
 
     def _start_chapter(
-        self, runtime: SplitChapterRuntime, run_id: str, scenario: Any
-    ) -> SplitChapterSnapshot:
+        self, runtime: ChapterRuntime, run_id: str, scenario: Any
+    ) -> ChapterSnapshot:
         source = FileContentSource(self._project_root / "data")
         content = resolve_quest_chapter(
             source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
@@ -684,10 +684,10 @@ class SplitChapterLiveEvaluationRunner:
 
     def _resolve_beat_if_due(
         self,
-        runtime: SplitChapterRuntime,
-        chapter: SplitChapterSnapshot,
+        runtime: ChapterRuntime,
+        chapter: ChapterSnapshot,
         turn_no: int,
-    ) -> tuple[SplitChapterSnapshot, str | None, Any]:
+    ) -> tuple[ChapterSnapshot, str | None, Any]:
         return chapter, None, None
 
     def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
@@ -696,7 +696,7 @@ class SplitChapterLiveEvaluationRunner:
     def _assessment_barrier_before_dialogue(self, turn_no: int) -> bool:
         return False
 
-    def _evaluate(self, scenario: Any, chapter: SplitChapterSnapshot) -> dict[str, Any]:
+    def _evaluate(self, scenario: Any, chapter: ChapterSnapshot) -> dict[str, Any]:
         return _evaluate_split_expectation(scenario, chapter)
 
     def _call_budget(self, scenario: Any) -> SplitProviderCallBudget:
@@ -719,11 +719,11 @@ class SplitChapterLiveEvaluationRunner:
     def _drain_assessment(
         self,
         *,
-        runtime: SplitChapterRuntime,
-        chapter: SplitChapterSnapshot,
+        runtime: ChapterRuntime,
+        chapter: ChapterSnapshot,
         persona: Any,
         pending: _PendingAssessment,
-    ) -> tuple[SplitChapterSnapshot, GeneratedAssessment]:
+    ) -> tuple[ChapterSnapshot, GeneratedAssessment]:
         generated = self._assess_observed(persona=persona, pending=pending)
         return (
             runtime.submit_assessment(
@@ -986,7 +986,7 @@ class SplitChapterLiveEvaluationRunner:
         request: SplitChapterLiveEvaluationRequest,
         scenario: SplitGoldenScenario,
         trace_context: _TraceContext,
-        chapter: SplitChapterSnapshot,
+        chapter: ChapterSnapshot,
         terminal_turn_no: int,
         terminal_user_message: str,
         terminal_character_dialogue: str,
@@ -1216,7 +1216,7 @@ def _response_context(settlement: FinalSettlementDecision) -> str:
 
 def _evaluate_split_expectation(
     scenario: SplitGoldenScenario,
-    chapter: SplitChapterSnapshot,
+    chapter: ChapterSnapshot,
 ) -> dict[str, Any]:
     settlement = chapter.settlement
     if settlement is None:
@@ -1413,7 +1413,7 @@ def _turn_observation_input(
 
 
 def _review_transcript(
-    chapter: SplitChapterSnapshot,
+    chapter: ChapterSnapshot,
     *,
     scenario: SplitGoldenScenario,
 ) -> list[dict[str, Any]]:

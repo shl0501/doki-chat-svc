@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.collaborators import TurnRecovery
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
@@ -25,7 +26,6 @@ from relationship_quest_chat.application.run_support import (
     response_context,
 )
 from relationship_quest_chat.application.split_generation import SplitOutputInvalidAfterRepair
-from relationship_quest_chat.application.split_runtime import SplitRuntimeViolation
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus
@@ -136,7 +136,7 @@ class ChapterClose:
             # unconditionally before routing, so every turn up to this proposal is
             # already projected — `settle` needs nothing further drained here.
             snap = self._handle._runtime.settle(proposed)
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             # Both runtime steps run before either is written, so a violation in
             # `settle` leaves the run exactly as it was — no half-committed proposal.
             raise RuntimeUseCaseError(str(exc)) from exc
@@ -191,7 +191,7 @@ class ChapterClose:
             proposed = self._handle._runtime.begin_final_proposal(
                 before, user_message=message, evidence=evidence
             )
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
         rec.state_version = self._handle._repository.begin_final(
             rec.run_id,
@@ -292,7 +292,7 @@ class ChapterClose:
         before = rec.snapshot
         try:
             settled = self._handle._runtime.settle(before)
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
         rec.state_version = self._handle._repository.record_settlement(
             rec.run_id,
@@ -354,7 +354,7 @@ class ChapterClose:
                 snap = self._handle._runtime.complete(
                     snap, final_character_dialogue=generated_final.dialogue
                 )
-            except SplitRuntimeViolation as exc:
+            except ChapterRuntimeViolation as exc:
                 raise RuntimeUseCaseError(str(exc)) from exc
         else:
             # HOLD without a character act (no proposal was ever present) — this

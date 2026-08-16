@@ -22,11 +22,11 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
     some_date_contract,
@@ -233,7 +233,7 @@ def _run_chapter(
         finals=[_final_payload(final_act, final_dialogue)],
     )
     persona = _persona()
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
         contract=_CONTRACT,

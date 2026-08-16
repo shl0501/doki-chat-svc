@@ -46,3 +46,26 @@ def test_initial_snapshot_rejects_missing_state_when_entry_is_not_stranger() -> 
             contract=first_date_contract(assets=assets),
             assets=assets,
         )
+
+
+def test_chapter_snapshot_alias() -> None:
+    from relationship_quest_chat.domain.chapter.snapshot import (
+        ChapterSnapshot,
+        SplitChapterSnapshot,
+    )
+
+    assert SplitChapterSnapshot is ChapterSnapshot
+
+
+def test_chapter_runtime_alias() -> None:
+    from relationship_quest_chat.application.chapter_runtime import (
+        ChapterRuntime,
+        ChapterRuntimeViolation,
+    )
+    from relationship_quest_chat.application.split_runtime import (
+        SplitChapterRuntime,
+        SplitRuntimeViolation,
+    )
+
+    assert SplitChapterRuntime is ChapterRuntime
+    assert SplitRuntimeViolation is ChapterRuntimeViolation

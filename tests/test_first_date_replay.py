@@ -4,14 +4,14 @@ Scope and limits (per the task brief): this replay proves the split runtime's
 **structural** behavior for ch2 end to end without any live provider call —
 `router_for(TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST)` routes only the terminal
 utterance of every scenario to FINAL_PROPOSAL (every earlier turn, and every turn of the
-15-turn no-proposal scenario, stays NORMAL_CHAT); `SplitChapterRuntime.resolve_beat`
+15-turn no-proposal scenario, stays NORMAL_CHAT); `ChapterRuntime.resolve_beat`
 resolves `SHOW_BEGINS` to the Golden dataset's `expectedBeatVariant`/
-`expectedSelectedCandidateId`; and `SplitChapterRuntime.settle` reaches the expected
+`expectedSelectedCandidateId`; and `ChapterRuntime.settle` reaches the expected
 outcome for the two scenarios whose settlement does not depend on assessor-scored
 readiness (`first_date_before_show_hold_07`'s phase gate and
 `first_date_no_proposal_hold_09`'s 15-turn no-proposal HOLD). Every run starts from the
 scenario's own `initialRelationshipState` (ACQUAINTANCE 35/30/35/30), not a ch1 STRANGER
-default — `SplitChapterRuntime.start` now validates entry stage against
+default — `ChapterRuntime.start` now validates entry stage against
 `contract.entry_stage`, not the legacy `CoreChapterTemplate.bootstrap()`.
 
 What this replay explicitly does **not** reproduce: the relationship-readiness gate
@@ -35,12 +35,12 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
     BeatResolution,
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -112,8 +112,8 @@ def _beat_dialogue(variant: str, activity: ActivityCandidate) -> str:
 def _run_scenario(
     scenario: FirstDateGoldenScenario,
 ) -> tuple[
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+    ChapterRuntime,
+    ChapterSnapshot,
     dict[int, ProposalRoute],
     BeatResolution | None,
 ]:
@@ -130,7 +130,7 @@ def _run_scenario(
     behavior.
 
     The run starts from the scenario's own `initialRelationshipState` (ACQUAINTANCE
-    35/30/35/30, not ch1's STRANGER 10/10/10/5 default) — `SplitChapterRuntime.start`
+    35/30/35/30, not ch1's STRANGER 10/10/10/5 default) — `ChapterRuntime.start`
     validates it against `contract.entry_stage`, not the legacy `CoreChapterTemplate`.
 
     `TurnAssessment`s submitted here are empty except for the scenario's identified
@@ -140,7 +140,7 @@ def _run_scenario(
     `ImpactProposal`s are injected, so `assessed_through_turn` advances but the
     readiness-gate metrics stay at zero; see the module docstring.
     """
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         f"replay-{scenario.scenario_id}",
         contract=_CONTRACT,
@@ -331,10 +331,10 @@ def test_load_rejects_required_blockers_without_fail_blocker_code(
 
 
 # ---------------------------------------------------------------------------
-# Root-cause fix (coordinator review, fix round 1): `SplitChapterRuntime.start()` used to
+# Root-cause fix (coordinator review, fix round 1): `ChapterRuntime.start()` used to
 # validate entry stage against the legacy `CoreChapterTemplate.bootstrap()` (STRANGER)
 # regardless of `contract.entry_stage`, so passing the Golden's real ACQUAINTANCE
-# 35/30/35/30 initial state always raised `SplitRuntimeViolation` — every replayed
+# 35/30/35/30 initial state always raised `ChapterRuntimeViolation` — every replayed
 # scenario silently started from ch1's STRANGER 10/10/10/5 default instead. `start()` now
 # validates `initial_state` (when supplied) against `contract.entry_stage`.
 # ---------------------------------------------------------------------------
@@ -342,13 +342,13 @@ def test_load_rejects_required_blockers_without_fail_blocker_code(
 
 def test_scenario_replay_starts_from_the_golden_initial_relationship_state() -> None:
     """Every ch2 scenario declares `initialRelationshipState: ACQUAINTANCE
-    35/30/35/30` — this proves `SplitChapterRuntime.start(..., initial_state=...)`
+    35/30/35/30` — this proves `ChapterRuntime.start(..., initial_state=...)`
     actually accepts and uses it (not ch1's STRANGER 10/10/10/5 default) once entry
     validation reads `contract.entry_stage` instead of the legacy template's."""
     scenario = _SCENARIOS["first_date_select_and_confirm_pass_01"]
     assert scenario.initial_state.stage is Stage.ACQUAINTANCE
 
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         f"replay-{scenario.scenario_id}",
         contract=_CONTRACT,
@@ -507,7 +507,7 @@ def test_beat_boundary_turn_four_option_selected_is_included_in_selection_window
     is inclusive. C2's own beat tests only cover an interior turn (2, WITH_SELECTION) and
     a turn outside the window (5, ignored) — this closes the boundary gap by projecting
     `OPTION_SELECTED` exactly at turn 4 and proving it still resolves WITH_SELECTION."""
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         "replay-beat-boundary",
         contract=_CONTRACT,
@@ -554,7 +554,7 @@ def test_beat_resolution_ignores_new_option_selected_for_a_different_candidate()
     afterward must not change the already-pinned resolution — not merely re-calling
     `resolve_beat` unchanged (C2's own idempotency assertion), but the ledger itself
     gaining a later, contradicting record."""
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         "replay-beat-retro",
         contract=_CONTRACT,

@@ -8,12 +8,12 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
     split_repair_messages,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -636,7 +636,7 @@ def _validate_assessment_settlement_replay(
 ) -> None:
     """Rebuild terminal truth only from validated provider payloads and authored input."""
 
-    runtime = SplitChapterRuntime(relationship_rules=RelationshipRuleSet.bootstrap())
+    runtime = ChapterRuntime(relationship_rules=RelationshipRuleSet.bootstrap())
     chapter = runtime.start(
         f"execution-replay-{scenario.scenario_id}",
         initial_state=scenario.initial_state,

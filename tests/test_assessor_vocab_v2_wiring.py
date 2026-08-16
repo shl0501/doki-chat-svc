@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.split_contracts import (
     SplitOutputValidationError,
@@ -50,5 +50,5 @@ def test_default_validator_rejects_new_reason_code() -> None:
 
 
 def test_runtime_accepts_relationship_rules_injection() -> None:
-    runtime = SplitChapterRuntime(relationship_rules=RelationshipRuleSet.v2())
+    runtime = ChapterRuntime(relationship_rules=RelationshipRuleSet.v2())
     assert runtime is not None

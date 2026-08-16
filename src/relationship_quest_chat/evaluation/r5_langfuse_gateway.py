@@ -20,7 +20,7 @@ from typing import Any, NoReturn
 from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
     DEFAULT_SOME_DATE_PROMPT_LABEL,
 )
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
 from relationship_quest_chat.evaluation.cross_chapter_journey import (

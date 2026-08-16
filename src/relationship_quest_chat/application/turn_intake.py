@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import build_assessment_prompt_input
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.collaborators import ChapterSettlement
 from relationship_quest_chat.application.errors import (
     ChapterNotActive,
@@ -24,7 +25,6 @@ from relationship_quest_chat.application.run_support import (
     _stored_dialogue,
 )
 from relationship_quest_chat.application.split_generation import SplitOutputInvalidAfterRepair
-from relationship_quest_chat.application.split_runtime import SplitRuntimeViolation
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
@@ -227,7 +227,7 @@ class TurnIntake:
                 user_message=message,
                 character_dialogue=dialogue,
             )
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
         # The dialogue turn is committed from here on — an assessment failure below
         # must not roll this back.
@@ -272,7 +272,7 @@ class TurnIntake:
             snap = self._handle._runtime.submit_assessment(
                 snap, turn_no=turn_no, assessment=assessment
             )
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
         try:
             self._handle._repository.record_assessment(
@@ -413,7 +413,7 @@ class TurnIntake:
             snap = self._handle._runtime.submit_assessment(
                 snap, turn_no=pending.turn_no, assessment=generated_assessment.assessment
             )
-        except SplitRuntimeViolation as exc:
+        except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
         self._handle._repository.record_assessment(
             rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
@@ -434,7 +434,7 @@ class TurnIntake:
             settled_before = snap
             try:
                 snap = self._handle._runtime.settle(snap)
-            except SplitRuntimeViolation as exc:
+            except ChapterRuntimeViolation as exc:
                 raise RuntimeUseCaseError(str(exc)) from exc
             rec.state_version = self._handle._repository.record_settlement(
                 rec.run_id,

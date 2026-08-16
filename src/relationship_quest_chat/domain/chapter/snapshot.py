@@ -76,7 +76,7 @@ class BeatResolution:
 
 
 @dataclass(frozen=True, slots=True)
-class SplitChapterSnapshot:
+class ChapterSnapshot:
     run_id: str
     template: CoreChapterTemplate
     status: ChapterStatus
@@ -123,7 +123,7 @@ def initial_snapshot(
     template: CoreChapterTemplate | None = None,
     initial_state: RelationshipState | None = None,
     opening_dialogue: str | None = None,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     """Assemble an empty ACTIVE snapshot. Does not construct engines."""
 
     if not run_id.strip():
@@ -147,7 +147,7 @@ def initial_snapshot(
         raise ChapterSnapshotError("chapter entry stage does not match relationship state")
     else:
         state = initial_state
-    return SplitChapterSnapshot(
+    return ChapterSnapshot(
         run_id=run_id,
         template=chapter_template,
         status=ChapterStatus.ACTIVE,
@@ -164,9 +164,13 @@ def initial_snapshot(
     )
 
 
+# One-cycle alias (hex alignment C). New code imports `ChapterSnapshot`.
+SplitChapterSnapshot = ChapterSnapshot
+
 __all__ = [
     "AssessmentSubmission",
     "BeatResolution",
+    "ChapterSnapshot",
     "ChapterSnapshotError",
     "DialogueTurn",
     "FinalProposal",

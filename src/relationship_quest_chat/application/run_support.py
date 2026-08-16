@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import BadRequest
 from relationship_quest_chat.application.pipeline import (
     ASSESSOR_MODEL_CONFIG_VERSION,
@@ -11,7 +12,6 @@ from relationship_quest_chat.application.pipeline import (
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 )
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
@@ -119,7 +119,7 @@ class RunRecord:
     quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
-    snapshot: SplitChapterSnapshot
+    snapshot: ChapterSnapshot
     # Required (no default) so every construction site — app and test — states its
     # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
     # `pipeline=None` since they never reach `send_message`.
@@ -222,7 +222,7 @@ def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
     return (*rec.prior_archives, rec.pass_archive)
 
 
-def stored_dialogue(snapshot: SplitChapterSnapshot, turn_no: int) -> str | None:
+def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
     """The character line committed for `turn_no`, normal turn or terminal turn.
 
     The terminal turn is not in the snapshot's `dialogue_turns` — it is the proposal

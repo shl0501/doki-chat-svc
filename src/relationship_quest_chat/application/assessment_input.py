@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.run_support import history_from_turns
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     ChapterStatus,
@@ -15,7 +15,7 @@ from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
 
 
 def build_assessment_prompt_input(
-    snapshot: SplitChapterSnapshot,
+    snapshot: ChapterSnapshot,
     *,
     turn_no: int,
     meeting_context: MeetingContext | None,
@@ -49,7 +49,7 @@ def build_assessment_prompt_input(
 
 
 def pass_archive_of(
-    snapshot: SplitChapterSnapshot, quest_session_id: str
+    snapshot: ChapterSnapshot, quest_session_id: str
 ) -> ChapterDialogueArchive | None:
     """This run's own PASS archive, or None if it did not complete with PASS.
 

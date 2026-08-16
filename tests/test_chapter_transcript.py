@@ -5,9 +5,9 @@ from dataclasses import FrozenInstanceError, replace
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -51,8 +51,8 @@ def _completed_pass_snapshot(
     contract: ChapterContract,
     *,
     run_id: str,
-) -> SplitChapterSnapshot:
-    runtime = SplitChapterRuntime()
+) -> ChapterSnapshot:
+    runtime = ChapterRuntime()
     initial_state = RelationshipState(stage=contract.entry_stage)
     snapshot = runtime.start(
         run_id,

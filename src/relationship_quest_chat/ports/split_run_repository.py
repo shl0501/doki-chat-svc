@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
-from relationship_quest_chat.domain.chapter.snapshot import SplitChapterSnapshot
+from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     TextSegment,
@@ -88,7 +88,7 @@ class PersistedRun:
     state_version: int  # chapter_runs 낙관 잠금 카운터
     # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
     assessor_version: str
-    snapshot: SplitChapterSnapshot
+    snapshot: ChapterSnapshot
     content_revisions: Mapping[str, str] = field(default_factory=dict)
     content_pin_version: int = 1
     content_release_id: str | None = None
@@ -132,7 +132,7 @@ class SplitRunRepository(Protocol):
     """
 
     # --- 생성·조회 ---
-    def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None: ...
+    def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
     def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
     def list_playthroughs(
@@ -171,8 +171,8 @@ class SplitRunRepository(Protocol):
         self,
         job_id: str,
         *,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
@@ -205,8 +205,8 @@ class SplitRunRepository(Protocol):
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None,
         enqueue_assessment: bool,
     ) -> int: ...
@@ -215,24 +215,24 @@ class SplitRunRepository(Protocol):
         run_id: str,
         *,
         turn_no: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> None: ...
     def begin_final(
         self,
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int: ...
     def record_settlement(
         self,
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int: ...
     # 종단 턴의 `dialogue_turns` 행은 완료 차분이 쓰므로, 그 행의 멱등 키도 여기서 받는다
     # (`commit_turn`은 일반 턴 전용) — 재전송된 proposal이 저장된 정산 결과를 되받는 근거.
@@ -241,8 +241,8 @@ class SplitRunRepository(Protocol):
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None = None,
         complete_playthrough: bool = False,
     ) -> int: ...

@@ -68,7 +68,7 @@ class ChapterContract:
     # Which `ObjectiveActivity` (if any) this chapter's terminal action negotiates via
     # `ObjectiveEventLedger` (e.g. ch1's musical-outing proposal/accept pacing). `None`
     # means the chapter's terminal action (e.g. ch2's mutual-interest confirmation) has
-    # no activity-scoped objective to record — `SplitChapterRuntime.complete()` reads
+    # no activity-scoped objective to record — `ChapterRuntime.complete()` reads
     # this field instead of hardcoding `ObjectiveActivity.MUSICAL`. Defaulted so this
     # addition does not require updating pre-existing direct `ChapterContract(...)`
     # constructions.

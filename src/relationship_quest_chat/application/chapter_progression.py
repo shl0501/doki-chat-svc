@@ -9,7 +9,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.quest.models import QuestSpec, QuestSpecError
 
 if TYPE_CHECKING:
-    from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+    from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 
 
 class ChapterProgressionViolation(ValueError):
@@ -25,7 +25,7 @@ class ChapterProgressionStore:
 
     def record(
         self,
-        snapshot: SplitChapterSnapshot,
+        snapshot: ChapterSnapshot,
         quest_session_id: str,
         *,
         quest: QuestSpec,

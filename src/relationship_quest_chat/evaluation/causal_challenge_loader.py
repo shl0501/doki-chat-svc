@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -1646,7 +1646,7 @@ def validate_reference_settlement_oracles(
         _fail("reference settlement replay rules differ from the dataset pin")
     for scenario in snapshot.scenarios:
         contract = _contract_for(scenario.chapter_id, "reference settlement replay")
-        runtime = SplitChapterRuntime(relationship_rules=rules)
+        runtime = ChapterRuntime(relationship_rules=rules)
         chapter = runtime.start(
             f"reference-oracle-{scenario.scenario_id}",
             initial_state=scenario.initial_state,

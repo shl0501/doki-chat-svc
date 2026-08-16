@@ -9,7 +9,7 @@ import pytest
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from relationship_quest_chat.ports.split_run_repository import (
     GenerationInProgress,
@@ -52,7 +52,7 @@ def test_live_text_committed_lease_is_not_stolen_by_another_claim(repository) ->
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
-    after = SplitChapterRuntime().commit_dialogue(
+    after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
     )
     repository.project_generation_text(

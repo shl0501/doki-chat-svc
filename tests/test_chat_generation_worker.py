@@ -12,8 +12,8 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -626,10 +626,10 @@ def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:
     repository = _repository_with_job()
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
-    projection = SplitChapterRuntime().commit_dialogue(
+    projection = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
     )
-    concurrent = SplitChapterRuntime().commit_dialogue(
+    concurrent = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message="다른 입력", character_dialogue="다른 대사"
     )
     repository.commit_turn(
@@ -657,7 +657,7 @@ def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
     repository = _repository_with_job()
     stale = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
     before = repository.load_run("run_1")
-    after = SplitChapterRuntime().commit_dialogue(
+    after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=stale.user_text, character_dialogue="정식 대사."
     )
     repository.project_generation_text(
@@ -688,7 +688,7 @@ def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None
     repository = _repository_with_job()
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
     before = repository.load_run("run_1")
-    after = SplitChapterRuntime().commit_dialogue(
+    after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
     )
     committed = repository.project_generation_text(
@@ -906,7 +906,7 @@ def _seed_ch2_window(repository: InMemorySplitRunRepository, *, project_assessme
 
 
 def _project_ch2_window(repository: InMemorySplitRunRepository) -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snapshot = repository.load_run("run_1").snapshot
     for turn_no, (_, assessment) in enumerate(_ch2_window_steps(), start=1):
         assessed = runtime.submit_assessment(

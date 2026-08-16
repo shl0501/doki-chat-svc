@@ -22,10 +22,10 @@ from relationship_quest_chat.application.chapter_progression import (
     ChapterProgressionStore,
     ChapterProgressionViolation,
 )
-from relationship_quest_chat.application.split_runtime import (
+from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_WITH_SELECTION,
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -130,8 +130,8 @@ _PREREQUISITE_DIALOGUE = {
 
 @dataclass(frozen=True, slots=True)
 class _CreatedChapter:
-    runtime: SplitChapterRuntime
-    snapshot: SplitChapterSnapshot
+    runtime: ChapterRuntime
+    snapshot: ChapterSnapshot
     prior_archives: tuple[ChapterDialogueArchive, ...]
     relationship_profile: ChapterRelationshipProfileSpec
 
@@ -197,7 +197,7 @@ class _DeterministicQuestCards:
         ).resolve(_PROFILE_REVISIONS[chapter_id])
         profile.validate_for(persona=persona, contract=contract)
 
-        runtime = SplitChapterRuntime()
+        runtime = ChapterRuntime()
         snapshot = runtime.start(
             run_id,
             contract=contract,
@@ -209,7 +209,7 @@ class _DeterministicQuestCards:
 
     def record_pass(
         self,
-        snapshot: SplitChapterSnapshot,
+        snapshot: ChapterSnapshot,
     ) -> ChapterDialogueArchive:
         if self.active_run != snapshot.run_id:
             raise ChapterProgressionViolation("snapshot is not the selected active run")
@@ -220,7 +220,7 @@ class _DeterministicQuestCards:
         self.active_run = None
         return archive
 
-    def close_non_pass(self, snapshot: SplitChapterSnapshot) -> None:
+    def close_non_pass(self, snapshot: ChapterSnapshot) -> None:
         if self.active_run != snapshot.run_id:
             raise ChapterProgressionViolation("snapshot is not the selected active run")
         if (
@@ -235,8 +235,8 @@ class _DeterministicQuestCards:
 def _start(
     contract: ChapterContract,
     run_id: str,
-) -> tuple[SplitChapterRuntime, SplitChapterSnapshot]:
-    runtime = SplitChapterRuntime()
+) -> tuple[ChapterRuntime, ChapterSnapshot]:
+    runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
         contract=contract,
@@ -297,14 +297,14 @@ def _assessment_for_turn(
 
 
 def _commit_turns(
-    runtime: SplitChapterRuntime,
-    snapshot: SplitChapterSnapshot,
+    runtime: ChapterRuntime,
+    snapshot: ChapterSnapshot,
     *,
     turn_count: int,
     positive_count: int,
     disclose_prerequisite: bool,
     select_on_turn_four: bool = False,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     prerequisite_kind = snapshot.contract.gate_table.prerequisite_kind
     for turn_no in range(1, turn_count + 1):
         user_message = (
@@ -359,11 +359,11 @@ def _commit_turns(
 
 
 def _begin_terminal(
-    runtime: SplitChapterRuntime,
-    snapshot: SplitChapterSnapshot,
+    runtime: ChapterRuntime,
+    snapshot: ChapterSnapshot,
     *,
     user_message: str | None = None,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     message = user_message or _TERMINAL_MESSAGES[snapshot.contract.chapter_id]
     route = router_for(snapshot.contract.terminal_action).route(message)
     assert route.route is ProposalRoute.FINAL_PROPOSAL
@@ -376,10 +376,10 @@ def _begin_terminal(
 
 
 def _settle_and_complete(
-    runtime: SplitChapterRuntime,
-    snapshot: SplitChapterSnapshot,
+    runtime: ChapterRuntime,
+    snapshot: ChapterSnapshot,
     expected_outcome: ChapterOutcome,
-) -> SplitChapterSnapshot:
+) -> ChapterSnapshot:
     settled = runtime.settle(snapshot)
     assert settled.settlement is not None
     assert settled.settlement.outcome is expected_outcome

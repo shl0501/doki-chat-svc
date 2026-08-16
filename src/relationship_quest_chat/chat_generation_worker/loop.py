@@ -9,9 +9,9 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from relationship_quest_chat.application.split_runtime import (
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
@@ -38,7 +38,7 @@ def _spoken(text: str) -> str:
 
 
 def chapter_session_history(
-    snapshot: SplitChapterSnapshot, *, generated_text: str
+    snapshot: ChapterSnapshot, *, generated_text: str
 ) -> tuple[dict[str, str], ...]:
     """This chapter run's dialogue so far, excluding the new character line.
 
@@ -106,7 +106,7 @@ class GenerationWorker:
         self._backoff_base_seconds = backoff_base_seconds
         self._poll_seconds = poll_seconds
         self._sleep = sleep
-        self._runtime = SplitChapterRuntime()
+        self._runtime = ChapterRuntime()
         self._in_flight: set[asyncio.Task[None]] = set()
 
     def run_once(self) -> int:

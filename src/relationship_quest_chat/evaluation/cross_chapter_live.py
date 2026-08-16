@@ -10,8 +10,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -173,7 +173,7 @@ class CrossChapterLiveEvaluationOutcome:
 
 
 AttemptRuntimeFactory = Callable[[CrossChapterAttemptRequest], AttemptRuntime]
-ArchiveBuilder = Callable[[SplitChapterSnapshot, str], ChapterDialogueArchive]
+ArchiveBuilder = Callable[[ChapterSnapshot, str], ChapterDialogueArchive]
 
 
 class CrossChapterLiveEvaluationRunner:

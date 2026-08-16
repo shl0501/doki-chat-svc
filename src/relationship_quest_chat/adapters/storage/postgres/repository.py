@@ -42,7 +42,7 @@ from relationship_quest_chat.adapters.storage.split_serde import (
     snapshot_to_rows,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
-from relationship_quest_chat.domain.chapter.snapshot import SplitChapterSnapshot
+from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.run_pins import (
     PIN_SLOT_KINDS,
     RunPinContractError,
@@ -307,7 +307,7 @@ class PostgresSplitRunRepository:
 
     # -- 생성·조회 ---------------------------------------------------------
 
-    def create_run(self, new_run: NewRun, *, initial_snapshot: SplitChapterSnapshot) -> None:
+    def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise SplitRepositoryError("initial snapshot belongs to another run")
         if initial_snapshot.contract.chapter_id != new_run.chapter_id:
@@ -641,8 +641,8 @@ class PostgresSplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None,
         enqueue_assessment: bool,
     ) -> int:
@@ -681,8 +681,8 @@ class PostgresSplitRunRepository:
         run_id: str,
         *,
         turn_no: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> None:
         """assessment UPSERT + 이벤트 append + aggregate 갱신을 한 단위로.
 
@@ -774,8 +774,8 @@ class PostgresSplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int:
         """proposal 행 기록 + `ACTIVE → RESOLVING`."""
 
@@ -786,8 +786,8 @@ class PostgresSplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
     ) -> int:
         """정산 행 기록."""
 
@@ -798,8 +798,8 @@ class PostgresSplitRunRepository:
         run_id: str,
         *,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None = None,
         complete_playthrough: bool = False,
     ) -> int:
@@ -940,8 +940,8 @@ class PostgresSplitRunRepository:
         self,
         job_id: str,
         *,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
@@ -1662,8 +1662,8 @@ class PostgresSplitRunRepository:
         self,
         run_id: str,
         expected_state_version: int,
-        before: SplitChapterSnapshot,
-        after: SplitChapterSnapshot,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
         client_message_id: str | None = None,
         *,
         complete_playthrough: bool = False,
