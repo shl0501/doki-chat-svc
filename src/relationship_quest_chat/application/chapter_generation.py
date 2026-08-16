@@ -55,7 +55,7 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
-from relationship_quest_chat.ports.split_managed_prompt import (
+from relationship_quest_chat.ports.managed_prompt import (
     AssessmentManagedPromptVerifier,
     DialogueManagedPromptVerifier,
     FinalDialogueManagedPromptVerifier,

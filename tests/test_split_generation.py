@@ -958,3 +958,12 @@ def test_chapter_generation_aliases() -> None:
         == chapter_output_contracts.CHARACTER_DIALOGUE_SCHEMA_VERSION
         == "character-dialogue-v1"
     )
+
+
+def test_managed_prompt_port_alias() -> None:
+    from relationship_quest_chat.ports import managed_prompt, split_managed_prompt
+
+    assert (
+        split_managed_prompt.DialogueManagedPromptVerifier
+        is managed_prompt.DialogueManagedPromptVerifier
+    )
