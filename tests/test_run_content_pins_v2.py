@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -29,7 +29,7 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
         report = publish(data_dir=DATA, engine=pg_engine)
         source = PostgresContentSource(pg_engine)
         repository = PostgresChapterRunRepository(pg_engine, content_source=source)
-        store = PocRunStore(
+        store = RunStore(
             pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
             content_source=source,
             repository=repository,

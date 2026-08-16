@@ -50,7 +50,6 @@ CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared
 # which is also what keeps every pre-identity call site (tests, scripts) working
 # unchanged. Runs created before this task were stored under exactly this id.
 DEFAULT_LOCAL_USER_ID = "local-dev-user"
-DEFAULT_POC_USER_ID = DEFAULT_LOCAL_USER_ID  # one-cycle alias (hex alignment B)
 
 ASSESSMENT_MODE_INLINE = "inline"
 ASSESSMENT_MODE_ENQUEUE = "enqueue"
@@ -70,11 +69,6 @@ MODEL_CONFIGS: dict[str, str] = {
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
-
-# One-cycle aliases (hex alignment B). New code imports the names above.
-POC_WRITER_REGISTER = WRITER_REGISTER
-POC_ASSESSOR_VOCABULARY = ASSESSOR_VOCABULARY
-POC_MODEL_CONFIGS = MODEL_CONFIGS
 
 # Session-start greeting. This is application display text, not a content
 # revision — publish would reject an in-place edit of an issued asset.
@@ -506,7 +500,3 @@ _session_run_id = session_run_id
 _resolve_meeting_context = resolve_meeting_context
 _reaction = reaction
 _lineage_chain = lineage_chain
-
-# One-cycle aliases (hex alignment B).
-poc_response_context = response_context
-_poc_response_context = response_context

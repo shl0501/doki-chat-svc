@@ -15,13 +15,14 @@ from dataclasses import dataclass
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_generation import (
     SplitOutputInvalidAfterRepair,
 )
+from relationship_quest_chat.application.errors import GenerationFailure
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import (
@@ -273,10 +274,10 @@ def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
 # C1 fix-wave regression: the Gemini adapter raises `AuthorClientError` subclasses
 # (429/timeout/connection/5xx — see `adapters/llm/gemini_openai_compatible.py`) for
 # transport failures, distinct from `SplitOutputInvalidAfterRepair` (a validated-but-
-# invalid payload after one repair attempt). Before this fix, `PocRunStore` caught
+# invalid payload after one repair attempt). Before this fix, `RunStore` caught
 # only `SplitOutputInvalidAfterRepair` at all three generation call sites, so a
 # transport error propagated as a raw exception instead of the same
-# `PocGenerationFailure` compensation path. `ScriptedPipeline._consume` raises
+# `GenerationFailure` compensation path. `ScriptedPipeline._consume` raises
 # whatever `BaseException` instance is scripted, so these stand in for the client
 # call the real `ChapterModelPipeline` would have made.
 def dialogue_transport_failure() -> AuthorClientError:
@@ -296,7 +297,7 @@ def test_normal_turn_commits_generated_dialogue() -> None:
         dialogue_script=[StubDialogue("저도 그 생각 자주 해요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
 
     dto = store.send_message(run["runId"], "오늘 날씨가 참 좋네요.")
@@ -323,11 +324,11 @@ def test_dialogue_failure_leaves_state_unchanged() -> None:
         dialogue_script=[dialogue_stage_failure(), StubDialogue("다시 말씀해 주실래요?")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, "안녕하세요.")
     assert excinfo.value.stage == "DIALOGUE"
     assert excinfo.value.turn_unchanged is True
@@ -346,17 +347,17 @@ def test_dialogue_failure_leaves_state_unchanged() -> None:
 def test_dialogue_transport_error_leaves_state_unchanged_and_recovers_on_retry() -> None:
     """C1: a provider transport error (`AuthorClientError`) at the dialogue call
     site must get the exact same compensation as a repair-exhaustion failure —
-    nothing committed, `PocGenerationFailure(stage="DIALOGUE", turn_unchanged=True)`
+    nothing committed, `GenerationFailure(stage="DIALOGUE", turn_unchanged=True)`
     — and a resend must fully recover."""
     pipeline = ScriptedPipeline(
         dialogue_script=[dialogue_transport_failure(), StubDialogue("다시 말씀해 주실래요?")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, "안녕하세요.")
     assert excinfo.value.stage == "DIALOGUE"
     assert excinfo.value.turn_unchanged is True
@@ -385,11 +386,11 @@ def test_assessment_failure_then_retry_on_next_send() -> None:
             StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
         ],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, "첫 메시지입니다.")
     assert excinfo.value.stage == "ASSESSMENT"
     assert excinfo.value.turn_unchanged is False
@@ -430,11 +431,11 @@ def test_assessment_transport_error_then_retry_on_next_send() -> None:
             StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
         ],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, "첫 메시지입니다.")
     assert excinfo.value.stage == "ASSESSMENT"
     assert excinfo.value.turn_unchanged is False
@@ -485,7 +486,7 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
     수정 전에는 `ChapterRepositoryError`가 앱의 `(ValueError, RuntimeError)` 핸들러로 떨어져
     `turnUnchanged: true`인 400이 됐고(턴은 커밋돼 있으므로 거짓), pending 마커도 남지 않아
     그 턴의 assessment는 그대로 유실됐다. 지금은 provider 실패와 같은 복구다 —
-    `PocGenerationFailure(turn_unchanged=False)`(앱에서 502)와 다음 send에서의 재시도.
+    `GenerationFailure(turn_unchanged=False)`(앱에서 502)와 다음 send에서의 재시도.
     """
 
     pipeline = ScriptedPipeline(
@@ -500,13 +501,13 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
         ],
     )
     repository = _FlakyRecordRepository(InMemoryChapterRunRepository())
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     )
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, "첫 메시지입니다.")
     assert excinfo.value.stage == "ASSESSMENT_PERSISTENCE"
     # 앱의 502 매핑이 이 값을 그대로 싣는다 — 400 핸들러의 하드코딩된 true가 아니다.
@@ -547,14 +548,14 @@ def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
         StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST))
     )
     pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
     for n in range(1, turn_limit):
         store.send_message(run_id, f"메시지 {n}.")
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, f"메시지 {turn_limit}.")
     assert excinfo.value.stage == "ASSESSMENT"
 
@@ -598,14 +599,14 @@ def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
         StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST))
     )
     pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
 
     for n in range(1, turn_limit):
         store.send_message(run_id, f"메시지 {n}.")
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, f"메시지 {turn_limit}.")
     assert excinfo.value.stage == "ASSESSMENT"
     assert isinstance(excinfo.value.__cause__, AuthorClientError)
@@ -648,7 +649,7 @@ def test_prior_archives_flow_into_prompt_input() -> None:
             "FIRST_DATE_MUSICAL": pipeline_ch2,
         }
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     ch1 = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     for message in _CH1_PASS_MESSAGES:
@@ -681,7 +682,7 @@ def test_meeting_context_unspecified_defaults_to_chance_encounter() -> None:
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
 
     store.send_message(run["runId"], "안녕하세요.")
@@ -698,7 +699,7 @@ def test_meeting_context_explicit_value_maps_one_to_one() -> None:
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -716,7 +717,7 @@ def test_meeting_context_explicit_value_maps_one_to_one() -> None:
 def test_meeting_context_invalid_string_raises_at_create() -> None:
     """Behavior contract item #4: an unrecognized ch1 `meetingContext` string is
     rejected at `create` — before any pipeline call is made."""
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError):
         store.create(
@@ -743,7 +744,7 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
             "SOME_DATE_YAJANG": pipeline_ch3,
         }
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
     ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
@@ -785,7 +786,7 @@ def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
             StubAssessment(simple_assessment()),
         ],
     )
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
     seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
@@ -815,7 +816,7 @@ def test_ch2_beat_turn_without_selection_defaults_to_default_pick() -> None:
         dialogue_script=list(_CH2_BEAT_DIALOGUE_SCRIPT),
         assess_script=[StubAssessment(simple_assessment()) for _ in range(5)],
     )
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
     seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
@@ -863,7 +864,7 @@ def test_product_message_path_keeps_terminal_sounding_text_as_streamed_chat() ->
         dialogue_script=[StubDialogue("그 제안은 조금 더 이야기해 보고 싶어요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     sentences: list[str] = []
 
@@ -887,7 +888,7 @@ def test_one_click_finalize_authors_user_line_then_settles_and_replies() -> None
         user_final_script=[StubUserFinalMessage(generated_user_line)],
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
@@ -919,7 +920,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
         assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
@@ -952,13 +953,13 @@ def test_final_dialogue_failure_is_retryable() -> None:
             StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요."),
         ],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, _CH1_PASS_PROPOSAL)
     assert excinfo.value.stage == "FINAL_DIALOGUE"
     assert excinfo.value.turn_unchanged is False
@@ -998,13 +999,13 @@ def test_final_dialogue_transport_error_is_retryable() -> None:
             StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요."),
         ],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
 
-    with pytest.raises(PocGenerationFailure) as excinfo:
+    with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, _CH1_PASS_PROPOSAL)
     assert excinfo.value.stage == "FINAL_DIALOGUE"
     assert excinfo.value.turn_unchanged is False
@@ -1065,17 +1066,17 @@ def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDec
     [ObjectiveAct.ACCEPT_WITH_CONDITION, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
 )
 def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> None:
-    """`_poc_response_context("FIRST_MEETING_CAFE", ...)` must be byte-identical to
+    """`response_context("FIRST_MEETING_CAFE", ...)` must be byte-identical to
     `evaluation.split_chapter_live._response_context` — the evaluation module is
     imported here, in a test, only; `poc_api` runtime code must never import it."""
-    from relationship_quest_chat.adapters.http.service import _poc_response_context
+    from relationship_quest_chat.application.run_support import response_context
     from relationship_quest_chat.evaluation.split_chapter_live import (
         _response_context as ch1_evaluation_response_context,
     )
 
     settlement = _fake_settlement(act)
 
-    assert _poc_response_context(
+    assert response_context(
         "FIRST_MEETING_CAFE", settlement
     ) == ch1_evaluation_response_context(settlement)
 
@@ -1085,19 +1086,19 @@ def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> No
     [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
 )
 def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> None:
-    """`_poc_response_context("FIRST_DATE_MUSICAL", ...)` must be byte-identical to
+    """`response_context("FIRST_DATE_MUSICAL", ...)` must be byte-identical to
     ch2's own evaluation dict `_FIRST_DATE_RESPONSE_CONTEXTS`
     (`evaluation/first_date_chapter_live.py:61-73`), keyed ACCEPT/DEFER/DECLINE — not
     ch1's ACCEPT_WITH_CONDITION/DEFER/DECLINE dict, which has no ACCEPT entry even
     though ACCEPT is ch2's `pass_act` (`domain/chapter/contract.py:154`)."""
-    from relationship_quest_chat.adapters.http.service import _poc_response_context
+    from relationship_quest_chat.application.run_support import response_context
     from relationship_quest_chat.evaluation.first_date_chapter_live import (
         _FIRST_DATE_RESPONSE_CONTEXTS,
     )
 
     settlement = _fake_settlement(act)
 
-    assert _poc_response_context("FIRST_DATE_MUSICAL", settlement) == (
+    assert response_context("FIRST_DATE_MUSICAL", settlement) == (
         _FIRST_DATE_RESPONSE_CONTEXTS[act]
     )
 
@@ -1107,19 +1108,19 @@ def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> No
     [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
 )
 def test_response_context_matches_evaluation_source_ch3(act: ObjectiveAct) -> None:
-    """`_poc_response_context("SOME_DATE_YAJANG", ...)` must be byte-identical to
+    """`response_context("SOME_DATE_YAJANG", ...)` must be byte-identical to
     ch3's own evaluation dict `_SOME_DATE_RESPONSE_CONTEXTS`
     (`evaluation/some_date_chapter_live.py:53-65`) — ch3 does NOT share ch2's dict;
     it has its own genuine (differently worded) source, confirmed by reading both
     modules directly."""
-    from relationship_quest_chat.adapters.http.service import _poc_response_context
+    from relationship_quest_chat.application.run_support import response_context
     from relationship_quest_chat.evaluation.some_date_chapter_live import (
         _SOME_DATE_RESPONSE_CONTEXTS,
     )
 
     settlement = _fake_settlement(act)
 
-    assert _poc_response_context("SOME_DATE_YAJANG", settlement) == (
+    assert response_context("SOME_DATE_YAJANG", settlement) == (
         _SOME_DATE_RESPONSE_CONTEXTS[act]
     )
 
@@ -1129,7 +1130,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     the way to a PASS final proposal must resolve response context via ch2's own
     ACCEPT-keyed dict (ch1's dict has no ACCEPT entry), complete with the
     engine-pinned `ACCEPT` act, and build a PASS archive — end to end through
-    `PocRunStore`, not just the isolated parity check above."""
+    `RunStore`, not just the isolated parity check above."""
     affection_dialogue = "사실 저도 마음이 있었어요. 그런 얘기 잘 안 하는데."
     pipeline = ScriptedPipeline(
         dialogue_script=[
@@ -1161,7 +1162,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
         ],
         final_script=[StubDialogue("저도 그래요. 앞으로 더 자주 봐요.")],
     )
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
     )
     seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
@@ -1202,7 +1203,7 @@ def test_dialogue_prompt_input_carries_pipeline_factory_user_display_name() -> N
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
     )
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
@@ -1220,7 +1221,7 @@ def test_dialogue_prompt_input_user_display_name_is_none_when_factory_has_none()
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
 
     store.send_message(run["runId"], "안녕하세요.")
@@ -1234,7 +1235,7 @@ def test_final_prompt_input_carries_pipeline_factory_user_display_name() -> None
         assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
     )
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")

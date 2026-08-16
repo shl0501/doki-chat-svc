@@ -9,15 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 @pytest.fixture
-def store() -> PocRunStore:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+def store() -> RunStore:
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -28,7 +28,7 @@ def store() -> PocRunStore:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, store: PocRunStore) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch, store: RunStore) -> TestClient:
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setattr(app_module, "_store", store)
@@ -60,7 +60,7 @@ def test_message_accepts_without_waiting_for_generation(
 
 
 def test_message_retry_returns_ready_after_the_same_job_completes(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch a 202 that still says GENERATING after the job is READY."""
     first = client.post(
@@ -99,7 +99,7 @@ def test_message_retry_returns_ready_after_the_same_job_completes(
 
 
 def test_message_retry_returns_failed_after_the_same_job_fails(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch a 202 that hides FAILED behind a hardcoded GENERATING."""
     first = client.post(
@@ -149,7 +149,7 @@ def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
 
 
 def test_message_without_client_message_id_is_rejected(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch optional clientMessageId minting a job the caller cannot retry."""
     response = client.post(
@@ -163,7 +163,7 @@ def test_message_without_client_message_id_is_rejected(
 
 
 def test_message_with_blank_client_message_id_is_rejected(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     response = client.post(
         "/v1/runs/run_1/messages",
@@ -176,7 +176,7 @@ def test_message_with_blank_client_message_id_is_rejected(
 
 
 def test_event_stream_maps_accepted_pending_to_generating(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch accepted events that leak the worker PENDING token."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
@@ -209,7 +209,7 @@ def test_event_stream_maps_accepted_pending_to_generating(
 
 
 def test_event_stream_replays_after_last_event_id(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch reconnects that replay already acknowledged durable events."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
@@ -257,7 +257,7 @@ def test_event_stream_replays_after_last_event_id(
 def test_event_stream_waits_for_output_ready_persisted_after_subscription(
     client: TestClient,
     headers: dict[str, str],
-    store: PocRunStore,
+    store: RunStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Catch an SSE response closing after replay before its worker publishes output."""
@@ -301,7 +301,7 @@ def test_event_stream_waits_for_output_ready_persisted_after_subscription(
 
 
 def test_event_stream_replays_sentence_audio_and_video_before_ready(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch a stream that hides incremental presentation behind the terminal ready event."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
@@ -368,7 +368,7 @@ def test_finalize_is_rejected_until_turn_output_is_ready(
 
 
 def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pending(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch finalization crossing the TEXT_COMMITTED presentation boundary."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
@@ -399,7 +399,7 @@ def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pendin
 
 
 def test_message_is_rejected_while_text_is_committed_but_presentation_is_pending(
-    client: TestClient, headers: dict[str, str], store: PocRunStore
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch a second message slipping past an in-memory TEXT_COMMITTED job."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")

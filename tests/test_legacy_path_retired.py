@@ -6,7 +6,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
@@ -56,7 +56,7 @@ def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatc
     quest = parse_quest("han-seoyun-quest-v1", payload, digest)
     assert quest.binding_for("FIRST_MEETING_CAFE").chapter_revision is None
 
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     def fake_quest(_character_id: str):
         return quest, None
@@ -72,7 +72,7 @@ def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatc
 
 
 def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     created = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -101,7 +101,7 @@ def test_worker_pins_reject_empty_content_revisions():
 
 
 def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     source = FileContentSource(DATA)
     payload, digest = source.raw("quest", "han-seoyun-quest-v1")
     quest = parse_quest("han-seoyun-quest-v1", payload, digest)

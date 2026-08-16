@@ -2,7 +2,6 @@
 
 `RunStore` keeps the public method signatures that `tests/test_poc_*` and
 `adapters.http.app` already call. Bodies live in `application` use-case services.
-`PocRunStore` is a one-cycle alias (hex alignment B).
 """
 
 from __future__ import annotations
@@ -17,12 +16,6 @@ from relationship_quest_chat.adapters.storage.split_in_memory import (
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import (
-    AssessmentBarrierTimeout as PocFinalBarrierTimeout,
-)
-from relationship_quest_chat.application.errors import (
-    GenerationFailure as PocGenerationFailure,
-)
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -31,14 +24,12 @@ from relationship_quest_chat.application.run_support import (
     CHAPTER_LOCKED,
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     DEFAULT_LOCAL_USER_ID,
-    DEFAULT_POC_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     OPEN_STATUSES,
     PendingAssessment,
     RunRecord,
     _generation_pins,
     _model_config_pins,
-    _poc_response_context,
     opening_line_for,
 )
 from relationship_quest_chat.application.run_support import (
@@ -336,10 +327,6 @@ class RunStore:
         )
 
 
-# One-cycle alias (hex alignment B). New code imports `RunStore`.
-PocRunStore = RunStore
-
-
 __all__ = [
     "ASSESSMENT_MODE_ENQUEUE",
     "ASSESSMENT_MODE_INLINE",
@@ -347,19 +334,14 @@ __all__ = [
     "CHAPTER_LOCKED",
     "DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS",
     "DEFAULT_LOCAL_USER_ID",
-    "DEFAULT_POC_USER_ID",
     "FINAL_BARRIER_POLL_SECONDS",
     "OPEN_STATUSES",
     "PendingAssessment",
-    "PocFinalBarrierTimeout",
-    "PocGenerationFailure",
-    "PocRunStore",
     "RunRecord",
     "RunStore",
     "_generation_pins",
     "_history_from_turns",
     "_model_config_pins",
-    "_poc_response_context",
     "default_content_source",
     "opening_line_for",
 ]

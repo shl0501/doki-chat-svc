@@ -1,9 +1,9 @@
 """FastAPI route-contract tests for `adapters.http.app` — Task 5's app-layer wiring:
 `carryoverFromRunId` passthrough on `POST /v1/runs`, the new `GET
-/v1/carryover-options`, and the `PocGenerationFailure -> 502 GENERATION_FAILED`
+/v1/carryover-options`, and the `GenerationFailure -> 502 GENERATION_FAILED`
 mapping (replacing the interim 400 mapping from Task 4).
 
-Uses a stub store (not `PocRunStore`) so these tests exercise only the HTTP
+Uses a stub store (not `RunStore`) so these tests exercise only the HTTP
 contract — pipeline wiring itself is covered by `tests/test_poc_live_generation.py`.
 `tests/test_poc_app.py` separately pins the import-without-`GEMINI_API_KEY`
 constraint; this file does not repeat it.
@@ -17,15 +17,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import (
-    DEFAULT_POC_USER_ID,
-    PocGenerationFailure,
+from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
+from relationship_quest_chat.application.errors import (
+    BadRequest,
+    GenerationFailure,
+    ProviderUnconfigured,
 )
-from relationship_quest_chat.application.errors import BadRequest, ProviderUnconfigured
 
 
 class _StubStore:
-    """A `PocRunStore`-shaped double.
+    """A `RunStore`-shaped double.
 
     The `user_id`/`client_message_id` parameters mirror the store's own signatures
     (Task 6) — every handler now resolves `X-User-Id` and passes it down, so a double
@@ -46,7 +47,7 @@ class _StubStore:
         self.finalize_calls: list[tuple[str, str]] = []
         self.journey_calls: list[tuple[str, str]] = []
         self.session_calls: list[dict[str, Any]] = []
-        self.generation_failure: PocGenerationFailure | None = None
+        self.generation_failure: GenerationFailure | None = None
         self.provider_unconfigured: ProviderUnconfigured | None = None
 
     def create(
@@ -56,7 +57,7 @@ class _StubStore:
         chapter_id: str,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -71,12 +72,12 @@ class _StubStore:
             raise self.provider_unconfigured
         return {"runId": "run_stub"}
 
-    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
+    def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         self.user_ids.append(user_id)
         return {"runId": run_id}
 
     def carryover_options(
-        self, character_id: str, chapter_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+        self, character_id: str, chapter_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, Any]:
         self.carryover_calls.append((character_id, chapter_id))
         self.user_ids.append(user_id)
@@ -89,7 +90,7 @@ class _StubStore:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
     ) -> dict[str, Any]:
         self.send_message_calls.append((run_id, user_message))
@@ -103,7 +104,7 @@ class _StubStore:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
     ) -> dict[str, Any]:
         self.finalize_calls.append((run_id, client_action_id))

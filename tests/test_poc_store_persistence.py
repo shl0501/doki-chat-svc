@@ -1,4 +1,4 @@
-"""태스크 5 — `PocRunStore`가 `ChapterRunRepository` 위에서 재기동을 견딘다.
+"""태스크 5 — `RunStore`가 `ChapterRunRepository` 위에서 재기동을 견딘다.
 
 여기서 "재기동"은 **같은 backing repository 위에 store 객체를 새로 만드는 것**이다.
 프로세스를 실제로 죽이지 않고도 같은 결함 클래스를 잡는다 — 새 store는 이전 store의
@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.application.errors import GenerationFailure
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
@@ -113,12 +114,12 @@ def test_run_survives_store_restart(repository) -> None:
             ],
         )
     )
-    store1 = PocRunStore(pipeline_factory=factory, repository=repository)
+    store1 = RunStore(pipeline_factory=factory, repository=repository)
     created = store1.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     run_id = created["runId"]
     store1.send_message(run_id, "안녕하세요, 처음 뵙겠습니다.")
 
-    store2 = PocRunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
+    store2 = RunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
 
     dto = store2.get(run_id)
     assert dto["turn"]["used"] == 1
@@ -140,7 +141,7 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     """매 턴 store를 갈아끼워도 최종 settlement/digest가 단일 store 실행과 동일하다."""
 
     factory_a = ScriptedPipelineFactory(_ch1_pass_pipeline())
-    store_a = PocRunStore(pipeline_factory=factory_a, repository=repository)
+    store_a = RunStore(pipeline_factory=factory_a, repository=repository)
     run_a = store_a.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -151,14 +152,14 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     dto_a = store_a.send_message(run_a, _CH1_PROPOSAL)
 
     factory_b = ScriptedPipelineFactory(_ch1_pass_pipeline())
-    run_b = PocRunStore(pipeline_factory=factory_b, repository=repository).create(
+    run_b = RunStore(pipeline_factory=factory_b, repository=repository).create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
         meeting_context="ARRANGED_INTRODUCTION",
     )["runId"]
     for message in (*_CH1_PASS_MESSAGES, _CH1_PROPOSAL):
         # 매 메시지마다 재기동: 이 store는 직전 store의 캐시를 하나도 못 본다.
-        dto_b = PocRunStore(
+        dto_b = RunStore(
             pipeline_factory=factory_b, repository=repository
         ).send_message(run_b, message)
 
@@ -171,7 +172,7 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     assert settlement_b == settlement_a
     assert len(dto_b["settlement"]["digest"]) == 64
     # 재기동한 run의 digest는 저장된 값 그대로 다시 읽힌다.
-    reread = PocRunStore(pipeline_factory=factory_b, repository=repository).get(run_b)
+    reread = RunStore(pipeline_factory=factory_b, repository=repository).get(run_b)
     assert reread["settlement"] == dto_b["settlement"]
     assert dto_b["unlockedChapterId"] == dto_a["unlockedChapterId"]
     assert dto_b["messages"] == dto_a["messages"]
@@ -195,7 +196,7 @@ def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor
     pin이므로, 여기서 비어 있거나 다른 계보를 가리키면 나중에 조용히 틀린 행이 쌓인다.
     """
 
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
     )
@@ -220,8 +221,8 @@ def test_assessment_mode_rejects_unknown_and_accepts_enqueue() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
 
     with pytest.raises(ValueError, match="unknown assessment mode"):
-        PocRunStore(pipeline_factory=factory, assessment_mode="whatever")
-    store = PocRunStore(pipeline_factory=factory, assessment_mode="enqueue")
+        RunStore(pipeline_factory=factory, assessment_mode="whatever")
+    store = RunStore(pipeline_factory=factory, assessment_mode="enqueue")
     assert store is not None
 
 
@@ -238,7 +239,7 @@ def test_carryover_after_restart(repository) -> None:
             "FIRST_DATE_MUSICAL": ch2_pipeline,
         }
     )
-    store1 = PocRunStore(pipeline_factory=factory, repository=repository)
+    store1 = RunStore(pipeline_factory=factory, repository=repository)
     ch1_run_id = store1.create(
         character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
     )["runId"]
@@ -246,7 +247,7 @@ def test_carryover_after_restart(repository) -> None:
         store1.send_message(ch1_run_id, message)
     assert store1.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
 
-    store2 = PocRunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
+    store2 = RunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
 
     options = store2.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
     eligible = {option["runId"]: option for option in options["options"]}
@@ -291,7 +292,7 @@ def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> 
             "FIRST_DATE_MUSICAL": ScriptedPipeline(),
         }
     )
-    store = PocRunStore(pipeline_factory=factory, repository=repository)
+    store = RunStore(pipeline_factory=factory, repository=repository)
     ch1_run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
     )["runId"]
@@ -355,7 +356,7 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
     """
 
     flaky = _FlakySettlementRepository(repository)
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
         repository=flaky,
     )
@@ -380,7 +381,7 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["characterDialogue"] == _CH1_FINAL_LINE
     # 재기동한 프로세스가 읽어도 같은 완결 상태여야 한다(정산이 실제로 기록됐다는 증거).
-    reread = PocRunStore(
+    reread = RunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
         repository=repository,
     ).get(run_id)
@@ -413,7 +414,7 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
         ],
     )
     flaky = _FlakySettlementRepository(repository)
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
     )
     run_id = store.create(
@@ -442,7 +443,7 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
     assert dto["turn"]["used"] == turn_limit
     assert "characterDialogue" not in dto
 
-    reread = PocRunStore(
+    reread = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     ).get(run_id)
     assert reread["settlement"] == dto["settlement"]
@@ -480,7 +481,7 @@ def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
         assess_script=assess_script,
     )
     flaky = _FlakySettlementRepository(repository)
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
     )
     run_id = store.create(
@@ -488,7 +489,7 @@ def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
     )["runId"]
     for n in range(1, turn_limit):
         store.send_message(run_id, f"메시지 {n}.")
-    with pytest.raises(PocGenerationFailure):
+    with pytest.raises(GenerationFailure):
         store.send_message(run_id, f"메시지 {turn_limit}.")
 
     # 다음 메시지가 밀린 assessment를 재시도하고, 그 안의 정산 write가 실패한다.

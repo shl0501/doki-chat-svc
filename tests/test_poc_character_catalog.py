@@ -10,17 +10,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _store() -> PocRunStore:
+def _store() -> RunStore:
     """파일 콘텐츠 source 위의 store. provider client는 한 번도 만들지 않는다."""
 
-    return PocRunStore(
+    return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         content_source=FileContentSource(REPO / "data"),
     )
@@ -101,7 +101,7 @@ from relationship_quest_chat.ports.content_registry import (  # noqa: E402
 
 
 class _CatalogStubStore:
-    """라우트만 검증하는 `PocRunStore` 모양 더블."""
+    """라우트만 검증하는 `RunStore` 모양 더블."""
 
     def __init__(
         self,
@@ -183,7 +183,7 @@ def test_catalog_route_never_builds_provider_clients(monkeypatch) -> None:
     monkeypatch.setattr(
         app_module,
         "_store",
-        PocRunStore(
+        RunStore(
             pipeline_factory=lazy,
             content_source=FileContentSource(REPO / "data"),
         ),
@@ -212,7 +212,7 @@ def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
     실패해야 한다.
     """
 
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=_LazyPipelineFactory(PostgresContentSource(pg_content_clean)),
         content_source=PostgresContentSource(pg_content_clean),
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemoryChapterRunRepository,
 )
@@ -22,8 +22,8 @@ from tests.test_poc_store_persistence import (
 )
 
 
-def _store() -> PocRunStore:
-    return PocRunStore(
+def _store() -> RunStore:
+    return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=InMemoryChapterRunRepository(),
     )
@@ -94,7 +94,7 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
     from tests.content_contracts import chapter_contract
 
     turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(
             ScriptedPipeline(
                 dialogue_script=[StubDialogue(f"대사 {turn}.") for turn in range(turn_limit)],
@@ -139,7 +139,7 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
 
 
 def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
         repository=InMemoryChapterRunRepository(),
     )
@@ -190,7 +190,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
         ],
     )
     repository = InMemoryChapterRunRepository()
-    store = PocRunStore(pipeline_factory=factory, repository=repository)
+    store = RunStore(pipeline_factory=factory, repository=repository)
     ch1 = _run_ch1_pass(store)
     ch2, ch2_run_id = _run_ch2_pass(store, carryover_from_run_id=ch1["runId"])
     ch3, _ = _run_ch3_pass(store, carryover_from_run_id=ch2_run_id)

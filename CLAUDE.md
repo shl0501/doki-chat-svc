@@ -306,7 +306,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     구 패키지 `chat_worker`와 구 CLI `relationship-quest-chat-worker`는 같은 본문을
     가리키는 한 주기 별칭(hex 정렬 Phase B, 2026-08-16)
 - `src/relationship_quest_chat/adapters/http/service.py`
-  - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
+  - `RunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
   - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사

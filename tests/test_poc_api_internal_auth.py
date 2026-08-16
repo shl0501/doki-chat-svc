@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -135,7 +135,7 @@ def test_message_length_is_bounded_before_store_access(monkeypatch) -> None:
 
 
 def test_production_store_payload_omits_debug() -> None:
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         include_debug=False,
     )

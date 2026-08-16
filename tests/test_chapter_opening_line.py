@@ -1,4 +1,4 @@
-from relationship_quest_chat.adapters.http.service import PocRunStore, opening_line_for
+from relationship_quest_chat.adapters.http.service import RunStore, opening_line_for
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -10,8 +10,8 @@ def test_opening_line_without_a_module_uses_the_shared_greeting() -> None:
     assert opening_line_for("FIRST_MEETING_CAFE") == CHAPTER_OPENING_LINE
 
 
-def _store() -> PocRunStore:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+def _store() -> RunStore:
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     return store
 
 

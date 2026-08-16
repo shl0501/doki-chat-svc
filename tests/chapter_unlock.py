@@ -11,9 +11,9 @@ from __future__ import annotations
 import uuid
 
 from relationship_quest_chat.adapters.http.service import (
-    DEFAULT_POC_USER_ID,
-    PocRunStore,
+    DEFAULT_LOCAL_USER_ID,
     RunRecord,
+    RunStore,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from tests.test_poc_generation import make_pass_archive
@@ -29,11 +29,11 @@ _RESULTING_STAGE = {
 
 
 def seed_chapter_unlock(
-    store: PocRunStore,
+    store: RunStore,
     character_id: str,
     chapter_id: str,
     *,
-    user_id: str = DEFAULT_POC_USER_ID,
+    user_id: str = DEFAULT_LOCAL_USER_ID,
 ) -> None:
     """Make `create(chapter_id)` without carryover legal for this owner.
 

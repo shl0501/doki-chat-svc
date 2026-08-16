@@ -11,27 +11,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED, PocRunStore
+from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED, RunStore
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 def test_create_rejects_later_chapter_when_predecessors_are_not_cleared() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
         store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
 
 def test_create_rejects_chapter_two_without_a_cleared_chapter_one() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
         store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
 
 
 def test_create_allows_chapter_one_with_no_history() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
 
@@ -54,7 +54,7 @@ def test_create_joins_canonical_playthrough_once_unlocked() -> None:
 
 
 def test_http_create_rejects_locked_chapter(monkeypatch) -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     monkeypatch.setattr(app_module, "_store", store)
     client = TestClient(app_module.app)
 

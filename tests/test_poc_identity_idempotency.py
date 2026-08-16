@@ -2,7 +2,7 @@
 
 HTTP 경계부터 저장소까지 한 번에 지나가는 테스트다: `tests/test_poc_api_app.py`의 stub
 store는 헤더가 store까지 실제로 흘러가는지를 증명하지 못하므로, 여기서는 진짜
-`PocRunStore`를 `app._store`에 꽂고 `TestClient`로 호출한다. provider 호출은 여전히
+`RunStore`를 `app._store`에 꽂고 `TestClient`로 호출한다. provider 호출은 여전히
 없다(스크립트된 더블만).
 
 멱등 검증의 핵심은 "같은 `clientMessageId` 재요청이 **스크립트를 소비하지 않는다**"는
@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import DEFAULT_POC_USER_ID, PocRunStore
+from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID, RunStore
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
@@ -110,7 +110,7 @@ def repository(request):
 def _client(monkeypatch, repository, pipeline: ScriptedPipeline) -> TestClient:
     """`app._store`를 실제 store로 바꾼 `TestClient`."""
 
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     )
     monkeypatch.setattr(app_module, "_store", store)
@@ -263,11 +263,11 @@ def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> N
     client = _client(monkeypatch, repository, _one_turn_pipeline())
     run_id = client.post("/v1/runs", json=_CREATE_CH1).json()["runId"]
 
-    assert repository.load_run(run_id).user_id == DEFAULT_POC_USER_ID
+    assert repository.load_run(run_id).user_id == DEFAULT_LOCAL_USER_ID
     assert client.get(f"/v1/runs/{run_id}").status_code == 200
     assert (
         client.get(
-            f"/v1/runs/{run_id}", headers={"X-User-Id": DEFAULT_POC_USER_ID}
+            f"/v1/runs/{run_id}", headers={"X-User-Id": DEFAULT_LOCAL_USER_ID}
         ).status_code
         == 200
     )

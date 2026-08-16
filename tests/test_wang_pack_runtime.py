@@ -1,4 +1,4 @@
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.module_registry import (
@@ -16,7 +16,7 @@ from tests.test_poc_live_generation import (
 
 
 def test_wang_catalog_is_the_photo_pack() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     body = store.character_catalog("wang-dagyeong")
     assert [c["chapterId"] for c in body["chapters"]] == [
         "WANG_FIRST_MEETING_NIGHT_STORE",
@@ -30,7 +30,7 @@ def test_wang_catalog_is_the_photo_pack() -> None:
 
 
 def test_wang_session_opens_without_a_module() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     try:
         chapter_module("WANG_FIRST_MEETING_NIGHT_STORE")
         raise AssertionError("wang chapter must not be registered")
@@ -49,7 +49,7 @@ def test_wang_session_opens_without_a_module() -> None:
 
 
 def test_wang_cannot_start_han_seoyun_chapter_id() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     try:
         store.create(
             character_id="wang-dagyeong",
@@ -68,7 +68,7 @@ def test_wang_first_meeting_defaults_meeting_context_to_chance_encounter() -> No
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="wang-dagyeong",
         chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
@@ -87,7 +87,7 @@ def test_wang_first_meeting_keeps_explicit_arranged_introduction() -> None:
         dialogue_script=[StubDialogue("반가워요.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="wang-dagyeong",
         chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
@@ -108,7 +108,7 @@ def test_wang_later_chapters_drop_meeting_context() -> None:
         dialogue_script=[StubDialogue("사진 찍자.")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     seed_chapter_unlock(
         store,
         "wang-dagyeong",

@@ -31,7 +31,7 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.ports.author import RoleClients
@@ -209,7 +209,7 @@ _CH1_PASS_MESSAGES = (
 )
 
 
-def _run_ch1_pass(store: PocRunStore) -> dict:
+def _run_ch1_pass(store: RunStore) -> dict:
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
@@ -284,7 +284,7 @@ def _ch2_pass_assess_payloads() -> list[dict]:
     ]
 
 
-def _run_ch2_pass(store: PocRunStore, *, carryover_from_run_id: str) -> dict:
+def _run_ch2_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_DATE_MUSICAL",
@@ -348,7 +348,7 @@ def _ch3_pass_assess_payloads() -> list[dict]:
     ]
 
 
-def _run_ch3_pass(store: PocRunStore, *, carryover_from_run_id: str) -> dict:
+def _run_ch3_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
         character_id="han-seoyun",
         chapter_id="SOME_DATE_YAJANG",
@@ -382,7 +382,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
             _final("ACCEPT", "저도 좋아해요. 우리 이제 연인이에요."),
         ],
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     # --- Scenario 1: ch1 PASS -----------------------------------------
     ch1_dto = _run_ch1_pass(store)
@@ -486,7 +486,7 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
         assess_payloads=_ch2_pass_assess_payloads(),
         final_payloads=[_final("ACCEPT", "저도 그래요. 앞으로 더 자주 봐요.")],
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
     seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
@@ -527,7 +527,7 @@ def test_ch1_proposal_without_preference_disclosure_fails() -> None:
         assess_payloads=assess_payloads,
         final_payloads=[_final("DECLINE", "죄송하지만 그 제안은 아직 어려울 것 같아요.")],
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     store.send_message(run["runId"], "안녕하세요, 만나서 반가워요.")
@@ -561,7 +561,7 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
         assess_payloads=_ch1_pass_assess_payloads(),
         final_payloads=[_final("ACCEPT_WITH_CONDITION", "좋아요. 작품이랑 일정은 같이 정해요.")],
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
 
     dto = _run_ch1_pass(store)
     assert dto["settlement"]["outcome"] == "PASS"

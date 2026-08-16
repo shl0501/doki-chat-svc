@@ -15,7 +15,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -147,7 +147,7 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
     source = PostgresContentSource(engine)
     assert source.pointer("quest", FIXTURE_CHARACTER_ID) == FIXTURE_QUEST_REVISION
 
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=PipelineFactory(
             _FixedRoleClientFactory(_never_called_clients()), content_source=source
         ),

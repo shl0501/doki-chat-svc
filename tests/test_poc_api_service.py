@@ -1,6 +1,6 @@
 """POC API regression cover for the domain seams it reads through.
 
-`PocRunStore` reads `FinalSettlementMetrics` and the chapter contracts directly, but
+`RunStore` reads `FinalSettlementMetrics` and the chapter contracts directly, but
 had no test of its own: the ch3 merge renamed `musical_preference_disclosed` to
 `prerequisite_disclosed` and the settlement payload kept the old attribute, an
 `AttributeError` reachable in two API calls that the whole suite stayed green through.
@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.adapters.http.service import PocRunStore
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
@@ -34,7 +34,7 @@ def _settled_run() -> dict:
         assess_script=[StubAssessment(simple_assessment())],
         final_script=[StubDialogue("아직은 잘 모르겠어요. 조금만 더 이야기해 봐요.")],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -70,7 +70,7 @@ def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     """The DTO's `chapter.title`/`chapter.goalSummary` must be byte-identical to
     the pinned chapter definition display — a single catalog source."""
     pipeline = ScriptedPipeline()
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
     run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
 
@@ -88,7 +88,7 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         dialogue_script=[StubDialogue("여기 분위기 좋죠. 자주 오시나요?")],
         assess_script=[StubAssessment(simple_assessment())],
     )
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     chapter_id = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")).chapter_id
     seed_chapter_unlock(store, "han-seoyun", chapter_id)
     run = store.create(character_id="han-seoyun", chapter_id=chapter_id)
@@ -115,7 +115,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
         persona="HAN_PERSONA",
         personas_by_revision={"wang-dagyeong-r1": "WANG_PERSONA"},
     )
-    store = PocRunStore(pipeline_factory=factory)
+    store = RunStore(pipeline_factory=factory)
     han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     wang = store.create(
         character_id="wang-dagyeong", chapter_id="WANG_FIRST_MEETING_NIGHT_STORE"
@@ -137,7 +137,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
 
 
 def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
-    store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(KeyError, match="unknown characterId"):
         store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")

@@ -26,14 +26,14 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
-    DEFAULT_POC_USER_ID,
-    PocFinalBarrierTimeout,
-    PocRunStore,
+    DEFAULT_LOCAL_USER_ID,
+    RunStore,
 )
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
@@ -140,8 +140,8 @@ def _store(
     pipeline: TurnKeyedPipeline,
     *,
     final_barrier_timeout_seconds: float = 5.0,
-) -> PocRunStore:
-    return PocRunStore(
+) -> RunStore:
+    return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         content_source=getattr(repository, "content_source", None),
         repository=repository,
@@ -166,12 +166,12 @@ def _worker(
     )
 
 
-def _open_run(store: PocRunStore) -> str:
+def _open_run(store: RunStore) -> str:
     created = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
     return created["runId"]
 
 
-def _send_turns(store: PocRunStore, run_id: str, count: int) -> dict:
+def _send_turns(store: RunStore, run_id: str, count: int) -> dict:
     dto: dict = {}
     for user_message, _ in _TURNS[:count]:
         dto = store.send_message(run_id, user_message)
@@ -453,7 +453,7 @@ def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
     run_id = _open_run(store)
     _send_turns(store, run_id, 4)
 
-    with pytest.raises(PocFinalBarrierTimeout):
+    with pytest.raises(AssessmentBarrierTimeout):
         store.send_message(run_id, _PROPOSAL)
 
     stranded = store.get(run_id)
@@ -497,7 +497,7 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
         store.send_message(run_id, user_message)
 
     worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=16))
-    with pytest.raises(PocFinalBarrierTimeout):
+    with pytest.raises(AssessmentBarrierTimeout):
         store.send_message(run_id, turns[14][0])  # 15번째 턴 — 잡이 아직 안 돌았다
 
     stranded = store.get(run_id)
@@ -525,7 +525,7 @@ class _BarrierTimeoutStore:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
     ) -> dict:
         return {"runId": run_id, "generationJobId": "gen_1", "status": "GENERATING"}
@@ -607,7 +607,7 @@ def _ch2_pipeline() -> TurnKeyedPipeline:
 
 
 def _ch2_store(repository, pipeline, *, final_barrier_timeout_seconds: float):
-    return PocRunStore(
+    return RunStore(
         pipeline_factory=ScriptedPipelineFactory(
             by_chapter={"FIRST_DATE_MUSICAL": pipeline}
         ),
@@ -684,7 +684,7 @@ def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
     for message in _CH2_MESSAGES[:4]:
         store.send_message(run_id, message)
 
-    with pytest.raises(PocFinalBarrierTimeout) as raised:
+    with pytest.raises(AssessmentBarrierTimeout) as raised:
         store.send_message(run_id, _CH2_MESSAGES[4])
 
     assert raised.value.turn_unchanged is True
@@ -740,7 +740,7 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
         "FIRST_MEETING_CAFE": ch1_pipeline,
         "FIRST_DATE_MUSICAL": ch2_pipeline,
     }
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
         repository=repository,
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
@@ -905,7 +905,7 @@ def _persisted_run(
     )
     return PersistedRun(
         run_id=run_id,
-        user_id=DEFAULT_POC_USER_ID,
+        user_id=DEFAULT_LOCAL_USER_ID,
         quest_session_id="quest_pin_test",
         character_id=character_id,
         chapter_id=chapter_id,

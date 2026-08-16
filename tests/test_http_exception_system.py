@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.http_errors import HTTP_EXCEPTION_TABLE
-from relationship_quest_chat.adapters.http.service import DEFAULT_POC_USER_ID
+from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     BadRequest,
@@ -30,8 +30,8 @@ _FORBIDDEN_ROUTE_EXCEPTIONS = {
     "PermissionError",
     "RuntimeError",
     "GenerationInProgress",
-    "PocFinalBarrierTimeout",
-    "PocGenerationFailure",
+    "AssessmentBarrierTimeout",
+    "GenerationFailure",
     "ConcurrentRunUpdate",
     "ContentSourceError",
 }
@@ -44,7 +44,7 @@ class _RaisingStore:
     def create(self, **kwargs):
         raise self.exc
 
-    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID):
+    def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID):
         raise self.exc
 
     def accept_message(self, run_id: str, user_message: str, **kwargs):

@@ -1,6 +1,6 @@
 """`adapters.http.app` must not read the provider API key/`.env` at import time.
 
-`_store = PocRunStore(pipeline_factory=...)` is a module-level statement, so a
+`_store = RunStore(pipeline_factory=...)` is a module-level statement, so a
 factory that eagerly builds
 `PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source)`
 there would construct the factory at import time. `_LazyPipelineFactory` defers

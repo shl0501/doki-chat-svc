@@ -20,7 +20,7 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.http.service import (
-    PocRunStore,
+    RunStore,
     default_content_source,
 )
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
@@ -114,8 +114,8 @@ def dict_source_from_data() -> DictContentSource:
     return DictContentSource(definitions, pointers)
 
 
-def _store(factory: ScriptedPipelineFactory, source: DictContentSource) -> PocRunStore:
-    return PocRunStore(pipeline_factory=factory, content_source=source)
+def _store(factory: ScriptedPipelineFactory, source: DictContentSource) -> RunStore:
+    return RunStore(pipeline_factory=factory, content_source=source)
 
 
 def test_default_content_source_reads_git_data_tree() -> None:
@@ -417,7 +417,7 @@ def _forbid_file_content(monkeypatch) -> None:
 
     다섯 개 module-level `load_chapter_assets` 참조와 세 `Local*Registry.resolve`만
     막으면 실제 최고 확률 회귀는 여전히 통과한다 — `content_source=` 인자가 빠지거나
-    `RQC_DATABASE_URL` 배선이 바뀌어 `PocRunStore`가 `default_content_source()`(=
+    `RQC_DATABASE_URL` 배선이 바뀌어 `RunStore`가 `default_content_source()`(=
     `FileContentSource`)로 조용히 폴백하는 경로다. 이 폴백은 위 8개 seam 중 어느 것도
     거치지 않고 `FileContentSource.raw`/`list_pointers`/`pointer`가 공유하는
     `file_source._load_json`으로 직접 디스크를 연다. 그래서 그 함수도 함께 막아야
@@ -479,7 +479,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     factory = PipelineFactory(
         EnvRoleClientFactory(source), content_source=source
     )
-    store = PocRunStore(pipeline_factory=factory, content_source=source)
+    store = RunStore(pipeline_factory=factory, content_source=source)
 
     run = store.create(
         character_id="han-seoyun",
@@ -506,7 +506,7 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
 
     이 테스트는 `FIRST_DATE_MUSICAL`로 run을 만들어 그 seam을 실제로 건넌다. beat
     트리거나 정산은 이 seam과 무관하므로 `create()` 한 번으로 범위를 좁혔다 —
-    `PocRunStore.create()`가 `module.contract_factory(assets=assets)`를 호출하는
+    `RunStore.create()`가 `module.contract_factory(assets=assets)`를 호출하는
     순간 계약 빌더 seam을 통과하고, 결과 계약의 `starting_relationship_canon`이
     (파일이 아니라) 주입된 `assets`에서 왔는지를 직접 비교해 증명한다.
     """

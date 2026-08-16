@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import PocRunStore, RunRecord
+from relationship_quest_chat.adapters.http.service import RunRecord, RunStore
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
 from tests.test_poc_generation import make_pass_archive
 from tests.test_poc_live_generation import (
@@ -64,11 +64,11 @@ def _ch1_pass_pipeline() -> ScriptedPipeline:
     )
 
 
-def _store_for_ch1_pass() -> PocRunStore:
-    return PocRunStore(pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()))
+def _store_for_ch1_pass() -> RunStore:
+    return RunStore(pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()))
 
 
-def _pass_ch1_run(store: PocRunStore) -> dict:
+def _pass_ch1_run(store: RunStore) -> dict:
     run = store.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
@@ -252,7 +252,7 @@ def test_carryover_requirements_come_from_the_quest_sequence() -> None:
     source = source.with_definition(
         "quest", "fixture-han-seoyun-quest-ch2-first", trimmed, digest
     ).with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-ch2-first")
-    store = PocRunStore(
+    store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
         content_source=source,
     )
