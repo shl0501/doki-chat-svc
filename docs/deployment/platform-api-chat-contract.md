@@ -55,6 +55,10 @@ finalize의 `clientActionId` 역시 logical retry 동안 같은 값을 써야 �
 발급하면 중복 provider call이나 충돌을 만들 수 있다. run ownership 위반은 존재 여부를 노출하지 않는
 오류로 취급한다.
 
+`POST /messages`와 `POST /finalize`의 `ttsClientId`(optional)는 앱이 스트리밍 게이트웨이에 연 음성 채널
+id다. Platform은 검증 없이 pass-through 한다(그대로 전달). chat-svc가 tts-svc에 넘겨 캐릭터 대사가 그
+채널로 문장 단위로 발송되고, SSE `audio.audioRef`는 URL이 아니라 `tts:<idempotencyKey>` 수락 표시다.
+
 ## SSE proxy
 
 SSE proxy는 GET /v1/runs/{runId}/events에 붙는다. `POST /messages`는 JSON 202만 반환하며

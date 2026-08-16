@@ -343,7 +343,8 @@ can close a chapter.
 ```json
 {
   "userMessage": "안녕하세요. 오늘 이야기 나눌 수 있어서 반가워요.",
-  "clientMessageId": "message-retry-key-01"
+  "clientMessageId": "message-retry-key-01",
+  "ttsClientId": "cl_ab12cd"
 }
 ```
 
@@ -351,6 +352,12 @@ can close a chapter.
 reuse it for every retry of the same turn. Missing, null, or blank values are HTTP `422` with FastAPI
 `{"detail":[...]}`; no generation job is created. The response is always `202 Accepted`; it never waits for
 LLM, TTS, or media output and never returns dialogue.
+
+`ttsClientId` is optional: the app's voice-channel id on the streaming gateway, 1–128 characters after trim.
+chat-svc does not interpret it; the generation worker forwards it to tts-svc as `clientId` and speaks each
+committed sentence on that channel in order. A blank string is `422` (same rule as `clientMessageId`); omit the
+field or send `null` for a caption-only turn (every `audioRef` is then `null`). A retry of the same
+`clientMessageId` keeps the first accepted `ttsClientId` and ignores a different value.
 
 ```json
 { "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
@@ -372,13 +379,18 @@ Executes the one-click terminal action. chat-svc generates the final user messag
 state, calculates deterministic settlement, then generates the final character dialogue.
 
 ```json
-{ "clientActionId": "finalize-retry-key-01" }
+{ "clientActionId": "finalize-retry-key-01", "ttsClientId": "cl_ab12cd" }
 ```
 
 `clientActionId` is required and 1–128 characters; it is the retry/idempotency key. `/finalize` is synchronous
 and returns the Turn result DTO with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`. Long
 Platform timeouts apply to `POST /finalize` and `GET /events`, not to `POST /messages` (that call returns 202
 quickly).
+
+`ttsClientId` follows the same optional rule as on `POST /messages`. When present and the final character line
+is newly committed, chat-svc speaks that line sentence by sentence on the channel, best-effort, after the
+completion is written; the result never changes the response, and a replayed `clientActionId` does not speak
+again.
 
 Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
@@ -401,8 +413,10 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
   the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
   transcript. Failed generate retries leave no `sentence` events. TTS may start earlier as
   each sentence is accepted in memory.
-- `audio`: TTS result for one sentence (`seq`, `segmentId`, `audioRef`). `audioRef` may be `null`
-  after a text fallback. Sentences may complete out of order; clients reorder by `seq`.
+- `audio`: TTS dispatch result for one sentence (`seq`, `segmentId`, `audioRef`). `audioRef` is the opaque
+  marker `tts:<idempotencyKey>` when the sentence was accepted for the app's voice channel — it is not a URL
+  and not fetchable; the audio itself arrives through the streaming gateway. `audioRef` is `null` for a
+  caption-only fallback (no `ttsClientId`, tts-svc failure, or not dispatched). It means accepted, not played.
 - `video`: media result for the turn (`videoRef`, `presetRef`). Starts from the committed full
   text and does not wait for every audio segment. A null `videoRef` uses `presetRef`.
 - `output_ready`: ordered `segments` and exactly one aligned `audioRefs` item per segment. A `null` audio reference
@@ -410,7 +424,9 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
   rendering is unavailable, `videoRef` is `null` and `presetRef` supplies the static-preset fallback.
 - `failed`: stable worker failure code, retryability, and a user-safe message.
 
-`audioRef` and `videoRef` are opaque asset references; this contract does not fix a URL scheme or CDN.
+`videoRef` is an opaque asset reference; this contract does not fix a URL scheme or CDN. `audioRef` is opaque
+too, but in voice-channel mode it identifies an accepted utterance (`tts:<idempotencyKey>`) rather than an asset —
+clients only distinguish `null` (caption-only) from non-null (audio is coming through the channel).
 Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
 
 The stream stays open through incremental `sentence` / `audio` / `video` events and closes only
