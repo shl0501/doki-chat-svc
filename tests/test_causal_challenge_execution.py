@@ -57,7 +57,7 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import model_pipeline, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASET_DIRECTORY = PROJECT_ROOT / "data" / "evaluation" / "character-chat-causal-challenge-v1.0.0"
@@ -885,6 +885,19 @@ def test_generator_pipeline_preflight_rejects_wrong_pipeline_before_provider_cal
             if mutation == "r5_context"
             else arm.r5_generation_context
         ),
+        # Pin to the dataset's own frozen vocabulary rather than whatever the live
+        # content pointer currently serves as its default — "the exact pinned
+        # pipeline" means pinned to `challenge_snapshot.manifest`, not to whichever
+        # revision happens to be ACTIVE right now. The real CLI factory
+        # (`evaluation/cli.py` `_run_causal_challenge` pipeline_factory) does not pin
+        # the vocabulary yet — see
+        # `docs/evaluations/assessor-vocab-13-promotion-20260816.md` §5 (re-pin 사이클);
+        # this fixture pins to the manifest so the preflight guard itself stays covered.
+        prompt_compiler=split_compiler(
+            "han-seoyun",
+            scenario.chapter_id,
+            assessor_vocabulary=challenge_snapshot.manifest.assessor_vocabulary,
+        ),
     )
 
     with pytest.raises(ValueError, match=match):
@@ -926,6 +939,19 @@ def test_generator_pipeline_preflight_accepts_the_exact_pinned_pipeline(
         contract=first_meeting_contract(assets=assets),
         assets=assets,
         r5_context=arm.r5_generation_context,
+        # Pin to the dataset's own frozen vocabulary rather than whatever the live
+        # content pointer currently serves as its default — "the exact pinned
+        # pipeline" means pinned to `challenge_snapshot.manifest`, not to whichever
+        # revision happens to be ACTIVE right now. The real CLI factory
+        # (`evaluation/cli.py` `_run_causal_challenge` pipeline_factory) does not pin
+        # the vocabulary yet — see
+        # `docs/evaluations/assessor-vocab-13-promotion-20260816.md` §5 (re-pin 사이클);
+        # this fixture pins to the manifest so the preflight guard itself stays covered.
+        prompt_compiler=split_compiler(
+            "han-seoyun",
+            scenario.chapter_id,
+            assessor_vocabulary=challenge_snapshot.manifest.assessor_vocabulary,
+        ),
     )
 
     execution_module._validate_generator_pipeline(

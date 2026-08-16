@@ -197,6 +197,11 @@ NEXT_DATE_CONFIRMED:MUSICAL
 - dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
 - impact evidence는 현재 사용자 발화의 정확한 부분문자열이어야 한다.
 - topic evidence는 현재 캐릭터 대사의 정확한 부분문자열이어야 한다.
+- 서빙 어휘(2026-08-16 승격): 발행 번들 6개가 `assessorVocabulary: v3` +
+  `relationshipRuleSetVersion: relationship-rules-v2`(13코드, `RelationshipRuleSet.v2()`) +
+  `*-turn-assessor-r5-v2`를 pin한다. run이 pin한 번들의 규칙표로 validator와 엔진을
+  고르므로(`RelationshipRuleSet.for_version`, `ChapterModelPipeline.relationship_rules`,
+  `submit_assessment(relationship_rules=)`), 승격 이전 run은 8코드(rules-v1) 그대로다.
 
 ### 4.3 Final dialogue
 
@@ -242,6 +247,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     빌더는 평가·역사 경로용으로만 남으며 **서빙 SSOT가 아니다**
 - `src/relationship_quest_chat/domain/chapter/definitions.py`,
   `data/chapter_definitions/`, `data/split_prompt_bundles/`
+  (현행 6개: `first-meeting-generic-r5-v4`, `first-date-musical-r5-v3`,
+  `some-date-yajang-r5-v3`, `wang-first-meeting-night-store-r2`,
+  `wang-first-date-photo-booth-r2`, `wang-some-date-pojang-r2` — quest
+  `han-seoyun-quest-v3`, `wang-dagyeong-quest-v4`가 pin)
   - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
     **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
     `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
@@ -335,7 +344,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 1733 passed, 158 skipped (pg marker는 RQC_DATABASE_URL 없이 skip)
+# 1778 passed, 158 skipped (pg marker는 RQC_DATABASE_URL 없이 skip)
 
 uv run ruff check .
 # All checks passed
@@ -696,6 +705,14 @@ mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundarie
 19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
     제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
     들이면 그 `exclude`를 지운다.
+20. **번들 `assessorVocabulary`와 규칙표 번호는 어긋난다.** `"v2"` = `relationship-rules-v1`
+    (8코드), `"v3"` = `relationship-rules-v2`(13코드). 파서가 짝을 강제한다
+    (`RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY`). 규칙표를 고르는 유일한 입력은 pin
+    문자열이며, 진행 중 run의 장부는 규칙 버전 혼합을 거절하므로 프로세스 전역 기본값을
+    바꾸는 방식으로 어휘를 올리지 않는다. 평가 CLI(`_split_compiler_for`)는
+    pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
+    live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
+    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다.
 
 ## 10. 작업 규칙
 

@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.content.resolvers import (
     resolve_persona_v5,
     resolve_relationship_profile,
@@ -34,6 +35,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -130,6 +132,12 @@ class PipelineFactory:
             bundle=prompt_bundle,
             chapter_definition=chapter_definition,
         )
+        # 이 run의 validator와(런타임에 넘겨질) 엔진 규칙표는 pin한 번들의
+        # relationshipRuleSetVersion 하나에서 나온다. 기본값(v1)에 맡기면 13코드 번들이
+        # 8코드 validator와 조용히 짝지어진다.
+        assessment_validator = TurnAssessmentValidator(
+            RelationshipRuleSet.for_version(prompt_bundle.assessment.relationship_rule_set_version)
+        )
         return ChapterModelPipeline(
             dialogue_client=clients.dialogue,
             assessor_client=clients.assessor,
@@ -137,6 +145,7 @@ class PipelineFactory:
             contract=contract,
             assets=assets,
             prompt_compiler=compiler,
+            assessment_validator=assessment_validator,
             r5_context=R5SplitGenerationContext(
                 persona=persona,
                 relationship_profile=profile,

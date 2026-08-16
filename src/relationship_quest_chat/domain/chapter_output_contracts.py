@@ -269,6 +269,12 @@ class TurnAssessmentValidator:
 
         return self._relationship_rules.version
 
+    @property
+    def relationship_rules(self) -> RelationshipRuleSet:
+        """The immutable rule set this validator checks impacts against."""
+
+        return self._relationship_rules
+
     def validate(
         self,
         payload: object,

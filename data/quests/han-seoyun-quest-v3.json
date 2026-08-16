@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "han-seoyun-quest-v3",
+  "characterId": "han-seoyun",
+  "display": {
+    "name": "한서윤",
+    "tagline": "뮤지컬을 좋아하는 북 디자이너",
+    "order": 1
+  },
+  "personaRevision": "han-seoyun-musical-r5",
+  "chapters": [
+    {
+      "chapterId": "FIRST_MEETING_CAFE",
+      "chapterRevision": "first-meeting-cafe-han-musical-v2",
+      "profileRevision": "han-seoyun-first-meeting-r1"
+    },
+    {
+      "chapterId": "FIRST_DATE_MUSICAL",
+      "chapterRevision": "first-date-musical-v2",
+      "profileRevision": "han-seoyun-first-date-r1"
+    },
+    {
+      "chapterId": "SOME_DATE_YAJANG",
+      "chapterRevision": "some-date-yajang-v2",
+      "profileRevision": "han-seoyun-some-date-r1"
+    }
+  ]
+}

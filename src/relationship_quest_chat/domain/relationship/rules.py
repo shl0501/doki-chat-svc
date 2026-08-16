@@ -170,3 +170,20 @@ class RelationshipRuleSet:
                 ),
             ),
         )
+
+    @classmethod
+    def for_version(cls, version: str) -> RelationshipRuleSet:
+        """Resolve a *published* rule-set pin to its immutable rule set.
+
+        The input is the string a split prompt bundle carries in
+        `assessment.relationshipRuleSetVersion` and a run stores in its assessor
+        generation pin (`validator_rule_set_version`) — `relationship-rules-v1|v2`.
+        The rule sets' own `version` strings (`core-relationship-rules-v*`) are
+        deliberately NOT accepted here: pins and bundles are the only callers, and a
+        second spelling would let a caller bypass the bundle pairing check.
+        """
+        if version == "relationship-rules-v1":
+            return cls.bootstrap()
+        if version == "relationship-rules-v2":
+            return cls.v2()
+        raise RelationshipRuleViolation(f"unknown relationship rule set version: {version!r}")

@@ -72,8 +72,8 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
     """`data/quests/`가 생긴 뒤에는 pointer가 실제 두 캐릭터를 가리킨다(설계 §7.2-4c)."""
 
     assert source.list_pointers("quest") == (
-        ("han-seoyun", "han-seoyun-quest-v2"),
-        ("wang-dagyeong", "wang-dagyeong-quest-v3"),
+        ("han-seoyun", "han-seoyun-quest-v3"),
+        ("wang-dagyeong", "wang-dagyeong-quest-v4"),
     )
 
 

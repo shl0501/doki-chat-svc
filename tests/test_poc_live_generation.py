@@ -41,6 +41,7 @@ from relationship_quest_chat.domain.relationship.models import (
     Magnitude,
     RelationshipAxis,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,
@@ -83,7 +84,11 @@ class ScriptedPipeline:
         assess_script: list[object] | None = None,
         final_script: list[object] | None = None,
         user_final_script: list[object] | None = None,
+        relationship_rules: RelationshipRuleSet | None = None,
     ) -> None:
+        # 실 파이프라인처럼 "이 run의 규칙표"를 노출한다. 기본은 v1 — 기존 스크립트가
+        # 쓰는 8코드 그대로.
+        self.relationship_rules = relationship_rules or RelationshipRuleSet.bootstrap()
         self._dialogue_script = list(dialogue_script or [])
         self._assess_script = list(assess_script or [])
         self._final_script = list(final_script or [])

@@ -140,13 +140,13 @@ def test_create_pins_every_resolved_content_revision() -> None:
 
     persisted = store._repository.load_run(run["runId"])
     assert dict(persisted.content_revisions) == {
-        "quest": "han-seoyun-quest-v2",
+        "quest": "han-seoyun-quest-v3",
         "persona": "han-seoyun-musical-r5",
         "relationship_profile": "han-seoyun-first-date-r1",
-        "chapter_definition": "first-date-musical-v1",
+        "chapter_definition": "first-date-musical-v2",
         "chapter_asset": "first-date-musical-context-v1",
         "scene_activity": "musical-v1",
-        "split_prompt_bundle": "first-date-musical-r5-v2",
+        "split_prompt_bundle": "first-date-musical-r5-v3",
     }
     assert persisted.content_pin_version == 1
     assert persisted.content_release_id is None

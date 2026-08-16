@@ -38,6 +38,7 @@ from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, Wor
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ConflictingAssessment,
@@ -95,7 +96,11 @@ class TurnKeyedPipeline:
         assessments: dict[str, object] | None = None,
         final_dialogue: str = _FINAL_LINE,
         assess_error: BaseException | None = None,
+        relationship_rules: RelationshipRuleSet | None = None,
     ) -> None:
+        # 실 파이프라인처럼 "이 run의 규칙표"를 노출한다. 기본은 v1 — 기존 스크립트가
+        # 쓰는 8코드 그대로.
+        self.relationship_rules = relationship_rules or RelationshipRuleSet.bootstrap()
         self._dialogue = dialogue or {user: line for user, line in _TURNS}
         self._assessments = assessments or _default_assessments()
         self._final_dialogue = final_dialogue

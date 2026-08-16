@@ -50,6 +50,7 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitCompiledPrompt,
     SplitPromptCompiler,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     StructuredAuthorCompletion,
@@ -334,6 +335,14 @@ class ChapterModelPipeline:
     @property
     def assessment_rule_set_version(self) -> str:
         return self._assessment_validator.relationship_rule_set_version
+
+    @property
+    def relationship_rules(self) -> RelationshipRuleSet:
+        """The rule set this run's assessments are validated with — and, because the
+        runtime is handed the same object, projected with. Single source: the pinned
+        bundle's `relationshipRuleSetVersion` (see `PipelineFactory.make`)."""
+
+        return self._assessment_validator.relationship_rules
 
     def generate_dialogue(
         self,

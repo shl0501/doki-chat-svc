@@ -184,9 +184,9 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
 @pytest.mark.parametrize(
     ("chapter_id", "expected_assessor"),
     [
-        ("FIRST_MEETING_CAFE", "first-meeting-turn-assessor-r5-v1"),
-        ("FIRST_DATE_MUSICAL", "first-date-turn-assessor-r5-v1"),
-        ("SOME_DATE_YAJANG", "some-date-turn-assessor-r5-v1"),
+        ("FIRST_MEETING_CAFE", "first-meeting-turn-assessor-r5-v2"),
+        ("FIRST_DATE_MUSICAL", "first-date-turn-assessor-r5-v2"),
+        ("SOME_DATE_YAJANG", "some-date-turn-assessor-r5-v2"),
     ],
 )
 def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor) -> None:

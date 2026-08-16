@@ -82,7 +82,7 @@ def test_fresh_head_stamps_the_latest_revision(fresh_database) -> None:
 
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0007_canonical_playthrough"
+    assert stamped == "0010_opening_dialogue"
 
 
 def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(

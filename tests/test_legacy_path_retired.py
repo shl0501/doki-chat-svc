@@ -80,7 +80,7 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
         user_id="user_pinless",
     )
     loaded = store._handle._repository.load_run(created["runId"], user_id="user_pinless")
-    assert loaded.content_revisions.get("quest") == "han-seoyun-quest-v2"
+    assert loaded.content_revisions.get("quest") == "han-seoyun-quest-v3"
     pinless = replace(loaded, content_revisions={})
     with pytest.raises(RuntimeUseCaseError, match="content pin"):
         store._handle.rehydrate(pinless)
