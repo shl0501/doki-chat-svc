@@ -110,8 +110,8 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
     assert "emotion" in text and "not sent" in text
 
 
-def test_outbound_alias_is_the_same_class() -> None:
-    from relationship_quest_chat.adapters.internal.tts import HttpTtsClient as Alias
-    from relationship_quest_chat.adapters.outbound.tts import HttpTtsClient as Canonical
+def test_internal_alias_package_is_gone() -> None:
+    import importlib.util
 
-    assert Canonical is Alias
+    assert importlib.util.find_spec("relationship_quest_chat.adapters.internal") is None
+    assert importlib.util.find_spec("relationship_quest_chat.adapters.outbound.tts") is not None

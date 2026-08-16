@@ -78,8 +78,7 @@ def test_domain_imports_ports_only_from_content_resolvers() -> None:
         assert leaked == set(), path
 
 
-# `internal` is the one-cycle alias package of `outbound` (hex B); both stay driven.
-DRIVEN_ADAPTERS = ("storage", "llm", "content", "outbound", "internal")
+DRIVEN_ADAPTERS = ("storage", "llm", "content", "outbound")
 
 
 def test_driven_adapters_do_not_import_http_adapter() -> None:
@@ -201,7 +200,7 @@ def test_domain_has_no_file_backed_local_registries() -> None:
 
 def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
-    for name in ("http", "storage", "llm", "content", "outbound", "internal"):
+    for name in ("http", "storage", "llm", "content", "outbound"):
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {n for n in imported if n.startswith("relationship_quest_chat.evaluation")}
     assert leaked == set()
