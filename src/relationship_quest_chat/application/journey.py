@@ -20,7 +20,7 @@ from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
-    DEFAULT_POC_USER_ID,
+    DEFAULT_LOCAL_USER_ID,
     OPEN_STATUSES,
     RunRecord,
     _axes,
@@ -58,7 +58,7 @@ class JourneyService:
         carryover_from_run_id: str | None = None,
         playthrough_id: str | None = None,
         run_id: str | None = None,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         quest, content_release_id = self._handle.quest_with_release(character_id)
         binding = self._handle.binding(quest, chapter_id)
@@ -236,7 +236,7 @@ class JourneyService:
         self,
         character_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         """Return the server-authoritative card state for one user and character.
 
@@ -342,7 +342,7 @@ class JourneyService:
         character_id: str,
         chapter_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
@@ -498,7 +498,7 @@ class JourneyService:
         chapter_id: str,
         from_run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
         # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
         # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
@@ -567,7 +567,7 @@ class JourneyService:
         character_id: str,
         chapter_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         """List which of ``user_id``'s runs' quest sessions could carry over into
         ``chapter_id``.

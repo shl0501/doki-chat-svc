@@ -1,7 +1,8 @@
-"""POC chapter runs — HTTP-facing delegation shell over application services.
+"""Chapter runs — HTTP-facing delegation shell over application services.
 
-`PocRunStore` keeps the public method signatures that `tests/test_poc_*` and
+`RunStore` keeps the public method signatures that `tests/test_poc_*` and
 `adapters.http.app` already call. Bodies live in `application` use-case services.
+`PocRunStore` is a one-cycle alias (hex alignment B).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from relationship_quest_chat.application.run_support import (
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
+    DEFAULT_LOCAL_USER_ID,
     DEFAULT_POC_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     OPEN_STATUSES,
@@ -61,7 +63,7 @@ def default_content_source() -> ContentDefinitionSource:
     return FileContentSource(_REPO_ROOT / "data")
 
 
-class PocRunStore:
+class RunStore:
     """Chapter runs over the `SplitRunRepository` port.
 
     Runtime transition → port method (the port docstring's write partition):
@@ -103,8 +105,8 @@ class PocRunStore:
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
-                "PocRunStore requires a pipeline_factory — the synthetic dialogue/"
-                "assessment path is removed; inject a real PocPipelineFactory "
+                "RunStore requires a pipeline_factory — the synthetic dialogue/"
+                "assessment path is removed; inject a real PipelineFactory "
                 "(or a test double shaped like one)"
             )
         # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
@@ -185,7 +187,7 @@ class PocRunStore:
         carryover_from_run_id: str | None = None,
         playthrough_id: str | None = None,
         run_id: str | None = None,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         return self._journey.create(
             character_id=character_id,
@@ -201,7 +203,7 @@ class PocRunStore:
         self,
         character_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         return self._journey.character_journey(character_id, user_id=user_id)
 
@@ -210,7 +212,7 @@ class PocRunStore:
         character_id: str,
         chapter_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
@@ -229,7 +231,7 @@ class PocRunStore:
         character_id: str,
         chapter_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         return self._journey.carryover_options(
             character_id, chapter_id, user_id=user_id
@@ -254,7 +256,7 @@ class PocRunStore:
     ) -> dict[str, Any]:
         return self._journey.playthrough_runs(playthrough_id, user_id=user_id)
 
-    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
+    def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         return self._query.get(run_id, user_id=user_id)
 
     def accept_message(
@@ -262,7 +264,7 @@ class PocRunStore:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
     ) -> dict[str, Any]:
         return self._turns.accept_message(
@@ -273,7 +275,7 @@ class PocRunStore:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         after_event_id: int = 0,
     ) -> tuple[TurnOutputEvent, ...]:
         return self._query.generation_events(
@@ -284,7 +286,7 @@ class PocRunStore:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ):
         return self._query.latest_generation_job(run_id, user_id=user_id)
 
@@ -292,7 +294,7 @@ class PocRunStore:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
     ) -> dict[str, Any]:
         return self._close.finalize(
@@ -304,7 +306,7 @@ class PocRunStore:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
         on_sentence: Callable[[str], None] | None = None,
         allow_terminal_route: bool = True,
@@ -327,11 +329,15 @@ class PocRunStore:
         chapter_id: str,
         from_run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ):
         return self._journey._resolve_carryover(
             character_id, chapter_id, from_run_id, user_id=user_id
         )
+
+
+# One-cycle alias (hex alignment B). New code imports `RunStore`.
+PocRunStore = RunStore
 
 
 __all__ = [
@@ -340,6 +346,7 @@ __all__ = [
     "CARRYOVER_LINEAGE_OPEN",
     "CHAPTER_LOCKED",
     "DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS",
+    "DEFAULT_LOCAL_USER_ID",
     "DEFAULT_POC_USER_ID",
     "FINAL_BARRIER_POLL_SECONDS",
     "OPEN_STATUSES",
@@ -348,6 +355,7 @@ __all__ = [
     "PocGenerationFailure",
     "PocRunStore",
     "RunRecord",
+    "RunStore",
     "_generation_pins",
     "_history_from_turns",
     "_model_config_pins",

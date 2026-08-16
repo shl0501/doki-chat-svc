@@ -1,4 +1,4 @@
-"""FastAPI entry for Frontend Pipeline POC.
+"""FastAPI entry for the chat-svc HTTP adapter.
 
 Run:
   uv run uvicorn relationship_quest_chat.adapters.http.app:app --port 8010
@@ -41,8 +41,8 @@ from relationship_quest_chat.adapters.http.http_errors import (
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
-    DEFAULT_POC_USER_ID,
-    PocRunStore,
+    DEFAULT_LOCAL_USER_ID,
+    RunStore,
     default_content_source,
 )
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
@@ -78,7 +78,7 @@ def _cors_origins() -> list[str]:
 
 
 app = FastAPI(
-    title="Relationship Quest POC API",
+    title="Relationship Quest Chat API",
     version="0.1.0",
     openapi_tags=[
         {"name": "Health", "description": "서비스 및 의존성 준비 상태 확인"},
@@ -104,7 +104,7 @@ class _LazyPipelineFactory:
     `EnvRoleClientFactory.clients_for` (§9.6) — until the store's first actual use.
 
     `import relationship_quest_chat.adapters.http.app` must not touch the environment
-    (global POC constraint); a plain `PocRunStore(pipeline_factory=
+    (global import-purity constraint); a plain `RunStore(pipeline_factory=
     PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source))`
     at module scope would build the real factory eagerly at import time, which is
     what this class avoids. This module (`app.py`) is the app assembly;
@@ -135,7 +135,7 @@ class _LazyPipelineFactory:
         return self._ensure().make(**kwargs)
 
 
-def _build_default_store() -> PocRunStore:
+def _build_default_store() -> RunStore:
     """The module-global store's factory. Deliberately a function (not an inline
     module-level statement) so the *construction* of the default store — and the
     lazy factory it's wired with — is a named, re-callable unit. `_LazyPipelineFactory`
@@ -167,8 +167,8 @@ def _build_default_store() -> PocRunStore:
         repository = PostgresSplitRunRepository(engine, content_source=content_source)
     else:
         content_source = default_content_source()
-        repository = None  # PocRunStore가 같은 source로 in-memory 저장소를 만든다
-    return PocRunStore(
+        repository = None  # RunStore가 같은 source로 in-memory 저장소를 만든다
+    return RunStore(
         pipeline_factory=_LazyPipelineFactory(content_source),
         content_source=content_source,
         repository=repository,
@@ -266,7 +266,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
             request.state.user_id = (
                 request.headers.get("X-User-Id")
                 or os.getenv("RQC_LOCAL_USER_ID")
-                or DEFAULT_POC_USER_ID
+                or DEFAULT_LOCAL_USER_ID
             ).strip()
         else:
             return _error(
@@ -281,7 +281,7 @@ def _resolve_user(x_user_id: str | None) -> str:
     """Resolve identity at the API boundary without storing auth sessions here.
 
     `trusted-header` is for a gateway that authenticates the browser, strips any
-    client-supplied identity header, and injects `X-User-Id`. Local POC mode remains
+    client-supplied identity header, and injects `X-User-Id`. Local mode remains
     explicit and isolated from production deployments.
     """
 
@@ -297,7 +297,7 @@ def _resolve_user(x_user_id: str | None) -> str:
             )
         return user_id
     if mode == "local":
-        return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_POC_USER_ID).strip()
+        return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_LOCAL_USER_ID).strip()
     raise http_exception(
         500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}"
     )

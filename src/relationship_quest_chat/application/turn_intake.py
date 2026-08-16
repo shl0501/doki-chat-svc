@@ -15,7 +15,7 @@ from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
-    DEFAULT_POC_USER_ID,
+    DEFAULT_LOCAL_USER_ID,
     PendingAssessment,
     RunRecord,
     _axes,
@@ -52,7 +52,7 @@ class TurnIntake:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist one turn-generation request without waiting for provider output."""
@@ -78,7 +78,7 @@ class TurnIntake:
         run_id: str,
         user_message: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
         on_sentence: Callable[[str], None] | None = None,
         allow_terminal_route: bool = True,

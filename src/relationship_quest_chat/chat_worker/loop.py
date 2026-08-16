@@ -417,7 +417,7 @@ class AssessmentWorker:
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
 
-        `PocRunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가
+        `RunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가
         없는 워커 버전이다 — store 쪽은 캐시와 계보 전용 레코드까지 함께 봐야 해서 그대로
         재사용할 수 없다. 공유하는 것은 실제 계산인 `pass_archive_of`(전사에서 아카이브를
         투영하는 함수)다.

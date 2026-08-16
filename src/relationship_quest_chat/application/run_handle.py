@@ -13,7 +13,7 @@ from relationship_quest_chat.application.errors import (
 )
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
-    DEFAULT_POC_USER_ID,
+    DEFAULT_LOCAL_USER_ID,
     PendingAssessment,
     RunRecord,
     archive_digest,
@@ -106,13 +106,13 @@ class RunHandle:
     def _pipelines(self) -> dict[tuple[Any, ...], SplitModelPipeline]:
         return self._ctx.pipelines
 
-    def require(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord:
+    def require(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> RunRecord:
         rec = self.record(run_id, user_id=user_id)
         if rec is None:
             raise RunNotFound(run_id)
         return rec
 
-    def record(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> RunRecord | None:
+    def record(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> RunRecord | None:
         """This run's process-local handle, refreshed from the repository.
 
         Every request re-reads the run, so a store that never saw it (a restart, a
@@ -229,7 +229,7 @@ class RunHandle:
         )
 
     def records_for(
-        self, character_id: str, *, user_id: str = DEFAULT_POC_USER_ID
+        self, character_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, RunRecord]:
         """Every known run of one character **owned by `user_id`**, repository first.
 

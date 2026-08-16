@@ -17,12 +17,12 @@ from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
-    DEFAULT_POC_USER_ID,
+    DEFAULT_LOCAL_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     RunRecord,
     _axes,
     _history_from_turns,
-    _poc_response_context,
+    response_context,
 )
 from relationship_quest_chat.application.split_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.split_runtime import SplitRuntimeViolation
@@ -55,7 +55,7 @@ class ChapterClose:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
     ) -> dict[str, Any]:
         """Execute the chapter's terminal action as one explicit, idempotent command.
@@ -333,7 +333,7 @@ class ChapterClose:
                 user_proposal=snap.final_proposal.user_message,
                 outcome=snap.settlement.outcome,
                 required_character_act=snap.settlement.required_character_act,
-                response_context=_poc_response_context(
+                response_context=response_context(
                     snap.contract.chapter_id,
                     snap.settlement,
                     rec.chapter_content,

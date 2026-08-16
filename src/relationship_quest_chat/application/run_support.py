@@ -44,31 +44,37 @@ CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 # 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
 CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
 
-# The owner a request is attributed to when it carries no identity. The POC has no
+# The owner a request is attributed to when it carries no identity. Local mode has no
 # gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
 # to this fixed local user and every store entry point defaults its `user_id` to it —
 # which is also what keeps every pre-identity call site (tests, scripts) working
 # unchanged. Runs created before this task were stored under exactly this id.
-DEFAULT_POC_USER_ID = "local-dev-user"
+DEFAULT_LOCAL_USER_ID = "local-dev-user"
+DEFAULT_POC_USER_ID = DEFAULT_LOCAL_USER_ID  # one-cycle alias (hex alignment B)
 
 ASSESSMENT_MODE_INLINE = "inline"
 ASSESSMENT_MODE_ENQUEUE = "enqueue"
 
-# The POC's fixed r5 wire: `PipelineFactory` compiles every prompt with
+# The serving r5 wire: `PipelineFactory` compiles every prompt with
 # `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
 # The two knobs are handed to the compiler's own version resolver below rather than
 # re-typing the resulting names here — a run's stored pin cannot drift from the wire
 # that actually compiled its prompts.
-POC_WRITER_REGISTER = "v2"
-POC_ASSESSOR_VOCABULARY = "v2"
+WRITER_REGISTER = "v2"
+ASSESSOR_VOCABULARY = "v2"
 
 # quest-v1 compatibility defaults. quest-v2 takes all three revisions from its pinned
 # split prompt bundle.
-POC_MODEL_CONFIGS: dict[str, str] = {
+MODEL_CONFIGS: dict[str, str] = {
     "dialogue": DIALOGUE_MODEL_CONFIG_VERSION,
     "assessor": ASSESSOR_MODEL_CONFIG_VERSION,
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
+
+# One-cycle aliases (hex alignment B). New code imports the names above.
+POC_WRITER_REGISTER = WRITER_REGISTER
+POC_ASSESSOR_VOCABULARY = ASSESSOR_VOCABULARY
+POC_MODEL_CONFIGS = MODEL_CONFIGS
 
 # Session-start greeting. This is application display text, not a content
 # revision — publish would reject an in-place edit of an issued asset.
@@ -126,7 +132,7 @@ class RunRecord:
     # handed a cached record the repository would have hidden. Defaulted (rather than
     # required) for the same backward-compatibility reason the store's `user_id`
     # parameters are: a hand-built bookkeeping record belongs to the local user.
-    user_id: str = DEFAULT_POC_USER_ID
+    user_id: str = DEFAULT_LOCAL_USER_ID
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
     # completed, and — once this run itself completes with PASS — its own archive.
@@ -252,8 +258,8 @@ def prompt_version_pins(
     """The three prompt versions this run's generation will actually compile with.
 
     Resolved through the compiler's own version resolver from the chapter's dialogue
-    policy id plus the POC's two fixed knobs, so the stored pin cannot name a wire the
-    POC does not run. The `hash` key the port allows is deliberately absent: compile-time
+    policy id plus the two fixed wire knobs, so the stored pin cannot name a wire the
+    service does not run. The `hash` key the port allows is deliberately absent: compile-time
     prompt hashes are observability work this task does not do.
     """
 
@@ -267,17 +273,17 @@ def prompt_version_pins(
     return {
         "dialogue": {
             "version": _r5_prompt_version_for(
-                policy_id, kind="dialogue", writer_register=POC_WRITER_REGISTER
+                policy_id, kind="dialogue", writer_register=WRITER_REGISTER
             )
         },
         "assessor": {
             "version": _r5_prompt_version_for(
-                policy_id, kind="assessment", vocabulary=POC_ASSESSOR_VOCABULARY
+                policy_id, kind="assessment", vocabulary=ASSESSOR_VOCABULARY
             )
         },
         "final": {
             "version": _r5_prompt_version_for(
-                policy_id, kind="final", writer_register=POC_WRITER_REGISTER
+                policy_id, kind="final", writer_register=WRITER_REGISTER
             )
         },
     }
@@ -287,7 +293,7 @@ def model_config_pins(
     chapter_content: ResolvedChapterContent | None,
 ) -> dict[str, str]:
     if chapter_content is None:
-        return dict(POC_MODEL_CONFIGS)
+        return dict(MODEL_CONFIGS)
     bundle = chapter_content.prompt_bundle
     return {
         "dialogue": bundle.dialogue.model_config_revision,
@@ -470,7 +476,7 @@ _RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
 }
 
 
-def poc_response_context(
+def response_context(
     chapter_id: str,
     settlement: FinalSettlementDecision,
     chapter_content: ResolvedChapterContent | None = None,
@@ -499,5 +505,8 @@ _generation_payload = generation_payload
 _session_run_id = session_run_id
 _resolve_meeting_context = resolve_meeting_context
 _reaction = reaction
-_poc_response_context = poc_response_context
 _lineage_chain = lineage_chain
+
+# One-cycle aliases (hex alignment B).
+poc_response_context = response_context
+_poc_response_context = response_context

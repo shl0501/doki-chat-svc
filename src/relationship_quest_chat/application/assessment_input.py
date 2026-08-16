@@ -26,7 +26,7 @@ def build_assessment_prompt_input(
     Reads everything from the persisted transcript rather than from whatever the
     caller happens to hold: the turn's own user message and character line come from
     the committed `DialogueTurn`, and `history` is every turn before it. That is what
-    lets the same builder serve both callers — `PocRunStore.send_message`, which has
+    lets the same builder serve both callers — `RunStore.send_message`, which has
     just committed the turn inline, and the outbox worker, which only ever sees the
     run as the repository stored it (spec §6: the assessor call happens outside the
     transaction that committed the dialogue, possibly in another process).

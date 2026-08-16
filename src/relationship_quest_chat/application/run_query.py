@@ -5,7 +5,7 @@ from typing import Any
 from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_support import (
-    DEFAULT_POC_USER_ID,
+    DEFAULT_LOCAL_USER_ID,
     RunRecord,
     _axes,
     _generation_payload,
@@ -17,7 +17,7 @@ class RunQuery:
     def __init__(self, handle: RunHandle) -> None:
         self._handle = handle
 
-    def get(self, run_id: str, *, user_id: str = DEFAULT_POC_USER_ID) -> dict[str, Any]:
+    def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         rec = self._handle.require(run_id, user_id=user_id)
         body = self._dto(rec, character_dialogue=None, route=None, reaction=None)
         job = self._handle._repository.generation_job_for_run(run_id)
@@ -29,7 +29,7 @@ class RunQuery:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
         after_event_id: int = 0,
     ) -> tuple[TurnOutputEvent, ...]:
         # Enforce ownership before exposing the durable replay log.
@@ -42,7 +42,7 @@ class RunQuery:
         self,
         run_id: str,
         *,
-        user_id: str = DEFAULT_POC_USER_ID,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
     ):
         self._handle.require(run_id, user_id=user_id)
         return self._handle._repository.generation_job_for_run(run_id)
