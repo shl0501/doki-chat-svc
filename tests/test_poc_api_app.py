@@ -92,6 +92,7 @@ class _StubStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)

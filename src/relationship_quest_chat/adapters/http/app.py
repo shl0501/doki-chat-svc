@@ -197,8 +197,9 @@ class CreateRunBody(BaseModel):
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
+    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
 
-    @field_validator("clientMessageId", "userMessage", mode="before")
+    @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
     @classmethod
     def strip_text(cls, value: object) -> object:
         if isinstance(value, str):
@@ -507,7 +508,8 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     summary="일반 대화 발화 전송",
     description=(
         "챕터 실행에 일반 대화 발화를 비동기로 접수한다. clientMessageId를 재시도에도 같은 "
-        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다."
+        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. ttsClientId를 "
+        "주면 캐릭터 대사가 그 음성 채널로 문장 단위로 발송된다(없으면 자막만)."
     ),
     status_code=202,
 )
@@ -521,6 +523,7 @@ def send_message(
         body.userMessage,
         user_id=_resolve_user(x_user_id),
         client_message_id=body.clientMessageId,
+        tts_client_id=body.ttsClientId,
     )
 
 

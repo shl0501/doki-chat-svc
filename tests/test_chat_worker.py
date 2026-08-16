@@ -532,6 +532,7 @@ class _BarrierTimeoutStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict:
         return {"runId": run_id, "generationJobId": "gen_1", "status": "GENERATING"}
 

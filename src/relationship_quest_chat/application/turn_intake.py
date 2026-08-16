@@ -54,8 +54,13 @@ class TurnIntake:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
-        """Persist one turn-generation request without waiting for provider output."""
+        """Persist one turn-generation request without waiting for provider output.
+
+        `tts_client_id` is the app's voice-channel id; it rides on the job so the
+        worker (another process) can speak on it. None → caption-only turn.
+        """
 
         self._handle.require(run_id, user_id=user_id)
         message = user_message.strip()
@@ -66,7 +71,10 @@ class TurnIntake:
             # HTTP missing/blank is rejected by SendMessageBody before this path.
             # Non-HTTP callers must supply a stable key so retries can resume the same job.
             raise RuntimeUseCaseError("clientMessageId must not be empty")
-        job = self._handle._repository.enqueue_generation(run_id, message_id, message)
+        channel = tts_client_id.strip() if tts_client_id is not None else None
+        job = self._handle._repository.enqueue_generation(
+            run_id, message_id, message, tts_client_id=channel or None
+        )
         return {
             "runId": run_id,
             "generationJobId": job.job_id,

@@ -257,9 +257,14 @@ class RunStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         return self._turns.accept_message(
-            run_id, user_message, user_id=user_id, client_message_id=client_message_id
+            run_id,
+            user_message,
+            user_id=user_id,
+            client_message_id=client_message_id,
+            tts_client_id=tts_client_id,
         )
 
     def generation_events(
