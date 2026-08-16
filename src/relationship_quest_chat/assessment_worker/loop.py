@@ -63,6 +63,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
@@ -206,7 +207,7 @@ class AssessmentWorker:
             return
 
         try:
-            assessment = self._assess(persisted, job.turn_no)
+            assessment, rules = self._assess(persisted, job.turn_no)
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
             # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
@@ -220,7 +221,7 @@ class AssessmentWorker:
             return
 
         try:
-            self._record(persisted, job, assessment)
+            self._record(persisted, job, assessment, rules)
         except ConflictingAssessment as exc:
             # 같은 (run, turn, assessor_version)에 다른 payload가 이미 있다. 멱등 키가
             # 충돌한 것이므로 다시 불러도 통과할 수 없다.
@@ -259,7 +260,11 @@ class AssessmentWorker:
         )
 
     def _record(
-        self, persisted: PersistedRun, job: AssessmentJob, assessment: TurnAssessment
+        self,
+        persisted: PersistedRun,
+        job: AssessmentJob,
+        assessment: TurnAssessment,
+        rules: RelationshipRuleSet,
     ) -> None:
         """제출 → projection → 영속. CAS가 밀리면 새 스냅샷 위에서 다시 얹는다.
 
@@ -284,7 +289,10 @@ class AssessmentWorker:
                 )
                 return
             after = self._runtime.submit_assessment(
-                snapshot, turn_no=job.turn_no, assessment=assessment
+                snapshot,
+                turn_no=job.turn_no,
+                assessment=assessment,
+                relationship_rules=rules,
             )
             try:
                 self._repository.record_assessment(
@@ -302,7 +310,9 @@ class AssessmentWorker:
             f"assessment cursor kept moving under {job.run_id} turn {job.turn_no}"
         )
 
-    def _assess(self, persisted: PersistedRun, turn_no: int) -> TurnAssessment:
+    def _assess(
+        self, persisted: PersistedRun, turn_no: int
+    ) -> tuple[TurnAssessment, RelationshipRuleSet]:
         # 계보는 한 번만 걷는다 — prompt input과 파이프라인 키가 같은 아카이브를 쓴다.
         prior_archives = self._prior_archives(persisted)
         prompt_input = build_assessment_prompt_input(
@@ -320,7 +330,9 @@ class AssessmentWorker:
             persona=self._pipeline_factory.persona_for(self._persona_revision(persisted)),
             prompt_input=prompt_input,
         )
-        return generated.assessment
+        # 이 run이 pin한 번들의 규칙표. validator가 방금 이 규칙표로 통과시킨 assessment를
+        # 같은 규칙표로 project해야 장부 버전이 섞이지 않는다.
+        return generated.assessment, pipeline.relationship_rules
 
     # -- 실패 처리 ---------------------------------------------------------
 

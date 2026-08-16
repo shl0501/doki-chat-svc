@@ -13,9 +13,12 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import ASSESSMENT_MODE_ENQUEUE, RunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
@@ -25,7 +28,14 @@ from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
 from tests.content_contracts import start_kwargs
-from tests.test_poc_live_generation import simple_assessment
+from tests.test_chat_worker import FakeClock, TurnKeyedPipeline
+from tests.test_poc_live_generation import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    simple_assessment,
+)
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -124,3 +134,57 @@ def test_submit_assessment_refuses_to_mix_rule_sets_on_one_ledger() -> None:
             assessment=simple_assessment(),
             relationship_rules=RelationshipRuleSet.v2(),
         )
+
+
+_USER = "오늘 반짝이던 얘기 너무 좋았어요"
+_LINE = "고마워요, 그렇게 말해주시니 기분 좋네요."
+
+
+def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(_LINE)],
+        assess_script=[
+            StubAssessment(simple_assessment("SINCERE_COMPLIMENT", RelationshipAxis.ATTRACTION))
+        ],
+        relationship_rules=RelationshipRuleSet.v2(),
+    )
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
+    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+
+    dto = store.send_message(run["runId"], _USER)
+
+    assert dto["debug"]["assessedThroughTurn"] == 1
+    assert dto["relationship"]["deltas"]["attraction"] > 0
+
+
+def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline(
+        dialogue={_USER: _LINE},
+        assessments={_USER: simple_assessment("SINCERE_COMPLIMENT", RelationshipAxis.ATTRACTION)},
+        relationship_rules=RelationshipRuleSet.v2(),
+    )
+    store = RunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=None,
+        repository=repository,
+        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
+        final_barrier_timeout_seconds=5.0,
+    )
+    run_id = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")["runId"]
+    before = store.send_message(run_id, _USER)["relationship"]["axes"]["attraction"]
+
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=FileContentSource(DATA),
+        config=WorkerConfig(),
+    )
+    assert worker.run_once() == 1
+
+    dto = store.get(run_id)
+    assert dto["debug"]["assessedThroughTurn"] == 1
+    assert dto["relationship"]["axes"]["attraction"] > before
+    assert repository.load_run(run_id).snapshot.evidence_ledger.rule_set_version == (
+        "core-relationship-rules-v2"
+    )

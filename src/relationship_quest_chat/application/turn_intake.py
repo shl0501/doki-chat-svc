@@ -270,7 +270,10 @@ class TurnIntake:
 
         try:
             snap = self._handle._runtime.submit_assessment(
-                snap, turn_no=turn_no, assessment=assessment
+                snap,
+                turn_no=turn_no,
+                assessment=assessment,
+                relationship_rules=rec.pipeline.relationship_rules,
             )
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
@@ -411,7 +414,10 @@ class TurnIntake:
             raise GenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
         try:
             snap = self._handle._runtime.submit_assessment(
-                snap, turn_no=pending.turn_no, assessment=generated_assessment.assessment
+                snap,
+                turn_no=pending.turn_no,
+                assessment=generated_assessment.assessment,
+                relationship_rules=rec.pipeline.relationship_rules,
             )
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
