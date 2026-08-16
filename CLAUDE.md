@@ -709,7 +709,10 @@ mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundarie
     (8코드), `"v3"` = `relationship-rules-v2`(13코드). 파서가 짝을 강제한다
     (`RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY`). 규칙표를 고르는 유일한 입력은 pin
     문자열이며, 진행 중 run의 장부는 규칙 버전 혼합을 거절하므로 프로세스 전역 기본값을
-    바꾸는 방식으로 어휘를 올리지 않는다.
+    바꾸는 방식으로 어휘를 올리지 않는다. 평가 CLI(`_split_compiler_for`)는
+    pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
+    live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
+    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다.
 
 ## 10. 작업 규칙
 

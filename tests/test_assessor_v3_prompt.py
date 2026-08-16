@@ -233,8 +233,19 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     `compiled.prompt_version` would keep reporting r5-v1 while the actual body/schema
     were already the v3-vocabulary ones — exactly the "one version string must name
     exactly one wire" break the design explicitly warns against.
+
+    The discriminating arm is the never-repointed `first-date-musical-r5-v2` bundle
+    revision (assessorVocabulary "v2", 8-code, `first-date-turn-assessor-r5-v1`),
+    loaded explicitly rather than through the pointer. Comparing against a second
+    compile of the *pointer-current* bundle with an explicit `assessor_vocabulary="v3"`
+    override would be a tautology after the 2026-08-16 promotion moved the pointer to
+    the v3 bundle: the no-override default already resolves to v3, so the override
+    would name the same wire the default already compiles (byte-identical prompt hash,
+    proving nothing). Loading the old revision by name keeps this test able to catch a
+    real regression in `_r5_prompt_version_for` / `_assessment_response_schema` wiring.
     """
     from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+    from relationship_quest_chat.adapters.content.file_source import FileContentSource
     from relationship_quest_chat.adapters.content.local_registries import (
         LocalPersonaRegistry,
         LocalRelationshipProfileRegistry,
@@ -243,9 +254,12 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     from relationship_quest_chat.domain.chapter.transcript import (
         NO_CARRYOVER_EVALUATION_POLICY,
     )
+    from relationship_quest_chat.domain.content.resolvers import resolve_split_prompt_bundle
     from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
     from relationship_quest_chat.domain.prompting.split import (
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
         R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
         AssessmentPromptInput,
     )
@@ -280,31 +294,39 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     default_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         **common
     )
-    v3_compiled = split_compiler(
-        "han-seoyun", "FIRST_DATE_MUSICAL", assessor_vocabulary="v3"
+    old_bundle = resolve_split_prompt_bundle(
+        FileContentSource(PROJECT_ROOT / "data"), "first-date-musical-r5-v2"
+    )
+    old_compiled = split_compiler(
+        "han-seoyun",
+        "FIRST_DATE_MUSICAL",
+        bundle=old_bundle,
+        chapter_definition=None,
     ).compile_assessment(**common)
 
     default_wire = "\n".join(message.content for message in default_compiled.messages)
-    v3_wire = "\n".join(message.content for message in v3_compiled.messages)
+    old_wire = "\n".join(message.content for message in old_compiled.messages)
 
     # Content promotion (13-code vocabulary, r5-v2): the pointer-current bundle's own
-    # `assessorVocabulary` is now "v3", so the no-override default already compiles the
-    # v3-vocabulary body/schema/matrix — the same content an explicit
-    # `assessor_vocabulary="v3"` override selects. Both branches below now describe the
-    # promoted (formerly "candidate") wire, not a v1-default/v3-candidate split.
+    # `assessorVocabulary` is "v3", so the no-override default compiles the
+    # v3-vocabulary body/schema/matrix.
     assert default_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     assert "FLIRTATIOUS_TENSION" in default_wire
     assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
-
-    assert v3_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
-    assert "FLIRTATIOUS_TENSION" in v3_wire
-    assert v3_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
     # The near-output matrix (not just the static contract prose) must also carry the
     # rebalanced rule set: `assessment_current_turn_text` must receive
-    # `RelationshipRuleSet.v2()` when vocabulary="v3", not the bootstrap() default.
-    assert "[REASON_AXIS_MATRIX]" in v3_compiled.messages[-1].content
-    assert "FLIRTATIOUS_TENSION" in v3_compiled.messages[-1].content
+    # `RelationshipRuleSet.v2()` for the pointer-current (v3-vocabulary) bundle.
+    assert "[REASON_AXIS_MATRIX]" in default_compiled.messages[-1].content
+    assert "FLIRTATIOUS_TENSION" in default_compiled.messages[-1].content
 
-    # The explicit override now names the same wire the pointer-current bundle already
-    # pins, so the two compiles are byte-identical (no longer a v1-vs-v3 divergence).
-    assert default_compiled.prompt_hash == v3_compiled.prompt_hash
+    # Old revision (8-code vocabulary, r5-v1): the never-repointed
+    # `first-date-musical-r5-v2` bundle still compiles its own coherent wire — body,
+    # promptVersion, schema and matrix all agree with the bundle's authored
+    # `assessorVocabulary: "v2"`, unaffected by where the pointer now sits.
+    assert old_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert "FLIRTATIOUS_TENSION" not in old_wire
+    assert old_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+
+    # One version string must always name exactly one wire, so the pointer-current
+    # (v3) and old (v2) revisions must compile to different prompts.
+    assert default_compiled.prompt_hash != old_compiled.prompt_hash

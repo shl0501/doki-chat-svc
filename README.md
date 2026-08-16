@@ -356,7 +356,7 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    `sceneFacts`, 필요하면 `relationshipCanon` / `activityCandidates`.
 2. **bundle** — `data/split_prompt_bundles/<name>-rN.json`. dialogue / assessment /
    final 문안과 `modelConfigRevision`. 왕다경 초면은
-   `wang-first-meeting-night-store-r1.json`을 복사해 장소·활동 문장만 바꾼다.
+   `wang-first-meeting-night-store-r2.json`을 복사해 장소·활동 문장만 바꾼다.
 3. **definition** — `data/chapter_definitions/<name>-vN.json`.
    `chapterAssetRevision`, `splitPromptBundleRevision`, 게이트
    (`minPositiveMeaningful`, prerequisite, `passAct`), `terminalAction`.
