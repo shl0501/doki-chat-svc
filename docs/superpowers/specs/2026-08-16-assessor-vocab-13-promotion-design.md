@@ -34,9 +34,9 @@
 
 서빙 배선의 빈 곳:
 
-- `application/pipeline.py`의 `PipelineFactory`는 `SplitModelPipeline`에 validator를
+- `application/pipeline.py`의 `PipelineFactory`는 `ChapterModelPipeline`에 validator를
   주지 않아 기본 `TurnAssessmentValidator()`(v1)가 쓰인다.
-- `SplitChapterRuntime()`(API `assembly.py`, `assessment_worker/loop.py`,
+- `ChapterRuntime()`(API `assembly.py`, `assessment_worker/loop.py`,
   `chat_generation_worker`)은 기본 `RelationshipEngine`(v1)을 쓴다.
 - v3 어휘 end-to-end 배선은 평가 CLI(`_resolve_assessor_vocabulary`)에만 있다.
 - `EvidenceLedger.append`는 규칙 버전 혼합을 거절한다. 프로세스 전역으로 v2를 켜면
@@ -80,21 +80,20 @@
    `v2`⇔`relationship-rules-v1`, `v3`⇔`relationship-rules-v2`. 불일치는
    `SplitPromptBundleError` → 파일 로드·`publish` 모두에서 거절.
 3. `application/pipeline.py`
-   `SplitModelPipeline(..., assessment_validator=TurnAssessmentValidator(
+   `ChapterModelPipeline(..., assessment_validator=TurnAssessmentValidator(
    RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)))`.
-   `SplitModelPipeline.relationship_rules` 프로퍼티(validator의 규칙표) 추가.
-4. `application/split_runtime.py`
+   `ChapterModelPipeline.relationship_rules` 프로퍼티(validator의 규칙표) 추가.
+4. `application/chapter_runtime.py`
    `submit_assessment(snapshot, *, turn_no, assessment, relationship_rules=None)`.
    `relationship_rules`가 주어지면 그 규칙표의 `RelationshipEngine`으로 project, 없으면
    생성자 기본 엔진(기존 동작·기존 테스트 유지). `_project_contiguous`가 엔진을 인자로
    받는다.
 5. 호출부가 `pipeline.relationship_rules`를 넘긴다: `application/turn_intake.py`
-   (인라인 평가·barrier 재시도 2곳), `assessment_worker/loop.py`(1곳; `chat_worker/`는
-   재수출 별칭). 파이프라인은 run pin
+   (인라인 평가·barrier 재시도 2곳), `assessment_worker/loop.py`(1곳). 파이프라인은 run pin
    번들로 만들어지므로 validator와 엔진이 항상 같은 규칙표다. 레거시 결합형
    `application/replay.py`(`replay_core_chapter`)는 평가 전용이라 건드리지 않는다.
 
-바꾸지 않는 것: `SplitChapterRuntime()` 생성자·기본 엔진, `RelationshipEngine`,
+바꾸지 않는 것: `ChapterRuntime()` 생성자·기본 엔진, `RelationshipEngine`,
 `TurnAssessmentValidator` 시그니처, run pin 스키마(`validator_rule_set_version`은
 이미 번들 문자열을 저장한다), 평가 CLI의 `--assessor-vocabulary`(후속에서 기본값을
 서빙과 맞출지 별도 결정).
@@ -150,12 +149,13 @@ publish는 카탈로그와 **이후 새 run**만 바꾼다(기존 원칙, `READM
 
 ## 4. 병행 작업과의 순서
 
-hex 정렬 페이즈 B(`33c4f7b`~`3304d4d`: `chat_worker/`→`assessment_worker/`,
-`PocRunStore`→`RunStore`, `adapters/internal`→`outbound`)는 이 스펙 커밋 직후 main에
-들어왔다. 남은 페이즈 C~E(`split_runtime.py`→`chapter_runtime.py`,
-`SplitModelPipeline`→`ChapterModelPipeline` 등)는 이 승격이 만지는 **같은 파일**을 이름
-바꾼다. 이 승격은 `3304d4d` 위에서 실행하며, C와 같은 파일을 동시에 만지지 않는다 —
-C가 먼저 들어오면 별칭이 남으므로 새 이름으로 바꿔 읽기만 하면 된다.
+hex 정렬 프로그램(페이즈 A~E와 별칭 제거 사이클)은 이 스펙 작성 직후 완료됐다
+(HEAD `525d6dc`). 이 승격은 그 위에서 실행하며 스펙·계획의 파일·클래스 이름은
+정렬 후 이름이다: `application/chapter_runtime.py`(`ChapterRuntime`),
+`application/chapter_generation.py`(`ChapterModelPipeline`),
+`domain/chapter_output_contracts.py`(`TurnAssessmentValidator`), `assessment_worker/loop.py`,
+`adapters/http/service.py`(`RunStore`), `adapters/storage/in_memory.py`
+(`InMemoryChapterRunRepository`). 별칭 모듈은 없다.
 
 ## 5. 범위 밖 / 하지 않는 것
 

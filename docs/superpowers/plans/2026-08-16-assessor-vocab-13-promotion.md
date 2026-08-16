@@ -13,12 +13,12 @@
 - versioned 자산(번들·챕터 정의·quest·규칙표 v1/v2·Golden)은 **제자리 수정 금지** — 새 revision 파일만 추가한다. 이미 발행된 revision 본문이 바뀌면 `publish`가 전체 중단한다.
 - 번들 필드 짝: `compilerOptions.assessorVocabulary: "v2"` ⇔ `assessment.relationshipRuleSetVersion: "relationship-rules-v1"`, `"v3"` ⇔ `"relationship-rules-v2"`. 이름이 어긋나 보여도 이것이 정본(`_r5_assessor_contract` docstring).
 - 신규 번들 `assessment.promptVersion`은 `first-meeting-turn-assessor-r5-v2` / `first-date-turn-assessor-r5-v2` / `some-date-turn-assessor-r5-v2`, `responseSchemaVersion`은 `turn-assessment-v1`(불변).
-- `SplitChapterRuntime()` 기본 생성자·기본 엔진(v1), `RelationshipEngine`, `TurnAssessmentValidator` 시그니처, run pin 스키마는 바꾸지 않는다.
+- `ChapterRuntime()` 기본 생성자·기본 엔진(v1), `RelationshipEngine`, `TurnAssessmentValidator` 시그니처, run pin 스키마는 바꾸지 않는다.
 - 정산 문턱·writer/final 프롬프트·모델 설정·Golden 데이터셋 pin·Langfuse mirror는 불변.
 - 커밋 메시지는 CLAUDE.md §10 템플릿(`<type>(<scope>): 요약` + `[왜]/[무엇을]/[영향]`, `Refs` 생략, 끝에 `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`).
 - JSON 저작 형식: `json.dumps(payload, ensure_ascii=False, indent=2) + "\n"`, UTF-8, LF (현행 파일 전부 이 형식과 byte-round-trip 확인됨).
 - 검증은 최소선: 기본 스위트·ruff·로컬 pg publish/verify·`-m pg`·`/ready`·dry-run. provider 호출 금지.
-- hex 정렬 페이즈 B(`33c4f7b`~`3304d4d`: `chat_worker`→`assessment_worker`, `PocRunStore`→`RunStore`, `adapters/internal`→`outbound`)는 이미 main에 있다. 이 계획은 그 위(`3304d4d` 이후)에서 실행하고, 페이즈 C(`split_runtime.py`→`chapter_runtime.py`, `SplitModelPipeline`→`ChapterModelPipeline` 등)와 **같은 파일을 동시에 만지지 않는다** — C가 먼저 들어오면 이 계획의 파일·클래스 이름을 새 이름으로 바꿔 읽는다(별칭이 남으므로 로직은 동일).
+- hex 정렬 프로그램(페이즈 A~E + 별칭 제거)은 **완료**돼 있다(HEAD `525d6dc`, `uv run pytest -q` 1748 passed / 158 skipped). 이 계획은 그 이름을 쓴다: `application/chapter_runtime.py`의 `ChapterRuntime`/`ChapterRuntimeViolation`, `application/chapter_generation.py`의 `ChapterModelPipeline`, `domain/chapter_output_contracts.py`의 `TurnAssessmentValidator`, `assessment_worker/loop.py`, `adapters/http/service.py`의 `RunStore`, `adapters/storage/in_memory.py`의 `InMemoryChapterRunRepository`, `domain/chapter/snapshot.py`의 `ChapterSnapshot`. 별칭 모듈(`split_*`, `chat_worker`, `Poc*`)은 더 이상 없다 — 옛 이름이 보이면 이 계획의 오타다.
 
 ---
 
@@ -28,12 +28,12 @@
 |---|---|---|
 | `src/relationship_quest_chat/domain/relationship/rules.py` | 규칙표 v1/v2 정의 | `for_version` classmethod 추가 |
 | `src/relationship_quest_chat/domain/prompting/bundles.py` | 번들 파서 | 어휘↔규칙표 짝 검증 |
-| `src/relationship_quest_chat/domain/split_contracts.py` | 세 validator | `TurnAssessmentValidator.relationship_rules` 프로퍼티 |
-| `src/relationship_quest_chat/application/split_generation.py` | `SplitModelPipeline` | `relationship_rules` 프로퍼티 |
+| `src/relationship_quest_chat/domain/chapter_output_contracts.py` | 세 validator | `TurnAssessmentValidator.relationship_rules` 프로퍼티 |
+| `src/relationship_quest_chat/application/chapter_generation.py` | `ChapterModelPipeline` | `relationship_rules` 프로퍼티 |
 | `src/relationship_quest_chat/application/pipeline.py` | `PipelineFactory.make` | 번들 규칙표로 validator 주입 |
-| `src/relationship_quest_chat/application/split_runtime.py` | `SplitChapterRuntime` | `submit_assessment(relationship_rules=)` |
+| `src/relationship_quest_chat/application/chapter_runtime.py` | `ChapterRuntime` | `submit_assessment(relationship_rules=)` |
 | `src/relationship_quest_chat/application/turn_intake.py` | 인라인 평가·barrier 재시도 | `rec.pipeline.relationship_rules` 전달 (2곳) |
-| `src/relationship_quest_chat/assessment_worker/loop.py` | assessment 워커 (`chat_worker/`는 재수출 별칭) | `_assess`가 규칙표도 돌려주고 `_record`가 전달 |
+| `src/relationship_quest_chat/assessment_worker/loop.py` | assessment 워커 | `_assess`가 규칙표도 돌려주고 `_record`가 전달 |
 | `data/split_prompt_bundles/*.json` (신규 6) | assessor 본문 13종 | 새 revision |
 | `data/chapter_definitions/*-v2.json` (신규 6) | 번들 pin | 새 revision |
 | `data/quests/han-seoyun-quest-v3.json`, `data/quests/wang-dagyeong-quest-v4.json` | 챕터 revision pin | 새 revision |
@@ -315,14 +315,14 @@ EOF
 ### Task 3: 파이프라인 — 번들 규칙표로 validator 주입, `relationship_rules` 노출
 
 **Files:**
-- Modify: `src/relationship_quest_chat/domain/split_contracts.py` (`TurnAssessmentValidator`, `relationship_rule_set_version` 프로퍼티 옆)
-- Modify: `src/relationship_quest_chat/application/split_generation.py` (`SplitModelPipeline`, `assessment_rule_set_version` 프로퍼티 옆)
+- Modify: `src/relationship_quest_chat/domain/chapter_output_contracts.py` (`TurnAssessmentValidator`, `relationship_rule_set_version` 프로퍼티 옆)
+- Modify: `src/relationship_quest_chat/application/chapter_generation.py` (`ChapterModelPipeline`, `assessment_rule_set_version` 프로퍼티 옆)
 - Modify: `src/relationship_quest_chat/application/pipeline.py` (`PipelineFactory.make`)
 - Test: `tests/test_assessor_rules_per_run.py` (신규)
 
 **Interfaces:**
 - Consumes: `RelationshipRuleSet.for_version` (Task 1)
-- Produces: `TurnAssessmentValidator.relationship_rules -> RelationshipRuleSet`, `SplitModelPipeline.relationship_rules -> RelationshipRuleSet` (Task 5 호출부가 읽는다). `PipelineFactory.make`가 `assessment_validator=TurnAssessmentValidator(RelationshipRuleSet.for_version(prompt_bundle.assessment.relationship_rule_set_version))`를 넘긴다.
+- Produces: `TurnAssessmentValidator.relationship_rules -> RelationshipRuleSet`, `ChapterModelPipeline.relationship_rules -> RelationshipRuleSet` (Task 5 호출부가 읽는다). `PipelineFactory.make`가 `assessment_validator=TurnAssessmentValidator(RelationshipRuleSet.for_version(prompt_bundle.assessment.relationship_rule_set_version))`를 넘긴다.
 
 - [ ] **Step 1: 실패하는 테스트 작성**
 
@@ -402,11 +402,11 @@ def test_factory_pipeline_uses_v2_rules_for_a_rules_v2_bundle() -> None:
 - [ ] **Step 2: 실패 확인**
 
 Run: `uv run pytest tests/test_assessor_rules_per_run.py -q`
-Expected: FAIL — `AttributeError: 'SplitModelPipeline' object has no attribute 'relationship_rules'` (v1 테스트), v2 테스트는 `assessment_rule_set_version == "core-relationship-rules-v1"`로 실패.
+Expected: FAIL — `AttributeError: 'ChapterModelPipeline' object has no attribute 'relationship_rules'` (v1 테스트), v2 테스트는 `assessment_rule_set_version == "core-relationship-rules-v1"`로 실패.
 
 - [ ] **Step 3: 최소 구현**
 
-`split_contracts.py` — `TurnAssessmentValidator.relationship_rule_set_version` 프로퍼티 바로 아래:
+`domain/chapter_output_contracts.py` — `TurnAssessmentValidator.relationship_rule_set_version` 프로퍼티 바로 아래:
 
 ```python
     @property
@@ -416,7 +416,7 @@ Expected: FAIL — `AttributeError: 'SplitModelPipeline' object has no attribute
         return self._relationship_rules
 ```
 
-`split_generation.py` — `SplitModelPipeline.assessment_rule_set_version` 프로퍼티 바로 아래:
+`application/chapter_generation.py` — `ChapterModelPipeline.assessment_rule_set_version` 프로퍼티 바로 아래:
 
 ```python
     @property
@@ -428,17 +428,17 @@ Expected: FAIL — `AttributeError: 'SplitModelPipeline' object has no attribute
         return self._assessment_validator.relationship_rules
 ```
 
-(`RelationshipRuleSet`이 `split_generation.py`에 아직 import돼 있지 않으면
+(`RelationshipRuleSet`이 `chapter_generation.py`에 아직 import돼 있지 않으면
 `from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet` 추가.)
 
 `pipeline.py` — import 추가:
 
 ```python
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidator
+from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 ```
 
-`PipelineFactory.make`의 `return SplitModelPipeline(` 직전에:
+`PipelineFactory.make`의 `return ChapterModelPipeline(` 직전에:
 
 ```python
         # 이 run의 validator와(런타임에 넘겨질) 엔진 규칙표는 pin한 번들의
@@ -449,7 +449,7 @@ from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidat
         )
 ```
 
-그리고 `SplitModelPipeline(...)` 호출에 `assessment_validator=assessment_validator,` 인자를 추가한다(`prompt_compiler=compiler,` 다음 줄).
+그리고 `ChapterModelPipeline(...)` 호출에 `assessment_validator=assessment_validator,` 인자를 추가한다(`prompt_compiler=compiler,` 다음 줄).
 
 - [ ] **Step 4: 통과 확인**
 
@@ -459,7 +459,7 @@ Expected: PASS
 - [ ] **Step 5: 커밋**
 
 ```bash
-git add src/relationship_quest_chat/domain/split_contracts.py src/relationship_quest_chat/application/split_generation.py src/relationship_quest_chat/application/pipeline.py tests/test_assessor_rules_per_run.py
+git add src/relationship_quest_chat/domain/chapter_output_contracts.py src/relationship_quest_chat/application/chapter_generation.py src/relationship_quest_chat/application/pipeline.py tests/test_assessor_rules_per_run.py
 git commit -F - <<'EOF'
 feat(pipeline): validate assessments with the bundle's pinned rule set
 
@@ -469,7 +469,7 @@ PipelineFactory는 validator를 기본값(8코드)에 맡겨, 번들이 13코드
 
 [무엇을]
 - make()가 bundle.assessment.relationshipRuleSetVersion으로 validator를 만든다
-- SplitModelPipeline.relationship_rules / TurnAssessmentValidator.relationship_rules 노출
+- ChapterModelPipeline.relationship_rules / TurnAssessmentValidator.relationship_rules 노출
 
 [영향]
 현행 번들은 rules-v1이라 동작 동일. 런타임 엔진 전달은 다음 태스크.
@@ -483,11 +483,11 @@ EOF
 ### Task 4: 런타임 — `submit_assessment(relationship_rules=)`로 run별 엔진
 
 **Files:**
-- Modify: `src/relationship_quest_chat/application/split_runtime.py` (`__init__`, `submit_assessment`, `_project_contiguous`)
+- Modify: `src/relationship_quest_chat/application/chapter_runtime.py` (`__init__`, `submit_assessment`, `_project_contiguous`)
 - Test: `tests/test_assessor_rules_per_run.py` (추가)
 
 **Interfaces:**
-- Produces: `SplitChapterRuntime.submit_assessment(snapshot, *, turn_no, assessment, relationship_rules: RelationshipRuleSet | None = None)`. `None`이면 생성자 엔진(기존 동작).
+- Produces: `ChapterRuntime.submit_assessment(snapshot, *, turn_no, assessment, relationship_rules: RelationshipRuleSet | None = None)`. `None`이면 생성자 엔진(기존 동작).
 
 - [ ] **Step 1: 실패하는 테스트 추가**
 
@@ -496,14 +496,14 @@ EOF
 ```python
 import pytest
 
-from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from tests.content_contracts import start_kwargs
 from tests.test_poc_live_generation import simple_assessment
 
 
-def _one_turn_snapshot(runtime: SplitChapterRuntime):
+def _one_turn_snapshot(runtime: ChapterRuntime):
     snap = runtime.start("run-rules", **start_kwargs())
     return runtime.commit_dialogue(
         snap, user_message="오늘 반짝이던 얘기 너무 좋았어요", character_dialogue="고마워요."
@@ -511,7 +511,7 @@ def _one_turn_snapshot(runtime: SplitChapterRuntime):
 
 
 def test_submit_assessment_projects_a_v2_code_with_v2_rules() -> None:
-    runtime = SplitChapterRuntime()  # 기본 엔진은 v1 그대로
+    runtime = ChapterRuntime()  # 기본 엔진은 v1 그대로
     snap = _one_turn_snapshot(runtime)
     after = runtime.submit_assessment(
         snap,
@@ -525,7 +525,7 @@ def test_submit_assessment_projects_a_v2_code_with_v2_rules() -> None:
 
 
 def test_submit_assessment_without_rules_keeps_the_v1_default() -> None:
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snap = _one_turn_snapshot(runtime)
     with pytest.raises(RelationshipRuleViolation, match="unknown reason code"):
         runtime.submit_assessment(
@@ -539,7 +539,7 @@ def test_submit_assessment_refuses_to_mix_rule_sets_on_one_ledger() -> None:
     """v1 장부가 이미 있는 run에 v2 규칙표를 넘기면 EvidenceLedger가 거절한다 —
     per-run 규칙표를 pin에서 고르지 않으면 이 오류가 진행 중 run에서 터진다."""
 
-    runtime = SplitChapterRuntime()
+    runtime = ChapterRuntime()
     snap = _one_turn_snapshot(runtime)
     snap = runtime.submit_assessment(snap, turn_no=1, assessment=simple_assessment())
     assert snap.evidence_ledger.rule_set_version == "core-relationship-rules-v1"
@@ -560,7 +560,7 @@ Expected: 새 테스트 3개 중 첫·셋째가 `TypeError: ... unexpected keywo
 
 - [ ] **Step 3: 최소 구현**
 
-`split_runtime.py`:
+`application/chapter_runtime.py`:
 
 ```python
     def __init__(self, *, relationship_rules: RelationshipRuleSet | None = None) -> None:
@@ -573,12 +573,12 @@ Expected: 새 테스트 3개 중 첫·셋째가 `TypeError: ... unexpected keywo
 ```python
     def submit_assessment(
         self,
-        snapshot: SplitChapterSnapshot,
+        snapshot: ChapterSnapshot,
         *,
         turn_no: int,
         assessment: TurnAssessment,
         relationship_rules: RelationshipRuleSet | None = None,
-    ) -> SplitChapterSnapshot:
+    ) -> ChapterSnapshot:
         """...기존 docstring/본문 그대로...
 
         `relationship_rules`는 이 run이 pin한 규칙표다(파이프라인의
@@ -601,10 +601,10 @@ Expected: 새 테스트 3개 중 첫·셋째가 `TypeError: ... unexpected keywo
 ```python
     def _project_contiguous(
         self,
-        snapshot: SplitChapterSnapshot,
+        snapshot: ChapterSnapshot,
         *,
         engine: RelationshipEngine | None = None,
-    ) -> SplitChapterSnapshot:
+    ) -> ChapterSnapshot:
         relationship_engine = engine or self._relationship_engine
         ...
             transition = relationship_engine.apply(
@@ -622,12 +622,12 @@ Expected: PASS
 - [ ] **Step 5: 커밋**
 
 ```bash
-git add src/relationship_quest_chat/application/split_runtime.py tests/test_assessor_rules_per_run.py
+git add src/relationship_quest_chat/application/chapter_runtime.py tests/test_assessor_rules_per_run.py
 git commit -F - <<'EOF'
 feat(runtime): project assessments with a per-run rule set
 
 [왜]
-SplitChapterRuntime은 프로세스당 엔진 하나라 v1 장부 run과 v2 번들 run이 한 워커에
+ChapterRuntime은 프로세스당 엔진 하나라 v1 장부 run과 v2 번들 run이 한 워커에
 섞이면 어느 한쪽이 EvidenceLedger의 규칙 버전 혼합 거절에 걸린다.
 
 [무엇을]
@@ -647,12 +647,12 @@ EOF
 
 **Files:**
 - Modify: `src/relationship_quest_chat/application/turn_intake.py` (`submit_assessment` 호출 2곳: 인라인 평가, `_retry_pending_assessment` 계열 barrier 재시도)
-- Modify: `src/relationship_quest_chat/assessment_worker/loop.py` (`_process`, `_assess`, `_record`) — `chat_worker/loop.py`는 재수출 별칭이라 건드리지 않는다
+- Modify: `src/relationship_quest_chat/assessment_worker/loop.py` (`_process`, `_assess`, `_record`)
 - Modify: `tests/test_poc_live_generation.py` (`ScriptedPipeline`), `tests/test_chat_worker.py` (`TurnKeyedPipeline`) — 더블에 `relationship_rules` 속성
 - Test: `tests/test_assessor_rules_per_run.py` (추가)
 
 **Interfaces:**
-- Consumes: `SplitModelPipeline.relationship_rules` (Task 3), `submit_assessment(relationship_rules=)` (Task 4)
+- Consumes: `ChapterModelPipeline.relationship_rules` (Task 3), `submit_assessment(relationship_rules=)` (Task 4)
 - Produces: 워커 `_assess(persisted, turn_no) -> tuple[TurnAssessment, RelationshipRuleSet]`, `_record(persisted, job, assessment, rules)`.
 
 - [ ] **Step 1: 더블에 속성 추가 (테스트 준비)**
@@ -685,7 +685,7 @@ EOF
 
 ```python
 from relationship_quest_chat.adapters.http.service import ASSESSMENT_MODE_ENQUEUE, RunStore
-from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
+from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from tests.test_chat_worker import FakeClock, TurnKeyedPipeline
 from tests.test_poc_live_generation import (
@@ -717,7 +717,7 @@ def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> No
 
 
 def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline(
         dialogue={_USER: _LINE},
         assessments={_USER: simple_assessment("SINCERE_COMPLIMENT", RelationshipAxis.ATTRACTION)},
@@ -1206,7 +1206,7 @@ Task 8 작업일지에 넣을 수치를 적어 둔다: pytest 총계(passed/skip
 - 서빙 어휘(2026-08-16 승격): 발행 번들 6개가 `assessorVocabulary: v3` +
   `relationshipRuleSetVersion: relationship-rules-v2`(13코드, `RelationshipRuleSet.v2()`) +
   `*-turn-assessor-r5-v2`를 pin한다. run이 pin한 번들의 규칙표로 validator와 엔진을
-  고르므로(`RelationshipRuleSet.for_version`, `SplitModelPipeline.relationship_rules`,
+  고르므로(`RelationshipRuleSet.for_version`, `ChapterModelPipeline.relationship_rules`,
   `submit_assessment(relationship_rules=)`), 승격 이전 run은 8코드(rules-v1) 그대로다.
 ```
 
@@ -1248,7 +1248,7 @@ Task 8 작업일지에 넣을 수치를 적어 둔다: pytest 총계(passed/skip
 
 - 스펙: `docs/superpowers/specs/2026-08-16-assessor-vocab-13-promotion-design.md`
 - 계획: `docs/superpowers/plans/2026-08-16-assessor-vocab-13-promotion.md`
-- 시작 HEAD: `3e6e380` / 종료 HEAD: `<Task 8 커밋 직전 해시>`
+- 시작 HEAD: `525d6dc`(hex 정렬 완료, 1748 passed / 158 skipped) / 종료 HEAD: `<Task 8 커밋 직전 해시>`
 
 ## 1. 결정과 근거
 사용자 결정으로 서빙 기본값을 8코드(rules-v1)에서 13코드(rules-v2)로 올렸다.
@@ -1258,8 +1258,8 @@ Task 8 작업일지에 넣을 수치를 적어 둔다: pytest 총계(passed/skip
 
 ## 2. 바뀐 것
 - 코드: `RelationshipRuleSet.for_version`, 번들 파서 짝 검증, `PipelineFactory.make`
-  validator 주입, `SplitModelPipeline.relationship_rules`, `submit_assessment(relationship_rules=)`,
-  turn_intake·chat_worker 전달.
+  validator 주입, `ChapterModelPipeline.relationship_rules`, `submit_assessment(relationship_rules=)`,
+  turn_intake·assessment_worker 전달.
 - 콘텐츠: 번들 6 / 챕터 정의 6 / quest 2 신규 revision, pointer 이동. (이름 표는 스펙 §3.1)
 - 불변: 정산 문턱, writer/final 프롬프트, 모델 설정, Golden pin, Langfuse mirror.
 
@@ -1316,5 +1316,5 @@ EOF
 ## Self-Review
 
 - 스펙 §3.1 콘텐츠 → Task 6. §3.2 1~5 → Task 1·2·3·4·5. §3.3 진행 중 run → Task 4·5 테스트(혼합 거절 회귀, per-run 전달). §3.4 테스트 목록 → Task 1~6 각각. §3.5 검증 순서 → Task 7. §3.6 문서 → Task 8. §4 병행 순서 → Global Constraints. §5 범위 밖 → 어느 태스크도 건드리지 않음.
-- 이름 일관성: `RelationshipRuleSet.for_version` / `RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY` / `SplitModelPipeline.relationship_rules` / `TurnAssessmentValidator.relationship_rules` / `submit_assessment(..., relationship_rules=)` / 워커 `_assess -> (assessment, rules)`, `_record(persisted, job, assessment, rules)` — Task 3·4·5·6 전부 같은 철자.
+- 이름 일관성: `RelationshipRuleSet.for_version` / `RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY` / `ChapterModelPipeline.relationship_rules` / `TurnAssessmentValidator.relationship_rules` / `submit_assessment(..., relationship_rules=)` / 워커 `_assess -> (assessment, rules)`, `_record(persisted, job, assessment, rules)` — Task 3·4·5·6 전부 같은 철자.
 - 플레이스홀더: 작업일지의 `<passed>/<skipped>`·`<해시>`는 Task 7 실측값을 넣는 자리이며 Task 8 Step 3에서 채운다(Task 7 Step 5가 값을 만든다).
