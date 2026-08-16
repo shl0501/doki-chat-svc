@@ -7,15 +7,6 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
-from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
-    LANGFUSE_SOME_DATE_PROMPT_NAMES,
-    LangfuseSomeDatePromptGateway,
-    build_repository_some_date_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    LangfuseSplitPromptError,
-    SplitPromptKind,
-)
 from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
@@ -28,6 +19,15 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_some_date_prompt import (
+    LANGFUSE_SOME_DATE_PROMPT_NAMES,
+    LangfuseSomeDatePromptGateway,
+    build_repository_some_date_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    LangfuseSplitPromptError,
+    SplitPromptKind,
 )
 from tests.content_contracts import split_compiler
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient

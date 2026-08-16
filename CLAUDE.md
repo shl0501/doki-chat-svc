@@ -264,8 +264,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/evaluation/first_date_chapter_live.py`
   - 챕터 2 live runner — ch1 runner의 챕터 hook 일반화 위에 beat 해석·라우터 레지스트리·
     ch2 envelope 평가를 얹음. CLI `run-first-date-live`(기본 dry-run)
-- `src/relationship_quest_chat/adapters/observability/langfuse_first_date_prompt.py`
-  - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수)
+- `src/relationship_quest_chat/evaluation/observability/langfuse_first_date_prompt.py`
+  - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수).
+    Langfuse prompt/dataset mirror 5종은 전부 `evaluation/observability/`에 있다 —
+    서빙 driven adapter가 아니라 평가 CLI 도구(hex 정렬 Phase E, 2026-08-16).
+    서빙 `adapters/llm`의 `langfuse_tracing` 플래그는 provider 옵션이라 그대로다
 - `data/evaluation/core-first-date-golden-v0.2.0/`
   - 챕터 2 Golden 현행(r4 pin, hold_08·hold_10 envelope 보강). v0.1.0은 불변 보존
 - `src/relationship_quest_chat/ports/chapter_run_repository.py`(구 `split_run_repository.py`는 별칭)

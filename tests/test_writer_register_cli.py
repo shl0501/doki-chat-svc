@@ -31,12 +31,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.adapters.observability.langfuse_modular_prompt import (
-    LangfuseModularPromptGateway,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    SplitPromptKind,
-)
 from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
@@ -56,6 +50,12 @@ from relationship_quest_chat.evaluation.cli import (
     _chapter_arm_summary,
     _resolve_writer_register,
     main,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_modular_prompt import (
+    LangfuseModularPromptGateway,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    SplitPromptKind,
 )
 
 # chapter_id -> (r5-v1 DIALOGUE, r5-v1 FINAL_DIALOGUE, r5-v2 DIALOGUE, r5-v2

@@ -11,24 +11,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
-    LangfuseFirstDatePromptGateway,
-    build_repository_first_date_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_modular_prompt import (
-    LangfuseModularPromptGateway,
-    build_arm_prompt_binding_index,
-    build_repository_modular_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
-    LangfuseSomeDatePromptGateway,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    LangfuseSplitPromptError,
-    LangfuseSplitPromptGateway,
-    SplitPromptKind,
-    build_repository_split_prompt_definitions,
-)
 from relationship_quest_chat.application.chapter_generation import (
     R5SplitGenerationContext,
 )
@@ -53,6 +35,24 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation.local_prompt_blueprint import ArmPromptKey
+from relationship_quest_chat.evaluation.observability.langfuse_first_date_prompt import (
+    LangfuseFirstDatePromptGateway,
+    build_repository_first_date_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_modular_prompt import (
+    LangfuseModularPromptGateway,
+    build_arm_prompt_binding_index,
+    build_repository_modular_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_some_date_prompt import (
+    LangfuseSomeDatePromptGateway,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    LangfuseSplitPromptError,
+    LangfuseSplitPromptGateway,
+    SplitPromptKind,
+    build_repository_split_prompt_definitions,
+)
 from tests.content_contracts import model_pipeline, split_compiler
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 

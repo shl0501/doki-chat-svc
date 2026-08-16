@@ -13,13 +13,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
-    build_repository_first_date_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    SplitPromptKind,
-    build_repository_split_prompt_definitions,
-)
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -51,6 +44,13 @@ from relationship_quest_chat.evaluation.cross_chapter_journey import (
 )
 from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     build_missing_local_prompt_blueprints,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_first_date_prompt import (
+    build_repository_first_date_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    SplitPromptKind,
+    build_repository_split_prompt_definitions,
 )
 
 EXPERIMENT_ARM_SCHEMA_VERSION = "persona-cross-chapter-experiment-arms-v1"

@@ -25,31 +25,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.llm.factory import build_author_client
-from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
-    LangfuseFirstDatePromptGateway,
-)
-from relationship_quest_chat.adapters.observability.langfuse_modular_prompt import (
-    DEFAULT_MODULAR_PROMPT_LABEL,
-    LangfuseModularPromptGateway,
-    build_arm_prompt_binding_index,
-    build_repository_modular_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_prompt import (
-    LangfusePromptError,
-    LangfusePromptGateway,
-    build_repository_prompt_definition,
-)
-from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
-    DEFAULT_SOME_DATE_PROMPT_LABEL,
-    LangfuseSomeDatePromptGateway,
-    build_repository_some_date_prompt_definitions,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    DEFAULT_SPLIT_PROMPT_LABEL,
-    LangfuseSplitPromptError,
-    LangfuseSplitPromptGateway,
-    SplitPromptKind,
-)
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
@@ -200,6 +175,31 @@ from relationship_quest_chat.evaluation.model_ab import (
     write_model_ab_artifacts,
 )
 from relationship_quest_chat.evaluation.models import DeterministicStatus, GoldenSplit
+from relationship_quest_chat.evaluation.observability.langfuse_first_date_prompt import (
+    LangfuseFirstDatePromptGateway,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_modular_prompt import (
+    DEFAULT_MODULAR_PROMPT_LABEL,
+    LangfuseModularPromptGateway,
+    build_arm_prompt_binding_index,
+    build_repository_modular_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_prompt import (
+    LangfusePromptError,
+    LangfusePromptGateway,
+    build_repository_prompt_definition,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_some_date_prompt import (
+    DEFAULT_SOME_DATE_PROMPT_LABEL,
+    LangfuseSomeDatePromptGateway,
+    build_repository_some_date_prompt_definitions,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    DEFAULT_SPLIT_PROMPT_LABEL,
+    LangfuseSplitPromptError,
+    LangfuseSplitPromptGateway,
+    SplitPromptKind,
+)
 from relationship_quest_chat.evaluation.r5_candidate import load_r5_experiment_arms
 from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
     R5JourneyDatasetGateway,

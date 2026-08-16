@@ -10,15 +10,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
-    LangfuseSplitPromptBinding,
-    LangfuseSplitPromptError,
-    LangfuseSplitPromptGateway,
-    LangfuseSplitPromptSyncResult,
-    RepositorySplitPromptDefinition,
-    SplitPromptKind,
-)
 from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
@@ -39,6 +30,15 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     build_missing_local_prompt_blueprints,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
+    LangfuseSplitPromptBinding,
+    LangfuseSplitPromptError,
+    LangfuseSplitPromptGateway,
+    LangfuseSplitPromptSyncResult,
+    RepositorySplitPromptDefinition,
+    SplitPromptKind,
 )
 
 LANGFUSE_SOME_DATE_PROMPT_TEMPLATE_VERSION = "some-date-chat-template-v1"

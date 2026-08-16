@@ -13,10 +13,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    LangfuseSplitPromptBinding,
-    SplitPromptKind,
-)
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     GeneratedAssessment,
@@ -62,6 +58,10 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.evaluation.chapter_models import GoldenResponseContract
 from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    LangfuseSplitPromptBinding,
+    SplitPromptKind,
+)
 from relationship_quest_chat.evaluation.response_contract_scoring import (
     response_contract_digest,
 )

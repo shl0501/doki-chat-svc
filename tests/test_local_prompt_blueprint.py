@@ -3,9 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    SplitPromptKind,
-)
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
@@ -14,6 +11,9 @@ from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     ArmPromptKey,
     MessageListPlaceholder,
     build_missing_local_prompt_blueprints,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    SplitPromptKind,
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]

@@ -14,9 +14,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_prompt import (
-    LangfuseManagedPromptBinding,
-)
 from relationship_quest_chat.domain.chapter.judge import ChapterJudge
 from relationship_quest_chat.domain.chapter.models import (
     CHAPTER_OUTCOME_EVALUATOR_VERSION_V2,
@@ -53,6 +50,9 @@ from relationship_quest_chat.evaluation.chapter_models import (
     GoldenChapterScenario,
 )
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_chat.evaluation.observability.langfuse_prompt import (
+    LangfuseManagedPromptBinding,
+)
 from relationship_quest_chat.evaluation.timing import (
     all_attempts_streamed,
     completion_timing,

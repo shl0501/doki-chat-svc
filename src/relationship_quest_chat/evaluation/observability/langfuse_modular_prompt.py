@@ -19,23 +19,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
-    LANGFUSE_FIRST_DATE_PROMPT_NAMES,
-)
-from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
-    LANGFUSE_SOME_DATE_PROMPT_NAMES,
-)
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
-    LANGFUSE_SPLIT_PROMPT_NAMES,
-    LangfuseSplitPromptBinding,
-    LangfuseSplitPromptError,
-    LangfuseSplitPromptGateway,
-    LangfuseSplitPromptSyncResult,
-    RepositorySplitPromptDefinition,
-    SplitPromptKind,
-    _assert_remote_matches,
-)
 from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
@@ -69,6 +52,23 @@ from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     ArmPromptKey,
     LocalChatPromptBlueprint,
     build_missing_local_prompt_blueprints,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_first_date_prompt import (
+    LANGFUSE_FIRST_DATE_PROMPT_NAMES,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_some_date_prompt import (
+    LANGFUSE_SOME_DATE_PROMPT_NAMES,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
+    LANGFUSE_SPLIT_PROMPT_NAMES,
+    LangfuseSplitPromptBinding,
+    LangfuseSplitPromptError,
+    LangfuseSplitPromptGateway,
+    LangfuseSplitPromptSyncResult,
+    RepositorySplitPromptDefinition,
+    SplitPromptKind,
+    _assert_remote_matches,
 )
 
 LANGFUSE_MODULAR_PROMPT_TEMPLATE_VERSION = "modular-split-chat-template-v1"

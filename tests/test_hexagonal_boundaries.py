@@ -171,3 +171,16 @@ def test_domain_has_no_file_backed_local_registries() -> None:
         SRC / "domain" / "model_config.py"
     )
     assert "pathlib" not in imported
+
+
+def test_driven_adapters_do_not_import_evaluation() -> None:
+    imported = set()
+    for name in ("http", "storage", "llm", "content", "outbound", "internal"):
+        imported |= _imported_modules(SRC / "adapters" / name)
+    leaked = {n for n in imported if n.startswith("relationship_quest_chat.evaluation")}
+    assert leaked == set()
+
+
+def test_adapters_observability_package_is_gone() -> None:
+    assert not (SRC / "adapters" / "observability").exists()
+    assert (SRC / "evaluation" / "observability" / "__init__.py").exists()

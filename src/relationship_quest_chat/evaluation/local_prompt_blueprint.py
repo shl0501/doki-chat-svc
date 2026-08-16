@@ -13,9 +13,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    SplitPromptKind,
-)
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     first_date_contract,
@@ -48,6 +45,9 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    SplitPromptKind,
+)
 
 _SCALAR_PLACEHOLDER = re.compile(r"{{([a-z][a-z0-9_]*)}}")
 _CURRENT_HISTORY = (

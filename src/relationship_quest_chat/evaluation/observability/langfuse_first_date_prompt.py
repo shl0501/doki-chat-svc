@@ -18,18 +18,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
-    DEFAULT_SPLIT_PROMPT_LABEL,
-    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
-    SPLIT_PERSONA_REVISION,
-    LangfuseSplitPromptBinding,
-    LangfuseSplitPromptError,
-    LangfuseSplitPromptGateway,
-    LangfuseSplitPromptSyncResult,
-    RepositorySplitPromptDefinition,
-    SplitPromptKind,
-    _digest,
-)
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter_output_contracts import (
@@ -63,6 +51,18 @@ from relationship_quest_chat.domain.prompting.split import (
     assessment_current_turn_text,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
+    DEFAULT_SPLIT_PROMPT_LABEL,
+    LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
+    SPLIT_PERSONA_REVISION,
+    LangfuseSplitPromptBinding,
+    LangfuseSplitPromptError,
+    LangfuseSplitPromptGateway,
+    LangfuseSplitPromptSyncResult,
+    RepositorySplitPromptDefinition,
+    SplitPromptKind,
+    _digest,
+)
 
 LANGFUSE_FIRST_DATE_PROMPT_TEMPLATE_VERSION = "first-date-chat-template-v1"
 

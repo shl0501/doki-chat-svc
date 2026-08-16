@@ -14,9 +14,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_prompt import (
-    LangfuseManagedPromptBinding,
-)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import (
     ChatRole,
@@ -31,6 +28,9 @@ from relationship_quest_chat.evaluation.models import (
     GoldenCase,
     GoldenDatasetSnapshot,
     GoldenSplit,
+)
+from relationship_quest_chat.evaluation.observability.langfuse_prompt import (
+    LangfuseManagedPromptBinding,
 )
 from relationship_quest_chat.evaluation.timing import (
     all_attempts_streamed,

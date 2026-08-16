@@ -9,12 +9,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalPromptRegistry,
 )
-from relationship_quest_chat.adapters.observability.langfuse_prompt import (
-    LANGFUSE_CHARACTER_TURN_PROMPT_NAME,
-    LangfusePromptError,
-    LangfusePromptGateway,
-    build_repository_prompt_definition,
-)
 from relationship_quest_chat.domain.chapter.models import (
     MeetingContext,
     ObjectiveOfferDirective,
@@ -23,6 +17,12 @@ from relationship_quest_chat.domain.prompting.builder import PromptBuilder
 from relationship_quest_chat.domain.prompting.compiler import OpenAICompatiblePromptCompiler
 from relationship_quest_chat.domain.prompting.models import PromptBuildInput
 from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.evaluation.observability.langfuse_prompt import (
+    LANGFUSE_CHARACTER_TURN_PROMPT_NAME,
+    LangfusePromptError,
+    LangfusePromptGateway,
+    build_repository_prompt_definition,
+)
 
 PROJECT_ROOT = Path(__file__).parents[1]
 BUNDLE_VERSION = "core-dating-product-combined-v2"
