@@ -20,10 +20,8 @@ def _imported_modules(root: Path) -> set[str]:
 
 
 def test_workers_do_not_import_http_adapter() -> None:
-    imported = (
-        _imported_modules(SRC / "assessment_worker")
-        | _imported_modules(SRC / "chat_worker")  # one-cycle alias package (hex B)
-        | _imported_modules(SRC / "chat_generation_worker")
+    imported = _imported_modules(SRC / "assessment_worker") | _imported_modules(
+        SRC / "chat_generation_worker"
     )
     leaked = {
         name

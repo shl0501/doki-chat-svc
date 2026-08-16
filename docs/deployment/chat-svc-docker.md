@@ -25,7 +25,7 @@ digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry 
 
 ```text
 relationship-quest-poc-api
-relationship-quest-assessment-worker [--once|--check]   # 구 relationship-quest-chat-worker는 같은 엔트리의 별칭
+relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker
 alembic upgrade head
 relationship-quest-content publish

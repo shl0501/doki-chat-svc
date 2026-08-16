@@ -38,7 +38,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | migrate | `alembic upgrade head` | DDL만. 지금 head는 `0010_opening_dialogue` |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
-| assessment-worker | `relationship-quest-assessment-worker` (구 `relationship-quest-chat-worker`는 같은 엔트리의 별칭) | `assessment_jobs` outbox |
+| assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 스트림 → 문장 TTS → 턴 media → durable events |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host

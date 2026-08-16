@@ -20,7 +20,6 @@ relationship-quest-eval = "relationship_quest_chat.evaluation.cli:main"
 relationship-quest-chat-api = "relationship_quest_chat.adapters.http.__main__:main"
 relationship-quest-poc-api = "relationship_quest_chat.adapters.http.__main__:main"
 relationship-quest-assessment-worker = "relationship_quest_chat.assessment_worker.__main__:main"
-relationship-quest-chat-worker = "relationship_quest_chat.assessment_worker.__main__:main"
 relationship-quest-generation-worker = "relationship_quest_chat.chat_generation_worker.__main__:main"
 relationship-quest-content = "relationship_quest_chat.content_cli.__main__:main"
 

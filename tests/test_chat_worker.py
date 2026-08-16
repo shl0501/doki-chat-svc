@@ -991,9 +991,8 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
     assert factory.make_calls[0]["profile_revision"] == "han-seoyun-first-date-r1"
 
 
-def test_assessment_worker_package_exists() -> None:
-    import relationship_quest_chat.assessment_worker.loop as loop
-    import relationship_quest_chat.chat_worker.loop as alias
+def test_chat_worker_alias_package_is_gone() -> None:
+    import importlib.util
 
-    assert loop.AssessmentWorker is alias.AssessmentWorker
-    assert loop.WorkerConfig is alias.WorkerConfig
+    assert importlib.util.find_spec("relationship_quest_chat.chat_worker") is None
+    assert importlib.util.find_spec("relationship_quest_chat.assessment_worker.loop") is not None

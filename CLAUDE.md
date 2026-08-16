@@ -303,8 +303,6 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `src/relationship_quest_chat/assessment_worker/__main__.py`
   - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와
     `relationship-quest-assessment-worker` 엔트리포인트(`--once`, SIGTERM graceful).
-    구 패키지 `chat_worker`와 구 CLI `relationship-quest-chat-worker`는 같은 본문을
-    가리키는 한 주기 별칭(hex 정렬 Phase B, 2026-08-16)
 - `src/relationship_quest_chat/adapters/http/service.py`
   - `RunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier

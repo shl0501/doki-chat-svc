@@ -187,7 +187,6 @@ PRODUCT = (
     "application",
     "adapters/http",
     "assessment_worker",
-    "chat_worker",  # one-cycle alias package (hex B)
     "chat_generation_worker",
 )
 FORBIDDEN = {
