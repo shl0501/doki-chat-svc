@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.storage.split_in_memory import (
+from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application

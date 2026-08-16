@@ -93,7 +93,7 @@ def _drain_async_turn(repository, pipeline: ScriptedPipeline) -> None:
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
     if request.param == "memory":
-        from relationship_quest_chat.adapters.storage.split_in_memory import (
+        from relationship_quest_chat.adapters.storage.in_memory import (
             InMemoryChapterRunRepository,
         )
 

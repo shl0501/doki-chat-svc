@@ -179,9 +179,10 @@ def test_legacy_package_holds_the_combined_runtime() -> None:
         SRC / "application" / "author_turn.py",
         SRC / "application" / "replay.py",
         SRC / "ports" / "repository.py",
-        SRC / "adapters" / "storage" / "in_memory.py",
     ):
         assert not stale.exists(), stale
+    # adapters/storage/in_memory.py now holds the chapter split-runtime adapter (task 8)
+    # legacy/in_memory.py holds the combined-turn core runtime (task d)
 
 
 def test_domain_has_no_file_backed_local_registries() -> None:

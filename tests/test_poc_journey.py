@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.adapters.storage.split_in_memory import (
+from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from tests.test_poc_live_generation import (

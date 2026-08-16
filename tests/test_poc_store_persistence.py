@@ -45,7 +45,7 @@ _CH1_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
     if request.param == "memory":
-        from relationship_quest_chat.adapters.storage.split_in_memory import (
+        from relationship_quest_chat.adapters.storage.in_memory import (
             InMemoryChapterRunRepository,
         )
 

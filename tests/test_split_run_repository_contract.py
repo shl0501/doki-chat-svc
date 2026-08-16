@@ -159,7 +159,7 @@ def postgres_contract_repository(engine):
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
     if request.param == "memory":
-        from relationship_quest_chat.adapters.storage.split_in_memory import (
+        from relationship_quest_chat.adapters.storage.in_memory import (
             InMemoryChapterRunRepository,
         )
 
@@ -1366,7 +1366,7 @@ def test_legacy_content_revisions_pin_round_trips_in_memory() -> None:
     """§9.3: pin은 감사용이 아니라 권위다 — 저장한 값이 재수화 경로에서 그대로
     돌아와야 pointer를 옮겨도 진행 중 run이 흔들리지 않는다."""
 
-    from relationship_quest_chat.adapters.storage.split_in_memory import (
+    from relationship_quest_chat.adapters.storage.in_memory import (
         InMemoryChapterRunRepository,
     )
 
@@ -1393,7 +1393,7 @@ def test_legacy_runs_created_without_pins_read_back_empty_in_memory() -> None:
     """0002 이전에 만들어진 행(컬럼 NULL)과 같은 모양 — 재수화가 죽지 않고 빈
     매핑으로 돌아온다. pointer 폴백은 이 값이 비었을 때 서비스가 고른다."""
 
-    from relationship_quest_chat.adapters.storage.split_in_memory import (
+    from relationship_quest_chat.adapters.storage.in_memory import (
         InMemoryChapterRunRepository,
     )
 
@@ -1449,7 +1449,7 @@ def content_repository(request, tmp_path):
 
     source = _PinnedAssetSource(Path(__file__).resolve().parents[1] / "data")
     if request.param == "memory":
-        from relationship_quest_chat.adapters.storage.split_in_memory import (
+        from relationship_quest_chat.adapters.storage.in_memory import (
             InMemoryChapterRunRepository,
         )
 
@@ -1511,21 +1511,25 @@ def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository)
 def test_split_repository_aliases_are_gone() -> None:
     import importlib.util
 
-    from relationship_quest_chat.adapters.storage import chapter_serde, split_in_memory
+    from relationship_quest_chat.adapters.storage import chapter_serde, in_memory
     from relationship_quest_chat.adapters.storage.postgres import repository
     from relationship_quest_chat.ports import chapter_run_repository
 
     for module_name in (
         "relationship_quest_chat.ports.split_run_repository",
         "relationship_quest_chat.adapters.storage.split_serde",
+        "relationship_quest_chat.adapters.storage.split_in_memory",
     ):
         assert importlib.util.find_spec(module_name) is None, module_name
     for module, name in (
         (chapter_run_repository, "SplitRunRepository"),
         (chapter_run_repository, "SplitRepositoryError"),
         (chapter_serde, "SplitSerdeError"),
-        (split_in_memory, "InMemorySplitRunRepository"),
+        (in_memory, "InMemorySplitRunRepository"),
         (repository, "PostgresSplitRunRepository"),
     ):
         assert not hasattr(module, name), name
         assert name not in module.__all__, name
+    assert (
+        importlib.util.find_spec("relationship_quest_chat.adapters.storage.in_memory") is not None
+    )
