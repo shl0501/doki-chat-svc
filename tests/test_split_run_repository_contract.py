@@ -99,11 +99,11 @@ class _ReleaseBoundRepository:
             _model_config_pins,
         )
         from relationship_quest_chat.domain.content.resolvers import (
-            resolve_quest,
+            quest_for_character,
             resolve_quest_chapter,
         )
 
-        quest = resolve_quest(self.content_source, "han-seoyun-quest-v2")
+        quest = quest_for_character(self.content_source, "han-seoyun")
         chapter = resolve_quest_chapter(
             self.content_source,
             quest,

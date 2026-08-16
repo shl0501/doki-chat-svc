@@ -42,11 +42,11 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
 
         assert persisted.content_pin_version == 2
         assert persisted.content_release_id == report.release_id
-        assert persisted.content_revisions["quest"] == "wang-dagyeong-quest-v3"
+        assert persisted.content_revisions["quest"] == "wang-dagyeong-quest-v4"
         assert persisted.content_revisions["scene_activity"] == "photo-v1"
         assert set(persisted.generation_pins) == {"dialogue", "assessor", "final"}
         assert persisted.generation_pins["assessor"]["validator_rule_set_version"] == (
-            "relationship-rules-v1"
+            "relationship-rules-v2"
         )
 
         with pg_engine.connect() as conn:
