@@ -102,3 +102,21 @@ pin이 rules-v1인 run은 8코드 validator·엔진으로 끝까지 간다. 새 
 2. **평가 하네스 부정합은 위 §5로 이관한다.** 이 작업일지는 최초 작성 시 항목 3·5를
    "정렬 여부 결정 대기"로 과소 기록했으나, 실제로는 기본 플래그 자체가 부정합 컴파일을
    낳는 구조적 문제이며 사용자 선택이 아니라 근본 수정(§5-1)이 선행돼야 한다.
+
+## 7. 라이브 스모크 (2026-08-17, 머지 후 `main` e67c903 이미지)
+
+로컬 compose 스택(API + assessment-worker + generation-worker, 이미지 `4c90024b`, 로컬
+Postgres에 발행된 pointer-현행 콘텐츠)에 공개 HTTP 계약 그대로 1판을 돌렸다 —
+세션 → `POST /messages`(202) → `GET /events`(SSE) ×5턴 → `POST /finalize`. 실제 Gemini 호출.
+
+- run `run_a1b97a254070b3175b9fe503`, pin: `han-seoyun-quest-v3` / `first-meeting-cafe-han-musical-v2` /
+  `first-meeting-generic-r5-v4`, assessor pin `first-meeting-turn-assessor-r5-v2` +
+  `relationship-rules-v2`. 장부 `rule_set_version = core-relationship-rules-v2`.
+- 5턴 전부 `output_ready`(1.8~4.7s), assessment 5/5 첫 시도 유효(repair 0), 커서 즉시 추종.
+- **신규 사유 실발화·반영 확인**: 3턴 `SINCERE_COMPLIMENT`(attraction +5), 4턴
+  `FLIRTATIOUS_TENSION`(attraction +5), 5턴 `BOUNDARY_RESPECT`(trust +5); 1·2턴
+  `RESPECTFUL_CURIOSITY`(familiarity +5/+3).
+- finalize: **FAIL / `FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED`** — readiness는 충족(긍정 5, 사유
+  4종)했으나 서윤이 연극·소극장 음악회만 말하고 뮤지컬 취향을 공개하지 않아 topic ledger가
+  비었다. 정산이 설계대로 거른 것이며(08-15 POC pass_13과 같은 클래스), 어휘 배선 결함이 아니다.
+- 스모크 스크립트·로그는 세션 scratchpad에만 두었고 저장소에는 남기지 않는다.
