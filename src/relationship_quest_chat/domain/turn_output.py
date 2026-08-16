@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -41,6 +42,15 @@ def segment_dialogue(text: str) -> tuple[str, ...]:
         else:
             merged.append(pending)
     return tuple(merged)
+
+
+def tts_idempotency_key(run_id: str, turn_ref: str, seq: int, text: str) -> str:
+    """Voice-channel dedupe key: same sentence at the same slot dedupes (worker
+    reclaim), a repaired sentence at the same slot does not (content hash)."""
+
+    normalized = " ".join(text.split())
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:12]
+    return f"rqc:{run_id}:{turn_ref}:{seq}:{digest}"
 
 
 def _freeze_json(value: object) -> object:

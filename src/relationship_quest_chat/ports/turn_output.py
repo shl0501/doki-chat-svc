@@ -5,7 +5,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    TextSegment,
+    tts_idempotency_key,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +22,44 @@ class VideoResult:
     video_ref: str
 
 
+@dataclass(frozen=True, slots=True)
+class TtsUtterance:
+    """One sentence to push into the app's voice channel.
+
+    `segment_id` is local correlation only (never sent to tts-svc). `turn_ref` is
+    the turn number as a string, or ``"final"`` for the chapter's last line.
+    """
+
+    client_id: str
+    run_id: str
+    turn_ref: str
+    seq: int
+    segment_id: str
+    text: str
+    idempotency_key: str
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        client_id: str,
+        run_id: str,
+        turn_ref: str,
+        seq: int,
+        segment_id: str,
+        text: str,
+    ) -> TtsUtterance:
+        return cls(
+            client_id=client_id,
+            run_id=run_id,
+            turn_ref=turn_ref,
+            seq=seq,
+            segment_id=segment_id,
+            text=text,
+            idempotency_key=tts_idempotency_key(run_id, turn_ref, seq, text),
+        )
+
+
 class TextGenerator(Protocol):
     def generate(
         self,
@@ -28,7 +70,7 @@ class TextGenerator(Protocol):
 
 
 class TtsClient(Protocol):
-    def synthesize(self, segment_id: str, text: str) -> AudioResult: ...
+    def speak(self, utterance: TtsUtterance) -> AudioResult: ...
 
 
 class MediaClient(Protocol):
