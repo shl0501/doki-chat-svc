@@ -296,17 +296,30 @@ class StaleHeartbeatRepository:
         raise StaleGenerationClaim("stale generation claim: job_1")
 
 
+class FakeClock:
+    """Repository clock a test can advance. Lease expiry then needs no real sleep."""
+
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
 def _repository_with_job(
-    *, tts_client_id: str | None = "client-test"
+    *, tts_client_id: str | None = "client-test", clock: FakeClock | None = None
 ) -> InMemoryChapterRunRepository:
-    return _repository_with_jobs("run_1", tts_client_id=tts_client_id)
+    return _repository_with_jobs("run_1", tts_client_id=tts_client_id, clock=clock)
 
 
 def _repository_with_jobs(
-    *run_ids: str, tts_client_id: str | None = "client-test"
+    *run_ids: str,
+    tts_client_id: str | None = "client-test",
+    clock: FakeClock | None = None,
 ) -> InMemoryChapterRunRepository:
     repository = InMemoryChapterRunRepository(
-        content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
+        time.time if clock is None else clock,
+        content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data"),
     )
     for run_id in run_ids:
         _created(repository, run_id, user_id=f"user_{run_id}")
@@ -1173,9 +1186,15 @@ def test_worker_skips_tts_when_the_message_carried_no_channel_id() -> None:
 
 def test_reclaimed_committed_job_resends_the_same_idempotency_keys() -> None:
     """Catch a resend after a crash that mints new keys (double speech) — the key
-    must depend on (run, turn, seq, text) only, never on the claim attempt."""
-    repository = _repository_with_job(tts_client_id="cl_1")
-    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    must depend on (run, turn, seq, text) only, never on the claim attempt.
+
+    The lease expires by advancing the injected clock, not by claiming for a
+    millisecond and sleeping: with a real clock the commit below sometimes lost its
+    own claim mid-test (`StaleGenerationClaim`) before the reclaim under test began.
+    """
+    clock = FakeClock()
+    repository = _repository_with_job(tts_client_id="cl_1", clock=clock)
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
     after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
@@ -1188,7 +1207,7 @@ def test_reclaimed_committed_job_resends_the_same_idempotency_keys() -> None:
         claim_attempt=claimed.attempts,
         segments=(TextSegment("segment-0", "정식 대사."),),
     )
-    time.sleep(0.01)
+    clock.now += 31
     assert repository.recover_expired_generation_leases() == 1
     tts = FakeTts("audio")
 
