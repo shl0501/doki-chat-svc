@@ -624,6 +624,15 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
 차단하도록 `future_signal_required`를 추가하고 live 실패 대사를 회귀 fixture로 고정, retry
 첫 시도 완주.
 
+### hex 패키지·이름 정렬 (2026-08-16 A~E 완료)
+
+`docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16이 정본.
+포트는 application을 보지 않고(스냅샷은 domain), 이름은 역할을 말한다(`RunStore`,
+`assessment_worker`, `adapters/outbound`, `Chapter*`), 결합형 Core는 `legacy/`, Langfuse
+mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 16건이
+잠근다. **구 이름은 전부 한 주기 별칭으로 남아 있다** — 삭제는 다음 사이클(§16 목록)이며
+같은 사이클에서 `split_in_memory.py → in_memory.py` 승격을 한다.
+
 ### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
 1. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개

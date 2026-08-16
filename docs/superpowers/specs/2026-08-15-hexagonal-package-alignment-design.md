@@ -1,7 +1,7 @@
 # chat-svc 헥사고날 패키지·이름 정렬
 
 - 작성일: 2026-08-15
-- 상태: DRAFT — 사용자 검토 대기
+- 상태: 구현 완료 — A~E 전부 main 착지(2026-08-16, `b55fde3`…`cff6707`). §16에 실행 결과·편차
 - 선행: `docs/superpowers/specs/2026-08-15-hexagonal-application-boundary-design.md`
   (`poc_api` → `adapters/http`는 `46b8074`로 착지)
 - 전제 코드: `main` @ `46b8074`. 계층 골격은 있고, 포트가 application
@@ -360,3 +360,38 @@ SSOT이므로 이 프로그램이 개명 표를 집어넣지 않는다. 계층 �
 | 5 | `refactor(eval): move langfuse mirrors out of adapters` | 4 | E |
 
 각 PR은 기본 스위트 초록이어야 머지한다. 라이브 생성·Golden 재실행은 요구하지 않는다.
+
+## 16. 실행 결과 (2026-08-16)
+
+| 페이즈 | 커밋 | 게이트 |
+|---|---|---|
+| A | `d3a337c` | 1733 passed |
+| B | `3eef4b0` `a681f1d` `33c4f7b` `7650267` `3304d4d` | 1739 passed |
+| C | `2c7d5f6` `6845937` `4294347` `ddc262c` | 1743 passed |
+| D | `ea64ab7` `64d8207` `ce86b0e` `20932e2` | 1748 passed |
+| E | `8e838ab` `cff6707` | 1751 passed |
+
+스펙 본문과 다르게 결정한 것(다음 사이클이 재논의하지 않도록 기록):
+
+1. **`Local*Registry` 4종은 `legacy/`가 아니라 `adapters/content/local_registries.py`.**
+   §8의 "legacy로 따라간다"는 `LocalPersonaRegistry`가 author_turn 전용이라는 전제였는데,
+   현행 평가 러너·Langfuse mirror·테스트가 쓴다. §5.3의 `chapter_files.py`와 같은 자리에
+   두고 domain은 `PersonaParser`/`parse_*`만 남겼다. domain 경로 별칭은 없다(§5.3과 같은 이유).
+2. **C 표 밖 두 이름도 함께 개명**: `PostgresSplitRunRepository → PostgresChapterRunRepository`,
+   `SplitSerdeError → ChapterSerdeError`(별칭 유지). 같은 파일·같은 계층에서
+   `InMemoryChapterRunRepository`만 바꾸면 비대칭이라서다.
+3. **C 표 밖 `Split*`는 남겼다**: `SplitOutputValidationIssue/Error`,
+   `SplitOutputInvalidAfterRepair`, `R5SplitGenerationContext`, `SplitCompiledPrompt`/
+   `SplitPromptCompiler`/`SplitPromptKind`. `SplitPromptBundle`은 콘텐츠 kind라 대상이 아니다.
+4. compose 서비스명 `chat-worker`는 유지(§6은 command만 새 CLI).
+5. E 게이트에서 §3의 남은 세 행(domain↛evaluation|legacy, domain→ports는 resolvers.py만,
+   application↛evaluation|legacy, ports↛adapters|evaluation)을 테스트로 잠갔다.
+
+다음 사이클(별칭 삭제) 목록: `PocRunStore`·`DEFAULT_POC_USER_ID`·`POC_*`·
+`poc_response_context`/`_poc_response_context`·`PocFinalBarrierTimeout`/`PocGenerationFailure`
+re-export, `chat_worker/` 패키지·`relationship-quest-chat-worker` CLI, `adapters/internal/`,
+`SplitChapterSnapshot`·`SplitChapterRuntime`·`SplitRuntimeViolation`·`split_runtime.py`,
+`SplitRunRepository`·`SplitRepositoryError`·`split_run_repository.py`, `split_serde.py`·
+`SplitSerdeError`, `InMemorySplitRunRepository`·`PostgresSplitRunRepository`,
+`SplitModelPipeline`·`split_generation.py`, `split_contracts.py`, `split_managed_prompt.py`.
+그때 `split_in_memory.py → in_memory.py` 파일명 승격도 함께 한다.
