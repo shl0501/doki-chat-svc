@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import os
 import uuid
 from collections.abc import Mapping
@@ -60,6 +61,8 @@ from relationship_quest_chat.domain.turn_output import (
     public_generation_status,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+
+LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
 
 
 def _cors_origins() -> list[str]:
@@ -160,6 +163,14 @@ def _build_default_store() -> RunStore:
             "RQC_ASSESSMENT_MODE=enqueue requires RQC_DATABASE_URL — the assessment "
             "outbox is a database table drained by the assessment-worker process. Set "
             "RQC_DATABASE_URL, or run the API in inline mode."
+        )
+    if settings.tts_base_url is None and settings.environment == "production":
+        # The finalize path speaks from this process, so an unset URL is not just a
+        # worker concern: production would silently ship a chapter ending with no voice.
+        # A warning (not a refusal) because audio is a courtesy — the text still commits.
+        LOGGER.warning(
+            "RQC_TTS_BASE_URL is unset; finalize voice dispatch uses the in-process "
+            "stub and sends nothing"
         )
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.

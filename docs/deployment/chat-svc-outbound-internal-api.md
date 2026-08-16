@@ -1,17 +1,20 @@
 # chat-svc Outbound Internal API
 
-**Audience:** tts-svc / video-svc implementers, chat-svc generation-worker
+**Audience:** tts-svc / video-svc implementers, chat-svc generation-worker and API
 **Code catalog:** `src/relationship_quest_chat/adapters/outbound/catalog.py`
 
 Inbound Platform→chat routes stay in `chat-svc-internal-api.md`. This file is the
 matching table for **chat-svc calling other services**. The app never sees these
-paths. Generation-worker opens the HTTP request and waits for the response.
-tts-svc must not webhook chat-svc.
+paths. Two chat-svc processes open these requests and wait for the response:
+chat-generation-worker for ordinary turns, and chat-api for the final chapter
+line committed by `POST /finalize` (best-effort, in the synchronous request —
+`application/voice_dispatch.py`). tts-svc must not webhook chat-svc.
 
 ## Trust boundary
 
 ```text
 chat-generation-worker  →  POST {RQC_TTS_BASE_URL}/v1/synthesize
+chat-api (POST /finalize)  →  POST {RQC_TTS_BASE_URL}/v1/synthesize
 chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 ```
 
@@ -102,3 +105,8 @@ lightweight analysis and clip/video choice.
 | `RQC_VOD_BASE_URL` | no | vod-svc origin |
 | `RQC_VOD_INTERNAL_TOKEN` | no | Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
 | `RQC_VOD_TIMEOUT_SECONDS` | no | Per-turn timeout. Default `30` |
+
+The three `RQC_TTS_*` values must be set on **both** `chat-api` and
+`chat-generation-worker` — `compose.yaml` keeps them in the shared
+`x-runtime-environment` anchor for that reason. `RQC_VOD_*` is
+generation-worker only.

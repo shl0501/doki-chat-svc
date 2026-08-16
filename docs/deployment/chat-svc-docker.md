@@ -52,6 +52,19 @@ relationship-quest-content verify
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
 - `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
 
+선택 config — 음성 채널(tts-svc). **`chat-api`와 `chat-generation-worker` 양쪽**에 필요하다.
+일반 턴은 generation-worker가, finalize 최종 대사는 API 프로세스가 직접 발송하기 때문이다
+(`application/voice_dispatch.py`). `compose.yaml`은 세 값을 공용 `x-runtime-environment`
+anchor에 둔다.
+
+- `RQC_TTS_BASE_URL`: tts-svc origin. **없으면** API와 generation-worker 모두 in-process
+  stub으로 떨어져 tts-svc로 나가는 요청이 없다 — 사용자에게 도달하는 오디오가 없는데도
+  SSE `audio.audioRef`는 stub이 만든 `tts:<idempotencyKey>` 표시를 그대로 실어 보낸다
+  (수락처럼 보이므로 production에서 비워 두면 안 된다). API는 기동 시 경고 한 줄을 남긴다
+- `RQC_TTS_INTERNAL_TOKEN`: tts-svc service token. 없으면 `RQC_INTERNAL_AUTH_TOKEN`로 폴백
+- `RQC_TTS_TIMEOUT_SECONDS`: 문장당 timeout, 기본 `10`
+- `RQC_VOD_*`는 generation-worker 전용이다
+
 Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와
 job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
 
@@ -71,6 +84,13 @@ chat-migrate(success)
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
 pointer 전환을 시도할 수 있기 때문이다.
+
+**새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** generation-worker의
+claim 질의가 `generation_jobs.tts_client_id`를 RETURNING 한다
+(`adapters/storage/postgres/repository.py`의 `_CLAIM_GENERATION_SQL`). 마이그레이션이 안 된 DB에
+새 worker를 붙이면 모든 claim이 실패한다. 반대 방향(구 image + 새 DB)은 안전하다 — 컬럼은
+nullable additive라 구 질의가 그대로 돈다. 즉 이 릴리스는 roll-forward 전용이며,
+image rollback은 되지만 schema rollback은 필요 없다.
 
 ## 로컬 실행
 

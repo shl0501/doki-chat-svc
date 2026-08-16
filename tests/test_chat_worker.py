@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -785,6 +786,52 @@ def test_enqueue_mode_requires_database_url(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="RQC_DATABASE_URL"):
         app_module._build_default_store()
+
+
+_TTS_UNSET_WARNING = "RQC_TTS_BASE_URL is unset"
+
+
+def _production_env(monkeypatch) -> None:
+    """Minimum environment `validate_api()` accepts with RQC_ENV=production."""
+
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:secret@db/chat")
+    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
+    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
+    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
+    monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
+
+
+def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
+    monkeypatch, caplog
+) -> None:
+    """finalize는 API 프로세스에서 직접 발송한다 — worker에만 TTS 환경을 준 배포는
+    최종 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야 한다."""
+
+    _production_env(monkeypatch)
+    monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
+
+    with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):
+        app_module._build_default_store()
+
+    assert [record.message for record in caplog.records if _TTS_UNSET_WARNING in record.message]
+
+
+def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> None:
+    """로컬 개발은 stub이 기본값이다 — 경고를 매 기동마다 찍어 무뎌지게 하지 않는다."""
+
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
+    monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
+
+    with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):
+        app_module._build_default_store()
+
+    assert not [
+        record.message for record in caplog.records if _TTS_UNSET_WARNING in record.message
+    ]
 
 
 @pytest.mark.pg
