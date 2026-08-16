@@ -625,9 +625,9 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16이 정본.
 포트는 application을 보지 않고(스냅샷은 domain), 이름은 역할을 말한다(`RunStore`,
 `assessment_worker`, `adapters/outbound`, `Chapter*`), 결합형 Core는 `legacy/`, Langfuse
-mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py`가
-잠근다. **구 이름과 껍데기는 한 주기 별칭 삭제 사이클에서 사라졌다**(task 1~8, 2026-08-16).
-그 과정에서 `adapters/storage/split_in_memory.py`는 `in_memory.py`로 승격했다.
+mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 16건이
+잠근다. **구 이름은 전부 한 주기 별칭으로 남아 있다** — 삭제는 다음 사이클(§16 목록)이며
+같은 사이클에서 `split_in_memory.py → in_memory.py` 승격을 한다.
 
 ### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
