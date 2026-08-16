@@ -194,9 +194,19 @@ def test_existing_r4_ch1_and_ch2_definition_digests_are_byte_identical() -> None
 def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> None:
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)
-    created = gateway.sync_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
-    unchanged = gateway.sync_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
-    bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
+    # Content promotion (13-code vocabulary): the published bundles' own
+    # `assessorVocabulary` is now "v3", so the mirror built for this "matches the
+    # local wire" check must request "v3" too — `sync_all`/`resolve_all`'s own
+    # `vocabulary="v2"` default still names the pre-promotion authored body.
+    created = gateway.sync_all(
+        project_root=PROJECT_ROOT, label=CANDIDATE_LABEL, vocabulary="v3"
+    )
+    unchanged = gateway.sync_all(
+        project_root=PROJECT_ROOT, label=CANDIDATE_LABEL, vocabulary="v3"
+    )
+    bindings = gateway.resolve_all(
+        project_root=PROJECT_ROOT, label=CANDIDATE_LABEL, vocabulary="v3"
+    )
 
     for chapter_id, contract in CONTRACTS.items():
         compiler = split_compiler("han-seoyun", chapter_id)

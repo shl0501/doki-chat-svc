@@ -245,9 +245,8 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     )
     from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
     from relationship_quest_chat.domain.prompting.split import (
-        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
         AssessmentPromptInput,
     )
 
@@ -288,11 +287,16 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     default_wire = "\n".join(message.content for message in default_compiled.messages)
     v3_wire = "\n".join(message.content for message in v3_compiled.messages)
 
-    assert default_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
-    assert "FLIRTATIOUS_TENSION" not in default_wire
-    assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
+    # Content promotion (13-code vocabulary, r5-v2): the pointer-current bundle's own
+    # `assessorVocabulary` is now "v3", so the no-override default already compiles the
+    # v3-vocabulary body/schema/matrix — the same content an explicit
+    # `assessor_vocabulary="v3"` override selects. Both branches below now describe the
+    # promoted (formerly "candidate") wire, not a v1-default/v3-candidate split.
+    assert default_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    assert "FLIRTATIOUS_TENSION" in default_wire
+    assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
 
-    assert v3_compiled.prompt_version == "first-date-turn-assessor-r5-v1"
+    assert v3_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     assert "FLIRTATIOUS_TENSION" in v3_wire
     assert v3_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
     # The near-output matrix (not just the static contract prose) must also carry the
@@ -301,4 +305,6 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assert "[REASON_AXIS_MATRIX]" in v3_compiled.messages[-1].content
     assert "FLIRTATIOUS_TENSION" in v3_compiled.messages[-1].content
 
-    assert default_compiled.prompt_hash != v3_compiled.prompt_hash
+    # The explicit override now names the same wire the pointer-current bundle already
+    # pins, so the two compiles are byte-identical (no longer a v1-vs-v3 divergence).
+    assert default_compiled.prompt_hash == v3_compiled.prompt_hash

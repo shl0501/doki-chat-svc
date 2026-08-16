@@ -5,13 +5,13 @@
       "kind": "quest",
       "key": "han-seoyun",
       "state": "ACTIVE",
-      "revision": "han-seoyun-quest-v2"
+      "revision": "han-seoyun-quest-v3"
     },
     {
       "kind": "quest",
       "key": "wang-dagyeong",
       "state": "ACTIVE",
-      "revision": "wang-dagyeong-quest-v3"
+      "revision": "wang-dagyeong-quest-v4"
     },
     {
       "kind": "chapter_asset",

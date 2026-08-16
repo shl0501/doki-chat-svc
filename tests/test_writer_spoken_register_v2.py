@@ -26,7 +26,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
@@ -399,7 +399,7 @@ def test_assessor_compile_is_byte_unaffected_by_writer_register() -> None:
 
     assert default_assessment.messages == v2_writer_assessment.messages
     assert default_assessment.prompt_version == v2_writer_assessment.prompt_version
-    assert default_assessment.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
+    assert default_assessment.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
     wire = _wire(v2_writer_assessment.messages)
     assert "SPOKEN_REGISTER_NORM" not in wire
     assert "PARTNER_NAME" not in wire
