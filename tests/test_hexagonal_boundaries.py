@@ -35,17 +35,21 @@ def test_workers_do_not_import_http_adapter() -> None:
 
 
 def test_application_does_not_import_adapters() -> None:
+    # spec §3: application → domain, ports only (never adapters | evaluation | legacy)
     imported = _imported_modules(SRC / "application")
     leaked = {
         name
         for name in imported
         if name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_chat.poc_api")
+        or name.startswith("relationship_quest_chat.evaluation")
+        or name.startswith("relationship_quest_chat.legacy")
     }
     assert leaked == set()
 
 
 def test_domain_does_not_import_outer_layers() -> None:
+    # spec §3: domain → domain only (never application | adapters | evaluation | legacy)
     imported = _imported_modules(SRC / "domain")
     leaked = {
         name
@@ -53,8 +57,27 @@ def test_domain_does_not_import_outer_layers() -> None:
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.poc_api")
         or name.startswith("relationship_quest_chat.adapters")
+        or name.startswith("relationship_quest_chat.evaluation")
+        or name.startswith("relationship_quest_chat.legacy")
     }
     assert leaked == set()
+
+
+def test_domain_imports_ports_only_from_content_resolvers() -> None:
+    """spec §3: `domain/content/resolvers.py` is the one allowed domain → ports edge —
+    pure resolution over `ContentDefinitionSource`. Every other domain module stays off
+    the ports package."""
+
+    allowed = SRC / "domain" / "content" / "resolvers.py"
+    for path in (SRC / "domain").rglob("*.py"):
+        if path == allowed:
+            continue
+        leaked = {
+            name
+            for name in _imported_modules(path)
+            if name.startswith("relationship_quest_chat.ports")
+        }
+        assert leaked == set(), path
 
 
 # `internal` is the one-cycle alias package of `outbound` (hex B); both stay driven.
@@ -93,9 +116,14 @@ def test_poc_api_package_is_gone() -> None:
 
 
 def test_ports_do_not_import_application() -> None:
+    # spec §3: ports → domain only (never application | adapters | evaluation)
     imported = _imported_modules(SRC / "ports")
     leaked = {
-        name for name in imported if name.startswith("relationship_quest_chat.application")
+        name
+        for name in imported
+        if name.startswith("relationship_quest_chat.application")
+        or name.startswith("relationship_quest_chat.adapters")
+        or name.startswith("relationship_quest_chat.evaluation")
     }
     assert leaked == set()
 
