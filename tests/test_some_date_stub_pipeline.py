@@ -3,7 +3,7 @@
 `tests/test_some_date_replay.py` drives the runtime directly with hand-built
 `TurnAssessment` objects, which skips everything between the model boundary and the
 domain: prompt compilation, the three JSON wire schemas, and the three validators. This
-test closes that gap by assembling the real `SplitModelPipeline` (contract
+test closes that gap by assembling the real `ChapterModelPipeline` (contract
 `some_date_contract()`, dialogue policy `some-date-v1`) on top of
 `StubStructuredAuthorClient` and running a whole chapter through it — writer → commit →
 assessor → projector → router → settle → final writer → complete.
@@ -22,11 +22,11 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.split_generation import (
-    SplitModelPipeline,
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     SplitOutputInvalidAfterRepair,
 )
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
     some_date_contract,
@@ -34,6 +34,10 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CharacterDialogueValidator,
+    SplitOutputValidationError,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -46,10 +50,6 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
-from relationship_quest_chat.domain.split_contracts import (
-    CharacterDialogueValidator,
-    SplitOutputValidationError,
-)
 from relationship_quest_chat.domain.topic.models import TopicEventKind
 from tests.content_contracts import model_pipeline
 
@@ -117,7 +117,7 @@ def _pipeline(
     dialogues: list[dict[str, object]],
     assessments: list[dict[str, object]],
     finals: list[dict[str, object]],
-) -> SplitModelPipeline:
+) -> ChapterModelPipeline:
     return model_pipeline(
         dialogue_client=StubStructuredAuthorClient(dialogues),
         assessor_client=StubStructuredAuthorClient(assessments),

@@ -3,11 +3,11 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
+from relationship_quest_chat.domain.chapter_output_contracts import (
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
 
 def _assessment_payload(reason_code: str) -> dict:

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.split_contracts import (
+from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
@@ -13,6 +12,7 @@ from relationship_quest_chat.domain.split_contracts import (
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 from relationship_quest_chat.domain.topic.models import (
     MUSICAL_PREFERENCE_DISCLOSED,

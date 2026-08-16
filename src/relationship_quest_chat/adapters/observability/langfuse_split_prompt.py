@@ -9,6 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+    TURN_ASSESSMENT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -40,11 +45,6 @@ from relationship_quest_chat.domain.prompting.split import (
     assessment_current_turn_text,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
-    CHARACTER_DIALOGUE_SCHEMA_VERSION,
-    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
-    TURN_ASSESSMENT_SCHEMA_VERSION,
-)
 
 LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-split-prompt-v1"
 LANGFUSE_SPLIT_PROMPT_TEMPLATE_VERSION = "split-runtime-chat-template-v1"

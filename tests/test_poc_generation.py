@@ -16,16 +16,16 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.application import pipeline as pipeline_mod
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
+    R5SplitGenerationContext,
+)
 from relationship_quest_chat.application.pipeline import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_USER_PROFILE_DISPLAY_NAME,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     PipelineFactory,
-)
-from relationship_quest_chat.application.split_generation import (
-    R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
@@ -160,7 +160,7 @@ def test_factory_builds_pipeline_for_each_chapter():
     quest = quest_for_character(FileContentSource(REPO / "data"), "han-seoyun")
     for binding in quest.chapters:
         pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
-        assert isinstance(pipeline, SplitModelPipeline)
+        assert isinstance(pipeline, ChapterModelPipeline)
         assert pipeline.contract.chapter_id == binding.chapter_id
 
 

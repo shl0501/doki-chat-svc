@@ -41,6 +41,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     ChapterTranscriptViolation,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    SplitOutputValidationError,
+    TurnAssessmentValidator,
+)
 from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -61,10 +65,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
     Stage,
-)
-from relationship_quest_chat.domain.split_contracts import (
-    SplitOutputValidationError,
-    TurnAssessmentValidator,
 )
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,

@@ -50,8 +50,8 @@ from relationship_quest_chat.adapters.storage.postgres.engine import build_postg
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
+from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.pipeline import PipelineFactory
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
@@ -131,7 +131,7 @@ class _LazyPipelineFactory:
     def persona_for(self, persona_revision: str):
         return self._ensure().persona_for(persona_revision)
 
-    def make(self, **kwargs) -> SplitModelPipeline:
+    def make(self, **kwargs) -> ChapterModelPipeline:
         return self._ensure().make(**kwargs)
 
 

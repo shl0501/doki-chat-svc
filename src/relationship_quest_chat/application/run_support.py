@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import BadRequest
 from relationship_quest_chat.application.pipeline import (
@@ -11,7 +12,6 @@ from relationship_quest_chat.application.pipeline import (
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 )
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
@@ -123,7 +123,7 @@ class RunRecord:
     # Required (no default) so every construction site — app and test — states its
     # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
     # `pipeline=None` since they never reach `send_message`.
-    pipeline: SplitModelPipeline | None
+    pipeline: ChapterModelPipeline | None
     persona: PersonaSpecV5
     meeting_context: MeetingContext | None
     # The run's owner, as persisted in `chapter_runs.user_id`. Held here so the

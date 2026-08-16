@@ -5,14 +5,14 @@ from copy import deepcopy
 import pytest
 
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CharacterDialogueValidator,
+    SplitOutputValidationError,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActor
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.relationship.models import Direction, Magnitude
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
-    CharacterDialogueValidator,
-    SplitOutputValidationError,
-)
 from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
     CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2,

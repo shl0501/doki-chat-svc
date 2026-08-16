@@ -1,10 +1,10 @@
-"""Generation assembly — quest 기반 revision 해석 → SplitModelPipeline.
+"""Generation assembly — quest 기반 revision 해석 → ChapterModelPipeline.
 
 `PipelineFactory`는 더 이상 캐릭터를 열거하지 않는다(§9.5) — 요청이 quest 해석으로
 얻은 persona/relationship-profile revision을 그때그때 `ContentDefinitionSource`에서
 읽고 revision 키로만 캐시한다. "누가 어떤 챕터를 겪는가"(quest)는
 `domain.content.resolvers`/`domain.quest.models`가 소유하고, 이 모듈은 그 revision을
-provider client·prompt compiler와 묶어 `SplitModelPipeline`을 조립하는 일만 한다.
+provider client·prompt compiler와 묶어 `ChapterModelPipeline`을 조립하는 일만 한다.
 
 역할 클라이언트는 주입된 `RoleClientFactory`가 만든다. 이 모듈은 환경을 읽지 않고
 provider adapter를 직접 만들지 않는다.
@@ -12,9 +12,9 @@ provider adapter를 직접 만들지 않는다.
 
 from __future__ import annotations
 
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
@@ -55,7 +55,7 @@ DEFAULT_USER_PROFILE_DISPLAY_NAME = "차성우"
 
 class PipelineFactory:
     """revision 키로 persona·관계 프로필을 **지연 해석**해 run 하나의
-    `SplitModelPipeline`을 조립한다.
+    `ChapterModelPipeline`을 조립한다.
 
     §9.5: 캐릭터 목록을 생성 시점에 열거하지 않는다. 예전 구현은 `R5_CHARACTER_PINS`를
     순회해 모든 캐릭터를 미리 로드했고, `app.py`의 lazy 프록시가 그 인스턴스를 영구
@@ -107,7 +107,7 @@ class PipelineFactory:
         chapter_definition: ChapterDefinition | None = None,
         prompt_bundle: SplitPromptBundle | None = None,
         required_predecessors: tuple[str, ...] | None = None,
-    ) -> SplitModelPipeline:
+    ) -> ChapterModelPipeline:
         if prompt_bundle is None or contract is None:
             raise ValueError(
                 f"pipeline requires a chapter contract and prompt bundle for {chapter_id}"
@@ -130,7 +130,7 @@ class PipelineFactory:
             bundle=prompt_bundle,
             chapter_definition=chapter_definition,
         )
-        return SplitModelPipeline(
+        return ChapterModelPipeline(
             dialogue_client=clients.dialogue,
             assessor_client=clients.assessor,
             final_dialogue_client=clients.final,

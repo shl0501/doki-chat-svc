@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import build_assessment_prompt_input
+from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.collaborators import ChapterSettlement
 from relationship_quest_chat.application.errors import (
@@ -24,7 +25,6 @@ from relationship_quest_chat.application.run_support import (
     _reaction,
     _stored_dialogue,
 )
-from relationship_quest_chat.application.split_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,

@@ -1,8 +1,8 @@
 """Task 4 — 일반 턴 실배선: 실제 pipeline dialogue/assessment 호출 + 실패 처리.
 
-`ScriptedPipeline`/`ScriptedPipelineFactory`는 `SplitModelPipeline`/`PipelineFactory`를
+`ScriptedPipeline`/`ScriptedPipelineFactory`는 `ChapterModelPipeline`/`PipelineFactory`를
 흉내 내는 테스트 더블이다 — `make()`가 스크립트된 `generate_dialogue`/`assess_turn`/
-`generate_final_dialogue`를 가진 객체를 반환한다. 실제 `SplitModelPipeline` + 스크립트된
+`generate_final_dialogue`를 가진 객체를 반환한다. 실제 `ChapterModelPipeline` + 스크립트된
 author client 조합은 Task 7 인수 테스트에서 쓴다. `tests/test_poc_api_service.py`와
 `tests/test_poc_carryover_lineage.py`는 이 더블(과 `StubDialogue`/`StubAssessment`/
 `simple_assessment`)을 재사용한다 — `tests/test_poc_generation.py`의
@@ -19,10 +19,10 @@ from relationship_quest_chat.adapters.http.service import PocGenerationFailure, 
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemoryChapterRunRepository,
 )
-from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
     SplitOutputInvalidAfterRepair,
 )
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
@@ -67,7 +67,7 @@ class StubUserFinalMessage:
 
 
 class ScriptedPipeline:
-    """A `SplitModelPipeline`-shaped test double.
+    """A `ChapterModelPipeline`-shaped test double.
 
     `generate_dialogue`/`assess_turn`/`generate_final_dialogue` each consume one
     scripted step per call, in order — a step is either a return value or an
@@ -278,7 +278,7 @@ def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
 # transport error propagated as a raw exception instead of the same
 # `PocGenerationFailure` compensation path. `ScriptedPipeline._consume` raises
 # whatever `BaseException` instance is scripted, so these stand in for the client
-# call the real `SplitModelPipeline` would have made.
+# call the real `ChapterModelPipeline` would have made.
 def dialogue_transport_failure() -> AuthorClientError:
     return AuthorClientError("gemini request timed out")
 

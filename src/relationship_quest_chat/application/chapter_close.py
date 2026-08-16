@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.collaborators import TurnRecovery
 from relationship_quest_chat.application.errors import (
@@ -25,7 +26,6 @@ from relationship_quest_chat.application.run_support import (
     _history_from_turns,
     response_context,
 )
-from relationship_quest_chat.application.split_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus

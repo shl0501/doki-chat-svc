@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import (
     BadRequest,
@@ -21,7 +22,6 @@ from relationship_quest_chat.application.run_support import (
     axes,
     lineage_chain,
 )
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -57,7 +57,7 @@ class AppContext:
     assessment_mode: str
     final_barrier_timeout_seconds: float
     include_debug: bool
-    pipelines: dict[tuple[Any, ...], SplitModelPipeline] = field(default_factory=dict)
+    pipelines: dict[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=dict)
 
 
 class RunHandle:
@@ -103,7 +103,7 @@ class RunHandle:
         return self._ctx.include_debug
 
     @property
-    def _pipelines(self) -> dict[tuple[Any, ...], SplitModelPipeline]:
+    def _pipelines(self) -> dict[tuple[Any, ...], ChapterModelPipeline]:
         return self._ctx.pipelines
 
     def require(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> RunRecord:
@@ -294,8 +294,8 @@ class RunHandle:
         prior_archives: tuple[ChapterDialogueArchive, ...],
         chapter_content: ResolvedChapterContent | None = None,
         quest: QuestSpec | None = None,
-    ) -> SplitModelPipeline:
-        """A `SplitModelPipeline` per (character, chapter, carried-over lineage).
+    ) -> ChapterModelPipeline:
+        """A `ChapterModelPipeline` per (character, chapter, carried-over lineage).
 
         Live provider clients are not persistable state, they are rebuildable state —
         every rehydrated record reconstructs its pipeline through here instead of

@@ -46,16 +46,16 @@ from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
     pass_archive_of,
 )
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
+    SplitOutputInvalidAfterRepair,
+)
 from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterRuntimeViolation,
 )
 from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
-from relationship_quest_chat.application.split_generation import (
-    SplitModelPipeline,
-    SplitOutputInvalidAfterRepair,
-)
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -141,7 +141,7 @@ class AssessmentWorker:
         self._config = config
         self._clock = clock
         self._runtime = ChapterRuntime()
-        self._pipelines: dict[tuple[object, ...], SplitModelPipeline] = {}
+        self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
         self._last_stats_log = 0.0
 
     # -- 루프 --------------------------------------------------------------
@@ -359,7 +359,7 @@ class AssessmentWorker:
 
     def _pipeline_for(
         self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]
-    ) -> SplitModelPipeline:
+    ) -> ChapterModelPipeline:
         """`(persona, profile, 자산, chapter, 계보)`revision당 파이프라인 하나 — store의
         캐시와 같은 pin 규약이다.
 

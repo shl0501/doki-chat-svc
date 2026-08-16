@@ -39,7 +39,7 @@ class _UnusedRoleClients:
 
 def test_pipeline_requires_a_prompt_compiler() -> None:
     from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-    from relationship_quest_chat.application.split_generation import SplitModelPipeline
+    from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 
     content = resolve_quest_chapter(
         FileContentSource(DATA),
@@ -47,7 +47,7 @@ def test_pipeline_requires_a_prompt_compiler() -> None:
         "FIRST_MEETING_CAFE",
     )
     with pytest.raises(ValueError, match="prompt compiler"):
-        SplitModelPipeline(
+        ChapterModelPipeline(
             dialogue_client=StubStructuredAuthorClient([]),
             assessor_client=StubStructuredAuthorClient([]),
             final_dialogue_client=StubStructuredAuthorClient([]),

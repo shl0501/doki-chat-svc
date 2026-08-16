@@ -8,10 +8,10 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
     R5SplitGenerationContext,
 )
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,

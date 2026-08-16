@@ -86,7 +86,7 @@ class FakeClock:
 
 
 class TurnKeyedPipeline:
-    """`SplitModelPipeline` 모양 더블 — 스크립트를 **순서**가 아니라 사용자 발화로 찾는다."""
+    """`ChapterModelPipeline` 모양 더블 — 스크립트를 **순서**가 아니라 사용자 발화로 찾는다."""
 
     def __init__(
         self,

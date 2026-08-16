@@ -9,7 +9,7 @@ quest_for_character + resolve_quest_chapter.
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.application.split_generation import SplitModelPipeline
+from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
@@ -74,13 +74,13 @@ def pipeline_kwargs(
     return kwargs
 
 
-def model_pipeline(**kwargs) -> SplitModelPipeline:
+def model_pipeline(**kwargs) -> ChapterModelPipeline:
     contract = kwargs.get("contract")
     chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
     character_id = (
         "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
     )
-    return SplitModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))
+    return ChapterModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))
 
 
 def published_prompt_versions(

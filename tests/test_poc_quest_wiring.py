@@ -22,7 +22,7 @@ from relationship_quest_chat.adapters.llm import role_clients as role_clients_mo
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.adapters.storage import chapter_serde
-from relationship_quest_chat.application import chapter_runtime, split_generation
+from relationship_quest_chat.application import chapter_generation, chapter_runtime
 from relationship_quest_chat.application.pipeline import (
     PipelineFactory,
 )
@@ -430,8 +430,8 @@ def _forbid_file_content(monkeypatch) -> None:
     for module in (
         template_assets,
         contract_module,
+        chapter_generation,
         chapter_runtime,
-        split_generation,
         split_prompting,
         chapter_serde,
     ):

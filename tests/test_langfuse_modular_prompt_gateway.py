@@ -25,7 +25,7 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     SplitPromptKind,
     build_repository_split_prompt_definitions,
 )
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
     R5SplitGenerationContext,
 )
 from relationship_quest_chat.domain.chapter.contract import (

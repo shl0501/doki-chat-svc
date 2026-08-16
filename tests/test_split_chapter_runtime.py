@@ -16,6 +16,10 @@ from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
 from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    BeatDialogueGuard,
+    SplitOutputValidationError,
+)
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
@@ -27,10 +31,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
     Stage,
-)
-from relationship_quest_chat.domain.split_contracts import (
-    BeatDialogueGuard,
-    SplitOutputValidationError,
 )
 from relationship_quest_chat.domain.topic.models import (
     MUSICAL_PREFERENCE_DISCLOSED,

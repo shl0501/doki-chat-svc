@@ -19,6 +19,11 @@ from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+    TURN_ASSESSMENT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -29,11 +34,6 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
-)
-from relationship_quest_chat.domain.split_contracts import (
-    CHARACTER_DIALOGUE_SCHEMA_VERSION,
-    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
-    TURN_ASSESSMENT_SCHEMA_VERSION,
 )
 from relationship_quest_chat.evaluation.local_prompt_blueprint import (
     build_missing_local_prompt_blueprints,

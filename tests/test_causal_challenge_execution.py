@@ -10,17 +10,17 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
+from relationship_quest_chat.domain.chapter_output_contracts import (
     CharacterDialogueValidator,
     SplitOutputValidationError,
 )
+from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.evaluation import causal_challenge_execution as execution_module
 from relationship_quest_chat.evaluation.causal_challenge_execution import (
     execute_causal_challenge_suite,

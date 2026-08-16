@@ -20,6 +20,17 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_JSON_SCHEMA,
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+    FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
+    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+    TURN_ASSESSMENT_JSON_SCHEMA,
+    TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+    TURN_ASSESSMENT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
@@ -54,17 +65,6 @@ from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import (
     ReasonPolarity,
     RelationshipRuleSet,
-)
-from relationship_quest_chat.domain.split_contracts import (
-    CHARACTER_DIALOGUE_JSON_SCHEMA,
-    CHARACTER_DIALOGUE_SCHEMA_VERSION,
-    FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
-    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
-    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
-    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
-    TURN_ASSESSMENT_JSON_SCHEMA,
-    TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
-    TURN_ASSESSMENT_SCHEMA_VERSION,
 )
 
 DIALOGUE_PROMPT_VERSION = "first-meeting-dialogue-writer-v1"
@@ -249,7 +249,7 @@ class SplitPromptCompiler:
         # 2026-08-12 assessor vendor A/B seam (assessor-vendor-ab design): the model
         # config `compile_assessment` stamps onto every compiled assessment prompt
         # when its own `model_config_version` argument is left at its `None` default.
-        # `application/split_generation.py`'s `assess_turn` always calls
+        # `application/chapter_generation.py`'s `assess_turn` always calls
         # `compile_assessment` without that argument, so this ctor knob is the single
         # source of truth an operator overrides to route the ASSESSOR role at a
         # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.

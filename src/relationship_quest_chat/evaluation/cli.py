@@ -44,9 +44,9 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     LangfuseSplitPromptGateway,
     SplitPromptKind,
 )
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     R5SplitGenerationContext,
-    SplitModelPipeline,
 )
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
@@ -57,6 +57,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
@@ -100,7 +101,6 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidator
 from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,
@@ -1816,7 +1816,7 @@ def _r5_attempt_runtime_factory(
             )
         contract = contracts[chapter_id]
         return AttemptRuntime(
-            pipeline=SplitModelPipeline(
+            pipeline=ChapterModelPipeline(
                 dialogue_client=clients[SplitPromptKind.DIALOGUE],
                 assessor_client=clients[SplitPromptKind.ASSESSOR],
                 final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
@@ -2135,7 +2135,7 @@ def _run_causal_challenge(args: argparse.Namespace, project_root: Path) -> int:
             "FIRST_DATE_MUSICAL": first_date_contract,
             "SOME_DATE_YAJANG": some_date_contract,
         }[scenario.chapter_id]()
-        return SplitModelPipeline(
+        return ChapterModelPipeline(
             dialogue_client=clients["DIALOGUE"],
             assessor_client=clients["ASSESSOR"],
             final_dialogue_client=clients["FINAL_DIALOGUE"],
@@ -2539,7 +2539,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
     outcome = SomeDateChapterLiveEvaluationRunner(
         project_root=project_root,
         snapshot=snapshot,
-        pipeline=SplitModelPipeline(
+        pipeline=ChapterModelPipeline(
             dialogue_client=clients[SplitPromptKind.DIALOGUE],
             assessor_client=clients[SplitPromptKind.ASSESSOR],
             final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
@@ -2779,7 +2779,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
     # The ASSESSOR managed prompt is byte-pinned to the default (Gemini) model config
     # (see `LangfuseSplitPromptBinding._verify`), so it can never verify a compiled
     # prompt stamped with an overridden vendor's config version. Drop it from the
-    # bindings the assessor client/pipeline/run-config see — `SplitModelPipeline`
+    # bindings the assessor client/pipeline/run-config see — `ChapterModelPipeline`
     # already tolerates `assessment_prompt_verifier=None` (assess_turn skips
     # verification when it is), and `_run_config` records the omission as an explicit
     # null plus reason when `assessor_binding_skip_reason` is set below.
@@ -2817,7 +2817,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
         ),
     }
     han_ch1 = _han_chapter_content(project_root, "FIRST_MEETING_CAFE")
-    pipeline = SplitModelPipeline(
+    pipeline = ChapterModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],
@@ -2969,7 +2969,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         "FIRST_DATE_MUSICAL", directory=project_root / "data" / "chapters"
     )
     contract = first_date_contract(assets=assets)
-    pipeline = SplitModelPipeline(
+    pipeline = ChapterModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],
         final_dialogue_client=clients[SplitPromptKind.FINAL_DIALOGUE],

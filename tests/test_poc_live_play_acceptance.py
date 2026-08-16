@@ -1,7 +1,7 @@
-"""Task 7 — 통합 수용 테스트: 3챕터 오프라인 완주 + 실제 SplitModelPipeline 배선.
+"""Task 7 — 통합 수용 테스트: 3챕터 오프라인 완주 + 실제 ChapterModelPipeline 배선.
 
 Task 1-6은 stub-pipeline(테스트 더블)로 각 계층을 검증했다. 여기서는 대신 실제
-`SplitModelPipeline`을 `PipelineFactory`/`RoleClients`로 조립하고, 세 역할
+`ChapterModelPipeline`을 `PipelineFactory`/`RoleClients`로 조립하고, 세 역할
 (dialogue/assessor/final)에 `StubStructuredAuthorClient`(`tests/test_split_chapter_live.py`가
 이미 쓰는 결정론적 큐 fake)를 주입해 실제 prompt 컴파일 → validator → repair loop →
 guard → 엔진 commit/project → settlement 전체 경로를 오프라인으로 왕복시킨다.
@@ -49,8 +49,8 @@ class _FixedRoleClientFactory:
 
 # ---------------------------------------------------------------------------
 # Payload builders — raw JSON dicts matching the three schemas in
-# `domain/split_contracts.py` exactly (schemaVersion + required fields), so the
-# real `SplitModelPipeline`'s validators run against them unmodified.
+# `domain/chapter_output_contracts.py` exactly (schemaVersion + required fields), so the
+# real `ChapterModelPipeline`'s validators run against them unmodified.
 # ---------------------------------------------------------------------------
 
 

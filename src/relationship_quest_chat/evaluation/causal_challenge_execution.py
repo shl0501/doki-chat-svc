@@ -8,18 +8,25 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.split_generation import (
-    SplitModelPipeline,
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     SplitOutputInvalidAfterRepair,
     split_repair_messages,
 )
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    BeatDialogueGuard,
+    CharacterDialogueValidator,
+    FinalChapterDialogueValidator,
+    SplitOutputValidationError,
+    TurnAssessmentValidator,
+)
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
@@ -38,13 +45,6 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
-    BeatDialogueGuard,
-    CharacterDialogueValidator,
-    FinalChapterDialogueValidator,
-    SplitOutputValidationError,
-    TurnAssessmentValidator,
-)
 from relationship_quest_chat.evaluation.causal_challenge_live import (
     CAUSAL_CHALLENGE_RUNNERS,
     build_causal_challenge_arm_runtime_context,
@@ -95,7 +95,7 @@ from relationship_quest_chat.ports.author import AuthorClientError, StructuredAu
 
 PipelineFactory = Callable[
     [CausalChallengeScenario, EvaluationArmRuntimeContext],
-    SplitModelPipeline,
+    ChapterModelPipeline,
 ]
 
 
@@ -212,13 +212,13 @@ def _validate_generator_pipeline(
     snapshot: CausalChallengeDatasetSnapshot,
     scenario: CausalChallengeScenario,
     arm_context: EvaluationArmRuntimeContext,
-    pipeline: SplitModelPipeline,
+    pipeline: ChapterModelPipeline,
     model_configs: dict[str, WriterModelConfig],
     project_root: Path,
 ) -> None:
     """Reject a miswired generator before its first provider call."""
 
-    if not isinstance(pipeline, SplitModelPipeline):
+    if not isinstance(pipeline, ChapterModelPipeline):
         raise ValueError("causal challenge pipeline factory returned an unsupported pipeline")
     if pipeline.r5_context is not arm_context.r5_generation_context:
         raise ValueError("causal challenge pipeline must use the exact arm generation context")

@@ -28,6 +28,11 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
 )
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+    TURN_ASSESSMENT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -56,11 +61,6 @@ from relationship_quest_chat.domain.prompting.split import (
     assessment_current_turn_text,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
-    CHARACTER_DIALOGUE_SCHEMA_VERSION,
-    FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
-    TURN_ASSESSMENT_SCHEMA_VERSION,
-)
 
 LANGFUSE_FIRST_DATE_PROMPT_TEMPLATE_VERSION = "first-date-chat-template-v1"
 

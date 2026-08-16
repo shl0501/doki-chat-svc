@@ -51,8 +51,8 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Chapte
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
+from relationship_quest_chat.domain.chapter_output_contracts import BeatDialogueGuard
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
-from relationship_quest_chat.domain.split_contracts import BeatDialogueGuard
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,

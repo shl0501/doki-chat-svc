@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import copy
 
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import (
+from relationship_quest_chat.domain.chapter_output_contracts import (
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
     TURN_ASSESSMENT_JSON_SCHEMA,
     TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
     turn_assessment_json_schema_for,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
 # Capture legacyv1 constants' state after imports complete but before tests run.
 # These snapshots prove that schema-generation (deepcopy) didn't corrupt the originals.

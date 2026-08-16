@@ -13,16 +13,16 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     LangfuseSplitPromptBinding,
     SplitPromptKind,
 )
-from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
-    ChapterSnapshot,
-)
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     GeneratedAssessment,
     GeneratedDialogue,
     GeneratedFinalDialogue,
     R5SplitGenerationContext,
-    SplitModelPipeline,
+)
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+    ChapterSnapshot,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, CoreChapterTemplate
 from relationship_quest_chat.domain.chapter.proposal_router import (
@@ -255,7 +255,7 @@ class SplitChapterLiveEvaluationRunner:
         *,
         project_root: Path,
         snapshot: SplitGoldenDatasetSnapshot,
-        pipeline: SplitModelPipeline,
+        pipeline: ChapterModelPipeline,
         output_directory: Path,
         langfuse_gateway: LangfuseEvaluationGateway | None = None,
         managed_prompt_bindings: (dict[SplitPromptKind, LangfuseSplitPromptBinding] | None) = None,

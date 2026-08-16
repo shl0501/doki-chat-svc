@@ -7,9 +7,9 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.application.split_generation import (
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
     R5SplitGenerationContext,
-    SplitModelPipeline,
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
@@ -45,7 +45,7 @@ def _pipeline(**kwargs):
     kwargs.setdefault("assets", content.assets)
     if "prompt_compiler" not in kwargs:
         kwargs["prompt_compiler"] = split_compiler("han-seoyun", chapter_id)
-    return SplitModelPipeline(**kwargs)
+    return ChapterModelPipeline(**kwargs)
 
 
 class RejectingDialogueVerifier:
@@ -940,4 +940,21 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
     assert generated.attempt_validation_codes == (
         ("FINAL_DIALOGUE_ACT_CONTRADICTION",),
         (),
+    )
+
+
+def test_chapter_generation_aliases() -> None:
+    from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
+    from relationship_quest_chat.application.split_generation import SplitModelPipeline
+    from relationship_quest_chat.domain import chapter_output_contracts, split_contracts
+
+    assert SplitModelPipeline is ChapterModelPipeline
+    assert (
+        split_contracts.TurnAssessmentValidator
+        is chapter_output_contracts.TurnAssessmentValidator
+    )
+    assert (
+        split_contracts.CHARACTER_DIALOGUE_SCHEMA_VERSION
+        == chapter_output_contracts.CHARACTER_DIALOGUE_SCHEMA_VERSION
+        == "character-dialogue-v1"
     )

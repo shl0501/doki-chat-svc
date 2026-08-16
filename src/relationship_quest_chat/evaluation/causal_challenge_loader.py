@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterTranscriptViolation,
     required_predecessor_chapter_ids,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
@@ -38,7 +39,6 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.domain.split_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,

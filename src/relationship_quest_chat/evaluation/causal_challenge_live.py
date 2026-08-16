@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.application.chapter_generation import R5SplitGenerationContext
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
-from relationship_quest_chat.application.split_generation import R5SplitGenerationContext
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     first_date_contract,
