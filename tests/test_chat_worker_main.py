@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import sqlalchemy as sa
 
-from relationship_quest_chat.chat_worker import __main__ as worker_main
-from relationship_quest_chat.chat_worker.loop import WorkerConfig
+from relationship_quest_chat.assessment_worker import __main__ as worker_main
+from relationship_quest_chat.assessment_worker.loop import WorkerConfig
 from relationship_quest_chat.config import RuntimeSettings
 
 

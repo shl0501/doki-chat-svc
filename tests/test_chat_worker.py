@@ -34,7 +34,7 @@ from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
-from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
@@ -989,3 +989,11 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
     worker.run_once()
 
     assert factory.make_calls[0]["profile_revision"] == "han-seoyun-first-date-r1"
+
+
+def test_assessment_worker_package_exists() -> None:
+    import relationship_quest_chat.assessment_worker.loop as loop
+    import relationship_quest_chat.chat_worker.loop as alias
+
+    assert loop.AssessmentWorker is alias.AssessmentWorker
+    assert loop.WorkerConfig is alias.WorkerConfig

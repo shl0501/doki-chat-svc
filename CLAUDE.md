@@ -279,10 +279,12 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `migrations/versions/0001_chat_schema.py`, `compose.yaml`
   - 스펙 §5 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic 0001,
     테스트용 `postgres:17-alpine`(호스트 포트 54329)
-- `src/relationship_quest_chat/chat_worker/loop.py`,
-  `src/relationship_quest_chat/chat_worker/__main__.py`
-  - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와 `relationship-quest-chat-worker`
-    엔트리포인트(`--once`, SIGTERM graceful)
+- `src/relationship_quest_chat/assessment_worker/loop.py`,
+  `src/relationship_quest_chat/assessment_worker/__main__.py`
+  - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와
+    `relationship-quest-assessment-worker` 엔트리포인트(`--once`, SIGTERM graceful).
+    구 패키지 `chat_worker`와 구 CLI `relationship-quest-chat-worker`는 같은 본문을
+    가리키는 한 주기 별칭(hex 정렬 Phase B, 2026-08-16)
 - `src/relationship_quest_chat/adapters/http/service.py`
   - `PocRunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
@@ -576,7 +578,7 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
   인라인이 기본값으로 남아 있다. 완전 제거는 조합 모듈 단계(§11-5)다.
 - 실행: `docker compose up -d postgres` → `RQC_DATABASE_URL=...` +
   `uv run alembic upgrade head` → API는 그대로, 워커는
-  `uv run relationship-quest-chat-worker`. DB 게이트 테스트는 marker `pg`이고
+  `uv run relationship-quest-assessment-worker`. DB 게이트 테스트는 marker `pg`이고
   `RQC_DATABASE_URL`이 없으면 skip한다(기본 스위트는 도커 없이 전부 통과).
 - 남은 것: emotion 스키마 v2(§11-4)는 3자 어휘 합의 대기, 그 이후 단계는 스펙 §12 팀 합의
   대기다. 알려진 제한은 작업일지 §5가 정본.

@@ -10,8 +10,8 @@ from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
 from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-from relationship_quest_chat.chat_worker.loop import AssessmentWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.content.resolvers import quest_for_character
@@ -186,7 +186,8 @@ def test_progression_accepts_wang_night_store_from_quest_array():
 PRODUCT = (
     "application",
     "adapters/http",
-    "chat_worker",
+    "assessment_worker",
+    "chat_worker",  # one-cycle alias package (hex B)
     "chat_generation_worker",
 )
 FORBIDDEN = {

@@ -168,9 +168,9 @@ class RuntimeSettings:
     def validate_worker(self) -> None:
         self._validate_production_runtime()
         if self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required for chat-worker")
+            raise SettingsError("RQC_DATABASE_URL is required for assessment-worker")
         if self.assessment_mode not in {None, "enqueue"}:
-            raise SettingsError("RQC_ASSESSMENT_MODE must be enqueue for chat-worker")
+            raise SettingsError("RQC_ASSESSMENT_MODE must be enqueue for assessment-worker")
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"

@@ -157,7 +157,7 @@ def _build_default_store() -> RunStore:
         # every run would stall at its settlement barrier with no visible cause.
         raise RuntimeError(
             "RQC_ASSESSMENT_MODE=enqueue requires RQC_DATABASE_URL — the assessment "
-            "outbox is a database table drained by the chat-worker process. Set "
+            "outbox is a database table drained by the assessment-worker process. Set "
             "RQC_DATABASE_URL, or run the API in inline mode."
         )
     if database_url:

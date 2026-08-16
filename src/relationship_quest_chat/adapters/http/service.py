@@ -88,7 +88,7 @@ class RunStore:
       as the dialogue and `send_message` returns immediately. The DTO then carries **no
       `reaction`** (nothing was assessed in this call) and its `relationship` block is
       as of the last projected turn, which may lag the turn just committed
-      (`debug.pendingAssessmentTurns` names the gap). A separate `chat_worker` process
+      (`debug.pendingAssessmentTurns` names the gap). A separate `assessment_worker` process
       drains the jobs; the terminal proposal waits for it at the assessment barrier
       (`_await_assessment_barrier`).
     """
