@@ -7,8 +7,8 @@
 있었는가"는 런타임 상태가 소유한다.
 
 `turn_limit`/`entry_stage`를 계약에서 파생시키지 않고 리터럴로 갖는 이유: ch2·ch3의
-계약 빌더는 `load_chapter_assets()`를 호출하므로, 카탈로그 API가 계약을 만들면 매 요청
-파일시스템(나중엔 DB)을 읽는다. 리터럴과 계약 값의 일치는
+계약 빌더는 자산을 필수로 받으므로, 카탈로그 API가 계약을 만들면 매 요청
+콘텐츠 source를 읽게 된다. 리터럴과 계약 값의 일치는
 `tests/test_chapter_module_registry.py`가 고정한다.
 
 `number`는 여기 없다 — 챕터 번호는 캐릭터 quest의 `chapters` 배열 1-기반 인덱스이며,

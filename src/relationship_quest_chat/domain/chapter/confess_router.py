@@ -65,7 +65,7 @@ class ConfessRouter:
             return ProposalRouteDecision(
                 route=ProposalRoute.FINAL_PROPOSAL,
                 # A confession negotiates no activity: ch1's `ObjectiveActivity` field
-                # has no ch3 analogue (`some_date_contract().objective_activity is None`).
+                # has no ch3 analogue (`some_date_contract(...).objective_activity is None`).
                 activity=None,
                 evidence=message,
             )

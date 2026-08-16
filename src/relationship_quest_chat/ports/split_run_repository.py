@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
+from relationship_quest_chat.domain.chapter.snapshot import SplitChapterSnapshot
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     TextSegment,

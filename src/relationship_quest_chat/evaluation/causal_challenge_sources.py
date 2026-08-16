@@ -5,7 +5,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.evaluation.causal_challenge_models import (
     CausalChallengeAssetType,

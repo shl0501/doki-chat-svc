@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
     LANGFUSE_SOME_DATE_PROMPT_NAMES,
     LangfuseSomeDatePromptGateway,
@@ -19,7 +20,6 @@ from relationship_quest_chat.application.split_runtime import (
 )
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -34,7 +34,7 @@ from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 BASELINE_LABEL = "persona-r5-evaluation-baseline"
-CONTRACT = some_date_contract()
+CONTRACT = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 ASSETS = load_chapter_assets(CONTRACT.chapter_id)
 
 

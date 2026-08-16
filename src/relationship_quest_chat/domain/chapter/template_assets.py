@@ -1,12 +1,7 @@
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
-
-_DEFAULT_CHAPTER_ASSET_DIRECTORY = Path(__file__).resolve().parents[4] / "data" / "chapters"
 
 _CHAPTER_ASSET_FIELDS = frozenset(
     {"chapterAssetId", "chapterId", "sceneFacts", "relationshipCanon", "activityCandidates"}
@@ -44,48 +39,6 @@ class ChapterPromptAssets:
             raise ValueError(
                 "chapter assets with activity candidates require exactly one default candidate"
             )
-
-
-def load_chapter_assets(
-    chapter_id: str, *, directory: Path = _DEFAULT_CHAPTER_ASSET_DIRECTORY
-) -> ChapterPromptAssets:
-    """Resolve the versioned chapter asset file whose `chapterId` matches `chapter_id`.
-
-    The compiler never hardcodes an asset filename; it looks the file up by the stable
-    chapter identifier so a new chapter (or a new asset version for an existing chapter)
-    only requires adding a JSON file under `directory`, not touching this loader.
-    """
-
-    if not chapter_id.strip():
-        raise ValueError("chapter_id must not be empty")
-    matches = [
-        path for path in sorted(directory.glob("*.json")) if _chapter_id_of(path) == chapter_id
-    ]
-    if not matches:
-        raise ValueError(
-            f"no chapter asset file found for chapter_id={chapter_id!r} in {directory}"
-        )
-    if len(matches) > 1:
-        names = ", ".join(path.name for path in matches)
-        raise ValueError(
-            f"multiple chapter asset files found for chapter_id={chapter_id!r}: {names}"
-        )
-    payload, _ = _load_json(matches[0])
-    return _parse_chapter_assets(payload)
-
-
-def _chapter_id_of(path: Path) -> str | None:
-    payload, _ = _load_json(path)
-    value = payload.get("chapterId")
-    return value if isinstance(value, str) else None
-
-
-def _load_json(path: Path) -> tuple[dict[str, Any], str]:
-    raw = path.read_bytes()
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise ValueError(f"chapter asset root must be an object: {path}")
-    return payload, hashlib.sha256(raw).hexdigest()
 
 
 def parse_chapter_assets(
@@ -148,6 +101,5 @@ def _parse_activity_candidate(raw: object) -> ActivityCandidate:
 __all__ = [
     "ActivityCandidate",
     "ChapterPromptAssets",
-    "load_chapter_assets",
     "parse_chapter_assets",
 ]

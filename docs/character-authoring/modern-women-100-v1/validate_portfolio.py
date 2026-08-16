@@ -305,10 +305,9 @@ def _load_canonical(
     if not source.is_dir():
         raise RuntimeError(f"canonical source directory not found: {source}")
     sys.path.insert(0, str(source))
-    from relationship_quest_chat.domain.prompting.relationship_profiles import (  # noqa: PLC0415
-        LocalRelationshipProfileRegistry,
+    from relationship_quest_chat.adapters.content.chapter_files import (  # noqa: PLC0415
+        load_chapter_assets,
     )
-
     from relationship_quest_chat.domain.chapter.contract import (  # noqa: PLC0415
         first_date_contract,
         first_meeting_contract,
@@ -317,13 +316,16 @@ def _load_canonical(
     from relationship_quest_chat.domain.prompting.registry import (  # noqa: PLC0415
         LocalPersonaRegistry,
     )
+    from relationship_quest_chat.domain.prompting.relationship_profiles import (  # noqa: PLC0415
+        LocalRelationshipProfileRegistry,
+    )
 
     contracts = {
         contract.chapter_id: contract
         for contract in (
             first_meeting_contract(),
-            first_date_contract(),
-            some_date_contract(),
+            first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+            some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
         )
     }
     for chapter_id, stage_name in RUNTIME_CHAPTERS.items():

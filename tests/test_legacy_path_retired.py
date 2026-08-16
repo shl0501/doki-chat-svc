@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
@@ -13,7 +14,6 @@ from relationship_quest_chat.chat_generation_worker.dialogue import PipelineText
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 from relationship_quest_chat.domain.quest.models import parse_quest

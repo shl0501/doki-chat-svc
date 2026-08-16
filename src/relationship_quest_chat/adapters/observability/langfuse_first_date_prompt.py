@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     DEFAULT_SPLIT_PROMPT_LABEL,
     LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
@@ -26,10 +27,7 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
     _digest,
 )
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -192,7 +190,7 @@ def build_repository_first_date_prompt_definitions(
         raise LangfuseSplitPromptError(
             f"unsupported first-date assessor prompt version: {assessor_prompt_version}"
         )
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = load_chapter_assets(
         contract.chapter_id, directory=project_root / "data" / "chapters"
     )

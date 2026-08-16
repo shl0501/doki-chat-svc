@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
     LangfuseSplitPromptBinding,
@@ -174,7 +175,7 @@ def build_repository_some_date_prompt_definitions(
         raise LangfuseSplitPromptError(
             f"unsupported some-date assessor prompt version: {assessor_prompt_version}"
         )
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
     )

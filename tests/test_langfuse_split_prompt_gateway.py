@@ -17,7 +17,7 @@ from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
 )
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_assets, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CANDIDATE_LABEL = "split-runtime-v1"
@@ -195,6 +195,7 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
         persona=_persona(),
         prompt_input=prompt_input,
         contract=first_meeting_contract(),
+        assets=chapter_assets("han-seoyun", "FIRST_MEETING_CAFE"),
     )
 
     # Discriminating for the rules= threading trap: the near-output matrix (last

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
@@ -18,10 +19,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,

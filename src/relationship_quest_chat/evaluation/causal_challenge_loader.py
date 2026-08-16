@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import SplitChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -18,7 +19,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     ChapterTranscriptViolation,
@@ -209,7 +209,7 @@ _REFERENCE_TOPIC_FIELDS = frozenset(
     {"activity", "kind", "actor", "evidence", "evidenceSource", "candidateId"}
 )
 
-_CONTRACT_FACTORIES: dict[str, Callable[[], ChapterContract]] = {
+_CONTRACT_FACTORIES: dict[str, Callable[..., ChapterContract]] = {
     "FIRST_MEETING_CAFE": first_meeting_contract,
     "FIRST_DATE_MUSICAL": first_date_contract,
     "SOME_DATE_YAJANG": some_date_contract,
@@ -1088,7 +1088,8 @@ def _contract_for(chapter_id: str, path: str) -> ChapterContract:
     if factory is None:
         _fail(f"unsupported challenge chapterId {chapter_id!r} at {path}")
     try:
-        return factory()
+        assets = load_chapter_assets(chapter_id, directory=_CHAPTER_ASSET_DIRECTORY)
+        return factory(assets=assets)
     except (OSError, TypeError, ValueError) as error:
         raise CausalChallengeDatasetError(
             f"failed to resolve chapter contract for {chapter_id}: {error}"

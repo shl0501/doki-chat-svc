@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
@@ -14,10 +15,7 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,

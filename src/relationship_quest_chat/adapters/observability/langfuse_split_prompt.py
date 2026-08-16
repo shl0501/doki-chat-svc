@@ -8,7 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,

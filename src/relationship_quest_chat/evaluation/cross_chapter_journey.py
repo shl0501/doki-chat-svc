@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NoReturn
 from uuid import NAMESPACE_URL, uuid5
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -39,8 +40,8 @@ _CONTRACTS = {
     contract.chapter_id: contract
     for contract in (
         first_meeting_contract(),
-        first_date_contract(),
-        some_date_contract(),
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
     )
 }
 

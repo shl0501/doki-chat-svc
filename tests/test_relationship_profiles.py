@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -124,7 +125,12 @@ def test_loads_profile_with_revision_digest_and_cross_asset_pins(
     digest: str,
 ) -> None:
     profile = LocalRelationshipProfileRegistry(PROFILE_DIRECTORY).resolve(revision)
-    contract = contract_factory()
+    chapter_id = {
+        first_meeting_contract: "FIRST_MEETING_CAFE",
+        first_date_contract: "FIRST_DATE_MUSICAL",
+        some_date_contract: "SOME_DATE_YAJANG",
+    }[contract_factory]
+    contract = contract_factory(assets=load_chapter_assets(chapter_id))
 
     profile.validate_for(persona=_persona(), contract=contract)
 
@@ -263,7 +269,8 @@ def test_rejects_persona_chapter_and_stage_mismatches(
 
     with pytest.raises(ValueError, match=message):
         replace(profile, **profile_change).validate_for(
-            persona=_persona(), contract=contract_factory()
+            persona=_persona(),
+            contract=contract_factory(assets=load_chapter_assets("FIRST_MEETING_CAFE")),
         )
 
 

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
@@ -52,7 +53,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -1782,8 +1782,8 @@ def _r5_attempt_runtime_factory(
         contract.chapter_id: contract
         for contract in (
             first_meeting_contract(),
-            first_date_contract(),
-            some_date_contract(),
+            first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+            some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
         )
     }
 
@@ -2532,8 +2532,10 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
         )
         for kind in SplitPromptKind
     }
-    contract = some_date_contract()
-    assets = load_chapter_assets(contract.chapter_id, directory=project_root / "data" / "chapters")
+    assets = load_chapter_assets(
+        "SOME_DATE_YAJANG", directory=project_root / "data" / "chapters"
+    )
+    contract = some_date_contract(assets=assets)
     outcome = SomeDateChapterLiveEvaluationRunner(
         project_root=project_root,
         snapshot=snapshot,
@@ -2963,8 +2965,10 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
         )
         for kind in SplitPromptKind
     }
-    contract = first_date_contract()
-    assets = load_chapter_assets(contract.chapter_id, directory=project_root / "data" / "chapters")
+    assets = load_chapter_assets(
+        "FIRST_DATE_MUSICAL", directory=project_root / "data" / "chapters"
+    )
+    contract = first_date_contract(assets=assets)
     pipeline = SplitModelPipeline(
         dialogue_client=clients[SplitPromptKind.DIALOGUE],
         assessor_client=clients[SplitPromptKind.ASSESSOR],

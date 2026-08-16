@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.frames import (
@@ -78,7 +78,7 @@ def _wire(messages) -> str:
 def _compile_ch2_dialogue(
     compiler: SplitPromptCompiler, *, user_display_name: str | None = None
 ):
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return compiler.compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -100,7 +100,7 @@ def _compile_ch2_dialogue(
 def _compile_ch2_final(
     compiler: SplitPromptCompiler, *, user_display_name: str | None = None
 ):
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return compiler.compile_final_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -123,7 +123,7 @@ def _compile_ch2_final(
 
 
 def _compile_ch2_assessment(compiler: SplitPromptCompiler):
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return compiler.compile_assessment(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -332,8 +332,13 @@ def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -
 def test_each_chapter_mints_its_own_v2_writer_versions(
     contract_factory, profile_revision, meeting_context, expected_dialogue_v2, expected_final_v2
 ) -> None:
-    contract = contract_factory()
-    assets = load_chapter_assets(contract.chapter_id)
+    chapter_id = {
+        first_meeting_contract: "FIRST_MEETING_CAFE",
+        first_date_contract: "FIRST_DATE_MUSICAL",
+        some_date_contract: "SOME_DATE_YAJANG",
+    }[contract_factory]
+    assets = load_chapter_assets(chapter_id)
+    contract = contract_factory(assets=assets)
     compiler = split_compiler("han-seoyun", contract.chapter_id, writer_register="v2")
     common = {
         "persona": _r5(),

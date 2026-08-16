@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.evaluation.some_date_chapter_live import (
     SomeDateChapterLiveEvaluationRunner,
     some_date_provider_call_budget,
@@ -43,7 +43,7 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
     scenario = _SNAPSHOT.scenario_map()["yajang_no_vulnerability_fail_12"]
     budget = some_date_provider_call_budget(scenario)
     assert budget.as_dict()["normalDialogue"] == 6
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     runner = SomeDateChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=_SNAPSHOT,

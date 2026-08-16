@@ -211,7 +211,12 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 ## 5. 구현된 핵심 파일
 
 - `src/relationship_quest_chat/application/split_runtime.py`
-  - 대사 선커밋, out-of-order assessment, ordered projector, barrier, completion
+  - 대사 선커밋, out-of-order assessment, ordered projector, barrier, completion.
+    `SplitChapterRuntime`만 소유하고 스냅샷 타입은 domain에서 re-export한다
+- `src/relationship_quest_chat/domain/chapter/snapshot.py`
+  - `SplitChapterSnapshot`·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
+    `BeatResolution` 값 객체와 빈 스냅샷 조립 `initial_snapshot()`(hex 정렬 Phase A,
+    2026-08-16). 포트·storage adapter는 application이 아니라 이 모듈을 본다
 - `src/relationship_quest_chat/application/split_generation.py`
   - 세 model 호출, 독립 validator, 각 최대 1회 repair, trace metadata
 - `src/relationship_quest_chat/domain/chapter/proposal_router.py`
@@ -246,7 +251,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/domain/chapter/template_assets.py`,
   `data/chapters/first-meeting-cafe-v2.json`, `data/chapters/first-date-musical-v1.json`
   - 챕터별 장면 사실·시작 관계 정본·작품 후보 **본문**. 서빙은 chapter_asset pointer가
-    아니라 definition이 pin한 asset revision으로 본문을 읽는다
+    아니라 definition이 pin한 asset revision으로 본문을 읽는다. domain 모듈은 순수
+    파서(`parse_chapter_assets`)와 dataclass만 갖고, 파일 로더 `load_chapter_assets`는
+    `adapters/content/chapter_files.py`에 있다(평가·테스트 전용). `first_date_contract()`/
+    `some_date_contract()`와 split compiler는 `assets`를 필수로 받는다
 - `data/personas/han-seoyun-musical-r4.json`
   - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
 - `src/relationship_quest_chat/evaluation/first_date_golden_loader.py`
@@ -308,7 +316,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 uv run pytest -q
-# 339 passed
+# 1733 passed, 158 skipped (pg marker는 RQC_DATABASE_URL 없이 skip)
 
 uv run ruff check .
 # All checks passed

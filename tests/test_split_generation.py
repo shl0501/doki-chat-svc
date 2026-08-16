@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
@@ -12,10 +13,7 @@ from relationship_quest_chat.application.split_generation import (
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,

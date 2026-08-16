@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
     first_date_contract,
@@ -105,7 +106,7 @@ def test_ch2_expansion_is_thirty_scenarios_with_a_fifty_fifty_label_balance() ->
     snapshot = load_first_date_golden(CH2_DIR)
 
     _assert_common_expansion_invariants(snapshot, version="0.3.0")
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assert snapshot.manifest.chapter_id == contract.chapter_id
     assert snapshot.manifest.scene_key == contract.scene_key
     assert all(
@@ -145,7 +146,7 @@ def test_ch3_expansion_keeps_yajang_as_the_only_authoritative_scene() -> None:
     snapshot = load_some_date_golden(CH3_DIR)
 
     _assert_common_expansion_invariants(snapshot, version="0.3.0")
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     assert snapshot.manifest.chapter_id == contract.chapter_id == "SOME_DATE_YAJANG"
     assert snapshot.manifest.scene_key == contract.scene_key == "YAJANG_SOME_DATE"
     assert all(scenario.chapter_id == "SOME_DATE_YAJANG" for scenario in snapshot.scenarios)

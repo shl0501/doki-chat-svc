@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.topic.engine import (
@@ -107,7 +108,7 @@ def test_vulnerability_disclosed_is_recorded_from_character_dialogue() -> None:
 
     # Ch2's `AFFECTION_DISCLOSED` companion assertion, retargeted at ch3's gate: the
     # kind-only prerequisite (`prerequisite_activity is None`) is satisfied by it.
-    gate = some_date_contract().gate_table
+    gate = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")).gate_table
     assert gate.prerequisite_kind is TopicEventKind.VULNERABILITY_DISCLOSED
     assert gate.prerequisite_activity is None
     assert ChapterSettlementJudge._prerequisite_satisfied(gate, result) is True
@@ -116,7 +117,7 @@ def test_vulnerability_disclosed_is_recorded_from_character_dialogue() -> None:
 def test_ch3_prerequisite_is_unsatisfied_without_a_vulnerability_record() -> None:
     """Isolation companion: neither an empty ledger nor a ch1/ch2 disclosure of a
     *different* kind clears ch3's gate."""
-    gate = some_date_contract().gate_table
+    gate = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")).gate_table
     empty = TopicEventLedger(run_id="run-ch3", processed_turns=3, records=())
     assert ChapterSettlementJudge._prerequisite_satisfied(gate, empty) is False
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
@@ -33,7 +34,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -62,7 +62,11 @@ BASELINE_LABEL = "persona-r5-evaluation-baseline"
 
 CONTRACTS = {
     contract.chapter_id: contract
-    for contract in (first_meeting_contract(), first_date_contract(), some_date_contract())
+    for contract in (
+        first_meeting_contract(),
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
+    )
 }
 PROFILE_REVISIONS = {
     "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
@@ -682,7 +686,7 @@ def test_bindings_can_be_resolved_for_the_no_carryover_evaluation_policy() -> No
         NO_CARRYOVER_EVALUATION_POLICY
     )
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     prompt_input = DialoguePromptInput(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,
@@ -711,7 +715,7 @@ def test_default_resolve_still_rejects_a_no_carryover_compiled_prompt() -> None:
     gateway.sync_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=CANDIDATE_LABEL)
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     prompt_input = DialoguePromptInput(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.domain.chapter.module_registry import (
     ChapterModule,
@@ -55,7 +56,9 @@ def test_every_module_builds_its_own_contract() -> None:
         module = chapter_module(chapter_id)
         assert isinstance(module, ChapterModule)
         assert module.chapter_id == chapter_id
-        assert module.contract_factory().chapter_id == chapter_id
+        assert module.contract_factory(
+            assets=load_chapter_assets(chapter_id)
+        ).chapter_id == chapter_id
 
 
 def test_turn_limit_and_entry_stage_literals_match_the_contract() -> None:
@@ -67,7 +70,7 @@ def test_turn_limit_and_entry_stage_literals_match_the_contract() -> None:
 
     for chapter_id in chapter_module_ids():
         module = chapter_module(chapter_id)
-        contract = module.contract_factory()
+        contract = module.contract_factory(assets=load_chapter_assets(chapter_id))
         assert module.turn_limit == contract.turn_limit
         assert module.entry_stage is contract.entry_stage
 

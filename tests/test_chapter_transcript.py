@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     SplitChapterRuntime,
     SplitChapterSnapshot,
@@ -14,7 +15,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,

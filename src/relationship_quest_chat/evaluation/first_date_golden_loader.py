@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
@@ -19,10 +20,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.evaluation.chapter_models import GoldenChapterTurn
@@ -175,6 +173,15 @@ class FirstDateGoldenDatasetSnapshot:
         return {scenario.scenario_id: scenario for scenario in self.scenarios}
 
 
+FIRST_DATE_CHAPTER_ID = "FIRST_DATE_MUSICAL"
+
+
+def _first_date_contract() -> ChapterContract:
+    """ch2 contract over the git `data/chapters` asset file (evaluation-only path)."""
+
+    return first_date_contract(assets=load_chapter_assets(FIRST_DATE_CHAPTER_ID))
+
+
 def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     """Load the ch2 (`FIRST_DATE_MUSICAL`) Golden dataset and pin it against the live
     chapter contract and chapter assets.
@@ -183,15 +190,16 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
     versions because it drives a live provider run), this dataset predates a runtime
     implementation (`status: DRAFT_PRE_RUNTIME`) and carries no prompt/model pins. It
     only pins chapter identity and world content — `chapterId`, `sceneKey`, and the
-    activity candidate set — against `first_date_contract()` and
-    `load_chapter_assets(contract.chapter_id)`. Any mismatch raises
+    activity candidate set — against `first_date_contract(assets=...)` built from
+    `load_chapter_assets("FIRST_DATE_MUSICAL")`. Any mismatch raises
     `FirstDateGoldenDatasetError` with an explicit message *before* any scenario file is
     read, so a manifest-level identity drift never silently loads stale scenarios.
     """
     manifest_path = directory / "manifest.json"
     manifest_raw = manifest_path.read_bytes()
     payload = _object(json.loads(manifest_raw), "manifest")
-    contract = first_date_contract()
+    assets = load_chapter_assets(FIRST_DATE_CHAPTER_ID)
+    contract = first_date_contract(assets=assets)
     modular = is_modular_golden_manifest(payload)
     expected_fields = (
         _MANIFEST_FIELDS | MODULAR_GOLDEN_MANIFEST_FIELDS
@@ -214,7 +222,6 @@ def load_first_date_golden(directory: Path) -> FirstDateGoldenDatasetSnapshot:
         modular_context=(loaded_modular.context if loaded_modular else None),
     )
 
-    assets = load_chapter_assets(contract.chapter_id)
     _pin_manifest_against_contract_and_assets(manifest, contract=contract, assets=assets)
 
     hash_inputs = [("manifest.json", manifest_raw)]
@@ -455,10 +462,11 @@ def _expectation(value: object, path: str) -> FirstDateGoldenExpectation:
             f"{path}.requiredSettlementReasonCodes",
         )
     )
-    known_reason_codes = _known_settlement_reason_codes(first_date_contract())
+    contract = _first_date_contract()
+    known_reason_codes = _known_settlement_reason_codes(contract)
     if not reason_codes or not reason_codes <= known_reason_codes:
         _fail(f"invalid settlement reason codes at {path}: {sorted(reason_codes)}")
-    known_blockers = first_date_contract().gate_table.terminal_blockers
+    known_blockers = contract.gate_table.terminal_blockers
     required_blockers = frozenset(
         _text_tuple(
             payload["requiredTerminalBlockers"], f"{path}.requiredTerminalBlockers"
@@ -475,7 +483,7 @@ def _expectation(value: object, path: str) -> FirstDateGoldenExpectation:
         _fail(f"unknown forbidden terminal blocker at {path}")
     if required_blockers & forbidden_blockers:
         _fail(f"terminal blocker cannot be both required and forbidden at {path}")
-    fail_blocker_code = first_date_contract().gate_table.fail_blocker_code
+    fail_blocker_code = contract.gate_table.fail_blocker_code
     if (fail_blocker_code in reason_codes) != bool(required_blockers):
         _fail(
             f"{fail_blocker_code} in requiredSettlementReasonCodes and a non-empty "

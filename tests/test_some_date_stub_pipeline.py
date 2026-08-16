@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     SplitModelPipeline,
@@ -33,7 +34,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
@@ -54,8 +54,8 @@ from relationship_quest_chat.domain.topic.models import TopicEventKind
 from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-_CONTRACT = some_date_contract()
-_ASSETS = load_chapter_assets(_CONTRACT.chapter_id)
+_ASSETS = load_chapter_assets("SOME_DATE_YAJANG")
+_CONTRACT = some_date_contract(assets=_ASSETS)
 
 _DISCLOSURE_EVIDENCE = "요즘 무너지는 날이 많아요"
 

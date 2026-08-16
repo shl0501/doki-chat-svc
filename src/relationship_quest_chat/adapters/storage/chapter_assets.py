@@ -2,8 +2,9 @@
 
 pin이 권위다: run 행의 `content_revisions["chapter_asset"]`이 있으면 그 revision을
 해석하고, 없을 때만(0002 이전 행) 현행 pointer로 폴백한다. 콘텐츠 source가 아예
-주입되지 않은 구성(평가·테스트)에서는 `None`을 돌려주고, 그러면
-`snapshot_from_rows`가 기존 파일 폴백을 그대로 탄다.
+주입되지 않은 구성(평가·테스트, v1 pin)에서는 `resolve_run_chapter_runtime`이
+`adapters/content/chapter_files.load_chapter_assets`로 git `data/chapters`를 읽는다 —
+serde는 파일을 열지 않고 항상 해석된 `assets`를 받는다.
 
 `content_definitions` 행은 불변이라 `(kind, revision)` 단위로 프로세스 캐시된다(§8.3).
 그래서 `load_run`/`list_runs`/`send_message`마다 호출돼도 pin이 있는 경로는 추가
@@ -15,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -36,7 +38,7 @@ CHAPTER_ASSET_PIN_KEY = "chapter_asset"
 class RunChapterRuntime:
     contract: ChapterContract
     initial_state: RelationshipState
-    assets: ChapterPromptAssets | None
+    assets: ChapterPromptAssets
 
 
 def resolve_run_chapter_assets(
@@ -109,6 +111,8 @@ def resolve_run_chapter_runtime(
     assets = resolve_run_chapter_assets(
         source, chapter_id=chapter_id, content_revisions=content_revisions
     )
+    if assets is None:
+        assets = load_chapter_assets(chapter_id)
     module = chapter_module(chapter_id)
     return RunChapterRuntime(
         contract=module.contract_factory(assets=assets),

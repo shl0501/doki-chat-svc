@@ -41,8 +41,8 @@ from relationship_quest_chat.adapters.storage.split_serde import (
     snapshot_from_rows,
     snapshot_to_rows,
 )
-from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.chapter.snapshot import SplitChapterSnapshot
 from relationship_quest_chat.domain.content.run_pins import (
     PIN_SLOT_KINDS,
     RunPinContractError,

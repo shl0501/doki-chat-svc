@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
@@ -18,7 +19,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
@@ -407,15 +407,6 @@ class CrossChapterLiveEvaluationRunner:
             raise CrossChapterLiveEvaluationError(
                 "attempt runtime chapter differs from journey chapter"
             )
-        expected_contract = {
-            "FIRST_MEETING_CAFE": first_meeting_contract,
-            "FIRST_DATE_MUSICAL": first_date_contract,
-            "SOME_DATE_YAJANG": some_date_contract,
-        }[request.chapter.chapter_id]()
-        if runtime.pipeline.contract != expected_contract:
-            raise CrossChapterLiveEvaluationError(
-                "attempt pipeline contract differs from journey chapter"
-            )
         try:
             expected_assets = load_chapter_assets(
                 request.chapter.chapter_id,
@@ -425,6 +416,15 @@ class CrossChapterLiveEvaluationRunner:
             raise CrossChapterLiveEvaluationError(
                 "unable to resolve attempt chapter assets"
             ) from error
+        expected_contract = {
+            "FIRST_MEETING_CAFE": first_meeting_contract,
+            "FIRST_DATE_MUSICAL": first_date_contract,
+            "SOME_DATE_YAJANG": some_date_contract,
+        }[request.chapter.chapter_id](assets=expected_assets)
+        if runtime.pipeline.contract != expected_contract:
+            raise CrossChapterLiveEvaluationError(
+                "attempt pipeline contract differs from journey chapter"
+            )
         if runtime.pipeline.assets != expected_assets:
             raise CrossChapterLiveEvaluationError(
                 "attempt pipeline assets differ from journey chapter"

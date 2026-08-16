@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_generation import R5SplitGenerationContext
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -27,7 +27,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_contract, split_compiler
+from tests.content_contracts import chapter_assets, chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -231,14 +231,14 @@ def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
         split_compiler().compile_dialogue(
             persona=_r5(),
             prompt_input=prompt_input,
-            contract=contract,
+            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
         )
     with pytest.raises(ValueError, match="legacy persona"):
         split_compiler().compile_dialogue(
             persona=_r4(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=prompt_input,
-            contract=contract,
+            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
         )
 
 
@@ -684,5 +684,5 @@ def test_legacy_persona_rejects_prior_transcript_instead_of_changing_r4_wire() -
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 prior=(_ch1_archive(),),
             ),
-            contract=contract,
+            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
         )

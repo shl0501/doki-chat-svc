@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LANGFUSE_FIRST_DATE_PROMPT_NAMES,
 )
@@ -75,7 +76,11 @@ DEFAULT_MODULAR_PROMPT_LABEL = "persona-r5-evaluation-candidate"
 
 _CHAPTER_CONTRACTS = {
     contract.chapter_id: contract
-    for contract in (first_meeting_contract(), first_date_contract(), some_date_contract())
+    for contract in (
+        first_meeting_contract(),
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
+    )
 }
 _PROFILE_REVISIONS = {
     "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",

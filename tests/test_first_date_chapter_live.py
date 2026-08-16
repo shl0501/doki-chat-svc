@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.prompting.split import FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
 from relationship_quest_chat.evaluation.first_date_chapter_live import (
     FIRST_DATE_PROMPT_VERSIONS,
@@ -60,7 +60,7 @@ def _pipeline(
     assessments: list[dict[str, object]],
     finals: list[dict[str, object]],
 ) -> SplitModelPipeline:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return model_pipeline(
         dialogue_client=StubStructuredAuthorClient(dialogues),
         assessor_client=StubStructuredAuthorClient(assessments),

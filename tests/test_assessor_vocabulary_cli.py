@@ -656,8 +656,8 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
     the engine for ch3, mirroring the ch1 test above with the ch3 runner/contract.
     """
 
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.chapter.contract import some_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
     from relationship_quest_chat.evaluation.some_date_chapter_live import (
         SomeDateChapterLiveEvaluationRunner,
     )
@@ -678,7 +678,7 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
     snapshot = load_some_date_golden(CH3_DATASET_DIR)
     scenario = snapshot.scenario_map()["yajang_no_vulnerability_fail_12"]
     normal_turn_count = len(scenario.turns) - 1
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     pipeline = model_pipeline(
         dialogue_client=StubStructuredAuthorClient(
             [

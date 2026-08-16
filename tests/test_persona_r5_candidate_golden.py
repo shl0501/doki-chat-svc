@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
@@ -15,7 +16,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
@@ -49,12 +49,12 @@ _CANDIDATES = (
         "han-seoyun-first-meeting-r1",
     ),
     (
-        first_date_contract(),
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
         "core-first-date-golden-v0.5.0",
         "han-seoyun-first-date-r1",
     ),
     (
-        some_date_contract(),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
         "core-some-date-golden-v0.5.0",
         "han-seoyun-some-date-r1",
     ),

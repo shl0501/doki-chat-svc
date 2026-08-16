@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.storage import split_serde as split_serde_module
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.split_serde import (
@@ -43,7 +44,6 @@ from relationship_quest_chat.application.split_runtime import (
 )
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -90,6 +90,7 @@ def _from_rows(
     **kwargs,
 ) -> SplitChapterSnapshot:
     kwargs.setdefault("contract", snapshot.contract)
+    kwargs.setdefault("assets", snapshot.assets)
     kwargs.setdefault(
         "initial_state",
         RelationshipState(stage=snapshot.contract.entry_stage),
@@ -961,16 +962,17 @@ def test_snapshot_from_rows_uses_injected_assets() -> None:
     assert rebuilt.assets == injected
 
 
-def test_snapshot_from_rows_without_assets_keeps_the_file_fallback() -> None:
-    """평가·테스트 경로는 자산을 주입하지 않는다 — 기본값 폴백이 그대로 남아야
-    기존 스위트 전체가 영향을 받지 않는다(§9.2 마지막 문단)."""
-
-    _, snapshot = _start("run_fallback_assets", "FIRST_DATE_MUSICAL")
+def test_snapshot_from_rows_requires_assets() -> None:
+    snapshot = scenario_active_assessed()
     rows = snapshot_to_rows(snapshot)
-
-    rebuilt = _from_rows(snapshot, rows)
-
-    assert rebuilt.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
+    with pytest.raises(SplitSerdeError, match="requires assets"):
+        snapshot_from_rows(
+            run_id=snapshot.run_id,
+            chapter_id=snapshot.contract.chapter_id,
+            rows=rows,
+            contract=snapshot.contract,
+            initial_state=RelationshipState(stage=snapshot.contract.entry_stage),
+        )
 
 
 def test_split_serde_does_not_import_the_poc_api_layer() -> None:
@@ -990,3 +992,19 @@ def test_split_serde_does_not_import_the_poc_api_layer() -> None:
             imported.add(node.module)
 
     assert [name for name in sorted(imported) if "poc_api" in name] == []
+
+
+def test_split_serde_does_not_import_application() -> None:
+    tree = ast.parse(Path(split_serde_module.__file__).read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module)
+    leaked = [
+        name
+        for name in sorted(imported)
+        if name.startswith("relationship_quest_chat.application")
+    ]
+    assert leaked == []

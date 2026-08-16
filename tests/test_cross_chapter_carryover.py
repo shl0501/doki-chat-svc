@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application import chapter_progression
 from relationship_quest_chat.application.chapter_progression import (
@@ -36,7 +37,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     ChapterTranscriptViolation,
@@ -78,10 +78,19 @@ PROJECT_ROOT = Path(__file__).parents[1]
 QUEST_SESSION_ID = "quest-three-chapter-acceptance"
 HAN_QUEST = quest_for_character(FileContentSource(PROJECT_ROOT / "data"), "han-seoyun")
 
-_CONTRACT_BUILDERS = (
+
+def _first_date_contract() -> ChapterContract:
+    return first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
+
+
+def _some_date_contract() -> ChapterContract:
+    return some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
+
+
+_CONTRACT_BUILDERS: tuple[Callable[[], ChapterContract], ...] = (
     first_meeting_contract,
-    first_date_contract,
-    some_date_contract,
+    _first_date_contract,
+    _some_date_contract,
 )
 _CONTRACT_BY_CHAPTER_ID: dict[str, Callable[[], ChapterContract]] = {
     builder().chapter_id: builder for builder in _CONTRACT_BUILDERS
@@ -487,7 +496,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
 
     # The actual Ch1 archive is present in the Ch2 assessor prompt, but archive-only
     # evidence remains invalid because validation is grounded against the current pair.
-    ch2_contract = first_date_contract()
+    ch2_contract = _first_date_contract()
     old_user_sentence = ch1_archive.messages[0].content
     compiled_assessment = split_compiler(
         "han-seoyun", "FIRST_DATE_MUSICAL"
@@ -607,7 +616,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
         QUEST_SESSION_ID, "SOME_DATE_YAJANG", quest=HAN_QUEST
     )
     assert prior_for_ch3 == (ch1_archive, ch2_archive)
-    ch3_contract = some_date_contract()
+    ch3_contract = _some_date_contract()
     compiled_ch3 = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         **_r5_compiler_context(ch3_contract),
         prompt_input=DialoguePromptInput(
@@ -790,7 +799,7 @@ def test_no_terminal_proposal_at_turn_limit_holds_and_never_archives(
 def test_terminal_confession_is_not_readiness_evidence() -> None:
     """Only four committed turns gate Ch3; proposal turn five cannot supply TSD/count."""
 
-    contract = some_date_contract()
+    contract = _some_date_contract()
     runtime, snapshot = _start(contract, "terminal-not-readiness")
     # Four positive committed turns, deliberately none with the required TSD reason.
     reasons_without_tsd = (

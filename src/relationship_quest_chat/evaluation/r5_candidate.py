@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     build_repository_first_date_prompt_definitions,
 )
@@ -70,8 +71,8 @@ _CONTRACTS = {
     contract.chapter_id: contract
     for contract in (
         first_meeting_contract(),
-        first_date_contract(),
-        some_date_contract(),
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
     )
 }
 

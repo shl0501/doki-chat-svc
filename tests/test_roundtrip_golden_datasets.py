@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
     first_date_contract,
@@ -188,7 +189,7 @@ def test_first_date_roundtrips_use_replay_compatible_selection_intents() -> None
         else:
             assert not selection_turns, scenario.scenario_id
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assert snapshot.manifest.chapter_id == contract.chapter_id
     assert snapshot.manifest.scene_key == contract.scene_key
     assert all(
@@ -226,7 +227,7 @@ def test_later_chapter_roundtrips_route_only_on_the_terminal_turn(
 
 def test_some_date_roundtrips_are_all_yajang_drinking_scenes() -> None:
     snapshot = load_some_date_golden(CH3_DIR)
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     yajang_scene_words = {
         "야장",
         "야외",

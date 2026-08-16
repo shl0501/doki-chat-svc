@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     BeatDefinition,
     ChapterContract,
@@ -17,10 +20,7 @@ from relationship_quest_chat.domain.chapter.settlement import (
     ChapterSettlementJudge,
     FinalSettlementJudge,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import (
@@ -55,8 +55,13 @@ def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
     assert contract.terminal_action is TerminalActionType.USER_PROPOSE_ACTIVITY
 
 
+def test_first_date_contract_requires_assets() -> None:
+    with pytest.raises(TypeError):
+        first_date_contract()  # type: ignore[call-arg]
+
+
 def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
 
     assert contract.chapter_id == "FIRST_DATE_MUSICAL"
     assert contract.scene_key == "MUSICAL_VENUE_FIRST_DATE"
@@ -108,7 +113,7 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
     (design: docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md).
     No beat and no phase gate: unlike ch2 there is no fixed scene event, so a confession
     is legitimate from turn 1 and the readiness gate alone decides."""
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 
     assert contract.chapter_id == "SOME_DATE_YAJANG"
     assert contract.scene_key == "YAJANG_SOME_DATE"
@@ -156,14 +161,14 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
 
 def test_some_date_contract_canon_is_sourced_from_chapter_assets() -> None:
     assets = load_chapter_assets("SOME_DATE_YAJANG")
-    contract = some_date_contract()
+    contract = some_date_contract(assets=assets)
     assert contract.starting_relationship_canon == assets.relationship_canon
     assert contract.starting_relationship_canon != ()
 
 
 def test_first_date_contract_canon_is_sourced_from_chapter_assets() -> None:
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assert contract.starting_relationship_canon == assets.relationship_canon
     assert contract.starting_relationship_canon != ()
 
@@ -172,7 +177,7 @@ def test_chapter_settlement_judge_applies_phase_gate_before_max_proposal_turn() 
     """Carry-forward (A1 review, addressed in B1): exercise the phase_gate
     branch with a real contract (first_date_contract's HOLD_BEFORE_SHOW)."""
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     judge = ChapterSettlementJudge()
     state = RelationshipState(stage=Stage.ACQUAINTANCE, version=0)
     evidence_ledger = EvidenceLedger(run_id="phase-gate-run")
@@ -320,7 +325,7 @@ def test_chapter_settlement_judge_fails_ch2_when_affection_not_disclosed() -> No
     record in the topic ledger, and every other gate satisfied, settlement must
     still FAIL on the prerequisite gate."""
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     judge = ChapterSettlementJudge()
     run_id = "affection-not-disclosed-run"
     evidence_ledger = _readiness_evidence_ledger(run_id)
@@ -350,7 +355,7 @@ def test_chapter_settlement_judge_passes_ch2_gate_when_affection_disclosed() -> 
     topic ledger, the prerequisite gate must be satisfied (kind-only match, since
     prerequisite_activity is None) and settlement proceeds past it to PASS."""
 
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     judge = ChapterSettlementJudge()
     run_id = "affection-disclosed-run"
     evidence_ledger = _readiness_evidence_ledger(run_id)
@@ -414,17 +419,4 @@ def test_contract_builders_accept_an_injected_assets_keyword() -> None:
     )
     assert some_date_contract(assets=injected).starting_relationship_canon == (
         "주입된 관계 정본",
-    )
-
-
-def test_contract_builders_without_assets_still_read_the_asset_files() -> None:
-    """기존 무인자 호출(src/tests 298행)은 파일 로더 경로를 그대로 탄다 — 거동 불변."""
-
-    assert (
-        first_date_contract().starting_relationship_canon
-        == load_chapter_assets("FIRST_DATE_MUSICAL").relationship_canon
-    )
-    assert (
-        some_date_contract().starting_relationship_canon
-        == load_chapter_assets("SOME_DATE_YAJANG").relationship_canon
     )

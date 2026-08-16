@@ -11,6 +11,7 @@ from pathlib import Path
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
     quest_for_character,
@@ -30,6 +31,10 @@ def chapter_content(character_id: str, chapter_id: str) -> ResolvedChapterConten
 
 def chapter_contract(character_id: str, chapter_id: str) -> ChapterContract:
     return chapter_content(character_id, chapter_id).contract
+
+
+def chapter_assets(character_id: str, chapter_id: str) -> ChapterPromptAssets:
+    return chapter_content(character_id, chapter_id).assets
 
 
 def split_compiler(

@@ -72,14 +72,13 @@ def test_v2_contract_text_is_unchanged() -> None:
 
 
 def test_first_date_v3_keeps_v2_discipline_and_adds_new_vocabulary() -> None:
-    from relationship_quest_chat.domain.chapter.contract import first_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import (
         FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
         _first_date_assessor_contract,
     )
 
-    assets = load_chapter_assets(first_date_contract().chapter_id)
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     text = _first_date_assessor_contract(assets, version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3)
     assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-v3]")
     # v2의 과대 credit 무변화 규칙 2종은 문구 그대로 유지된다.
@@ -134,11 +133,10 @@ def test_some_date_v1_contract_is_unchanged() -> None:
 
 
 def test_r5_assessor_v3_vocabulary_gets_r5_v2_version_string() -> None:
-    from relationship_quest_chat.domain.chapter.contract import first_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
 
-    assets = load_chapter_assets(first_date_contract().chapter_id)
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     text, schema = _r5_assessor_contract("first-date-v1", assets, vocabulary="v3")
     assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-r5-v2]")
     assert "FLIRTATIOUS_TENSION" in text
@@ -154,11 +152,10 @@ def test_r5_assessor_v3_vocabulary_gets_r5_v2_version_string() -> None:
 
 
 def test_r5_assessor_default_vocabulary_is_unchanged() -> None:
-    from relationship_quest_chat.domain.chapter.contract import first_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
 
-    assets = load_chapter_assets(first_date_contract().chapter_id)
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     text, schema = _r5_assessor_contract("first-date-v1", assets)
     assert text.startswith("[TURN_ASSESSOR: first-date-turn-assessor-r5-v1]")
     assert "FLIRTATIOUS_TENSION" not in text
@@ -167,8 +164,8 @@ def test_r5_assessor_default_vocabulary_is_unchanged() -> None:
 
 
 def test_r5_assessor_v3_vocabulary_first_meeting_gets_r5_v2_version_string() -> None:
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
 
     assets = load_chapter_assets(first_meeting_contract().chapter_id)
@@ -190,11 +187,10 @@ def test_r5_assessor_v3_vocabulary_first_meeting_gets_r5_v2_version_string() -> 
 
 
 def test_r5_assessor_v3_vocabulary_some_date_gets_r5_v2_version_string() -> None:
-    from relationship_quest_chat.domain.chapter.contract import some_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
 
-    assets = load_chapter_assets(some_date_contract().chapter_id)
+    assets = load_chapter_assets("SOME_DATE_YAJANG")
     text, schema = _r5_assessor_contract("some-date-v1", assets, vocabulary="v3")
     assert text.startswith("[TURN_ASSESSOR: some-date-turn-assessor-r5-v2]")
     assert "이유와 최대 크기" in text
@@ -213,11 +209,10 @@ def test_r5_assessor_v3_vocabulary_some_date_gets_r5_v2_version_string() -> None
 
 
 def test_r5_assessor_contract_rejects_unknown_vocabulary() -> None:
-    from relationship_quest_chat.domain.chapter.contract import first_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.prompting.split import _r5_assessor_contract
 
-    assets = load_chapter_assets(first_date_contract().chapter_id)
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     with pytest.raises(ValueError, match="unsupported assessor vocabulary"):
         _r5_assessor_contract("first-date-v1", assets, vocabulary="bogus")
 
@@ -239,8 +234,8 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     were already the v3-vocabulary ones — exactly the "one version string must name
     exactly one wire" break the design explicitly warns against.
     """
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.domain.chapter.contract import first_date_contract
-    from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
     from relationship_quest_chat.domain.chapter.transcript import (
         NO_CARRYOVER_EVALUATION_POLICY,
     )
@@ -263,8 +258,8 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     profile = LocalRelationshipProfileRegistry(
         PROJECT_ROOT / "data" / "relationship_profiles"
     ).resolve("han-seoyun-first-date-r1")
-    contract = first_date_contract()
-    assets = load_chapter_assets(contract.chapter_id)
+    assets = load_chapter_assets("FIRST_DATE_MUSICAL")
+    contract = first_date_contract(assets=assets)
     prompt_input = AssessmentPromptInput(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,

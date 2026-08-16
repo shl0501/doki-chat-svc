@@ -10,13 +10,11 @@
 `dialogue_turns.client_message_id`, 모든 timestamp. 전부 adapter가 채운다.
 
 **재수화 요령**: `snapshot_from_rows`는 호출자가 넘긴 `contract`와 `initial_state`로
-`SplitChapterRuntime().start(...)`를 한 번 돌려 빈 스냅샷을 만든 뒤 `dataclasses.replace`로
+`initial_snapshot(...)`으로 빈 스냅샷을 만든 뒤 `dataclasses.replace`로
 덮는다. 그래서 `template`/`contract`/`assets`는 저장하지 않고 생성 경로와 같은 값으로
-재파생된다. 재수화 필수 입력은 `run_id`, `chapter_id`, `contract`, `initial_state`다 —
-`meeting_context`는 프롬프트 입력이지 런타임 상태가 아니다. 선택 입력으로 `assets`(§9.2의
-자산 주입 seam)를 받는다 — 넘기면 그 `ChapterPromptAssets`로 스냅샷을 만들고, 생략하면
-기존 `load_chapter_assets` 파일 폴백을 그대로 탄다. 서빙 경로는 run에 pin된 content
-revision으로 해석한 계약·자산·시작 상태를 넘긴다.
+재파생된다. 재수화 필수 입력은 `run_id`, `chapter_id`, `contract`, `initial_state`,
+`assets`다. `meeting_context`는 프롬프트 입력이지 런타임 상태가 아니다. 서빙 경로는
+run에 pin된 content revision으로 해석한 계약·자산·시작 상태를 넘긴다.
 
 **저장하지 않고 파생하는 값**(전부 `snapshot_to_rows`가 스냅샷과 일치하는지 검사하고
 어긋나면 `SplitSerdeError`를 던진다 — 조용히 손실되는 필드를 만들지 않기 위해서다):
@@ -38,14 +36,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from relationship_quest_chat.application.split_runtime import (
-    AssessmentSubmission,
-    BeatResolution,
-    DialogueTurn,
-    FinalProposal,
-    SplitChapterRuntime,
-    SplitChapterSnapshot,
-)
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import BeatDefinition, ChapterContract
 from relationship_quest_chat.domain.chapter.models import (
@@ -58,10 +48,17 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementDecision,
     FinalSettlementMetrics,
 )
+from relationship_quest_chat.domain.chapter.snapshot import (
+    AssessmentSubmission,
+    BeatResolution,
+    DialogueTurn,
+    FinalProposal,
+    SplitChapterSnapshot,
+    initial_snapshot,
+)
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
-    load_chapter_assets,
 )
 from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
@@ -521,18 +518,15 @@ def snapshot_from_rows(
 
     if contract is None or initial_state is None:
         raise SplitSerdeError("snapshot_from_rows requires contract and initial_state")
+    if assets is None:
+        raise SplitSerdeError("snapshot_from_rows requires assets")
     if contract.chapter_id != chapter_id:
         raise SplitSerdeError("snapshot_from_rows contract does not match chapter_id")
-    resolved_contract = contract
-    resolved_initial_state = initial_state
-    resolved_assets = (
-        assets if assets is not None else load_chapter_assets(resolved_contract.chapter_id)
-    )
-    base = SplitChapterRuntime().start(
+    base = initial_snapshot(
         run_id,
-        contract=resolved_contract,
-        initial_state=resolved_initial_state,
-        assets=resolved_assets,
+        contract=contract,
+        assets=assets,
+        initial_state=initial_state,
     )
     status = ChapterStatus(rows.run_fields["status"])
     assessed_through_turn = int(rows.run_fields["assessed_through_turn"])
@@ -559,7 +553,7 @@ def snapshot_from_rows(
             for row in sorted(rows.turn_assessments, key=lambda row: row["turn_no"])
         ),
         assessed_through_turn=assessed_through_turn,
-        state=_state_from_aggregate(rows.aggregate, stage=resolved_initial_state.stage),
+        state=_state_from_aggregate(rows.aggregate, stage=initial_state.stage),
         evidence_ledger=_evidence_ledger_from_rows(run_id, rows.relationship_events),
         topic_ledger=_topic_ledger_from_rows(
             run_id, rows.topic_events, processed_turns=assessed_through_turn

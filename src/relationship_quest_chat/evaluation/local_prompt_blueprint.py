@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     SplitPromptKind,
@@ -18,10 +19,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
@@ -302,11 +300,11 @@ def _build_chapter_blueprints(
     relationship_profile: object | None,
     prior_archives: tuple[ChapterDialogueArchive, ...],
 ) -> tuple[LocalChatPromptBlueprint, ...]:
-    contract = _CONTRACT_BUILDERS[chapter_id]()
     assets = load_chapter_assets(
         chapter_id,
         directory=project_root / "data" / "chapters",
     )
+    contract = _CONTRACT_BUILDERS[chapter_id](assets=assets)
     meeting_context = (
         MeetingContext.ARRANGED_INTRODUCTION
         if chapter_id == "FIRST_MEETING_CAFE"

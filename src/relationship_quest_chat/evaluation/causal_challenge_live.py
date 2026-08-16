@@ -4,9 +4,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_generation import R5SplitGenerationContext
 from relationship_quest_chat.application.split_runtime import SplitChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
+    ChapterContract,
     first_date_contract,
     first_meeting_contract,
     some_date_contract,
@@ -63,14 +65,28 @@ class CausalChallengeRouteDiagnostic:
         }
 
 
+_CONTRACT_FACTORIES = {
+    "FIRST_MEETING_CAFE": first_meeting_contract,
+    "FIRST_DATE_MUSICAL": first_date_contract,
+    "SOME_DATE_YAJANG": some_date_contract,
+}
+
+
+def _chapter_contract(chapter_id: str, *, project_root: Path | None = None) -> ChapterContract:
+    """Evaluation-only contract over the git `data/chapters` asset file."""
+
+    assets = (
+        load_chapter_assets(chapter_id, directory=project_root / "data" / "chapters")
+        if project_root is not None
+        else load_chapter_assets(chapter_id)
+    )
+    return _CONTRACT_FACTORIES[chapter_id](assets=assets)
+
+
 def diagnose_causal_challenge_routes(
     scenario: CausalChallengeScenario,
 ) -> tuple[CausalChallengeRouteDiagnostic, ...]:
-    contract = {
-        "FIRST_MEETING_CAFE": first_meeting_contract,
-        "FIRST_DATE_MUSICAL": first_date_contract,
-        "SOME_DATE_YAJANG": some_date_contract,
-    }[scenario.chapter_id]()
+    contract = _chapter_contract(scenario.chapter_id)
     router = router_for(contract.terminal_action)
     final_turn = len(scenario.turns)
     return tuple(
@@ -120,11 +136,7 @@ def build_causal_challenge_arm_runtime_context(
     profile = LocalRelationshipProfileRegistry(
         project_root / "data" / "relationship_profiles"
     ).resolve(scenario.relationship_profile_revision)
-    contract = {
-        "FIRST_MEETING_CAFE": first_meeting_contract,
-        "FIRST_DATE_MUSICAL": first_date_contract,
-        "SOME_DATE_YAJANG": some_date_contract,
-    }[scenario.chapter_id]()
+    contract = _chapter_contract(scenario.chapter_id, project_root=project_root)
     profile.validate_for(persona=persona, contract=contract)
     _verify_runtime_asset_pin(
         snapshot,
@@ -273,11 +285,9 @@ class _CausalChallengeRunnerMixin:
         return causal_challenge_provider_call_budget(scenario)
 
     def _runtime_config(self) -> dict[str, Any]:
-        contract = {
-            "FIRST_MEETING_CAFE": first_meeting_contract,
-            "FIRST_DATE_MUSICAL": first_date_contract,
-            "SOME_DATE_YAJANG": some_date_contract,
-        }[self.challenge_chapter_id]()
+        contract = _chapter_contract(
+            self.challenge_chapter_id, project_root=self._project_root
+        )
         return {
             "contractVersion": {
                 "FIRST_MEETING_CAFE": ("split-dialogue-async-assessment-final-settlement-v1"),

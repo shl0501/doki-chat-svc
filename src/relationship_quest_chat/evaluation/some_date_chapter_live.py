@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     SplitChapterRuntime,
     SplitChapterSnapshot,
@@ -15,10 +16,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
@@ -88,10 +86,12 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        self._contract = contract if contract is not None else some_date_contract()
-        self._assets = (
-            assets if assets is not None else load_chapter_assets(self._contract.chapter_id)
-        )
+        if assets is None:
+            assets = load_chapter_assets(
+                contract.chapter_id if contract is not None else "SOME_DATE_YAJANG"
+            )
+        self._assets = assets
+        self._contract = contract if contract is not None else some_date_contract(assets=assets)
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
         if self._arm_runtime_context is not None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
@@ -16,7 +17,6 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
@@ -388,11 +388,12 @@ class DeterministicAttemptRuntimeFactory:
             StubStructuredAuthorClient(finals),
         )
         self.clients_by_attempt[attempt.attempt_id] = clients
+        assets = load_chapter_assets(chapter_id)
         contract = {
             "FIRST_MEETING_CAFE": first_meeting_contract,
             "FIRST_DATE_MUSICAL": first_date_contract,
             "SOME_DATE_YAJANG": some_date_contract,
-        }[chapter_id]()
+        }[chapter_id](assets=assets)
         if request.arm == "candidate":
             profile_revision = next(
                 pin.revision
@@ -416,7 +417,7 @@ class DeterministicAttemptRuntimeFactory:
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],
                 contract=contract,
-                assets=load_chapter_assets(contract.chapter_id),
+                assets=assets,
                 r5_context=context,
             ),
             arm_runtime_context=_arm_runtime_context(

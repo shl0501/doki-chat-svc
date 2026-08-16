@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -16,10 +17,7 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting import split as split_module
@@ -45,11 +43,15 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_contract, split_compiler
+from tests.content_contracts import chapter_assets, chapter_contract, split_compiler
 
 
 def _ch1():
     return chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+
+
+def _ch1_assets():
+    return chapter_assets("han-seoyun", "FIRST_MEETING_CAFE")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,13 +88,13 @@ def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
             ObjectiveAct.ACCEPT_WITH_CONDITION,
         ),
         (
-            first_date_contract(),
+            first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
             None,
             "저도 서윤 씨가 좋아졌어요. 앞으로도 계속 만나고 싶어요.",
             ObjectiveAct.ACCEPT,
         ),
         (
-            some_date_contract(),
+            some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
             None,
             "저는 서윤 씨를 좋아해요. 우리 사귈래요?",
             ObjectiveAct.ACCEPT,
@@ -158,7 +160,7 @@ def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
             history=_history(),
             current_user_message="공연도 자주 보세요?",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -186,7 +188,7 @@ def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority()
             current_user_message="왜 좋아하는지 궁금해요.",
             character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -212,7 +214,7 @@ def test_final_prompt_receives_fixed_act_without_relationship_scores() -> None:
             required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
             response_context="관람 의사는 받아들이고 작품과 일정 선택은 열어 둔다.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -260,7 +262,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     assert ch1_compiled.prompt_version == ASSESSOR_PROMPT_VERSION_V2
     assert "[REASON_AXIS_MATRIX]" in ch1_compiled.messages[-1].content
@@ -268,7 +270,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
     ch2_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
-        contract=first_date_contract(),
+        contract=first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
         assets=_first_date_assets(),
     )
     assert ch2_compiled.prompt_version == FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
@@ -292,7 +294,7 @@ def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> Non
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
 
     assert compiled.model_config_version == "assessor-xai-grok-4-5-v1"
@@ -309,7 +311,7 @@ def test_compiler_default_assessor_model_config_unchanged() -> None:
             current_user_message="쉬는 날엔 주로 뭐 하세요?",
             character_dialogue="쉬는 날엔 공연을 보러 가요.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
 
     assert compiled.model_config_version == ASSESSOR_MODEL_CONFIG_VERSION
@@ -327,10 +329,14 @@ def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
     )
     baseline = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
+    ).compile_assessment(
+        persona=_persona(), prompt_input=prompt_input, contract=_ch1(), assets=_ch1_assets()
+    )
     candidate = split_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V2
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
+    ).compile_assessment(
+        persona=_persona(), prompt_input=prompt_input, contract=_ch1(), assets=_ch1_assets()
+    )
 
     assert baseline.prompt_version == ASSESSOR_PROMPT_VERSION
     assert "[REASON_AXIS_MATRIX]" not in baseline.messages[-1].content
@@ -425,7 +431,7 @@ def test_split_module_source_does_not_hardcode_the_character_name() -> None:
 
 
 def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
@@ -455,7 +461,7 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
 
 
 def test_first_date_beat_with_selection_renders_selected_candidate_block() -> None:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
     selected = next(
         candidate for candidate in assets.activity_candidates if not candidate.is_default
@@ -487,7 +493,7 @@ def test_first_date_beat_with_selection_renders_selected_candidate_block() -> No
 
 
 def test_first_date_beat_default_pick_renders_default_candidate_without_reasking() -> None:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
     default_candidate = next(
         candidate for candidate in assets.activity_candidates if candidate.is_default
@@ -519,7 +525,7 @@ def test_first_date_beat_default_pick_renders_default_candidate_without_reasking
 
 
 def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
@@ -552,7 +558,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     ch2 activity candidate list (title + canon) so the service contract's "후보 안에서만"
     rule is actually grounded. ch1's asset file has no candidates, so its scene contract
     (and therefore every existing ch1 wire test's exact-content assertions) is unaffected."""
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
@@ -585,7 +591,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
             history=_history(),
             current_user_message="공연도 자주 보세요?",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     ch1_wire = "\n".join(message.content for message in ch1_compiled.messages)
     assert "[ACTIVITY_CANDIDATES]" not in ch1_wire
@@ -597,7 +603,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     """Not one of the brief's four required wire snapshots, but proves `compile_assessment`
     actually dispatches to `_first_date_assessor_contract()` for ch2 instead of silently
     reusing ch1's musical-preference TOPIC_EVIDENCE section."""
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
@@ -626,7 +632,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
 
 
 def _ch2_assessment_input() -> AssessmentPromptInput:
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return AssessmentPromptInput(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,
@@ -641,7 +647,7 @@ def test_first_date_assessment_wire_does_not_depend_on_ch1_assessor_ab_version()
     """`first-date-turn-assessor-v1` must map to exactly one wire: the ch1 v1/v2 A/B
     constructor knob cannot leak into the ch2 compile, or one version string would
     name two different prompts."""
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     baseline = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
@@ -670,7 +676,7 @@ def test_first_date_assessment_pins_reason_axis_matrix_near_output() -> None:
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
-        contract=first_date_contract(),
+        contract=first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
         assets=_first_date_assets(),
     )
 
@@ -681,7 +687,7 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
     """`first-date-turn-assessor-v2` candidate: identical wire except the two
     over-credit classes live fail runs exposed (2026-08-06) — scene-logistics
     questions and repeated one-tone exclamations — are pinned to 무변화."""
-    contract = first_date_contract()
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
 
     baseline = split_compiler(
@@ -727,11 +733,13 @@ def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
         character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
     )
     baseline = split_compiler().compile_assessment(
-        persona=_persona(), prompt_input=prompt_input, contract=_ch1()
+        persona=_persona(), prompt_input=prompt_input, contract=_ch1(), assets=_ch1_assets()
     )
     with_ch2_v2 = split_compiler(
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
-    ).compile_assessment(persona=_persona(), prompt_input=prompt_input, contract=_ch1())
+    ).compile_assessment(
+        persona=_persona(), prompt_input=prompt_input, contract=_ch1(), assets=_ch1_assets()
+    )
 
     assert with_ch2_v2.prompt_version == DEFAULT_ASSESSOR_PROMPT_VERSION
     assert with_ch2_v2.prompt_hash == baseline.prompt_hash
@@ -741,7 +749,7 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
     compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=_ch2_assessment_input(),
-        contract=first_date_contract(),
+        contract=first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
         assets=_first_date_assets(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
@@ -761,7 +769,7 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
             current_user_message="왜 좋아하는지 궁금해요.",
             character_dialogue="배우마다 같은 장면을 다르게 해석하는 게 좋아요.",
         ),
-        contract=_ch1(),
+        contract=_ch1(), assets=_ch1_assets(),
     )
     ch1_item = ch1_compiled.response_schema["properties"]["topicEventCandidates"][
         "items"
@@ -779,7 +787,7 @@ def _some_date_assets() -> ChapterPromptAssets:
 
 
 def _some_date_assessment_input() -> AssessmentPromptInput:
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     return AssessmentPromptInput(
         chapter_id=contract.chapter_id,
         scene_key=contract.scene_key,
@@ -791,7 +799,7 @@ def _some_date_assessment_input() -> AssessmentPromptInput:
 
 
 def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 
     compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
@@ -829,7 +837,7 @@ def test_some_date_assessment_prompt_uses_vulnerability_topic_evidence() -> None
     compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
-        contract=some_date_contract(),
+        contract=some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
         assets=_some_date_assets(),
     )
     wire = "\n".join(message.content for message in compiled.messages)
@@ -855,7 +863,7 @@ def test_some_date_assessment_pins_reason_axis_matrix_near_output() -> None:
     compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
         persona=_persona(),
         prompt_input=_some_date_assessment_input(),
-        contract=some_date_contract(),
+        contract=some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
         assets=_some_date_assets(),
     )
 
@@ -865,7 +873,7 @@ def test_some_date_assessment_pins_reason_axis_matrix_near_output() -> None:
 def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() -> None:
     """`some-date-turn-assessor-v1` must name exactly one wire: neither the ch1 nor the
     ch2 assessor A/B constructor knob may change it."""
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     assets = _some_date_assets()
 
     baseline = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_assessment(
@@ -892,7 +900,7 @@ def test_some_date_assessment_wire_does_not_depend_on_other_chapters_ab_knobs() 
 
 
 def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 
     compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_final_dialogue(
         persona=_persona(),
@@ -919,7 +927,7 @@ def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
 
 
 def test_some_date_scene_contract_renders_yajang_canon() -> None:
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     assets = _some_date_assets()
 
     compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(

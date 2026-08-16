@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
@@ -49,10 +50,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.split_contracts import BeatDialogueGuard
 from relationship_quest_chat.domain.topic.models import (
@@ -72,8 +70,8 @@ from relationship_quest_chat.evaluation.first_date_golden_loader import (
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 
-_CONTRACT = first_date_contract()
-_ASSETS = load_chapter_assets(_CONTRACT.chapter_id)
+_ASSETS = load_chapter_assets("FIRST_DATE_MUSICAL")
+_CONTRACT = first_date_contract(assets=_ASSETS)
 _SNAPSHOT = load_first_date_golden(DATASET_DIR)
 _SCENARIOS = _SNAPSHOT.scenario_map()
 

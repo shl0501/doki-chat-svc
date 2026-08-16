@@ -15,7 +15,6 @@ from relationship_quest_chat.domain.chapter.models import (
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
     ChapterPromptAssets,
-    load_chapter_assets,
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -365,7 +364,9 @@ class SplitPromptCompiler:
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
-        chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if assets is None:
+            raise ValueError("chapter assets are required")
+        chapter_assets = assets
         resolved_model_config_version = (
             model_config_version or self._bundle.dialogue.model_config_revision
         )
@@ -453,7 +454,9 @@ class SplitPromptCompiler:
         resolved_model_config_version = (
             model_config_version or self._assessor_model_config_version
         )
-        chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if assets is None:
+            raise ValueError("chapter assets are required")
+        chapter_assets = assets
         if isinstance(persona, PersonaSpecV5):
             if relationship_profile is None:
                 raise ValueError("r5 persona requires a relationship profile")
@@ -561,7 +564,9 @@ class SplitPromptCompiler:
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
-        chapter_assets = assets if assets is not None else load_chapter_assets(contract.chapter_id)
+        if assets is None:
+            raise ValueError("chapter assets are required")
+        chapter_assets = assets
         resolved_model_config_version = (
             model_config_version or self._bundle.final_dialogue.model_config_revision
         )

@@ -32,7 +32,7 @@ class Stage(StrEnum):
     FLIRTING = "FLIRTING"
     # Ch3 (`SOME_DATE_YAJANG`)'s PASS target. No chapter *enters* at DATING yet, so no
     # persona ByStage block or dialogue policy is keyed to it — it exists so
-    # `some_date_contract().target_stage` can name the stage a confession advances to.
+    # `some_date_contract(...).target_stage` can name the stage a confession advances to.
     DATING = "DATING"
 
 

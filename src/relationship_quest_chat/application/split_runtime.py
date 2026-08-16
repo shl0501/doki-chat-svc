@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -11,9 +11,15 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     CoreChapterTemplate,
 )
-from relationship_quest_chat.domain.chapter.settlement import (
-    ChapterSettlementJudge,
-    FinalSettlementDecision,
+from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
+from relationship_quest_chat.domain.chapter.snapshot import (
+    AssessmentSubmission,
+    BeatResolution,
+    ChapterSnapshotError,
+    DialogueTurn,
+    FinalProposal,
+    SplitChapterSnapshot,
+    initial_snapshot,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
     ActivityCandidate,
@@ -25,10 +31,8 @@ from relationship_quest_chat.domain.objective.models import (
     ObjectiveAct,
     ObjectiveActor,
     ObjectiveEventCandidate,
-    ObjectiveEventLedger,
 )
 from relationship_quest_chat.domain.relationship.engine import RelationshipEngine
-from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
@@ -47,95 +51,6 @@ BEAT_VARIANT_DEFAULT_PICK = "DEFAULT_PICK"
 
 class SplitRuntimeViolation(ValueError):
     """Raised when a split-runtime state transition violates the chapter contract."""
-
-
-@dataclass(frozen=True, slots=True)
-class DialogueTurn:
-    turn_no: int
-    user_message: str
-    character_dialogue: str
-
-    def __post_init__(self) -> None:
-        if self.turn_no < 1:
-            raise ValueError("dialogue turn number must be positive")
-        if not self.user_message.strip() or not self.character_dialogue.strip():
-            raise ValueError("dialogue turn messages must not be empty")
-
-
-@dataclass(frozen=True, slots=True)
-class AssessmentSubmission:
-    turn_no: int
-    assessment: TurnAssessment
-
-
-@dataclass(frozen=True, slots=True)
-class FinalProposal:
-    turn_no: int
-    user_message: str
-    evidence: str
-
-    def __post_init__(self) -> None:
-        if self.turn_no < 1:
-            raise ValueError("final proposal turn must be positive")
-        message = self.user_message.strip()
-        evidence = self.evidence.strip()
-        if not message or not evidence:
-            raise ValueError("final proposal message and evidence must not be empty")
-        if evidence not in message:
-            raise ValueError("final proposal evidence must be in the user message")
-
-
-@dataclass(frozen=True, slots=True)
-class BeatResolution:
-    """A chapter beat's deterministically pinned dialogue variant and activity.
-
-    Produced once, by `SplitChapterRuntime.resolve_beat`, right before the character
-    dialogue for the beat's trigger turn is generated — never recomputed afterward.
-    """
-
-    beat_id: str
-    variant: str
-    todays_activity: ActivityCandidate
-
-
-@dataclass(frozen=True, slots=True)
-class SplitChapterSnapshot:
-    run_id: str
-    template: CoreChapterTemplate
-    status: ChapterStatus
-    dialogue_turns: tuple[DialogueTurn, ...]
-    assessment_submissions: tuple[AssessmentSubmission, ...]
-    assessed_through_turn: int
-    state: RelationshipState
-    evidence_ledger: EvidenceLedger
-    topic_ledger: TopicEventLedger
-    objective_ledger: ObjectiveEventLedger
-    contract: ChapterContract
-    assets: ChapterPromptAssets
-    final_proposal: FinalProposal | None = None
-    settlement_cutoff_turn: int | None = None
-    settlement: FinalSettlementDecision | None = None
-    final_character_dialogue: str | None = None
-    beat_resolutions: tuple[BeatResolution, ...] = ()
-    # Set by `complete()` to `contract.completion_events` — a contract-sourced record of
-    # what fired, independent of `objective_ledger`'s MUSICAL-only pacing model (which
-    # chapters without an `objective_activity`, e.g. ch2, never populate).
-    completion_events: tuple[str, ...] = ()
-    opening_dialogue: str | None = None
-
-    @property
-    def pending_assessment_turns(self) -> tuple[int, ...]:
-        return tuple(
-            turn.turn_no
-            for turn in self.dialogue_turns
-            if turn.turn_no > self.assessed_through_turn
-        )
-
-    def beat_resolution(self, beat_id: str) -> BeatResolution | None:
-        for resolution in self.beat_resolutions:
-            if resolution.beat_id == beat_id:
-                return resolution
-        return None
 
 
 class SplitChapterRuntime:
@@ -157,46 +72,17 @@ class SplitChapterRuntime:
         assets: ChapterPromptAssets,
         opening_dialogue: str | None = None,
     ) -> SplitChapterSnapshot:
-        if not run_id.strip():
-            raise SplitRuntimeViolation("run_id must not be empty")
-        chapter_template = template or CoreChapterTemplate.bootstrap()
-        chapter_contract = contract
-        chapter_assets = assets
-        # Only the original ch1 call shape keeps the implicit STRANGER default. Later
-        # chapters must carry their predecessor-derived state explicitly; silently
-        # manufacturing STRANGER for an ACQUAINTANCE/FLIRTING entry would discard the
-        # canonical stage transition before prompt compilation begins.
-        if initial_state is None:
-            default_state = RelationshipState()
-            if (
-                chapter_contract.chapter_id != "FIRST_MEETING_CAFE"
-                or chapter_contract.entry_stage is not default_state.stage
-            ):
-                raise SplitRuntimeViolation(
-                    "chapter requires an explicit initial_state matching its entry stage"
-                )
-            state = default_state
-        elif initial_state.stage is not chapter_contract.entry_stage:
-            raise SplitRuntimeViolation(
-                "chapter entry stage does not match relationship state"
+        try:
+            return initial_snapshot(
+                run_id,
+                contract=contract,
+                assets=assets,
+                template=template,
+                initial_state=initial_state,
+                opening_dialogue=opening_dialogue,
             )
-        else:
-            state = initial_state
-        return SplitChapterSnapshot(
-            run_id=run_id,
-            template=chapter_template,
-            status=ChapterStatus.ACTIVE,
-            dialogue_turns=(),
-            assessment_submissions=(),
-            assessed_through_turn=0,
-            state=state,
-            evidence_ledger=EvidenceLedger(run_id=run_id),
-            topic_ledger=TopicEventLedger(run_id=run_id),
-            objective_ledger=ObjectiveEventLedger(run_id=run_id),
-            contract=chapter_contract,
-            assets=chapter_assets,
-            opening_dialogue=opening_dialogue,
-        )
+        except ChapterSnapshotError as exc:
+            raise SplitRuntimeViolation(str(exc)) from exc
 
     def commit_dialogue(
         self,
@@ -522,3 +408,17 @@ def _default_activity_candidate(
         if candidate.is_default:
             return candidate
     raise SplitRuntimeViolation("chapter assets have no default activity candidate")
+
+
+__all__ = [
+    "AssessmentSubmission",
+    "BEAT_VARIANT_DEFAULT_PICK",
+    "BEAT_VARIANT_WITH_SELECTION",
+    "BeatResolution",
+    "DialogueTurn",
+    "FinalProposal",
+    "SPLIT_RUNTIME_CONTRACT_VERSION",
+    "SplitChapterRuntime",
+    "SplitChapterSnapshot",
+    "SplitRuntimeViolation",
+]

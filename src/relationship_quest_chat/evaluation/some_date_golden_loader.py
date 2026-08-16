@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     some_date_contract,
@@ -157,20 +158,24 @@ class SomeDateGoldenDatasetSnapshot:
         return {scenario.scenario_id: scenario for scenario in self.scenarios}
 
 
+SOME_DATE_CHAPTER_ID = "SOME_DATE_YAJANG"
+
+
 def load_some_date_golden(directory: Path) -> SomeDateGoldenDatasetSnapshot:
     """Load the ch3 (`SOME_DATE_YAJANG`) Golden dataset and pin it against the live
     chapter contract.
 
     Same discipline as `load_first_date_golden`: chapter identity (`chapterId`,
-    `sceneKey`) is checked against `some_date_contract()` *before* any scenario file is
-    read, so a manifest-level identity drift never silently loads stale scenarios. Ch3
+    `sceneKey`) is checked against `some_date_contract(assets=...)` built from
+    `load_chapter_assets("SOME_DATE_YAJANG")` *before* any scenario file is read, so a
+    manifest-level identity drift never silently loads stale scenarios. Ch3
     authors no activity candidates, so there is no candidate set to pin — the chapter
     assets are only consulted through the contract itself.
     """
     manifest_path = directory / "manifest.json"
     manifest_raw = manifest_path.read_bytes()
     payload = _object(json.loads(manifest_raw), "manifest")
-    contract = some_date_contract()
+    contract = some_date_contract(assets=load_chapter_assets(SOME_DATE_CHAPTER_ID))
     modular = is_modular_golden_manifest(payload)
     expected_fields = (
         _MANIFEST_FIELDS | MODULAR_GOLDEN_MANIFEST_FIELDS

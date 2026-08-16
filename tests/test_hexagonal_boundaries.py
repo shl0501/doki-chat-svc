@@ -84,3 +84,37 @@ def test_application_service_tests_do_not_import_http_adapter() -> None:
 
 def test_poc_api_package_is_gone() -> None:
     assert not (SRC / "poc_api").exists()
+
+
+def test_ports_do_not_import_application() -> None:
+    imported = _imported_modules(SRC / "ports")
+    leaked = {
+        name for name in imported if name.startswith("relationship_quest_chat.application")
+    }
+    assert leaked == set()
+
+
+def test_driven_adapters_do_not_import_application() -> None:
+    imported = set()
+    for name in ("storage", "llm", "content", "internal"):
+        imported |= _imported_modules(SRC / "adapters" / name)
+    leaked = {
+        name
+        for name in imported
+        if name.startswith("relationship_quest_chat.application")
+    }
+    assert leaked == set()
+
+
+def test_domain_does_not_define_load_chapter_assets() -> None:
+    for path in (SRC / "domain").rglob("*.py"):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "load_chapter_assets":
+                raise AssertionError(f"{path} defines load_chapter_assets")
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if getattr(target, "id", None) == "_DEFAULT_CHAPTER_ASSET_DIRECTORY":
+                        raise AssertionError(
+                            f"{path} keeps a chapter-asset directory constant"
+                        )

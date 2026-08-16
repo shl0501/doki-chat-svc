@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
@@ -55,12 +56,14 @@ def test_chapter_ids_match_the_live_contracts() -> None:
     """DTO title/goalSummary come from the pinned chapter definition, so a
     contract rename that misses a published definition must fail here instead
     of silently describing a chapter that no longer exists."""
-    assert chapter_contract("han-seoyun", first_date_contract().chapter_id).chapter_id == (
-        first_date_contract().chapter_id
-    )
-    assert chapter_contract("han-seoyun", some_date_contract().chapter_id).chapter_id == (
-        some_date_contract().chapter_id
-    )
+    for contract in (
+        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
+    ):
+        assert (
+            chapter_contract("han-seoyun", contract.chapter_id).chapter_id
+            == contract.chapter_id
+        )
 
 
 def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
@@ -86,15 +89,13 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = PocRunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    seed_chapter_unlock(store, "han-seoyun", some_date_contract().chapter_id)
-    run = store.create(
-        character_id="han-seoyun",
-        chapter_id=some_date_contract().chapter_id,
-    )
+    chapter_id = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")).chapter_id
+    seed_chapter_unlock(store, "han-seoyun", chapter_id)
+    run = store.create(character_id="han-seoyun", chapter_id=chapter_id)
 
     dto = store.send_message(run["runId"], "오늘 여기 분위기 좋네요.")
 
-    assert dto["chapterId"] == some_date_contract().chapter_id
+    assert dto["chapterId"] == chapter_id
     assert dto["chapter"]["status"] == "ACTIVE"
 
 

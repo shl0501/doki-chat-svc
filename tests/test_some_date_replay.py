@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.split_runtime import (
     SplitChapterRuntime,
     SplitChapterSnapshot,
@@ -40,7 +41,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
@@ -65,8 +65,8 @@ from relationship_quest_chat.evaluation.some_date_golden_loader import (
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
 
-_CONTRACT = some_date_contract()
-_ASSETS = load_chapter_assets(_CONTRACT.chapter_id)
+_ASSETS = load_chapter_assets("SOME_DATE_YAJANG")
+_CONTRACT = some_date_contract(assets=_ASSETS)
 _SNAPSHOT = load_some_date_golden(DATASET_DIR)
 _SCENARIOS = _SNAPSHOT.scenario_map()
 

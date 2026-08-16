@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import (
@@ -36,7 +37,6 @@ from relationship_quest_chat.application.split_runtime import SplitChapterRuntim
 from relationship_quest_chat.chat_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
-from relationship_quest_chat.domain.chapter.template_assets import load_chapter_assets
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.split_run_repository import (
     AssessmentJob,
@@ -896,7 +896,7 @@ def _persisted_run(
     runtime = SplitChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=module.contract_factory(),
+        contract=module.contract_factory(assets=load_chapter_assets(chapter_id)),
         initial_state=module.initial_state,
         assets=load_chapter_assets(chapter_id),
     )

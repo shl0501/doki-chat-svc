@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine, TopicEventRuleViolation
@@ -94,7 +95,7 @@ def test_affection_disclosed_is_recorded_and_discovered_by_settlement_prerequisi
     assert len(result.records) == 1
     assert result.records[0].kind is TopicEventKind.AFFECTION_DISCLOSED
 
-    gate = first_date_contract().gate_table
+    gate = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")).gate_table
     assert ChapterSettlementJudge._prerequisite_satisfied(gate, result) is True
 
 

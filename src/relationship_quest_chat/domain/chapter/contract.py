@@ -3,10 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ChapterPromptAssets,
-    load_chapter_assets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
@@ -130,8 +127,8 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
     )
 
 
-def first_date_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
-    chapter_assets = assets if assets is not None else load_chapter_assets("FIRST_DATE_MUSICAL")
+def first_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
+    chapter_assets = assets
     return ChapterContract(
         chapter_id="FIRST_DATE_MUSICAL",
         scene_key="MUSICAL_VENUE_FIRST_DATE",
@@ -185,7 +182,7 @@ def first_date_contract(*, assets: ChapterPromptAssets | None = None) -> Chapter
     )
 
 
-def some_date_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
+def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
     """Chapter 3 — `SOME_DATE_YAJANG`, the yajang (street-side outdoor table) drinking
     confession that moves FLIRTING → DATING.
 
@@ -202,7 +199,7 @@ def some_date_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterC
       the character's own vulnerability disclosure a mutual thing rather than an
       extraction.
     """
-    chapter_assets = assets if assets is not None else load_chapter_assets("SOME_DATE_YAJANG")
+    chapter_assets = assets
     return ChapterContract(
         chapter_id="SOME_DATE_YAJANG",
         scene_key="YAJANG_SOME_DATE",
