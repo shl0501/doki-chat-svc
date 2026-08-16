@@ -1205,15 +1205,33 @@ def test_reclaimed_committed_job_resends_the_same_idempotency_keys() -> None:
 def test_repaired_sentence_gets_a_different_key_than_the_discarded_prefix() -> None:
     """Catch the repaired line being deduped away because it shares (turn, seq)
     with the streamed prefix that guard/repair threw out."""
+    prefix_started = threading.Event()
+
+    @dataclass
+    class RecordingTts:
+        prefix: str
+        utterances: list[TtsUtterance] = field(default_factory=list)
+
+        def speak(self, utterance: TtsUtterance) -> AudioResult:
+            self.utterances.append(utterance)
+            if utterance.text == "가드에 걸린 접두.":
+                prefix_started.set()
+            return AudioResult(f"{self.prefix}/{utterance.segment_id}")
 
     class RepairThenReplace:
         def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
             if on_sentence is not None:
                 on_sentence(TextSegment("s0", "가드에 걸린 접두."))
+            # _speak_in_order's docstring: cancelling the prefix's to_thread task
+            # during _abandon_attempt doesn't stop its executor thread — only a
+            # started dispatch is guaranteed to have run before that race matters.
+            # on_sentence only blocks until the accept Task is scheduled, so wait
+            # for the prefix's speak() to actually fire before returning here.
+            assert prefix_started.wait(timeout=2)
             return (TextSegment("s0", "검증된 대사예요."),)
 
     repository = _repository_with_job(tts_client_id="cl_1")
-    tts = FakeTts("audio")
+    tts = RecordingTts("audio")
     GenerationWorker(
         repository, text=RepairThenReplace(), tts=tts, media=FakeMedia("video/1")
     ).run_once()
