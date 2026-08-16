@@ -14,6 +14,11 @@ from typing import Any
 import pytest
 
 from relationship_quest_chat.adapters.content import file_source
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.adapters.http.service import (
     PocRunStore,
     default_content_source,
@@ -30,12 +35,7 @@ from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
 from relationship_quest_chat.domain.content.resolvers import chapter_assets_for_chapter
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting import split as split_prompting
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,

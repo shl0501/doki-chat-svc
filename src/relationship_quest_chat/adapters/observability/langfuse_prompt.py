@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+    LocalPromptRegistry,
+)
 from relationship_quest_chat.domain.prompting import frames
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
@@ -18,10 +22,6 @@ from relationship_quest_chat.domain.prompting.models import (
 from relationship_quest_chat.domain.prompting.policy import (
     BehaviorPolicyCompiler,
     meeting_context_fact,
-)
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
 )
 
 LANGFUSE_CHARACTER_TURN_PROMPT_NAME = "relationship-quest/character-turn"

@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.evaluation.chapter_live import (
     ChapterLiveEvaluationRequest,
     ChapterLiveEvaluationRunner,

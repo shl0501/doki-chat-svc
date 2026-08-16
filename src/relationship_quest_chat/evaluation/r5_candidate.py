@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     build_repository_first_date_prompt_definitions,
 )
@@ -20,12 +25,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.domain.prompting.split import (
     DEFAULT_ASSESSOR_PROMPT_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,

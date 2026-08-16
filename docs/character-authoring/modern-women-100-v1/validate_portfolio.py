@@ -308,16 +308,14 @@ def _load_canonical(
     from relationship_quest_chat.adapters.content.chapter_files import (  # noqa: PLC0415
         load_chapter_assets,
     )
+    from relationship_quest_chat.adapters.content.local_registries import (  # noqa: PLC0415
+        LocalPersonaRegistry,
+        LocalRelationshipProfileRegistry,
+    )
     from relationship_quest_chat.domain.chapter.contract import (  # noqa: PLC0415
         first_date_contract,
         first_meeting_contract,
         some_date_contract,
-    )
-    from relationship_quest_chat.domain.prompting.registry import (  # noqa: PLC0415
-        LocalPersonaRegistry,
-    )
-    from relationship_quest_chat.domain.prompting.relationship_profiles import (  # noqa: PLC0415
-        LocalRelationshipProfileRegistry,
     )
 
     contracts = {

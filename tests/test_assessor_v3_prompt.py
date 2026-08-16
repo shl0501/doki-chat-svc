@@ -235,15 +235,15 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     exactly one wire" break the design explicitly warns against.
     """
     from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+    from relationship_quest_chat.adapters.content.local_registries import (
+        LocalPersonaRegistry,
+        LocalRelationshipProfileRegistry,
+    )
     from relationship_quest_chat.domain.chapter.contract import first_date_contract
     from relationship_quest_chat.domain.chapter.transcript import (
         NO_CARRYOVER_EVALUATION_POLICY,
     )
     from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-    from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-    from relationship_quest_chat.domain.prompting.relationship_profiles import (
-        LocalRelationshipProfileRegistry,
-    )
     from relationship_quest_chat.domain.prompting.split import (
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,

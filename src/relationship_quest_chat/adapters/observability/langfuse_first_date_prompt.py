@@ -14,6 +14,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+)
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     DEFAULT_SPLIT_PROMPT_LABEL,
     LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
@@ -33,14 +37,12 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
     acceptance_prefills,
     render_author_frame,
     render_persona,
 )
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,

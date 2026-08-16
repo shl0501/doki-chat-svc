@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -15,10 +19,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,

@@ -9,6 +9,10 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     SplitPromptKind,
 )
@@ -35,10 +39,6 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     render_prior_chapter_messages,
 )
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     AssessmentPromptInput,

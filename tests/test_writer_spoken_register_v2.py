@@ -5,6 +5,10 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     first_meeting_contract,
@@ -18,10 +22,8 @@ from relationship_quest_chat.domain.prompting.frames import (
     render_author_frame,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
-    LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,

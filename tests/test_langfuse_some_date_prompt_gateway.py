@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.adapters.observability.langfuse_some_date_prompt import (
     LANGFUSE_SOME_DATE_PROMPT_NAMES,
     LangfuseSomeDatePromptGateway,
@@ -22,7 +23,6 @@ from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,

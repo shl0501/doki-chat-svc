@@ -8,12 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import (
-    ImmutableAssetChanged,
-    LocalPersonaRegistry,
-)
+from relationship_quest_chat.domain.prompting.registry import ImmutableAssetChanged
 
 PROJECT_ROOT = Path(__file__).parents[1]
 PERSONA_DIRECTORY = PROJECT_ROOT / "data" / "personas"

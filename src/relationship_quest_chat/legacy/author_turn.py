@@ -5,6 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalPromptRegistry,
+)
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
 from relationship_quest_chat.domain.prompting.builder import PromptBuilder
 from relationship_quest_chat.domain.prompting.compiler import (
@@ -19,10 +23,6 @@ from relationship_quest_chat.domain.prompting.models import (
     CompiledPrompt,
     PromptBuildInput,
     SpeechLevel,
-)
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
 )
 from relationship_quest_chat.domain.relationship.models import CoreTurnProposal
 from relationship_quest_chat.domain.turn_proposal_validation import (

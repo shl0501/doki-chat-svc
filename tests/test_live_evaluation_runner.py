@@ -4,8 +4,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.evaluation.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,

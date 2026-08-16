@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import ImmutableAssetChanged
 from relationship_quest_chat.domain.relationship.models import Stage
 
 RELATIONSHIP_PROFILE_SCHEMA_VERSION = "chapter-relationship-profile-v1"
@@ -111,22 +107,6 @@ class ChapterRelationshipProfileSpec:
             raise ValueError(f"relationship profile references unknown persona loops: {unknown}")
 
 
-class LocalRelationshipProfileRegistry:
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._digests: dict[str, str] = {}
-
-    def resolve(self, revision: str) -> ChapterRelationshipProfileSpec:
-        payload, digest = _load_json(self._directory / f"{revision}.json")
-        spec = parse_relationship_profile(revision, payload, digest)
-        previous_digest = self._digests.setdefault(revision, digest)
-        if previous_digest != digest:
-            raise ImmutableAssetChanged(
-                f"relationship profile {revision} changed after it was pinned"
-            )
-        return spec
-
-
 def parse_relationship_profile(
     key: str, payload: dict[str, Any], digest: str
 ) -> ChapterRelationshipProfileSpec:
@@ -171,12 +151,6 @@ def _loop_modifier(value: object, path: str) -> LoopModifier:
     )
 
 
-def _load_json(path: Path) -> tuple[dict[str, Any], str]:
-    raw = path.read_bytes()
-    payload = json.loads(raw)
-    return _object(payload, str(path)), hashlib.sha256(raw).hexdigest()
-
-
 def _require_exact_fields(
     payload: dict[str, Any], expected: frozenset[str], path: str
 ) -> None:
@@ -217,7 +191,6 @@ def _require_non_empty_texts(values: tuple[str, ...], path: str) -> None:
 __all__ = [
     "RELATIONSHIP_PROFILE_SCHEMA_VERSION",
     "ChapterRelationshipProfileSpec",
-    "LocalRelationshipProfileRegistry",
     "LoopModifier",
     "parse_relationship_profile",
 ]

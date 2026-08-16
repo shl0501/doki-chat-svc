@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import hashlib
-import json
-from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.domain.prompting.models import (
     PersonaSpec,
-    PromptBundle,
     ReactionRule,
     SpeechLevel,
 )
@@ -27,15 +23,11 @@ from relationship_quest_chat.domain.prompting.modular_models import (
 
 
 class ImmutableAssetChanged(RuntimeError):
-    """Raised when a pinned version changes during the current process."""
+    """Raised when a pinned version changes during the current process.
 
-
-def _load_json(path: Path) -> tuple[dict[str, Any], str]:
-    raw = path.read_bytes()
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise ValueError(f"asset root must be an object: {path}")
-    return payload, hashlib.sha256(raw).hexdigest()
+    Raised by the file-backed loaders in `adapters/content/local_registries.py`; the DB
+    path relies on append-only `content_definitions` and publish's hash check instead.
+    """
 
 
 def _require_exact_fields(payload: dict[str, Any], expected: frozenset[str]) -> None:
@@ -46,49 +38,13 @@ def _require_exact_fields(payload: dict[str, Any], expected: frozenset[str]) -> 
         raise ValueError(f"asset fields differ; missing={missing}, unknown={unknown}")
 
 
-class LocalPromptRegistry:
-    _FIELDS = frozenset(
-        {
-            "bundleVersion",
-            "authorFrameVersion",
-            "serviceContractVersion",
-            "personaRevision",
-            "relationshipPolicyVersion",
-            "responseSchemaVersion",
-            "compilerVersion",
-            "modelConfigVersion",
-            "ruleSetVersion",
-        }
-    )
+class PersonaParser:
+    """Storage-neutral persona parser (v1~v4 flat schema and v5 modular schema).
 
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._digests: dict[str, str] = {}
+    Only `parse` is public. The file-backed loader that used to live here is
+    `adapters/content/local_registries.LocalPersonaRegistry` (hex alignment D).
+    """
 
-    def resolve(self, version: str) -> PromptBundle:
-        path = self._directory / f"{version}.json"
-        payload, digest = _load_json(path)
-        _require_exact_fields(payload, self._FIELDS)
-        if payload["bundleVersion"] != version:
-            raise ValueError("bundle file name and bundleVersion differ")
-        previous_digest = self._digests.setdefault(version, digest)
-        if previous_digest != digest:
-            raise ImmutableAssetChanged(f"prompt bundle {version} changed after it was pinned")
-        return PromptBundle(
-            bundle_version=payload["bundleVersion"],
-            author_frame_version=payload["authorFrameVersion"],
-            service_contract_version=payload["serviceContractVersion"],
-            persona_revision=payload["personaRevision"],
-            relationship_policy_version=payload["relationshipPolicyVersion"],
-            response_schema_version=payload["responseSchemaVersion"],
-            compiler_version=payload["compilerVersion"],
-            model_config_version=payload["modelConfigVersion"],
-            rule_set_version=payload["ruleSetVersion"],
-            source_digest=digest,
-        )
-
-
-class LocalPersonaRegistry:
     _FIELDS_V1 = frozenset(
         {
             "personaId",
@@ -174,24 +130,6 @@ class LocalPersonaRegistry:
             "forbiddenShortcut",
         }
     )
-
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._digests: dict[str, str] = {}
-
-    def resolve(self, revision: str) -> PersonaSpec | PersonaSpecV5:
-        payload, digest = _load_json(self._directory / f"{revision}.json")
-        spec = self.parse(revision, payload, digest)
-        self._pin_digest(revision, digest)
-        return spec
-
-    def _pin_digest(self, revision: str, digest: str) -> None:
-        """in-process 불변 가드는 IO 래퍼가 소유한다(설계 §8.1) — DB 경로에는 append-only
-        `content_definitions`와 publish의 hash 강제(§7.2-4a)가 같은 역할을 한다."""
-
-        previous_digest = self._digests.setdefault(revision, digest)
-        if previous_digest != digest:
-            raise ImmutableAssetChanged(f"persona {revision} changed after it was pinned")
 
     @classmethod
     def parse(
@@ -495,4 +433,4 @@ def parse_persona(key: str, payload: dict[str, Any], digest: str) -> PersonaSpec
     클래스를 막는 유일한 방어선이기 때문이다.
     """
 
-    return LocalPersonaRegistry.parse(key, payload, digest)
+    return PersonaParser.parse(key, payload, digest)

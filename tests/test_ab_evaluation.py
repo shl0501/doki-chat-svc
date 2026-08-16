@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.evaluation.ab import (
     build_ab_comparison,
     write_ab_artifacts,

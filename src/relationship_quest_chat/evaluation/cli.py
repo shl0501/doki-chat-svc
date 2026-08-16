@@ -18,6 +18,12 @@ from dotenv import load_dotenv
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+    LocalPromptRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
@@ -61,14 +67,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessme
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
-)
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
-)
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,

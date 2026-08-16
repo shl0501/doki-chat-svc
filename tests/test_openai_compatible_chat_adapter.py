@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
     OpenAICompatibleChatAuthorClient,
     OpenAICompatibleChatPermanentAuthorError,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,

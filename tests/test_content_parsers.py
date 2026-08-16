@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.domain.model_config import parse_model_config
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    parse_persona,
-)
+from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
     parse_relationship_profile,
 )
 
@@ -98,7 +98,7 @@ def test_parse_relationship_profile_rejects_a_mismatched_key() -> None:
 
 
 def test_parse_model_config_matches_the_file_registry() -> None:
-    from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+    from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 
     payload, digest = _payload_and_digest(MODEL)
 

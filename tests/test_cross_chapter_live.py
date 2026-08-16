@@ -7,6 +7,10 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.chapter_generation import (
     R5SplitGenerationContext,
@@ -24,10 +28,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation.cross_chapter_journey import (
     load_cross_chapter_journey,

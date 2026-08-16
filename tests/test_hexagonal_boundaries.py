@@ -157,3 +157,17 @@ def test_legacy_package_holds_the_combined_runtime() -> None:
         SRC / "adapters" / "storage" / "in_memory.py",
     ):
         assert not stale.exists(), stale
+
+
+def test_domain_has_no_file_backed_local_registries() -> None:
+    """hex D: `Local*Registry` file loaders live in adapters/content; domain keeps parsers."""
+
+    for path in (SRC / "domain").rglob("*.py"):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Local"):
+                raise AssertionError(f"{path} defines {node.name}")
+    imported = _imported_modules(SRC / "domain" / "prompting") | _imported_modules(
+        SRC / "domain" / "model_config.py"
+    )
+    assert "pathlib" not in imported

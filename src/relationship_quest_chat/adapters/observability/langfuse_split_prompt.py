@@ -9,12 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+)
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
     acceptance_prefills,
@@ -23,7 +26,6 @@ from relationship_quest_chat.domain.prompting.frames import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,

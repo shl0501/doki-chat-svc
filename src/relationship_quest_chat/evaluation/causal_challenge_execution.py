@@ -8,6 +8,7 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     SplitOutputInvalidAfterRepair,
@@ -31,10 +32,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.model_config import (
-    LocalModelConfigRegistry,
-    WriterModelConfig,
-)
+from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole

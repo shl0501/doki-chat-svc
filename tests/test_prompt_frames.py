@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
 from relationship_quest_chat.domain.prompting.frames import (
     render_canonical_facts,
@@ -15,7 +16,6 @@ from relationship_quest_chat.domain.prompting.frames import (
     render_service_contract,
     render_turn_instruction,
 )
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 
 PROJECT_ROOT = Path(__file__).parents[1]
 

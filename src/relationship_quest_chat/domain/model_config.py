@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -47,28 +44,6 @@ _MODEL_CONFIG_FIELDS = frozenset(
     }
 )
 _REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh"})
-
-
-class LocalModelConfigRegistry:
-    _FIELDS = _MODEL_CONFIG_FIELDS
-    _REASONING_EFFORTS = _REASONING_EFFORTS
-
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._digests: dict[str, str] = {}
-
-    def resolve(self, version: str) -> WriterModelConfig:
-        path = self._directory / f"{version}.json"
-        raw = path.read_bytes()
-        payload = json.loads(raw)
-        if not isinstance(payload, dict):
-            raise ValueError(f"model config root must be an object: {path}")
-        digest = hashlib.sha256(raw).hexdigest()
-        config = parse_model_config(version, payload, digest)
-        previous = self._digests.setdefault(version, digest)
-        if previous != digest:
-            raise ImmutableModelConfigChanged(f"model config {version} changed after it was pinned")
-        return config
 
 
 def parse_model_config(key: str, payload: dict[str, Any], digest: str) -> WriterModelConfig:

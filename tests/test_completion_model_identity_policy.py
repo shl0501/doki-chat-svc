@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.evaluation.completion_model_identity_policy import (
     COMPLETION_MODEL_IDENTITY_POLICY_SCHEMA,
     CompletionModelIdentityPolicyError,

@@ -1,10 +1,10 @@
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
     OpenAICompatibleChatAuthorClient,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 
 PROJECT_ROOT = Path(__file__).parents[1]
 

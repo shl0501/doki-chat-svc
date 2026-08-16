@@ -4,6 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalPromptRegistry,
+)
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.builder import PromptBuilder
 from relationship_quest_chat.domain.prompting.compiler import (
@@ -14,10 +18,6 @@ from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
     ChatRole,
     PromptBuildInput,
-)
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 

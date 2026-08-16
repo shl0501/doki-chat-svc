@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.adapters.observability.langfuse_first_date_prompt import (
     LANGFUSE_FIRST_DATE_PROMPT_NAMES,
     LangfuseFirstDatePromptGateway,
@@ -17,7 +18,6 @@ from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,

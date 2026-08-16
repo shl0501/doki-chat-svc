@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.evaluation import causal_challenge_execution
 from relationship_quest_chat.evaluation.causal_challenge_langfuse import (
     CAUSAL_CHALLENGE_TASK_OUTPUT_SCHEMA_VERSION,

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 
 _MODELS_DIR = Path(__file__).resolve().parents[1] / "data" / "models"
 

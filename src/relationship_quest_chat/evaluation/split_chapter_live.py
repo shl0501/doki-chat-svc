@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalModelConfigRegistry,
+    LocalPersonaRegistry,
+)
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     LangfuseSplitPromptBinding,
     SplitPromptKind,
@@ -35,7 +39,6 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.model_config import LocalModelConfigRegistry
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
@@ -46,7 +49,6 @@ from relationship_quest_chat.domain.prompting.models import (
     PersonaSpec,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,

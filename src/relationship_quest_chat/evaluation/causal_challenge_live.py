@@ -5,6 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
 from relationship_quest_chat.application.chapter_generation import R5SplitGenerationContext
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
@@ -19,10 +23,6 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
-from relationship_quest_chat.domain.prompting.relationship_profiles import (
-    LocalRelationshipProfileRegistry,
-)
 from relationship_quest_chat.evaluation.causal_challenge_loader import (
     CausalChallengeDatasetError,
 )

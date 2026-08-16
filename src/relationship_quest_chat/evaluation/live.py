@@ -10,6 +10,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalPromptRegistry,
+)
 from relationship_quest_chat.adapters.observability.langfuse_prompt import (
     LangfuseManagedPromptBinding,
 )
@@ -19,10 +23,6 @@ from relationship_quest_chat.domain.prompting.models import (
     CompiledPrompt,
     PromptBuildInput,
     PromptBundle,
-)
-from relationship_quest_chat.domain.prompting.registry import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
 )
 from relationship_quest_chat.evaluation.evaluator import DeterministicTurnEvaluator
 from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway

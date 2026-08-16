@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.adapters.observability.langfuse_split_prompt import (
     LANGFUSE_SPLIT_PROMPT_NAMES,
     LangfuseSplitPromptGateway,
@@ -12,7 +13,6 @@ from relationship_quest_chat.adapters.observability.langfuse_split_prompt import
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
