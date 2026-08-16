@@ -26,31 +26,47 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | synthesize | POST | `/v1/synthesize` | `{ "text" }` | `{ "audioUrl" }` | yes |
+| tts-svc | synthesize | POST | `/v1/synthesize` | `{ "clientId", "text", "idempotencyKey", "runId", "turnNo", "seq" }` | any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 
 ## `POST /v1/synthesize`
 
-One finished spoken sentence. chat-svc splits streamed dialogue at
+One finished spoken sentence for the app's **voice channel**. The app opens that
+channel on the streaming gateway and passes its identifier to chat-svc as
+`ttsClientId` on `POST /messages` / `POST /finalize`; chat-svc forwards it as
+`clientId` without interpreting it. chat-svc splits streamed dialogue at
 `. ! ? … ~` / newline (fragments under 4 characters merge into the next
-sentence) and calls this **once per closed sentence**. emotion and
+sentence) and calls this **once per closed sentence, in sentence order** —
+sentence `seq` n is sent only after n-1 was accepted or gave up. emotion and
 characterId are not sent.
 
 ```json
-{ "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요." }
+{
+  "clientId": "cl_ab12cd",
+  "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요.",
+  "idempotencyKey": "rqc:run_01:3:0:ab12cd34ef56",
+  "runId": "run_01",
+  "turnNo": 3,
+  "seq": 0
+}
 ```
 
-```json
-{ "audioUrl": "https://cdn.example/audio/abc.mp3" }
-```
-
-`audioUrl` is an opaque ref chat-svc copies into SSE `audio.audioRef`. It must
-be reachable by the client if the app is expected to play it. An internal-only
-Docker hostname is not enough for a phone.
-
-Failures (timeout, 4xx/5xx, missing `audioUrl`) stay inside the worker. The
-turn still commits; that sentence's `audioRef` is `null` (caption-only
-fallback).
+- Response: **any 2xx = accepted.** chat-svc drains and ignores the body. No
+  audio URL comes back; audio reaches the app through the gateway, and the file
+  tts-svc keeps (S3) is tts-svc's own concern.
+- `idempotencyKey` = `rqc:{runId}:{turnNo|final}:{seq}:{sha256(text)[:12]}`.
+  This path is at-least-once (worker crash → reclaim → same sentence resent), so
+  tts-svc / the gateway must dedupe on this key — forward it as the gateway cue's
+  `idempotency_key`. The content hash keeps a repaired sentence at the same `seq`
+  from being mistaken for a duplicate.
+- `runId` / `turnNo` / `seq` are correlation only (logs, S3 key naming). `turnNo`
+  is an integer for ordinary turns and the string `"final"` for the chapter's
+  last line.
+- Failures (timeout, non-2xx) stay inside the worker. The turn still commits;
+  that sentence's SSE `audio.audioRef` is `null` (caption-only fallback). On
+  acceptance `audioRef` is the opaque `tts:<idempotencyKey>` marker — not a URL.
+- If the request carried no `ttsClientId`, chat-svc makes no call and every
+  `audioRef` for that turn is `null`.
 
 ## `POST /v1/render`
 
