@@ -387,6 +387,10 @@ SSOT이므로 이 프로그램이 개명 표를 집어넣지 않는다. 계층 �
 5. E 게이트에서 §3의 남은 세 행(domain↛evaluation|legacy, domain→ports는 resolvers.py만,
    application↛evaluation|legacy, ports↛adapters|evaluation)을 테스트로 잠갔다.
 
+**별칭 삭제 사이클 완료(실행일 2026-08-16, 플랜
+`docs/superpowers/plans/2026-08-16-hexagonal-alias-removal.md`, 커밋 `5c639b5`…`0951ed1`
+— 코드 커밋 범위, 문서 마감 커밋은 그 다음).** 아래 목록은 그때 지운 것이다.
+
 다음 사이클(별칭 삭제) 목록: `PocRunStore`·`DEFAULT_POC_USER_ID`·`POC_*`·
 `poc_response_context`/`_poc_response_context`·`PocFinalBarrierTimeout`/`PocGenerationFailure`
 re-export, `chat_worker/` 패키지·`relationship-quest-chat-worker` CLI, `adapters/internal/`,

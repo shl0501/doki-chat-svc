@@ -7,7 +7,6 @@ uv run relationship-quest-assessment-worker --once   # 실제 잡 한 바퀴 처
 uv run relationship-quest-assessment-worker --check  # DB·schema·content 무변경 점검
 ```
 
-
 배선은 API와 같은 자산을 쓴다 — 같은 저장소, 같은 `PipelineFactory`. 다른 것은 HTTP가
 없다는 것뿐이다. 잘못된 배선은 조용히 강등하지 않고 종료 코드 2로 죽는다.
 """

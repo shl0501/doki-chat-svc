@@ -1,4 +1,4 @@
-"""`SplitRunRepository` 공용 계약 스위트 — adapter 매개화.
+"""`ChapterRunRepository` 공용 계약 스위트 — adapter 매개화.
 
 여기 있는 테스트는 **어느 adapter를 끼워도 같은 의미**여야 한다. `repository` fixture만
 `params`로 늘리면 태스크 4의 PostgreSQL adapter가 같은 스위트를 그대로 통과해야 한다

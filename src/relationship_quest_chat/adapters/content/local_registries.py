@@ -12,7 +12,7 @@ Each registry pins the sha256 of the first read per revision and raises
 different bytes later in the process — the file-path counterpart of the DB path's
 append-only `content_definitions` + publish hash check.
 
-Moved out of `domain/` in hex alignment D (`domain` keeps parsers only, no file IO).
+Lives here, not in `domain/`, because `domain` keeps parsers only, no file IO.
 """
 
 from __future__ import annotations

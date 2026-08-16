@@ -181,8 +181,8 @@ def test_legacy_package_holds_the_combined_runtime() -> None:
         SRC / "ports" / "repository.py",
     ):
         assert not stale.exists(), stale
-    # adapters/storage/in_memory.py now holds the chapter split-runtime adapter (task 8)
-    # legacy/in_memory.py holds the combined-turn core runtime (task d)
+    # adapters/storage/in_memory.py is the chapter runtime's in-memory adapter;
+    # legacy/in_memory.py is the combined-turn Core one.
 
 
 def test_domain_has_no_file_backed_local_registries() -> None:
@@ -212,8 +212,8 @@ def test_adapters_observability_package_is_gone() -> None:
     assert (SRC / "evaluation" / "observability" / "__init__.py").exists()
 
 
-# hex 별칭 삭제 사이클 — src 정본 본문은 구 이름·구 모듈을 쓰지 않는다. 별칭을 *정의*하는
-# 모듈(같은 이름을 Store 문맥으로 한 번 대입)과 re-export 껍데기 모듈만 예외다.
+# hex 별칭 삭제 사이클 완료 — 이 모듈·이름은 src 어디에도 존재하거나 참조돼서는 안 된다.
+# 재도입을 막는 잠금 목록이다.
 ALIAS_MODULES = {
     "relationship_quest_chat.application.split_runtime",
     "relationship_quest_chat.application.split_generation",
@@ -244,31 +244,11 @@ ALIAS_NAMES = {
     "PostgresSplitRunRepository",
     "SplitModelPipeline",
 }
-ALIAS_SHIM_FILES = {
-    SRC / "application" / "split_runtime.py",
-    SRC / "application" / "split_generation.py",
-    SRC / "domain" / "split_contracts.py",
-    SRC / "ports" / "split_run_repository.py",
-    SRC / "ports" / "split_managed_prompt.py",
-    SRC / "adapters" / "storage" / "split_serde.py",
-}
-ALIAS_SHIM_PACKAGES = (SRC / "chat_worker", SRC / "adapters" / "internal")
-# service.py는 run_support의 별칭 이름을 import해서 __all__로 재export한다(B의 "한 주기 더").
-# Task 2가 지울 때까지 import 이름 검사에서만 예외.
-ALIAS_REEXPORT_FILES = {SRC / "adapters" / "http" / "service.py"}
-
-
-def _is_alias_shim(path: Path) -> bool:
-    return path in ALIAS_SHIM_FILES or any(
-        pkg in path.parents for pkg in ALIAS_SHIM_PACKAGES
-    )
 
 
 def test_src_uses_canonical_names_only() -> None:
     offenders: list[str] = []
     for path in sorted(SRC.rglob("*.py")):
-        if _is_alias_shim(path):
-            continue
         tree = ast.parse(path.read_text(), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
@@ -277,15 +257,34 @@ def test_src_uses_canonical_names_only() -> None:
                 ):
                     offenders.append(f"{path}: from {node.module}")
                 for alias in node.names:
-                    if alias.name in ALIAS_NAMES and path not in ALIAS_REEXPORT_FILES:
+                    if alias.name in ALIAS_NAMES:
                         offenders.append(f"{path}: import {alias.name}")
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name in ALIAS_MODULES:
                         offenders.append(f"{path}: import {alias.name}")
             elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
-                # `PocRunStore = RunStore` 같은 별칭 *정의*는 Store 문맥이라 허용(삭제 전까지).
-                if isinstance(node.ctx, ast.Store):
-                    continue
                 offenders.append(f"{path}:{node.lineno}: {node.id}")
     assert offenders == []
+
+
+def test_alias_modules_and_packages_are_gone() -> None:
+    import importlib.util
+
+    gone_modules = ALIAS_MODULES | {
+        "relationship_quest_chat.adapters.storage.split_in_memory"
+    }
+    for module_name in sorted(gone_modules):
+        assert importlib.util.find_spec(module_name) is None, module_name
+    for path in (
+        SRC / "chat_worker",
+        SRC / "adapters" / "internal",
+        SRC / "application" / "split_runtime.py",
+        SRC / "application" / "split_generation.py",
+        SRC / "domain" / "split_contracts.py",
+        SRC / "ports" / "split_run_repository.py",
+        SRC / "ports" / "split_managed_prompt.py",
+        SRC / "adapters" / "storage" / "split_serde.py",
+        SRC / "adapters" / "storage" / "split_in_memory.py",
+    ):
+        assert not path.exists(), path

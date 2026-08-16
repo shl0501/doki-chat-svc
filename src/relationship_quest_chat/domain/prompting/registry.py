@@ -41,8 +41,8 @@ def _require_exact_fields(payload: dict[str, Any], expected: frozenset[str]) -> 
 class PersonaParser:
     """Storage-neutral persona parser (v1~v4 flat schema and v5 modular schema).
 
-    Only `parse` is public. The file-backed loader that used to live here is
-    `adapters/content/local_registries.LocalPersonaRegistry` (hex alignment D).
+    Only `parse` is public. The file-backed loader lives in
+    `adapters/content/local_registries.LocalPersonaRegistry`.
     """
 
     _FIELDS_V1 = frozenset(

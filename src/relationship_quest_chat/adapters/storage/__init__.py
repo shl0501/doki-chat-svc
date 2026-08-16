@@ -1,5 +1,5 @@
 """Storage adapters for the chapter runtime. The combined-turn Core in-memory repository
-moved to `relationship_quest_chat.legacy.in_memory` (hex alignment D)."""
+lives at `relationship_quest_chat.legacy.in_memory`."""
 
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
