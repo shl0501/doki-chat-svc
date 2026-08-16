@@ -126,7 +126,7 @@ assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5
 
 위 다이어그램은 챕터 1(`beats=()`)의 인스턴스다. `contract.beats`가 비어 있지 않은 챕터
 (예: 챕터 2의 `SHOW_BEGINS`)는 `dialogue writer` 호출 직전에 beat 분기가 하나 더 낀다 —
-사용자 턴이 `beat.trigger_response_no`와 같아지면 `SplitChapterRuntime.resolve_beat`가 그
+사용자 턴이 `beat.trigger_response_no`와 같아지면 `ChapterRuntime.resolve_beat`가 그
 시점까지 project된 `OPTION_SELECTED`로 variant(`WITH_SELECTION`/`DEFAULT_PICK`)를
 결정론적으로 고정하고, writer는 일반 turn 지시 대신 그 variant 블록으로 대사를 생성한 뒤
 `BeatDialogueGuard`를 추가로 통과한다. 라우터도 챕터별로 다르다 — `FinalProposalRouter`는
@@ -210,20 +210,21 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ## 5. 구현된 핵심 파일
 
-- `src/relationship_quest_chat/application/split_runtime.py`
+- `src/relationship_quest_chat/application/chapter_runtime.py`
   - 대사 선커밋, out-of-order assessment, ordered projector, barrier, completion.
-    `SplitChapterRuntime`만 소유하고 스냅샷 타입은 domain에서 re-export한다
+    `ChapterRuntime`만 소유하고 스냅샷 타입은 domain에서 re-export한다.
+    구 `split_runtime.py`·`SplitChapterRuntime`은 한 주기 별칭(hex 정렬 Phase C, 2026-08-16)
 - `src/relationship_quest_chat/domain/chapter/snapshot.py`
-  - `SplitChapterSnapshot`·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
+  - `ChapterSnapshot`(별칭 `SplitChapterSnapshot`)·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
     `BeatResolution` 값 객체와 빈 스냅샷 조립 `initial_snapshot()`(hex 정렬 Phase A,
     2026-08-16). 포트·storage adapter는 application이 아니라 이 모듈을 본다
-- `src/relationship_quest_chat/application/split_generation.py`
+- `src/relationship_quest_chat/application/chapter_generation.py`(구 `split_generation.py`는 별칭)
   - 세 model 호출, 독립 validator, 각 최대 1회 repair, trace metadata
 - `src/relationship_quest_chat/domain/chapter/proposal_router.py`
   - explicit Korean musical invitation의 high-precision local router
 - `src/relationship_quest_chat/domain/chapter/settlement.py`
   - proposal-before deterministic settlement와 15턴 비제안 결과
-- `src/relationship_quest_chat/domain/split_contracts.py`
+- `src/relationship_quest_chat/domain/chapter_output_contracts.py`(구 `split_contracts.py`는 별칭)
   - 세 JSON Schema와 dialogue/assessment/final validator
 - `src/relationship_quest_chat/domain/prompting/split.py`
   - 세 prompt compiler와 독립 model pin
@@ -267,13 +268,15 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수)
 - `data/evaluation/core-first-date-golden-v0.2.0/`
   - 챕터 2 Golden 현행(r4 pin, hold_08·hold_10 envelope 보강). v0.1.0은 불변 보존
-- `src/relationship_quest_chat/ports/split_run_repository.py`
-  - `SplitRunRepository` 포트와 DTO·에러. **쓰기 분할** 규약(전이 메서드는 state_version CAS
+- `src/relationship_quest_chat/ports/chapter_run_repository.py`(구 `split_run_repository.py`는 별칭)
+  - `ChapterRunRepository` 포트와 DTO·에러. **쓰기 분할** 규약(전이 메서드는 state_version CAS
     아래 status·current_turn_no만, `record_assessment`는 aggregate CAS 아래 커서만)이 여기 있다
-- `src/relationship_quest_chat/adapters/storage/split_serde.py`
-  - `SplitChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
+- `src/relationship_quest_chat/adapters/storage/chapter_serde.py`(구 `split_serde.py`는 별칭)
+  - `ChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
 - `src/relationship_quest_chat/adapters/storage/split_in_memory.py`
-  - 직렬형 행으로 저장하는 기본 adapter — 도커 없는 기본 스위트가 serde를 관통한다
+  - `InMemoryChapterRunRepository`(별칭 `InMemorySplitRunRepository`) — 직렬형 행으로
+    저장하는 기본 adapter, 도커 없는 기본 스위트가 serde를 관통한다. 파일명은 Phase D가
+    레거시 `in_memory.py`를 옮긴 뒤에만 바꾼다
 - `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
   `migrations/versions/0001_chat_schema.py`, `compose.yaml`

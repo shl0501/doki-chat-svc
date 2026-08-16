@@ -53,7 +53,7 @@ RQC_LOCAL_LIVE_USER_ID=local-live-user
 
 | `VITE_API_MODE` | 설명 |
 |-----------------|------|
-| `live` (기본) | POC API → `SplitChapterRuntime` + 합성 assessment |
+| `live` (기본) | POC API → `ChapterRuntime` + 합성 assessment |
 | `mock` | 브라우저 내 mock (API 불필요) |
 
 ## 빠른 PASS 테스트 (ch1)
