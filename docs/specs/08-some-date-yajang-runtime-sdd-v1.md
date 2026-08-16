@@ -1,7 +1,9 @@
 # SDD 08 — 챕터 3 야장(SOME_DATE_YAJANG) Runtime
 
-- 문서 상태: Draft v1.0
+- 문서 상태: Draft v1.1 — 2026-08-16 hex 패키지 정렬 반영(식별자 현행화, 설계 의미 불변)
 - 기준일: 2026-08-07
+- 개정: 2026-08-16 — `SplitChapterRuntime→ChapterRuntime`. 대응표는
+  `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16
 - 상위 문서: PRD Draft v0.20 §챕터 3, SDD 07(챕터 계약 일반화 — 공유 메커니즘의 정본)
 - 설계 정본: `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`
 - 구현 계획: `docs/superpowers/plans/2026-08-07-chapter-3-yajang-runtime.md`
@@ -32,7 +34,7 @@ persona ByStage 블록·대사 정책이 이 값에 keyed되지 않는다(고백
 
 ## 2. 이번 사이클의 일반화 2건 (ch3 선결 항목 해소)
 
-1. **turn-limit 단일 소스화**: `SplitChapterRuntime`의 턴 한도 검사 5곳이 레거시
+1. **turn-limit 단일 소스화**: `ChapterRuntime`의 턴 한도 검사 5곳이 레거시
    `snapshot.template.turn_limit` 대신 `snapshot.contract.turn_limit`을 읽는다(SDD 07
    §13 item 4 해소). `template` 필드는 identity 용도로만 남는다.
 2. **정산 metrics 필드 일반화**: `FinalSettlementMetrics.musical_preference_disclosed`

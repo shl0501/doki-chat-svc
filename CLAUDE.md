@@ -4,9 +4,10 @@
 - 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
 - 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
 - 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.20
-- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6,
-  `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.0,
-  `docs/specs/08-some-date-yajang-runtime-sdd-v1.md` Draft v1.0
+- 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.7,
+  `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.1,
+  `docs/specs/08-some-date-yajang-runtime-sdd-v1.md` Draft v1.1
+  (세 SDD의 2026-08-16 개정은 hex 패키지 정렬 식별자 현행화뿐, 설계 의미 불변)
 
 이 문서는 이전 대화 없이 저장소를 연 다음 작업자가 현재 제품 결정과 구현 상태를 바로 이어갈
 수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,

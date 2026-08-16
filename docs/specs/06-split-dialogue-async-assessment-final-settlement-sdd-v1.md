@@ -1,7 +1,9 @@
 # Split Dialogue · Async Assessment · Final Settlement SDD v1
 
-- 문서 상태: Draft v1.6 — meaningful turn 엔진 파생 정의 반영, DB 검증 전
+- 문서 상태: Draft v1.7 — 2026-08-16 hex 패키지 정렬 반영(식별자 현행화, 설계 의미 불변); v1.6 = meaningful turn 엔진 파생 정의 반영, DB 검증 전
 - 기준일: 2026-08-05
+- 개정: 2026-08-16 — `SplitChapterRuntime→ChapterRuntime`(모듈 `application/chapter_runtime.py`).
+  다른 현행 이름 대응표는 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16
 - 상위 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.17
 - 대상 단계: Core Proof runtime v2
 
@@ -287,7 +289,7 @@ writer가 없는 무제안 종료만 `NO_ACT`로 기록한다. Golden runner가 
 
 완료:
 
-- `SplitChapterRuntime`: 대사 선커밋, out-of-order assessment 저장, contiguous projector,
+- `ChapterRuntime`: 대사 선커밋, out-of-order assessment 저장, contiguous projector,
   `RESOLVING` barrier, proposal 직전 snapshot 정산
 - `FinalSettlementJudge`: 사용자 proposal PASS/HOLD/FAIL과 15턴 비제안 HOLD/FAIL
 - `FinalProposalRouter`: 지연 없는 명시적 뮤지컬 제안 분류

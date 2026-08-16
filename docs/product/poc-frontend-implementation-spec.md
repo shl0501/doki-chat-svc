@@ -2,6 +2,7 @@
 
 - 기준: `docs/product/poc-frontend-pipeline-prd.md` Draft v0.1  
 - 기준일: 2026-08-07  
+- 개정: 2026-08-16 — hex 패키지 정렬 반영, 식별자·경로만 현행화(`adapters/http/`, `ChapterRuntime`, `ChapterSnapshot`, `application/chapter_runtime.py`)  
 - 스택: React · TypeScript · Vite · React Router · Tailwind(권장) 또는 기본 CSS · fetch  
 - 전역 상태 라이브러리 없음 (React state + Context 최소)  
 - 우선순위: 파이프라인 검증 속도 · 디버깅 · 커널 DTO 정합  
@@ -24,7 +25,7 @@ relationship-quest-chat/
 thin API는 단기적으로:
 
 ```text
-src/relationship_quest_chat/poc_api/   # FastAPI 등
+src/relationship_quest_chat/adapters/http/   # FastAPI 등
 ```
 
 또는 `apps/poc-api/`.  
@@ -439,7 +440,7 @@ export async function getRun(runId: string): Promise<CreateRunResponse> {
 
 | 프론트 호출 | 서버 책임 (커널) |
 |-------------|------------------|
-| `POST /v1/runs` | `SplitChapterRuntime.start(run_id, contract=…)` + 초기 state |
+| `POST /v1/runs` | `ChapterRuntime.start(run_id, contract=…)` + 초기 state |
 | `POST /v1/runs/{id}/messages` | router → dialogue/assess 또는 settle+final → snapshot DTO |
 | `GET /v1/runs/{id}` | in-memory snapshot → 동일 DTO |
 
@@ -680,7 +681,7 @@ POST /v1/runs
 POST /v1/runs/{run_id}/messages
 GET  /v1/runs/{run_id}
 CORS for Vite origin
-in-memory dict[run_id, SplitChapterSnapshot + side state]
+in-memory dict[run_id, ChapterSnapshot + side state]
 ```
 
 ---
@@ -727,5 +728,5 @@ E2E Playwright는 Optional.
 ## 관련
 
 - PRD: `docs/product/poc-frontend-pipeline-prd.md`  
-- 커널: `src/relationship_quest_chat/application/split_runtime.py`  
+- 커널: `src/relationship_quest_chat/application/chapter_runtime.py`  
 - 계약: `src/relationship_quest_chat/domain/chapter/contract.py`  

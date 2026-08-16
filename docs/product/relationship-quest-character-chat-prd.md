@@ -1962,7 +1962,7 @@ Behavioral Golden Set: turn 40~60, scene 15~20, chapter 12, adversarial 15~20
 작업:
 
 - RelationshipState, EvidenceLedger, TopicEventLedger와 rule set
-- `SplitChapterRuntime`의 dialogue 선커밋과 out-of-order assessment 저장
+- `ChapterRuntime`의 dialogue 선커밋과 out-of-order assessment 저장
 - contiguous ordered projector와 duplicate/conflict 처리
 - `FinalProposalRouter`, `ACTIVE → RESOLVING` barrier
 - 순수 `FinalSettlementJudge`와 proposal-before snapshot

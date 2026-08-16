@@ -11,8 +11,8 @@
 | 3 | `03-persona-author-scaffold-local-prompt-bundle-sdd-v1.md` | Legacy combined prompt baseline v1 | 재사용할 PersonaSpec·작가 프레임과 과거 wire |
 | 4 | `04-core-turn-proposal-outcome-dialogue-validator-sdd-v1.md` | Legacy combined output baseline v1 | 과거 결합 schema·validator·repair |
 | 5 | `05-seed-golden-dataset-core-proof-evaluation-sdd-v1.md` | Legacy Golden v1~v4 운영 기준 v1.5 | 과거 dataset·Langfuse 실행 재현 |
-| 6 | `06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` | Draft v1.3 · 대표 live 검증 기준 | split prompt/model, Golden v5, ordered projector, settlement barrier, Langfuse live runner |
-| 7 | `07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` | Draft v1.0 · 로컬 replay 검증 기준(live는 Phase D) | `ChapterContract`/게이트 표 일반화, 라우터 레지스트리, persona ByStage(r4), 챕터 2 `FIRST_DATE_MUSICAL` beat·정산 stub runtime |
+| 6 | `06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` | Draft v1.7 · 대표 live 검증 기준 | split prompt/model, Golden v5, ordered projector, settlement barrier, Langfuse live runner |
+| 7 | `07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` | Draft v1.1 · 로컬 replay 검증 기준(live는 Phase D) | `ChapterContract`/게이트 표 일반화, 라우터 레지스트리, persona ByStage(r4), 챕터 2 `FIRST_DATE_MUSICAL` beat·정산 stub runtime |
 
 ## 의존 순서
 

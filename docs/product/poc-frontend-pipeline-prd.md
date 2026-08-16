@@ -2,9 +2,10 @@
 
 - 문서 상태: Draft v0.1 (POC)
 - 기준일: 2026-08-07
+- 개정: 2026-08-16 — hex 패키지 정렬 반영, 식별자만 현행화(`ChapterRuntime`, `ChapterModelPipeline`)
 - 상위 SSOT: `docs/product/relationship-quest-character-chat-prd.md` (제품 PRD)
 - 구현 계약: SDD 06 (split runtime), SDD 07 (chapter contract / ch2)
-- 대상 저장소 커널: `relationship-quest-chat` (`SplitChapterRuntime` + split generation)
+- 대상 저장소 커널: `relationship-quest-chat` (`ChapterRuntime` + split generation)
 - 목적: **완성 서비스가 아니라**, 기존 Core Kernel을 프론트 사용자 흐름에 연결해 E2E 검증
 
 이 문서는 프로덕션 PRD가 아니다. 디자인·확장·운영보다 **파이프라인 실사용 가능성과 디버깅 편의**를 우선한다.  
@@ -224,8 +225,8 @@ AND turn.remaining > 0   // COMPLETED 전; 마지막 턴 처리 정책은 서버
 ```text
 [Browser]
   → POC API (FastAPI/Flask/Starlette 등, 신규 thin layer)
-       → SplitChapterRuntime (순수 상태)
-       → SplitModelPipeline (dialogue / assessor / final)
+       → ChapterRuntime (순수 상태)
+       → ChapterModelPipeline (dialogue / assessor / final)
        → (optional) Langfuse: POC 범위 밖 기본 off
   ← JSON DTO (아래 §10)
 ```

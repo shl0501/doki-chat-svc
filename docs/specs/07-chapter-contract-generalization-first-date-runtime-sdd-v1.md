@@ -1,7 +1,11 @@
 # Chapter Contract Generalization · First-Date Runtime SDD v1
 
-- 문서 상태: Draft v1.0
+- 문서 상태: Draft v1.1 — 2026-08-16 hex 패키지 정렬 반영(식별자·경로 현행화, 설계 의미 불변)
 - 기준일: 2026-08-05
+- 개정: 2026-08-16 — `SplitChapterRuntime→ChapterRuntime`, `application/split_runtime.py→chapter_runtime.py`,
+  `domain/split_contracts.py→chapter_output_contracts.py`, `load_chapter_assets`는 `adapters/content/`,
+  persona 파서/파일 로더 분리(`PersonaParser` / `adapters/content/local_registries.py`). 대응표는
+  `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16
 - 상위 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.19
 - 대상 단계: Core Proof runtime v2 — 챕터 계약 일반화 + `FIRST_DATE_MUSICAL`(챕터 2) 로컬 runtime
 - 선행 문서: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.6
@@ -39,7 +43,7 @@ Phase D에서 수행한다(§12·§13). 이번 구현은 `docs/superpowers/specs
 | persona 스키마 일반화 | `PersonaSpec`을 ByStage 단일 스키마로 재구조화한다 — `relationship_expression_common`+`relationship_expression_by_stage`, `reaction_rules`+`reaction_rules_by_stage` 2종의 동적 전환 영역만 둔다. `conversationDrivers`는 정적으로 유지한다(화제 시의성은 챕터 템플릿 장면 정본이 공급). |
 | 성격 불변 규범 | ByStage 영역은 캐릭터 성격을 재정의할 수 없다 — 노출 범위·표현 강도·거리만 기술한다. 이 규범은 저작 규범이며 코드로 강제하지 않는다(리뷰가 집행). |
 | 시작 관계 정본 소유 | 챕터 템플릿(`ChapterPromptAssets.relationship_canon`)이 소유하고 scene contract에 렌더한다. 챕터 1의 `MeetingContext`가 이 슬롯의 챕터 1 인스턴스이며, 챕터 1 자산 파일의 `relationshipCanon`은 그대로 빈 배열로 둔다. 챕터 2는 canon 사실 2건을 자산 JSON에 직접 저작한다. |
-| 단일 스키마 재구조화 | `LocalPersonaRegistry`는 r1~r3의 평평한 필드셋(`_FIELDS_V1`~`_FIELDS_V3`, `relationshipExpressionPolicy`)을 레거시 자산 호환용으로 계속 허용하지만, split runtime이 실제로 로드하는 유일한 persona는 r4(`_FIELDS_V4`) 하나다(§5, §13). |
+| 단일 스키마 재구조화 | persona 파서 `PersonaParser`(`domain/prompting/registry.py`; 파일 로더 `LocalPersonaRegistry`는 `adapters/content/local_registries.py`)는 r1~r3의 평평한 필드셋(`_FIELDS_V1`~`_FIELDS_V3`, `relationshipExpressionPolicy`)을 레거시 자산 호환용으로 계속 허용하지만, split runtime이 실제로 로드하는 유일한 persona는 r4(`_FIELDS_V4`) 하나다(§5, §13). |
 | Golden re-pin | `core-split-chapter-golden-v5.3.0` — v5.2.0과 시나리오(`scenarios.jsonl`) 동일, manifest의 `personaRevision=han-seoyun-musical-r4`·`chapterTemplateVersion=first-meeting-cafe-context-v2`만 갱신한다. v5.2.0 이하는 r3 시대 기록으로 불변 보존한다. |
 
 ## 3. `ChapterContract` · `GateTable` · 정산 인터프리터
@@ -163,8 +167,9 @@ v5.2.0과 `scenarios.jsonl`이 동일하고 manifest의 `personaRevision`/`chapt
 
 ## 6. 챕터 템플릿 자산
 
-`domain/chapter/template_assets.py`의 `load_chapter_assets(chapter_id)`는 파일명이 아니라
-각 JSON의 `chapterId` 필드로 조회한다 — 챕터별 자산 파일 버전 접미사가 달라도 하드코딩
+`adapters/content/chapter_files.py`의 `load_chapter_assets(chapter_id)`(평가·테스트용 파일
+로더 — 서빙은 `ContentDefinitionSource`로 같은 자산을 읽고, 순수 파서 `parse_chapter_assets`는
+`domain/chapter/template_assets.py`에 있다)는 파일명이 아니라 각 JSON의 `chapterId` 필드로 조회한다 — 챕터별 자산 파일 버전 접미사가 달라도 하드코딩
 없이 매치된다. `ChapterPromptAssets`(`chapter_asset_id`, `chapter_id`, `scene_facts`,
 `relationship_canon`, `activity_candidates`)와 `ActivityCandidate`(`candidate_id`, `title`,
 `canon`, `is_default`)는 정확히 4개 필드만 허용하는 strict JSON validator로 파싱된다.
@@ -224,13 +229,13 @@ beat 대사 지시 블록이다. `compile_dialogue`가 `beat_variant`/`todays_ac
 같은 골격에 `[TOPIC_EVIDENCE]` 절만 `CHARACTER/AFFECTION_DISCLOSED`·
 `USER/OPTION_SELECTED:{candidateId}` 규칙으로 교체한다.
 
-`BeatDialogueGuard`(`domain/split_contracts.py`)는 PRD ch2 계약대로 beat 대사를 세 가지로
+`BeatDialogueGuard`(`domain/chapter_output_contracts.py`)는 PRD ch2 계약대로 beat 대사를 세 가지로
 검증한다: (a) `todays_activity.title`을 반드시 포함하고(`BEAT_DIALOGUE_MISSING_ACTIVITY_TITLE`),
 (b) 시작/입장 계열 표현(`시작|막이 오|들어가|입장|올라가`)이 대사에 존재하며
 (`BEAT_DIALOGUE_MISSING_START_EXPRESSION`), (c) `variant == "DEFAULT_PICK"`이면 그 제목을
 다시 묻는 의문문을 포함하지 않는다(`BEAT_DIALOGUE_DEFAULT_PICK_REASKS_SELECTION`). 세 검증은
-이 순서로 실행되며 첫 위반에서 즉시 실패한다. `SplitModelPipeline.generate_dialogue`
-(`application/split_generation.py`)는 `beat_variant is not None`일 때 일반 turn의 "선제
+이 순서로 실행되며 첫 위반에서 즉시 실패한다. `ChapterModelPipeline.generate_dialogue`
+(`application/chapter_generation.py`)는 `beat_variant is not None`일 때 일반 turn의 "선제
 애프터 금지" lexical guard(`forbid_final_proposal`)를 끄고 대신 이 guard를 적용하며 — beat
 대사는 공연 시작을 알리며 "함께"·"공연" 같은 어휘를 정당하게 쓰므로 일반 guard와 충돌한다 —
 위반 시 다른 두 operation과 동일한 `generate-character-dialogue.repair` 1회 재시도 경로를
@@ -266,12 +271,12 @@ selection_window_last_turn)`이 고정 beat를 선언한다. 챕터 2는
 갖는다 — 사용자 턴 5에 대한 캐릭터 응답이 고정 beat이고, 선택 인정 구간은 사용자 턴
 1~4다.
 
-`SplitChapterRuntime.resolve_beat(snapshot, *, beat_id)`(`application/split_runtime.py`)의
+`ChapterRuntime.resolve_beat(snapshot, *, beat_id)`(`application/chapter_runtime.py`)의
 결정론은 다음과 같다.
 
 1. **호출 시점 고정**: beat의 트리거 턴(`trigger_response_no`)에 대한 캐릭터 대사를
    생성하기 **직전**에만 호출해야 한다. 그 시점의 `len(snapshot.dialogue_turns) + 1`이
-   트리거 턴과 다르면 `SplitRuntimeViolation`.
+   트리거 턴과 다르면 `ChapterRuntimeViolation`.
 2. **결정 규칙**: 그 시점까지 project된(=`_project_contiguous`로 이미 반영된)
    `OPTION_SELECTED` 기록 중 `turn_no <= selection_window_last_turn`이고
    `candidate_id`가 챕터 자산의 후보 목록에 있는 것이 있으면 `WITH_SELECTION`+그
@@ -313,7 +318,7 @@ proposal 없이 15턴 소진                        → HOLD             (HOLD_N
 `("USER/CONFIRM_MUTUAL_INTEREST", "CHARACTER/ACCEPT", "MUTUAL_INTEREST_CONFIRMED")`이며
 `target_stage=FLIRTING`, `next_chapter_id=SOME_DATE_EVENING_WALK`다.
 
-`SplitChapterRuntime.settle()`/`complete()`(`application/split_runtime.py`)는 이제
+`ChapterRuntime.settle()`/`complete()`(`application/chapter_runtime.py`)는 이제
 `snapshot.contract`만 읽는 contract 주도 구현이다(C2 review가 발견한 "settle()이 항상
 `FinalSettlementJudge`·`ObjectiveActivity.MUSICAL`을 하드코딩해 챕터 2 정산이 실제로는
 챕터 1 게이트로 판정되던" 결함을 C3에서 근본 수정). 챕터 2는
@@ -325,12 +330,12 @@ candidate도 만들지 않고 MUSICAL 전용 확인(`NEXT_DATE_CONFIRMED_MUSICAL
 경로 전체(phase gate 통과 → readiness → PASS → `Stage.FLIRTING`/
 `SOME_DATE_EVENING_WALK` → 빈 objective ledger)를 증명한다.
 
-`SplitChapterRuntime.start()`의 진입 검증도 contract 주도로 전환됐다 — `initial_state`를
+`ChapterRuntime.start()`의 진입 검증도 contract 주도로 전환됐다 — `initial_state`를
 명시적으로 넘긴 호출만 `initial_state.stage is contract.entry_stage`를 확인하고, 생략한
 호출(기존 모든 챕터 1 호출부·기존 챕터 2 단위 테스트)은 이전처럼 검증 없이
 `RelationshipState()`(`STRANGER`) 기본값을 쓴다. `tests/test_split_chapter_runtime.py`의
 `test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entry_stage`가
-불일치 시 `SplitRuntimeViolation`을 직접 증명한다(이 태스크에서 추가 — §12).
+불일치 시 `ChapterRuntimeViolation`을 직접 증명한다(이 태스크에서 추가 — §12).
 
 ## 11. 관측 — `ACCEPT` category
 
@@ -363,8 +368,9 @@ Langfuse를 전혀 호출하지 않는다.
   (`domain/chapter/router_registry.py`), `MutualInterestConfirmRouter`
   (`domain/chapter/mutual_interest_router.py`, `first-date-confirm-router-v1`,
   ch2 Golden 터미널 발화 11/11 매치 + 비터미널 약 119개 0 false positive)
-- `ChapterPromptAssets`/`ActivityCandidate` + `load_chapter_assets()`
-  (`domain/chapter/template_assets.py`) + `data/chapters/first-meeting-cafe-v2.json`·
+- `ChapterPromptAssets`/`ActivityCandidate` + `parse_chapter_assets()`
+  (`domain/chapter/template_assets.py`) + 파일 로더 `load_chapter_assets()`
+  (`adapters/content/chapter_files.py`) + `data/chapters/first-meeting-cafe-v2.json`·
   `first-date-musical-v1.json`
 - `PersonaSpec`의 ByStage 필드 2종 + `render_persona(persona, stage=...)` 병합 렌더
   (`domain/prompting/models.py`, `domain/prompting/frames.py`) + r4 저작
@@ -374,10 +380,10 @@ Langfuse를 전혀 호출하지 않는다.
   + `SHOW_BEGINS_TURN_BLOCKS` 2종 + `[ACTIVITY_CANDIDATES]` scene 렌더
 - `TopicEventKind.AFFECTION_DISCLOSED`/`OPTION_SELECTED` + actor 제약·candidate 대조
   (`domain/topic/models.py`, `domain/topic/engine.py`)
-- `SplitChapterRuntime.resolve_beat` + `BeatResolution` + `BeatDialogueGuard`
-  (`application/split_runtime.py`, `domain/split_contracts.py`) — 핀 고정·소급 금지·
+- `ChapterRuntime.resolve_beat` + `BeatResolution` + `BeatDialogueGuard`
+  (`application/chapter_runtime.py`, `domain/chapter_output_contracts.py`) — 핀 고정·소급 금지·
   선택 인정 구간(≤4)·첫 선택 우선
-- `SplitChapterRuntime.start()`/`settle()`/`complete()`의 contract 주도 전환(챕터 1
+- `ChapterRuntime.start()`/`settle()`/`complete()`의 contract 주도 전환(챕터 1
   하드코딩 제거) — 명시적 `initial_state` 전달 시에만 entry stage 검증
 - `evaluation/first_date_golden_loader.py` + `tests/test_first_date_replay.py`(33
   tests) — 챕터 2 Golden 12개 시나리오의 라우팅·beat 해석·phase-gate 정산·15턴
@@ -419,15 +425,16 @@ Langfuse를 전혀 호출하지 않는다.
    0-false-positive 전수 검증만으로 회귀 없음을 확인했다). recall 확장(대명사·생략 표현
    포함)은 챕터 1 라우터와 같은 원칙 — 고정된 Golden에서 precision 비회귀가 확인된 새
    버전으로만 — 을 따른다.
-3. **레거시 flat persona 경로 유지.** `LocalPersonaRegistry`는 `_FIELDS_V1`~`_FIELDS_V3`
-   (r1~r3의 평평한 `relationshipExpressionPolicy` 구조)를 여전히 로드할 수 있다. 이는
+3. **레거시 flat persona 경로 유지.** `PersonaParser`(`domain/prompting/registry.py`, 파일
+   로더는 `adapters/content/local_registries.LocalPersonaRegistry`)는 `_FIELDS_V1`~`_FIELDS_V3`
+   (r1~r3의 평평한 `relationshipExpressionPolicy` 구조)를 여전히 파싱할 수 있다. 이는
    A3 태스크에서 "새 persona를 저작하는 다른 캐릭터/실험이 r3 시대 평평한 구조를 아직
    쓸 수 있다"는 사용자 판정에 따라 의도적으로 남긴 하위 호환이며, split runtime이
-   실제로 로드하는 persona는 r4 하나뿐이다. 두 스키마가 한 로더에 공존하므로, 향후
+   실제로 로드하는 persona는 r4 하나뿐이다. 두 스키마가 한 파서에 공존하므로, 향후
    r3 계열 자산을 완전히 은퇴시키기 전까지는 `_LEGACY_FIELD_SETS` 분기가 코드에
    남는다.
 4. **`CoreChapterTemplate`과 `ChapterContract`의 이중 소스가 완전히 해소되지 않았다.**
-   `SplitChapterRuntime`의 턴 한도 검사(`commit_dialogue`/`begin_final_proposal`/
+   `ChapterRuntime`의 턴 한도 검사(`commit_dialogue`/`begin_final_proposal`/
    `settle`)는 여전히 `snapshot.template.turn_limit`(레거시 `CoreChapterTemplate`,
    호출부가 챕터별 `template=`을 넘기지 않으므로 항상 `CoreChapterTemplate.bootstrap()`
    의 기본값)을 읽지, `snapshot.contract.turn_limit`을 읽지 않는다. 챕터 1·2 모두
@@ -443,7 +450,7 @@ Langfuse를 전혀 호출하지 않는다.
    records`를 직접 스캔하므로 현재는 영향이 없지만, 향후 이 두 접근자를 관측·디버깅
    코드에서 챕터 2 레코드에 호출하면 예외가 난다 — 잠재적 함정으로 남긴다.
 6. **`OPTION_SELECTED`의 JSON-schema/validator 배선이 미완성이다.**
-   `domain/split_contracts.py`의 `TURN_ASSESSMENT_JSON_SCHEMA.topicEventCandidates`
+   `domain/chapter_output_contracts.py`의 `TURN_ASSESSMENT_JSON_SCHEMA.topicEventCandidates`
    item 스키마와 `TurnAssessmentValidator._topic_events`는 아직 `candidateId` 필드를
    모른다(`_TOPIC_EVENT_FIELDS`에 없음). 또한 `_topic_events`는 모든 topic evidence를
    `character_dialogue`에서만 grounding 검사하므로, USER가 저작하는 `OPTION_SELECTED`
