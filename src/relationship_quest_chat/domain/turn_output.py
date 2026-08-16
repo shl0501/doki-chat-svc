@@ -129,6 +129,7 @@ class GenerationJob:
     attempts: int = 0
     context_ref: str | None = None
     preset_id: str | None = None
+    tts_client_id: str | None = None
     committed_turn_no: int | None = None
     committed_segments: tuple[TextSegment, ...] = ()
 

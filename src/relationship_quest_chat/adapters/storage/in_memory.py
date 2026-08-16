@@ -198,6 +198,7 @@ class _GenerationJob:
     lease_expires_at: float | None = None
     committed_turn_no: int | None = None
     committed_segments: tuple[TextSegment, ...] = ()
+    tts_client_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -698,7 +699,12 @@ class InMemoryChapterRunRepository:
     # -- asynchronous turn output generation -----------------------------
 
     def enqueue_generation(
-        self, run_id: str, client_message_id: str, user_text: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        tts_client_id: str | None = None,
     ) -> GenerationJob:
         with self._lock:
             run = self._require_run(run_id)
@@ -719,6 +725,7 @@ class InMemoryChapterRunRepository:
                 client_message_id=client_message_id,
                 user_text=user_text,
                 created_seq=self._generation_seq,
+                tts_client_id=tts_client_id,
             )
             self._generation_jobs[job.job_id] = job
             self._generation_by_client_message[key] = job.job_id
@@ -925,6 +932,7 @@ class InMemoryChapterRunRepository:
             user_text=job.user_text,
             status=job.status,
             attempts=job.attempts,
+            tts_client_id=job.tts_client_id,
             committed_turn_no=job.committed_turn_no,
             committed_segments=job.committed_segments,
         )

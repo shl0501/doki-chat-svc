@@ -104,7 +104,7 @@ _CLAIM_GENERATION_SQL = sa.text(
           FOR UPDATE SKIP LOCKED
      )
     RETURNING job_id, run_id, turn_no, client_message_id, user_text, status, attempts,
-              context_ref, preset_id, committed_turn_no, committed_segments
+              context_ref, preset_id, tts_client_id, committed_turn_no, committed_segments
     """
 )
 
@@ -824,7 +824,12 @@ class PostgresChapterRunRepository:
     # -- asynchronous turn output generation -----------------------------
 
     def enqueue_generation(
-        self, run_id: str, client_message_id: str, user_text: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        tts_client_id: str | None = None,
     ) -> GenerationJob:
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
@@ -856,6 +861,7 @@ class PostgresChapterRunRepository:
                         turn_no=int(turn_no) + 1,
                         client_message_id=client_message_id,
                         user_text=user_text,
+                        tts_client_id=tts_client_id,
                     )
                     .on_conflict_do_nothing()
                     .returning(jobs)
@@ -1160,6 +1166,7 @@ class PostgresChapterRunRepository:
             attempts=int(row["attempts"]),
             context_ref=row["context_ref"],
             preset_id=row["preset_id"],
+            tts_client_id=row["tts_client_id"],
             committed_turn_no=row["committed_turn_no"],
             committed_segments=tuple(
                 TextSegment(item["segmentId"], item["text"])

@@ -155,7 +155,12 @@ class ChapterRunRepository(Protocol):
 
     # --- asynchronous turn output generation ---
     def enqueue_generation(
-        self, run_id: str, client_message_id: str, user_text: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        tts_client_id: str | None = None,
     ) -> GenerationJob: ...
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None: ...
     def claim_generation_jobs(
