@@ -263,6 +263,10 @@ def test_src_uses_canonical_names_only() -> None:
                 for alias in node.names:
                     if alias.name in ALIAS_MODULES:
                         offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(
+                node, (ast.ClassDef, ast.FunctionDef)
+            ) and node.name in ALIAS_NAMES:
+                offenders.append(f"{path}:{node.lineno}: def {node.name}")
             elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
                 offenders.append(f"{path}:{node.lineno}: {node.id}")
     assert offenders == []

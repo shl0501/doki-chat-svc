@@ -446,8 +446,8 @@ class SplitPromptCompiler:
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
-        # `None` (every real call site's default, including `assess_turn` — see
-        # `application/split_generation.py:336-343`, which is never touched) falls
+        # `None` (every real call site's default, including `assess_turn` in
+        # `application/chapter_generation.py`, which is never touched) falls
         # back to the instance's `assessor_model_config_version` ctor knob so a single
         # per-run override (Task 3, assessor-vendor-ab) can be set once at compiler
         # construction instead of threaded through every call site.
