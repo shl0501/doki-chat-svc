@@ -107,6 +107,7 @@ class _StubStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         self.finalize_calls.append((run_id, client_action_id))
         self.user_ids.append(user_id)

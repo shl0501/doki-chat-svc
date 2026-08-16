@@ -46,6 +46,7 @@ from relationship_quest_chat.adapters.http.service import (
     default_content_source,
 )
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
@@ -174,6 +175,11 @@ def _build_default_store() -> RunStore:
         repository=repository,
         assessment_mode=assessment_mode,
         include_debug=settings.environment != "production",
+        tts=tts_client_for(
+            base_url=settings.tts_base_url,
+            internal_token=settings.tts_internal_token or settings.internal_auth_token,
+            timeout_seconds=settings.tts_timeout_seconds,
+        ),
     )
 
 
@@ -209,6 +215,14 @@ class SendMessageBody(BaseModel):
 
 class FinalizeRunBody(BaseModel):
     clientActionId: str = Field(min_length=1, max_length=128)
+    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("clientActionId", "ttsClientId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class OpenChapterSessionBody(BaseModel):
@@ -597,7 +611,8 @@ async def generation_events(
     summary="챕터 종료 및 결과 정산",
     description=(
         "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
-        "재시도에도 같은 값을 사용한다."
+        "재시도에도 같은 값을 사용한다. ttsClientId를 주면 최종 대사가 그 음성 채널로 "
+        "발송된다(best-effort)."
     ),
 )
 def finalize_run(
@@ -609,6 +624,7 @@ def finalize_run(
         run_id,
         user_id=_resolve_user(x_user_id),
         client_action_id=body.clientActionId,
+        tts_client_id=body.ttsClientId,
     )
 
 

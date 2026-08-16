@@ -504,3 +504,22 @@ def test_run_dto_exposes_current_generation_job_and_status(
         "generationJobId": accepted.json()["generationJobId"],
         "status": "GENERATING",
     }
+
+
+def test_finalize_body_accepts_optional_voice_channel_id_and_rejects_blank(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Field-level contract only; the dispatch itself is covered at the application layer."""
+    blank = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "a_1", "ttsClientId": "  "},
+        headers=headers,
+    )
+    assert blank.status_code == 422
+
+    too_long = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "a_1", "ttsClientId": "x" * 129},
+        headers=headers,
+    )
+    assert too_long.status_code == 422
