@@ -285,7 +285,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 git data/*.json
   → relationship-quest-content publish
   → DB content_definitions (불변 본문)
-     DB content_pointers   (quest: han-seoyun → han-seoyun-quest-v2)
+     DB content_pointers   (quest: han-seoyun → han-seoyun-quest-v3)
 
 POST 세션
   → pointer로 현재 quest revision을 고른 뒤
@@ -307,7 +307,7 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 | quest | `data/quests/` | 캐릭터 = 챕터 3장의 순서 |
 | pointer | `data/pointers/content-pointers-v1.json` | 캐릭터 ID → 현재 quest |
 
-복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v3`와 `data/chapter_definitions/wang-*.json`)과
+복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v4`와 `data/chapter_definitions/wang-*.json`)과
 [`docs/character-authoring/r5-templates/`](docs/character-authoring/r5-templates/)다.
 
 슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다. `chapterId`는 캐릭터 소유이고
@@ -368,8 +368,8 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    그 이름으로 옮긴다. 진행 중 run은 옛 quest pin을 유지한다.
 
 한서윤 게이트 숫자(15턴, meaningful 4 등)를 바꾸려면
-`data/chapter_definitions/first-meeting-cafe-han-musical-v1.json`을 고치지 말고
-`…-v2`를 만든 뒤 `han-seoyun-quest-v3`가 그걸 pin하게 한다.
+`data/chapter_definitions/first-meeting-cafe-han-musical-v2.json`을 고치지 말고
+`…-v3`를 만든 뒤 `han-seoyun-quest-v4`가 그걸 pin하게 한다.
 
 ## 프론트 (POC)
 
