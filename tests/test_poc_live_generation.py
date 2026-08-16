@@ -17,7 +17,7 @@ import pytest
 
 from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.adapters.storage.split_in_memory import (
-    InMemorySplitRunRepository,
+    InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.application.split_generation import (
@@ -47,7 +47,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
 
 
@@ -473,7 +473,7 @@ class _FlakyRecordRepository:
     def record_assessment(self, run_id, *, turn_no, before, after):
         if self.failures == 0:
             self.failures += 1
-            raise SplitRepositoryError("simulated storage failure")
+            raise ChapterRepositoryError("simulated storage failure")
         return self._inner.record_assessment(
             run_id, turn_no=turn_no, before=before, after=after
         )
@@ -482,7 +482,7 @@ class _FlakyRecordRepository:
 def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -> None:
     """인라인 모드에서 커밋 **뒤** 저장이 실패해도 턴은 이미 durable하다.
 
-    수정 전에는 `SplitRepositoryError`가 앱의 `(ValueError, RuntimeError)` 핸들러로 떨어져
+    수정 전에는 `ChapterRepositoryError`가 앱의 `(ValueError, RuntimeError)` 핸들러로 떨어져
     `turnUnchanged: true`인 400이 됐고(턴은 커밋돼 있으므로 거짓), pending 마커도 남지 않아
     그 턴의 assessment는 그대로 유실됐다. 지금은 provider 실패와 같은 복구다 —
     `PocGenerationFailure(turn_unchanged=False)`(앱에서 502)와 다음 send에서의 재시도.
@@ -499,7 +499,7 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
             StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
         ],
     )
-    repository = _FlakyRecordRepository(InMemorySplitRunRepository())
+    repository = _FlakyRecordRepository(InMemoryChapterRunRepository())
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     )
@@ -511,7 +511,7 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
     assert excinfo.value.stage == "ASSESSMENT_PERSISTENCE"
     # 앱의 502 매핑이 이 값을 그대로 싣는다 — 400 핸들러의 하드코딩된 true가 아니다.
     assert excinfo.value.turn_unchanged is False
-    assert isinstance(excinfo.value.__cause__, SplitRepositoryError)
+    assert isinstance(excinfo.value.__cause__, ChapterRepositoryError)
     assert repository.failures == 1
 
     # 대사 턴은 커밋된 채 남아 있고, 그 턴은 재시도 대상으로 표시돼 있다.

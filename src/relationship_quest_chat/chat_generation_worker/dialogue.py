@@ -33,8 +33,8 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, segment_dialogue
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository, PersistedRun
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import PersistedRun, SplitRunRepository
 
 
 def _meeting_context(raw: str | None) -> MeetingContext | None:
@@ -79,7 +79,7 @@ class PipelineTextGenerator:
 
     def __init__(
         self,
-        repository: SplitRunRepository,
+        repository: ChapterRunRepository,
         pipeline_factory: PipelineFactory,
         content_source: ContentDefinitionSource,
         *,

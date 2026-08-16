@@ -15,8 +15,8 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
 )
 from relationship_quest_chat.application.turn_intake import TurnIntake
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +34,7 @@ def assemble_application(
     *,
     pipeline_factory: PipelineFactory,
     content_source: ContentDefinitionSource,
-    repository: SplitRunRepository,
+    repository: ChapterRunRepository,
     assessment_mode: str = ASSESSMENT_MODE_INLINE,
     final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     include_debug: bool = True,

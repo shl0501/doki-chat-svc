@@ -32,7 +32,7 @@ from uuid import uuid4
 from relationship_quest_chat.adapters.storage.chapter_assets import (
     resolve_run_chapter_runtime,
 )
-from relationship_quest_chat.adapters.storage.split_serde import (
+from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
     snapshot_to_rows,
@@ -50,8 +50,7 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutput,
     TurnOutputEvent,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
@@ -65,6 +64,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     StaleGenerationClaim,
     UnknownRun,
 )
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 # `PersistedRun.assessor_version`가 읽는 prompt_versions 역할 키.
 ASSESSOR_ROLE = "assessor"
@@ -279,7 +279,7 @@ def _write_cursor_fields(stored: _StoredRun, after: RunRows) -> None:
     )
 
 
-class InMemorySplitRunRepository:
+class InMemoryChapterRunRepository:
     """개발·테스트용 `SplitRunRepository`. 스레드 안전하고 상태는 프로세스 수명뿐이다."""
 
     def __init__(
@@ -1183,4 +1183,7 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     raise SplitRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
-__all__ = ["InMemorySplitRunRepository"]
+# One-cycle alias (hex alignment C).
+InMemorySplitRunRepository = InMemoryChapterRunRepository
+
+__all__ = ["InMemoryChapterRunRepository", "InMemorySplitRunRepository"]

@@ -1,4 +1,4 @@
-"""`split_serde` 라운드트립 — 실제 runtime 산출 스냅샷의 무손실 왕복 고정.
+"""`chapter_serde` 라운드트립 — 실제 runtime 산출 스냅샷의 무손실 왕복 고정.
 
 모든 시나리오는 **실제 `ChapterRuntime`**을 합성 `TurnAssessment`로 구동해 만든다
 (도메인 수정 없음). 저장 표현을 손으로 조립한 스냅샷으로 검증하면 실제로 도달 가능한
@@ -25,16 +25,16 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.adapters.storage import split_serde as split_serde_module
-from relationship_quest_chat.adapters.storage.postgres import schema
-from relationship_quest_chat.adapters.storage.split_serde import (
+from relationship_quest_chat.adapters.storage import chapter_serde as chapter_serde_module
+from relationship_quest_chat.adapters.storage.chapter_serde import (
+    ChapterSerdeError,
     RunRows,
-    SplitSerdeError,
     snapshot_from_rows,
     snapshot_to_rows,
     turn_assessment_from_payload,
     turn_assessment_to_payload,
 )
+from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.application.chapter_runtime import (
     BEAT_VARIANT_DEFAULT_PICK,
     BEAT_VARIANT_WITH_SELECTION,
@@ -779,7 +779,7 @@ def test_beat_resolved_without_its_committed_turn_is_rejected() -> None:
     snapshot = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
     assert snapshot.beat_resolution("SHOW_BEGINS") is not None
 
-    with pytest.raises(SplitSerdeError):
+    with pytest.raises(ChapterSerdeError):
         snapshot_to_rows(snapshot)
 
 
@@ -790,7 +790,7 @@ def test_unknown_beat_id_is_rejected() -> None:
         variant=BEAT_VARIANT_DEFAULT_PICK,
         todays_activity=snapshot.assets.activity_candidates[0],
     )
-    with pytest.raises(SplitSerdeError):
+    with pytest.raises(ChapterSerdeError):
         snapshot_to_rows(replace(snapshot, beat_resolutions=(forged,)))
 
 
@@ -929,7 +929,7 @@ def test_rehydration_requires_contract_and_initial_state() -> None:
 
     snapshot = scenario_active_assessed()
     rows = snapshot_to_rows(snapshot)
-    with pytest.raises(SplitSerdeError, match="requires contract and initial_state"):
+    with pytest.raises(ChapterSerdeError, match="requires contract and initial_state"):
         snapshot_from_rows(
             run_id="run_serde0001", chapter_id="FIRST_MEETING_CAFE", rows=rows
         )
@@ -965,7 +965,7 @@ def test_snapshot_from_rows_uses_injected_assets() -> None:
 def test_snapshot_from_rows_requires_assets() -> None:
     snapshot = scenario_active_assessed()
     rows = snapshot_to_rows(snapshot)
-    with pytest.raises(SplitSerdeError, match="requires assets"):
+    with pytest.raises(ChapterSerdeError, match="requires assets"):
         snapshot_from_rows(
             run_id=snapshot.run_id,
             chapter_id=snapshot.contract.chapter_id,
@@ -983,7 +983,7 @@ def test_split_serde_does_not_import_the_poc_api_layer() -> None:
     Phase 2의 콘텐츠 adapter도 같은 방향으로 오염된다.
     """
 
-    tree = ast.parse(Path(split_serde_module.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(chapter_serde_module.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -995,7 +995,7 @@ def test_split_serde_does_not_import_the_poc_api_layer() -> None:
 
 
 def test_split_serde_does_not_import_application() -> None:
-    tree = ast.parse(Path(split_serde_module.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(chapter_serde_module.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

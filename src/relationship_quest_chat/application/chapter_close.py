@@ -30,7 +30,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Chapte
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.split_run_repository import GenerationInProgress
+from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 
 _ACTIVE_GENERATION_STATUSES = frozenset(
     {

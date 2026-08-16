@@ -36,10 +36,10 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import resolve_quest_chapter
 from relationship_quest_chat.domain.quest.models import QuestSpec
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
     NewRun,
     OpenRunExists,
-    SplitRepositoryError,
     UnknownRun,
 )
 
@@ -422,7 +422,7 @@ class JourneyService:
                 run_id=requested_run_id,
                 user_id=user_id,
             )
-        except (OpenRunExists, SplitRepositoryError, ValueError) as exc:
+        except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter
             # now has an open run. All genuine validation errors retain their meaning.
             refreshed = self.character_journey(character_id, user_id=user_id)
@@ -431,7 +431,7 @@ class JourneyService:
             )
             if refreshed_card["activeRunId"] is not None:
                 return self._query.get(refreshed_card["activeRunId"], user_id=user_id)
-            if isinstance(exc, SplitRepositoryError) and not isinstance(exc, OpenRunExists):
+            if isinstance(exc, ChapterRepositoryError) and not isinstance(exc, OpenRunExists):
                 raise SessionCreateFailed(str(exc)) from exc
             raise
 

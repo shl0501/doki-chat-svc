@@ -31,14 +31,14 @@ from relationship_quest_chat.adapters.http.service import (
     PocRunStore,
 )
 from relationship_quest_chat.adapters.storage.split_in_memory import (
-    InMemorySplitRunRepository,
+    InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ConflictingAssessment,
     PersistedRun,
@@ -181,7 +181,7 @@ def _send_turns(store: PocRunStore, run_id: str, count: int) -> dict:
 def test_enqueue_mode_returns_before_assessment() -> None:
     """대사는 즉시 돌려주고 assessment는 잡으로만 남는다 — 커서도 반응도 없다."""
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -200,7 +200,7 @@ def test_enqueue_mode_returns_before_assessment() -> None:
 
 
 def test_run_once_processes_job_and_projects() -> None:
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -226,7 +226,7 @@ def test_out_of_order_jobs_project_contiguously() -> None:
     """턴 2를 먼저 처리해도 커서는 1이 반영될 때까지 전진하지 않는다."""
 
     clock = FakeClock()
-    repository = InMemorySplitRunRepository(clock=clock)
+    repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -306,7 +306,7 @@ def _record_directly(repository, run_id: str, turn_no: int, user_message: str) -
 def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
     """중복 배달: 이미 저장된 턴이면 다시 쓰지 않고 잡만 닫는다."""
 
-    inner = InMemorySplitRunRepository(clock=FakeClock())
+    inner = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(inner, pipeline)
     run_id = _open_run(store)
@@ -326,7 +326,7 @@ def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
 def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
     """같은 멱등 키에 다른 payload — 다시 불러도 통과할 수 없으므로 즉시 FAILED."""
 
-    inner = InMemorySplitRunRepository(clock=FakeClock())
+    inner = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(inner, pipeline)
     run_id = _open_run(store)
@@ -349,7 +349,7 @@ def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
     지금은 거부 → 재로드 → 재투영이라, 두 턴이 한꺼번에 반영된다.
     """
 
-    inner = InMemorySplitRunRepository(clock=FakeClock())
+    inner = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(inner, pipeline)
     run_id = _open_run(store)
@@ -378,7 +378,7 @@ def test_failed_assessment_backoff_then_failed() -> None:
     """반복 실패는 backoff 재시도 뒤 FAILED — run은 barrier에서 멈추고 조용히 지나가지 않는다."""
 
     clock = FakeClock()
-    repository = InMemorySplitRunRepository(clock=clock)
+    repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline(assess_error=assessment_stage_failure())
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -413,7 +413,7 @@ def test_failed_assessment_backoff_then_failed() -> None:
 def test_final_barrier_waits_then_settles() -> None:
     """제안 시 미처리 잡이 남아 있으면 워커가 비울 때까지 기다렸다가 정산한다."""
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline, final_barrier_timeout_seconds=10.0)
     run_id = _open_run(store)
@@ -447,7 +447,7 @@ def test_final_barrier_waits_then_settles() -> None:
 def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
     """워커가 없으면 정산하지 않고 재시도 가능한 timeout — 재요청은 barrier부터 재개한다."""
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     run_id = _open_run(store)
@@ -490,7 +490,7 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
             for user, _ in turns
         },
     )
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     run_id = _open_run(store)
     for user_message, _ in turns[:14]:
@@ -548,7 +548,7 @@ def test_worker_crash_lease_recovery() -> None:
     """죽은 워커의 lease는 스윕이 회수하고 다른 워커가 같은 잡을 집는다."""
 
     clock = FakeClock()
-    repository = InMemorySplitRunRepository(clock=clock)
+    repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -625,7 +625,7 @@ def test_beat_barrier_waits_for_the_selection_window() -> None:
     (창은 4턴에 닫히고 트리거는 5턴, assessor는 2~4초).
     """
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = _ch2_pipeline()
     store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=10.0)
     worker = AssessmentWorker(
@@ -667,7 +667,7 @@ def test_beat_barrier_waits_for_the_selection_window() -> None:
 def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
     """워커가 없으면 beat을 고정하지 않고 턴도 소비하지 않는다 — 같은 메시지를 다시 보내면 된다."""
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = _ch2_pipeline()
     store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     worker = AssessmentWorker(
@@ -726,7 +726,7 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     확인할 수 있다.
     """
 
-    repository = InMemorySplitRunRepository(clock=FakeClock())
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
     ch1_pipeline = TurnKeyedPipeline()
     ch2_pipeline = TurnKeyedPipeline(
         dialogue={"오늘 공연 정말 좋았어요.": "저도요. 2막이 특히 좋았어요."},

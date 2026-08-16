@@ -6,7 +6,7 @@ import pytest
 
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.split_in_memory import (
-    InMemorySplitRunRepository,
+    InMemoryChapterRunRepository,
 )
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -25,7 +25,7 @@ from tests.test_poc_store_persistence import (
 def _store() -> PocRunStore:
     return PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        repository=InMemorySplitRunRepository(),
+        repository=InMemoryChapterRunRepository(),
     )
 
 
@@ -101,7 +101,7 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
                 assess_script=[StubAssessment(simple_assessment()) for _ in range(turn_limit)],
             )
         ),
-        repository=InMemorySplitRunRepository(),
+        repository=InMemoryChapterRunRepository(),
     )
     first = store.resume_or_create_session(
         "han-seoyun",
@@ -141,7 +141,7 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
 def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
     store = PocRunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
-        repository=InMemorySplitRunRepository(),
+        repository=InMemoryChapterRunRepository(),
     )
     created = store.create(
         character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="oauth-user"
@@ -189,7 +189,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
             _final("ACCEPT", "저도 좋아해요. 우리 이제 연인이에요."),
         ],
     )
-    repository = InMemorySplitRunRepository()
+    repository = InMemoryChapterRunRepository()
     store = PocRunStore(pipeline_factory=factory, repository=repository)
     ch1 = _run_ch1_pass(store)
     ch2, ch2_run_id = _run_ch2_pass(store, carryover_from_run_id=ch1["runId"])

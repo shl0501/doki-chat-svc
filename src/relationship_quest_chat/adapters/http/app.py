@@ -48,7 +48,7 @@ from relationship_quest_chat.adapters.http.service import (
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
+    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.split_generation import SplitModelPipeline
@@ -164,7 +164,7 @@ def _build_default_store() -> RunStore:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
         engine = build_postgres_engine(settings, role="runtime")
         content_source: ContentDefinitionSource = PostgresContentSource(engine)
-        repository = PostgresSplitRunRepository(engine, content_source=content_source)
+        repository = PostgresChapterRunRepository(engine, content_source=content_source)
     else:
         content_source = default_content_source()
         repository = None  # RunStore가 같은 source로 in-memory 저장소를 만든다

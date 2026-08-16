@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.storage.split_in_memory import InMemorySplitRunRepository
+from relationship_quest_chat.adapters.storage.split_in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
@@ -24,9 +24,9 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
     ConcurrentRunUpdate,
-    SplitRepositoryError,
     StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
@@ -113,7 +113,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     monkeypatch.setattr(entrypoint, "PostgresContentSource", lambda received: content_source)
     monkeypatch.setattr(
         entrypoint,
-        "PostgresSplitRunRepository",
+        "PostgresChapterRunRepository",
         lambda received, *, content_source: repository_calls.append((received, content_source))
         or object(),
     )
@@ -229,7 +229,7 @@ class CountingText:
 class StaleTerminalRepository:
     """Delegates normal work but fences its first terminal write like a reclaimed lease."""
 
-    def __init__(self, inner: InMemorySplitRunRepository) -> None:
+    def __init__(self, inner: InMemoryChapterRunRepository) -> None:
         self._inner = inner
         self.complete_calls = 0
 
@@ -238,11 +238,11 @@ class StaleTerminalRepository:
 
     def complete_generation(self, *args, **kwargs):
         self.complete_calls += 1
-        raise SplitRepositoryError("stale generation claim: reclaimed")
+        raise ChapterRepositoryError("stale generation claim: reclaimed")
 
 
 class LeaseRecordingRepository:
-    def __init__(self, inner: InMemorySplitRunRepository) -> None:
+    def __init__(self, inner: InMemoryChapterRunRepository) -> None:
         self._inner = inner
         self.renewals: list[tuple[str, int, float]] = []
 
@@ -277,7 +277,7 @@ class TransientHeartbeatRepository:
     def renew_generation_lease(self, job_id: str, *, claim_attempt: int, lease_seconds: float):
         self.calls += 1
         if self.calls == 1:
-            raise SplitRepositoryError("database connection reset")
+            raise ChapterRepositoryError("database connection reset")
 
 
 class StaleHeartbeatRepository:
@@ -289,12 +289,12 @@ class StaleHeartbeatRepository:
         raise StaleGenerationClaim("stale generation claim: job_1")
 
 
-def _repository_with_job() -> InMemorySplitRunRepository:
+def _repository_with_job() -> InMemoryChapterRunRepository:
     return _repository_with_jobs("run_1")
 
 
-def _repository_with_jobs(*run_ids: str) -> InMemorySplitRunRepository:
-    repository = InMemorySplitRunRepository(
+def _repository_with_jobs(*run_ids: str) -> InMemoryChapterRunRepository:
+    repository = InMemoryChapterRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
     )
     for run_id in run_ids:
@@ -672,7 +672,7 @@ def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
     assert repository.recover_expired_generation_leases() == 1
     repository.claim_generation_jobs(batch=1, lease_seconds=30)
 
-    with pytest.raises(SplitRepositoryError, match="stale generation claim"):
+    with pytest.raises(ChapterRepositoryError, match="stale generation claim"):
         repository.project_generation_text(
             stale.job_id,
             expected_state_version=before.state_version,
@@ -866,7 +866,9 @@ _CH2_HAN_CONTENT_PINS = {
 }
 
 
-def _seed_ch2_window(repository: InMemorySplitRunRepository, *, project_assessments: bool) -> None:
+def _seed_ch2_window(
+    repository: InMemoryChapterRunRepository, *, project_assessments: bool
+) -> None:
     runtime, snapshot = _start("run_1", "FIRST_DATE_MUSICAL")
     repository.create_run(
         _new_run(
@@ -905,7 +907,7 @@ def _seed_ch2_window(repository: InMemorySplitRunRepository, *, project_assessme
     repository.enqueue_generation("run_1", "m_5", "이제 곧 시작하겠네요.")
 
 
-def _project_ch2_window(repository: InMemorySplitRunRepository) -> None:
+def _project_ch2_window(repository: InMemoryChapterRunRepository) -> None:
     runtime = ChapterRuntime()
     snapshot = repository.load_run("run_1").snapshot
     for turn_no, (_, assessment) in enumerate(_ch2_window_steps(), start=1):
@@ -919,7 +921,7 @@ def _project_ch2_window(repository: InMemorySplitRunRepository) -> None:
 
 
 def _ch2_text_generator(
-    repository: InMemorySplitRunRepository,
+    repository: InMemoryChapterRunRepository,
     pipeline,
     **kwargs,
 ) -> PipelineTextGenerator:
@@ -933,7 +935,7 @@ def _ch2_text_generator(
 
 def test_worker_persists_the_ch2_beat_pin_from_the_resolved_snapshot() -> None:
     """Catch resolving SHOW_BEGINS in memory then committing the unpinned reload."""
-    repository = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
     _seed_ch2_window(repository, project_assessments=True)
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
@@ -959,11 +961,11 @@ def test_worker_persists_the_ch2_beat_pin_from_the_resolved_snapshot() -> None:
 
 def test_pipeline_text_generator_waits_for_the_beat_selection_window() -> None:
     """Catch pinning SHOW_BEGINS before the selection window is projected."""
-    inner = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    inner = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
     _seed_ch2_window(inner, project_assessments=False)
 
     class LoadWatch:
-        def __init__(self, wrapped: InMemorySplitRunRepository) -> None:
+        def __init__(self, wrapped: InMemoryChapterRunRepository) -> None:
             self._inner = wrapped
             self.loads = 0
             self.waiting = threading.Event()
@@ -1007,7 +1009,7 @@ def test_pipeline_text_generator_waits_for_the_beat_selection_window() -> None:
 
 def test_pipeline_text_generator_times_out_without_pinning_the_beat() -> None:
     """Catch a barrier timeout that still pins or consumes the trigger turn."""
-    repository = InMemorySplitRunRepository(content_source=FileContentSource(_DATA))
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
     _seed_ch2_window(repository, project_assessments=False)
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]

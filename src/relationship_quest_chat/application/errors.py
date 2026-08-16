@@ -79,7 +79,7 @@ class GenerationFailure(RuntimeError):
     holds a `PendingAssessment` for the run, retried on the next `send_message`).
 
     `ASSESSMENT_PERSISTENCE` is the storage half of the same window: the provider
-    answered but the write failed. It is a `SplitRepositoryError` underneath and would
+    answered but the write failed. It is a `ChapterRepositoryError` underneath and would
     otherwise surface as a 400 that claims `turnUnchanged: true` — false, since the turn
     is durable. It carries the same recovery as `ASSESSMENT` (pending marker + retry).
     """

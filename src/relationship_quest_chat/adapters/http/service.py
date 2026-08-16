@@ -13,7 +13,7 @@ from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import (
-    InMemorySplitRunRepository,
+    InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
@@ -45,8 +45,8 @@ from relationship_quest_chat.application.run_support import (
     history_from_turns as _history_from_turns,
 )
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import SplitRunRepository
 
 # adapters/http/service.py → repo root (one level deeper than the old poc_api/).
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -64,7 +64,7 @@ def default_content_source() -> ContentDefinitionSource:
 
 
 class RunStore:
-    """Chapter runs over the `SplitRunRepository` port.
+    """Chapter runs over the `ChapterRunRepository` port.
 
     Runtime transition → port method (the port docstring's write partition):
 
@@ -76,7 +76,7 @@ class RunStore:
     | 정산 (`settle`) — proposal 경로·15턴 무제안 경로 모두 | `record_settlement` |
     | 완료 (`complete`) | `record_completion` |
 
-    `repository=None` builds an `InMemorySplitRunRepository`, so a store constructed
+    `repository=None` builds an `InMemoryChapterRunRepository`, so a store constructed
     the old way behaves exactly as before (state lives only in this process).
 
     **Assessment mode** (`assessment_mode`, spec §6):
@@ -98,7 +98,7 @@ class RunStore:
         *,
         pipeline_factory: PipelineFactory | None = None,
         content_source: ContentDefinitionSource | None = None,
-        repository: SplitRunRepository | None = None,
+        repository: ChapterRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
         include_debug: bool = True,
@@ -119,7 +119,7 @@ class RunStore:
         )
         if repository is None:
             # 폴백 저장소도 같은 콘텐츠 source로 재수화해야 pin이 무력화되지 않는다.
-            repository = InMemorySplitRunRepository(content_source=resolved_source)
+            repository = InMemoryChapterRunRepository(content_source=resolved_source)
         else:
             bind_content_source = getattr(repository, "bind_content_source", None)
             if callable(bind_content_source):
@@ -141,7 +141,7 @@ class RunStore:
         self._journey = self._app.journey
 
     @property
-    def _repository(self) -> SplitRunRepository:
+    def _repository(self) -> ChapterRunRepository:
         return self._ctx.repository
 
     @property

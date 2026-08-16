@@ -1,4 +1,4 @@
-"""태스크 5 — `PocRunStore`가 `SplitRunRepository` 위에서 재기동을 견딘다.
+"""태스크 5 — `PocRunStore`가 `ChapterRunRepository` 위에서 재기동을 견딘다.
 
 여기서 "재기동"은 **같은 backing repository 위에 store 객체를 새로 만드는 것**이다.
 프로세스를 실제로 죽이지 않고도 같은 결함 클래스를 잡는다 — 새 store는 이전 store의
@@ -17,7 +17,7 @@ import pytest
 
 from relationship_quest_chat.adapters.http.service import PocGenerationFailure, PocRunStore
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -45,10 +45,10 @@ _CH1_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
 def repository(request):
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.split_in_memory import (
-            InMemorySplitRunRepository,
+            InMemoryChapterRunRepository,
         )
 
-        return InMemorySplitRunRepository()
+        return InMemoryChapterRunRepository()
     if request.param == "postgres":
         # `pg_clean`(전 테이블 TRUNCATE)을 쓰는 이유는 계약 스위트와 같다 — 아래
         # 테스트들은 carryover 후보 목록을 세므로 빈 저장소를 전제한다.
@@ -340,7 +340,7 @@ class _FlakySettlementRepository:
     def record_settlement(self, *args, **kwargs):
         if self.fail_record_settlement_once:
             self.fail_record_settlement_once = False
-            raise SplitRepositoryError("settlement write failed")
+            raise ChapterRepositoryError("settlement write failed")
         return self._inner.record_settlement(*args, **kwargs)
 
 
@@ -366,7 +366,7 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
         store.send_message(run_id, message)
 
     flaky.fail_record_settlement_once = True
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         store.send_message(run_id, _CH1_PROPOSAL)
 
     # 좌초 상태: proposal은 있고 정산은 없으며 상태는 RESOLVING.
@@ -423,7 +423,7 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
         store.send_message(run_id, f"메시지 {n}.")
 
     flaky.fail_record_settlement_once = True
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         store.send_message(run_id, f"메시지 {turn_limit}.")
 
     # 좌초 상태: 턴은 다 썼고 상태는 RESOLVING인데 proposal도 정산도 없다.
@@ -493,7 +493,7 @@ def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
 
     # 다음 메시지가 밀린 assessment를 재시도하고, 그 안의 정산 write가 실패한다.
     flaky.fail_record_settlement_once = True
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         store.send_message(run_id, "재시도를 유발하는 메시지.")
 
     stranded = store.get(run_id)

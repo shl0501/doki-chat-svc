@@ -64,15 +64,15 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
+    ChapterRunRepository,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     PersistedRun,
-    SplitRunRepository,
     UnknownRun,
 )
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 if TYPE_CHECKING:
     from relationship_quest_chat.config import RuntimeSettings
@@ -127,7 +127,7 @@ class AssessmentWorker:
     def __init__(
         self,
         *,
-        repository: SplitRunRepository,
+        repository: ChapterRunRepository,
         pipeline_factory: PipelineFactory,
         content_source: ContentDefinitionSource,
         # B008 is a false positive for a frozen dataclass: the default is an immutable

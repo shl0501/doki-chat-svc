@@ -94,10 +94,10 @@ def _drain_async_turn(repository, pipeline: ScriptedPipeline) -> None:
 def repository(request):
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.split_in_memory import (
-            InMemorySplitRunRepository,
+            InMemoryChapterRunRepository,
         )
 
-        return InMemorySplitRunRepository()
+        return InMemoryChapterRunRepository()
     if request.param == "postgres":
         # 빈 저장소 전제(계보 후보 목록을 센다) — 계약 스위트와 같은 `pg_clean`.
         engine = request.getfixturevalue("pg_clean")

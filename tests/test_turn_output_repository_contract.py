@@ -7,13 +7,13 @@ import inspect
 import pytest
 
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
+    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
     GenerationInProgress,
-    SplitRepositoryError,
 )
 from tests.test_split_run_repository_contract import _created
 
@@ -22,7 +22,7 @@ pytest_plugins = ("tests.test_split_run_repository_contract",)
 
 def test_postgres_renew_generation_lease_does_not_pass_secs_to_sqlalchemy_func() -> None:
     """Catch the SQLAlchemy keyword that never becomes make_interval(secs => n)."""
-    source = inspect.getsource(PostgresSplitRunRepository.renew_generation_lease)
+    source = inspect.getsource(PostgresChapterRunRepository.renew_generation_lease)
     assert "sa.func.make_interval" not in source
     assert "_db_now_plus" in source
 
@@ -159,7 +159,7 @@ def test_stale_generation_claim_cannot_complete_after_lease_recovery(repository)
         preset_ref="preset/cafe",
         video_ref=None,
     )
-    with pytest.raises(SplitRepositoryError, match="stale generation claim"):
+    with pytest.raises(ChapterRepositoryError, match="stale generation claim"):
         repository.complete_generation(
             job.job_id,
             output,
@@ -222,7 +222,7 @@ def test_failure_after_ready_is_rejected_without_another_terminal_event(reposito
         claim_attempt=claimed.attempts,
     )
 
-    with pytest.raises(SplitRepositoryError, match="already ready"):
+    with pytest.raises(ChapterRepositoryError, match="already ready"):
         repository.fail_generation(
             job.job_id,
             error_code="WORKER_FAILURE",

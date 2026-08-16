@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
+from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from tests.test_split_run_repository_contract import (
     _created,
     _enqueue_turns,
@@ -147,7 +147,7 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
     """같은 run을 동시에 커밋하면 한쪽만 이기고 진 쪽은 아무것도 남기지 않는다.
 
     패자가 `ConcurrentRunUpdate`로 떨어지는 것이 핵심이다 — CAS를 append보다 뒤에 두면
-    패자가 대사 기본키 충돌(일반 `SplitRepositoryError`)로 먼저 죽어 계약이 뒤집힌다.
+    패자가 대사 기본키 충돌(일반 `ChapterRepositoryError`)로 먼저 죽어 계약이 뒤집힌다.
     """
 
     repository = postgres_contract_repository(pg_clean)

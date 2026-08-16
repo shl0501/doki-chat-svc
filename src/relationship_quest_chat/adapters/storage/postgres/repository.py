@@ -3,7 +3,7 @@
 in-memory adapter(`adapters/storage/split_in_memory.py`)와 **의미가 같아야 한다** —
 `tests/test_split_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
 그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
-직렬형은 `split_serde`가 단독으로 소유한다.
+직렬형은 `chapter_serde`가 단독으로 소유한다.
 
 설계 규칙:
 
@@ -35,12 +35,12 @@ from sqlalchemy.exc import IntegrityError
 from relationship_quest_chat.adapters.storage.chapter_assets import (
     resolve_run_chapter_runtime,
 )
-from relationship_quest_chat.adapters.storage.postgres import schema
-from relationship_quest_chat.adapters.storage.split_serde import (
+from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
     snapshot_to_rows,
 )
+from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.run_pins import (
@@ -55,8 +55,7 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutput,
     TurnOutputEvent,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
     ConcurrentRunUpdate,
@@ -70,6 +69,7 @@ from relationship_quest_chat.ports.split_run_repository import (
     StaleGenerationClaim,
     UnknownRun,
 )
+from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 # `PersistedRun.assessor_version`가 읽는 normalized generation role.
 ASSESSOR_ROLE = "assessor"
@@ -135,7 +135,7 @@ _APPEND_TABLES: tuple[tuple[str, sa.Table, Callable[[Mapping], tuple]], ...] = (
     ("objective_events", schema.objective_events, _seq_key),
 )
 
-# 읽기 시 되살릴 컬럼 = `split_serde`가 만드는 행 dict의 키. adapter가 채우는 컬럼
+# 읽기 시 되살릴 컬럼 = `chapter_serde`가 만드는 행 dict의 키. adapter가 채우는 컬럼
 # (`run_id`·`assessor_version`·`client_message_id`·모든 timestamp)은 일부러 뺀다.
 _DIALOGUE_COLUMNS = (
     "turn_no",
@@ -272,7 +272,7 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     raise SplitRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
-class PostgresSplitRunRepository:
+class PostgresChapterRunRepository:
     """PostgreSQL `SplitRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
     def __init__(
@@ -297,7 +297,7 @@ class PostgresSplitRunRepository:
     @classmethod
     def from_environment(
         cls, *, content_source: ContentDefinitionSource | None = None
-    ) -> PostgresSplitRunRepository:
+    ) -> PostgresChapterRunRepository:
         url = os.getenv("RQC_DATABASE_URL")
         if not url:
             raise SplitRepositoryError(
@@ -1795,4 +1795,7 @@ _EMPTY_ROWS = RunRows(
 )
 
 
-__all__ = ["PostgresSplitRunRepository"]
+# One-cycle alias (hex alignment C).
+PostgresSplitRunRepository = PostgresChapterRunRepository
+
+__all__ = ["PostgresChapterRunRepository", "PostgresSplitRunRepository"]

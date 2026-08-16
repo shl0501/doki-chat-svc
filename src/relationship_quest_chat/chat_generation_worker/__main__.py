@@ -12,7 +12,9 @@ from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFacto
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.outbound.vod import vod_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
-from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresChapterRunRepository,
+)
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> int:
     engine = build_postgres_engine(settings, role="runtime")
     content_source = PostgresContentSource(engine)
-    repository = PostgresSplitRunRepository(engine, content_source=content_source)
+    repository = PostgresChapterRunRepository(engine, content_source=content_source)
     pipeline_factory = PipelineFactory(
         EnvRoleClientFactory(content_source), content_source=content_source
     )

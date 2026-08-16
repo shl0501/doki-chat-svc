@@ -36,7 +36,7 @@ from relationship_quest_chat.adapters.storage.postgres.engine import (
     check_database,
 )
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
+    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             finally:
                 engine.dispose()
-        repository = PostgresSplitRunRepository(engine, content_source=content_source)
+        repository = PostgresChapterRunRepository(engine, content_source=content_source)
         # `EnvRoleClientFactory`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PipelineFactory(

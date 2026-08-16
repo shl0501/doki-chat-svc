@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import PocRunStore
-from relationship_quest_chat.ports.split_run_repository import ConcurrentRunUpdate
+from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

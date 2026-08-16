@@ -21,7 +21,7 @@ from relationship_quest_chat.adapters.http.service import (
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.adapters.storage import split_serde
+from relationship_quest_chat.adapters.storage import chapter_serde
 from relationship_quest_chat.application import chapter_runtime, split_generation
 from relationship_quest_chat.application.pipeline import (
     PipelineFactory,
@@ -433,7 +433,7 @@ def _forbid_file_content(monkeypatch) -> None:
         chapter_runtime,
         split_generation,
         split_prompting,
-        split_serde,
+        chapter_serde,
     ):
         if hasattr(module, "load_chapter_assets"):
             monkeypatch.setattr(module, "load_chapter_assets", _boom, raising=True)

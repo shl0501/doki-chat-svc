@@ -56,7 +56,7 @@ def test_check_mode_does_not_construct_repository_or_claim_jobs(monkeypatch) -> 
     )
     monkeypatch.setattr(
         worker_main,
-        "PostgresSplitRunRepository",
+        "PostgresChapterRunRepository",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("health check must not construct or claim from the repository")
         ),

@@ -35,20 +35,20 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpec,
     QuestSpecError,
 )
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRunRepository,
+    PersistedRun,
+    UnknownRun,
+)
 from relationship_quest_chat.ports.content_registry import (
     ContentDefinitionSource,
     ContentSourceError,
-)
-from relationship_quest_chat.ports.split_run_repository import (
-    PersistedRun,
-    SplitRunRepository,
-    UnknownRun,
 )
 
 
 @dataclass
 class AppContext:
-    repository: SplitRunRepository
+    repository: ChapterRunRepository
     pipeline_factory: PipelineFactory
     content_source: ContentDefinitionSource
     runtime: ChapterRuntime
@@ -67,7 +67,7 @@ class RunHandle:
         self._ctx = ctx
 
     @property
-    def _repository(self) -> SplitRunRepository:
+    def _repository(self) -> ChapterRunRepository:
         return self._ctx.repository
 
     @property

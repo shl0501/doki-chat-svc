@@ -31,11 +31,11 @@ from relationship_quest_chat.application.errors import (
     RuntimeUseCaseError,
     SessionCreateFailed,
 )
-from relationship_quest_chat.ports.content_registry import ContentSourceError
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     GenerationInProgress,
 )
+from relationship_quest_chat.ports.content_registry import ContentSourceError
 
 
 class LastEventIdInvalid(ValueError):

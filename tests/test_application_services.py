@@ -4,7 +4,7 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.split_in_memory import (
-    InMemorySplitRunRepository,
+    InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import CharacterNotFound
@@ -26,7 +26,7 @@ def application_services(
     assessment_mode: str = "inline",
 ):
     source = FileContentSource(REPO / "data")
-    repository = InMemorySplitRunRepository(content_source=source)
+    repository = InMemoryChapterRunRepository(content_source=source)
     return assemble_application(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
         content_source=source,

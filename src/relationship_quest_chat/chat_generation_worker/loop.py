@@ -21,9 +21,9 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutput,
     segment_dialogue,
 )
-from relationship_quest_chat.ports.split_run_repository import (
-    SplitRepositoryError,
-    SplitRunRepository,
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
+    ChapterRunRepository,
     StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator, TtsClient
@@ -80,7 +80,7 @@ class GenerationWorker:
 
     def __init__(
         self,
-        repository: SplitRunRepository,
+        repository: ChapterRunRepository,
         *,
         text: TextGenerator,
         tts: TtsClient,
@@ -167,7 +167,7 @@ class GenerationWorker:
         try:
             try:
                 job = await self._generate_and_commit(job, segments, tts_tasks, repo_lock)
-            except SplitRepositoryError:
+            except ChapterRepositoryError:
                 LOGGER.warning("stale generation claim ignored for %s", job.job_id, exc_info=True)
                 return
             except Exception:
@@ -182,7 +182,7 @@ class GenerationWorker:
                         message="Character response generation failed. Please try again.",
                         claim_attempt=job.attempts,
                     )
-                except SplitRepositoryError:
+                except ChapterRepositoryError:
                     LOGGER.warning(
                         "stale generation failure ignored for %s", job.job_id, exc_info=True
                     )
@@ -190,7 +190,7 @@ class GenerationWorker:
 
             try:
                 await self._finish_presentation(job, segments, tts_tasks, repo_lock)
-            except SplitRepositoryError:
+            except ChapterRepositoryError:
                 LOGGER.warning(
                     "stale generation completion ignored for %s", job.job_id, exc_info=True
                 )
@@ -322,7 +322,7 @@ class GenerationWorker:
                     spoken = " ".join(segment.text for segment in segments)
                     attempt = replace(attempt, dialogue=spoken)
                 return attempt
-            except SplitRepositoryError:
+            except ChapterRepositoryError:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 raise
             except Exception:

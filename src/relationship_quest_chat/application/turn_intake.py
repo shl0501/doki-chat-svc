@@ -35,7 +35,7 @@ from relationship_quest_chat.domain.chapter.template_assets import ActivityCandi
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import public_generation_status
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.split_run_repository import SplitRepositoryError
+from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 
 
 class TurnIntake:
@@ -278,7 +278,7 @@ class TurnIntake:
             self._handle._repository.record_assessment(
                 rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
             )
-        except SplitRepositoryError as exc:
+        except ChapterRepositoryError as exc:
             # The dialogue turn is already durable (`commit_turn` above), so this is not
             # a `turnUnchanged: true` failure — and without a marker the assessment would
             # be lost outright. Same recovery as the provider-failure branch: the next

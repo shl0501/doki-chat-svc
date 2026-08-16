@@ -1506,3 +1506,30 @@ def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository)
     persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")
 
     assert persisted.snapshot.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
+
+
+def test_chapter_run_repository_aliases() -> None:
+    from relationship_quest_chat.adapters.storage.chapter_serde import (
+        ChapterSerdeError,
+        SplitSerdeError,
+    )
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresChapterRunRepository,
+        PostgresSplitRunRepository,
+    )
+    from relationship_quest_chat.adapters.storage.split_in_memory import (
+        InMemoryChapterRunRepository,
+        InMemorySplitRunRepository,
+    )
+    from relationship_quest_chat.ports.chapter_run_repository import (
+        ChapterRepositoryError,
+        ChapterRunRepository,
+        SplitRepositoryError,
+        SplitRunRepository,
+    )
+
+    assert SplitRunRepository is ChapterRunRepository
+    assert SplitRepositoryError is ChapterRepositoryError
+    assert InMemorySplitRunRepository is InMemoryChapterRunRepository
+    assert PostgresSplitRunRepository is PostgresChapterRunRepository
+    assert SplitSerdeError is ChapterSerdeError

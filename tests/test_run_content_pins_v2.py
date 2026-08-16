@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
+    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.publish import publish
@@ -28,7 +28,7 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
     try:
         report = publish(data_dir=DATA, engine=pg_engine)
         source = PostgresContentSource(pg_engine)
-        repository = PostgresSplitRunRepository(pg_engine, content_source=source)
+        repository = PostgresChapterRunRepository(pg_engine, content_source=source)
         store = PocRunStore(
             pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
             content_source=source,

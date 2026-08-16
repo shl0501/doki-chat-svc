@@ -17,7 +17,7 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresSplitRunRepository,
+    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.content_cli.publish import publish
@@ -151,7 +151,7 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
         pipeline_factory=PipelineFactory(
             _FixedRoleClientFactory(_never_called_clients()), content_source=source
         ),
-        repository=PostgresSplitRunRepository(engine),
+        repository=PostgresChapterRunRepository(engine),
         content_source=source,
     )
 

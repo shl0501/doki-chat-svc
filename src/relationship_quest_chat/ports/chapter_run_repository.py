@@ -1,0 +1,285 @@
+"""Persistence port for split chapter runs (spec §5/§6).
+
+Transaction boundaries mirror spec §6: each method is one atomic unit.
+Adapters own the mapping; domain objects never learn about rows.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+
+from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    TextSegment,
+    TurnOutput,
+    TurnOutputEvent,
+)
+
+
+class ChapterRepositoryError(RuntimeError):
+    """Base class for persistence failures."""
+
+
+class StaleGenerationClaim(ChapterRepositoryError):
+    """A generation worker's lease or fencing token is no longer current."""
+
+
+class UnknownRun(ChapterRepositoryError):
+    """run_id does not exist (or is not owned by the requesting user)."""
+
+
+class ConcurrentRunUpdate(ChapterRepositoryError):
+    """chapter_runs.state_version or aggregate.assessed_through_turn CAS failed."""
+
+
+class ConflictingAssessment(ChapterRepositoryError):
+    """Same (run_id, turn_no, assessor_version) with a different payload."""
+
+
+class OpenRunExists(ChapterRepositoryError):
+    """The quest session already has an ACTIVE/RESOLVING run (partial unique index)."""
+
+
+class ActivePlaythroughExists(ChapterRepositoryError):
+    """The user already has an ACTIVE playthrough for this character."""
+
+
+class GenerationInProgress(ChapterRepositoryError):
+    """A different client message already has active generation work for this run."""
+
+
+@dataclass(frozen=True, slots=True)
+class NewRun:
+    run_id: str
+    user_id: str
+    quest_session_id: str
+    new_quest_session: bool  # True → quest_sessions row도 INSERT
+    character_id: str
+    chapter_id: str
+    meeting_context: str | None
+    carryover_from_run_id: str | None
+    persona_revision: str
+    prompt_versions: Mapping[str, Mapping[str, str]]  # role → {"version": ..., "hash": ...}
+    model_configs: Mapping[str, str]  # role → model config id
+    # §9.3: 이 run이 해석해 고정한 콘텐츠 revision. 키는 "quest" |
+    # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
+    # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
+    # Normalized pin contract. v1 is the legacy JSONB-only representation; v2 is
+    # fail-closed and dual-written into run_content_pins/run_generation_pins by PG.
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class PersistedRun:
+    run_id: str
+    user_id: str
+    quest_session_id: str
+    character_id: str
+    chapter_id: str
+    meeting_context: str | None
+    carryover_from_run_id: str | None
+    state_version: int  # chapter_runs 낙관 잠금 카운터
+    # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
+    assessor_version: str
+    snapshot: ChapterSnapshot
+    content_revisions: Mapping[str, str] = field(default_factory=dict)
+    content_pin_version: int = 1
+    content_release_id: str | None = None
+    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentJob:
+    run_id: str
+    turn_no: int
+    attempts: int
+
+
+@dataclass(frozen=True, slots=True)
+class PlaythroughSummary:
+    playthrough_id: str
+    character_id: str
+    content_release_id: str | None
+    status: str
+    created_at: datetime
+    last_activity_at: datetime
+    run_count: int
+    latest_run_id: str | None
+    latest_chapter_id: str | None
+    completed_at: datetime | None = None
+
+
+class ChapterRunRepository(Protocol):
+    """분할 런타임의 영속 포트.
+
+    **쓰기 분할**: 두 경로는 잠금이 다르므로(assessment는 aggregate CAS, 전이는
+    state_version CAS) 서로의 컬럼을 쓰면 어느 CAS도 그것을 막지 못한다. 그래서 소유
+    컬럼을 나눈다 — `record_assessment`는 assessment 커서 상태만 쓴다(`turn_assessments`
+    행, 이벤트 행, 자기 CAS 아래의 aggregate 행, `chapter_runs.assessed_through_turn`).
+    status·current_turn_no·state_version은 건드리지 않는다. 전이 메서드(`commit_turn`/
+    `begin_final`/`record_settlement`/`record_completion`)는 그 반대다 — aggregate 행을
+    쓰지 않고, run 필드는 state_version CAS 아래에서 status·current_turn_no만 쓴다.
+    `assessed_through_turn`은 언제나 `record_assessment`만 전진시킨다.
+    """
+
+    # --- 생성·조회 ---
+    def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
+    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
+    def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
+    def list_playthroughs(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        before: tuple[datetime, str] | None = None,
+    ) -> tuple[PlaythroughSummary, ...]: ...
+    def list_playthrough_runs(
+        self, *, playthrough_id: str, user_id: str
+    ) -> tuple[PersistedRun, ...]: ...
+    def find_active_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
+    def find_latest_completed_playthrough(
+        self, *, user_id: str, character_id: str
+    ) -> PlaythroughSummary | None: ...
+    def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
+
+    # --- asynchronous turn output generation ---
+    def enqueue_generation(
+        self, run_id: str, client_message_id: str, user_text: str
+    ) -> GenerationJob: ...
+    def generation_job_for_run(self, run_id: str) -> GenerationJob | None: ...
+    def claim_generation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[GenerationJob, ...]: ...
+    def renew_generation_lease(
+        self, job_id: str, *, claim_attempt: int, lease_seconds: float
+    ) -> GenerationJob: ...
+    def complete_generation(
+        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
+    ) -> TurnOutputEvent: ...
+    def project_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationJob: ...
+    def fail_generation(
+        self,
+        job_id: str,
+        *,
+        error_code: str,
+        retryable: bool,
+        message: str,
+        claim_attempt: int,
+    ) -> TurnOutputEvent: ...
+    def recover_expired_generation_leases(self) -> int: ...
+    def append_generation_event(
+        self,
+        job_id: str,
+        event_type: str,
+        payload: Mapping[str, object],
+        *,
+        claim_attempt: int,
+    ) -> TurnOutputEvent: ...
+    def generation_events_after(
+        self, run_id: str, *, after_event_id: int
+    ) -> tuple[TurnOutputEvent, ...]: ...
+
+    # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
+    def commit_turn(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        client_message_id: str | None,
+        enqueue_assessment: bool,
+    ) -> int: ...
+    def record_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> None: ...
+    def begin_final(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> int: ...
+    def record_settlement(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> int: ...
+    # 종단 턴의 `dialogue_turns` 행은 완료 차분이 쓰므로, 그 행의 멱등 키도 여기서 받는다
+    # (`commit_turn`은 일반 턴 전용) — 재전송된 proposal이 저장된 정산 결과를 되받는 근거.
+    def record_completion(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        client_message_id: str | None = None,
+        complete_playthrough: bool = False,
+    ) -> int: ...
+
+    # --- assessment jobs (outbox) ---
+    def claim_assessment_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[AssessmentJob, ...]: ...
+    def complete_assessment_job(self, run_id: str, turn_no: int) -> None: ...
+    def fail_assessment_job(
+        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+    ) -> None: ...
+    def recover_expired_leases(self) -> int: ...
+    # (PENDING 건수, FAILED 건수, 최고 대기 초 | None). FAILED를 함께 돌려주는 이유는
+    # 그 잡이 자기 run의 커서를 영원히 세워 두기 때문이다 — PENDING만 세면 좌초한 run이
+    # 적체 0으로 보이고 운영자에게 아무 신호도 남지 않는다(§6.1).
+    def pending_assessment_stats(self) -> tuple[int, int, float | None]: ...
+
+
+# One-cycle aliases (hex alignment C). New code imports the Chapter* names.
+SplitRepositoryError = ChapterRepositoryError
+SplitRunRepository = ChapterRunRepository
+
+__all__ = [
+    "ActivePlaythroughExists",
+    "AssessmentJob",
+    "ChapterRepositoryError",
+    "ChapterRunRepository",
+    "ConcurrentRunUpdate",
+    "ConflictingAssessment",
+    "GenerationInProgress",
+    "NewRun",
+    "OpenRunExists",
+    "PersistedRun",
+    "PlaythroughSummary",
+    "SplitRepositoryError",
+    "SplitRunRepository",
+    "StaleGenerationClaim",
+    "UnknownRun",
+]
