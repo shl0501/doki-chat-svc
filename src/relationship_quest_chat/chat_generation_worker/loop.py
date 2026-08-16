@@ -26,7 +26,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator, TtsClient
+from relationship_quest_chat.ports.turn_output import (
+    MediaClient,
+    TextGenerator,
+    TtsClient,
+    TtsUtterance,
+)
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
 
@@ -460,9 +465,26 @@ class GenerationWorker:
             return
         seq = len(segments)
         segments.append(accepted)
+        previous = tts_tasks.get(seq - 1)
         tts_tasks[seq] = asyncio.create_task(
-            asyncio.to_thread(self._synthesize_or_fallback, job, accepted, repo_lock)
+            self._speak_in_order(job, accepted, seq, previous, repo_lock)
         )
+
+    async def _speak_in_order(
+        self,
+        job: GenerationJob,
+        segment: TextSegment,
+        seq: int,
+        previous: asyncio.Task[str | None] | None,
+        repo_lock: threading.Lock,
+    ) -> str | None:
+        """Voice-channel playback order is request arrival order, so seq n is
+        sent only after seq n-1 settled (accepted or gave up). No channel → no call."""
+        if job.tts_client_id is None:
+            return None
+        if previous is not None:
+            await asyncio.wait({previous})
+        return await asyncio.to_thread(self._speak_or_fallback, job, segment, seq, repo_lock)
 
     async def _repo(self, repo_lock: threading.Lock, operation: Callable, *args, **kwargs):
         """One in-flight repository call per job so the K+2 pool formula holds."""
@@ -478,17 +500,32 @@ class GenerationWorker:
         with repo_lock:
             return operation(*args, **kwargs)
 
-    def _synthesize_or_fallback(
-        self, job: GenerationJob, segment: TextSegment, repo_lock: threading.Lock
+    def _speak_or_fallback(
+        self,
+        job: GenerationJob,
+        segment: TextSegment,
+        seq: int,
+        repo_lock: threading.Lock,
     ) -> str | None:
+        assert job.tts_client_id is not None
+        utterance = TtsUtterance.build(
+            client_id=job.tts_client_id,
+            run_id=job.run_id,
+            turn_ref=str(job.turn_no),
+            seq=seq,
+            segment_id=segment.segment_id,
+            text=segment.text,
+        )
         try:
             return self._retry(
                 job,
-                lambda: self._tts.synthesize(segment.segment_id, segment.text).audio_ref,
+                lambda: self._tts.speak(utterance).audio_ref,
                 repo_lock,
             )
         except Exception:
-            LOGGER.exception("TTS failed for segment %s; using text fallback", segment.segment_id)
+            LOGGER.exception(
+                "TTS dispatch failed for segment %s; using text fallback", segment.segment_id
+            )
             return None
 
     def _normalize_segments(self, segments: tuple[TextSegment, ...]) -> tuple[TextSegment, ...]:

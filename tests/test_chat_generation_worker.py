@@ -23,13 +23,18 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from relationship_quest_chat.domain.turn_output import GenerationJob, GenerationStatus, TextSegment
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    GenerationStatus,
+    TextSegment,
+    tts_idempotency_key,
+)
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VideoResult
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
 from tests.test_split_run_repository_contract import _created, _new_run
 from tests.test_split_serde import _start
@@ -161,10 +166,12 @@ class FakeText:
 class FakeTts:
     prefix: str
     calls: list[tuple[str, str]] = field(default_factory=list)
+    utterances: list[TtsUtterance] = field(default_factory=list)
 
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
-        self.calls.append((segment_id, text))
-        return AudioResult(f"{self.prefix}/{segment_id}")
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        self.calls.append((utterance.segment_id, utterance.text))
+        self.utterances.append(utterance)
+        return AudioResult(f"{self.prefix}/{utterance.segment_id}")
 
 
 @dataclass
@@ -201,7 +208,7 @@ class FailingMedia:
 
 
 class FailingTts:
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
         raise RuntimeError("tts unavailable")
 
 
@@ -289,17 +296,23 @@ class StaleHeartbeatRepository:
         raise StaleGenerationClaim("stale generation claim: job_1")
 
 
-def _repository_with_job() -> InMemoryChapterRunRepository:
-    return _repository_with_jobs("run_1")
+def _repository_with_job(
+    *, tts_client_id: str | None = "client-test"
+) -> InMemoryChapterRunRepository:
+    return _repository_with_jobs("run_1", tts_client_id=tts_client_id)
 
 
-def _repository_with_jobs(*run_ids: str) -> InMemoryChapterRunRepository:
+def _repository_with_jobs(
+    *run_ids: str, tts_client_id: str | None = "client-test"
+) -> InMemoryChapterRunRepository:
     repository = InMemoryChapterRunRepository(
         content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data")
     )
     for run_id in run_ids:
         _created(repository, run_id, user_id=f"user_{run_id}")
-        repository.enqueue_generation(run_id, f"message_{run_id}", "안녕")
+        repository.enqueue_generation(
+            run_id, f"message_{run_id}", "안녕", tts_client_id=tts_client_id
+        )
     return repository
 
 
@@ -320,10 +333,10 @@ def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> N
             return (first, second)
 
     class FirstSentenceTts:
-        def synthesize(self, segment_id: str, text: str) -> AudioResult:
-            if segment_id == "segment-0":
+        def speak(self, utterance: TtsUtterance) -> AudioResult:
+            if utterance.segment_id == "segment-0":
                 first_tts.set()
-            return AudioResult(f"audio/{segment_id}")
+            return AudioResult(f"audio/{utterance.segment_id}")
 
     GenerationWorker(
         repository,
@@ -352,9 +365,9 @@ def test_worker_starts_media_with_full_text_without_waiting_for_tts() -> None:
     media_text: list[str] = []
 
     class SlowTts:
-        def synthesize(self, segment_id: str, text: str) -> AudioResult:
+        def speak(self, utterance: TtsUtterance) -> AudioResult:
             assert release.wait(timeout=2)
-            return AudioResult(f"audio/{segment_id}")
+            return AudioResult(f"audio/{utterance.segment_id}")
 
     class ImmediateMedia:
         def render_turn(
@@ -1091,3 +1104,122 @@ def test_worker_commits_validated_dialogue_not_a_streamed_repair_prefix() -> Non
     assert [
         event.payload["text"] for event in events if event.event_type == "sentence"
     ] == ["검증된 대사예요."]
+
+
+def test_worker_dispatches_tts_in_sentence_order() -> None:
+    """Catch sentence 2 reaching tts-svc before sentence 1 — the gateway queue is
+    FIFO, so request order is playback order."""
+    repository = _repository_with_job()
+    events: list[tuple[str, int]] = []
+    second_started = threading.Event()
+
+    class OrderProbe:
+        def speak(self, utterance: TtsUtterance) -> AudioResult:
+            events.append(("start", utterance.seq))
+            if utterance.seq == 0:
+                # Concurrent dispatch would start seq 1 while seq 0 is still open.
+                second_started.wait(timeout=0.3)
+            else:
+                second_started.set()
+            events.append(("end", utterance.seq))
+            return AudioResult(f"tts:{utterance.idempotency_key}")
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=OrderProbe(),
+        media=FakeMedia("video/1"),
+    ).run_once()
+
+    assert events == [("start", 0), ("end", 0), ("start", 1), ("end", 1)]
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert all(ref.startswith("tts:rqc:run_1:1:") for ref in ready.payload["audioRefs"])
+
+
+def test_worker_builds_utterances_with_channel_turn_and_seq() -> None:
+    repository = _repository_with_job(tts_client_id="cl_ab12cd")
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts, media=FakeMedia("video/1")
+    ).run_once()
+
+    assert [(u.client_id, u.run_id, u.turn_ref, u.seq) for u in tts.utterances] == [
+        ("cl_ab12cd", "run_1", "1", 0),
+        ("cl_ab12cd", "run_1", "1", 1),
+    ]
+    assert tts.utterances[0].idempotency_key == tts_idempotency_key("run_1", "1", 0, "첫 문장.")
+
+
+def test_worker_skips_tts_when_the_message_carried_no_channel_id() -> None:
+    """Catch a call to tts-svc with no channel to speak on, or a turn that fails
+    because it had none."""
+    repository = _repository_with_job(tts_client_id=None)
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts, media=FakeMedia("video/1")
+    ).run_once()
+
+    assert tts.calls == []
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    ready = events[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (None, None)
+    audio_events = [event for event in events if event.event_type == "audio"]
+    assert [event.payload["audioRef"] for event in audio_events] == [None, None]
+
+
+def test_reclaimed_committed_job_resends_the_same_idempotency_keys() -> None:
+    """Catch a resend after a crash that mints new keys (double speech) — the key
+    must depend on (run, turn, seq, text) only, never on the claim attempt."""
+    repository = _repository_with_job(tts_client_id="cl_1")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
+    )
+    repository.project_generation_text(
+        claimed.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("segment-0", "정식 대사."),),
+    )
+    time.sleep(0.01)
+    assert repository.recover_expired_generation_leases() == 1
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository, text=CountingText(("다시 생성되면 안 됨",)), tts=tts, media=FakeMedia("video/1")
+    ).run_once()
+
+    assert [u.idempotency_key for u in tts.utterances] == [
+        tts_idempotency_key("run_1", "1", 0, "정식 대사.")
+    ]
+    assert tts.utterances[0].seq == 0
+
+
+def test_repaired_sentence_gets_a_different_key_than_the_discarded_prefix() -> None:
+    """Catch the repaired line being deduped away because it shares (turn, seq)
+    with the streamed prefix that guard/repair threw out."""
+
+    class RepairThenReplace:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if on_sentence is not None:
+                on_sentence(TextSegment("s0", "가드에 걸린 접두."))
+            return (TextSegment("s0", "검증된 대사예요."),)
+
+    repository = _repository_with_job(tts_client_id="cl_1")
+    tts = FakeTts("audio")
+    GenerationWorker(
+        repository, text=RepairThenReplace(), tts=tts, media=FakeMedia("video/1")
+    ).run_once()
+
+    keys = [u.idempotency_key for u in tts.utterances]
+    assert len(keys) == 2
+    assert keys[0] != keys[1]
+    assert keys[0] == tts_idempotency_key("run_1", "1", 0, "가드에 걸린 접두.")
+    assert keys[1] == tts_idempotency_key("run_1", "1", 0, "검증된 대사예요.")
