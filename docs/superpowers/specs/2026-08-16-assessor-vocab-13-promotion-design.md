@@ -36,7 +36,7 @@
 
 - `application/pipeline.py`의 `PipelineFactory`는 `SplitModelPipeline`에 validator를
   주지 않아 기본 `TurnAssessmentValidator()`(v1)가 쓰인다.
-- `SplitChapterRuntime()`(API `assembly.py`, `chat_worker/loop.py`,
+- `SplitChapterRuntime()`(API `assembly.py`, `assessment_worker/loop.py`,
   `chat_generation_worker`)은 기본 `RelationshipEngine`(v1)을 쓴다.
 - v3 어휘 end-to-end 배선은 평가 CLI(`_resolve_assessor_vocabulary`)에만 있다.
 - `EvidenceLedger.append`는 규칙 버전 혼합을 거절한다. 프로세스 전역으로 v2를 켜면
@@ -89,7 +89,8 @@
    생성자 기본 엔진(기존 동작·기존 테스트 유지). `_project_contiguous`가 엔진을 인자로
    받는다.
 5. 호출부가 `pipeline.relationship_rules`를 넘긴다: `application/turn_intake.py`
-   (인라인 평가·barrier 재시도 2곳), `chat_worker/loop.py`(1곳). 파이프라인은 run pin
+   (인라인 평가·barrier 재시도 2곳), `assessment_worker/loop.py`(1곳; `chat_worker/`는
+   재수출 별칭). 파이프라인은 run pin
    번들로 만들어지므로 validator와 엔진이 항상 같은 규칙표다. 레거시 결합형
    `application/replay.py`(`replay_core_chapter`)는 평가 전용이라 건드리지 않는다.
 
@@ -149,11 +150,12 @@ publish는 카탈로그와 **이후 새 run**만 바꾼다(기존 원칙, `READM
 
 ## 4. 병행 작업과의 순서
 
-hex 정렬 페이즈 B~E(`docs/superpowers/plans/2026-08-15-hexagonal-package-alignment-*.md`)가
-`chat_worker/`→`assessment_worker/`, `split_runtime.py`→`chapter_runtime.py`,
-`SplitModelPipeline`→`ChapterModelPipeline` 등 **같은 파일**을 이름 바꾼다. 이 승격은
-현재 HEAD(`d3a337c`, 페이즈 A 완료) 위에서 먼저 끝내고 병합한다. 페이즈 B~E는 별칭을
-남기므로 순서가 뒤집혀도 충돌은 이름 수준이다 — 그래도 동시에 같은 파일을 만지지 않는다.
+hex 정렬 페이즈 B(`33c4f7b`~`3304d4d`: `chat_worker/`→`assessment_worker/`,
+`PocRunStore`→`RunStore`, `adapters/internal`→`outbound`)는 이 스펙 커밋 직후 main에
+들어왔다. 남은 페이즈 C~E(`split_runtime.py`→`chapter_runtime.py`,
+`SplitModelPipeline`→`ChapterModelPipeline` 등)는 이 승격이 만지는 **같은 파일**을 이름
+바꾼다. 이 승격은 `3304d4d` 위에서 실행하며, C와 같은 파일을 동시에 만지지 않는다 —
+C가 먼저 들어오면 별칭이 남으므로 새 이름으로 바꿔 읽기만 하면 된다.
 
 ## 5. 범위 밖 / 하지 않는 것
 
