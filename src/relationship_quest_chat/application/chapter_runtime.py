@@ -410,11 +410,6 @@ def _default_activity_candidate(
     raise ChapterRuntimeViolation("chapter assets have no default activity candidate")
 
 
-# One-cycle aliases (hex alignment C). New code imports the Chapter* names.
-SplitChapterRuntime = ChapterRuntime
-SplitRuntimeViolation = ChapterRuntimeViolation
-SplitChapterSnapshot = ChapterSnapshot
-
 __all__ = [
     "AssessmentSubmission",
     "BEAT_VARIANT_DEFAULT_PICK",
@@ -426,7 +421,4 @@ __all__ = [
     "DialogueTurn",
     "FinalProposal",
     "SPLIT_RUNTIME_CONTRACT_VERSION",
-    "SplitChapterRuntime",
-    "SplitChapterSnapshot",
-    "SplitRuntimeViolation",
 ]

@@ -164,9 +164,6 @@ def initial_snapshot(
     )
 
 
-# One-cycle alias (hex alignment C). New code imports `ChapterSnapshot`.
-SplitChapterSnapshot = ChapterSnapshot
-
 __all__ = [
     "AssessmentSubmission",
     "BeatResolution",
@@ -174,6 +171,5 @@ __all__ = [
     "ChapterSnapshotError",
     "DialogueTurn",
     "FinalProposal",
-    "SplitChapterSnapshot",
     "initial_snapshot",
 ]

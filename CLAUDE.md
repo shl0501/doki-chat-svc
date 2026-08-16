@@ -213,9 +213,8 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/application/chapter_runtime.py`
   - 대사 선커밋, out-of-order assessment, ordered projector, barrier, completion.
     `ChapterRuntime`만 소유하고 스냅샷 타입은 domain에서 re-export한다.
-    구 `split_runtime.py`·`SplitChapterRuntime`은 한 주기 별칭(hex 정렬 Phase C, 2026-08-16)
 - `src/relationship_quest_chat/domain/chapter/snapshot.py`
-  - `ChapterSnapshot`(별칭 `SplitChapterSnapshot`)·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
+  - `ChapterSnapshot`·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
     `BeatResolution` 값 객체와 빈 스냅샷 조립 `initial_snapshot()`(hex 정렬 Phase A,
     2026-08-16). 포트·storage adapter는 application이 아니라 이 모듈을 본다
 - `src/relationship_quest_chat/application/chapter_generation.py`(구 `split_generation.py`는 별칭)
