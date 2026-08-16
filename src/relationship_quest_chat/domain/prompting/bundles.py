@@ -25,6 +25,13 @@ _ASSESSMENT_FIELDS = _ROLE_FIELDS | frozenset({"relationshipRuleSetVersion"})
 _FINAL_FIELDS = _ROLE_FIELDS | frozenset({"responseFocus", "responseContexts"})
 _COMPILER_FIELDS = frozenset({"writerRegister", "assessorVocabulary"})
 
+# 어휘 라벨과 규칙표 이름은 숫자가 어긋난다(`_r5_assessor_contract` docstring이 정본):
+# "v2" = 8코드 rule-set v1, "v3" = 13코드 rule-set v2. 이 표가 두 필드를 묶는 유일한 곳이다.
+RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY: dict[str, str] = {
+    "v2": "relationship-rules-v1",
+    "v3": "relationship-rules-v2",
+}
+
 
 class SplitPromptBundleError(ValueError):
     """An authored split prompt bundle violates its schema."""
@@ -87,16 +94,26 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     _exact(compiler, _COMPILER_FIELDS, "compilerOptions")
     response_contexts = _text_map(final["responseContexts"], "finalDialogue.responseContexts")
     beat_instructions = _text_map(payload["beatInstructions"], "beatInstructions")
+    assessor_vocabulary = _choice(
+        compiler["assessorVocabulary"], "compilerOptions.assessorVocabulary", {"v2", "v3"}
+    )
+    rule_set_version = _text(
+        assessment["relationshipRuleSetVersion"], "assessment.relationshipRuleSetVersion"
+    )
+    expected_rule_set = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY[assessor_vocabulary]
+    if rule_set_version != expected_rule_set:
+        raise SplitPromptBundleError(
+            f"assessment.relationshipRuleSetVersion {rule_set_version!r} does not pair with "
+            f"compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
+            f"(expected {expected_rule_set!r})"
+        )
     return SplitPromptBundle(
         schema_version=SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION,
         revision=revision,
         dialogue=_role(dialogue, "dialogue"),
         assessment=AssessmentPromptDefinition(
             **_role_kwargs(assessment, "assessment"),
-            relationship_rule_set_version=_text(
-                assessment["relationshipRuleSetVersion"],
-                "assessment.relationshipRuleSetVersion",
-            ),
+            relationship_rule_set_version=rule_set_version,
         ),
         final_dialogue=FinalPromptDefinition(
             **_role_kwargs(final, "finalDialogue"),
@@ -107,11 +124,7 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         writer_register=_choice(
             compiler["writerRegister"], "compilerOptions.writerRegister", {"v1", "v2"}
         ),
-        assessor_vocabulary=_choice(
-            compiler["assessorVocabulary"],
-            "compilerOptions.assessorVocabulary",
-            {"v2", "v3"},
-        ),
+        assessor_vocabulary=assessor_vocabulary,
         source_digest=_text(digest, "digest"),
     )
 
@@ -175,6 +188,7 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
 
 
 __all__ = [
+    "RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION",
     "AssessmentPromptDefinition",
     "FinalPromptDefinition",
