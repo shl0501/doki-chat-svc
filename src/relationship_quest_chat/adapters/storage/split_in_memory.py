@@ -1183,7 +1183,4 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     raise ChapterRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
-# One-cycle alias (hex alignment C).
-InMemorySplitRunRepository = InMemoryChapterRunRepository
-
-__all__ = ["InMemoryChapterRunRepository", "InMemorySplitRunRepository"]
+__all__ = ["InMemoryChapterRunRepository"]

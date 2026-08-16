@@ -904,16 +904,12 @@ def _completion_events(
     return ()
 
 
-# One-cycle alias (hex alignment C).
-SplitSerdeError = ChapterSerdeError
-
 __all__ = [
     "NO_ACT",
     "ROUTE_FINAL",
     "ROUTE_NORMAL",
     "ChapterSerdeError",
     "RunRows",
-    "SplitSerdeError",
     "snapshot_from_rows",
     "snapshot_to_rows",
     "turn_assessment_from_payload",

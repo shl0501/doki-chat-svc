@@ -270,13 +270,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     서빙 `adapters/llm`의 `langfuse_tracing` 플래그는 provider 옵션이라 그대로다
 - `data/evaluation/core-first-date-golden-v0.2.0/`
   - 챕터 2 Golden 현행(r4 pin, hold_08·hold_10 envelope 보강). v0.1.0은 불변 보존
-- `src/relationship_quest_chat/ports/chapter_run_repository.py`(구 `split_run_repository.py`는 별칭)
+- `src/relationship_quest_chat/ports/chapter_run_repository.py`
   - `ChapterRunRepository` 포트와 DTO·에러. **쓰기 분할** 규약(전이 메서드는 state_version CAS
     아래 status·current_turn_no만, `record_assessment`는 aggregate CAS 아래 커서만)이 여기 있다
-- `src/relationship_quest_chat/adapters/storage/chapter_serde.py`(구 `split_serde.py`는 별칭)
+- `src/relationship_quest_chat/adapters/storage/chapter_serde.py`
   - `ChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
 - `src/relationship_quest_chat/adapters/storage/split_in_memory.py`
-  - `InMemoryChapterRunRepository`(별칭 `InMemorySplitRunRepository`) — 직렬형 행으로
+  - `InMemoryChapterRunRepository` — 직렬형 행으로
     저장하는 기본 adapter, 도커 없는 기본 스위트가 serde를 관통한다. 레거시
     `in_memory.py`는 Phase D에서 `legacy/`로 옮겨져 자리가 비었다(파일명 승격은 다음 사이클)
 - `src/relationship_quest_chat/legacy/` (hex 정렬 Phase D, 2026-08-16)

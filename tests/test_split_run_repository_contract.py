@@ -25,13 +25,13 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.ports.split_run_repository import (
+from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
+    ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     NewRun,
     OpenRunExists,
-    SplitRepositoryError,
     UnknownRun,
 )
 from tests.conftest import impact
@@ -138,14 +138,14 @@ class _ReleaseBoundRepository:
 def postgres_contract_repository(engine):
     from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
     from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresSplitRunRepository,
+        PostgresChapterRunRepository,
     )
     from relationship_quest_chat.content_cli.publish import publish
 
     report = publish(data_dir=DATA, engine=engine)
     source = PostgresContentSource(engine)
     return _ReleaseBoundRepository(
-        PostgresSplitRunRepository(engine, content_source=source),
+        PostgresChapterRunRepository(engine, content_source=source),
         report.release_id,
         source,
     )
@@ -160,12 +160,12 @@ def postgres_contract_repository(engine):
 def repository(request):
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.split_in_memory import (
-            InMemorySplitRunRepository,
+            InMemoryChapterRunRepository,
         )
 
         source = FileContentSource(DATA)
         return _ReleaseBoundRepository(
-            InMemorySplitRunRepository(content_source=source),
+            InMemoryChapterRunRepository(content_source=source),
             "memory-contract-release",
             source,
         )
@@ -522,7 +522,7 @@ def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> Non
 
 def test_a_run_cannot_join_a_quest_session_that_does_not_exist(repository) -> None:
     _, snapshot = _start("run_nosess0001", "FIRST_MEETING_CAFE")
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         repository.create_run(
             _new_run(
                 "run_nosess0001",
@@ -536,7 +536,7 @@ def test_a_run_cannot_join_a_quest_session_that_does_not_exist(repository) -> No
 def test_duplicate_run_ids_are_rejected(repository) -> None:
     _created(repository, "run_dupe00001")
     _, other = _start("run_dupe00001", "FIRST_MEETING_CAFE")
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         repository.create_run(
             _new_run("run_dupe00001", quest_session_id="quest_other01"),
             initial_snapshot=other,
@@ -1154,7 +1154,7 @@ def test_reusing_a_client_message_id_for_another_turn_is_rejected(repository) ->
     after = runtime.commit_dialogue(
         snapshot, user_message="또 왔어요.", character_dialogue="또 오셨네요."
     )
-    with pytest.raises(SplitRepositoryError):
+    with pytest.raises(ChapterRepositoryError):
         repository.commit_turn(
             run_id,
             expected_state_version=version,
@@ -1367,10 +1367,10 @@ def test_legacy_content_revisions_pin_round_trips_in_memory() -> None:
     돌아와야 pointer를 옮겨도 진행 중 run이 흔들리지 않는다."""
 
     from relationship_quest_chat.adapters.storage.split_in_memory import (
-        InMemorySplitRunRepository,
+        InMemoryChapterRunRepository,
     )
 
-    repository = InMemorySplitRunRepository(content_source=FileContentSource(DATA))
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(DATA))
     pins = {
         "quest": "han-seoyun-quest-v1",
         "relationship_profile": "han-seoyun-first-meeting-r1",
@@ -1394,10 +1394,10 @@ def test_legacy_runs_created_without_pins_read_back_empty_in_memory() -> None:
     매핑으로 돌아온다. pointer 폴백은 이 값이 비었을 때 서비스가 고른다."""
 
     from relationship_quest_chat.adapters.storage.split_in_memory import (
-        InMemorySplitRunRepository,
+        InMemoryChapterRunRepository,
     )
 
-    repository = InMemorySplitRunRepository(content_source=FileContentSource(DATA))
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(DATA))
     runtime, snapshot = _start("run_unpinned", "FIRST_MEETING_CAFE")
     repository.create_run(_new_run("run_unpinned", legacy=True), initial_snapshot=snapshot)
 
@@ -1450,16 +1450,16 @@ def content_repository(request, tmp_path):
     source = _PinnedAssetSource(Path(__file__).resolve().parents[1] / "data")
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.split_in_memory import (
-            InMemorySplitRunRepository,
+            InMemoryChapterRunRepository,
         )
 
-        return InMemorySplitRunRepository(content_source=source), source
+        return InMemoryChapterRunRepository(content_source=source), source
     engine = request.getfixturevalue("pg_clean")
     from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresSplitRunRepository,
+        PostgresChapterRunRepository,
     )
 
-    return PostgresSplitRunRepository(engine, content_source=source), source
+    return PostgresChapterRunRepository(engine, content_source=source), source
 
 
 @pytest.mark.parametrize(
@@ -1508,28 +1508,24 @@ def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository)
     assert persisted.snapshot.assets == load_chapter_assets("FIRST_DATE_MUSICAL")
 
 
-def test_chapter_run_repository_aliases() -> None:
-    from relationship_quest_chat.adapters.storage.chapter_serde import (
-        ChapterSerdeError,
-        SplitSerdeError,
-    )
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresChapterRunRepository,
-        PostgresSplitRunRepository,
-    )
-    from relationship_quest_chat.adapters.storage.split_in_memory import (
-        InMemoryChapterRunRepository,
-        InMemorySplitRunRepository,
-    )
-    from relationship_quest_chat.ports.chapter_run_repository import (
-        ChapterRepositoryError,
-        ChapterRunRepository,
-        SplitRepositoryError,
-        SplitRunRepository,
-    )
+def test_split_repository_aliases_are_gone() -> None:
+    import importlib.util
 
-    assert SplitRunRepository is ChapterRunRepository
-    assert SplitRepositoryError is ChapterRepositoryError
-    assert InMemorySplitRunRepository is InMemoryChapterRunRepository
-    assert PostgresSplitRunRepository is PostgresChapterRunRepository
-    assert SplitSerdeError is ChapterSerdeError
+    from relationship_quest_chat.adapters.storage import chapter_serde, split_in_memory
+    from relationship_quest_chat.adapters.storage.postgres import repository
+    from relationship_quest_chat.ports import chapter_run_repository
+
+    for module_name in (
+        "relationship_quest_chat.ports.split_run_repository",
+        "relationship_quest_chat.adapters.storage.split_serde",
+    ):
+        assert importlib.util.find_spec(module_name) is None, module_name
+    for module, name in (
+        (chapter_run_repository, "SplitRunRepository"),
+        (chapter_run_repository, "SplitRepositoryError"),
+        (chapter_serde, "SplitSerdeError"),
+        (split_in_memory, "InMemorySplitRunRepository"),
+        (repository, "PostgresSplitRunRepository"),
+    ):
+        assert not hasattr(module, name), name
+        assert name not in module.__all__, name

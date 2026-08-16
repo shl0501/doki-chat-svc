@@ -262,10 +262,6 @@ class ChapterRunRepository(Protocol):
     def pending_assessment_stats(self) -> tuple[int, int, float | None]: ...
 
 
-# One-cycle aliases (hex alignment C). New code imports the Chapter* names.
-SplitRepositoryError = ChapterRepositoryError
-SplitRunRepository = ChapterRunRepository
-
 __all__ = [
     "ActivePlaythroughExists",
     "AssessmentJob",
@@ -278,8 +274,6 @@ __all__ = [
     "OpenRunExists",
     "PersistedRun",
     "PlaythroughSummary",
-    "SplitRepositoryError",
-    "SplitRunRepository",
     "StaleGenerationClaim",
     "UnknownRun",
 ]

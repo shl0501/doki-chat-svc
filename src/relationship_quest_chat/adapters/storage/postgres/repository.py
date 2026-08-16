@@ -1797,7 +1797,4 @@ _EMPTY_ROWS = RunRows(
 )
 
 
-# One-cycle alias (hex alignment C).
-PostgresSplitRunRepository = PostgresChapterRunRepository
-
-__all__ = ["PostgresChapterRunRepository", "PostgresSplitRunRepository"]
+__all__ = ["PostgresChapterRunRepository"]
