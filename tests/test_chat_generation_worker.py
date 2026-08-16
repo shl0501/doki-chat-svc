@@ -212,6 +212,17 @@ class FailingTts:
         raise RuntimeError("tts unavailable")
 
 
+@dataclass
+class CountingFailingTts:
+    """`FailingTts` that records how many dispatches the worker actually made."""
+
+    calls: int = 0
+
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        self.calls += 1
+        raise RuntimeError("tts unavailable")
+
+
 class FailingText:
     def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
         raise RuntimeError("text unavailable")
@@ -465,6 +476,27 @@ def test_worker_keeps_text_output_when_tts_fails() -> None:
     assert ready.payload["audioRefs"] == (None,)
     assert ready.payload["videoRef"] == "video/1"
     assert media.calls == [("run_1", 1, "preset/cafe", "첫 문장.")]
+
+
+def test_worker_sends_each_sentence_to_the_channel_exactly_once() -> None:
+    """Catch a retried channel dispatch. The per-job chain is serial, so retries
+    would cost `sentences × attempts × timeout` against a hung tts-svc and stall
+    every later sentence — and a late voice cue is worthless anyway."""
+    repository = _repository_with_job()
+    tts = CountingFailingTts()
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=tts,
+        media=FakeMedia("video/1"),
+        max_attempts=3,
+    ).run_once()
+
+    assert tts.calls == 2
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (None, None)
 
 
 def test_worker_marks_job_failed_after_capped_text_retries() -> None:

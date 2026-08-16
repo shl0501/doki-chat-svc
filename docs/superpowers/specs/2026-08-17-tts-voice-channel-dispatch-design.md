@@ -40,13 +40,13 @@ tts-svc가 "생성한 음성 파일 URL을 돌려주는" 서비스에서 "앱이
 - 채팅 전사는 S3에 저장하지 않는다. S3 저장은 tts-svc가 자기 산출물(오디오)을 남기는
   일이고 chat-svc의 진실은 PostgreSQL이다. 과거 턴 오디오 재생(`turn_media`)은 8/12
   문서 §7-3의 미합의 안건 그대로 남는다 — 이 스펙은 그 결정을 앞당기지 않는다.
-- WebRTC 채택 자체는 tts/GW 담당자 결정이며 이 스펙은 그 결정을 재론하지 않는다
+- WebRTC 채택 자체는 tts/GW 담당자 결정이며 이 스펙은 그 결정을 재론하지 않는다.
 - **`ttsClientId`는 capability다.** chat-svc는 이 값을 앱에서 받은 그대로 tts-svc에
   `clientId`로 넘기며, 사용자↔채널 매핑을 갖고 있지 않아 소유권을 확인할 수 없다. 남의 채널
   id를 알고 유효한 chat 세션만 있으면 그 사용자의 세션으로 캐릭터 음성을 재생시킬 수 있다.
   채널을 인증된 사용자에게 묶는 일은 id를 발급하고 연결을 아는 **tts-svc/GW의 책임**이다.
   그 확인이 생기기 전까지 chat-svc는 이 값을 비밀로 취급한다 — 로그·트레이스·에러 바디에
-  남기지 않는다..
+  남기지 않는다.
 
 ## 사용자 결정 기록 (2026-08-17)
 
@@ -70,7 +70,7 @@ chat-generation-worker
     → [job당 직렬] POST {RQC_TTS_BASE_URL}/v1/synthesize
          {clientId, text, idempotencyKey, runId, turnNo, seq}
     → 2xx  → SSE audio {seq, segmentId, audioRef: "tts:<idempotencyKey>"}
-    → 실패(워커 재시도 소진) → SSE audio {…, audioRef: null}   ← 자막 폴백, 현행과 동일
+    → 실패(1회 시도, 재시도 없음) → SSE audio {…, audioRef: null}   ← 자막 폴백
   → text commit → sentence 이벤트 → … → output_ready (현행과 동일)
 
 POST /v1/runs/{runId}/finalize
@@ -195,12 +195,16 @@ class TtsClient(Protocol):
 - **순서 보장**: 지금은 문장마다 `asyncio.to_thread(...)` task가 독립이라 문장 2의
   요청이 문장 1보다 먼저 tts-svc에 닿을 수 있다. GW 큐는 도착 순 FIFO이므로 이는 곧
   재생 순서 역전이다. → job당 직렬 체인으로 바꾼다: seq n의 발송은 seq n-1의
-  최종 결과(2xx 또는 재시도 소진) 뒤에 시작한다. 2xx는 ms 단위라 첫 오디오 지연에
+  결과(2xx 또는 실패) 뒤에 시작한다. 2xx는 ms 단위라 첫 오디오 지연에
   영향이 없다. 구현은 `tts_tasks[seq]`가 이전 task를 await한 뒤 발송하는 형태로,
   `_finish_presentation`의 `take_tts`·`_abandon_attempt`의 취소 규약은 그대로 둔다.
 - `job.tts_client_id is None`이면 `_accept_sentence`는 TTS task를 만들지 않고, 그
   seq의 `audioRef`는 `null`이다(`audio` 이벤트는 여전히 발행 — 이벤트 어휘 불변).
-- 실패 처리는 현행 `_synthesize_or_fallback`/`_retry`와 동일: 재시도 소진 시 `null`.
+- 실패 처리: **문장당 1회 시도, 재시도 없음**. 비2xx·타임아웃·예외는 로그 후 그 문장
+  `audioRef = null`이고 다음 문장으로 넘어간다(`_speak_or_fallback`은 `_retry`를 쓰지
+  않는다). 이유 둘 — 음성 큐는 늦으면 값이 없어 자막 폴백이 정상 결과이고, 발송이
+  직렬 체인이라 재시도하면 hang 하나가 `문장 수 × 시도 수 × timeout`으로 곱해져 뒤
+  문장을 전부 막는다. 텍스트·미디어 호출은 `_retry`를 그대로 쓴다.
 
 ### 수용한 결함: repair 프리픽스 재생
 
@@ -248,7 +252,7 @@ tts-svc에 넘어간 문장은 **취소되지 않고 재생된다**(GW cue 큐�
 | 상황 | 결과 |
 |---|---|
 | `ttsClientId` 없음 | TTS 호출 0, 모든 `audioRef` null, 턴 정상 완료 |
-| tts-svc 비2xx/타임아웃(워커) | 워커 재시도 소진 → 그 문장 `audioRef` null, 이후 문장은 계속 발송 |
+| tts-svc 비2xx/타임아웃(워커) | 재시도 없음(1회 시도) → 그 문장 `audioRef` null, 이후 문장은 계속 발송 |
 | tts-svc 비2xx/타임아웃(finalize) | 로그만, 응답 불변 |
 | 워커 크래시 후 재클레임 | 같은 키 재발송 → tts-svc/GW dedupe(전제) |
 | writer repair | 다른 키 → 재생(수용한 결함) |

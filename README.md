@@ -202,14 +202,18 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 
 - TTS는 **문장 단위**. media는 **턴 전체 확정 대사**. media는 모든 오디오를 기다리지 않는다.
 - 워커는 동기 클라이언트를 `to_thread`로 돌린다. 실패 시 TTS는 `audioRef: null`(텍스트
-  fallback), media는 `videoRef: null` + `presetRef`.
+  fallback), media는 `videoRef: null` + `presetRef`. **TTS 발송은 문장당 1회 시도이며
+  재시도하지 않는다** — 늦은 음성 큐는 값이 없고, 발송이 직렬이라 재시도가 hang을
+  문장 수만큼 곱한다. 텍스트·media 호출은 재시도한다.
 - outbound 계약은 `adapters/outbound/catalog.py`와
   `docs/deployment/chat-svc-outbound-internal-api.md`다.
   `RQC_TTS_BASE_URL`이 있으면 문장 `text`만 `POST /v1/synthesize`.
   `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
   `POST /v1/render`. URL이 없으면 각각 local stub.
 - HTTP 공개 API·정산·assessor는 바꾸지 않는다.
-- 챕터 오프닝(`turnNo: 0`)과 `/finalize` 대사는 이 TTS 파이프를 타지 않는다.
+- 챕터 오프닝(`turnNo: 0`)은 이 TTS 파이프를 타지 않는다. `/finalize` 최종 대사는
+  워커가 아니라 API 프로세스가 commit 직후 문장별 best-effort로 발송한다
+  (`application/voice_dispatch.py`).
 
 ## 클론 후 셋업
 

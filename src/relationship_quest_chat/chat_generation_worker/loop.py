@@ -515,6 +515,19 @@ class GenerationWorker:
         seq: int,
         repo_lock: threading.Lock,
     ) -> str | None:
+        """Dispatch one sentence to the voice channel. **One attempt, no retry.**
+
+        A voice cue loses its value with delay — by the time a second attempt landed
+        the app would already be showing the caption, so `audioRef: null` is a
+        first-class outcome, not a degraded one. Retrying is also not free here: the
+        per-job chain is serial (`_speak_in_order`), so a hung tts-svc would cost
+        `sentences × attempts × RQC_TTS_TIMEOUT_SECONDS` for the turn and stall every
+        later sentence behind it. `_retry` still guards the text and media calls,
+        where a second attempt does buy something.
+
+        The lease is renewed once, as `_retry` did, so a slow dispatch cannot let the
+        claim expire underneath the job.
+        """
         assert job.tts_client_id is not None
         utterance = TtsUtterance.build(
             client_id=job.tts_client_id,
@@ -525,11 +538,13 @@ class GenerationWorker:
             text=segment.text,
         )
         try:
-            return self._retry(
-                job,
-                lambda: self._tts.speak(utterance).audio_ref,
-                repo_lock,
-            )
+            with repo_lock:
+                self._repository.renew_generation_lease(
+                    job.job_id,
+                    claim_attempt=job.attempts,
+                    lease_seconds=self._lease_seconds,
+                )
+            return self._tts.speak(utterance).audio_ref
         except Exception:
             LOGGER.exception(
                 "TTS dispatch failed for segment %s; using text fallback", segment.segment_id

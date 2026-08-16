@@ -65,9 +65,15 @@ characterId are not sent.
 - `runId` / `turnNo` / `seq` are correlation only (logs, S3 key naming). `turnNo`
   is an integer for ordinary turns and the string `"final"` for the chapter's
   last line.
-- Failures (timeout, non-2xx) stay inside the worker. The turn still commits;
+- Failures (timeout, non-2xx) stay inside the caller. The turn still commits;
   that sentence's SSE `audio.audioRef` is `null` (caption-only fallback). On
   acceptance `audioRef` is the opaque `tts:<idempotencyKey>` marker — not a URL.
+- **Neither caller retries a dispatch: one attempt per sentence.** A voice cue is
+  worthless once the caption is already on screen, and the worker's chain is serial,
+  so retrying would multiply one hung request by the sentence count and hold back
+  every later sentence. Failure goes straight to `null` and the next sentence is
+  sent. Do not read a resend as a retry — a resend only happens after a worker crash
+  and reclaim, and it carries the same `idempotencyKey`.
 - If the request carried no `ttsClientId`, chat-svc makes no call and every
   `audioRef` for that turn is `null`.
 
