@@ -479,7 +479,15 @@ class GenerationWorker:
         repo_lock: threading.Lock,
     ) -> str | None:
         """Voice-channel playback order is request arrival order, so seq n is
-        sent only after seq n-1 settled (accepted or gave up). No channel → no call."""
+        sent only after seq n-1 settled (accepted or gave up). No channel → no call.
+
+        This chain only orders sentences within one attempt. Across a repair/abandon
+        boundary the guarantee does not hold: `_abandon_attempt` cancels a task parked
+        in `to_thread`, but the underlying dispatch thread keeps running and can still
+        reach tts-svc after the replacement attempt's own seq 0 is sent. Accepted along
+        with the repair-prefix-plays defect (see spec's "수용한 결함" section); to be
+        closed together with a tts-svc cancel API.
+        """
         if job.tts_client_id is None:
             return None
         if previous is not None:
