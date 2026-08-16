@@ -10,15 +10,22 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
+from tests.content_contracts import start_kwargs
+from tests.test_poc_live_generation import simple_assessment
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -67,3 +74,53 @@ def test_factory_pipeline_uses_v2_rules_for_a_rules_v2_bundle() -> None:
     assert pipeline.assessment_rule_set_version == "core-relationship-rules-v2"
     codes = {rule.code for rule in pipeline.relationship_rules.reason_rules}
     assert "SINCERE_COMPLIMENT" in codes
+
+
+def _one_turn_snapshot(runtime: ChapterRuntime):
+    snap = runtime.start("run-rules", **start_kwargs())
+    return runtime.commit_dialogue(
+        snap, user_message="오늘 반짝이던 얘기 너무 좋았어요", character_dialogue="고마워요."
+    )
+
+
+def test_submit_assessment_projects_a_v2_code_with_v2_rules() -> None:
+    runtime = ChapterRuntime()  # 기본 엔진은 v1 그대로
+    snap = _one_turn_snapshot(runtime)
+    after = runtime.submit_assessment(
+        snap,
+        turn_no=1,
+        assessment=simple_assessment("SINCERE_COMPLIMENT", RelationshipAxis.ATTRACTION),
+        relationship_rules=RelationshipRuleSet.v2(),
+    )
+    assert after.assessed_through_turn == 1
+    assert after.state.attraction > snap.state.attraction
+    assert after.evidence_ledger.rule_set_version == "core-relationship-rules-v2"
+
+
+def test_submit_assessment_without_rules_keeps_the_v1_default() -> None:
+    runtime = ChapterRuntime()
+    snap = _one_turn_snapshot(runtime)
+    with pytest.raises(RelationshipRuleViolation, match="unknown reason code"):
+        runtime.submit_assessment(
+            snap,
+            turn_no=1,
+            assessment=simple_assessment("SINCERE_COMPLIMENT", RelationshipAxis.ATTRACTION),
+        )
+
+
+def test_submit_assessment_refuses_to_mix_rule_sets_on_one_ledger() -> None:
+    """v1 장부가 이미 있는 run에 v2 규칙표를 넘기면 EvidenceLedger가 거절한다 —
+    per-run 규칙표를 pin에서 고르지 않으면 이 오류가 진행 중 run에서 터진다."""
+
+    runtime = ChapterRuntime()
+    snap = _one_turn_snapshot(runtime)
+    snap = runtime.submit_assessment(snap, turn_no=1, assessment=simple_assessment())
+    assert snap.evidence_ledger.rule_set_version == "core-relationship-rules-v1"
+    snap = runtime.commit_dialogue(snap, user_message="두 번째", character_dialogue="네.")
+    with pytest.raises(ValueError, match="cannot mix relationship rule set versions"):
+        runtime.submit_assessment(
+            snap,
+            turn_no=2,
+            assessment=simple_assessment(),
+            relationship_rules=RelationshipRuleSet.v2(),
+        )

@@ -170,7 +170,12 @@ class ChapterRuntime:
         *,
         turn_no: int,
         assessment: TurnAssessment,
+        relationship_rules: RelationshipRuleSet | None = None,
     ) -> ChapterSnapshot:
+        """`relationship_rules`는 이 run이 pin한 규칙표다(파이프라인의
+        `relationship_rules`). 주지 않으면 생성자 엔진(v1)을 쓴다 — 서빙 호출부는 항상
+        넘기고, 기본값은 규칙표를 명시하지 않는 기존 테스트·평가 경로를 위한 것이다.
+        """
         if snapshot.status not in {ChapterStatus.ACTIVE, ChapterStatus.RESOLVING}:
             raise ChapterRuntimeViolation("completed chapter cannot accept assessment")
         if turn_no < 1 or turn_no > len(snapshot.dialogue_turns):
@@ -192,8 +197,13 @@ class ChapterRuntime:
                 key=lambda submission: submission.turn_no,
             )
         )
+        engine = (
+            self._relationship_engine
+            if relationship_rules is None
+            else RelationshipEngine(relationship_rules)
+        )
         return self._project_contiguous(
-            replace(snapshot, assessment_submissions=submissions)
+            replace(snapshot, assessment_submissions=submissions), engine=engine
         )
 
     def begin_final_proposal(
@@ -320,8 +330,12 @@ class ChapterRuntime:
         )
 
     def _project_contiguous(
-        self, snapshot: ChapterSnapshot
+        self,
+        snapshot: ChapterSnapshot,
+        *,
+        engine: RelationshipEngine | None = None,
     ) -> ChapterSnapshot:
+        relationship_engine = engine or self._relationship_engine
         assessments = {
             submission.turn_no: submission.assessment
             for submission in snapshot.assessment_submissions
@@ -336,7 +350,7 @@ class ChapterRuntime:
             turn_no = assessed_through + 1
             turn = dialogue_by_turn[turn_no]
             assessment = assessments[turn_no]
-            transition = self._relationship_engine.apply(
+            transition = relationship_engine.apply(
                 run_id=snapshot.run_id,
                 turn_no=turn_no,
                 state=state,
