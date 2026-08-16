@@ -275,8 +275,22 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `ChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
 - `src/relationship_quest_chat/adapters/storage/split_in_memory.py`
   - `InMemoryChapterRunRepository`(별칭 `InMemorySplitRunRepository`) — 직렬형 행으로
-    저장하는 기본 adapter, 도커 없는 기본 스위트가 serde를 관통한다. 파일명은 Phase D가
-    레거시 `in_memory.py`를 옮긴 뒤에만 바꾼다
+    저장하는 기본 adapter, 도커 없는 기본 스위트가 serde를 관통한다. 레거시
+    `in_memory.py`는 Phase D에서 `legacy/`로 옮겨져 자리가 비었다(파일명 승격은 다음 사이클)
+- `src/relationship_quest_chat/legacy/` (hex 정렬 Phase D, 2026-08-16)
+  - 결합형 Core 런타임 보존 구역 — `author_turn.py`·`replay.py`·`managed_prompt.py`·
+    `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation의
+    `live.py`/`chapter_live.py`만 import하고, 서빙 패키지(application·adapters/http·
+    assessment_worker·chat_generation_worker)는 import하지 않는다(경계 테스트가 고정).
+    루트 `relationship_quest_chat`은 더 이상 `replay_core_chapter`를 export하지 않는다
+- `src/relationship_quest_chat/adapters/content/local_registries.py`
+  - `LocalPersonaRegistry`·`LocalPromptRegistry`·`LocalRelationshipProfileRegistry`·
+    `LocalModelConfigRegistry` — git `data/`를 직접 여는 평가·테스트·레거시 전용 로더
+    (Phase D에서 domain 밖으로). domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을
+    열지 않는다. 서빙은 `ContentDefinitionSource`만 쓴다
+- `src/relationship_quest_chat/ports/managed_prompt.py`
+  - 현행 세 역할 verifier 포트(구 `split_managed_prompt.py`는 별칭). 결합형
+    `ManagedPromptVerifier`는 `legacy/managed_prompt.py`
 - `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
   `migrations/versions/0001_chat_schema.py`, `compose.yaml`
@@ -390,7 +404,8 @@ outcome·Golden 일치로 완결됐다. 정본은
 ## 7. Langfuse와 Golden의 현재 상태
 
 기존 Langfuse prompt mirror, Chapter Golden v1~v4, live runner는 모두 결합형
-`dialogue + assessment + objective offer pacing` 구조다. 삭제하거나 결과를 수정하지 않는다.
+`dialogue + assessment + objective offer pacing` 구조다. 삭제하거나 결과를 수정하지 않는다
+(코드는 `src/relationship_quest_chat/legacy/`에 격리, §5 참조).
 특히 Golden v4는 성공 경로 절반이 `CHARACTER/PROPOSE`라서 현재 제품 승격 기준으로 실행할 수
 없다. 과거 결과는 선제 제안 문제가 실제로 발생했다는 회귀 근거다.
 
