@@ -71,6 +71,15 @@ characterId are not sent.
 - If the request carried no `ttsClientId`, chat-svc makes no call and every
   `audioRef` for that turn is `null`.
 
+**`clientId` is a bearer-like capability.** chat-svc forwards it verbatim from the
+app's `ttsClientId` and holds no user→channel mapping, so it cannot check that the
+caller owns the channel it names. Anyone who learns another user's channel id and
+holds a valid chat session can make character speech play into that user's session.
+Binding a channel to the authenticated user is **tts-svc / streaming-gateway's**
+responsibility — they issue the id and know the connection behind it. Until that
+check exists, treat the id as a secret: do not log it, do not put it in traces or
+error bodies, and do not expose it to any user but its owner.
+
 ## `POST /v1/render`
 
 One call **after the full character line is committed**, not per sentence.
