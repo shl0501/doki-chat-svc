@@ -962,15 +962,11 @@ def _request(
     )
 
 
-# One-cycle alias (hex alignment C). New code imports `ChapterModelPipeline`.
-SplitModelPipeline = ChapterModelPipeline
-
 __all__ = [
     "ChapterModelPipeline",
     "GeneratedAssessment",
     "GeneratedDialogue",
     "GeneratedFinalDialogue",
     "R5SplitGenerationContext",
-    "SplitModelPipeline",
     "SplitOutputInvalidAfterRepair",
 ]

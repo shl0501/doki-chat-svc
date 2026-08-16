@@ -217,13 +217,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `ChapterSnapshot`·`DialogueTurn`·`AssessmentSubmission`·`FinalProposal`·
     `BeatResolution` 값 객체와 빈 스냅샷 조립 `initial_snapshot()`(hex 정렬 Phase A,
     2026-08-16). 포트·storage adapter는 application이 아니라 이 모듈을 본다
-- `src/relationship_quest_chat/application/chapter_generation.py`(구 `split_generation.py`는 별칭)
+- `src/relationship_quest_chat/application/chapter_generation.py`
   - 세 model 호출, 독립 validator, 각 최대 1회 repair, trace metadata
 - `src/relationship_quest_chat/domain/chapter/proposal_router.py`
   - explicit Korean musical invitation의 high-precision local router
 - `src/relationship_quest_chat/domain/chapter/settlement.py`
   - proposal-before deterministic settlement와 15턴 비제안 결과
-- `src/relationship_quest_chat/domain/chapter_output_contracts.py`(구 `split_contracts.py`는 별칭)
+- `src/relationship_quest_chat/domain/chapter_output_contracts.py`
   - 세 JSON Schema와 dialogue/assessment/final validator
 - `src/relationship_quest_chat/domain/prompting/split.py`
   - 세 prompt compiler와 독립 model pin
@@ -291,7 +291,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     (Phase D에서 domain 밖으로). domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을
     열지 않는다. 서빙은 `ContentDefinitionSource`만 쓴다
 - `src/relationship_quest_chat/ports/managed_prompt.py`
-  - 현행 세 역할 verifier 포트(구 `split_managed_prompt.py`는 별칭). 결합형
+  - 현행 세 역할 verifier 포트. 결합형
     `ManagedPromptVerifier`는 `legacy/managed_prompt.py`
 - `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,

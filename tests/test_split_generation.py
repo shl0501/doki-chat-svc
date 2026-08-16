@@ -945,27 +945,16 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
     )
 
 
-def test_chapter_generation_aliases() -> None:
-    from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
-    from relationship_quest_chat.application.split_generation import SplitModelPipeline
-    from relationship_quest_chat.domain import chapter_output_contracts, split_contracts
+def test_generation_aliases_are_gone() -> None:
+    import importlib.util
 
-    assert SplitModelPipeline is ChapterModelPipeline
-    assert (
-        split_contracts.TurnAssessmentValidator
-        is chapter_output_contracts.TurnAssessmentValidator
-    )
-    assert (
-        split_contracts.CHARACTER_DIALOGUE_SCHEMA_VERSION
-        == chapter_output_contracts.CHARACTER_DIALOGUE_SCHEMA_VERSION
-        == "character-dialogue-v1"
-    )
+    from relationship_quest_chat.application import chapter_generation
 
-
-def test_managed_prompt_port_alias() -> None:
-    from relationship_quest_chat.ports import managed_prompt, split_managed_prompt
-
-    assert (
-        split_managed_prompt.DialogueManagedPromptVerifier
-        is managed_prompt.DialogueManagedPromptVerifier
-    )
+    for module_name in (
+        "relationship_quest_chat.application.split_generation",
+        "relationship_quest_chat.domain.split_contracts",
+        "relationship_quest_chat.ports.split_managed_prompt",
+    ):
+        assert importlib.util.find_spec(module_name) is None, module_name
+    assert not hasattr(chapter_generation, "SplitModelPipeline")
+    assert "SplitModelPipeline" not in chapter_generation.__all__
