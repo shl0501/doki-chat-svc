@@ -124,3 +124,36 @@ def test_domain_does_not_define_load_chapter_assets() -> None:
                         raise AssertionError(
                             f"{path} keeps a chapter-asset directory constant"
                         )
+
+
+SERVING = ("application", "adapters/http", "assessment_worker", "chat_generation_worker")
+
+
+def test_serving_does_not_import_legacy() -> None:
+    imported = set()
+    for name in SERVING:
+        imported |= _imported_modules(SRC / name)
+    leaked = {
+        n
+        for n in imported
+        if n == "relationship_quest_chat.legacy" or n.startswith("relationship_quest_chat.legacy.")
+    }
+    assert leaked == set()
+
+
+def test_application_init_does_not_export_core_replay() -> None:
+    text = (SRC / "application" / "__init__.py").read_text()
+    assert "replay_core_chapter" not in text
+    assert "author_turn" not in text
+
+
+def test_legacy_package_holds_the_combined_runtime() -> None:
+    for name in ("author_turn", "replay", "managed_prompt", "repository", "in_memory"):
+        assert (SRC / "legacy" / f"{name}.py").exists(), name
+    for stale in (
+        SRC / "application" / "author_turn.py",
+        SRC / "application" / "replay.py",
+        SRC / "ports" / "repository.py",
+        SRC / "adapters" / "storage" / "in_memory.py",
+    ):
+        assert not stale.exists(), stale

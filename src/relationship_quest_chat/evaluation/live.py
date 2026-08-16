@@ -13,11 +13,6 @@ from typing import Any
 from relationship_quest_chat.adapters.observability.langfuse_prompt import (
     LangfuseManagedPromptBinding,
 )
-from relationship_quest_chat.application.author_turn import (
-    AuthorOutputInvalidAfterRepair,
-    AuthorProviderFailure,
-    AuthorTurnGenerator,
-)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import (
     ChatRole,
@@ -43,6 +38,11 @@ from relationship_quest_chat.evaluation.timing import (
     first_token_ms,
     provider_latency_ms,
     timing_distribution,
+)
+from relationship_quest_chat.legacy.author_turn import (
+    AuthorOutputInvalidAfterRepair,
+    AuthorProviderFailure,
+    AuthorTurnGenerator,
 )
 from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,

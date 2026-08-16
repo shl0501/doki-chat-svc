@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.application.replay import replay_core_chapter
 from relationship_quest_chat.domain.chapter.errors import ChapterRuleViolation
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import (
@@ -10,6 +9,7 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipState,
     Stage,
 )
+from relationship_quest_chat.legacy.replay import replay_core_chapter
 
 
 def test_same_inputs_produce_same_state_evidence_and_decision(

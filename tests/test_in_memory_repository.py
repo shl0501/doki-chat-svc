@@ -2,10 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.storage.in_memory import (
-    ConcurrentStateChange,
-    InMemoryCoreRunRepository,
-)
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
@@ -22,7 +18,11 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
-from relationship_quest_chat.ports.repository import CoreRunSnapshot
+from relationship_quest_chat.legacy.in_memory import (
+    ConcurrentStateChange,
+    InMemoryCoreRunRepository,
+)
+from relationship_quest_chat.legacy.repository import CoreRunSnapshot
 
 
 def test_commit_turn_is_atomic_and_version_checked() -> None:

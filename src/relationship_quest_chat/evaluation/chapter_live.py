@@ -13,7 +13,6 @@ from typing import Any
 from relationship_quest_chat.adapters.observability.langfuse_prompt import (
     LangfuseManagedPromptBinding,
 )
-from relationship_quest_chat.application.author_turn import AuthorTurnGenerator
 from relationship_quest_chat.domain.chapter.judge import ChapterJudge
 from relationship_quest_chat.domain.chapter.models import (
     CHAPTER_OUTCOME_EVALUATOR_VERSION_V2,
@@ -61,6 +60,7 @@ from relationship_quest_chat.evaluation.timing import (
     provider_latency_ms,
     timing_distribution,
 )
+from relationship_quest_chat.legacy.author_turn import AuthorTurnGenerator
 from relationship_quest_chat.ports.author import StructuredAuthorClient
 
 CHAPTER_LIVE_RUN_SCHEMA_VERSION = "chapter-live-evaluation-run-v4"

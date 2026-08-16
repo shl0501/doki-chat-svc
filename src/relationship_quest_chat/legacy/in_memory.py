@@ -10,7 +10,7 @@ from relationship_quest_chat.domain.chapter.models import (
     JudgeDecision,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipTransition
-from relationship_quest_chat.ports.repository import CoreRunSnapshot
+from relationship_quest_chat.legacy.repository import CoreRunSnapshot
 
 
 class ConcurrentStateChange(RuntimeError):
