@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from relationship_quest_chat.adapters.internal.catalog import (
+from relationship_quest_chat.adapters.outbound.catalog import (
     OUTBOUND_INTERNAL_APIS,
     VOD_RENDER,
 )
-from relationship_quest_chat.adapters.internal.vod import (
+from relationship_quest_chat.adapters.outbound.vod import (
     HttpVodClient,
     LocalVodClient,
     VodHttpError,
@@ -126,3 +126,10 @@ def test_settings_read_optional_vod_url(monkeypatch: pytest.MonkeyPatch) -> None
     settings = RuntimeSettings.from_env()
     assert settings.vod_base_url == "https://vod.internal"
     assert settings.vod_timeout_seconds == 45.0
+
+
+def test_outbound_alias_is_the_same_class() -> None:
+    from relationship_quest_chat.adapters.internal.vod import HttpVodClient as Alias
+    from relationship_quest_chat.adapters.outbound.vod import HttpVodClient as Canonical
+
+    assert Canonical is Alias

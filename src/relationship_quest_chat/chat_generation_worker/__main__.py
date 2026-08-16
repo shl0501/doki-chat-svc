@@ -8,9 +8,9 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.internal.tts import tts_client_for
-from relationship_quest_chat.adapters.internal.vod import vod_client_for
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.adapters.outbound.tts import tts_client_for
+from relationship_quest_chat.adapters.outbound.vod import vod_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import PostgresSplitRunRepository
 from relationship_quest_chat.application.pipeline import PipelineFactory

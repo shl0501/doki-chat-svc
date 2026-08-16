@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from relationship_quest_chat.adapters.internal.catalog import (
+from relationship_quest_chat.adapters.outbound.catalog import (
     OUTBOUND_INTERNAL_APIS,
     TTS_SYNTHESIZE,
 )
-from relationship_quest_chat.adapters.internal.tts import (
+from relationship_quest_chat.adapters.outbound.tts import (
     HttpTtsClient,
     LocalTtsClient,
     TtsHttpError,
@@ -108,3 +108,10 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
     assert TTS_SYNTHESIZE.path in text
     assert '"text"' in text or "{ \"text\" }" in text
     assert "emotion" in text and "not sent" in text
+
+
+def test_outbound_alias_is_the_same_class() -> None:
+    from relationship_quest_chat.adapters.internal.tts import HttpTtsClient as Alias
+    from relationship_quest_chat.adapters.outbound.tts import HttpTtsClient as Canonical
+
+    assert Canonical is Alias

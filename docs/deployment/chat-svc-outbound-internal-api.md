@@ -1,7 +1,7 @@
 # chat-svc Outbound Internal API
 
 **Audience:** tts-svc / video-svc implementers, chat-svc generation-worker
-**Code catalog:** `src/relationship_quest_chat/adapters/internal/catalog.py`
+**Code catalog:** `src/relationship_quest_chat/adapters/outbound/catalog.py` (`adapters/internal` is a one-cycle alias)
 
 Inbound Platform→chat routes stay in `chat-svc-internal-api.md`. This file is the
 matching table for **chat-svc calling other services**. The app never sees these

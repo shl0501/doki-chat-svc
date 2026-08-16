@@ -57,9 +57,13 @@ def test_domain_does_not_import_outer_layers() -> None:
     assert leaked == set()
 
 
+# `internal` is the one-cycle alias package of `outbound` (hex B); both stay driven.
+DRIVEN_ADAPTERS = ("storage", "llm", "content", "outbound", "internal")
+
+
 def test_driven_adapters_do_not_import_http_adapter() -> None:
     imported = set()
-    for name in ("storage", "llm", "content", "internal"):
+    for name in DRIVEN_ADAPTERS:
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {
         name
@@ -98,7 +102,7 @@ def test_ports_do_not_import_application() -> None:
 
 def test_driven_adapters_do_not_import_application() -> None:
     imported = set()
-    for name in ("storage", "llm", "content", "internal"):
+    for name in DRIVEN_ADAPTERS:
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {
         name
