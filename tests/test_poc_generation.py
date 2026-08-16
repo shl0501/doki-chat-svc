@@ -13,9 +13,16 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http import generation
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.application import pipeline as pipeline_mod
+from relationship_quest_chat.application.pipeline import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_USER_PROFILE_DISPLAY_NAME,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    PipelineFactory,
+)
 from relationship_quest_chat.application.split_generation import (
     R5SplitGenerationContext,
     SplitModelPipeline,
@@ -36,6 +43,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.evaluation import cli as evaluation_cli
+from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 from tests.content_contracts import split_compiler
 
@@ -110,23 +118,23 @@ def make_pass_archive(
 
 
 class _FixedRoleClientFactory:
-    def __init__(self, clients: generation.PocRoleClients) -> None:
+    def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, bundle: object) -> generation.PocRoleClients:
+    def clients_for(self, bundle: object) -> RoleClients:
         return self._clients
 
 
-def _never_called_clients() -> generation.PocRoleClients:
-    return generation.PocRoleClients(
+def _never_called_clients() -> RoleClients:
+    return RoleClients(
         dialogue=NeverCalledClient(),
         assessor=NeverCalledClient(),
         final=NeverCalledClient(),
     )
 
 
-def _factory() -> generation.PocPipelineFactory:
-    return generation.PocPipelineFactory(
+def _factory() -> PipelineFactory:
+    return PipelineFactory(
         _FixedRoleClientFactory(_never_called_clients()),
         content_source=FileContentSource(REPO / "data"),
     )
@@ -389,11 +397,11 @@ def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch)
 
     clients = EnvRoleClientFactory(_file_source()).clients_for(None)
 
-    assert isinstance(clients, generation.PocRoleClients)
+    assert isinstance(clients, RoleClients)
     assert seen == [
-        (generation.DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
-        (generation.ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
-        (generation.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
+        (FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
     ]
 
 
@@ -412,7 +420,7 @@ def test_build_role_clients_reads_the_environment_lazily(monkeypatch):
     """import는 환경을 건드리지 않는다 — 호출 시점에만 읽는다."""
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    importlib.reload(generation)  # 재import 자체가 예외를 던지지 않아야 한다
+    importlib.reload(pipeline_mod)  # 재import 자체가 예외를 던지지 않아야 한다
 
 
 # ---------------------------------------------------------------------------
@@ -428,13 +436,13 @@ def test_default_user_profile_display_name_is_the_poc_placeholder():
     factory = _factory()
 
     assert factory.user_display_name == "차성우"
-    assert factory.user_display_name == generation.DEFAULT_USER_PROFILE_DISPLAY_NAME
+    assert factory.user_display_name == DEFAULT_USER_PROFILE_DISPLAY_NAME
 
 
 def test_custom_user_profile_display_name_overrides_the_default():
     """The single seam swaps cleanly: a caller-supplied name replaces the default
     without touching any other construction site."""
-    factory = generation.PocPipelineFactory(
+    factory = PipelineFactory(
         _FixedRoleClientFactory(_never_called_clients()),
         content_source=FileContentSource(REPO / "data"),
         user_profile_display_name="테스트유저",

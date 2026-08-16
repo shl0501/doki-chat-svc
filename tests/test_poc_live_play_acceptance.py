@@ -1,7 +1,7 @@
 """Task 7 — 통합 수용 테스트: 3챕터 오프라인 완주 + 실제 SplitModelPipeline 배선.
 
 Task 1-6은 stub-pipeline(테스트 더블)로 각 계층을 검증했다. 여기서는 대신 실제
-`SplitModelPipeline`을 `PocPipelineFactory`/`PocRoleClients`로 조립하고, 세 역할
+`SplitModelPipeline`을 `PipelineFactory`/`RoleClients`로 조립하고, 세 역할
 (dialogue/assessor/final)에 `StubStructuredAuthorClient`(`tests/test_split_chapter_live.py`가
 이미 쓰는 결정론적 큐 fake)를 주입해 실제 prompt 컴파일 → validator → repair loop →
 guard → 엔진 commit/project → settlement 전체 경로를 오프라인으로 왕복시킨다.
@@ -31,19 +31,20 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
 
 REPO = Path(__file__).resolve().parents[1]
 
 
 class _FixedRoleClientFactory:
-    def __init__(self, clients: PocRoleClients) -> None:
+    def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, bundle: object) -> PocRoleClients:
+    def clients_for(self, bundle: object) -> RoleClients:
         return self._clients
 
 # ---------------------------------------------------------------------------
@@ -119,14 +120,14 @@ def _factory(
     dialogue_payloads: list[dict],
     assess_payloads: list[dict],
     final_payloads: list[dict],
-) -> tuple[PocPipelineFactory, PocRoleClients]:
-    clients = PocRoleClients(
+) -> tuple[PipelineFactory, RoleClients]:
+    clients = RoleClients(
         dialogue=StubStructuredAuthorClient(dialogue_payloads),
         assessor=StubStructuredAuthorClient(assess_payloads),
         final=StubStructuredAuthorClient(final_payloads),
     )
     return (
-        PocPipelineFactory(
+        PipelineFactory(
             _FixedRoleClientFactory(clients),
             content_source=FileContentSource(REPO / "data"),
         ),
@@ -547,7 +548,7 @@ def test_ch1_proposal_without_preference_disclosure_fails() -> None:
 
 # ---------------------------------------------------------------------------
 # Task W2 — writer r5-v2 register + POC placeholder user profile name, proven
-# through the REAL `PocPipelineFactory`/`SplitPromptCompiler` wiring (not just the
+# through the REAL `PipelineFactory`/`SplitPromptCompiler` wiring (not just the
 # compiler unit tests in test_writer_spoken_register_v2.py): every dialogue/final
 # call the POC pipeline actually sends to the provider carries the spoken-register
 # norm, the r5-v2 prompt version, and the "차성우" partner-name block.

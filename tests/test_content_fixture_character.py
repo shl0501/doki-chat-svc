@@ -15,13 +15,14 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.generation import PocPipelineFactory, PocRoleClients
 from relationship_quest_chat.adapters.http.service import PocRunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresSplitRunRepository,
 )
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.resolvers import list_quests
+from relationship_quest_chat.ports.author import RoleClients
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -44,16 +45,16 @@ class _NeverCalledAuthorClient:
 
 
 class _FixedRoleClientFactory:
-    def __init__(self, clients: PocRoleClients) -> None:
+    def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, bundle: object) -> PocRoleClients:
+    def clients_for(self, bundle: object) -> RoleClients:
         return self._clients
 
 
-def _never_called_clients() -> PocRoleClients:
+def _never_called_clients() -> RoleClients:
     client = _NeverCalledAuthorClient()
-    return PocRoleClients(dialogue=client, assessor=client, final=client)
+    return RoleClients(dialogue=client, assessor=client, final=client)
 
 
 def _write_json(path: Path, payload: dict) -> None:
@@ -147,7 +148,7 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
     assert source.pointer("quest", FIXTURE_CHARACTER_ID) == FIXTURE_QUEST_REVISION
 
     store = PocRunStore(
-        pipeline_factory=PocPipelineFactory(
+        pipeline_factory=PipelineFactory(
             _FixedRoleClientFactory(_never_called_clients()), content_source=source
         ),
         repository=PostgresSplitRunRepository(engine),

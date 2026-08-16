@@ -1,6 +1,6 @@
 """Task 4 — 일반 턴 실배선: 실제 pipeline dialogue/assessment 호출 + 실패 처리.
 
-`ScriptedPipeline`/`ScriptedPipelineFactory`는 `SplitModelPipeline`/`PocPipelineFactory`를
+`ScriptedPipeline`/`ScriptedPipelineFactory`는 `SplitModelPipeline`/`PipelineFactory`를
 흉내 내는 테스트 더블이다 — `make()`가 스크립트된 `generate_dialogue`/`assess_turn`/
 `generate_final_dialogue`를 가진 객체를 반환한다. 실제 `SplitModelPipeline` + 스크립트된
 author client 조합은 Task 7 인수 테스트에서 쓴다. `tests/test_poc_api_service.py`와
@@ -131,7 +131,7 @@ class ScriptedPipeline:
 
 
 class ScriptedPipelineFactory:
-    """`PocPipelineFactory`-shaped test double (quest 배선 이후 시그니처).
+    """`PipelineFactory`-shaped test double (quest 배선 이후 시그니처).
 
     `make()`는 키워드 전용이며 호출 인자를 `make_calls`에 dict로 그대로 기록한다 —
     서빙이 quest에서 유도한 revision을 팩토리에 넘겼는지를 테스트가 직접 본다.
@@ -144,7 +144,7 @@ class ScriptedPipelineFactory:
         *,
         by_chapter: dict[str, ScriptedPipeline] | None = None,
         persona: object = "STUB_PERSONA",
-        # Task W2: `PocPipelineFactory`'s user-profile-name seam. Defaults to `None`
+        # Task W2: `PipelineFactory`'s user-profile-name seam. Defaults to `None`
         # so every pre-existing call site (none of which know about this feature)
         # keeps building `DialoguePromptInput(user_display_name=None)` — byte-
         # identical to before this parameter existed.

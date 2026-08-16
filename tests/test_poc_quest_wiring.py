@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from relationship_quest_chat.adapters.content import file_source
-from relationship_quest_chat.adapters.http import generation
 from relationship_quest_chat.adapters.http.service import (
     PocRunStore,
     default_content_source,
@@ -24,6 +23,9 @@ from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFacto
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.adapters.storage import split_serde
 from relationship_quest_chat.application import split_generation, split_runtime
+from relationship_quest_chat.application.pipeline import (
+    PipelineFactory,
+)
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
@@ -34,6 +36,7 @@ from relationship_quest_chat.domain.prompting.registry import LocalPersonaRegist
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     LocalRelationshipProfileRegistry,
 )
+from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,
     UnknownContentRevision,
@@ -49,10 +52,10 @@ DATA = REPO / "data"
 
 
 class _FixedRoleClientFactory:
-    def __init__(self, clients: generation.PocRoleClients) -> None:
+    def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, bundle: object) -> generation.PocRoleClients:
+    def clients_for(self, bundle: object) -> RoleClients:
         return self._clients
 
 
@@ -265,9 +268,9 @@ def test_factory_resolves_personas_lazily_by_revision() -> None:
 
     source = dict_source_from_data()
     recorder = _CallRecordingSource(source)
-    factory = generation.PocPipelineFactory(
+    factory = PipelineFactory(
         _FixedRoleClientFactory(
-            generation.PocRoleClients(
+            RoleClients(
                 dialogue=object(), assessor=object(), final=object()
             )
         ),
@@ -287,9 +290,9 @@ def test_factory_sees_a_persona_published_after_construction() -> None:
     바로 조회되면, 매 호출이 실제로 source를 다시 읽는다는 뜻이다."""
 
     empty = _MutableContentSource()
-    factory = generation.PocPipelineFactory(
+    factory = PipelineFactory(
         _FixedRoleClientFactory(
-            generation.PocRoleClients(
+            RoleClients(
                 dialogue=object(), assessor=object(), final=object()
             )
         ),
@@ -473,7 +476,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
 
     monkeypatch.setattr(role_clients_mod, "build_author_client", _stub_client)
 
-    factory = generation.PocPipelineFactory(
+    factory = PipelineFactory(
         EnvRoleClientFactory(source), content_source=source
     )
     store = PocRunStore(pipeline_factory=factory, content_source=source)

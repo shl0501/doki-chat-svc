@@ -171,7 +171,7 @@ def test_catalog_route_fails_loudly_when_content_cannot_be_resolved(monkeypatch)
 
 
 def test_catalog_route_never_builds_provider_clients(monkeypatch) -> None:
-    """§10.3 — 카탈로그 응답 경로가 `PocPipelineFactory`를 만들면 안 된다.
+    """§10.3 — 카탈로그 응답 경로가 `PipelineFactory`를 만들면 안 된다.
 
     `tests/test_poc_app.py:28`이 고정한 import-시점 불변식의 요청-시점 짝이다.
     이 라우트가 파이프라인을 건드리면 `GEMINI_API_KEY` 없는 환경에서 카탈로그가

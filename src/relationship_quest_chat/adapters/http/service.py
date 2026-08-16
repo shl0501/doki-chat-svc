@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.generation import PocPipelineFactory
 from relationship_quest_chat.adapters.storage.split_in_memory import (
     InMemorySplitRunRepository,
 )
@@ -23,6 +22,7 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.errors import (
     GenerationFailure as PocGenerationFailure,
 )
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -96,7 +96,7 @@ class RunStore:
     def __init__(
         self,
         *,
-        pipeline_factory: PocPipelineFactory | None = None,
+        pipeline_factory: PipelineFactory | None = None,
         content_source: ContentDefinitionSource | None = None,
         repository: SplitRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
