@@ -212,3 +212,82 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
 def test_adapters_observability_package_is_gone() -> None:
     assert not (SRC / "adapters" / "observability").exists()
     assert (SRC / "evaluation" / "observability" / "__init__.py").exists()
+
+
+# hex 별칭 삭제 사이클 — src 정본 본문은 구 이름·구 모듈을 쓰지 않는다. 별칭을 *정의*하는
+# 모듈(같은 이름을 Store 문맥으로 한 번 대입)과 re-export 껍데기 모듈만 예외다.
+ALIAS_MODULES = {
+    "relationship_quest_chat.application.split_runtime",
+    "relationship_quest_chat.application.split_generation",
+    "relationship_quest_chat.domain.split_contracts",
+    "relationship_quest_chat.ports.split_run_repository",
+    "relationship_quest_chat.ports.split_managed_prompt",
+    "relationship_quest_chat.adapters.storage.split_serde",
+    "relationship_quest_chat.chat_worker",
+    "relationship_quest_chat.adapters.internal",
+}
+ALIAS_NAMES = {
+    "PocRunStore",
+    "DEFAULT_POC_USER_ID",
+    "POC_WRITER_REGISTER",
+    "POC_ASSESSOR_VOCABULARY",
+    "POC_MODEL_CONFIGS",
+    "poc_response_context",
+    "_poc_response_context",
+    "PocFinalBarrierTimeout",
+    "PocGenerationFailure",
+    "SplitChapterSnapshot",
+    "SplitChapterRuntime",
+    "SplitRuntimeViolation",
+    "SplitRunRepository",
+    "SplitRepositoryError",
+    "SplitSerdeError",
+    "InMemorySplitRunRepository",
+    "PostgresSplitRunRepository",
+    "SplitModelPipeline",
+}
+ALIAS_SHIM_FILES = {
+    SRC / "application" / "split_runtime.py",
+    SRC / "application" / "split_generation.py",
+    SRC / "domain" / "split_contracts.py",
+    SRC / "ports" / "split_run_repository.py",
+    SRC / "ports" / "split_managed_prompt.py",
+    SRC / "adapters" / "storage" / "split_serde.py",
+}
+ALIAS_SHIM_PACKAGES = (SRC / "chat_worker", SRC / "adapters" / "internal")
+# service.py는 run_support의 별칭 이름을 import해서 __all__로 재export한다(B의 "한 주기 더").
+# Task 2가 지울 때까지 import 이름 검사에서만 예외.
+ALIAS_REEXPORT_FILES = {SRC / "adapters" / "http" / "service.py"}
+
+
+def _is_alias_shim(path: Path) -> bool:
+    return path in ALIAS_SHIM_FILES or any(
+        pkg in path.parents for pkg in ALIAS_SHIM_PACKAGES
+    )
+
+
+def test_src_uses_canonical_names_only() -> None:
+    offenders: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        if _is_alias_shim(path):
+            continue
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module in ALIAS_MODULES or any(
+                    node.module.startswith(m + ".") for m in ALIAS_MODULES
+                ):
+                    offenders.append(f"{path}: from {node.module}")
+                for alias in node.names:
+                    if alias.name in ALIAS_NAMES and path not in ALIAS_REEXPORT_FILES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in ALIAS_MODULES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
+                # `PocRunStore = RunStore` 같은 별칭 *정의*는 Store 문맥이라 허용(삭제 전까지).
+                if isinstance(node.ctx, ast.Store):
+                    continue
+                offenders.append(f"{path}:{node.lineno}: {node.id}")
+    assert offenders == []

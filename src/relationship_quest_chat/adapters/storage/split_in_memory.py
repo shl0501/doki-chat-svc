@@ -1,4 +1,4 @@
-"""`SplitRunRepository`의 in-memory adapter — **직렬형만** 들고 있는다.
+"""`ChapterRunRepository`의 in-memory adapter — **직렬형만** 들고 있는다.
 
 살아있는 `ChapterSnapshot`을 캐시하지 않는 것이 이 adapter의 설계 핵심이다. 저장은
 `snapshot_to_rows`가 만든 행 dict뿐이고 `load_run`은 매번 `snapshot_from_rows`로 재수화한다.
@@ -53,6 +53,7 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
+    ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     GenerationInProgress,
@@ -60,7 +61,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
-    SplitRepositoryError,
     StaleGenerationClaim,
     UnknownRun,
 )
@@ -215,7 +215,7 @@ def _assessor_version(prompt_versions: Mapping[str, Mapping[str, str]]) -> str:
     try:
         return prompt_versions[ASSESSOR_ROLE]["version"]
     except (KeyError, TypeError) as error:
-        raise SplitRepositoryError("prompt_versions must pin the assessor role") from error
+        raise ChapterRepositoryError("prompt_versions must pin the assessor role") from error
 
 
 def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[str, list[dict]]:
@@ -227,17 +227,17 @@ def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[s
         after_rows = getattr(after, name)
         after_keys = {key_of(row) for row in after_rows}
         if not before_keys <= after_keys:
-            raise SplitRepositoryError(f"{name} rows disappeared between before and after")
+            raise ChapterRepositoryError(f"{name} rows disappeared between before and after")
         stored_keys = {key_of(row) for row in getattr(stored, name)}
         added = [row for row in after_rows if key_of(row) not in before_keys]
         for row in added:
             if key_of(row) in stored_keys:
-                raise SplitRepositoryError(f"{name} already has row {key_of(row)}")
+                raise ChapterRepositoryError(f"{name} already has row {key_of(row)}")
         plan[name] = added
 
     for name in ("final_proposal", "settlement"):
         if getattr(before, name) is not None and getattr(after, name) is None:
-            raise SplitRepositoryError(f"{name} disappeared between before and after")
+            raise ChapterRepositoryError(f"{name} disappeared between before and after")
     return plan
 
 
@@ -280,7 +280,7 @@ def _write_cursor_fields(stored: _StoredRun, after: RunRows) -> None:
 
 
 class InMemoryChapterRunRepository:
-    """개발·테스트용 `SplitRunRepository`. 스레드 안전하고 상태는 프로세스 수명뿐이다."""
+    """개발·테스트용 `ChapterRunRepository`. 스레드 안전하고 상태는 프로세스 수명뿐이다."""
 
     def __init__(
         self,
@@ -316,11 +316,11 @@ class InMemoryChapterRunRepository:
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         with self._lock:
             if new_run.run_id in self._runs:
-                raise SplitRepositoryError(f"run already exists: {new_run.run_id}")
+                raise ChapterRepositoryError(f"run already exists: {new_run.run_id}")
             if initial_snapshot.run_id != new_run.run_id:
-                raise SplitRepositoryError("initial snapshot belongs to another run")
+                raise ChapterRepositoryError("initial snapshot belongs to another run")
             if initial_snapshot.contract.chapter_id != new_run.chapter_id:
-                raise SplitRepositoryError("initial snapshot is not this chapter's run")
+                raise ChapterRepositoryError("initial snapshot is not this chapter's run")
             assessor_version = (
                 str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
                 if new_run.content_pin_version == 2
@@ -334,11 +334,11 @@ class InMemoryChapterRunRepository:
                     generation_pins=new_run.generation_pins,
                 )
             except RunPinContractError as error:
-                raise SplitRepositoryError(str(error)) from error
+                raise ChapterRepositoryError(str(error)) from error
             session = self._sessions.get(new_run.quest_session_id)
             if new_run.new_quest_session:
                 if session is not None:
-                    raise SplitRepositoryError(
+                    raise ChapterRepositoryError(
                         f"quest session already exists: {new_run.quest_session_id}"
                     )
                 if any(
@@ -352,7 +352,7 @@ class InMemoryChapterRunRepository:
                         f"{new_run.character_id}"
                     )
             elif session is None:
-                raise SplitRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
+                raise ChapterRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
             elif (
                 session.user_id,
                 session.character_id,
@@ -362,9 +362,9 @@ class InMemoryChapterRunRepository:
                 new_run.character_id,
                 new_run.content_release_id,
             ):
-                raise SplitRepositoryError("quest session belongs to another lineage")
+                raise ChapterRepositoryError("quest session belongs to another lineage")
             elif session.status != "ACTIVE":
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     f"quest session is not active: {new_run.quest_session_id}"
                 )
             for open_id, run in self._runs.items():
@@ -568,16 +568,16 @@ class InMemoryChapterRunRepository:
             if client_message_id is not None or enqueue_assessment:
                 added = plan["dialogue_turns"]
                 if len(added) != 1:
-                    raise SplitRepositoryError("commit_turn must add exactly one dialogue turn")
+                    raise ChapterRepositoryError("commit_turn must add exactly one dialogue turn")
                 turn_no = int(added[0]["turn_no"])
             if client_message_id is not None:
                 # `uq_dialogue_turns_client_msg` 부분 유니크 인덱스와 같은 의미.
                 if client_message_id in run.client_message_turns:
-                    raise SplitRepositoryError(
+                    raise ChapterRepositoryError(
                         f"client_message_id already used in this run: {client_message_id}"
                     )
             if enqueue_assessment and (run_id, turn_no) in self._jobs:
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     f"assessment job already exists: {run_id} turn {turn_no}"
                 )
 
@@ -685,7 +685,7 @@ class InMemoryChapterRunRepository:
         if complete_playthrough and (
             after.settlement is None or after.settlement.outcome.value != "PASS"
         ):
-            raise SplitRepositoryError("only a PASS completion may complete a playthrough")
+            raise ChapterRepositoryError("only a PASS completion may complete a playthrough")
         return self._transition(
             run_id,
             expected_state_version,
@@ -794,14 +794,14 @@ class InMemoryChapterRunRepository:
             plan = _plan_appends(run, before_rows, after_rows)
             added = plan["dialogue_turns"]
             if len(added) != 1 or int(added[0]["turn_no"]) != job.turn_no:
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     "generation projection must add its claimed dialogue turn"
                 )
             if (
                 job.client_message_id in run.client_message_turns
                 or (job.run_id, job.turn_no) in self._jobs
             ):
-                raise SplitRepositoryError("generation projection already exists")
+                raise ChapterRepositoryError("generation projection already exists")
             _apply(run, plan, after_rows)
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
@@ -822,9 +822,9 @@ class InMemoryChapterRunRepository:
                 return self._generation_terminal_events[job_id]
             self._require_active_generation_claim(job, claim_attempt)
             if output.run_id != job.run_id or output.turn_no != job.turn_no:
-                raise SplitRepositoryError("turn output does not belong to generation job")
+                raise ChapterRepositoryError("turn output does not belong to generation job")
             if job_id in self._generation_outputs:
-                raise SplitRepositoryError(f"turn output already exists for job: {job_id}")
+                raise ChapterRepositoryError(f"turn output already exists for job: {job_id}")
             self._generation_outputs[job_id] = output
             job.status = GenerationStatus.READY
             job.lease_expires_at = None
@@ -858,7 +858,7 @@ class InMemoryChapterRunRepository:
         with self._lock:
             job = self._require_generation_job(job_id)
             if job.status is GenerationStatus.READY:
-                raise SplitRepositoryError(f"generation job already ready: {job_id}")
+                raise ChapterRepositoryError(f"generation job already ready: {job_id}")
             if job.status is GenerationStatus.FAILED:
                 return self._generation_terminal_events[job_id]
             self._require_active_generation_claim(job, claim_attempt)
@@ -948,7 +948,7 @@ class InMemoryChapterRunRepository:
         try:
             return self._generation_jobs[job_id]
         except KeyError as error:
-            raise SplitRepositoryError(f"unknown generation job: {job_id}") from error
+            raise ChapterRepositoryError(f"unknown generation job: {job_id}") from error
 
     def _require_active_generation_claim(self, job: _GenerationJob, claim_attempt: int) -> None:
         if (
@@ -1110,7 +1110,7 @@ class InMemoryChapterRunRepository:
             if complete_playthrough:
                 playthrough = self._sessions[run.quest_session_id]
                 if playthrough.status != "ACTIVE":
-                    raise SplitRepositoryError("playthrough is not active at completion")
+                    raise ChapterRepositoryError("playthrough is not active at completion")
             before_rows = snapshot_to_rows(before)
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
@@ -1118,13 +1118,13 @@ class InMemoryChapterRunRepository:
             if client_message_id is not None:
                 added = plan["dialogue_turns"]
                 if len(added) != 1:
-                    raise SplitRepositoryError(
+                    raise ChapterRepositoryError(
                         "a client_message_id needs exactly one added dialogue turn"
                     )
                 turn_no = int(added[0]["turn_no"])
                 # `uq_dialogue_turns_client_msg`와 같은 의미 — run 스코프다.
                 if client_message_id in run.client_message_turns:
-                    raise SplitRepositoryError(
+                    raise ChapterRepositoryError(
                         f"client_message_id already used in this run: {client_message_id}"
                     )
             _apply(run, plan, after_rows)
@@ -1171,7 +1171,7 @@ class InMemoryChapterRunRepository:
         try:
             return self._jobs[(run_id, turn_no)]
         except KeyError as error:
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 f"unknown assessment job: {run_id} turn {turn_no}"
             ) from error
 
@@ -1180,7 +1180,7 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     for row in rows.turn_assessments:
         if row["turn_no"] == turn_no:
             return row["payload"]
-    raise SplitRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
+    raise ChapterRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
 # One-cycle alias (hex alignment C).

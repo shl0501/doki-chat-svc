@@ -36,7 +36,7 @@ FINAL_BARRIER_POLL_SECONDS: float = 0.25
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE, ChapterStatus.RESOLVING})
 
 # 계보가 이미 열린 run에 점유돼 있을 때의 단일 메시지. 저장소의 `OpenRunExists`는
-# SplitRepositoryError라 세션 경로에서 SessionCreateFailed(503)로 갈 수 있으므로,
+# ChapterRepositoryError라 세션 경로에서 SessionCreateFailed(503)로 갈 수 있으므로,
 # 이 조건은 반드시 BadRequest(400)로 바꿔서 내보낸다.
 CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 

@@ -1,4 +1,4 @@
-"""`SplitRunRepository`의 PostgreSQL adapter.
+"""`ChapterRunRepository`의 PostgreSQL adapter.
 
 in-memory adapter(`adapters/storage/split_in_memory.py`)와 **의미가 같아야 한다** —
 `tests/test_split_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
@@ -13,7 +13,7 @@ in-memory adapter(`adapters/storage/split_in_memory.py`)와 **의미가 같아�
   projector 경로는 `chapter_run_aggregate.assessed_through_turn`이 잠금 컬럼이다. 두 축을
   나눈 이유는 워커(assessment)와 턴 경로가 서로를 막지 않게 하기 위해서다.
 * **CAS를 append보다 먼저** 실행한다. 순서를 뒤집으면 같은 턴을 동시에 커밋한 패자가
-  `dialogue_turns` PK 충돌(=일반 `SplitRepositoryError`)로 먼저 죽어서 `ConcurrentRunUpdate`
+  `dialogue_turns` PK 충돌(=일반 `ChapterRepositoryError`)로 먼저 죽어서 `ConcurrentRunUpdate`
   계약이 깨진다. CAS의 UPDATE가 run 행 잠금을 잡으므로 경합은 여기서 직렬화된다.
 * **시계는 DB 시계다.** lease와 backoff는 프로세스 간에 의미를 갖는 값이라 파이썬 시계를
   섞지 않는다(`now() + make_interval(secs => :n)`).
@@ -58,6 +58,7 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
     AssessmentJob,
+    ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     GenerationInProgress,
@@ -65,7 +66,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
-    SplitRepositoryError,
     StaleGenerationClaim,
     UnknownRun,
 )
@@ -234,7 +234,7 @@ def _assessor_version(prompt_versions: Mapping) -> str:
     try:
         return prompt_versions[ASSESSOR_ROLE]["version"]
     except (KeyError, TypeError) as error:
-        raise SplitRepositoryError("prompt_versions must pin the assessor role") from error
+        raise ChapterRepositoryError("prompt_versions must pin the assessor role") from error
 
 
 def _constraint_name(error: IntegrityError) -> str | None:
@@ -248,7 +248,7 @@ def _added_rows(before: RunRows, after: RunRows) -> dict[str, list[dict]]:
     """append 차분을 계산하고 검증한다 — in-memory `_plan_appends`의 쌍둥이.
 
     "이미 저장된 행인가" 검사는 여기 없다. PG는 그 역할을 각 테이블의 기본키가 하고,
-    위반은 `IntegrityError` → `SplitRepositoryError`로 올라온다.
+    위반은 `IntegrityError` → `ChapterRepositoryError`로 올라온다.
     """
 
     plan: dict[str, list[dict]] = {}
@@ -256,12 +256,12 @@ def _added_rows(before: RunRows, after: RunRows) -> dict[str, list[dict]]:
         before_keys = {key_of(row) for row in getattr(before, name)}
         after_rows = getattr(after, name)
         if not before_keys <= {key_of(row) for row in after_rows}:
-            raise SplitRepositoryError(f"{name} rows disappeared between before and after")
+            raise ChapterRepositoryError(f"{name} rows disappeared between before and after")
         plan[name] = [row for row in after_rows if key_of(row) not in before_keys]
 
     for name in ("final_proposal", "settlement"):
         if getattr(before, name) is not None and getattr(after, name) is None:
-            raise SplitRepositoryError(f"{name} disappeared between before and after")
+            raise ChapterRepositoryError(f"{name} disappeared between before and after")
     return plan
 
 
@@ -269,11 +269,11 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     for row in rows.turn_assessments:
         if row["turn_no"] == turn_no:
             return row["payload"]
-    raise SplitRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
+    raise ChapterRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
 class PostgresChapterRunRepository:
-    """PostgreSQL `SplitRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
+    """PostgreSQL `ChapterRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
     def __init__(
         self,
@@ -300,7 +300,7 @@ class PostgresChapterRunRepository:
     ) -> PostgresChapterRunRepository:
         url = os.getenv("RQC_DATABASE_URL")
         if not url:
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
             )
         return cls(sa.create_engine(url, future=True), content_source=content_source)
@@ -309,13 +309,13 @@ class PostgresChapterRunRepository:
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         if initial_snapshot.run_id != new_run.run_id:
-            raise SplitRepositoryError("initial snapshot belongs to another run")
+            raise ChapterRepositoryError("initial snapshot belongs to another run")
         if initial_snapshot.contract.chapter_id != new_run.chapter_id:
-            raise SplitRepositoryError("initial snapshot is not this chapter's run")
+            raise ChapterRepositoryError("initial snapshot is not this chapter's run")
         try:
             assessor_version = str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
         except KeyError as error:
-            raise SplitRepositoryError("generation_pins must pin the assessor role") from error
+            raise ChapterRepositoryError("generation_pins must pin the assessor role") from error
         try:
             validate_run_pin_contract(
                 content_pin_version=2,
@@ -324,7 +324,7 @@ class PostgresChapterRunRepository:
                 generation_pins=new_run.generation_pins,
             )
         except RunPinContractError as error:
-            raise SplitRepositoryError(str(error)) from error
+            raise ChapterRepositoryError(str(error)) from error
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
@@ -347,7 +347,7 @@ class PostgresChapterRunRepository:
                     raise OpenRunExists(
                         f"playthrough still has an open run: {new_run.quest_session_id}"
                     ) from error
-                raise SplitRepositoryError(f"run cannot be created: {new_run.run_id}") from error
+                raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
 
             self._insert_pins(conn, new_run)
 
@@ -388,7 +388,7 @@ class PostgresChapterRunRepository:
                 ],
             )
         except IntegrityError as error:
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 f"content pins cannot be stored: {new_run.run_id}"
             ) from error
 
@@ -410,7 +410,7 @@ class PostgresChapterRunRepository:
                         "user already has an active playthrough for character: "
                         f"{new_run.character_id}"
                     ) from error
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     f"playthrough already exists: {new_run.quest_session_id}"
                 ) from error
             return
@@ -424,17 +424,17 @@ class PostgresChapterRunRepository:
             ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
         ).one_or_none()
         if owner is None:
-            raise SplitRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
+            raise ChapterRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
         if tuple(owner[:3]) != (
             new_run.user_id,
             new_run.character_id,
             new_run.content_release_id,
         ):
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 "playthrough belongs to another owner, character, or release"
             )
         if owner.status != "ACTIVE":
-            raise SplitRepositoryError(f"playthrough is not active: {new_run.quest_session_id}")
+            raise ChapterRepositoryError(f"playthrough is not active: {new_run.quest_session_id}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -656,7 +656,7 @@ class PostgresChapterRunRepository:
         if client_message_id is not None or enqueue_assessment:
             added = plan["dialogue_turns"]
             if len(added) != 1:
-                raise SplitRepositoryError("commit_turn must add exactly one dialogue turn")
+                raise ChapterRepositoryError("commit_turn must add exactly one dialogue turn")
             turn_no = int(added[0]["turn_no"])
 
         with self._engine.begin() as conn:
@@ -811,7 +811,7 @@ class PostgresChapterRunRepository:
         if complete_playthrough and (
             after.settlement is None or after.settlement.outcome.value != "PASS"
         ):
-            raise SplitRepositoryError("only a PASS completion may complete a playthrough")
+            raise ChapterRepositoryError("only a PASS completion may complete a playthrough")
         return self._transition(
             run_id,
             expected_state_version,
@@ -950,7 +950,7 @@ class PostgresChapterRunRepository:
         plan = _added_rows(before_rows, after_rows)
         added = plan["dialogue_turns"]
         if len(added) != 1:
-            raise SplitRepositoryError("generation projection must add exactly one dialogue turn")
+            raise ChapterRepositoryError("generation projection must add exactly one dialogue turn")
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
             self._require_active_generation_claim(conn, row, claim_attempt)
@@ -958,7 +958,7 @@ class PostgresChapterRunRepository:
                 return self._generation_job_from_row(row)
             turn_no = int(added[0]["turn_no"])
             if turn_no != int(row["turn_no"]):
-                raise SplitRepositoryError("generation projection turn does not match its job")
+                raise ChapterRepositoryError("generation projection turn does not match its job")
             header = self._header(conn, row["run_id"])
             self._cas(conn, row["run_id"], expected_state_version, after_rows.run_fields)
             self._append(
@@ -998,7 +998,7 @@ class PostgresChapterRunRepository:
                 return self._terminal_generation_event(conn, job_id, "output_ready")
             self._require_active_generation_claim(conn, row, claim_attempt)
             if output.run_id != row["run_id"] or output.turn_no != row["turn_no"]:
-                raise SplitRepositoryError("turn output does not belong to generation job")
+                raise ChapterRepositoryError("turn output does not belong to generation job")
             try:
                 conn.execute(
                     sa.insert(schema.turn_outputs).values(
@@ -1016,7 +1016,7 @@ class PostgresChapterRunRepository:
                     )
                 )
             except IntegrityError as error:
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     f"turn output already exists for job: {job_id}"
                 ) from error
             conn.execute(
@@ -1057,7 +1057,7 @@ class PostgresChapterRunRepository:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
             if row["status"] == GenerationStatus.READY.value:
-                raise SplitRepositoryError(f"generation job already ready: {job_id}")
+                raise ChapterRepositoryError(f"generation job already ready: {job_id}")
             if row["status"] == GenerationStatus.FAILED.value:
                 return self._terminal_generation_event(conn, job_id, "failed")
             self._require_active_generation_claim(conn, row, claim_attempt)
@@ -1179,7 +1179,7 @@ class PostgresChapterRunRepository:
             .one_or_none()
         )
         if row is None:
-            raise SplitRepositoryError(f"unknown generation job: {job_id}")
+            raise ChapterRepositoryError(f"unknown generation job: {job_id}")
         return row
 
     @staticmethod
@@ -1343,7 +1343,7 @@ class PostgresChapterRunRepository:
                 .values(**values)
             )
             if updated.rowcount == 0:
-                raise SplitRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
+                raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
 
     def recover_expired_leases(self) -> int:
         with self._engine.begin() as conn:
@@ -1514,7 +1514,7 @@ class PostgresChapterRunRepository:
                 generation_pins=generation_pins,
             )
         except RunPinContractError as error:
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 f"invalid content pins for {header.run_id}: {error}"
             ) from error
 
@@ -1523,7 +1523,7 @@ class PostgresChapterRunRepository:
         aggregate = self._read_one(conn, schema.chapter_run_aggregate, _AGGREGATE_COLUMNS, run_id)
         if aggregate is None:
             # create_run이 언제나 함께 넣는다 — 없으면 재수화가 아니라 데이터 결손이다.
-            raise SplitRepositoryError(f"run has no aggregate row: {run_id}")
+            raise ChapterRepositoryError(f"run has no aggregate row: {run_id}")
         return RunRows(
             dialogue_turns=self._read(
                 conn,
@@ -1673,13 +1673,15 @@ class PostgresChapterRunRepository:
         plan = _added_rows(before_rows, after_rows)
 
         if client_message_id is not None and len(plan["dialogue_turns"]) != 1:
-            raise SplitRepositoryError("a client_message_id needs exactly one added dialogue turn")
+            raise ChapterRepositoryError(
+                "a client_message_id needs exactly one added dialogue turn"
+            )
 
         with self._engine.begin() as conn:
             header = self._header(conn, run_id)
             version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
             # 키 중복은 `uq_dialogue_turns_client_msg`가 잡는다 — `_append`가 IntegrityError를
-            # `SplitRepositoryError`로 바꾸고, 트랜잭션째 롤백되므로 완료도 함께 취소된다.
+            # `ChapterRepositoryError`로 바꾸고, 트랜잭션째 롤백되므로 완료도 함께 취소된다.
             self._append(
                 conn,
                 run_id,
@@ -1713,7 +1715,7 @@ class PostgresChapterRunRepository:
             )
         )
         if completed.rowcount != 1:
-            raise SplitRepositoryError("playthrough is not active at completion")
+            raise ChapterRepositoryError("playthrough is not active at completion")
 
     @staticmethod
     def _append(
@@ -1738,7 +1740,7 @@ class PostgresChapterRunRepository:
             try:
                 conn.execute(sa.insert(table), params)
             except IntegrityError as error:
-                raise SplitRepositoryError(
+                raise ChapterRepositoryError(
                     f"{name} rejected the appended rows: {_constraint_name(error)}"
                 ) from error
 
@@ -1758,14 +1760,14 @@ class PostgresChapterRunRepository:
             try:
                 conn.execute(sa.insert(table).values(run_id=run_id, **row))
             except IntegrityError as error:
-                raise SplitRepositoryError(f"{name} already exists for {run_id}") from error
+                raise ChapterRepositoryError(f"{name} already exists for {run_id}") from error
 
     @staticmethod
     def _enqueue(conn: sa.Connection, run_id: str, turn_no: int) -> None:
         try:
             conn.execute(sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no))
         except IntegrityError as error:
-            raise SplitRepositoryError(
+            raise ChapterRepositoryError(
                 f"assessment job already exists: {run_id} turn {turn_no}"
             ) from error
 

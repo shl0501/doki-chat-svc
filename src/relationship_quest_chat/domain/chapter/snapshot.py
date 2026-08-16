@@ -66,7 +66,7 @@ class FinalProposal:
 class BeatResolution:
     """A chapter beat's deterministically pinned dialogue variant and activity.
 
-    Produced once, by `SplitChapterRuntime.resolve_beat`, right before the character
+    Produced once, by `ChapterRuntime.resolve_beat`, right before the character
     dialogue for the beat's trigger turn is generated — never recomputed afterward.
     """
 

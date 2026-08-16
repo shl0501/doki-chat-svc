@@ -21,6 +21,13 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    BeatDialogueGuard,
+    CharacterDialogueValidator,
+    FinalChapterDialogueValidator,
+    SplitOutputValidationError,
+    TurnAssessmentValidator,
+)
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
@@ -42,13 +49,6 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
     SplitPromptCompiler,
-)
-from relationship_quest_chat.domain.split_contracts import (
-    BeatDialogueGuard,
-    CharacterDialogueValidator,
-    FinalChapterDialogueValidator,
-    SplitOutputValidationError,
-    TurnAssessmentValidator,
 )
 from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
