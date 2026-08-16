@@ -163,7 +163,7 @@ class PipelineTextGenerator:
         for beat in snapshot.contract.beats:
             if beat.trigger_response_no != turn_no:
                 continue
-            # Same enqueue-mode barrier as `PocRunStore.send_message`: pin only after
+            # Same enqueue-mode barrier as `RunStore.send_message`: pin only after
             # the selection window is projected. `resolve_beat` is forward-only.
             persisted = self._await_assessment_barrier(
                 persisted,
