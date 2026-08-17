@@ -404,7 +404,7 @@ EOF
 - Modify: every `*.py` under `packages/relationship-quest-eval/src`, `src/relationship_quest_chat` (comment only), `tests/` (import strings), except `tests/test_hexagonal_boundaries.py` (manual edit)
 - Modify: `packages/relationship-quest-eval/src/relationship_quest_eval/{cli.py,split_golden_loader.py,modular_golden.py,response_contract_judge.py,judge_evaluators.py,causal_challenge_loader.py,completion_model_identity_policy.py}` (root/dotenv sites)
 - Modify: `pyproject.toml` (root, remove script), `packages/relationship-quest-eval/pyproject.toml` (add script)
-- Modify: `tests/test_response_contract_judge.py` (component directories), `tests/test_hexagonal_boundaries.py` (observability assertion)
+- Modify: `tests/test_response_contract_judge.py` (component directories), `tests/test_hexagonal_boundaries.py` (observability assertion), and the four CLI tests that monkeypatch `cli.load_dotenv` by name — `tests/test_evaluation_cli.py`, `tests/test_assessor_vocabulary_cli.py`, `tests/test_writer_register_cli.py`, `tests/test_r5_evaluation_cli.py` — whose patch target becomes `load_evaluation_env` (execution note: `cli.py` actually has 23 dotenv sites, not 11)
 
 **Interfaces:**
 - Consumes: `relationship_quest_eval.paths.repo_root`, `load_evaluation_env` (Task 2).
@@ -425,7 +425,7 @@ Expected: `src/relationship_quest_chat/evaluation` no longer exists; `git status
 - [ ] **Step 2: Rename the import path everywhere except the hex boundary test**
 
 ```bash
-git ls-files 'packages/relationship-quest-eval/src/**/*.py' 'src/**/*.py' 'tests/**/*.py' \
+git ls-files 'packages/relationship-quest-eval/src/**/*.py' 'src/**/*.py' 'tests/*.py' 'tests/**/*.py' \
   | grep -v '^tests/test_hexagonal_boundaries.py$' \
   | xargs perl -pi -e 's/relationship_quest_chat\.evaluation/relationship_quest_eval/g'
 grep -rn "relationship_quest_chat.evaluation" src packages tests --include='*.py' | grep -v test_hexagonal_boundaries
@@ -584,7 +584,7 @@ EOF
 ```bash
 git mv src/relationship_quest_chat/legacy packages/relationship-quest-eval/src/relationship_quest_eval/legacy
 rm -rf packages/relationship-quest-eval/src/relationship_quest_eval/legacy/__pycache__
-git ls-files 'packages/relationship-quest-eval/src/**/*.py' 'src/**/*.py' 'tests/**/*.py' \
+git ls-files 'packages/relationship-quest-eval/src/**/*.py' 'src/**/*.py' 'tests/*.py' 'tests/**/*.py' \
   | grep -v '^tests/test_hexagonal_boundaries.py$' \
   | xargs perl -pi -e 's/relationship_quest_chat\.legacy/relationship_quest_eval.legacy/g'
 grep -rn "relationship_quest_chat.legacy" src packages tests --include='*.py' | grep -v test_hexagonal_boundaries
