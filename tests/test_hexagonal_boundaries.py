@@ -42,8 +42,7 @@ def test_application_does_not_import_adapters() -> None:
         for name in imported
         if name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_chat.poc_api")
-        or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_eval.legacy")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -57,8 +56,7 @@ def test_domain_does_not_import_outer_layers() -> None:
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.poc_api")
         or name.startswith("relationship_quest_chat.adapters")
-        or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_eval.legacy")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -122,7 +120,7 @@ def test_ports_do_not_import_application() -> None:
         for name in imported
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.adapters")
-        or name.startswith("relationship_quest_chat.evaluation")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -206,7 +204,7 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):
         imported |= _imported_modules(SRC / "adapters" / name)
-    leaked = {n for n in imported if n.startswith("relationship_quest_chat.evaluation")}
+    leaked = {n for n in imported if n.startswith("relationship_quest_eval")}
     assert leaked == set()
 
 
@@ -227,6 +225,8 @@ ALIAS_MODULES = {
     "relationship_quest_chat.adapters.storage.split_serde",
     "relationship_quest_chat.chat_worker",
     "relationship_quest_chat.adapters.internal",
+    "relationship_quest_chat.evaluation",
+    "relationship_quest_chat.legacy",
 }
 ALIAS_NAMES = {
     "PocRunStore",
@@ -294,5 +294,25 @@ def test_alias_modules_and_packages_are_gone() -> None:
         SRC / "ports" / "split_managed_prompt.py",
         SRC / "adapters" / "storage" / "split_serde.py",
         SRC / "adapters" / "storage" / "split_in_memory.py",
+        SRC / "evaluation",
+        SRC / "legacy",
     ):
         assert not path.exists(), path
+
+
+TESTS = Path(__file__).resolve().parent
+
+
+def test_serving_tests_do_not_import_evaluation_package() -> None:
+    """The deploy gate (`uv run pytest` = tests/) must run without the eval distribution.
+    Evaluation-lane tests live in packages/relationship-quest-eval/tests and may import
+    serving; the reverse is forbidden."""
+
+    offenders: list[str] = []
+    for path in sorted(TESTS.rglob("*.py")):
+        if path == Path(__file__).resolve():
+            continue
+        for name in _imported_modules(path):
+            if name == "relationship_quest_eval" or name.startswith("relationship_quest_eval."):
+                offenders.append(f"{path.relative_to(TESTS)}: {name}")
+    assert offenders == []
