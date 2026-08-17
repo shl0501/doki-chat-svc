@@ -1,0 +1,213 @@
+import ast
+from dataclasses import replace
+
+import pytest
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
+from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
+from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.content.resolvers import quest_for_character
+from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
+from relationship_quest_chat.domain.quest.models import parse_quest
+from relationship_quest_chat.domain.relationship.models import (
+    Direction,
+    ImpactProposal,
+    Magnitude,
+    RelationshipAxis,
+    RelationshipState,
+)
+from tests.content_contracts import chapter_contract
+from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
+from relationship_quest_eval import cli as evaluation_cli
+from relationship_quest_eval.paths import repo_root
+
+DATA = repo_root() / "data"
+
+
+def test_run_live_command_is_retired(capsys):
+    rc = evaluation_cli.main(["run-live", "--dataset", "unused", "--execute"])
+    assert rc == 2
+    assert "retired" in capsys.readouterr().err.lower()
+
+
+def test_compiler_requires_a_prompt_bundle():
+    with pytest.raises(ValueError, match="prompt bundle"):
+        SplitPromptCompiler()
+
+
+def test_han_first_meeting_contract_matches_chapter_definition():
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    assert contract.turn_limit == 15
+    assert contract.gate_table.min_positive_meaningful == 4
+    assert contract.gate_table.min_distinct_reasons == 2
+
+
+
+def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):
+    source = FileContentSource(DATA)
+    payload, digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest = parse_quest("han-seoyun-quest-v1", payload, digest)
+    assert quest.binding_for("FIRST_MEETING_CAFE").chapter_revision is None
+
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+
+    def fake_quest(_character_id: str):
+        return quest, None
+
+    monkeypatch.setattr(store._handle, "quest_with_release", fake_quest)
+    with pytest.raises(BadRequest, match="chapter definition"):
+        store.create(
+            character_id="han-seoyun",
+            chapter_id="FIRST_MEETING_CAFE",
+            run_id="run_legacy_create",
+            user_id="user_legacy",
+        )
+
+
+def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    created = store.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+        run_id="run_pinless",
+        user_id="user_pinless",
+    )
+    loaded = store._handle._repository.load_run(created["runId"], user_id="user_pinless")
+    assert loaded.content_revisions.get("quest") == "han-seoyun-quest-v3"
+    pinless = replace(loaded, content_revisions={})
+    with pytest.raises(RuntimeUseCaseError, match="content pin"):
+        store._handle.rehydrate(pinless)
+
+
+def test_worker_pins_reject_empty_content_revisions():
+    class _Empty:
+        content_revisions = {}
+        character_id = "han-seoyun"
+        chapter_id = "FIRST_MEETING_CAFE"
+
+    source = FileContentSource(DATA)
+    for worker_cls in (AssessmentWorker, PipelineTextGenerator):
+        worker = worker_cls.__new__(worker_cls)
+        worker._content_source = source
+        with pytest.raises((RuntimeUseCaseError, ValueError), match="content pin"):
+            worker._pins(_Empty())
+
+
+def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    source = FileContentSource(DATA)
+    payload, digest = source.raw("quest", "han-seoyun-quest-v1")
+    quest = parse_quest("han-seoyun-quest-v1", payload, digest)
+
+    monkeypatch.setattr(store._handle, "quest_with_release", lambda _cid: (quest, None))
+    body = store.character_catalog("han-seoyun")
+    assert body["chapters"] == []
+
+
+def _wang_night_store_pass_snapshot():
+    """PASS snapshot in the same runtime style as tests/test_cross_chapter_carryover.py."""
+
+    contract = chapter_contract("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    runtime = ChapterRuntime()
+    snapshot = runtime.start(
+        "wang-night-store-pass",
+        contract=contract,
+        assets=load_chapter_assets(contract.chapter_id),
+        initial_state=RelationshipState(stage=contract.entry_stage),
+    )
+    signals = (
+        ("SHARED_INTEREST", RelationshipAxis.FAMILIARITY),
+        ("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
+        ("EMPATHETIC_RESPONSE", RelationshipAxis.COMFORT),
+        ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST),
+    )
+    for turn_no, (reason_code, axis) in enumerate(signals, start=1):
+        user_message = f"왕다경 첫 만남 긍정 신호 {turn_no}"
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=user_message,
+            character_dialogue=f"왕다경 응답 {turn_no}",
+        )
+        snapshot = runtime.submit_assessment(
+            snapshot,
+            turn_no=turn_no,
+            assessment=TurnAssessment(
+                impacts=(
+                    ImpactProposal(
+                        axis=axis,
+                        direction=Direction.UP,
+                        magnitude=Magnitude.SMALL,
+                        reason_code=reason_code,
+                        evidence=user_message,
+                    ),
+                ),
+            ),
+        )
+    snapshot = runtime.begin_final_proposal(
+        snapshot,
+        user_message="다음에 같이 사진 찍으러 갈래요?",
+        evidence="같이 사진 찍으러",
+    )
+    snapshot = runtime.settle(snapshot)
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    # complete() still keys confirmation on NEXT_DATE_CONFIRMED:MUSICAL, so a
+    # PHOTO chapter cannot finish through that method. The archive builder only
+    # needs COMPLETED + terminal dialogue on the same snapshot type.
+    return replace(
+        snapshot,
+        status=ChapterStatus.COMPLETED,
+        final_character_dialogue="좋아. 일정은 같이 맞춰보자.",
+    )
+
+
+def test_progression_accepts_wang_night_store_from_quest_array():
+    quest = quest_for_character(FileContentSource(DATA), "wang-dagyeong")
+    store = ChapterProgressionStore()
+    snapshot = _wang_night_store_pass_snapshot()
+    store.record(snapshot, "quest-wang", quest=quest)
+    archives = store.archive_for_next_chapter(
+        "quest-wang",
+        "WANG_FIRST_DATE_PHOTO_BOOTH",
+        quest=quest,
+    )
+    assert tuple(archive.chapter_id for archive in archives) == (
+        "WANG_FIRST_MEETING_NIGHT_STORE",
+    )
+
+
+PRODUCT = (
+    "application",
+    "adapters/http",
+    "assessment_worker",
+    "chat_generation_worker",
+)
+FORBIDDEN = {
+    "first_meeting_contract",
+    "first_date_contract",
+    "some_date_contract",
+    "chapter_module",
+    "chapter_assets_for_chapter",
+    "_LEGACY_SERVICE_CONTRACTS",
+}
+
+
+def test_product_modules_do_not_import_legacy_content_fallbacks():
+    root = repo_root() / "src" / "relationship_quest_chat"
+    hits: list[str] = []
+    for package in PRODUCT:
+        for path in (root / package).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if alias.name in FORBIDDEN:
+                            hits.append(f"{path}:{alias.name}")
+    assert hits == []
