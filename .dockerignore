@@ -24,3 +24,9 @@ node_modules
 dist
 **/dist
 
+# evaluation harness: workspace member sources/tests and evaluation-only data never enter the image
+packages/*/src
+packages/*/tests
+data/evaluation
+data/evaluators
+
