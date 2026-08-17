@@ -3,14 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.legacy.author_turn import (
+    AuthorOutputInvalidAfterRepair,
+    AuthorTurnGenerator,
+)
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.prompting.models import PromptBuildInput
 from relationship_quest_chat.domain.relationship.models import RelationshipState
-from relationship_quest_chat.legacy.author_turn import (
-    AuthorOutputInvalidAfterRepair,
-    AuthorTurnGenerator,
-)
 
 PROJECT_ROOT = Path(__file__).parents[1]
 

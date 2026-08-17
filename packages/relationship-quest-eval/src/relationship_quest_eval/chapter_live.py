@@ -45,7 +45,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipState,
     TurnEvidenceRecord,
 )
-from relationship_quest_chat.legacy.author_turn import AuthorTurnGenerator
 from relationship_quest_chat.ports.author import StructuredAuthorClient
 
 from relationship_quest_eval.chapter_models import (
@@ -53,6 +52,7 @@ from relationship_quest_eval.chapter_models import (
     GoldenChapterScenario,
 )
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.legacy.author_turn import AuthorTurnGenerator
 from relationship_quest_eval.observability.langfuse_prompt import (
     LangfuseManagedPromptBinding,
 )

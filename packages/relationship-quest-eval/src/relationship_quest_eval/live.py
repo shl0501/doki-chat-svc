@@ -21,11 +21,6 @@ from relationship_quest_chat.domain.prompting.models import (
     PromptBuildInput,
     PromptBundle,
 )
-from relationship_quest_chat.legacy.author_turn import (
-    AuthorOutputInvalidAfterRepair,
-    AuthorProviderFailure,
-    AuthorTurnGenerator,
-)
 from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     StructuredAuthorCompletion,
@@ -33,6 +28,11 @@ from relationship_quest_chat.ports.author import (
 
 from relationship_quest_eval.evaluator import DeterministicTurnEvaluator
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.legacy.author_turn import (
+    AuthorOutputInvalidAfterRepair,
+    AuthorProviderFailure,
+    AuthorTurnGenerator,
+)
 from relationship_quest_eval.models import (
     CandidateEvaluation,
     GoldenCase,

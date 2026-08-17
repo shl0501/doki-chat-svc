@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from relationship_quest_eval.legacy.replay import replay_core_chapter
 
 from relationship_quest_chat.domain.chapter.errors import ChapterRuleViolation
 from relationship_quest_chat.domain.chapter.judge import ChapterJudge
@@ -20,7 +21,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
-from relationship_quest_chat.legacy.replay import replay_core_chapter
 
 
 def test_pass_completes_early_and_advances_to_the_next_chapter(

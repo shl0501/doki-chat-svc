@@ -43,7 +43,7 @@ def test_application_does_not_import_adapters() -> None:
         if name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_chat.poc_api")
         or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_chat.legacy")
+        or name.startswith("relationship_quest_eval.legacy")
     }
     assert leaked == set()
 
@@ -58,7 +58,7 @@ def test_domain_does_not_import_outer_layers() -> None:
         or name.startswith("relationship_quest_chat.poc_api")
         or name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_chat.legacy")
+        or name.startswith("relationship_quest_eval.legacy")
     }
     assert leaked == set()
 
@@ -163,7 +163,7 @@ def test_serving_does_not_import_legacy() -> None:
     leaked = {
         n
         for n in imported
-        if n == "relationship_quest_chat.legacy" or n.startswith("relationship_quest_chat.legacy.")
+        if n == "relationship_quest_eval.legacy" or n.startswith("relationship_quest_eval.legacy.")
     }
     assert leaked == set()
 
@@ -176,7 +176,8 @@ def test_application_init_does_not_export_core_replay() -> None:
 
 def test_legacy_package_holds_the_combined_runtime() -> None:
     for name in ("author_turn", "replay", "managed_prompt", "repository", "in_memory"):
-        assert (SRC / "legacy" / f"{name}.py").exists(), name
+        assert (EVAL_SRC / "legacy" / f"{name}.py").exists(), name
+    assert not (SRC / "legacy").exists()
     for stale in (
         SRC / "application" / "author_turn.py",
         SRC / "application" / "replay.py",

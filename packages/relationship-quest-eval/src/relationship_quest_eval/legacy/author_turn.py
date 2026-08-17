@@ -32,13 +32,14 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
     ProposalValidationIssue,
     core_turn_proposal_json_schema,
 )
-from relationship_quest_chat.legacy.managed_prompt import ManagedPromptVerifier
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
+
+from relationship_quest_eval.legacy.managed_prompt import ManagedPromptVerifier
 
 
 class AuthorOutputInvalidAfterRepair(RuntimeError):
