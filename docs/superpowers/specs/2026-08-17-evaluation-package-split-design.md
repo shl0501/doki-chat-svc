@@ -129,7 +129,9 @@ relationship-quest-chat/                 # 루트 = 서빙 distribution (이름�
   - `eval_package_root()`: eval 패키지 루트(`packages/relationship-quest-eval`).
 - 15군데를 전부 `repo_root()`로 교체한다. `data/`, `.env`, `data/evaluators`, `data/evaluation`
   참조가 여기에 걸린다. 이동 직후 `grep -rn "parents\[" packages/relationship-quest-eval/src`가
-  `response_contract_judge.py:165`(패키지 내부 상대 경로 `parents[1]`, 여전히 유효) 외 0건이어야 한다.
+  허용하는 잔존은 `relationship_quest_eval/paths.py` 자기 자신 안(해석점 구현 그 자체,
+  `eval_package_root()`의 `parents[2]`)뿐이어야 한다. `response_contract_judge.py:165`는
+  Task 3에서 컴포넌트별 상대 경로 대신 `repo_root()` 호출로 전환됐다(§15 실행 결과 참조).
 
 ## 7. hex 경계 테스트 갱신 (`tests/test_hexagonal_boundaries.py`)
 
@@ -250,15 +252,17 @@ CLAUDE.md §6·§11의 "작업 재개 시 먼저 실행" 블록을 이 셋으로
 ## 15. 완료 기준
 
 - 서빙 이미지에 eval 코드·데이터·엔트리포인트 없음(§10 검증 셋).
-- 두 레인 합계 = 이전 전체 수치(1778 passed / 158 skipped + 신규 가드) · ruff clean.
+- 두 레인 합계 = 이전 전체 수치(1778 passed / 158 skipped + 신규 가드) · ruff clean(작성 시점
+  기준 수치. 실행 시점 `main` 기준 수치는 1802 passed / 161 skipped — §15 실행 결과 참조).
 - `src/relationship_quest_chat` 로직 diff 0(삭제와 주석 문구만).
 - 서빙 `tests/`가 eval을 import하지 않음(§7 가드 통과).
-- `grep parents\[` 잔존 0건(§6).
+- `grep parents\[` 잔존 0건 — `paths.py` 내부(해석점 자체) 2건 제외, §15 실행 결과 참조.
 - CLAUDE.md·README·hex §16·runbook §8·규약 문서 갱신 완료.
 
 ### 실행 결과 (2026-08-17)
 
-커밋 범위 `cd2e744..c006a73`(14 커밋, `worktree-eval-package-split` @ base `main`
+커밋 범위 `cd2e744..c006a73`(`..`는 `cd2e744` 제외, 13 커밋 — `git log --oneline
+cd2e744..c006a73 | wc -l` = 13, `worktree-eval-package-split` @ base `main`
 `e79f638`)로 §14 8단계까지 실행했다. `scripts/gate_all.sh` 전체 재실행 결과:
 
 - **배포 게이트**(`scripts/gate_serving.sh` = `uv run ruff check .` + `uv run pytest -q`):
@@ -274,9 +278,10 @@ CLAUDE.md §6·§11의 "작업 재개 시 먼저 실행" 블록을 이 셋으로
   기록 (1)" 두 파일의 주석 1줄씩.
 - **`grep -rn "parents\[" packages/relationship-quest-eval/src`**: 2건, 전부
   `relationship_quest_eval/paths.py` 안(1건은 docstring 설명문, 1건은 `eval_package_root()`의
-  실제 구현 `Path(__file__).resolve().parents[2]`). §6이 지정한 단일 해석점 자체의 구현이며
-  §6이 원래 열어 둔 예외(`response_contract_judge.py:165`)는 이번 구현에서 아예 `repo_root()`
-  호출로 대체돼 사라졌다 — "0건"의 문언보다 엄격한 결과(외부 잔존 0, 해석점 내부 구현 1개).
+  실제 구현 `Path(__file__).resolve().parents[2]`) — 단일 해석점 자체의 구현이므로 허용 범위
+  안이다. 설계 승인 시점 §6 원안이 열어 둔 예외(`response_contract_judge.py:165`)는 Task 3에서
+  `repo_root()` 호출로 대체돼 사라졌다(외부 잔존 0, 해석점 내부 구현만 2건). 이번 개정에서
+  §6·§15 완료 기준 문구를 이 실측에 맞춰 갱신했다.
 - **`grep -rn "relationship_quest_chat.evaluation\|relationship_quest_chat.legacy" src packages
   tests --include='*.py'`**: `tests/test_hexagonal_boundaries.py`의 alias-gone 리스트
   literal 2줄뿐.
