@@ -26,7 +26,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import MediaClient, TextGenerator, TtsClient
+from relationship_quest_chat.ports.turn_output import (
+    MediaClient,
+    TextGenerator,
+    TtsClient,
+    TtsUtterance,
+)
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
 
@@ -460,9 +465,34 @@ class GenerationWorker:
             return
         seq = len(segments)
         segments.append(accepted)
+        previous = tts_tasks.get(seq - 1)
         tts_tasks[seq] = asyncio.create_task(
-            asyncio.to_thread(self._synthesize_or_fallback, job, accepted, repo_lock)
+            self._speak_in_order(job, accepted, seq, previous, repo_lock)
         )
+
+    async def _speak_in_order(
+        self,
+        job: GenerationJob,
+        segment: TextSegment,
+        seq: int,
+        previous: asyncio.Task[str | None] | None,
+        repo_lock: threading.Lock,
+    ) -> str | None:
+        """Voice-channel playback order is request arrival order, so seq n is
+        sent only after seq n-1 settled (accepted or gave up). No channel → no call.
+
+        This chain only orders sentences within one attempt. Across a repair/abandon
+        boundary the guarantee does not hold: `_abandon_attempt` cancels a task parked
+        in `to_thread`, but the underlying dispatch thread keeps running and can still
+        reach tts-svc after the replacement attempt's own seq 0 is sent. Accepted along
+        with the repair-prefix-plays defect (see spec's "수용한 결함" section); to be
+        closed together with a tts-svc cancel API.
+        """
+        if job.tts_client_id is None:
+            return None
+        if previous is not None:
+            await asyncio.wait({previous})
+        return await asyncio.to_thread(self._speak_or_fallback, job, segment, seq, repo_lock)
 
     async def _repo(self, repo_lock: threading.Lock, operation: Callable, *args, **kwargs):
         """One in-flight repository call per job so the K+2 pool formula holds."""
@@ -478,17 +508,47 @@ class GenerationWorker:
         with repo_lock:
             return operation(*args, **kwargs)
 
-    def _synthesize_or_fallback(
-        self, job: GenerationJob, segment: TextSegment, repo_lock: threading.Lock
+    def _speak_or_fallback(
+        self,
+        job: GenerationJob,
+        segment: TextSegment,
+        seq: int,
+        repo_lock: threading.Lock,
     ) -> str | None:
+        """Dispatch one sentence to the voice channel. **One attempt, no retry.**
+
+        A voice cue loses its value with delay — by the time a second attempt landed
+        the app would already be showing the caption, so `audioRef: null` is a
+        first-class outcome, not a degraded one. Retrying is also not free here: the
+        per-job chain is serial (`_speak_in_order`), so a hung tts-svc would cost
+        `sentences × attempts × RQC_TTS_TIMEOUT_SECONDS` for the turn and stall every
+        later sentence behind it. `_retry` still guards the text and media calls,
+        where a second attempt does buy something.
+
+        The lease is renewed once, as `_retry` did, so a slow dispatch cannot let the
+        claim expire underneath the job.
+        """
+        assert job.tts_client_id is not None
+        utterance = TtsUtterance.build(
+            client_id=job.tts_client_id,
+            run_id=job.run_id,
+            turn_ref=str(job.turn_no),
+            seq=seq,
+            segment_id=segment.segment_id,
+            text=segment.text,
+        )
         try:
-            return self._retry(
-                job,
-                lambda: self._tts.synthesize(segment.segment_id, segment.text).audio_ref,
-                repo_lock,
-            )
+            with repo_lock:
+                self._repository.renew_generation_lease(
+                    job.job_id,
+                    claim_attempt=job.attempts,
+                    lease_seconds=self._lease_seconds,
+                )
+            return self._tts.speak(utterance).audio_ref
         except Exception:
-            LOGGER.exception("TTS failed for segment %s; using text fallback", segment.segment_id)
+            LOGGER.exception(
+                "TTS dispatch failed for segment %s; using text fallback", segment.segment_id
+            )
             return None
 
     def _normalize_segments(self, segments: tuple[TextSegment, ...]) -> tuple[TextSegment, ...]:

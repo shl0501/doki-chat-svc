@@ -29,7 +29,7 @@ from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID,
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
-from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VideoResult
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -58,8 +58,8 @@ class _ScriptedText:
 
 
 class _Tts:
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
-        return AudioResult(f"audio/{segment_id}")
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        return AudioResult(f"audio/{utterance.segment_id}")
 
 
 class _Media:

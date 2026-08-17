@@ -28,8 +28,8 @@ TTS_SYNTHESIZE = OutboundInternalApi(
     operation="synthesize",
     method="POST",
     path="/v1/synthesize",
-    request_fields=("text",),
-    response_fields=("audioUrl",),
+    request_fields=("clientId", "text", "idempotencyKey", "runId", "turnNo", "seq"),
+    response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
     wired=True,
 )
 

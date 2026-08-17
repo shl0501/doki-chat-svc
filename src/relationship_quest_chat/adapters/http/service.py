@@ -38,6 +38,7 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.turn_output import TtsClient
 
 # adapters/http/service.py → repo root (one level deeper than the old poc_api/).
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -93,6 +94,7 @@ class RunStore:
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
         include_debug: bool = True,
+        tts: TtsClient | None = None,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -122,6 +124,7 @@ class RunStore:
             assessment_mode=assessment_mode,
             final_barrier_timeout_seconds=final_barrier_timeout_seconds,
             include_debug=include_debug,
+            tts=tts,
         )
         self._ctx = self._app.ctx
         self._handle = self._app.handle
@@ -257,9 +260,14 @@ class RunStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         return self._turns.accept_message(
-            run_id, user_message, user_id=user_id, client_message_id=client_message_id
+            run_id,
+            user_message,
+            user_id=user_id,
+            client_message_id=client_message_id,
+            tts_client_id=tts_client_id,
         )
 
     def generation_events(
@@ -287,9 +295,13 @@ class RunStore:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         return self._close.finalize(
-            run_id, user_id=user_id, client_action_id=client_action_id
+            run_id,
+            user_id=user_id,
+            client_action_id=client_action_id,
+            tts_client_id=tts_client_id,
         )
 
     def send_message(

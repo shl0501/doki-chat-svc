@@ -1,4 +1,10 @@
-"""TTS adapters: local stub or outbound HTTP using the internal catalog."""
+"""TTS adapters: local stub or outbound HTTP using the internal catalog.
+
+tts-svc no longer returns an audio URL. It accepts one sentence for the app's
+voice channel (identified by `clientId`) and streams it through the gateway;
+chat-svc only learns "accepted" (any 2xx). The returned `audio_ref` is the
+opaque `tts:<idempotencyKey>` marker the SSE `audio` event carries.
+"""
 
 from __future__ import annotations
 
@@ -7,22 +13,30 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from relationship_quest_chat.adapters.outbound.catalog import TTS_SYNTHESIZE
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsClient
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsClient, TtsUtterance
 
 
 class TtsHttpError(RuntimeError):
-    """tts-svc rejected the synthesize call or returned an unusable body."""
+    """tts-svc rejected the dispatch or was unreachable."""
+
+
+def _accepted(utterance: TtsUtterance) -> AudioResult:
+    return AudioResult(f"tts:{utterance.idempotency_key}")
+
+
+def _turn_no_field(turn_ref: str) -> int | str:
+    return int(turn_ref) if turn_ref.isdigit() else turn_ref
 
 
 class LocalTtsClient:
     """In-process stand-in. Used when `RQC_TTS_BASE_URL` is unset."""
 
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
-        return AudioResult(f"local-audio://{segment_id}")
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        return _accepted(utterance)
 
 
 class HttpTtsClient:
-    """POST the finished sentence text to tts-svc. No emotion, no character id."""
+    """POST one sentence for the app's voice channel. No emotion, no character id."""
 
     def __init__(
         self,
@@ -37,12 +51,21 @@ class HttpTtsClient:
         self._timeout_seconds = timeout_seconds
         self._opener = opener
 
-    def synthesize(self, segment_id: str, text: str) -> AudioResult:
-        del segment_id  # local correlation only; tts-svc receives the spoken text
-        spoken = text.strip()
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        spoken = utterance.text.strip()
         if not spoken:
-            raise TtsHttpError("synthesize text must not be empty")
-        payload = json.dumps({"text": spoken}, ensure_ascii=False).encode()
+            raise TtsHttpError("speak text must not be empty")
+        payload = json.dumps(
+            {
+                "clientId": utterance.client_id,
+                "text": spoken,
+                "idempotencyKey": utterance.idempotency_key,
+                "runId": utterance.run_id,
+                "turnNo": _turn_no_field(utterance.turn_ref),
+                "seq": utterance.seq,
+            },
+            ensure_ascii=False,
+        ).encode()
         request = Request(
             f"{self._base_url}{TTS_SYNTHESIZE.path}",
             data=payload,
@@ -54,21 +77,12 @@ class HttpTtsClient:
             request.add_header("X-RQC-Internal-Token", self._internal_token)
         try:
             with self._opener(request, timeout=self._timeout_seconds) as response:
-                raw = response.read()
+                response.read()  # drain; any 2xx is acceptance, body is not a contract
         except HTTPError as exc:
-            raise TtsHttpError(
-                f"tts-svc synthesize failed with HTTP {exc.code}"
-            ) from exc
+            raise TtsHttpError(f"tts-svc speak failed with HTTP {exc.code}") from exc
         except URLError as exc:
-            raise TtsHttpError("tts-svc synthesize is unreachable") from exc
-        try:
-            body = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise TtsHttpError("tts-svc synthesize returned non-JSON") from exc
-        audio_url = body.get("audioUrl") if isinstance(body, dict) else None
-        if not isinstance(audio_url, str) or not audio_url.strip():
-            raise TtsHttpError("tts-svc synthesize response is missing audioUrl")
-        return AudioResult(audio_url.strip())
+            raise TtsHttpError("tts-svc speak is unreachable") from exc
+        return _accepted(utterance)
 
 
 def tts_client_for(

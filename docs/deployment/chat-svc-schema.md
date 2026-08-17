@@ -434,6 +434,9 @@ TTS/media는 아직다. 다음 입력을 열어 주면 대사는 두 줄인데 �
 
 `context_ref` / `preset_id`는 미디어 스텁이 쓸 장면 힌트다. 재생 URL이 아니다.
 
+`tts_client_id`는 앱이 `POST /messages`에 실어 보낸 음성 채널 식별자다. 워커가
+문장을 tts-svc로 보낼 때 그대로 넘긴다. null이면 그 턴은 TTS를 부르지 않는다.
+
 ### `turn_outputs`
 
 한 턴의 최종 제시물: 문장 배열, 문장별 `audio_refs`(없으면 null = 텍스트

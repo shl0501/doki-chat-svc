@@ -144,3 +144,39 @@ def test_event_payload_freezes_nested_json_values() -> None:
     assert segments[0]["text"] == "안녕"  # type: ignore[index]
     with pytest.raises(TypeError):
         segments[0]["text"] = "변경됨"  # type: ignore[index]
+
+
+def test_tts_idempotency_key_is_stable_for_same_sentence_and_differs_by_text() -> None:
+    """Catch a key that ignores content (repair sentence deduped away) or that
+    changes on whitespace alone (reclaim resend not deduped)."""
+    from relationship_quest_chat.domain.turn_output import tts_idempotency_key
+
+    key = tts_idempotency_key("run_1", "3", 0, "반가워요.  오늘 좋네요.")
+    assert key.startswith("rqc:run_1:3:0:")
+    assert len(key.rsplit(":", 1)[1]) == 12
+    assert key == tts_idempotency_key("run_1", "3", 0, "반가워요. 오늘 좋네요.")
+    assert key != tts_idempotency_key("run_1", "3", 0, "반가워요. 오늘 흐리네요.")
+    assert key != tts_idempotency_key("run_1", "3", 1, "반가워요. 오늘 좋네요.")
+    assert key != tts_idempotency_key("run_1", "final", 0, "반가워요. 오늘 좋네요.")
+
+
+def test_tts_utterance_build_fills_the_key_from_its_own_fields() -> None:
+    from relationship_quest_chat.domain.turn_output import tts_idempotency_key
+    from relationship_quest_chat.ports.turn_output import TtsUtterance
+
+    utterance = TtsUtterance.build(
+        client_id="cl_1",
+        run_id="run_1",
+        turn_ref="final",
+        seq=2,
+        segment_id="final-2",
+        text="그럼 다음에 봐요.",
+    )
+
+    assert utterance.client_id == "cl_1"
+    assert utterance.turn_ref == "final"
+    assert utterance.seq == 2
+    assert utterance.segment_id == "final-2"
+    assert utterance.idempotency_key == tts_idempotency_key(
+        "run_1", "final", 2, "그럼 다음에 봐요."
+    )

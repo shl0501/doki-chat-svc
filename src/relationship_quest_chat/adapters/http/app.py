@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import os
 import uuid
 from collections.abc import Mapping
@@ -46,6 +47,7 @@ from relationship_quest_chat.adapters.http.service import (
     default_content_source,
 )
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
@@ -59,6 +61,8 @@ from relationship_quest_chat.domain.turn_output import (
     public_generation_status,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+
+LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
 
 
 def _cors_origins() -> list[str]:
@@ -160,6 +164,14 @@ def _build_default_store() -> RunStore:
             "outbox is a database table drained by the assessment-worker process. Set "
             "RQC_DATABASE_URL, or run the API in inline mode."
         )
+    if settings.tts_base_url is None and settings.environment == "production":
+        # The finalize path speaks from this process, so an unset URL is not just a
+        # worker concern: production would silently ship a chapter ending with no voice.
+        # A warning (not a refusal) because audio is a courtesy — the text still commits.
+        LOGGER.warning(
+            "RQC_TTS_BASE_URL is unset; finalize voice dispatch uses the in-process "
+            "stub and sends nothing"
+        )
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
         engine = build_postgres_engine(settings, role="runtime")
@@ -174,6 +186,11 @@ def _build_default_store() -> RunStore:
         repository=repository,
         assessment_mode=assessment_mode,
         include_debug=settings.environment != "production",
+        tts=tts_client_for(
+            base_url=settings.tts_base_url,
+            internal_token=settings.tts_internal_token or settings.internal_auth_token,
+            timeout_seconds=settings.tts_timeout_seconds,
+        ),
     )
 
 
@@ -197,8 +214,9 @@ class CreateRunBody(BaseModel):
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
+    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
 
-    @field_validator("clientMessageId", "userMessage", mode="before")
+    @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
     @classmethod
     def strip_text(cls, value: object) -> object:
         if isinstance(value, str):
@@ -208,6 +226,14 @@ class SendMessageBody(BaseModel):
 
 class FinalizeRunBody(BaseModel):
     clientActionId: str = Field(min_length=1, max_length=128)
+    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("clientActionId", "ttsClientId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class OpenChapterSessionBody(BaseModel):
@@ -507,7 +533,8 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     summary="일반 대화 발화 전송",
     description=(
         "챕터 실행에 일반 대화 발화를 비동기로 접수한다. clientMessageId를 재시도에도 같은 "
-        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다."
+        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. ttsClientId를 "
+        "주면 캐릭터 대사가 그 음성 채널로 문장 단위로 발송된다(없으면 자막만)."
     ),
     status_code=202,
 )
@@ -521,6 +548,7 @@ def send_message(
         body.userMessage,
         user_id=_resolve_user(x_user_id),
         client_message_id=body.clientMessageId,
+        tts_client_id=body.ttsClientId,
     )
 
 
@@ -594,7 +622,8 @@ async def generation_events(
     summary="챕터 종료 및 결과 정산",
     description=(
         "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
-        "재시도에도 같은 값을 사용한다."
+        "재시도에도 같은 값을 사용한다. ttsClientId를 주면 최종 대사가 그 음성 채널로 "
+        "발송된다(best-effort)."
     ),
 )
 def finalize_run(
@@ -606,6 +635,7 @@ def finalize_run(
         run_id,
         user_id=_resolve_user(x_user_id),
         client_action_id=body.clientActionId,
+        tts_client_id=body.ttsClientId,
     )
 
 

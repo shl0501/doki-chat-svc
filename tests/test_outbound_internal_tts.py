@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -15,6 +16,7 @@ from relationship_quest_chat.adapters.outbound.tts import (
     tts_client_for,
 )
 from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.ports.turn_output import TtsUtterance
 
 
 class _Response:
@@ -31,17 +33,37 @@ class _Response:
         return None
 
 
-def test_outbound_catalog_lists_tts_synthesize_without_emotion() -> None:
+def _utterance(**overrides) -> TtsUtterance:
+    fields = dict(
+        client_id="cl_ab12cd",
+        run_id="run_01",
+        turn_ref="3",
+        seq=0,
+        segment_id="character-0",
+        text="  반가워요.  ",
+    )
+    fields.update(overrides)
+    return TtsUtterance.build(**fields)
+
+
+def test_outbound_catalog_lists_tts_channel_dispatch_without_emotion() -> None:
     assert TTS_SYNTHESIZE.service == "tts-svc"
     assert TTS_SYNTHESIZE.method == "POST"
     assert TTS_SYNTHESIZE.path == "/v1/synthesize"
-    assert TTS_SYNTHESIZE.request_fields == ("text",)
-    assert TTS_SYNTHESIZE.response_fields == ("audioUrl",)
+    assert TTS_SYNTHESIZE.request_fields == (
+        "clientId",
+        "text",
+        "idempotencyKey",
+        "runId",
+        "turnNo",
+        "seq",
+    )
+    assert TTS_SYNTHESIZE.response_fields == ()
     assert TTS_SYNTHESIZE in OUTBOUND_INTERNAL_APIS
     assert "emotion" not in TTS_SYNTHESIZE.request_fields
 
 
-def test_http_tts_posts_only_the_sentence_text() -> None:
+def test_http_tts_posts_the_utterance_and_treats_2xx_as_accepted() -> None:
     seen: dict[str, object] = {}
 
     def opener(request, timeout):
@@ -50,7 +72,7 @@ def test_http_tts_posts_only_the_sentence_text() -> None:
         seen["body"] = json.loads(request.data)
         seen["timeout"] = timeout
         seen["token"] = request.get_header("X-rqc-internal-token")
-        return _Response({"audioUrl": "https://cdn.example/a.mp3"})
+        return _Response({})  # tts-svc body is ignored
 
     client = HttpTtsClient(
         base_url="http://tts-svc:8080/",
@@ -58,25 +80,68 @@ def test_http_tts_posts_only_the_sentence_text() -> None:
         timeout_seconds=7.5,
         opener=opener,
     )
-    result = client.synthesize("character-1", "  반가워요.  ")
+    utterance = _utterance()
+    result = client.speak(utterance)
 
-    assert result.audio_ref == "https://cdn.example/a.mp3"
+    assert result.audio_ref == f"tts:{utterance.idempotency_key}"
     assert seen == {
         "url": "http://tts-svc:8080/v1/synthesize",
         "method": "POST",
-        "body": {"text": "반가워요."},
+        "body": {
+            "clientId": "cl_ab12cd",
+            "text": "반가워요.",
+            "idempotencyKey": utterance.idempotency_key,
+            "runId": "run_01",
+            "turnNo": 3,
+            "seq": 0,
+        },
         "timeout": 7.5,
         "token": "svc-secret",
     }
 
 
-def test_http_tts_rejects_a_body_without_audio_url() -> None:
-    client = HttpTtsClient(
-        base_url="http://tts-svc:8080",
-        opener=lambda request, timeout: _Response({"ok": True}),
+def test_http_tts_sends_final_turn_ref_as_the_string_final() -> None:
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["body"] = json.loads(request.data)
+        return _Response(None)
+
+    HttpTtsClient(base_url="http://tts-svc:8080", opener=opener).speak(
+        _utterance(turn_ref="final", seq=1, segment_id="final-1")
     )
-    with pytest.raises(TtsHttpError, match="audioUrl"):
-        client.synthesize("character-0", "안녕하세요.")
+
+    assert seen["body"]["turnNo"] == "final"
+    assert seen["body"]["seq"] == 1
+
+
+def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
+    def rejecting(request, timeout):
+        raise HTTPError(request.full_url, 503, "busy", hdrs=None, fp=None)
+
+    with pytest.raises(TtsHttpError, match="503"):
+        HttpTtsClient(base_url="http://tts-svc:8080", opener=rejecting).speak(_utterance())
+
+    def unreachable(request, timeout):
+        from urllib.error import URLError
+
+        raise URLError("connection refused")
+
+    with pytest.raises(TtsHttpError, match="unreachable"):
+        HttpTtsClient(base_url="http://tts-svc:8080", opener=unreachable).speak(_utterance())
+
+
+def test_http_tts_refuses_an_empty_sentence_without_calling_out() -> None:
+    calls = 0
+
+    def opener(request, timeout):
+        nonlocal calls
+        calls += 1
+        return _Response({})
+
+    with pytest.raises(TtsHttpError, match="empty"):
+        HttpTtsClient(base_url="http://tts-svc:8080", opener=opener).speak(_utterance(text="   "))
+    assert calls == 0
 
 
 def test_factory_uses_local_stub_until_a_base_url_is_set() -> None:
@@ -85,7 +150,11 @@ def test_factory_uses_local_stub_until_a_base_url_is_set() -> None:
         tts_client_for(base_url="http://tts-svc:8080"),
         HttpTtsClient,
     )
-    assert tts_client_for(base_url=None).synthesize("s1", "hi").audio_ref == "local-audio://s1"
+    utterance = _utterance()
+    assert (
+        tts_client_for(base_url=None).speak(utterance).audio_ref
+        == f"tts:{utterance.idempotency_key}"
+    )
 
 
 def test_settings_read_optional_tts_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,8 +175,11 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
         / "chat-svc-outbound-internal-api.md"
     ).read_text(encoding="utf-8")
     assert TTS_SYNTHESIZE.path in text
-    assert '"text"' in text or "{ \"text\" }" in text
+    for field in TTS_SYNTHESIZE.request_fields:
+        assert f'"{field}"' in text
+    assert "audioUrl" not in text
     assert "emotion" in text and "not sent" in text
+    assert "idempotencyKey" in text and "2xx" in text
 
 
 def test_internal_alias_package_is_gone() -> None:

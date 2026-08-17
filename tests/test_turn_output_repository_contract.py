@@ -37,6 +37,34 @@ def test_same_client_message_id_returns_one_generation_job(repository) -> None:
     assert second.job_id == first.job_id
 
 
+def test_enqueue_stores_the_voice_channel_id_and_claim_returns_it(repository) -> None:
+    """Catch a worker (separate process) that cannot see which channel to speak on."""
+    _created(repository, "run_1")
+
+    job = repository.enqueue_generation("run_1", "m_1", "hello", tts_client_id="cl_ab12cd")
+    assert job.tts_client_id == "cl_ab12cd"
+
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)
+    assert [item.tts_client_id for item in claimed] == ["cl_ab12cd"]
+    assert repository.generation_job_for_run("run_1").tts_client_id == "cl_ab12cd"
+
+
+def test_enqueue_without_voice_channel_id_leaves_it_none(repository) -> None:
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    assert job.tts_client_id is None
+    assert repository.claim_generation_jobs(batch=1, lease_seconds=30)[0].tts_client_id is None
+
+
+def test_retry_of_same_client_message_id_keeps_the_first_voice_channel_id(repository) -> None:
+    """Catch a resend rebinding the job to a different channel."""
+    _created(repository, "run_1")
+    first = repository.enqueue_generation("run_1", "m_1", "hello", tts_client_id="cl_first")
+    second = repository.enqueue_generation("run_1", "m_1", "hello", tts_client_id="cl_second")
+    assert second.job_id == first.job_id
+    assert second.tts_client_id == "cl_first"
+
+
 def test_active_generation_blocks_a_different_message(repository) -> None:
     """Catch a run accepting a second message before its first output settles."""
     _created(repository, "run_1")

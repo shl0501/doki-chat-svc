@@ -404,6 +404,7 @@ generation_jobs = sa.Table(
     sa.Column("user_text", sa.Text, nullable=False),
     sa.Column("context_ref", sa.Text),
     sa.Column("preset_id", sa.Text),
+    sa.Column("tts_client_id", sa.Text),
     sa.Column("committed_turn_no", sa.Integer),
     sa.Column("committed_segments", JSONB),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),

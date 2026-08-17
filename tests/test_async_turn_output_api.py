@@ -175,6 +175,67 @@ def test_message_with_blank_client_message_id_is_rejected(
     assert store._repository.generation_job_for_run("run_1") is None
 
 
+def test_message_stores_the_voice_channel_id_on_the_generation_job(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": " cl_ab12cd "},
+        headers=headers,
+    )
+
+    assert response.status_code == 202
+    job = store._repository.generation_job_for_run("run_1")
+    assert job is not None
+    assert job.tts_client_id == "cl_ab12cd"
+
+
+def test_message_without_voice_channel_id_enqueues_a_caption_only_job(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+
+    assert response.status_code == 202
+    assert store._repository.generation_job_for_run("run_1").tts_client_id is None
+
+
+def test_message_with_blank_voice_channel_id_is_rejected(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    """Same rule as clientMessageId: blank is 422, absent is allowed."""
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": "   "},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert store._repository.generation_job_for_run("run_1") is None
+
+
+def test_message_retry_keeps_the_first_voice_channel_id(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    first = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": "cl_first"},
+        headers=headers,
+    )
+    second = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": "cl_second"},
+        headers=headers,
+    )
+
+    assert first.status_code == 202 and second.status_code == 202
+    assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    assert store._repository.generation_job_for_run("run_1").tts_client_id == "cl_first"
+
+
 def test_event_stream_maps_accepted_pending_to_generating(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
@@ -443,3 +504,22 @@ def test_run_dto_exposes_current_generation_job_and_status(
         "generationJobId": accepted.json()["generationJobId"],
         "status": "GENERATING",
     }
+
+
+def test_finalize_body_accepts_optional_voice_channel_id_and_rejects_blank(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Field-level contract only; the dispatch itself is covered at the application layer."""
+    blank = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "a_1", "ttsClientId": "  "},
+        headers=headers,
+    )
+    assert blank.status_code == 422
+
+    too_long = client.post(
+        "/v1/runs/run_1/finalize",
+        json={"clientActionId": "a_1", "ttsClientId": "x" * 129},
+        headers=headers,
+    )
+    assert too_long.status_code == 422

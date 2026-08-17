@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -8,6 +9,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import CharacterNotFound
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -24,6 +26,7 @@ def application_services(
     pipeline: ScriptedPipeline | None = None,
     *,
     assessment_mode: str = "inline",
+    tts=None,
 ):
     source = FileContentSource(REPO / "data")
     repository = InMemoryChapterRunRepository(content_source=source)
@@ -32,6 +35,7 @@ def application_services(
         content_source=source,
         repository=repository,
         assessment_mode=assessment_mode,
+        tts=tts,
     )
 
 
@@ -116,3 +120,70 @@ def test_finalize_replays_the_same_client_action_id() -> None:
     assert second["settlement"]["digest"] == first["settlement"]["digest"]
     assert len(pipeline.user_final_calls) == 1
     assert len(pipeline.final_prompt_inputs) == 1
+
+
+@dataclass
+class _RecordingTts:
+    utterances: list[TtsUtterance] = field(default_factory=list)
+    fail_seq: int | None = None
+
+    def speak(self, utterance: TtsUtterance) -> AudioResult:
+        if self.fail_seq is not None and utterance.seq == self.fail_seq:
+            raise RuntimeError("tts down")
+        self.utterances.append(utterance)
+        return AudioResult(f"tts:{utterance.idempotency_key}")
+
+
+def _final_pipeline() -> ScriptedPipeline:
+    return ScriptedPipeline(
+        user_final_script=[StubUserFinalMessage("다음에 같이 뮤지컬 보러 가실래요?")],
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요.")],
+    )
+
+
+def test_finalize_speaks_the_final_line_sentence_by_sentence_on_the_channel() -> None:
+    tts = _RecordingTts()
+    services = application_services(_final_pipeline(), tts=tts)
+    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
+        "runId"
+    ]
+
+    result = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
+
+    assert result["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요."
+    assert [(u.client_id, u.run_id, u.turn_ref, u.seq, u.text) for u in tts.utterances] == [
+        ("cl_1", run_id, "final", 0, "좋아요."),
+        ("cl_1", run_id, "final", 1, "작품이랑 일정은 맞춰 봐요."),
+        ("cl_1", run_id, "final", 2, "연락 주세요."),
+    ]
+    assert [u.segment_id for u in tts.utterances] == ["final-0", "final-1", "final-2"]
+
+
+def test_finalize_without_channel_id_does_not_call_tts() -> None:
+    tts = _RecordingTts()
+    services = application_services(_final_pipeline(), tts=tts)
+    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
+        "runId"
+    ]
+
+    services.close.finalize(run_id, client_action_id="action-1")
+
+    assert tts.utterances == []
+
+
+def test_finalize_replay_does_not_speak_again_and_tts_failure_does_not_fail_finalize() -> None:
+    """Catch a resent clientActionId re-speaking the line, and a tts outage turning
+    a settled chapter into an error."""
+    tts = _RecordingTts(fail_seq=1)
+    services = application_services(_final_pipeline(), tts=tts)
+    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
+        "runId"
+    ]
+
+    first = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
+    second = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
+
+    assert first["settlement"] is not None
+    assert second["characterDialogue"] == first["characterDialogue"]
+    # seq 1 failed and was skipped; seq 0 and 2 went out exactly once.
+    assert [u.seq for u in tts.utterances] == [0, 2]

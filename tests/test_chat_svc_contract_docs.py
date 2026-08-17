@@ -86,3 +86,18 @@ def test_contracts_prefer_single_character_catalog() -> None:
         "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
         "Does not resolve every chapter pack. Does not read git data/."
     ) in md
+
+
+def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> None:
+    """Catch docs that still promise audioRef is a playable URL or omit ttsClientId."""
+    md = _read("chat-svc-internal-api.md")
+    html = _read("chat-svc-internal-api.html")
+    platform = _read("platform-api-chat-contract.md")
+    outbound = _read("chat-svc-outbound-internal-api.md")
+    for text in (md, html, platform):
+        assert "ttsClientId" in text
+    assert "tts:<idempotencyKey>" in md
+    assert "tts:&lt;idempotencyKey&gt;" in html or "tts:<idempotencyKey>" in html
+    assert "not a URL" in md or "not fetchable" in md
+    assert "audioUrl" not in outbound
+    assert "pass-through" in platform or "그대로 전달" in platform

@@ -26,11 +26,13 @@ from relationship_quest_chat.application.run_support import (
     _history_from_turns,
     response_context,
 )
+from relationship_quest_chat.application.voice_dispatch import speak_final_dialogue
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
+from relationship_quest_chat.ports.turn_output import TtsClient
 
 _ACTIVE_GENERATION_STATUSES = frozenset(
     {
@@ -43,9 +45,10 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
 
 
 class ChapterClose:
-    def __init__(self, handle: RunHandle, query: RunQuery) -> None:
+    def __init__(self, handle: RunHandle, query: RunQuery, *, tts: TtsClient | None = None) -> None:
         self._handle = handle
         self._query = query
+        self._tts = tts
         self._recovery: TurnRecovery
 
     def set_recovery(self, recovery: TurnRecovery) -> None:
@@ -57,6 +60,7 @@ class ChapterClose:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         client_action_id: str,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         """Execute the chapter's terminal action as one explicit, idempotent command.
 
@@ -81,7 +85,9 @@ class ChapterClose:
         ):
             self._recovery.retry_pending_assessment(rec)
         if rec.pending_final:
-            return self.retry_final(rec, client_message_id=action_id)
+            return self.retry_final(
+                rec, client_message_id=action_id, tts_client_id=tts_client_id
+            )
         if rec.pending_no_proposal_settlement:
             return self.resume_no_proposal_settlement(rec)
 
@@ -112,6 +118,7 @@ class ChapterClose:
             message,
             prev,
             client_message_id=action_id,
+            tts_client_id=tts_client_id,
         )
 
     def handle_final(
@@ -122,10 +129,16 @@ class ChapterClose:
         prev: dict[str, int],
         *,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         if self._handle._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
             return self._handle_final_enqueued(
-                rec, message, evidence, prev, client_message_id=client_message_id
+                rec,
+                message,
+                evidence,
+                prev,
+                client_message_id=client_message_id,
+                tts_client_id=tts_client_id,
             )
         before = rec.snapshot
         try:
@@ -156,7 +169,9 @@ class ChapterClose:
             after=snap,
         )
         rec.snapshot = snap
-        return self._complete_final(rec, prev, client_message_id=client_message_id)
+        return self._complete_final(
+            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
+        )
 
     def _handle_final_enqueued(
         self,
@@ -166,6 +181,7 @@ class ChapterClose:
         prev: dict[str, int],
         *,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         """The proposal turn in enqueue mode: persist RESOLVING, wait, then settle.
 
@@ -201,10 +217,16 @@ class ChapterClose:
         )
         rec.snapshot = proposed
         self.resume_settlement(rec)  # barrier → settle → persist
-        return self._complete_final(rec, prev, client_message_id=client_message_id)
+        return self._complete_final(
+            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
+        )
 
     def retry_final(
-        self, rec: RunRecord, *, client_message_id: str | None = None
+        self,
+        rec: RunRecord,
+        *,
+        client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         prev = _axes(rec.snapshot.state)
         if rec.snapshot.settlement is None:
@@ -213,7 +235,9 @@ class ChapterClose:
             # all of which the proposal froze, so the decision is byte-identical to the
             # one the failed attempt would have produced.
             self.resume_settlement(rec)
-        return self._complete_final(rec, prev, client_message_id=client_message_id)
+        return self._complete_final(
+            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
+        )
 
     def resume_no_proposal_settlement(self, rec: RunRecord) -> dict[str, Any]:
         """Settle an exhausted, proposal-less chapter whose settlement write was lost.
@@ -308,6 +332,7 @@ class ChapterClose:
         prev: dict[str, int],
         *,
         client_message_id: str | None = None,
+        tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         """Generate the final chapter dialogue for an already-settled proposal and
         complete the chapter. Shared by the first attempt (`_handle_final`) and any
@@ -385,6 +410,15 @@ class ChapterClose:
             ),
             complete_playthrough=completing_playthrough,
         )
+        if snap.final_character_dialogue is not None:
+            # After the completion write only: a failed write must not have spoken,
+            # and a replayed clientActionId never reaches this line.
+            speak_final_dialogue(
+                self._tts,
+                client_id=tts_client_id,
+                run_id=rec.run_id,
+                dialogue=snap.final_character_dialogue,
+            )
         rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap
         dto = self._query._dto(
