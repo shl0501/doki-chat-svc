@@ -57,8 +57,8 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.conftest import impact
 from tests.content_contracts import chapter_content, start_kwargs
+from tests.support.proposals import impact
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
 _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"

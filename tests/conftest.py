@@ -5,35 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.relationship.models import (
-    Direction,
-    ImpactProposal,
-    Magnitude,
-    RelationshipAxis,
-)
-
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-def impact(
-    axis: RelationshipAxis,
-    reason_code: str,
-    *,
-    direction: Direction = Direction.UP,
-    magnitude: Magnitude = Magnitude.MEDIUM,
-) -> ImpactProposal:
-    """Shared with `packages/relationship-quest-eval/tests/conftest.py` (verbatim
-    duplicate, not an import) — `tests/test_split_serde.py` and
-    `tests/test_split_run_repository_contract.py` import this directly and stay in
-    the serving lane, so this copy cannot move to the eval package."""
-
-    return ImpactProposal(
-        axis=axis,
-        direction=direction,
-        magnitude=magnitude,
-        reason_code=reason_code,
-        evidence=f"evidence for {reason_code}",
-    )
 
 
 @pytest.fixture(scope="session")

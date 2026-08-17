@@ -9,11 +9,10 @@ from relationship_quest_chat.domain.objective.models import (
 )
 from relationship_quest_chat.domain.relationship.models import (
     CoreTurnProposal,
-    Direction,
-    ImpactProposal,
     Magnitude,
     RelationshipAxis,
 )
+from tests.support.proposals import impact
 
 
 class ExternalCallSentinel:
@@ -33,22 +32,6 @@ class ExternalCallSentinel:
 @pytest.fixture
 def external_call_sentinel() -> ExternalCallSentinel:
     return ExternalCallSentinel()
-
-
-def impact(
-    axis: RelationshipAxis,
-    reason_code: str,
-    *,
-    direction: Direction = Direction.UP,
-    magnitude: Magnitude = Magnitude.MEDIUM,
-) -> ImpactProposal:
-    return ImpactProposal(
-        axis=axis,
-        direction=direction,
-        magnitude=magnitude,
-        reason_code=reason_code,
-        evidence=f"evidence for {reason_code}",
-    )
 
 
 def no_op(turn_no: int) -> CoreTurnProposal:

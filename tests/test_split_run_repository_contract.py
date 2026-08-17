@@ -34,8 +34,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     UnknownRun,
 )
-from tests.conftest import impact
 from tests.content_contracts import start_kwargs
+from tests.support.proposals import impact
 from tests.test_split_serde import (
     _MUSICAL_LINE,
     SCENARIOS,
