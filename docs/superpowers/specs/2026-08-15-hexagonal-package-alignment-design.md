@@ -399,3 +399,8 @@ re-export, `chat_worker/` 패키지·`relationship-quest-chat-worker` CLI, `adap
 `SplitSerdeError`, `InMemorySplitRunRepository`·`PostgresSplitRunRepository`,
 `SplitModelPipeline`·`split_generation.py`, `split_contracts.py`, `split_managed_prompt.py`.
 그때 `split_in_memory.py → in_memory.py` 파일명 승격도 함께 한다.
+
+> **개정 (2026-08-17)**: `evaluation/`(observability 포함)과 `legacy/`는 서빙 distribution
+> 밖 uv workspace 멤버 `packages/relationship-quest-eval`(import `relationship_quest_eval`)로
+> 이동했다. 위 표의 두 행은 그 패키지를 가리킨다. 정본:
+> `docs/superpowers/specs/2026-08-17-evaluation-package-split-design.md`.
