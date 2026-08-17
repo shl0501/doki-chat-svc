@@ -1,6 +1,14 @@
 """Deterministic cross-chapter attempt runtime factory shared by the R5 journey
 tests (`test_cross_chapter_live.py`, `test_r5_evaluation_cli.py`,
-`test_r5_langfuse_gateway.py`)."""
+`test_r5_langfuse_gateway.py`).
+
+This module deliberately imports the serving-side test helper
+`tests.content_contracts` (allowed direction: eval -> serving). That import only
+resolves under the root pytest configuration (`pythonpath = ["src", "."]`), so —
+unlike the rest of `relationship_quest_eval.testing` — this module is importable
+only from a repository checkout running the root test suite, not as a standalone
+installed dependency.
+"""
 
 from __future__ import annotations
 
