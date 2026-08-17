@@ -2,6 +2,12 @@ version = 1
 revision = 3
 requires-python = "==3.12.*"
 
+[manifest]
+members = [
+    "relationship-quest-chat",
+    "relationship-quest-eval",
+]
+
 [[package]]
 name = "alembic"
 version = "1.19.1"
@@ -591,6 +597,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
+    { name = "relationship-quest-eval" },
     { name = "ruff" },
 ]
 
@@ -609,8 +616,20 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8.4.0" },
+    { name = "relationship-quest-eval", editable = "packages/relationship-quest-eval" },
     { name = "ruff", specifier = ">=0.14.0" },
 ]
+
+[[package]]
+name = "relationship-quest-eval"
+version = "0.1.0"
+source = { editable = "packages/relationship-quest-eval" }
+dependencies = [
+    { name = "relationship-quest-chat" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "relationship-quest-chat", editable = "." }]
 
 [[package]]
 name = "requests"

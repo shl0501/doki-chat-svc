@@ -1,7 +1,7 @@
 """Tests for the generation assembly layer (`application/pipeline.py`).
 
-`make_pass_archive` and `NeverCalledClient` are exported for reuse by later
-POC tasks' tests.
+`NeverCalledClient` is exported for reuse by later POC tasks' tests.
+`make_pass_archive` now lives in `tests.support.archives`.
 """
 
 from __future__ import annotations
@@ -33,19 +33,17 @@ from relationship_quest_chat.application.pipeline import (
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.evaluation import cli as evaluation_cli
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 from tests.content_contracts import split_compiler
+from tests.support.archives import make_pass_archive
 
 REPO = Path(__file__).resolve().parents[1]
 AUTHORING_ROOT = REPO / "docs" / "character-authoring" / "modern-women-100-v1"
@@ -101,22 +99,6 @@ class NeverCalledClient:
         raise AssertionError("provider must not be called during pipeline construction")
 
 
-def make_pass_archive(
-    chapter_id: str, resulting_stage: Stage, quest_session_id: str = "quest_test"
-) -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
-        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id=quest_session_id,
-        run_id=f"run_{chapter_id.lower()}",
-        chapter_id=chapter_id,
-        resulting_stage=resulting_stage,
-        messages=(
-            ChatMessage(role=ChatRole.USER, content="안녕하세요"),
-            ChatMessage(role=ChatRole.ASSISTANT, content="안녕하세요, 반가워요"),
-        ),
-    )
-
-
 class _FixedRoleClientFactory:
     def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
@@ -162,54 +144,6 @@ def test_factory_builds_pipeline_for_each_chapter():
         pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
         assert isinstance(pipeline, ChapterModelPipeline)
         assert pipeline.contract.chapter_id == binding.chapter_id
-
-
-def test_evaluation_arm_pins_match_the_quest_it_measures():
-    """서빙과 평가가 같은 콘텐츠를 측정하는지 고정한다.
-
-    `data/quests/han-seoyun-quest-v2.json`이 이제 `personaRevision`/챕터별
-    `profileRevision`의 정본이고 서빙은 여기서 pin을 유도한다(§CLAUDE.md 8·15).
-    반면 `evaluation/cli.py`의 `_r5_chapter_arm_context`/`_R5_CHAPTER_PROFILE_REVISIONS`는
-    독립적으로 하드코딩된 사본이며 이 quest를 참조하지 않는다 — 누군가 새 프로필
-    revision을 발행하고 quest를 그쪽으로 옮기면, 이 테스트 없이는 evaluation CLI가
-    조용히 옛 콘텐츠로 Golden을 계속 돌리게 된다.
-
-    `evaluation/cli.py`는 이 브랜치가 소유하지 않는 병행 세션 영역이라(읽기 전용
-    import만 허용) `--character` 같은 일반화가 없다 — 현재 딱 `han-seoyun` 하나만
-    pin한다. `wang-dagyeong`은 evaluation arm이 아직 다루지 않으므로 여기서 비교할
-    pin이 없다(다른 wang-dagyeong 테스트들은 quest/pipeline 자체의 내적 일관성만
-    검증한다 — 아래 `test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles`
-    참조).
-    """
-
-    source = _file_source()
-    quest = quest_for_character(source, "han-seoyun")
-    for binding in quest.chapters:
-        arm = evaluation_cli._r5_chapter_arm_context(
-            project_root=REPO,
-            chapter_id=binding.chapter_id,
-            model_config_versions=evaluation_cli._CHAPTER_MODEL_CONFIG_VERSIONS[
-                binding.chapter_id
-            ],
-        )
-        assert arm.persona.revision == quest.persona_revision, (
-            f"evaluation/cli.py's _r5_chapter_arm_context pins persona revision "
-            f"{arm.persona.revision!r} for {binding.chapter_id}, but "
-            f"data/quests/han-seoyun-quest-v2.json declares personaRevision "
-            f"{quest.persona_revision!r} — fix the persona literal in "
-            "evaluation/cli.py's _r5_chapter_arm_context to match the quest (the quest "
-            "is the serving source of truth; do not edit it to match evaluation)."
-        )
-        assert arm.r5_generation_context is not None
-        resolved_profile_revision = arm.r5_generation_context.relationship_profile.revision
-        assert resolved_profile_revision == binding.profile_revision, (
-            f"evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS[{binding.chapter_id!r}] "
-            f"pins {resolved_profile_revision!r}, but "
-            f"data/quests/han-seoyun-quest-v2.json declares profileRevision "
-            f"{binding.profile_revision!r} for that chapter — fix "
-            "evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS to match the quest (the "
-            "quest is the serving source of truth; do not edit it to match evaluation)."
-        )
 
 
 @pytest.mark.parametrize(

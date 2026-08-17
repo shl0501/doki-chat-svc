@@ -267,15 +267,15 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `some_date_contract()`와 split compiler는 `assets`를 필수로 받는다
 - `data/personas/han-seoyun-musical-r4.json`
   - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
-- `src/relationship_quest_chat/evaluation/first_date_golden_loader.py`
+- `packages/relationship-quest-eval/src/relationship_quest_eval/first_date_golden_loader.py`
   - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates), manifest hash,
     `FAIL_TERMINAL_BLOCKER` ⇔ requiredTerminalBlockers 상호 함의 검증
-- `src/relationship_quest_chat/evaluation/first_date_chapter_live.py`
+- `packages/relationship-quest-eval/src/relationship_quest_eval/first_date_chapter_live.py`
   - 챕터 2 live runner — ch1 runner의 챕터 hook 일반화 위에 beat 해석·라우터 레지스트리·
     ch2 envelope 평가를 얹음. CLI `run-first-date-live`(기본 dry-run)
-- `src/relationship_quest_chat/evaluation/observability/langfuse_first_date_prompt.py`
+- `packages/relationship-quest-eval/src/relationship_quest_eval/observability/langfuse_first_date_prompt.py`
   - first-date managed prompt 3종 mirror(beat 가변 블록은 `{{dialogue_turn_block}}` 변수).
-    Langfuse prompt/dataset mirror 5종은 전부 `evaluation/observability/`에 있다 —
+    Langfuse prompt/dataset mirror 5종은 전부 `relationship_quest_eval/observability/`에 있다 —
     서빙 driven adapter가 아니라 평가 CLI 도구(hex 정렬 Phase E, 2026-08-16).
     서빙 `adapters/llm`의 `langfuse_tracing` 플래그는 provider 옵션이라 그대로다
 - `data/evaluation/core-first-date-golden-v0.2.0/`
@@ -287,8 +287,9 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `ChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
 - `src/relationship_quest_chat/adapters/storage/in_memory.py`
   - `InMemoryChapterRunRepository` — 직렬형 행으로 저장하는 기본 adapter, 도커 없는 기본
-    스위트가 serde를 관통한다(결합형 `InMemoryCoreRunRepository`는 `legacy/in_memory.py`)
-- `src/relationship_quest_chat/legacy/` (hex 정렬 Phase D, 2026-08-16)
+    스위트가 serde를 관통한다(결합형 `InMemoryCoreRunRepository`는
+    `relationship_quest_eval/legacy/in_memory.py`)
+- `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/` (hex 정렬 Phase D, 2026-08-16)
   - 결합형 Core 런타임 보존 구역 — `author_turn.py`·`replay.py`·`managed_prompt.py`·
     `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation의
     `live.py`/`chapter_live.py`만 import하고, 서빙 패키지(application·adapters/http·
@@ -301,7 +302,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     열지 않는다. 서빙은 `ContentDefinitionSource`만 쓴다
 - `src/relationship_quest_chat/ports/managed_prompt.py`
   - 현행 세 역할 verifier 포트. 결합형
-    `ManagedPromptVerifier`는 `legacy/managed_prompt.py`
+    `ManagedPromptVerifier`는 `relationship_quest_eval/legacy/managed_prompt.py`
 - `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
   `migrations/versions/0001_chat_schema.py`, `compose.yaml`
@@ -343,12 +344,15 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 ## 6. 현재 검증 상태
 
 ```bash
-uv run pytest -q
-# 1778 passed, 158 skipped (pg marker는 RQC_DATABASE_URL 없이 skip)
+scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
+# 993 passed, 161 skipped
 
-uv run ruff check .
-# All checks passed
+scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
+# 819 passed
 ```
+
+두 레인 합계가 이전 전체(1802/161)와 같아야 하며(+ 이 사이클이 추가한 10건), `uv run pytest -q`만
+치면 서빙 레인만 돈다.
 
 replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
 OPTION_SELECTED wire 왕복(validator→engine→ledger), ch2 runner stub 완주, first-date
@@ -414,7 +418,7 @@ outcome·Golden 일치로 완결됐다. 정본은
 
 기존 Langfuse prompt mirror, Chapter Golden v1~v4, live runner는 모두 결합형
 `dialogue + assessment + objective offer pacing` 구조다. 삭제하거나 결과를 수정하지 않는다
-(코드는 `src/relationship_quest_chat/legacy/`에 격리, §5 참조).
+(코드는 `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/`에 격리, §5 참조).
 특히 Golden v4는 성공 경로 절반이 `CHARACTER/PROPOSE`라서 현재 제품 승격 기준으로 실행할 수
 없다. 과거 결과는 선제 제안 문제가 실제로 발생했다는 회귀 근거다.
 
@@ -635,10 +639,17 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16이 정본.
 포트는 application을 보지 않고(스냅샷은 domain), 이름은 역할을 말한다(`RunStore`,
 `assessment_worker`, `adapters/outbound`, `Chapter*`), 결합형 Core는 `legacy/`, Langfuse
-mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 18건이
+mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 19건이
 잠근다. **구 이름·껍데기 모듈은 전부 삭제됐다**(별칭 삭제 사이클, 실행일 2026-08-16) —
 `tests/test_hexagonal_boundaries.py::test_alias_modules_and_packages_are_gone`·
 `test_src_uses_canonical_names_only`가 재도입을 막는다.
+
+**평가 패키지 분리 (2026-08-17)**: `evaluation/`·`legacy/`는 uv workspace 멤버
+`packages/relationship-quest-eval`(import `relationship_quest_eval`)로 나갔다. 루트 dev 그룹만
+의존하므로 서빙 이미지(`--no-dev`)에는 없다. 규칙: 서빙 `tests/`는 eval을 import하지 않는다,
+eval tests는 서빙을 import해도 된다. 정본은
+`docs/superpowers/specs/2026-08-17-evaluation-package-split-design.md`, 옛→새 경로 대조는 그
+§16. hex 경계 테스트는 19건.
 
 ### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
@@ -713,6 +724,14 @@ mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundarie
     pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
     live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
     사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다.
+21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
+    `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`는 서빙 레인만 돌므로
+    평가 변경 뒤에는 `scripts/gate_evaluation.sh`(또는 `scripts/gate_all.sh`)를 돌린다. 평가
+    실행은 `.env.eval`을 쓴다(`docs/evaluations/evaluation-environment-policy.md`). 머지/pull
+    뒤 기존 체크아웃에는 `src/relationship_quest_chat/evaluation/`·`legacy/`에 `__pycache__`만
+    남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
+    `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
+    (바이트코드만 남은 디렉터리)로 정리한다.
 
 ## 10. 작업 규칙
 
@@ -761,6 +780,5 @@ Refs: #123
 
 ```bash
 git status --short
-uv run ruff check .
-uv run pytest -q
+scripts/gate_all.sh
 ```

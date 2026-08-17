@@ -13,7 +13,7 @@ import pytest
 
 from relationship_quest_chat.adapters.http.service import RunRecord, RunStore
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
-from tests.test_poc_generation import make_pass_archive
+from tests.support.archives import make_pass_archive
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,

@@ -228,9 +228,10 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 git clone <remote>
 cd relationship-quest-chat
 uv sync
-uv run pytest -q
-uv run ruff check .
+scripts/gate_all.sh   # 서빙 게이트 + 평가 레인
 ```
+
+배포 게이트만 보려면 `scripts/gate_serving.sh`(= `uv run pytest -q`는 서빙 `tests/`만 돈다).
 
 `RQC_DATABASE_URL`이 없으면 API는 `data/`를 직접 읽고 run은 메모리다. publish는
 필요 없다. 재시작하면 run이 사라진다. 실제 대사는 provider 키
@@ -397,6 +398,10 @@ POC의 `sendMessageStream`은 옛 POST SSE를 아직 탄다. 현행 계약은 20
 
 현재 제품 검증은 split Golden이다. 명령은 기본 dry-run이고 `--execute`와 provider 키가
 있어야 실호출한다.
+
+평가 하네스는 별도 distribution `relationship-quest-eval`(`packages/relationship-quest-eval`,
+import `relationship_quest_eval`)이며 `uv sync`가 함께 설치한다. 명령 이름은 그대로다. 평가
+실행 환경은 `.env.eval`(`docs/evaluations/evaluation-environment-policy.md`).
 
 ```bash
 relationship-quest-eval validate-split-chapter-dataset \

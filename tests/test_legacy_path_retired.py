@@ -1,3 +1,15 @@
+"""Serving-lane regression guards for the legacy-content-path retirement (2026-08-15).
+
+These tests only ever exercised `relationship_quest_chat` behavior — quest-v1 rejection,
+pin-only rehydration, worker pin enforcement, catalog filtering, cross-chapter
+progression, the split prompt compiler's bundle guard, and the product-module import
+fence. They used to share a file with `test_run_live_command_is_retired`, whose only
+real evaluation-package dependency (`evaluation_cli.main`) has since moved to
+`packages/relationship-quest-eval/tests/test_retired_live_commands.py`. These eight stay
+in the deploy gate (`tests/`) so the serving package keeps its own regression coverage
+without depending on the evaluation distribution.
+"""
+
 import ast
 from dataclasses import replace
 from pathlib import Path
@@ -24,17 +36,10 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
-from relationship_quest_chat.evaluation import cli as evaluation_cli
 from tests.content_contracts import chapter_contract
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-
-
-def test_run_live_command_is_retired(capsys):
-    rc = evaluation_cli.main(["run-live", "--dataset", "unused", "--execute"])
-    assert rc == 2
-    assert "retired" in capsys.readouterr().err.lower()
 
 
 def test_compiler_requires_a_prompt_bundle():
@@ -47,7 +52,6 @@ def test_han_first_meeting_contract_matches_chapter_definition():
     assert contract.turn_limit == 15
     assert contract.gate_table.min_positive_meaningful == 4
     assert contract.gate_table.min_distinct_reasons == 2
-
 
 
 def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):

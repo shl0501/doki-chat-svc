@@ -40,8 +40,7 @@ def test_application_does_not_import_adapters() -> None:
         for name in imported
         if name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_chat.poc_api")
-        or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_chat.legacy")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -55,8 +54,7 @@ def test_domain_does_not_import_outer_layers() -> None:
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.poc_api")
         or name.startswith("relationship_quest_chat.adapters")
-        or name.startswith("relationship_quest_chat.evaluation")
-        or name.startswith("relationship_quest_chat.legacy")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -120,7 +118,7 @@ def test_ports_do_not_import_application() -> None:
         for name in imported
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.adapters")
-        or name.startswith("relationship_quest_chat.evaluation")
+        or name.startswith("relationship_quest_eval")
     }
     assert leaked == set()
 
@@ -161,7 +159,7 @@ def test_serving_does_not_import_legacy() -> None:
     leaked = {
         n
         for n in imported
-        if n == "relationship_quest_chat.legacy" or n.startswith("relationship_quest_chat.legacy.")
+        if n == "relationship_quest_eval.legacy" or n.startswith("relationship_quest_eval.legacy.")
     }
     assert leaked == set()
 
@@ -172,9 +170,17 @@ def test_application_init_does_not_export_core_replay() -> None:
     assert "author_turn" not in text
 
 
-def test_legacy_package_holds_the_combined_runtime() -> None:
-    for name in ("author_turn", "replay", "managed_prompt", "repository", "in_memory"):
-        assert (SRC / "legacy" / f"{name}.py").exists(), name
+def test_legacy_package_left_the_serving_tree() -> None:
+    """The combined-turn Core runtime (`author_turn`/`replay`/`managed_prompt`/
+    `repository`/`in_memory`) now lives only in
+    `packages/relationship-quest-eval/src/relationship_quest_eval/legacy` — see
+    `test_legacy_package_lives_in_eval` in that package's `test_package_layout.py` for the
+    positive existence check. This guard only checks that the serving tree stayed clear."""
+
+    assert not (SRC / "legacy").exists(), (
+        f"{SRC / 'legacy'} still exists — stale __pycache__ after the eval split? "
+        "remove the directory (only bytecode remains)"
+    )
     for stale in (
         SRC / "application" / "author_turn.py",
         SRC / "application" / "replay.py",
@@ -203,13 +209,21 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):
         imported |= _imported_modules(SRC / "adapters" / name)
-    leaked = {n for n in imported if n.startswith("relationship_quest_chat.evaluation")}
+    leaked = {n for n in imported if n.startswith("relationship_quest_eval")}
     assert leaked == set()
 
 
 def test_adapters_observability_package_is_gone() -> None:
+    """`adapters/observability` was retired in the 2026-08-16 hex alias cycle and
+    `evaluation` left the serving tree in the 2026-08-17 package split — see
+    `test_observability_package_lives_in_eval` in the eval package's
+    `test_package_layout.py` for the positive existence check on the new location."""
+
     assert not (SRC / "adapters" / "observability").exists()
-    assert (SRC / "evaluation" / "observability" / "__init__.py").exists()
+    assert not (SRC / "evaluation").exists(), (
+        f"{SRC / 'evaluation'} still exists — stale __pycache__ after the eval split? "
+        "remove the directory (only bytecode remains)"
+    )
 
 
 # hex 별칭 삭제 사이클 완료 — 이 모듈·이름은 src 어디에도 존재하거나 참조돼서는 안 된다.
@@ -223,6 +237,8 @@ ALIAS_MODULES = {
     "relationship_quest_chat.adapters.storage.split_serde",
     "relationship_quest_chat.chat_worker",
     "relationship_quest_chat.adapters.internal",
+    "relationship_quest_chat.evaluation",
+    "relationship_quest_chat.legacy",
 }
 ALIAS_NAMES = {
     "PocRunStore",
@@ -279,7 +295,12 @@ def test_alias_modules_and_packages_are_gone() -> None:
         "relationship_quest_chat.adapters.storage.split_in_memory"
     }
     for module_name in sorted(gone_modules):
-        assert importlib.util.find_spec(module_name) is None, module_name
+        assert importlib.util.find_spec(module_name) is None, (
+            f"{module_name} still resolves — stale __pycache__ after the eval split? A "
+            "directory without __init__.py under a regular package (e.g. "
+            "src/relationship_quest_chat/evaluation or .../legacy) still returns a "
+            "namespace-package spec if only bytecode remains; remove the directory."
+        )
     for path in (
         SRC / "chat_worker",
         SRC / "adapters" / "internal",
@@ -290,5 +311,28 @@ def test_alias_modules_and_packages_are_gone() -> None:
         SRC / "ports" / "split_managed_prompt.py",
         SRC / "adapters" / "storage" / "split_serde.py",
         SRC / "adapters" / "storage" / "split_in_memory.py",
+        SRC / "evaluation",
+        SRC / "legacy",
     ):
-        assert not path.exists(), path
+        assert not path.exists(), (
+            f"{path} still exists — stale __pycache__ after the eval split? "
+            "remove the directory (only bytecode remains)"
+        )
+
+
+TESTS = Path(__file__).resolve().parent
+
+
+def test_serving_tests_do_not_import_evaluation_package() -> None:
+    """The deploy gate (`uv run pytest` = tests/) must run without the eval distribution.
+    Evaluation-lane tests live in packages/relationship-quest-eval/tests and may import
+    serving; the reverse is forbidden."""
+
+    offenders: list[str] = []
+    for path in sorted(TESTS.rglob("*.py")):
+        if path == Path(__file__).resolve():
+            continue
+        for name in _imported_modules(path):
+            if name == "relationship_quest_eval" or name.startswith("relationship_quest_eval."):
+                offenders.append(f"{path.relative_to(TESTS)}: {name}")
+    assert offenders == []

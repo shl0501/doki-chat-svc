@@ -1,7 +1,7 @@
 # 평가 하네스 패키지 분리 — `relationship-quest-eval` workspace 분리
 
 - 작성일: 2026-08-17
-- 상태: 설계 승인됨 (구현 전)
+- 상태: 구현 완료 (2026-08-17, 결과는 §15 아래)
 - 전제 코드: `main` @ `32f8a9b`
 - 선행: `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md`
   (§16 패키지 표는 이 문서로 개정된다 — evaluation·legacy가 서빙 distribution 밖으로 나간다)
@@ -70,7 +70,7 @@ relationship-quest-chat/                 # 루트 = 서빙 distribution (이름�
 ├─ data/                                 # 위치 불변
 ├─ scripts/gate_serving.sh · gate_evaluation.sh · gate_all.sh
 ├─ docker/chat-svc.Dockerfile            # 빌드 스테이지에 packages/*/pyproject.toml만 COPY
-└─ .dockerignore                         # + packages/** (!packages/*/pyproject.toml), data/evaluation, data/evaluators
+└─ .dockerignore                         # + packages/*/src, packages/*/tests, data/evaluation, data/evaluators
 ```
 
 ## 4. 패키징
@@ -82,10 +82,14 @@ relationship-quest-chat/                 # 루트 = 서빙 distribution (이름�
 - 개발자의 `uv sync`(dev 포함 기본값)는 서빙 + eval 둘 다 editable 설치 — 개발 경험 불변.
 - Dockerfile은 이미 `uv sync --frozen --no-dev` → eval은 dev 그룹이므로 자동 제외.
   `--no-editable`로 빌드되는 서빙 wheel은 `src/relationship_quest_chat`만 담으므로
-  evaluation·legacy는 구조적으로 부재. Dockerfile 변경은 빌드 스테이지에
-  `COPY packages ./packages`(`.dockerignore`로 pyproject만 통과) 한 줄 — workspace 해석에
-  멤버 pyproject가 필요할 수 있어서다. 런타임 스테이지는 `/opt/rqc-venv` + `src`만 복사하므로
-  eval 소스는 어차피 들어가지 않는다.
+  evaluation·legacy는 구조적으로 부재. **실제 구현(Task 7)**: `.dockerignore`가
+  `packages/*/src`·`packages/*/tests`를 무시하고, 빌드 스테이지는 `COPY
+  packages/relationship-quest-eval/pyproject.toml
+  packages/relationship-quest-eval/pyproject.toml`로 멤버 pyproject 하나만 명시 COPY한다
+  (음의 패턴 `!packages/*/pyproject.toml`이 아니라 소스·테스트만 무시하고 pyproject는 원래
+  무시 대상이 아니므로 명시 COPY로 충분하다 — 결과는 동일: workspace 해석에 멤버 pyproject가
+  있고 소스는 없다). 런타임 스테이지는 `/opt/rqc-venv` + `src`만 복사하므로 eval 소스는
+  어차피 들어가지 않는다.
 - lockfile 1개(`uv.lock`), 명령 1개(`uv sync`).
 - eval 전용 서드파티 의존은 현재 없다(langfuse·openai는 서빙도 쓴다). 이번 분리의 이득은
   코드·데이터·엔트리포인트 부재와 레인 분리이지 의존성 축소가 아니다.
@@ -125,7 +129,9 @@ relationship-quest-chat/                 # 루트 = 서빙 distribution (이름�
   - `eval_package_root()`: eval 패키지 루트(`packages/relationship-quest-eval`).
 - 15군데를 전부 `repo_root()`로 교체한다. `data/`, `.env`, `data/evaluators`, `data/evaluation`
   참조가 여기에 걸린다. 이동 직후 `grep -rn "parents\[" packages/relationship-quest-eval/src`가
-  `response_contract_judge.py:165`(패키지 내부 상대 경로 `parents[1]`, 여전히 유효) 외 0건이어야 한다.
+  허용하는 잔존은 `relationship_quest_eval/paths.py` 자기 자신 안(해석점 구현 그 자체,
+  `eval_package_root()`의 `parents[2]`)뿐이어야 한다. `response_contract_judge.py:165`는
+  Task 3에서 컴포넌트별 상대 경로 대신 `repo_root()` 호출로 전환됐다(§15 실행 결과 참조).
 
 ## 7. hex 경계 테스트 갱신 (`tests/test_hexagonal_boundaries.py`)
 
@@ -178,9 +184,12 @@ CLAUDE.md §6·§11의 "작업 재개 시 먼저 실행" 블록을 이 셋으로
 
 ## 10. 이미지 (`docker/chat-svc.Dockerfile`, `.dockerignore`)
 
-- `.dockerignore` 추가: `packages/**`, `!packages/*/pyproject.toml`, `data/evaluation`, `data/evaluators`.
-- Dockerfile 빌드 스테이지: `COPY pyproject.toml uv.lock README.md ./` 다음에
-  `COPY packages ./packages`(ignore로 pyproject만 통과). 나머지 불변.
+- `.dockerignore` 추가(실제 구현): `packages/*/src`, `packages/*/tests`, `data/evaluation`,
+  `data/evaluators` — 소스·테스트 트리만 무시하고 pyproject는 애초에 무시 대상이 아니다.
+- Dockerfile 빌드 스테이지(실제 구현): `COPY pyproject.toml uv.lock README.md ./` 다음에
+  `COPY packages/relationship-quest-eval/pyproject.toml
+  packages/relationship-quest-eval/pyproject.toml`로 멤버 pyproject를 명시 COPY(음의 패턴
+  없음). 나머지 불변.
 - 검증(완료 조건): 빌드한 이미지 안에서
   - `python -c "import relationship_quest_eval"` → ImportError
   - `command -v relationship-quest-eval` → 부재
@@ -243,11 +252,104 @@ CLAUDE.md §6·§11의 "작업 재개 시 먼저 실행" 블록을 이 셋으로
 ## 15. 완료 기준
 
 - 서빙 이미지에 eval 코드·데이터·엔트리포인트 없음(§10 검증 셋).
-- 두 레인 합계 = 이전 전체 수치(1778 passed / 158 skipped + 신규 가드) · ruff clean.
+- 두 레인 합계 = 이전 전체 수치(1778 passed / 158 skipped + 신규 가드) · ruff clean(작성 시점
+  기준 수치. 실행 시점 `main` 기준 수치는 1802 passed / 161 skipped — §15 실행 결과 참조).
 - `src/relationship_quest_chat` 로직 diff 0(삭제와 주석 문구만).
 - 서빙 `tests/`가 eval을 import하지 않음(§7 가드 통과).
-- `grep parents\[` 잔존 0건(§6).
+- `grep parents\[` 잔존 0건 — `paths.py` 내부(해석점 자체) 2건 제외, §15 실행 결과 참조.
 - CLAUDE.md·README·hex §16·runbook §8·규약 문서 갱신 완료.
+
+### 실행 결과 (2026-08-17)
+
+커밋 범위 `cd2e744..c006a73`(`..`는 `cd2e744` 제외, 13 커밋 — `git log --oneline
+cd2e744..c006a73 | wc -l` = 13, `worktree-eval-package-split` @ base `main`
+`e79f638`)로 §14 8단계까지 실행했다. `scripts/gate_all.sh` 전체 재실행 결과:
+
+- **배포 게이트**(`scripts/gate_serving.sh` = `uv run ruff check .` + `uv run pytest -q`):
+  `ruff check .` → `All checks passed!`. `pytest -q` → **983 passed, 161 skipped**.
+- **평가 레인**(`scripts/gate_evaluation.sh`): `pytest -q packages/relationship-quest-eval/tests`
+  → **826 passed**(skip 0) + `validate-split-chapter-dataset`·`validate-causal-challenge` 네트워크 0
+  검증 2건 통과 → `evaluation lane: OK`.
+- **합계**: 983 + 826 = **1809 passed**, skipped **161** — 분리 전 기준(1802 passed / 161
+  skipped) + 신규 가드 7건(paths 테스트 6 + hex 신규 가드
+  `test_serving_tests_do_not_import_evaluation_package` 1)과 정확히 일치.
+- **`git diff --stat main -- src/relationship_quest_chat`**: 64 files changed, 2
+  insertions(+), 31127 deletions(-) — evaluation/legacy 62개 파일 순수 삭제 + 아래 §"이탈
+  기록 (1)" 두 파일의 주석 1줄씩.
+- **`grep -rn "parents\[" packages/relationship-quest-eval/src`**: 2건, 전부
+  `relationship_quest_eval/paths.py` 안(1건은 docstring 설명문, 1건은 `eval_package_root()`의
+  실제 구현 `Path(__file__).resolve().parents[2]`) — 단일 해석점 자체의 구현이므로 허용 범위
+  안이다. 설계 승인 시점 §6 원안이 열어 둔 예외(`response_contract_judge.py:165`)는 Task 3에서
+  `repo_root()` 호출로 대체돼 사라졌다(외부 잔존 0, 해석점 내부 구현만 2건). 이번 개정에서
+  §6·§15 완료 기준 문구를 이 실측에 맞춰 갱신했다.
+- **`grep -rn "relationship_quest_chat.evaluation\|relationship_quest_chat.legacy" src packages
+  tests --include='*.py'`**: `tests/test_hexagonal_boundaries.py`의 alias-gone 리스트
+  literal 2줄뿐.
+- **Docker 이미지**(`docker build -f docker/chat-svc.Dockerfile -t rqc-chat:split-check .`):
+  빌드 성공. 컨테이너 안에서
+  - `python -c "import relationship_quest_eval"` → `ModuleNotFoundError`, `exit=1`
+  - `command -v relationship-quest-eval` → `exit=127`(부재)
+  - `/app/data/evaluation`, `/app/data/evaluators` → 둘 다 부재(`test -d` exit=1)
+  - `relationship-quest-chat-api --help` → 정상 동작
+  - (알려진 잔존, §10) `/app/data/models/`에 judge 벤더 config
+    (`response-contract-judge-openai-gpt-5-6-luna-low-defaulttemp-4k-v1.json`) 존재 — 설계상
+    이번 사이클 범위 밖.
+
+**이탈 기록 (1) — 서빙 트리 텍스트 변경 2건(로직 diff 아님)**: `git diff --stat main --
+src/relationship_quest_chat`는 삭제 외에 정확히 두 파일에서 각 1줄 변경을 보인다.
+
+  - `src/relationship_quest_chat/application/run_support.py`: 주석
+    `` `relationship_quest_chat.evaluation.*` `` → `` `relationship_quest_eval.*` ``.
+  - `src/relationship_quest_chat/adapters/storage/__init__.py`: docstring 포인터
+    `` relationship_quest_chat.legacy.in_memory `` → `` relationship_quest_eval.legacy.in_memory ``.
+
+  둘 다 §5가 예고한 "주석 문구만 새 이름으로 갱신"에 해당하는 포인터 텍스트 교정이며 로직
+  변경은 없다. 완료 기준의 "로직 diff 0(삭제와 주석 문구만)"과 일치한다.
+
+**이탈 기록 (2) — `.dockerignore`/Dockerfile 표기**: §4·§10 원문의
+`packages/**` + `!packages/*/pyproject.toml` / `COPY packages ./packages` 서술은 실제로는
+`packages/*/src` + `packages/*/tests` ignore와 `COPY
+packages/relationship-quest-eval/pyproject.toml packages/relationship-quest-eval/pyproject.toml`
+명시 COPY로 구현됐다(음의 패턴 없이 같은 결과). 본 개정에서 §4·§10 본문을 실제 구현으로
+갱신했다.
+
+§12가 지정한 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md`
+§16 개정 각주는 `c006a73`에 이미 포함돼 있음을 확인했다(403행, "개정 (2026-08-17)").
+
+### 최종 리뷰 수정 (2026-08-17, 2차 — HEAD `8e0d606` 기준)
+
+전체 브랜치 리뷰에서 나온 항목을 한 파도로 반영했다.
+
+- **F1 — 서빙 전용 테스트를 배포 게이트로 환원**:
+  `packages/relationship-quest-eval/tests/test_legacy_path_retired.py`의 9개 중
+  `evaluation_cli.main`을 부르는 `test_run_live_command_is_retired` 1개만 남기고(파일도
+  `test_retired_live_commands.py`로 개명), `data/`·`relationship_quest_chat`만 쓰는 나머지
+  8개(quest-v1 거절·rehydrate pin 거절·worker `_pins`·catalog 생략·챕터 진행·
+  `SplitPromptCompiler()` 가드·contract 게이트·legacy fallback import 금지)는
+  `tests/test_legacy_path_retired.py`로 되돌렸다. `test_first_date_replay.py`의
+  beat-resolution 경계 테스트 2개
+  (`test_beat_boundary_turn_four_option_selected_is_included_in_selection_window`,
+  `test_beat_resolution_ignores_new_option_selected_for_a_different_candidate`)도 같은
+  이유로 `tests/test_first_date_beat_resolution.py`로 옮겼다 — Golden dataset도 eval import도
+  필요 없는 순수 `ChapterRuntime` 테스트였다.
+- **F2 — 머지 후 stale `__pycache__` 방지**: `tests/test_hexagonal_boundaries.py`의
+  `not (SRC / "evaluation").exists()`·`not (SRC / "legacy").exists()`·
+  `find_spec(...) is None` 단언에 힌트 메시지를 추가했다(단언 자체는 완화하지 않음).
+  CLAUDE.md §9-21에도 정리 명령 한 줄을 추가했다.
+- **F3 — 주석 포인터 정정**: `run_support.py`의 parity 테스트 경로 주석을
+  `tests/test_poc_live_generation.py` → `packages/relationship-quest-eval/tests/
+  test_response_context_parity.py`로 갱신했다(§7이 이미 예고한 이동을 주석이 못 따라간 것).
+- **F4/F7 — §7의 `EVAL_SRC` 양성 단언 분리**: `test_adapters_observability_package_is_gone`과
+  구 `test_legacy_package_holds_the_combined_runtime`(→ `test_legacy_package_left_the_serving_tree`
+  로 개명, 음성 단언만 유지)이 갖고 있던 `EVAL_SRC` 양성 존재 확인 2건을
+  `packages/relationship-quest-eval/tests/test_package_layout.py`(신규, `eval_package_root()`
+  사용)로 옮겨 배포 게이트가 eval 소스 트리를 더 이상 들여다보지 않는다. 같은 파일에 eval
+  `tests/` 디렉터리가 패키지가 아님을 고정하는 가드(`test_eval_tests_directory_is_not_a_package`)
+  도 추가했다. 루트 hex 테스트 수는 19개로 불변.
+- **갱신된 레인 수치**: 배포 게이트 **993 passed, 161 skipped**, 평가 레인 **819 passed** →
+  합계 **1812 passed, 161 skipped**(분리 전 기준 1802 + 이 브랜치가 추가한 10건: 최초 7건 +
+  이번 F4/F7 신규 가드 3건). `scripts/gate_all.sh`와 `uv run pytest -q
+  tests/test_hexagonal_boundaries.py`(19 passed)로 재확인했다.
 
 ## 16. 옛 경로 → 새 경로 매핑 (역사 문서 대조용)
 
