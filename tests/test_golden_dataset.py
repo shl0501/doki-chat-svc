@@ -5,12 +5,11 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.evaluation.loader import (
+from relationship_quest_eval.loader import (
     GoldenDatasetError,
     GoldenDatasetLoader,
 )
-from relationship_quest_chat.evaluation.models import GoldenCaseType, GoldenSplit
+from relationship_quest_eval.models import GoldenCaseType, GoldenSplit
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-technical-v1"

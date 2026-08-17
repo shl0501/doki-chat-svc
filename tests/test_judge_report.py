@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from relationship_quest_chat.evaluation.judge_report import (
+from relationship_quest_eval.judge_report import (
     JudgeDimension,
     ScorableTurn,
     build_run_verdict,
@@ -11,7 +11,7 @@ from relationship_quest_chat.evaluation.judge_report import (
     parse_reasoning,
     read_scorable_turns,
 )
-from relationship_quest_chat.evaluation.judge_scores import ObservationScore
+from relationship_quest_eval.judge_scores import ObservationScore
 
 DIMS = ("persona_consistency_v2",)
 BASE = "generate-character-dialogue"

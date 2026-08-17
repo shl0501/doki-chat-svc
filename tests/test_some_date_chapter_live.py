@@ -2,19 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.chapter.contract import some_date_contract
-from relationship_quest_chat.evaluation.some_date_chapter_live import (
+from relationship_quest_eval.some_date_chapter_live import (
     SomeDateChapterLiveEvaluationRunner,
     some_date_provider_call_budget,
 )
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
+from relationship_quest_eval.some_date_golden_loader import (
     load_some_date_golden,
 )
-from relationship_quest_chat.evaluation.split_chapter_live import (
+from relationship_quest_eval.split_chapter_live import (
     SplitChapterLiveEvaluationRequest,
 )
+
+from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]

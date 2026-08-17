@@ -3,14 +3,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.domain.chapter.models import ChapterOutcome
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.evaluation.causal_challenge_live import (
+from relationship_quest_eval.causal_challenge_live import (
     FirstMeetingCausalChallengeRunner,
     causal_challenge_provider_call_budget,
     diagnose_causal_challenge_routes,
 )
+
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 
 def _scenario(*, terminal_message: str):

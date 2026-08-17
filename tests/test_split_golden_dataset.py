@@ -3,10 +3,11 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
+from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
+
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = (

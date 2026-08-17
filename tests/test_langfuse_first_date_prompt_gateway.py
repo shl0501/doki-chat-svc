@@ -3,6 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.observability.langfuse_first_date_prompt import (
+    LANGFUSE_FIRST_DATE_PROMPT_NAMES,
+    LangfuseFirstDatePromptGateway,
+    build_repository_first_date_prompt_definitions,
+)
+from relationship_quest_eval.observability.langfuse_split_prompt import (
+    SplitPromptKind,
+)
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
@@ -16,14 +24,6 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-)
-from relationship_quest_chat.evaluation.observability.langfuse_first_date_prompt import (
-    LANGFUSE_FIRST_DATE_PROMPT_NAMES,
-    LangfuseFirstDatePromptGateway,
-    build_repository_first_date_prompt_definitions,
-)
-from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
-    SplitPromptKind,
 )
 from tests.content_contracts import split_compiler
 from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient

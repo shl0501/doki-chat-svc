@@ -3,18 +3,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
-from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.evaluation.ab import (
+from relationship_quest_eval.ab import (
     build_ab_comparison,
     write_ab_artifacts,
 )
-from relationship_quest_chat.evaluation.live import (
+from relationship_quest_eval.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,
 )
-from relationship_quest_chat.evaluation.loader import GoldenDatasetLoader
-from relationship_quest_chat.evaluation.models import GoldenSplit
+from relationship_quest_eval.loader import GoldenDatasetLoader
+from relationship_quest_eval.models import GoldenSplit
+
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidate-v1.1.0"

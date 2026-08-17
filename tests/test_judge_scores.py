@@ -4,8 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.judge_scores import (
+from relationship_quest_eval.judge_scores import (
     JudgeScoreError,
     read_observation_scores,
 )

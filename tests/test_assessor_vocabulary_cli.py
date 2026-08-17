@@ -7,6 +7,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from relationship_quest_eval import cli
+from relationship_quest_eval import split_chapter_live as split_chapter_live_module
+from relationship_quest_eval.cli import (
+    _baseline_binding_resolve_kwargs,
+    _chapter_arm_summary,
+    _resolve_assessor_vocabulary,
+    main,
+)
+from relationship_quest_eval.split_chapter_live import (
+    SplitChapterLiveEvaluationRequest,
+    SplitChapterLiveEvaluationRunner,
+)
+from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.prompting.split import (
@@ -24,19 +37,6 @@ from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.evaluation import cli
-from relationship_quest_chat.evaluation import split_chapter_live as split_chapter_live_module
-from relationship_quest_chat.evaluation.cli import (
-    _baseline_binding_resolve_kwargs,
-    _chapter_arm_summary,
-    _resolve_assessor_vocabulary,
-    main,
-)
-from relationship_quest_chat.evaluation.split_chapter_live import (
-    SplitChapterLiveEvaluationRequest,
-    SplitChapterLiveEvaluationRunner,
-)
-from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
 from tests.content_contracts import model_pipeline, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
@@ -656,14 +656,15 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
     the engine for ch3, mirroring the ch1 test above with the ch3 runner/contract.
     """
 
-    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-    from relationship_quest_chat.domain.chapter.contract import some_date_contract
-    from relationship_quest_chat.evaluation.some_date_chapter_live import (
+    from relationship_quest_eval.some_date_chapter_live import (
         SomeDateChapterLiveEvaluationRunner,
     )
-    from relationship_quest_chat.evaluation.some_date_golden_loader import (
+    from relationship_quest_eval.some_date_golden_loader import (
         load_some_date_golden,
     )
+
+    from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+    from relationship_quest_chat.domain.chapter.contract import some_date_contract
 
     args = _args("baseline", "v3")
     plan = _resolve_assessor_vocabulary(args, chapter_id="SOME_DATE_YAJANG", arm_context=None)
@@ -822,7 +823,7 @@ def test_live_command_execute_binds_the_resolved_baseline_v3_assessor_version(
         captured.update(kwargs)
         raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_bindings)
 
@@ -864,7 +865,7 @@ def test_live_command_execute_binds_the_default_baseline_assessor_version(
         captured.update(kwargs)
         raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_bindings)
 
@@ -906,7 +907,7 @@ def test_candidate_execute_threads_assessor_vocabulary_into_modular_resolve_all(
             captured.update(kwargs)
             raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(
         cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())
@@ -948,7 +949,7 @@ def test_candidate_execute_default_vocabulary_reaches_modular_resolve_all_too(
             captured.update(kwargs)
             raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(
         cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())

@@ -5,18 +5,18 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.evaluation.causal_challenge_loader import (
+from relationship_quest_eval.causal_challenge_loader import (
     CausalChallengeDatasetLoader,
 )
-from relationship_quest_chat.evaluation.causal_challenge_sources import (
+from relationship_quest_eval.causal_challenge_sources import (
     build_causal_challenge_scoring_sources,
 )
-from relationship_quest_chat.evaluation.chapter_models import GoldenAssumptionSource
-from relationship_quest_chat.evaluation.response_contract_judge import (
+from relationship_quest_eval.chapter_models import GoldenAssumptionSource
+from relationship_quest_eval.response_contract_judge import (
     ResponseContractJudgeError,
 )
+
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 
 PROJECT_ROOT = Path(__file__).parents[1]
 

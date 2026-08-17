@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from relationship_quest_chat.evaluation.claim_policy_audit import audit_legacy_claim_artifact
+from relationship_quest_eval.claim_policy_audit import audit_legacy_claim_artifact
 
 
 def test_legacy_audit_quantifies_blocker_release_without_erasing_protected_failures(

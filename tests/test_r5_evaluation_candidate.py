@@ -5,11 +5,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.evaluation.cross_chapter_journey import (
+from relationship_quest_eval.cross_chapter_journey import (
     load_cross_chapter_journey,
 )
-from relationship_quest_chat.evaluation.r5_candidate import (
+from relationship_quest_eval.r5_candidate import (
     EXPERIMENT_ARM_SCHEMA_VERSION,
     ExperimentArmManifestError,
     load_r5_experiment_arms,

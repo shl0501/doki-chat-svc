@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from relationship_quest_eval.evaluator import DeterministicTurnEvaluator
+from relationship_quest_eval.loader import GoldenDatasetLoader
+from relationship_quest_eval.models import DeterministicStatus
+
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.evaluation.evaluator import DeterministicTurnEvaluator
-from relationship_quest_chat.evaluation.loader import GoldenDatasetLoader
-from relationship_quest_chat.evaluation.models import DeterministicStatus
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-technical-v1.0.1"

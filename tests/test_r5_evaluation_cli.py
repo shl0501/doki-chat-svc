@@ -5,21 +5,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from relationship_quest_eval import cli
+from relationship_quest_eval.cli import main
+from relationship_quest_eval.cross_chapter_live import (
+    CrossChapterLiveEvaluationRunner,
+)
+from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.r5_langfuse_gateway import (
+    R5JourneyDatasetGateway,
+    build_journey_dataset_mirror,
+    build_journey_task_output,
+)
 
 from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-)
-from relationship_quest_chat.evaluation import cli
-from relationship_quest_chat.evaluation.cli import main
-from relationship_quest_chat.evaluation.cross_chapter_live import (
-    CrossChapterLiveEvaluationRunner,
-)
-from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
-from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
-    R5JourneyDatasetGateway,
-    build_journey_dataset_mirror,
-    build_journey_task_output,
 )
 from tests.content_contracts import published_prompt_versions
 from tests.test_cross_chapter_live import DeterministicAttemptRuntimeFactory
@@ -44,7 +44,7 @@ PLAN_ARGV = [
 def forbid_external_calls(monkeypatch: pytest.MonkeyPatch, external_call_sentinel):
     """Fail loudly if a command reaches dotenv, Langfuse, or a provider client."""
 
-    monkeypatch.setattr(cli, "load_dotenv", external_call_sentinel.forbidden("dotenv.load"))
+    monkeypatch.setattr(cli, "load_evaluation_env", external_call_sentinel.forbidden("dotenv.load"))
     monkeypatch.setattr(
         cli,
         "_r5_langfuse_gateway",
@@ -1060,7 +1060,7 @@ def test_chapter_live_candidate_execute_uses_the_r5_gateway_not_the_r4_one(
             "from_environment",
             classmethod(lambda cls: pytest.fail("candidate arm resolved r4 prompts")),
         )
-    monkeypatch.setattr(cli, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *a, **k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
     def only_r5(project_root):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from relationship_quest_chat.evaluation.cli import main
+from relationship_quest_eval.cli import main
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidate-v1.1.0"
@@ -78,7 +78,7 @@ def test_run_live_execute_is_retired_before_provider_or_output(
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(
-        "relationship_quest_chat.evaluation.cli.load_dotenv",
+        "relationship_quest_eval.cli.load_evaluation_env",
         lambda *_args, **_kwargs: False,
     )
     output_dir = tmp_path / "not-created"
@@ -264,7 +264,7 @@ def test_run_split_chapter_live_execute_with_override_requires_openai_key(
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setattr(
-        "relationship_quest_chat.evaluation.cli.load_dotenv",
+        "relationship_quest_eval.cli.load_evaluation_env",
         lambda *_args, **_kwargs: False,
     )
     output_dir = tmp_path / "not-created"
@@ -395,8 +395,8 @@ def test_run_ab_requires_explicit_authorization_for_experimental_baseline(
 def test_judge_report_fails_before_the_network_on_a_bad_run_directory(
     tmp_path, capsys, monkeypatch
 ) -> None:
-    from relationship_quest_chat.evaluation.cli import main
-    from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationError
+    from relationship_quest_eval.cli import main
+    from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationError
 
     from_environment_calls: list[None] = []
 
@@ -414,7 +414,7 @@ def test_judge_report_fails_before_the_network_on_a_bad_run_directory(
     # distinguishes the two orderings — and patching it out also keeps this test off the
     # network regardless of what cli.py does.
     monkeypatch.setattr(
-        "relationship_quest_chat.evaluation.cli.LangfuseEvaluationGateway",
+        "relationship_quest_eval.cli.LangfuseEvaluationGateway",
         _UnreachableGateway,
     )
 

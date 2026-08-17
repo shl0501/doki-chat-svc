@@ -5,8 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.evaluation.cross_chapter_journey import (
+from relationship_quest_eval.cross_chapter_journey import (
     CROSS_CHAPTER_JOURNEY_SCHEMA_VERSION,
     CrossChapterJourneyError,
     load_cross_chapter_journey,

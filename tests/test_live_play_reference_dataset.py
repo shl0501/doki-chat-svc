@@ -19,8 +19,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-from relationship_quest_chat.evaluation import live_play_reference_gateway as gw
+from relationship_quest_eval import live_play_reference_gateway as gw
 
 PROJECT_ROOT = Path(__file__).parents[1]
 REAL_SOURCE_DIR = PROJECT_ROOT / "docs" / "evaluations" / "poc-first-live-play-20260810"
@@ -591,7 +590,7 @@ def test_gateway_sync_detects_item_content_drift_and_raises(tmp_path: Path) -> N
 
 
 def test_cli_registers_sync_langfuse_live_play_reference_subcommand() -> None:
-    from relationship_quest_chat.evaluation.cli import _parser
+    from relationship_quest_eval.cli import _parser
 
     parser = _parser()
     args = parser.parse_args(["sync-langfuse-live-play-reference"])
@@ -603,7 +602,7 @@ def test_cli_registers_sync_langfuse_live_play_reference_subcommand() -> None:
 
 
 def test_cli_parses_source_dir_dataset_name_and_execute_overrides(tmp_path: Path) -> None:
-    from relationship_quest_chat.evaluation.cli import _parser
+    from relationship_quest_eval.cli import _parser
 
     parser = _parser()
     args = parser.parse_args(
@@ -625,7 +624,7 @@ def test_cli_parses_source_dir_dataset_name_and_execute_overrides(tmp_path: Path
 def test_cli_dry_run_prints_plan_and_never_constructs_the_gateway(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
-    from relationship_quest_chat.evaluation.cli import main
+    from relationship_quest_eval.cli import main
 
     _write_dump(tmp_path, "run_a.json", _sample_dump(runId="run_a"))
 
@@ -642,7 +641,7 @@ def test_cli_dry_run_prints_plan_and_never_constructs_the_gateway(
     # exit code / output shape) is what actually distinguishes "never touched the
     # network" from "touched it and happened to still produce dry-run-shaped output."
     monkeypatch.setattr(
-        "relationship_quest_chat.evaluation.cli.LangfuseEvaluationGateway",
+        "relationship_quest_eval.cli.LangfuseEvaluationGateway",
         _UnreachableGateway,
     )
 
@@ -671,7 +670,7 @@ def test_cli_dry_run_prints_plan_and_never_constructs_the_gateway(
 def test_cli_rejects_golden_dataset_name_before_any_dry_run_output(
     tmp_path: Path, capsys
 ) -> None:
-    from relationship_quest_chat.evaluation.cli import main
+    from relationship_quest_eval.cli import main
 
     _write_dump(tmp_path, "run_a.json", _sample_dump(runId="run_a"))
 

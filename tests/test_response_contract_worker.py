@@ -4,23 +4,23 @@ import json
 from copy import deepcopy
 
 import pytest
-
-from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.evaluation.chapter_models import GoldenAssumptionSource
-from relationship_quest_chat.evaluation.golden_conversation import parse_response_contract
-from relationship_quest_chat.evaluation.response_contract_judge import (
+from relationship_quest_eval.chapter_models import GoldenAssumptionSource
+from relationship_quest_eval.golden_conversation import parse_response_contract
+from relationship_quest_eval.response_contract_judge import (
     CanonicalScoringSource,
     ResponseContractJudgeError,
     scoring_context_digest,
 )
-from relationship_quest_chat.evaluation.response_contract_scoring import (
+from relationship_quest_eval.response_contract_scoring import (
     ContractOutcome,
     response_contract_digest,
     response_digest,
 )
-from relationship_quest_chat.evaluation.response_contract_worker import (
+from relationship_quest_eval.response_contract_worker import (
     judge_response_contract,
 )
+
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 
 RESPONSE = "네, 그 질문에는 지금 답할게요."
 

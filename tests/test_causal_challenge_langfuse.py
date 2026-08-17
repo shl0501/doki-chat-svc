@@ -5,10 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
-from relationship_quest_chat.evaluation import causal_challenge_execution
-from relationship_quest_chat.evaluation.causal_challenge_langfuse import (
+from relationship_quest_eval import causal_challenge_execution
+from relationship_quest_eval.causal_challenge_langfuse import (
     CAUSAL_CHALLENGE_TASK_OUTPUT_SCHEMA_VERSION,
     CausalChallengeLangfuseError,
     CausalChallengeLangfuseGateway,
@@ -16,13 +14,15 @@ from relationship_quest_chat.evaluation.causal_challenge_langfuse import (
     causal_challenge_scenario_evaluator,
     run_causal_challenge_experiment,
 )
-from relationship_quest_chat.evaluation.causal_challenge_loader import (
+from relationship_quest_eval.causal_challenge_loader import (
     CausalChallengeDatasetLoader,
 )
-from relationship_quest_chat.evaluation.completion_model_identity_policy import (
+from relationship_quest_eval.completion_model_identity_policy import (
     CompletionModelIdentityPolicyError,
     load_completion_model_identity_policy,
 )
+
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET = PROJECT_ROOT / "data" / "evaluation" / "character-chat-causal-challenge-v1.0.0"

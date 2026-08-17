@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from relationship_quest_eval.chapter_loader import GoldenChapterDatasetLoader
+
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.objective.models import (
     ObjectiveAct,
     ObjectiveConfirmationPath,
 )
-from relationship_quest_chat.evaluation.chapter_loader import GoldenChapterDatasetLoader
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golden-v1.7.0"

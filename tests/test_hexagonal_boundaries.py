@@ -4,6 +4,8 @@ import ast
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+ROOT = Path(__file__).resolve().parents[1]
+EVAL_SRC = ROOT / "packages" / "relationship-quest-eval" / "src" / "relationship_quest_eval"
 
 
 def _imported_modules(root: Path) -> set[str]:
@@ -209,7 +211,8 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
 
 def test_adapters_observability_package_is_gone() -> None:
     assert not (SRC / "adapters" / "observability").exists()
-    assert (SRC / "evaluation" / "observability" / "__init__.py").exists()
+    assert not (SRC / "evaluation").exists()
+    assert (EVAL_SRC / "observability" / "__init__.py").exists()
 
 
 # hex 별칭 삭제 사이클 완료 — 이 모듈·이름은 src 어디에도 존재하거나 참조돼서는 안 된다.

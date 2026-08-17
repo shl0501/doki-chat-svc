@@ -3,6 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.first_date_golden_loader import (
+    load_first_date_golden,
+)
+from relationship_quest_eval.some_date_golden_loader import (
+    load_some_date_golden,
+)
+from relationship_quest_eval.split_golden_loader import (
+    SplitGoldenDatasetLoader,
+)
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
@@ -27,15 +36,6 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
-)
-from relationship_quest_chat.evaluation.first_date_golden_loader import (
-    load_first_date_golden,
-)
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
-    load_some_date_golden,
-)
-from relationship_quest_chat.evaluation.split_golden_loader import (
-    SplitGoldenDatasetLoader,
 )
 from tests.content_contracts import model_pipeline, published_prompt_versions
 

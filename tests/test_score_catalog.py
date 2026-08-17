@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
-from relationship_quest_chat.evaluation.score_catalog import (
+from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.score_catalog import (
     HUMAN_QUALITY_CONFIGS,
     HUMAN_TRIAGE_CONFIGS,
     JUDGE_ELIGIBLE_TRIAGE_CONFIGS,

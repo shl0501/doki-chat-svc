@@ -8,6 +8,37 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from relationship_quest_eval import causal_challenge_execution as execution_module
+from relationship_quest_eval.causal_challenge_execution import (
+    execute_causal_challenge_suite,
+    score_causal_challenge_live_outcome,
+)
+from relationship_quest_eval.causal_challenge_live import (
+    build_causal_challenge_arm_runtime_context,
+    diagnose_causal_challenge_routes,
+)
+from relationship_quest_eval.causal_challenge_loader import (
+    load_causal_challenge,
+)
+from relationship_quest_eval.causal_challenge_sources import (
+    build_causal_challenge_scoring_sources,
+)
+from relationship_quest_eval.completion_model_identity_policy import (
+    load_completion_model_identity_policy,
+)
+from relationship_quest_eval.golden_conversation import response_contract_dict
+from relationship_quest_eval.response_contract_judge import (
+    ResponseContractJudgeError,
+    load_response_contract_judge_definition,
+    scoring_context_digest,
+)
+from relationship_quest_eval.response_contract_scoring import (
+    response_contract_digest,
+    response_digest,
+)
+from relationship_quest_eval.split_chapter_live import (
+    SplitChapterLiveEvaluationOutcome,
+)
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
@@ -21,37 +52,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from relationship_quest_chat.evaluation import causal_challenge_execution as execution_module
-from relationship_quest_chat.evaluation.causal_challenge_execution import (
-    execute_causal_challenge_suite,
-    score_causal_challenge_live_outcome,
-)
-from relationship_quest_chat.evaluation.causal_challenge_live import (
-    build_causal_challenge_arm_runtime_context,
-    diagnose_causal_challenge_routes,
-)
-from relationship_quest_chat.evaluation.causal_challenge_loader import (
-    load_causal_challenge,
-)
-from relationship_quest_chat.evaluation.causal_challenge_sources import (
-    build_causal_challenge_scoring_sources,
-)
-from relationship_quest_chat.evaluation.completion_model_identity_policy import (
-    load_completion_model_identity_policy,
-)
-from relationship_quest_chat.evaluation.golden_conversation import response_contract_dict
-from relationship_quest_chat.evaluation.response_contract_judge import (
-    ResponseContractJudgeError,
-    load_response_contract_judge_definition,
-    scoring_context_digest,
-)
-from relationship_quest_chat.evaluation.response_contract_scoring import (
-    response_contract_digest,
-    response_digest,
-)
-from relationship_quest_chat.evaluation.split_chapter_live import (
-    SplitChapterLiveEvaluationOutcome,
-)
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
     StructuredAuthorCompletion,

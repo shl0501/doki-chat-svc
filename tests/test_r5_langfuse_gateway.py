@@ -6,16 +6,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.cross_chapter_journey import (
+from relationship_quest_eval.cross_chapter_journey import (
     load_cross_chapter_journey,
 )
-from relationship_quest_chat.evaluation.cross_chapter_live import (
+from relationship_quest_eval.cross_chapter_live import (
     CrossChapterLiveEvaluationRunner,
 )
-from relationship_quest_chat.evaluation.langfuse_gateway import LangfuseEvaluationGateway
-from relationship_quest_chat.evaluation.r5_candidate import load_r5_experiment_arms
-from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
+from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.r5_candidate import load_r5_experiment_arms
+from relationship_quest_eval.r5_langfuse_gateway import (
     JOURNEY_ENVIRONMENT,
     JOURNEY_MAX_CONCURRENCY,
     JOURNEY_TRACE_NAME,
@@ -28,6 +27,7 @@ from relationship_quest_chat.evaluation.r5_langfuse_gateway import (
     journey_deterministic_evaluator,
     run_journey_experiment,
 )
+
 from tests.test_cross_chapter_live import DeterministicAttemptRuntimeFactory
 
 PROJECT_ROOT = Path(__file__).parents[1]

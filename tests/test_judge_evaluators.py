@@ -3,13 +3,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.judge_evaluators import (
+from relationship_quest_eval.judge_evaluators import (
     JudgeEvaluatorError,
     load_judge_evaluators,
     verify_judge_evaluators,
 )
-from relationship_quest_chat.evaluation.score_catalog import (
+from relationship_quest_eval.score_catalog import (
     JUDGE_ELIGIBLE_TRIAGE_CONFIGS,
     JUDGE_SCORE_NAMES,
     JUDGE_TO_HUMAN_SCORE,
@@ -128,7 +127,7 @@ def _root_with_modelless_definition():
     import tempfile
     from pathlib import Path
 
-    from relationship_quest_chat.evaluation.judge_evaluators import EVALUATOR_FILENAMES
+    from relationship_quest_eval.judge_evaluators import EVALUATOR_FILENAMES
 
     root = Path(tempfile.mkdtemp()) / "data" / "evaluators"
     root.mkdir(parents=True)

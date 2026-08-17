@@ -4,9 +4,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from relationship_quest_eval.some_date_golden_loader import load_some_date_golden
+
 from relationship_quest_chat.domain.chapter.confess_router import ConfessRouter
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
-from relationship_quest_chat.evaluation.some_date_golden_loader import load_some_date_golden
 
 PROJECT_ROOT = Path(__file__).parents[1]
 V02_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"

@@ -3,9 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-
-from relationship_quest_chat.evaluation.golden_conversation import parse_response_contract
-from relationship_quest_chat.evaluation.response_contract_scoring import (
+from relationship_quest_eval.golden_conversation import parse_response_contract
+from relationship_quest_eval.response_contract_scoring import (
     ClaimCategory,
     ClaimFinding,
     ClaimSeverity,

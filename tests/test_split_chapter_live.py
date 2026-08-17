@@ -5,18 +5,19 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.evaluation.golden_conversation import (
+from relationship_quest_eval.golden_conversation import (
     response_contract_dict,
 )
-from relationship_quest_chat.evaluation.split_chapter_live import (
+from relationship_quest_eval.split_chapter_live import (
     SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
     SPLIT_CHAPTER_LIVE_RUNNER_VERSION,
     SplitChapterLiveEvaluationRequest,
     SplitChapterLiveEvaluationRunner,
     split_provider_call_budget,
 )
-from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
+from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
+
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from tests.content_contracts import model_pipeline
 
 PROJECT_ROOT = Path(__file__).parents[1]

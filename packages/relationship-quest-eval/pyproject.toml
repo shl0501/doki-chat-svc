@@ -7,6 +7,9 @@ dependencies = [
     "relationship-quest-chat",
 ]
 
+[project.scripts]
+relationship-quest-eval = "relationship_quest_eval.cli:main"
+
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"

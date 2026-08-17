@@ -7,13 +7,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.chapter_draft import (
+from relationship_quest_eval.chapter_draft import (
     ChapterDraftError,
     LangfuseChapterDraftService,
     default_import_directory,
 )
-from relationship_quest_chat.evaluation.chapter_loader import GoldenChapterDatasetLoader
+from relationship_quest_eval.chapter_loader import GoldenChapterDatasetLoader
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golden-v3.1.0"

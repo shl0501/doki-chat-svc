@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import pytest
-
-from relationship_quest_chat.evaluation.paired_statistics import (
+from relationship_quest_eval.paired_statistics import (
     ClusteredPairedValue,
     PairedStatisticsError,
     stratified_cluster_bootstrap,

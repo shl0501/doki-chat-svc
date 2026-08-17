@@ -5,15 +5,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.annotation_queue import (
+from relationship_quest_eval.annotation_queue import (
     TRANSCRIPT_REVIEW_SCORE_CONFIGS,
     AnnotationQueueError,
     ReviewItem,
     TranscriptReviewQueue,
     review_items_from_run_directories,
 )
-from relationship_quest_chat.evaluation.score_catalog import LangfuseScoreConfigCatalog
+from relationship_quest_eval.score_catalog import LangfuseScoreConfigCatalog
 
 
 class FakeAnnotationQueues:

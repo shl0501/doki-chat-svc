@@ -3,6 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval import cli as evaluation_cli
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -24,7 +25,6 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
-from relationship_quest_chat.evaluation import cli as evaluation_cli
 from tests.content_contracts import chapter_contract
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 

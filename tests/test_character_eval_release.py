@@ -4,14 +4,13 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.evaluation.causal_challenge_report import (
+from relationship_quest_eval.causal_challenge_report import (
     CausalChallengeReport,
     ChallengeStatus,
     FamilyChallengeEvaluation,
     ScenarioChallengeEvaluation,
 )
-from relationship_quest_chat.evaluation.character_eval_release import (
+from relationship_quest_eval.character_eval_release import (
     CharacterEvalEvidence,
     CharacterEvalReleasePolicy,
     ReleaseDecision,
@@ -19,7 +18,7 @@ from relationship_quest_chat.evaluation.character_eval_release import (
     apply_causal_challenge_report,
     decide_character_chat_release,
 )
-from relationship_quest_chat.evaluation.response_contract_scoring import (
+from relationship_quest_eval.response_contract_scoring import (
     ContractOutcome,
     EvaluationValidity,
 )

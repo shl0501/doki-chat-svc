@@ -4,18 +4,15 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-
-from relationship_quest_chat.domain.chapter.models import ChapterOutcome
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.evaluation.causal_challenge_report import (
+from relationship_quest_eval.causal_challenge_report import (
     CausalChallengeReportError,
     CausalChallengeRunResult,
     ChallengeStatus,
     build_causal_challenge_report,
 )
-from relationship_quest_chat.evaluation.golden_conversation import parse_response_contract
-from relationship_quest_chat.evaluation.models import GoldenSplit
-from relationship_quest_chat.evaluation.response_contract_scoring import (
+from relationship_quest_eval.golden_conversation import parse_response_contract
+from relationship_quest_eval.models import GoldenSplit
+from relationship_quest_eval.response_contract_scoring import (
     ClauseFinding,
     ClauseVerdict,
     ContractOutcome,
@@ -27,6 +24,9 @@ from relationship_quest_chat.evaluation.response_contract_scoring import (
     response_digest,
     score_response_contract,
 )
+
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 
 def _response_contract():

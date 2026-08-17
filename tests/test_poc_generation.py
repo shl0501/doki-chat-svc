@@ -11,6 +11,7 @@ import importlib
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval import cli as evaluation_cli
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import (
@@ -42,7 +43,6 @@ from relationship_quest_chat.domain.content.resolvers import (
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.evaluation import cli as evaluation_cli
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 from tests.content_contracts import split_compiler

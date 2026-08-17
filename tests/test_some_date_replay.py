@@ -27,6 +27,12 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.some_date_golden_loader import (
+    SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION,
+    SomeDateGoldenDatasetError,
+    SomeDateGoldenScenario,
+    load_some_date_golden,
+)
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.chapter_runtime import (
@@ -54,12 +60,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicActor,
     TopicEventCandidate,
     TopicEventKind,
-)
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
-    SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION,
-    SomeDateGoldenDatasetError,
-    SomeDateGoldenScenario,
-    load_some_date_golden,
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]

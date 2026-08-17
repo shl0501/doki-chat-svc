@@ -4,10 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.evaluation.chapter_models import GoldenAssumptionSource
-from relationship_quest_chat.evaluation.golden_conversation import parse_response_contract
-from relationship_quest_chat.evaluation.response_contract_judge import (
+from relationship_quest_eval.chapter_models import GoldenAssumptionSource
+from relationship_quest_eval.golden_conversation import parse_response_contract
+from relationship_quest_eval.response_contract_judge import (
     CanonicalScoringSource,
     ResponseContractJudgeError,
     _effective_evaluator_digest,
@@ -17,8 +16,10 @@ from relationship_quest_chat.evaluation.response_contract_judge import (
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]
-EVALUATION_SOURCE_DIRECTORY = PROJECT_ROOT / "src" / "relationship_quest_chat" / "evaluation"
-PACKAGE_SOURCE_DIRECTORY = EVALUATION_SOURCE_DIRECTORY.parent
+EVAL_SOURCE_DIRECTORY = (
+    PROJECT_ROOT / "packages" / "relationship-quest-eval" / "src" / "relationship_quest_eval"
+)
+SERVING_SOURCE_DIRECTORY = PROJECT_ROOT / "src" / "relationship_quest_chat"
 EVALUATOR_DEFINITION_PATH = PROJECT_ROOT / "data" / "evaluators" / "response-contract-judge-v2.json"
 EFFECTIVE_COMPONENT_PATHS = (
     "evaluation/response_contract_judge.py",
@@ -33,6 +34,13 @@ EFFECTIVE_COMPONENT_PATHS = (
     "domain/chapter/transcript.py",
     "domain/chapter/template_assets.py",
 )
+
+
+def _component_file(path: str) -> Path:
+    parent, name = path.split("/", 1)
+    if parent == "evaluation":
+        return EVAL_SOURCE_DIRECTORY / name
+    return SERVING_SOURCE_DIRECTORY / path
 
 
 def _contract():
@@ -77,7 +85,7 @@ def test_definition_pins_blinding_retry_and_structured_schema() -> None:
 def test_effective_evaluator_digest_covers_every_direct_behavior_component() -> None:
     definition_raw = EVALUATOR_DEFINITION_PATH.read_bytes()
     component_bytes = {
-        path: (PACKAGE_SOURCE_DIRECTORY / path).read_bytes() for path in EFFECTIVE_COMPONENT_PATHS
+        path: _component_file(path).read_bytes() for path in EFFECTIVE_COMPONENT_PATHS
     }
     baseline = _effective_evaluator_digest(
         definition_raw,
@@ -103,7 +111,7 @@ def test_effective_evaluator_digest_covers_every_direct_behavior_component() -> 
 def test_effective_evaluator_digest_rejects_missing_or_extra_component() -> None:
     definition_raw = EVALUATOR_DEFINITION_PATH.read_bytes()
     component_bytes = {
-        path: (PACKAGE_SOURCE_DIRECTORY / path).read_bytes() for path in EFFECTIVE_COMPONENT_PATHS
+        path: _component_file(path).read_bytes() for path in EFFECTIVE_COMPONENT_PATHS
     }
     missing = dict(component_bytes)
     missing.pop("evaluation/causal_challenge_models.py")

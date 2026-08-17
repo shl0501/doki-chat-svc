@@ -5,6 +5,32 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.cross_chapter_journey import (
+    load_cross_chapter_journey,
+)
+from relationship_quest_eval.cross_chapter_live import (
+    AttemptRuntime,
+    CrossChapterAttemptRequest,
+    CrossChapterLiveEvaluationError,
+    CrossChapterLiveEvaluationRunner,
+    cross_chapter_provider_call_budget,
+)
+from relationship_quest_eval.first_date_golden_loader import (
+    load_first_date_golden,
+)
+from relationship_quest_eval.r5_candidate import (
+    ExperimentArm,
+    load_r5_experiment_arms,
+)
+from relationship_quest_eval.some_date_golden_loader import (
+    load_some_date_golden,
+)
+from relationship_quest_eval.split_chapter_live import (
+    EvaluationArmRuntimeContext,
+    SplitChapterLiveEvaluationRequest,
+    SplitChapterLiveEvaluationRunner,
+)
+from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
@@ -29,32 +55,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.evaluation.cross_chapter_journey import (
-    load_cross_chapter_journey,
-)
-from relationship_quest_chat.evaluation.cross_chapter_live import (
-    AttemptRuntime,
-    CrossChapterAttemptRequest,
-    CrossChapterLiveEvaluationError,
-    CrossChapterLiveEvaluationRunner,
-    cross_chapter_provider_call_budget,
-)
-from relationship_quest_chat.evaluation.first_date_golden_loader import (
-    load_first_date_golden,
-)
-from relationship_quest_chat.evaluation.r5_candidate import (
-    ExperimentArm,
-    load_r5_experiment_arms,
-)
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
-    load_some_date_golden,
-)
-from relationship_quest_chat.evaluation.split_chapter_live import (
-    EvaluationArmRuntimeContext,
-    SplitChapterLiveEvaluationRequest,
-    SplitChapterLiveEvaluationRunner,
-)
-from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
 from tests.content_contracts import model_pipeline, published_prompt_versions
 
 PROJECT_ROOT = Path(__file__).parents[1]
@@ -721,7 +721,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
     external_call_sentinel,
 ) -> None:
     monkeypatch.setattr(
-        "relationship_quest_chat.evaluation.langfuse_gateway."
+        "relationship_quest_eval.langfuse_gateway."
         "LangfuseEvaluationGateway.from_environment",
         external_call_sentinel.forbidden("langfuse.from_environment"),
     )

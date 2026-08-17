@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from relationship_quest_chat.evaluation.langfuse_gateway import (
+from relationship_quest_eval.langfuse_gateway import (
     LangfuseEvaluationGateway,
 )
-from relationship_quest_chat.evaluation.loader import GoldenDatasetLoader
-from relationship_quest_chat.evaluation.models import GoldenSplit
+from relationship_quest_eval.loader import GoldenDatasetLoader
+from relationship_quest_eval.models import GoldenSplit
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidate-v1.1.0"

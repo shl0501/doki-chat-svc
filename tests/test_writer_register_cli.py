@@ -30,6 +30,18 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from relationship_quest_eval import cli
+from relationship_quest_eval.cli import (
+    _chapter_arm_summary,
+    _resolve_writer_register,
+    main,
+)
+from relationship_quest_eval.observability.langfuse_modular_prompt import (
+    LangfuseModularPromptGateway,
+)
+from relationship_quest_eval.observability.langfuse_split_prompt import (
+    SplitPromptKind,
+)
 
 from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
@@ -44,18 +56,6 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
     R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
-)
-from relationship_quest_chat.evaluation import cli
-from relationship_quest_chat.evaluation.cli import (
-    _chapter_arm_summary,
-    _resolve_writer_register,
-    main,
-)
-from relationship_quest_chat.evaluation.observability.langfuse_modular_prompt import (
-    LangfuseModularPromptGateway,
-)
-from relationship_quest_chat.evaluation.observability.langfuse_split_prompt import (
-    SplitPromptKind,
 )
 
 # chapter_id -> (r5-v1 DIALOGUE, r5-v1 FINAL_DIALOGUE, r5-v2 DIALOGUE, r5-v2
@@ -398,7 +398,7 @@ def _patch_offline_execute_path(monkeypatch: pytest.MonkeyPatch, captured: dict[
         captured.update(kwargs)
         raise _StopAfterCompilerConstruction
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_chapter_prompt_bindings)
     monkeypatch.setattr(cli, "build_author_client", lambda **_kwargs: object())
@@ -490,7 +490,7 @@ def test_candidate_execute_threads_writer_register_into_modular_resolve_all(
             captured.update(kwargs)
             raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(
         cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())
@@ -534,7 +534,7 @@ def test_candidate_execute_default_writer_register_reaches_modular_resolve_all_t
             captured.update(kwargs)
             raise _StopAfterBindings
 
-    monkeypatch.setattr(cli, "load_dotenv", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "load_evaluation_env", lambda *_a, **_k: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(
         cli, "_r5_langfuse_gateway", lambda project_root: SimpleNamespace(client=object())

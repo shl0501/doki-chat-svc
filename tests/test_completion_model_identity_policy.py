@@ -6,13 +6,13 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
-from relationship_quest_chat.evaluation.completion_model_identity_policy import (
+from relationship_quest_eval.completion_model_identity_policy import (
     COMPLETION_MODEL_IDENTITY_POLICY_SCHEMA,
     CompletionModelIdentityPolicyError,
     load_completion_model_identity_policy,
 )
+
+from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = (

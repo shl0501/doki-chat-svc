@@ -6,30 +6,30 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.evaluation.chapter_models import GoldenChapterTurn
-from relationship_quest_chat.evaluation.first_date_golden_loader import (
+from relationship_quest_eval.chapter_models import GoldenChapterTurn
+from relationship_quest_eval.first_date_golden_loader import (
     FIRST_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION,
     FirstDateGoldenDatasetError,
     load_first_date_golden,
 )
-from relationship_quest_chat.evaluation.golden_conversation import (
+from relationship_quest_eval.golden_conversation import (
     GoldenConversationContractError,
     parse_response_contract,
     response_contract_dict,
     validate_conversation_turns,
 )
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
+from relationship_quest_eval.some_date_golden_loader import (
     SOME_DATE_GOLDEN_CONVERSATION_SCHEMA_VERSION,
     SomeDateGoldenDatasetError,
     load_some_date_golden,
 )
-from relationship_quest_chat.evaluation.split_golden_loader import (
+from relationship_quest_eval.split_golden_loader import (
     SPLIT_GOLDEN_CONVERSATION_SCHEMA_VERSION,
     SplitGoldenDatasetError,
     SplitGoldenDatasetLoader,
 )
+
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 PROJECT_ROOT = Path(__file__).parents[1]
 

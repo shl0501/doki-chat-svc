@@ -4,14 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
-
-from relationship_quest_chat.evaluation.claim_policy_calibration import (
+from relationship_quest_eval.claim_policy_calibration import (
     ClaimPolicyCalibrationError,
     ClaimPolicyPrediction,
     evaluate_claim_policy_predictions,
     load_claim_policy_calibration_cases,
 )
-from relationship_quest_chat.evaluation.response_contract_scoring import (
+from relationship_quest_eval.response_contract_scoring import (
     ClaimCategory,
     ClaimSeverity,
 )

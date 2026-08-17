@@ -7,6 +7,21 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from relationship_quest_eval.first_date_golden_loader import (
+    FirstDateGoldenDatasetError,
+    load_first_date_golden,
+)
+from relationship_quest_eval.modular_golden import (
+    MODULAR_GOLDEN_TRANSCRIPT_FIXTURE_SCHEMA_VERSION,
+)
+from relationship_quest_eval.some_date_golden_loader import (
+    SomeDateGoldenDatasetError,
+    load_some_date_golden,
+)
+from relationship_quest_eval.split_golden_loader import (
+    SplitGoldenDatasetError,
+    SplitGoldenDatasetLoader,
+)
 
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -14,21 +29,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.evaluation.first_date_golden_loader import (
-    FirstDateGoldenDatasetError,
-    load_first_date_golden,
-)
-from relationship_quest_chat.evaluation.modular_golden import (
-    MODULAR_GOLDEN_TRANSCRIPT_FIXTURE_SCHEMA_VERSION,
-)
-from relationship_quest_chat.evaluation.some_date_golden_loader import (
-    SomeDateGoldenDatasetError,
-    load_some_date_golden,
-)
-from relationship_quest_chat.evaluation.split_golden_loader import (
-    SplitGoldenDatasetError,
-    SplitGoldenDatasetLoader,
-)
 
 PROJECT_ROOT = Path(__file__).parents[1]
 PERSONA_PATH = PROJECT_ROOT / "data/personas/han-seoyun-musical-r5.json"

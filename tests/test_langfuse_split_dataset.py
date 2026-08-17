@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from relationship_quest_chat.evaluation.first_date_golden_loader import (
+from relationship_quest_eval.first_date_golden_loader import (
     load_first_date_golden,
 )
-from relationship_quest_chat.evaluation.split_golden_loader import SplitGoldenDatasetLoader
-from relationship_quest_chat.evaluation.split_langfuse_gateway import (
+from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
+from relationship_quest_eval.split_langfuse_gateway import (
     LangfuseSplitDatasetGateway,
 )
 
