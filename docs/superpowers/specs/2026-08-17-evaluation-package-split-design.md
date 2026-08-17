@@ -70,7 +70,7 @@ relationship-quest-chat/                 # 루트 = 서빙 distribution (이름�
 ├─ data/                                 # 위치 불변
 ├─ scripts/gate_serving.sh · gate_evaluation.sh · gate_all.sh
 ├─ docker/chat-svc.Dockerfile            # 빌드 스테이지에 packages/*/pyproject.toml만 COPY
-└─ .dockerignore                         # + packages/** (!packages/*/pyproject.toml), data/evaluation, data/evaluators
+└─ .dockerignore                         # + packages/*/src, packages/*/tests, data/evaluation, data/evaluators
 ```
 
 ## 4. 패키징
@@ -315,6 +315,41 @@ packages/relationship-quest-eval/pyproject.toml packages/relationship-quest-eval
 
 §12가 지정한 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md`
 §16 개정 각주는 `c006a73`에 이미 포함돼 있음을 확인했다(403행, "개정 (2026-08-17)").
+
+### 최종 리뷰 수정 (2026-08-17, 2차 — HEAD `8e0d606` 기준)
+
+전체 브랜치 리뷰에서 나온 항목을 한 파도로 반영했다.
+
+- **F1 — 서빙 전용 테스트를 배포 게이트로 환원**:
+  `packages/relationship-quest-eval/tests/test_legacy_path_retired.py`의 9개 중
+  `evaluation_cli.main`을 부르는 `test_run_live_command_is_retired` 1개만 남기고(파일도
+  `test_retired_live_commands.py`로 개명), `data/`·`relationship_quest_chat`만 쓰는 나머지
+  8개(quest-v1 거절·rehydrate pin 거절·worker `_pins`·catalog 생략·챕터 진행·
+  `SplitPromptCompiler()` 가드·contract 게이트·legacy fallback import 금지)는
+  `tests/test_legacy_path_retired.py`로 되돌렸다. `test_first_date_replay.py`의
+  beat-resolution 경계 테스트 2개
+  (`test_beat_boundary_turn_four_option_selected_is_included_in_selection_window`,
+  `test_beat_resolution_ignores_new_option_selected_for_a_different_candidate`)도 같은
+  이유로 `tests/test_first_date_beat_resolution.py`로 옮겼다 — Golden dataset도 eval import도
+  필요 없는 순수 `ChapterRuntime` 테스트였다.
+- **F2 — 머지 후 stale `__pycache__` 방지**: `tests/test_hexagonal_boundaries.py`의
+  `not (SRC / "evaluation").exists()`·`not (SRC / "legacy").exists()`·
+  `find_spec(...) is None` 단언에 힌트 메시지를 추가했다(단언 자체는 완화하지 않음).
+  CLAUDE.md §9-21에도 정리 명령 한 줄을 추가했다.
+- **F3 — 주석 포인터 정정**: `run_support.py`의 parity 테스트 경로 주석을
+  `tests/test_poc_live_generation.py` → `packages/relationship-quest-eval/tests/
+  test_response_context_parity.py`로 갱신했다(§7이 이미 예고한 이동을 주석이 못 따라간 것).
+- **F4/F7 — §7의 `EVAL_SRC` 양성 단언 분리**: `test_adapters_observability_package_is_gone`과
+  구 `test_legacy_package_holds_the_combined_runtime`(→ `test_legacy_package_left_the_serving_tree`
+  로 개명, 음성 단언만 유지)이 갖고 있던 `EVAL_SRC` 양성 존재 확인 2건을
+  `packages/relationship-quest-eval/tests/test_package_layout.py`(신규, `eval_package_root()`
+  사용)로 옮겨 배포 게이트가 eval 소스 트리를 더 이상 들여다보지 않는다. 같은 파일에 eval
+  `tests/` 디렉터리가 패키지가 아님을 고정하는 가드(`test_eval_tests_directory_is_not_a_package`)
+  도 추가했다. 루트 hex 테스트 수는 19개로 불변.
+- **갱신된 레인 수치**: 배포 게이트 **993 passed, 161 skipped**, 평가 레인 **819 passed** →
+  합계 **1812 passed, 161 skipped**(분리 전 기준 1802 + 이 브랜치가 추가한 10건: 최초 7건 +
+  이번 F4/F7 신규 가드 3건). `scripts/gate_all.sh`와 `uv run pytest -q
+  tests/test_hexagonal_boundaries.py`(19 passed)로 재확인했다.
 
 ## 16. 옛 경로 → 새 경로 매핑 (역사 문서 대조용)
 

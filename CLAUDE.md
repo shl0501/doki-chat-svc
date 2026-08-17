@@ -345,13 +345,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
-# 983 passed, 161 skipped
+# 993 passed, 161 skipped
 
 scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
-# 826 passed
+# 819 passed
 ```
 
-두 레인 합계가 이전 전체(1802/161)와 같아야 하며(+ 이 사이클이 추가한 7건), `uv run pytest -q`만
+두 레인 합계가 이전 전체(1802/161)와 같아야 하며(+ 이 사이클이 추가한 10건), `uv run pytest -q`만
 치면 서빙 레인만 돈다.
 
 replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
@@ -727,7 +727,11 @@ eval tests는 서빙을 import해도 된다. 정본은
 21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
     `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`는 서빙 레인만 돌므로
     평가 변경 뒤에는 `scripts/gate_evaluation.sh`(또는 `scripts/gate_all.sh`)를 돌린다. 평가
-    실행은 `.env.eval`을 쓴다(`docs/evaluations/evaluation-environment-policy.md`).
+    실행은 `.env.eval`을 쓴다(`docs/evaluations/evaluation-environment-policy.md`). 머지/pull
+    뒤 기존 체크아웃에는 `src/relationship_quest_chat/evaluation/`·`legacy/`에 `__pycache__`만
+    남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
+    `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
+    (바이트코드만 남은 디렉터리)로 정리한다.
 
 ## 10. 작업 규칙
 
