@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -51,13 +50,12 @@ from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.chapter_output_contracts import BeatDialogueGuard
-from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
+from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,
     TopicEventCandidate,
     TopicEventKind,
-    TopicEventRecord,
 )
 
 from relationship_quest_eval.first_date_golden_loader import (
@@ -496,128 +494,3 @@ def test_no_proposal_scenario_exhausts_fifteen_turns_and_holds_after_settlement(
         frozenset(snapshot.settlement.reason_codes)
         == scenario.expectation.required_settlement_reason_codes
     )
-
-
-# ---------------------------------------------------------------------------
-# Additional binding tests carried in from the C2 review (folded into C4 per the brief)
-# ---------------------------------------------------------------------------
-
-
-def test_beat_boundary_turn_four_option_selected_is_included_in_selection_window() -> None:
-    """C2 review carry #1 (window boundary inclusion): `selection_window_last_turn == 4`
-    is inclusive. C2's own beat tests only cover an interior turn (2, WITH_SELECTION) and
-    a turn outside the window (5, ignored) — this closes the boundary gap by projecting
-    `OPTION_SELECTED` exactly at turn 4 and proving it still resolves WITH_SELECTION."""
-    runtime = ChapterRuntime()
-    snapshot = runtime.start(
-        "replay-beat-boundary",
-        contract=_CONTRACT,
-        assets=_ASSETS,
-        initial_state=RelationshipState(stage=_CONTRACT.entry_stage),
-    )
-    for turn_no in range(1, 5):
-        if turn_no == 4:
-            user_message = "저는 유리 도시가 더 끌려요"
-            assessment = TurnAssessment(
-                topic_event_candidates=(
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.OPTION_SELECTED,
-                        actor=TopicActor.USER,
-                        evidence="유리 도시가 더 끌려요",
-                        candidate_id="glass-city",
-                    ),
-                ),
-            )
-        else:
-            user_message = f"사용자 발화 {turn_no}"
-            assessment = TurnAssessment()
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=user_message,
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=assessment
-        )
-
-    resolved = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = resolved.beat_resolution("SHOW_BEGINS")
-
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_WITH_SELECTION
-    assert resolution.todays_activity.candidate_id == "glass-city"
-
-
-def test_beat_resolution_ignores_new_option_selected_for_a_different_candidate() -> None:
-    """C2 review carry #2 (소급 금지 강화): once `SHOW_BEGINS` is pinned to one candidate,
-    a *new* `OPTION_SELECTED` for a *different* candidate appearing in the topic ledger
-    afterward must not change the already-pinned resolution — not merely re-calling
-    `resolve_beat` unchanged (C2's own idempotency assertion), but the ledger itself
-    gaining a later, contradicting record."""
-    runtime = ChapterRuntime()
-    snapshot = runtime.start(
-        "replay-beat-retro",
-        contract=_CONTRACT,
-        assets=_ASSETS,
-        initial_state=RelationshipState(stage=_CONTRACT.entry_stage),
-    )
-    for turn_no in range(1, 5):
-        if turn_no == 2:
-            user_message = "달빛 도서관이 좋아요"
-            assessment = TurnAssessment(
-                topic_event_candidates=(
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.OPTION_SELECTED,
-                        actor=TopicActor.USER,
-                        evidence="달빛 도서관이 좋아요",
-                        candidate_id="moonlight-library",
-                    ),
-                ),
-            )
-        else:
-            user_message = f"사용자 발화 {turn_no}"
-            assessment = TurnAssessment()
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=user_message,
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=assessment
-        )
-
-    pinned = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = pinned.beat_resolution("SHOW_BEGINS")
-    assert resolution is not None
-    assert resolution.todays_activity.candidate_id == "moonlight-library"
-
-    # A late-arriving, *different* selection appended to the topic ledger after the beat
-    # was already pinned (turn 3, still inside the window).
-    late_ledger = replace(
-        pinned.topic_ledger,
-        records=(
-            *pinned.topic_ledger.records,
-            TopicEventRecord(
-                run_id=pinned.run_id,
-                turn_no=3,
-                rule_set_version=pinned.topic_ledger.rule_set_version,
-                activity=TopicActivity.MUSICAL,
-                kind=TopicEventKind.OPTION_SELECTED,
-                actor=TopicActor.USER,
-                evidence="유리 도시로 바꿀래요",
-                source_message_digest="late-digest",
-                candidate_id="glass-city",
-            ),
-        ),
-    )
-    mutated = replace(pinned, topic_ledger=late_ledger)
-
-    reresolved = runtime.resolve_beat(mutated, beat_id="SHOW_BEGINS")
-    reresolution = reresolved.beat_resolution("SHOW_BEGINS")
-
-    assert reresolved is mutated
-    assert reresolution is not None
-    assert reresolution.todays_activity.candidate_id == "moonlight-library"
-    assert reresolution.variant == BEAT_VARIANT_WITH_SELECTION

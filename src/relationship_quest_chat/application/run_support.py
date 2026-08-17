@@ -409,7 +409,8 @@ def reaction(
 #
 # Byte-verbatim copies of each chapter's own evaluation-runner response-context
 # source. HTTP adapter code must not import `relationship_quest_eval.*`,
-# so these are duplicates, not re-exports — `tests/test_poc_live_generation.py`'s
+# so these are duplicates, not re-exports —
+# `packages/relationship-quest-eval/tests/test_response_context_parity.py`'s
 # `test_response_context_matches_evaluation_source_ch{1,2,3}` import each evaluation
 # original (in a test only) and assert byte-identical output, so the three cannot
 # silently drift.
