@@ -1,7 +1,7 @@
 """Tests for the generation assembly layer (`application/pipeline.py`).
 
-`make_pass_archive` and `NeverCalledClient` are exported for reuse by later
-POC tasks' tests.
+`NeverCalledClient` is exported for reuse by later POC tasks' tests.
+`make_pass_archive` now lives in `tests.support.archives`.
 """
 
 from __future__ import annotations
@@ -34,18 +34,17 @@ from relationship_quest_chat.application.pipeline import (
 from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
 from tests.content_contracts import split_compiler
+from tests.support.archives import make_pass_archive
 
 REPO = Path(__file__).resolve().parents[1]
 AUTHORING_ROOT = REPO / "docs" / "character-authoring" / "modern-women-100-v1"
@@ -99,22 +98,6 @@ class NeverCalledClient:
 
     def complete_structured(self, request):
         raise AssertionError("provider must not be called during pipeline construction")
-
-
-def make_pass_archive(
-    chapter_id: str, resulting_stage: Stage, quest_session_id: str = "quest_test"
-) -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
-        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id=quest_session_id,
-        run_id=f"run_{chapter_id.lower()}",
-        chapter_id=chapter_id,
-        resulting_stage=resulting_stage,
-        messages=(
-            ChatMessage(role=ChatRole.USER, content="안녕하세요"),
-            ChatMessage(role=ChatRole.ASSISTANT, content="안녕하세요, 반가워요"),
-        ),
-    )
 
 
 class _FixedRoleClientFactory:

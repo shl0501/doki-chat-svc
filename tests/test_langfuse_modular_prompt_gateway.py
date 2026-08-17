@@ -23,6 +23,7 @@ from relationship_quest_eval.observability.langfuse_split_prompt import (
     SplitPromptKind,
     build_repository_split_prompt_definitions,
 )
+from relationship_quest_eval.testing.langfuse_fakes import FakeLangfusePromptClient
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
@@ -54,7 +55,6 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from tests.content_contracts import model_pipeline, split_compiler
-from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CANDIDATE_LABEL = "persona-r5-evaluation-candidate"

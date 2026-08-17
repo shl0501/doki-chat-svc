@@ -16,7 +16,7 @@ from relationship_quest_chat.adapters.http.service import (
     RunStore,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.test_poc_generation import make_pass_archive
+from tests.support.archives import make_pass_archive
 
 _RESULTING_STAGE = {
     "FIRST_MEETING_CAFE": Stage.ACQUAINTANCE,

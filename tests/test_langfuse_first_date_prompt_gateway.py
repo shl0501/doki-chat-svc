@@ -11,6 +11,7 @@ from relationship_quest_eval.observability.langfuse_first_date_prompt import (
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     SplitPromptKind,
 )
+from relationship_quest_eval.testing.langfuse_fakes import FakeLangfusePromptClient
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
@@ -26,7 +27,6 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from tests.content_contracts import split_compiler
-from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CANDIDATE_LABEL = "split-runtime-v1"

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from relationship_quest_eval.observability.langfuse_split_prompt import (
@@ -9,6 +8,7 @@ from relationship_quest_eval.observability.langfuse_split_prompt import (
     SplitPromptKind,
     build_repository_split_prompt_definitions,
 )
+from relationship_quest_eval.testing.langfuse_fakes import FakeLangfusePromptClient
 
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
@@ -22,57 +22,6 @@ from tests.content_contracts import chapter_assets, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 CANDIDATE_LABEL = "split-runtime-v1"
-
-
-class NotFoundError(Exception):
-    pass
-
-
-class FakeChatPrompt:
-    def __init__(self, **kwargs) -> None:
-        self.name = kwargs["name"]
-        self.version = kwargs.get("version", 1)
-        self.prompt = kwargs["prompt"]
-        self.labels = kwargs["labels"]
-        self.config = kwargs["config"]
-
-    def compile(self, **kwargs):
-        result = []
-        for message in self.prompt:
-            if message.get("type") == "placeholder":
-                result.extend(kwargs[message["name"]])
-                continue
-            content = re.sub(
-                r"{{(\w+)}}",
-                lambda match: str(kwargs[match.group(1)]),
-                message["content"],
-            )
-            result.append({"role": message["role"], "content": content})
-        return result
-
-
-class FakeLangfusePromptClient:
-    def __init__(self) -> None:
-        self.by_name_and_label = {}
-        self.create_calls = []
-        self.flush_count = 0
-
-    def get_prompt(self, name, **kwargs):
-        key = (name, kwargs.get("label", "production"))
-        try:
-            return self.by_name_and_label[key]
-        except KeyError as error:
-            raise NotFoundError from error
-
-    def create_prompt(self, **kwargs):
-        self.create_calls.append(kwargs)
-        prompt = FakeChatPrompt(version=len(self.create_calls), **kwargs)
-        for label in kwargs["labels"]:
-            self.by_name_and_label[(kwargs["name"], label)] = prompt
-        return prompt
-
-    def flush(self) -> None:
-        self.flush_count += 1
 
 
 def _persona():

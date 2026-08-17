@@ -13,6 +13,7 @@ from relationship_quest_eval.observability.langfuse_split_prompt import (
     LangfuseSplitPromptError,
     SplitPromptKind,
 )
+from relationship_quest_eval.testing.langfuse_fakes import FakeLangfusePromptClient
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
@@ -30,7 +31,6 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from tests.content_contracts import split_compiler
-from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 BASELINE_LABEL = "persona-r5-evaluation-baseline"

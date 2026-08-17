@@ -16,15 +16,17 @@ from relationship_quest_eval.r5_langfuse_gateway import (
     build_journey_dataset_mirror,
     build_journey_task_output,
 )
+from relationship_quest_eval.testing.journey_runtime import DeterministicAttemptRuntimeFactory
+from relationship_quest_eval.testing.langfuse_fakes import (
+    FakeLangfuseJourneyClient,
+    FakeLangfusePromptClient,
+)
 
 from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from tests.content_contracts import published_prompt_versions
-from tests.test_cross_chapter_live import DeterministicAttemptRuntimeFactory
-from tests.test_langfuse_split_prompt_gateway import FakeLangfusePromptClient
-from tests.test_r5_langfuse_gateway import FakeLangfuseJourneyClient
 
 PROJECT_ROOT = Path(__file__).parents[1]
 JOURNEY_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-cross-chapter-journey-v1"
