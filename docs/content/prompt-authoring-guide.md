@@ -39,14 +39,29 @@
    재생성하고 게이트를 다시 돌린다.
 4. PR을 올린다: 새 revision 파일 + `bump` 산출물(챕터 정의·quest·pointer 갱신) + 스냅샷
    fixture diff. **1 PR = 1 bump**.
-5. 머지 후 담당자가 배포한다: `alembic upgrade head` → `uv run relationship-quest-content
-   publish --data-dir data`. 반영 범위는 카탈로그 응답과 이후 새로 만들어지는 run이다 —
+5. 머지 후 담당자가 배포한다. 순서는 `alembic upgrade head` → `uv run
+   relationship-quest-content publish --data-dir data` → 코드 배포/재시작이다. 통상 릴리스는
+   반영 범위가 카탈로그 응답과 이후 새로 만들어지는 run뿐이라 이 순서가 문제되지 않는다 —
    이미 ACTIVE/RESOLVING인 run은 자신이 pin한 이전 revision을 계속 쓴다.
+
+   **이 브랜치(프롬프트·코드 분리)의 첫 배포는 예외다.** publish와 코드 배포 사이에 피할 수
+   없는 짧은 창이 생긴다 — publish 직후·코드 배포 전에는 구 코드가 pointer-현행 quest(번들이
+   `split-prompt-bundle-v2`)를 파싱하지 못해 `GET /v1/characters`가 실패하고, 코드 배포
+   직후·publish 전에는 새 코드가 아직 발행되지 않은 `prompt_frame`을 참조해 모든 run
+   rehydration이 "unknown revision"으로 실패한다. 이 첫 릴리스는 `alembic upgrade head` →
+   `publish` → 코드 배포/재시작을 최대한 붙여 실행하되, 창을 완전히 없앨 수는 없다는 점을
+   배포 담당자가 알고 있어야 한다. **publish 이후의 코드 롤백은 안전하지 않다** — 구 코드로
+   되돌리려면 먼저 pointer를 이전 revision으로 되돌리는 재-publish가 선행돼야 한다.
 
 ## 3. PR 규칙
 
 - quest·pointer·chapter_definition은 손으로 만들지 않는다 — `bump`가 만든다.
-- 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire).
+- 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire). 누가 올리는지는
+  경로마다 다르다 — `bump --frame`은 frame 변경이 세 역할(dialogue/assessment/finalDialogue)
+  wire를 모두 바꾸므로 CLI가 세 `promptVersion`을 자동으로 다음 revision으로 민다
+  (assessor의 `[TURN_ASSESSOR: ...]` 헤더도 같이 갱신). frame 변경이 그 챕터 wire에 영향이
+  없다고 **입증 가능**할 때만 `--keep-prompt-versions`로 이를 끈다. `bump --bundle`은 저작자가
+  이미 만든 번들을 그대로 연결하므로 이 자동 갱신을 하지 않는다 — 저작자가 직접 올린다.
 - assessor 계약에 reason code를 더하거나 빼는 것은 코드 변경(`RelationshipRuleSet`·응답
   스키마)이 필요하다 — 개발자에게 넘긴다. 다만 코드가 이미 아는 reason code를 번들
   `assessment.contract` 본문에서 빼먹으면 `publish`가 거절한다(코드-콘텐츠 어휘 교차검증).
@@ -62,7 +77,7 @@
 | `domain/chapter_output_contracts.py:171-179` (`_FUTURE`/`_TOGETHER`/`_DATE_ACTIVITY`/`_INVITATION`) | 미래·동반·활동·초대 토큰 → 캐릭터 선제 제안 차단(ch1), ch2+는 `future_signal_required`로 미래 신호 조건부 | dialogue guard/repair |
 | `domain/chapter_output_contracts.py:180-196` (`_ACCEPTANCE`/`_DEFER`/`_DECLINE`/`_STRONG_DECLINE`) | 수락/보류/거절 토큰 → final act와 대사 모순 검사 | final guard |
 | `domain/chapter_output_contracts.py:197` (`_SHOW_BEGINS_EXPRESSION`) | 시작 표현 → `SHOW_BEGINS` beat guard | ch2 dialogue |
-| `domain/turn_proposal_validation.py:168-184` (`_INTERNAL_LEAKAGE`/`_SCENE_ESCAPE`/`_CASUAL_KOREAN_ENDING`) | 내부 수치·규칙 누설, 장면 이탈, 반말 어미(43개) | 모든 대사 |
+| `domain/turn_proposal_validation.py:170-186` (`_INTERNAL_LEAKAGE`/`_SCENE_ESCAPE`/`_CASUAL_KOREAN_ENDING`) | 내부 수치·규칙 누설, 장면 이탈, 반말 어미(43개) | 모든 대사 |
 | `domain/chapter/proposal_router.py` | 챕터 1 최종 제안(뮤지컬 애프터) 라우팅 regex | 라우터 |
 | `domain/chapter/mutual_interest_router.py` | 챕터 2 상호 호감 확인 라우팅 regex | 라우터 |
 | `domain/chapter/confess_router.py` | 챕터 3 고백 라우팅 regex | 라우터 |

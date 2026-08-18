@@ -17,10 +17,7 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.frames import (
-    PROMPT_FRAME_VERSION_V5,
-    render_author_frame,
-)
+from relationship_quest_chat.domain.prompting.frame import render_field
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -151,23 +148,21 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
 
 
 def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
-    )
+    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiled = _compile_ch2_dialogue(compiler)
 
-    assert compiled.messages[0].content == render_author_frame(
-        _r5().display_name, version=PROMPT_FRAME_VERSION_V5
+    assert compiled.messages[0].content == render_field(
+        compiler.frame.writer.author_frame, character_name=_r5().display_name
     )
     assert compiled.prompt_version == "first-date-dialogue-writer-r5-v2"
 
 
 def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiled = _compile_ch2_final(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
-    )
+    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiled = _compile_ch2_final(compiler)
 
-    assert compiled.messages[0].content == render_author_frame(
-        _r5().display_name, version=PROMPT_FRAME_VERSION_V5
+    assert compiled.messages[0].content == render_field(
+        compiler.frame.writer.author_frame, character_name=_r5().display_name
     )
     assert compiled.prompt_version == "first-date-final-dialogue-writer-r5-v2"
 

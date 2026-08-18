@@ -374,7 +374,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - 콘텐츠 정의 포트와 파일/pg 이중 adapter. **평가·테스트는 파일, 서빙은 pg**이며
     두 구현이 같은 revision에 같은 스펙을 돌려주는지를 계약 테스트가 고정한다
 - `src/relationship_quest_chat/domain/quest/models.py`, `data/quests/`
-  - 현행 pointer 정본은 quest-v2(`han-seoyun-quest-v2`, `wang-dagyeong-quest-v3` 등) —
+  - 현행 pointer 정본은 quest-v2(`han-seoyun-quest-v4`, `wang-dagyeong-quest-v5` 등) —
     캐릭터 챕터 시퀀스 + 챕터별 `chapterRevision`/`profileRevision` + personaRevision +
     display. 선행 DAG와 카탈로그 `number`가 여기서 파생된다. quest-v1 JSON은 역사 자료이며
     create/카탈로그 서빙 경로에서 거절·생략된다
@@ -417,16 +417,19 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
-# 1050 passed, 163 skipped
+# 1060 passed, 163 skipped
 
 scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
 # 819 passed
 ```
 
-두 레인 합계는 1869(서빙 1050 + 평가 819)다. 프롬프트·코드 분리 사이클(2026-08-19) 직전
+두 레인 합계는 1879(서빙 1060 + 평가 819)다. 프롬프트·코드 분리 사이클(2026-08-19) 직전
 baseline은 서빙 1008 passed/161 skipped였고, `prompt_frame` 파서·`bump` CLI·served-wire
-스냅샷·번들 불변식·migration 0012 테스트가 서빙에 +42 passed/+2 skipped를 더했다(평가 레인은
-불변). `uv run pytest -q`만 치면 서빙 레인만 돈다.
+스냅샷·번들 불변식·migration 0012 테스트가 서빙에 +42 passed/+2 skipped를 더했다(1050/163).
+같은 사이클의 최종 리뷰 수정 파동이 `bump --frame` promptVersion 갱신·`_request` frame
+metadata·`validate_tree` 음성 테스트·`reasonAxisMatrixIntro` 개행 검증에 회귀 테스트 10개를
+더 얹어 서빙이 1060 passed/163 skipped로 마감했다(평가 레인은 두 파동 모두 불변). `uv run
+pytest -q`만 치면 서빙 레인만 돈다.
 
 replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
 OPTION_SELECTED wire 왕복(validator→engine→ledger), ch2 runner stub 완주, first-date
@@ -713,7 +716,7 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16이 정본.
 포트는 application을 보지 않고(스냅샷은 domain), 이름은 역할을 말한다(`RunStore`,
 `assessment_worker`, `adapters/outbound`, `Chapter*`), 결합형 Core는 `legacy/`, Langfuse
-mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 19건이
+mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 20건이
 잠근다. **구 이름·껍데기 모듈은 전부 삭제됐다**(별칭 삭제 사이클, 실행일 2026-08-16) —
 `tests/test_hexagonal_boundaries.py::test_alias_modules_and_packages_are_gone`·
 `test_src_uses_canonical_names_only`가 재도입을 막는다.
@@ -723,7 +726,8 @@ mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundarie
 의존하므로 서빙 이미지(`--no-dev`)에는 없다. 규칙: 서빙 `tests/`는 eval을 import하지 않는다,
 eval tests는 서빙을 import해도 된다. 정본은
 `docs/superpowers/specs/2026-08-17-evaluation-package-split-design.md`, 옛→새 경로 대조는 그
-§16. hex 경계 테스트는 19건.
+§16. hex 경계 테스트는 20건(`test_application_holds_no_prompt_prose` 추가 — 프롬프트·코드
+분리가 `application/`에 한글 프롬프트 라벨이 없음을 고정).
 
 ### 프롬프트·코드 분리 (2026-08-19 완료)
 
@@ -787,9 +791,16 @@ eval tests는 서빙을 import해도 된다. 정본은
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
-16. **콘텐츠 릴리스는 `alembic upgrade head` → `relationship-quest-content publish` 순서다.**
-    publish는 서버 재시작을 요구하지 않지만, 반영 범위는 카탈로그와 **이후 새로 만들어지는
-    run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을 계속 쓴다.
+16. **콘텐츠 릴리스는 `alembic upgrade head` → `relationship-quest-content publish` → 코드
+    배포/재시작 순서다.** publish는 서버 재시작을 요구하지 않지만, 반영 범위는 카탈로그와
+    **이후 새로 만들어지는 run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을
+    계속 쓴다. 프롬프트·코드 분리 브랜치의 **첫** 배포는 예외다 — publish와 코드 배포 사이에
+    피할 수 없는 짧은 창이 생긴다: publish 직후·코드 배포 전에는 구 코드가 pointer-현행
+    quest(`split-prompt-bundle-v2`)를 파싱하지 못해 `GET /v1/characters`가 실패하고, 코드
+    배포 직후·publish 전에는 새 코드가 아직 발행되지 않은 `prompt_frame`을 참조해 모든 run
+    rehydration이 unknown revision으로 실패한다. **publish 이후의 코드 롤백은 안전하지
+    않다** — 구 코드로 되돌리려면 pointer를 이전 revision으로 되돌리는 재-publish가
+    선행돼야 한다. 상세는 `docs/content/prompt-authoring-guide.md` §2 step 5.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
     asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
 18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData) — 그런데 이걸 "pg 스위트를

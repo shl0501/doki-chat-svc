@@ -347,3 +347,112 @@ fix(content): migration 0012에 prompt_frame pin slot 시드 추가, pg 스위�
 `tests/content_fixtures.py`(`FIXTURE_DEFINITION_COUNT` 추가),
 `tests/test_content_publish.py`(4곳), `tests/test_content_cli_main.py`(2곳),
 `tests/test_fresh_migration_path.py`(동적 head 조회), 이 작업일지(§6 취소선 + §7 신규).
+
+## 8. 최종 리뷰 후 수정(final fix wave, 2026-08-19)
+
+브랜치 전체(Phase A~E + Task 12/12b) 완료 후 최종 whole-branch 리뷰에서 나온 7개 필수
+항목과 4개 minor를 이 파동에서 고쳤다. 코드 변경은 전부 wire byte-동일을 유지한다(§7.2 스냅샷
+불변식 그대로).
+
+### 8.1 수정 내용
+
+1. **`bump --frame`이 세 역할 promptVersion을 함께 재발급한다.**
+   `content_cli/bump.py`에 `_bump_prompt_versions()`를 추가해, frame 변경으로 새 번들
+   revision을 만들 때 `dialogue`/`assessment`/`finalDialogue`의 `promptVersion`을 각각
+   `next_revision()`으로 밀고, assessor `contract`의 첫 줄이
+   `[TURN_ASSESSOR: <old promptVersion>]` 헤더면 새 버전으로 다시 쓴다(`--bundle` 경로는
+   저작자가 만든 번들을 그대로 쓰므로 건드리지 않는다). `--keep-prompt-versions` 플래그로
+   끌 수 있다(frame 변경이 byte-identical일 때만 쓰라고 CLI 도움말·가이드에 명시).
+   `describe()` 출력의 `reason` 문자열에 `role.promptVersion old -> new` 요약이 그대로
+   보인다. `tests/test_served_bundle_invariants.py:28`은 `endswith("-turn-assessor-r5-v2")`
+   대신 `re.fullmatch(r".*-turn-assessor-r5-v\d+", ...)`로 "r5-v2 이상으로 승격됐다"만
+   고정한다(다음 frame bump가 이 테스트를 다시 건드리지 않게).
+2. **frame observability metadata.** `application/chapter_generation.py::_request`가
+   `compiled.prompt_frame_revision`/`prompt_frame_digest`가 `None`이 아니면
+   `("promptFrameRevision", ...)`/`("promptFrameDigest", ...)`를 request metadata에
+   추가한다(`prompt_hash`는 메시지만 해시하므로 스냅샷 불변). 두 필드는 legacy(r3/r4)
+   컴파일 분기에서도 frame이 필수이므로 `persona_revision`의 유무와 무관하게 채워진다.
+3. **배포 순서 문서.** `docs/content/prompt-authoring-guide.md` §2 step 5와 `CLAUDE.md`
+   §9-16에 이 브랜치 첫 배포 전용 캐비어트를 추가했다 —
+   `alembic upgrade head` → `publish` → 코드 배포/재시작 순서, publish~코드 배포 사이
+   불가피한 짧은 창(구 코드는 `split-prompt-bundle-v2`를 못 읽어 `GET /v1/characters` 실패,
+   신 코드는 미발행 `prompt_frame`을 참조해 모든 run rehydration이 unknown revision으로
+   실패), publish 이후 코드 롤백은 안전하지 않다(pointer를 먼저 되돌리는 재-publish 필요).
+4. **`tests/test_quest_assets.py`의 리터럴 pin 제거.** `_pointer_current_quest_payload()`
+   헬퍼가 pointer manifest → quest JSON을 `json.loads`로 직접 읽어 `quest_revision`·
+   `chapter_revision` 기대값을 파생한다(`test_file_content_source.py`와 같은 패턴).
+   display name·tagline·order·챕터 시퀀스·profile revision 리터럴은 그대로 남긴다.
+5. **`tests/test_writer_spoken_register_v2.py`의 frame↔code 결합 제거.** author-frame
+   byte-identity 단언 2개를 `render_author_frame(display_name, version=PROMPT_FRAME_VERSION_V5)`
+   대신 `render_field(compiler.frame.writer.author_frame, character_name=display_name)`로
+   바꿨다 — 컴파일러가 실제로 물고 있는 frame과 비교하므로 frame 문구를 바꿔도 이 테스트가
+   다시 깨지지 않는다. 미사용이 된 `render_author_frame`/`PROMPT_FRAME_VERSION_V5` import를
+   지웠다.
+6. **`validate_tree` 교차검증 음성 테스트 2개.** `tests/test_content_loader.py`에
+   (a) beat 챕터(`FIRST_DATE_MUSICAL`)용 v2 번들에서 `beatInstructions.SHOW_BEGINS.DEFAULT_PICK`
+   키를 지우면 그 키를 이름으로 지목한 `ContentLoadError`, (b) v1 번들 트리에서
+   `prompt_frames/split-frame-r5-v1.json`을 삭제하면 그 revision을 이름으로 지목한
+   `ContentLoadError`를 각각 고정했다(기존 `test_rejects_a_v2_bundle_pinning_a_missing_frame`
+   패턴 재사용).
+7. **`bump.py` pre-write 검증 + 문서화 + malformed-input 방어.** `apply_bump`가 쓰기 전에
+   기존 트리를 `validate_tree(load_data_tree(data_dir))`로 먼저 검증하고(무효면
+   `ContentBumpError`, 아무것도 쓰지 않음), 쓴 뒤 다시 검증한다(기존 동작). 모듈 docstring에
+   "사전 검증 + 사후 검증 + 롤백 없음(복구는 `git checkout`/`git clean`)"을 명시했다.
+   `plan_bump`는 `_require()` 헬퍼로 quest `chapters`/`chapterId`, chapter_definition의
+   `splitPromptBundleRevision` 누락을 `ContentBumpError`(파일명 포함)로 바꾼다.
+   `content_cli/__main__.py::_bump`는 `--bundle`/`--name`의 `=`/`:` 구분자 누락을
+   사용법 힌트가 붙은 `ContentBumpError`로 바꿔 exit 1·트레이스백 없이 끝나게 했다.
+
+### 8.2 minor
+
+- `CLAUDE.md`: "hex 경계 테스트는 19건" 두 곳(§5, hex 정렬 절) → 20건(`test_application_holds_no_prompt_prose`
+  추가분 반영). `domain/quest/models.py` 불릿의 pointer-현행 예시를
+  `han-seoyun-quest-v2`/`wang-dagyeong-quest-v3` → `han-seoyun-quest-v4`/`wang-dagyeong-quest-v5`로
+  갱신(실제 pointer-현행과 어긋나 있었다).
+- `docs/content/prompt-authoring-guide.md` §4: `turn_proposal_validation.py:168-184` →
+  `:170-186`(파일을 직접 열어 세 정규식 상수가 170행부터 시작함을 확인).
+- `domain/prompting/frame.py`: `assessment.reasonAxisMatrixIntro`가 `"\n"`으로 끝나지
+  않으면 파서가 거절하도록 검증을 추가했다(`_reason_axis_matrix`가
+  `intro + "\n".join(rows)`로 구분자 없이 이어붙이므로, 개행이 없으면 intro와 첫 행렬 행이
+  들러붙는다). `tests/test_prompt_frame.py`에 회귀 테스트 1개.
+- `domain/prompting/split.py`: `compile_dialogue`(legacy)와 modular `_dialogue_turn_block`
+  호출부 두 곳에 `allow_show_begins_fallback`이 v1 번들 전용이고, beat는 있지만
+  `beatInstructions`가 없는 v1 번들은 `SHOW_BEGINS_TURN_BLOCKS`로 폴백한다(허용된 동작,
+  현재는 도달 불가)는 한 줄 주석을 달았다.
+
+### 8.3 테스트
+
+새로 추가하거나 확장한 테스트: `tests/test_content_bump.py`(+5: `--keep-prompt-versions`,
+malformed quest `chapters`/`chapterId`, malformed chapter_definition
+`splitPromptBundleRevision`, `apply_bump`의 무효 기존 트리 거부 — 기존 frame-bump 테스트도
+promptVersion 갱신·헤더 재작성 단언으로 확장), `tests/test_content_cli_main.py`(+2: malformed
+`--bundle`/`--name`), `tests/test_content_loader.py`(+2: beat instructions 누락, implicit
+frame 삭제), `tests/test_prompt_frame.py`(+1: reasonAxisMatrixIntro 개행), `tests/test_split_generation.py`
+(기존 `test_r5_three_model_calls_share_resolved_context_metadata` 확장 — frame metadata
+단언 추가), `tests/test_quest_assets.py`·`tests/test_writer_spoken_register_v2.py`(리터럴
+제거, 테스트 개수는 불변), `tests/test_served_bundle_invariants.py`(정규식 완화).
+
+### 8.4 게이트
+
+```text
+uv run pytest -q tests/test_content_bump.py tests/test_content_cli_main.py \
+  tests/test_served_bundle_invariants.py tests/test_split_generation.py \
+  tests/test_quest_assets.py tests/test_writer_spoken_register_v2.py \
+  tests/test_content_loader.py tests/test_prompt_frame.py tests/test_served_wire_snapshot.py
+# 118 passed, 4 skipped (skip = pg 마커, RQC_DATABASE_URL 없음)
+
+uv run ruff check .          → All checks passed!
+scripts/gate_serving.sh      → 1060 passed, 163 skipped (Task 12b 1050/163 대비 +10 passed,
+                                 이 파동이 더한 회귀 테스트 개수와 일치)
+scripts/gate_evaluation.sh   → 819 passed (변화 없음 — 이 파동은 eval 테스트를 추가하지 않음)
+```
+
+`CLAUDE.md` §6 카운트를 1050→1060(서빙)으로 갱신했다(평가 레인 819는 그대로).
+
+### 8.5 커밋
+
+```text
+fix(content): bump --frame이 promptVersion을 함께 재발급하고 사전 검증을 추가한다
+test(prompt): frame observability와 번들/frame 교차검증 음성 테스트를 추가한다
+docs(prompt): pointer-파생 리터럴로 테스트를 굳히고 배포 순서·문서를 동기화한다
+```
