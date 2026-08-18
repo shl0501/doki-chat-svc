@@ -39,11 +39,71 @@ def _parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--database-url", default=None, help="defaults to RQC_DATABASE_URL")
         sub.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+    bump = subparsers.add_parser(
+        "bump",
+        help="reissue the split_prompt_bundle -> chapter_definition -> quest -> pointer chain",
+    )
+    bump.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+    bump.add_argument(
+        "--bundle",
+        action="append",
+        metavar="CHAPTER_ID=REVISION",
+        help="link an authored split_prompt_bundle revision to a chapter (repeatable)",
+    )
+    bump.add_argument(
+        "--frame",
+        default=None,
+        metavar="REVISION",
+        help="reissue every served bundle not yet on this prompt_frame revision",
+    )
+    bump.add_argument(
+        "--name",
+        action="append",
+        metavar="KIND:CURRENT=NEW",
+        help="override a computed next revision name (repeatable)",
+    )
+    bump.add_argument(
+        "--write", action="store_true", help="apply the plan (default: dry-run, plan only)"
+    )
     return parser
+
+
+def _bump(args: argparse.Namespace) -> int:
+    from relationship_quest_chat.content_cli.bump import (
+        ContentBumpError,
+        apply_bump,
+        describe,
+        plan_bump,
+    )
+
+    bundles = dict(item.split("=", 1) for item in (args.bundle or []))
+    names = {}
+    for item in args.name or []:
+        kind_current, new = item.split("=", 1)
+        kind, current = kind_current.split(":", 1)
+        names[(kind, current)] = new
+    data_dir = Path(args.data_dir)
+    try:
+        plan = plan_bump(data_dir, bundles=bundles, frame=args.frame, names=names)
+        print(describe(plan, data_dir))
+        if args.write:
+            apply_bump(plan, data_dir)
+            print(
+                f"wrote {len(plan.writes)} file(s), "
+                f"{len(plan.pointer_updates)} pointer update(s)"
+            )
+        else:
+            print("dry-run; pass --write to apply")
+        return 0
+    except (ContentBumpError, ContentLoadError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "bump":
+        return _bump(args)
     env = dict(os.environ)
     if args.database_url:
         env["RQC_CONTENT_DATABASE_URL"] = args.database_url

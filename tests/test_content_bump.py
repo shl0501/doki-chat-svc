@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.content_cli.bump import (
+    ContentBumpError,
+    apply_bump,
+    next_revision,
+    plan_bump,
+)
+from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+
+
+@pytest.mark.parametrize(
+    "current,expected",
+    [
+        ("first-meeting-generic-r5-v4", "first-meeting-generic-r5-v5"),
+        ("wang-first-meeting-night-store-r2", "wang-first-meeting-night-store-r3"),
+        ("first-meeting-cafe-han-musical-v2", "first-meeting-cafe-han-musical-v3"),
+        ("han-seoyun-quest-v3", "han-seoyun-quest-v4"),
+        ("split-frame-r5-v1", "split-frame-r5-v2"),
+    ],
+)
+def test_next_revision_increments_the_trailing_number(current: str, expected: str) -> None:
+    assert next_revision(current) == expected
+
+
+def test_next_revision_rejects_names_without_a_trailing_number() -> None:
+    with pytest.raises(ContentBumpError):
+        next_revision("musical")
+
+
+def _copy_data(tmp_path: Path) -> Path:
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+    return root
+
+
+def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
+    tmp_path: Path,
+) -> None:
+    root = _copy_data(tmp_path)
+    frame_dir = root / "prompt_frames"
+    src = json.loads((frame_dir / "split-frame-r5-v1.json").read_text(encoding="utf-8"))
+    src["promptFrameRevision"] = "split-frame-r5-v2"
+    (frame_dir / "split-frame-r5-v2.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    plan = plan_bump(root, frame="split-frame-r5-v2")
+    kinds = [w.kind for w in plan.writes]
+    assert kinds.count("split_prompt_bundle") == 6
+    assert kinds.count("chapter_definition") == 6
+    assert kinds.count("quest") == 2
+    assert {u[1] for u in plan.pointer_updates} == {"han-seoyun", "wang-dagyeong"}
+
+    apply_bump(plan, root)
+    tree = load_data_tree(root)
+    validate_tree(tree)
+    manifest = json.loads(
+        (root / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    quests = {p["key"]: p["revision"] for p in manifest["pointers"] if p["kind"] == "quest"}
+    assert quests["han-seoyun"].endswith("-quest-v4")
+    new_bundle = json.loads(
+        (root / "split_prompt_bundles" / "first-meeting-generic-r5-v5.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert new_bundle["schemaVersion"] == "split-prompt-bundle-v2"
+    assert new_bundle["frameRevision"] == "split-frame-r5-v2"
+
+
+def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    bundle_dir = root / "split_prompt_bundles"
+    src = json.loads((bundle_dir / "first-meeting-generic-r5-v4.json").read_text(encoding="utf-8"))
+    src["splitPromptBundleRevision"] = "first-meeting-generic-r5-v9"
+    (bundle_dir / "first-meeting-generic-r5-v9.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    plan = plan_bump(root, bundles={"FIRST_MEETING_CAFE": "first-meeting-generic-r5-v9"})
+    assert [w.kind for w in plan.writes] == ["chapter_definition", "quest"]
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+
+
+def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    (root / "chapter_definitions" / "first-meeting-cafe-han-musical-v3.json").write_text(
+        "{}", encoding="utf-8"
+    )
+    bundle_dir = root / "split_prompt_bundles"
+    src = json.loads((bundle_dir / "first-meeting-generic-r5-v4.json").read_text(encoding="utf-8"))
+    src["splitPromptBundleRevision"] = "first-meeting-generic-r5-v9"
+    (bundle_dir / "first-meeting-generic-r5-v9.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ContentBumpError, match="already exists"):
+        plan_bump(root, bundles={"FIRST_MEETING_CAFE": "first-meeting-generic-r5-v9"})
+
+
+def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    with pytest.raises(ContentBumpError, match="unknown split_prompt_bundle"):
+        plan_bump(root, bundles={"FIRST_MEETING_CAFE": "nope"})
+    with pytest.raises(ContentBumpError, match="unknown prompt_frame"):
+        plan_bump(root, frame="nope")

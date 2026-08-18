@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, mai
 from tests.content_fixtures import build_fixture_data_tree
 
 REPO_ROOT = Path(__file__).parents[1]
+DATA = REPO_ROOT / "data"
 
 
 def test_console_script_is_registered() -> None:
@@ -26,6 +28,17 @@ def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path:
 
     assert main(["publish", "--data-dir", str(tmp_path)]) == EXIT_MISCONFIGURED
     assert "RQC_DATABASE_URL" in capsys.readouterr().err
+
+
+def test_bump_with_nothing_to_bump_does_not_need_a_database(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+
+    assert main(["bump", "--data-dir", str(root)]) == 0
+    assert "nothing to bump" in capsys.readouterr().out
 
 
 @pytest.mark.pg
