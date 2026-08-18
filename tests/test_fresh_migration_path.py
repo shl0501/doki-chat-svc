@@ -9,6 +9,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from tests.conftest import _REPO_ROOT
 
@@ -78,11 +79,13 @@ def test_fresh_head_has_only_normalized_run_provenance(fresh_database) -> None:
 
 
 def test_fresh_head_stamps_the_latest_revision(fresh_database) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
 
+    expected_head = ScriptDirectory.from_config(config).get_current_head()
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0011_generation_tts_client_id"
+    assert stamped == expected_head
 
 
 def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(

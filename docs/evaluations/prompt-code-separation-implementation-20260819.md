@@ -230,13 +230,12 @@ serving-design.md`(머리말 1줄), 이 작업일지(신규).
 
 ## 6. 알려진 제한
 
-1. **`content_pin_slots`에 `prompt_frame` 행이 없다 — 배포 전 fix migration 필요
-   (§4.3-A).** 서빙 게이트는 in-memory repository만 돌아 이 문제를 가리지 못한다. 이
-   worktree를 main에 머지하기 전에 별도 migration으로 막아야 한다.
-2. `test_content_publish.py`(3)·`test_content_cli_main.py`(2)의 fixture 개수 하드코딩(12)이
-   `prompt_frame` fixture 추가(13) 이후로 갱신되지 않았다(§4.3-B).
-3. `test_fresh_migration_path.py::test_fresh_head_stamps_the_latest_revision`의 alembic
-   head 하드코딩이 migration 0012 이후로 갱신되지 않았다(§4.3-C).
+1. ~~`content_pin_slots`에 `prompt_frame` 행이 없다 — 배포 전 fix migration 필요
+   (§4.3-A).~~ **Task 12b(§7)에서 migration 0012를 in-place 수정해 해결.**
+2. ~~`test_content_publish.py`(3)·`test_content_cli_main.py`(2)의 fixture 개수 하드코딩(12)이
+   `prompt_frame` fixture 추가(13) 이후로 갱신되지 않았다(§4.3-B).~~ **Task 12b(§7)에서 해결.**
+3. ~~`test_fresh_migration_path.py::test_fresh_head_stamps_the_latest_revision`의 alembic
+   head 하드코딩이 migration 0012 이후로 갱신되지 않았다(§4.3-C).~~ **Task 12b(§7)에서 해결.**
 4. `SHOW_BEGINS_TURN_BLOCKS`(`domain/prompting/split.py`)는 v1 번들(legacy/eval)의
    fallback으로만 남아 있다 — v2 번들은 beat마다 `beatInstructions`에 `WITH_SELECTION`/
    `DEFAULT_PICK` 키가 없으면 컴파일 자체가 `ValueError`로 거절한다
@@ -248,3 +247,103 @@ serving-design.md`(머리말 1줄), 이 작업일지(신규).
    그 어휘와 어긋나면 게이트가 아니라 live에서만 드러난다 — 가이드 §3·§4에 명시.
 7. 반말 어미 정규식(`_CASUAL_KOREAN_ENDING`)은 43개 알터네이션이다(계획 문서의 "38개"는
    실측과 다르다 — 이 문서 §3-1, 가이드는 실측치로 저작).
+
+## 7. Task 12b — fix wave와 2차 pg 리허설(2026-08-19)
+
+Task 12가 발견한 A/B/C 세 결함을 모두 수정하고 scratch DB에서 `-m pg` 스위트를 0 failed로
+재확인했다.
+
+### 7.1 수정 내용
+
+**A (배포 치명).** `migrations/versions/0012_prompt_frame_kind.py`를 **in-place 수정**했다
+(미배포 revision이므로 새 migration을 만들지 않았다 — 지시대로). `upgrade()`에
+`INSERT INTO content.content_pin_slots (slot, kind) VALUES ('prompt_frame', 'prompt_frame')
+ON CONFLICT DO NOTHING`을 추가했고, `downgrade()`에는 FK 순서를 지켜 `content_pin_slots` 행을
+`content_kinds` 행보다 먼저 지우도록 추가했다(`content_pin_slots.kind`가
+`content_kinds.kind`를 `ondelete="RESTRICT"`로 참조하므로 순서를 지키지 않으면 downgrade 자체가
+FK 위반으로 실패한다). docstring에도 이 FK 관계와 배경을 남겼다.
+`src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`의
+`content_pin_slots`는 DDL(테이블 shape)만 정의하고 파이썬 시드 상수가 없으며,
+`tests/test_content_schema.py`도 컬럼·FK 구조만 검증하고 슬롯 목록을 하드코딩하지 않는다 —
+seed는 오직 migration(0004의 `PIN_SLOTS` + 이번 0012 수정)에만 있으므로 그 외 파일은
+건드릴 필요가 없었다. `-m pg` 스위트는 `tests/conftest.py`가 `alembic upgrade head`로
+스키마를 만들기 때문에(`create_all` 경로 없음) migration 수정만으로 충분하다.
+
+**B (fixture 개수 12→13 하드코딩).** `tests/content_fixtures.py`에
+`FIXTURE_DEFINITION_COUNT = sum(len(names) for names in COPIED_FILES.values()) + 1`(quest
+1개 포함, 현재 값 13)을 추가하고, `tests/test_content_publish.py`의 4개 리터럴
+(`report.created`, `_counts()` 튜플, `report.unchanged`, `len(findings)`)과
+`tests/test_content_cli_main.py`의 2개 리터럴(`created`, `driftCount`)을 전부 이 상수
+참조로 바꿨다 — 다음에 kind가 하나 더 늘어도 이 assertion들이 다시 깨지지 않는다.
+
+**C (alembic head 하드코딩).** `tests/test_fresh_migration_path.py::
+test_fresh_head_stamps_the_latest_revision`을 `alembic.script.ScriptDirectory.from_config
+(config).get_current_head()`로 기대값을 동적으로 구하도록 바꿨다(리터럴
+`"0012_prompt_frame_kind"`로 바꾸는 대신, 다음 migration 추가 시 또 깨지지 않도록 파생시켰다).
+
+### 7.2 2차 scratch DB 리허설 — 명령 로그(비밀 값 마스킹)
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml exec -T postgres \
+  psql -U rqc -d postgres -c "CREATE DATABASE rqc_pcs_rehearsal2"
+# CREATE DATABASE
+
+export RQC_DATABASE_URL="postgresql+psycopg://rqc:<redacted>@localhost:54329/rqc_pcs_rehearsal2"
+
+uv run alembic upgrade head        # exit 0
+uv run alembic current             # 0012_prompt_frame_kind (head)
+
+# 0012 round-trip 확인 (drop 전에 scratch DB에서)
+uv run alembic downgrade -1        # exit 0 → current: 0011_generation_tts_client_id
+uv run alembic upgrade head        # exit 0 → current: 0012_prompt_frame_kind (head)
+# content.content_pin_slots에 (prompt_frame, prompt_frame) 행 재생성 확인(psql SELECT)
+
+uv run relationship-quest-content publish --data-dir data
+# {"releaseId": "release-b023...", "created": 84, "unchanged": 0, "pointersUpdated": 5}
+
+uv run relationship-quest-content verify --data-dir data
+# {"driftCount": 0, "drift": []}
+
+uv run pytest -q -m pg
+# 166 passed, 1047 deselected, 1 warning in 10.16s   <-- 0 failed (1차: 94 failed/72 passed)
+
+uv run relationship-quest-content publish --data-dir data
+# {"releaseId": "release-d940...", "created": 0, "unchanged": 84, "pointersUpdated": 0}
+
+uv run relationship-quest-content verify --data-dir data
+# {"driftCount": 0, "drift": []}
+
+docker compose -f compose.yaml -f compose.local.yaml exec -T postgres \
+  psql -U rqc -d postgres -c "DROP DATABASE rqc_pcs_rehearsal2"
+# DROP DATABASE
+
+docker compose -f compose.yaml -f compose.local.yaml exec -T postgres \
+  psql -U rqc -d postgres -tAc "select datname from pg_database;"
+# postgres / rqc / template1 / template0   (rqc_pcs_rehearsal2 없음, rqc 그대로)
+```
+
+로컬 `chat-api`/`chat-worker`/`chat-generation-worker`/`postgres` 컨테이너는 리허설 전후로
+계속 `healthy`였다 — `rqc` DB에는 접근하지 않았다.
+
+### 7.3 게이트
+
+```text
+uv run ruff check .          → All checks passed!
+scripts/gate_serving.sh      → 1050 passed, 163 skipped (Task 12와 동일 — pg 마커 테스트는
+                                 RQC_DATABASE_URL 없이 skip되므로 이 fix wave는 서빙 게이트
+                                 카운트를 바꾸지 않는다)
+scripts/gate_evaluation.sh   → 819 passed (변화 없음)
+```
+
+`CLAUDE.md` §6의 카운트는 변경 없음(서빙/평가 레인 숫자가 그대로이므로 갱신하지 않았다).
+
+### 7.4 Task 12b 커밋
+
+```text
+fix(content): migration 0012에 prompt_frame pin slot 시드 추가, pg 스위트 stale 단언 정리
+```
+
+`migrations/versions/0012_prompt_frame_kind.py`(in-place),
+`tests/content_fixtures.py`(`FIXTURE_DEFINITION_COUNT` 추가),
+`tests/test_content_publish.py`(4곳), `tests/test_content_cli_main.py`(2곳),
+`tests/test_fresh_migration_path.py`(동적 head 조회), 이 작업일지(§6 취소선 + §7 신규).
