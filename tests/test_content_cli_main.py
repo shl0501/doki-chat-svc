@@ -41,6 +41,34 @@ def test_bump_with_nothing_to_bump_does_not_need_a_database(
     assert "nothing to bump" in capsys.readouterr().out
 
 
+def test_bump_rejects_a_malformed_bundle_argument_without_a_traceback(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+
+    assert main(["bump", "--data-dir", str(root), "--bundle", "foo"]) == 1
+    err = capsys.readouterr().err
+    assert "--bundle" in err
+    assert "CHAPTER_ID=REVISION" in err
+    assert "Traceback" not in err
+
+
+def test_bump_rejects_a_malformed_name_argument_without_a_traceback(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+
+    assert main(["bump", "--data-dir", str(root), "--name", "garbage"]) == 1
+    err = capsys.readouterr().err
+    assert "--name" in err
+    assert "KIND:CURRENT=NEW" in err
+    assert "Traceback" not in err
+
+
 @pytest.mark.pg
 def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path) -> None:
     url = os.environ["RQC_DATABASE_URL"]

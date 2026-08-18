@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from relationship_quest_chat.domain.prompting.bundles import (
@@ -25,7 +27,10 @@ def test_served_bundle_invariants(character_id: str, chapter_id: str) -> None:
     assert bundle.assessor_vocabulary == "v3"
     expected_rule_set_version = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY["v3"]
     assert bundle.assessment.relationship_rule_set_version == expected_rule_set_version
-    assert bundle.assessment.prompt_version.endswith("-turn-assessor-r5-v2")
+    # r5-v2 승격 이후로는 값이 고정이 아니다 — `bump --frame`이 assessor promptVersion을
+    # 다음 revision으로 밀 수 있으므로(한 이름 = 한 wire), "r5-v2 이상으로 승격됐다"는
+    # 의도만 고정한다.
+    assert re.fullmatch(r".*-turn-assessor-r5-v\d+", bundle.assessment.prompt_version)
     assert bundle.assessment.response_schema_version == "turn-assessment-v1"
     rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
     codes = {rule.code for rule in rules.reason_rules}

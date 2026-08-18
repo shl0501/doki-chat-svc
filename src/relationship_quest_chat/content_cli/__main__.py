@@ -63,9 +63,46 @@ def _parser() -> argparse.ArgumentParser:
         help="override a computed next revision name (repeatable)",
     )
     bump.add_argument(
+        "--keep-prompt-versions",
+        action="store_true",
+        help=(
+            "on --frame, keep every role's promptVersion unchanged (only when the frame "
+            "change is provably byte-identical)"
+        ),
+    )
+    bump.add_argument(
         "--write", action="store_true", help="apply the plan (default: dry-run, plan only)"
     )
     return parser
+
+
+def _parse_bundle_args(items: list[str]) -> dict[str, str]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    bundles: dict[str, str] = {}
+    for item in items:
+        if "=" not in item:
+            raise ContentBumpError(
+                f"malformed --bundle value {item!r}; expected --bundle CHAPTER_ID=REVISION"
+            )
+        chapter_id, revision = item.split("=", 1)
+        bundles[chapter_id] = revision
+    return bundles
+
+
+def _parse_name_args(items: list[str]) -> dict[tuple[str, str], str]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    names: dict[tuple[str, str], str] = {}
+    for item in items:
+        kind_current, sep, new = item.partition("=")
+        kind, colon, current = kind_current.partition(":")
+        if not sep or not colon:
+            raise ContentBumpError(
+                f"malformed --name value {item!r}; expected --name KIND:CURRENT=NEW"
+            )
+        names[(kind, current)] = new
+    return names
 
 
 def _bump(args: argparse.Namespace) -> int:
@@ -76,15 +113,17 @@ def _bump(args: argparse.Namespace) -> int:
         plan_bump,
     )
 
-    bundles = dict(item.split("=", 1) for item in (args.bundle or []))
-    names = {}
-    for item in args.name or []:
-        kind_current, new = item.split("=", 1)
-        kind, current = kind_current.split(":", 1)
-        names[(kind, current)] = new
     data_dir = Path(args.data_dir)
     try:
-        plan = plan_bump(data_dir, bundles=bundles, frame=args.frame, names=names)
+        bundles = _parse_bundle_args(args.bundle or [])
+        names = _parse_name_args(args.name or [])
+        plan = plan_bump(
+            data_dir,
+            bundles=bundles,
+            frame=args.frame,
+            names=names,
+            keep_prompt_versions=args.keep_prompt_versions,
+        )
         print(describe(plan, data_dir))
         if args.write:
             apply_bump(plan, data_dir)

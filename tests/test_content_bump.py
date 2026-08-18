@@ -88,6 +88,53 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     )
     assert new_bundle["schemaVersion"] == "split-prompt-bundle-v2"
     assert new_bundle["frameRevision"] == "split-frame-r5-v2"
+    # --frame changes all three roles' wire, so 한 이름 = 한 wire requires each promptVersion
+    # to move too (and the assessor contract's `[TURN_ASSESSOR: ...]` header with it).
+    for role, before in (
+        ("dialogue", bundle_before.dialogue),
+        ("assessment", bundle_before.assessment),
+        ("finalDialogue", bundle_before.final_dialogue),
+    ):
+        assert new_bundle[role]["promptVersion"] == next_revision(before.prompt_version)
+    old_header = f"[TURN_ASSESSOR: {bundle_before.assessment.prompt_version}]"
+    new_header = f"[TURN_ASSESSOR: {new_bundle['assessment']['promptVersion']}]"
+    assert bundle_before.assessment.contract.startswith(old_header)
+    assert new_bundle["assessment"]["contract"].startswith(new_header)
+    assert new_bundle["assessment"]["contract"] == bundle_before.assessment.contract.replace(
+        old_header, new_header, 1
+    )
+
+
+def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
+    tmp_path: Path,
+) -> None:
+    quest_before = quest_for_character(_SOURCE, "han-seoyun")
+    bundle_before = resolve_quest_chapter(_SOURCE, quest_before, "FIRST_MEETING_CAFE").prompt_bundle
+    expected_bundle_revision = next_revision(bundle_before.revision)
+
+    root = _copy_data(tmp_path)
+    frame_dir = root / "prompt_frames"
+    src = json.loads((frame_dir / "split-frame-r5-v1.json").read_text(encoding="utf-8"))
+    src["promptFrameRevision"] = "split-frame-r5-v2"
+    (frame_dir / "split-frame-r5-v2.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    plan = plan_bump(root, frame="split-frame-r5-v2", keep_prompt_versions=True)
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+    new_bundle = json.loads(
+        (root / "split_prompt_bundles" / f"{expected_bundle_revision}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert new_bundle["dialogue"]["promptVersion"] == bundle_before.dialogue.prompt_version
+    assert new_bundle["assessment"]["promptVersion"] == bundle_before.assessment.prompt_version
+    assert (
+        new_bundle["finalDialogue"]["promptVersion"]
+        == bundle_before.final_dialogue.prompt_version
+    )
+    assert new_bundle["assessment"]["contract"] == bundle_before.assessment.contract
 
 
 def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
@@ -131,3 +178,69 @@ def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
         plan_bump(root, bundles={"FIRST_MEETING_CAFE": "nope"})
     with pytest.raises(ContentBumpError, match="unknown prompt_frame"):
         plan_bump(root, frame="nope")
+
+
+def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    quest_before = quest_for_character(_SOURCE, "han-seoyun")
+    quest_path = root / "quests" / f"{quest_before.quest_revision}.json"
+    payload = json.loads(quest_path.read_text(encoding="utf-8"))
+    del payload["chapters"]
+    quest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ContentBumpError, match=f"{quest_before.quest_revision}.json"):
+        plan_bump(root)
+
+
+def test_plan_bump_names_the_quest_file_for_a_binding_missing_chapter_id(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    quest_before = quest_for_character(_SOURCE, "han-seoyun")
+    quest_path = root / "quests" / f"{quest_before.quest_revision}.json"
+    payload = json.loads(quest_path.read_text(encoding="utf-8"))
+    del payload["chapters"][0]["chapterId"]
+    quest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ContentBumpError, match=f"{quest_before.quest_revision}.json"):
+        plan_bump(root)
+
+
+def test_plan_bump_names_the_chapter_definition_file_for_a_missing_bundle_revision(
+    tmp_path: Path,
+) -> None:
+    root = _copy_data(tmp_path)
+    quest_before = quest_for_character(_SOURCE, "han-seoyun")
+    content_before = resolve_quest_chapter(_SOURCE, quest_before, "FIRST_MEETING_CAFE")
+    chapter_revision = content_before.definition.chapter_revision
+    chapter_path = root / "chapter_definitions" / f"{chapter_revision}.json"
+    payload = json.loads(chapter_path.read_text(encoding="utf-8"))
+    del payload["splitPromptBundleRevision"]
+    chapter_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ContentBumpError, match=f"{chapter_revision}.json"):
+        plan_bump(root)
+
+
+def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    bundle_dir = root / "split_prompt_bundles"
+    src = json.loads((bundle_dir / "first-meeting-generic-r5-v4.json").read_text(encoding="utf-8"))
+    src["splitPromptBundleRevision"] = "first-meeting-generic-r5-v9"
+    (bundle_dir / "first-meeting-generic-r5-v9.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    plan = plan_bump(root, bundles={"FIRST_MEETING_CAFE": "first-meeting-generic-r5-v9"})
+
+    # Break a file the plan never reads, so plan_bump itself stays a valid plan but the
+    # existing tree as a whole does not validate.
+    persona_path = root / "personas" / "wang-dagyeong-r1.json"
+    persona_path.rename(root / "personas" / "wang-dagyeong-r2.json")
+
+    with pytest.raises(ContentBumpError, match="before bump"):
+        apply_bump(plan, root)
+    assert not any(write.path.exists() for write in plan.writes)

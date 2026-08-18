@@ -6,8 +6,19 @@ leaf(새 번들 revision 또는 새 frame revision) 위의 chapter_definition·q
 
 계획 단계(`plan_bump`)는 pointer manifest에서 시작해 ACTIVE quest → chapter_definition →
 split_prompt_bundle로 이어지는 **활성 체인만** targeted로 읽는다 — `data/` 트리에 있는 무관한
-과거 revision 파일이 불완전해도 계획을 막지 않는다. 실제로 파일을 쓰기 전과 쓴 뒤에는
-`apply_bump`가 트리 전체를 다시 로드·검증해 결과가 항상 발행 가능한 상태임을 보증한다.
+과거 revision 파일이 불완전해도 계획을 막지 않는다.
+
+`--frame` 경로는 번들의 세 역할(`dialogue`/`assessment`/`finalDialogue`) wire를 모두 바꾸므로,
+"한 이름 = 한 wire" 규율에 따라 세 `promptVersion`을 각각 다음 revision으로 민다(assessment의
+`[TURN_ASSESSOR: <old>]` 헤더도 같이 갱신). `--keep-prompt-versions`로 이 재발급을 끌 수 있지만,
+frame 변경이 그 챕터 wire를 provably byte-identical하게 유지할 때만 써야 한다. `--bundle` 경로는
+저작자가 이미 만든 번들을 그대로 연결하므로 이 재발급을 하지 않는다.
+
+`apply_bump`는 쓰기 전에 **기존** 트리를 `load_data_tree` + `validate_tree`로 검증해
+(`ContentBumpError`로 실패), 무효한 출발점 위에 계획을 얹지 않는다. 그 다음 계획된 파일을
+쓰고 pointer manifest를 옮긴 뒤, 결과 트리를 다시 같은 방식으로 검증한다. 두 검증 중 하나라도
+실패하면 예외만 던질 뿐 되돌리지 않는다 — 새로 쓴 파일의 복구는 `git checkout`/`git clean`으로
+호출자가 한다.
 """
 
 from __future__ import annotations
@@ -86,12 +97,49 @@ def _read_definition(data_dir: Path, kind: str, revision: str) -> dict[str, Any]
     return payload
 
 
+def _require(payload: dict[str, Any], key: str, filename: str) -> Any:
+    try:
+        return payload[key]
+    except KeyError as exc:
+        raise ContentBumpError(f"{filename} is missing required key {key!r}") from exc
+
+
+_BUNDLE_ROLES = ("dialogue", "assessment", "finalDialogue")
+
+
+def _bump_prompt_versions(bundle_payload: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+    """Mint a new `promptVersion` for each of the bundle's three roles in place.
+
+    A frame revision change alters all three roles' wire, so "한 이름 = 한 wire" requires each
+    `promptVersion` to move too. The assessor's `[TURN_ASSESSOR: <old version>]` header (its
+    contract's first line only) is rewritten to match.
+    """
+    bumped: list[tuple[str, str, str]] = []
+    for role in _BUNDLE_ROLES:
+        role_payload = bundle_payload.get(role)
+        if not isinstance(role_payload, dict) or "promptVersion" not in role_payload:
+            continue
+        old_version = role_payload["promptVersion"]
+        new_version = next_revision(old_version)
+        role_payload["promptVersion"] = new_version
+        bumped.append((role, old_version, new_version))
+        if role == "assessment":
+            contract = role_payload.get("contract")
+            if isinstance(contract, str):
+                header = f"[TURN_ASSESSOR: {old_version}]"
+                first_line, sep, rest = contract.partition("\n")
+                if first_line == header:
+                    role_payload["contract"] = f"[TURN_ASSESSOR: {new_version}]{sep}{rest}"
+    return tuple(bumped)
+
+
 def plan_bump(
     data_dir: Path,
     *,
     bundles: dict[str, str] | None = None,
     frame: str | None = None,
     names: dict[tuple[str, str], str] | None = None,
+    keep_prompt_versions: bool = False,
 ) -> BumpPlan:
     bundles = dict(bundles or {})
     names = dict(names or {})
@@ -120,13 +168,18 @@ def plan_bump(
     for character_id, quest_revision in sorted(quest_pointers.items()):
         quest_payload = _read_definition(data_dir, "quest", quest_revision)
         new_quest: dict[str, Any] | None = None
-        for binding in quest_payload["chapters"]:
-            chapter_id = binding["chapterId"]
+        quest_filename = f"{quest_revision}.json"
+        chapters = _require(quest_payload, "chapters", quest_filename)
+        for binding in chapters:
+            chapter_id = _require(binding, "chapterId", f"{quest_filename} chapter binding")
             chapter_revision = binding.get("chapterRevision")
             if chapter_revision is None:
                 continue
             chapter_payload = _read_definition(data_dir, "chapter_definition", chapter_revision)
-            current_bundle = chapter_payload["splitPromptBundleRevision"]
+            chapter_filename = f"{chapter_revision}.json"
+            current_bundle = _require(
+                chapter_payload, "splitPromptBundleRevision", chapter_filename
+            )
             bundle_payload = _read_definition(data_dir, "split_prompt_bundle", current_bundle)
             target_bundle = bundles.get(chapter_id)
             if target_bundle is not None:
@@ -140,6 +193,17 @@ def plan_bump(
                 new_bundle = copy.deepcopy(bundle_payload)
                 new_bundle["schemaVersion"] = "split-prompt-bundle-v2"
                 new_bundle["frameRevision"] = frame
+                reason = f"frame {frame} for {chapter_id}"
+                if keep_prompt_versions:
+                    reason += " (--keep-prompt-versions: promptVersion unchanged)"
+                else:
+                    bumped = _bump_prompt_versions(new_bundle)
+                    if bumped:
+                        summary = ", ".join(
+                            f"{role}.promptVersion {old} -> {new}"
+                            for role, old, new in bumped
+                        )
+                        reason += f"; {summary}"
                 target_bundle = name_for("split_prompt_bundle", current_bundle)
                 new_bundle["splitPromptBundleRevision"] = target_bundle
                 planned_revisions["split_prompt_bundle"].add(target_bundle)
@@ -151,7 +215,7 @@ def plan_bump(
                         payload=_ordered_bundle(new_bundle),
                         kind="split_prompt_bundle",
                         revision=target_bundle,
-                        reason=f"frame {frame} for {chapter_id}",
+                        reason=reason,
                     )
                 )
 
@@ -176,8 +240,10 @@ def plan_bump(
             )
             if new_quest is None:
                 new_quest = copy.deepcopy(quest_payload)
-            for new_binding in new_quest["chapters"]:
-                if new_binding["chapterId"] == chapter_id:
+            for new_binding in _require(new_quest, "chapters", quest_filename):
+                if _require(new_binding, "chapterId", f"{quest_filename} chapter binding") == (
+                    chapter_id
+                ):
                     new_binding["chapterRevision"] = new_chapter_revision
 
         if new_quest is not None:
@@ -219,6 +285,10 @@ def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
+    try:
+        validate_tree(load_data_tree(data_dir))
+    except ContentLoadError as exc:
+        raise ContentBumpError(f"tree does not validate before bump: {exc}") from exc
     for write in plan.writes:
         if write.path.exists():
             raise ContentBumpError(f"refusing to overwrite {write.path}")
