@@ -37,12 +37,12 @@ PACKS = {
     ),
 }
 EXPECTED_BUNDLES = {
-    "FIRST_MEETING_CAFE": "first-meeting-generic-r5-v4",
-    "FIRST_DATE_MUSICAL": "first-date-musical-r5-v3",
-    "SOME_DATE_YAJANG": "some-date-yajang-r5-v3",
-    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-r2",
-    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-r2",
-    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-r2",
+    "FIRST_MEETING_CAFE": "first-meeting-generic-r5-v5",
+    "FIRST_DATE_MUSICAL": "first-date-musical-r5-v4",
+    "SOME_DATE_YAJANG": "some-date-yajang-r5-v4",
+    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-r3",
+    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-r3",
+    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-r3",
 }
 V2_CODES = {rule.code for rule in RelationshipRuleSet.v2().reason_rules}
 
@@ -55,8 +55,8 @@ def _all_bindings():
 
 
 def test_pointer_quests_are_the_promoted_revisions() -> None:
-    assert quest_for_character(SOURCE, "han-seoyun").quest_revision == "han-seoyun-quest-v3"
-    assert quest_for_character(SOURCE, "wang-dagyeong").quest_revision == "wang-dagyeong-quest-v4"
+    assert quest_for_character(SOURCE, "han-seoyun").quest_revision == "han-seoyun-quest-v4"
+    assert quest_for_character(SOURCE, "wang-dagyeong").quest_revision == "wang-dagyeong-quest-v5"
 
 
 @pytest.mark.parametrize("character_id,chapter_id,content", list(_all_bindings()))

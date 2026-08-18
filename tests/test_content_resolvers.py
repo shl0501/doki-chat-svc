@@ -80,6 +80,31 @@ def test_resolve_quest_chapter_carries_the_prompt_frame() -> None:
         assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
 
 
+@pytest.mark.parametrize(
+    "character_id,chapter_id",
+    [
+        ("han-seoyun", "FIRST_MEETING_CAFE"),
+        ("han-seoyun", "FIRST_DATE_MUSICAL"),
+        ("han-seoyun", "SOME_DATE_YAJANG"),
+        ("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"),
+        ("wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"),
+        ("wang-dagyeong", "WANG_SOME_DATE_POJANG"),
+    ],
+)
+def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
+    character_id: str, chapter_id: str
+) -> None:
+    """Task 10 bump: 서빙되는 6챕터 전부 split-prompt-bundle-v2 + split-frame-r5-v1이다."""
+
+    real_source = FileContentSource(REAL_DATA)
+    quest = resolvers.quest_for_character(real_source, character_id)
+    content = resolvers.resolve_quest_chapter(real_source, quest, chapter_id)
+
+    assert content.prompt_bundle.schema_version == "split-prompt-bundle-v2"
+    assert content.prompt_bundle.frame_revision == "split-frame-r5-v1"
+    assert content.content_revisions["prompt_frame"] == "split-frame-r5-v1"
+
+
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
     assets, revision = resolvers.chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
 

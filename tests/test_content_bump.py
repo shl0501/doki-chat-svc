@@ -67,9 +67,9 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
         (root / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
     )
     quests = {p["key"]: p["revision"] for p in manifest["pointers"] if p["kind"] == "quest"}
-    assert quests["han-seoyun"].endswith("-quest-v4")
+    assert quests["han-seoyun"].endswith("-quest-v5")
     new_bundle = json.loads(
-        (root / "split_prompt_bundles" / "first-meeting-generic-r5-v5.json").read_text(
+        (root / "split_prompt_bundles" / "first-meeting-generic-r5-v6.json").read_text(
             encoding="utf-8"
         )
     )
@@ -93,11 +93,11 @@ def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
 
 def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
-    (root / "chapter_definitions" / "first-meeting-cafe-han-musical-v3.json").write_text(
+    (root / "chapter_definitions" / "first-meeting-cafe-han-musical-v4.json").write_text(
         "{}", encoding="utf-8"
     )
     bundle_dir = root / "split_prompt_bundles"
-    src = json.loads((bundle_dir / "first-meeting-generic-r5-v4.json").read_text(encoding="utf-8"))
+    src = json.loads((bundle_dir / "first-meeting-generic-r5-v5.json").read_text(encoding="utf-8"))
     src["splitPromptBundleRevision"] = "first-meeting-generic-r5-v9"
     (bundle_dir / "first-meeting-generic-r5-v9.json").write_text(
         json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -30,7 +30,7 @@ def _source() -> FileContentSource:
 def test_han_seoyun_quest_pins_the_r5_wire() -> None:
     quest = quest_for_character(_source(), "han-seoyun")
 
-    assert quest.quest_revision == "han-seoyun-quest-v3"
+    assert quest.quest_revision == "han-seoyun-quest-v4"
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "han-seoyun"
     assert quest.display_name == "한서윤"
@@ -44,16 +44,16 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
         ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
-        "first-meeting-cafe-han-musical-v2",
-        "first-date-musical-v2",
-        "some-date-yajang-v2",
+        "first-meeting-cafe-han-musical-v3",
+        "first-date-musical-v3",
+        "some-date-yajang-v3",
     ]
 
 
 def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     quest = quest_for_character(_source(), "wang-dagyeong")
 
-    assert quest.quest_revision == "wang-dagyeong-quest-v4"
+    assert quest.quest_revision == "wang-dagyeong-quest-v5"
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
@@ -66,9 +66,9 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
         ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r1"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
-        "wang-first-meeting-night-store-v2",
-        "wang-first-date-photo-booth-v2",
-        "wang-some-date-pojang-v2",
+        "wang-first-meeting-night-store-v3",
+        "wang-first-date-photo-booth-v3",
+        "wang-some-date-pojang-v3",
     ]
 
 

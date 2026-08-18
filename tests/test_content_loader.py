@@ -40,8 +40,8 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "prompt_frame",
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
-    assert ("quest", "han-seoyun", "han-seoyun-quest-v3") in tree.pointers
-    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v4") in tree.pointers
+    assert ("quest", "han-seoyun", "han-seoyun-quest-v4") in tree.pointers
+    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v5") in tree.pointers
 
 
 def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
