@@ -6,6 +6,7 @@ from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
+    TerminalActionType,
 )
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
 from relationship_quest_chat.domain.chapter.models import (
@@ -227,6 +228,40 @@ class SplitCompiledPrompt:
     current_history_message_count: int = 0
     prompt_frame_revision: str | None = None
     prompt_frame_digest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UserFinalMessagePrompt:
+    messages: tuple[ChatMessage, ...]
+    repair_message: ChatMessage
+    prompt_hash: str
+
+
+def split_repair_messages(
+    *,
+    frame: PromptFrame,
+    base_messages: tuple[ChatMessage, ...],
+    invalid_payload: object,
+    validation_details: tuple[tuple[str, str, str], ...],
+) -> tuple[ChatMessage, ...]:
+    """Build the one canonical provider repair prompt from auditable details."""
+    invalid_payload_text = json.dumps(
+        invalid_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    codes = tuple(code for code, _, _ in validation_details)
+    violation_details = "; ".join(f"{path}: {message}" for _, path, message in validation_details)
+    return (
+        *base_messages,
+        ChatMessage(ChatRole.ASSISTANT, invalid_payload_text),
+        ChatMessage(
+            ChatRole.USER,
+            render_field(
+                frame.repair.one_shot_output_repair,
+                codes=", ".join(codes),
+                violation_details=violation_details,
+            ),
+        ),
+    )
 
 
 class SplitPromptCompiler:
@@ -912,6 +947,58 @@ class SplitPromptCompiler:
             prompt_frame_revision=self._frame.revision,
             prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
+        )
+
+    def repair_messages(
+        self,
+        *,
+        base_messages: tuple[ChatMessage, ...],
+        invalid_payload: object,
+        validation_details: tuple[tuple[str, str, str], ...],
+    ) -> tuple[ChatMessage, ...]:
+        return split_repair_messages(
+            frame=self._frame,
+            base_messages=base_messages,
+            invalid_payload=invalid_payload,
+            validation_details=validation_details,
+        )
+
+    def compile_user_final_message(
+        self,
+        *,
+        history: tuple[ChatMessage, ...],
+        terminal_action: TerminalActionType,
+        character_display_name: str,
+        activity_display_name: str | None,
+    ) -> UserFinalMessagePrompt:
+        block = self._frame.user_final_message
+        values = {"character_display_name": character_display_name}
+        if terminal_action is TerminalActionType.USER_PROPOSE_ACTIVITY:
+            values["activity_display_name"] = (
+                activity_display_name or block.default_activity_display_name
+            )
+        action_instruction = render_field(
+            block.action_instruction_for(terminal_action.value), **values
+        )
+        transcript_json = json.dumps(
+            [message.as_dict() for message in history], ensure_ascii=False, separators=(",", ":")
+        )
+        messages = (
+            ChatMessage(ChatRole.SYSTEM, block.system),
+            ChatMessage(
+                ChatRole.USER,
+                render_field(
+                    block.user_template,
+                    character_display_name=character_display_name,
+                    action_instruction=action_instruction,
+                    transcript_json=transcript_json,
+                ),
+            ),
+        )
+        return UserFinalMessagePrompt(
+            messages=messages,
+            repair_message=ChatMessage(ChatRole.USER, block.repair),
+            prompt_hash=hash_messages(messages),
         )
 
 
@@ -1793,8 +1880,10 @@ __all__ = [
     "FinalDialoguePromptInput",
     "SplitCompiledPrompt",
     "SplitPromptCompiler",
+    "UserFinalMessagePrompt",
     "assessment_current_turn_text",
     "compiler_for_bundle",
+    "split_repair_messages",
 ]
 
 

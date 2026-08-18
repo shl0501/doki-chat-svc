@@ -114,39 +114,6 @@ class SplitOutputInvalidAfterRepair(RuntimeError):
         super().__init__(self.code)
 
 
-def split_repair_messages(
-    *,
-    base_messages: tuple[ChatMessage, ...],
-    invalid_payload: object,
-    validation_details: tuple[tuple[str, str, str], ...],
-) -> tuple[ChatMessage, ...]:
-    """Build the one canonical provider repair prompt from auditable details."""
-
-    invalid_payload_text = json.dumps(
-        invalid_payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    codes = tuple(code for code, _, _ in validation_details)
-    violation_details = "; ".join(
-        f"{path}: {message}" for _, path, message in validation_details
-    )
-    return (
-        *base_messages,
-        ChatMessage(ChatRole.ASSISTANT, invalid_payload_text),
-        ChatMessage(
-            ChatRole.USER,
-            "[ONE_SHOT_OUTPUT_REPAIR]\n"
-            f"직전 출력의 위반 코드는 {', '.join(codes)}다. "
-            f"위반 위치와 원인: {violation_details}. "
-            "같은 잘못된 조합을 반복하지 말고, 앞서 받은 역할·장면·출력 계약을 "
-            "유지하며 같은 입력에 대해 허용된 필드만 다시 반환한다. 내부 판정이나 "
-            "수치를 새로 만들지 않는다.",
-        ),
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class GeneratedDialogue:
     dialogue: str
@@ -468,29 +435,13 @@ class ChapterModelPipeline:
         it never reads relationship scores and its output is never assessed for readiness.
         """
 
-        action_instruction = _terminal_action_instruction(
-            terminal_action,
+        prompt = self._prompt_compiler.compile_user_final_message(
+            history=history,
+            terminal_action=terminal_action,
             character_display_name=character_display_name,
             activity_display_name=activity_display_name,
         )
-        transcript = [message.as_dict() for message in history]
-        messages = (
-            ChatMessage(
-                ChatRole.SYSTEM,
-                "당신은 연애 게임에서 플레이어가 누른 최종 행동 버튼을 자연스러운 한국어 "
-                "한마디로 대필한다. 이전 플레이어 발화의 존댓말/반말과 말투를 따르되, "
-                "캐릭터의 답변·행동 지문·설명·따옴표·마크다운은 쓰지 않는다. 결과가 성공할지 "
-                "예측하거나 관계 수치를 언급하지 않는다. 한두 문장, 120자 이내로 쓴다.",
-            ),
-            ChatMessage(
-                ChatRole.USER,
-                "[FINAL_ACTION]\n"
-                f"상대 이름: {character_display_name}\n"
-                f"반드시 표현할 행동: {action_instruction}\n"
-                "대화 기록(JSON): "
-                + json.dumps(transcript, ensure_ascii=False, separators=(",", ":")),
-            ),
-        )
+        messages = prompt.messages
         first = self._dialogue_client.complete_structured(
             StructuredAuthorRequest(
                 messages=messages,
@@ -509,11 +460,7 @@ class ChapterModelPipeline:
                     ChatRole.ASSISTANT,
                     json.dumps(first.payload, ensure_ascii=False, separators=(",", ":")),
                 ),
-                ChatMessage(
-                    ChatRole.USER,
-                    "직전 출력은 최종 행동 대필 계약을 위반했다. 다른 행동이나 캐릭터 답변을 "
-                    "추가하지 말고, 지정된 행동을 플레이어의 한두 문장으로만 다시 출력한다.",
-                ),
+                prompt.repair_message,
             )
             second = self._dialogue_client.complete_structured(
                 StructuredAuthorRequest(
@@ -702,8 +649,8 @@ class ChapterModelPipeline:
             persona.speech_level_for(self._contract.entry_stage.value),
         )
 
-    @staticmethod
     def _complete_with_repair(
+        self,
         *,
         client: StructuredAuthorClient,
         compiled: SplitCompiledPrompt,
@@ -728,7 +675,7 @@ class ChapterModelPipeline:
             validation_details = tuple(
                 (issue.code, issue.path, issue.message) for issue in first_error.issues
             )
-            repair_messages = split_repair_messages(
+            repair_messages = self._prompt_compiler.repair_messages(
                 base_messages=compiled.messages,
                 invalid_payload=first.payload,
                 validation_details=validation_details,
@@ -771,24 +718,6 @@ class ChapterModelPipeline:
             attempt_validation_details=((),),
             attempt_payloads=(first.payload,),
         )
-
-
-def _terminal_action_instruction(
-    action: TerminalActionType,
-    *,
-    character_display_name: str,
-    activity_display_name: str | None,
-) -> str:
-    if action is TerminalActionType.USER_PROPOSE_ACTIVITY:
-        activity = activity_display_name or "뮤지컬"
-        return f"{character_display_name}에게 다음에 {activity}에 함께 가자고 명시적으로 제안한다"
-    if action is TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST:
-        return (
-            f"{character_display_name}에게 호감이 있음을 밝히고 앞으로도 계속 만나고 싶다고 말한다"
-        )
-    if action is TerminalActionType.USER_CONFESS:
-        return f"{character_display_name}을 좋아한다고 고백하고 연인이 되자고 명시적으로 말한다"
-    raise ValueError(f"unsupported terminal action: {action}")
 
 
 def _validate_user_final_message(payload: object) -> str:

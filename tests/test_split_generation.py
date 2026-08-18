@@ -241,6 +241,34 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
     assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in client.requests[0].messages[-1].content
 
 
+def test_compiler_builds_the_user_final_message_prompt() -> None:
+    compiler = split_compiler("han-seoyun", "FIRST_MEETING_CAFE")
+    prompt = compiler.compile_user_final_message(
+        history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
+        terminal_action=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").terminal_action,
+        character_display_name="한서윤",
+        activity_display_name=None,
+    )
+    assert prompt.messages[0].role is ChatRole.SYSTEM
+    # 기본 활동명 폴백
+    assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in prompt.messages[1].content
+    assert prompt.repair_message.content.startswith("직전 출력은 최종 행동 대필 계약을 위반했다")
+
+
+def test_compiler_repair_messages_use_the_frame_text() -> None:
+    compiler = split_compiler("han-seoyun", "FIRST_MEETING_CAFE")
+    base = (ChatMessage(ChatRole.USER, "x"),)
+    messages = compiler.repair_messages(
+        base_messages=base,
+        invalid_payload={"a": 1},
+        validation_details=(("C1", "$.dialogue", "missing"),),
+    )
+    assert messages[-1].content.startswith(
+        "[ONE_SHOT_OUTPUT_REPAIR]\n직전 출력의 위반 코드는 C1다."
+    )
+    assert "$.dialogue: missing" in messages[-1].content
+
+
 def test_dialogue_pipeline_repairs_beat_guard_violation_once() -> None:
     """The BeatDialogueGuard (C2) reuses the same one-shot repair path as every other
     split validator: a SHOW_BEGINS beat dialogue missing the pinned activity title is

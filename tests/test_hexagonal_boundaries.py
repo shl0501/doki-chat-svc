@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
@@ -335,4 +336,16 @@ def test_serving_tests_do_not_import_evaluation_package() -> None:
         for name in _imported_modules(path):
             if name == "relationship_quest_eval" or name.startswith("relationship_quest_eval."):
                 offenders.append(f"{path.relative_to(TESTS)}: {name}")
+    assert offenders == []
+
+
+def test_application_holds_no_prompt_prose() -> None:
+    """LLM 프롬프트 문장은 콘텐츠(prompt_frame·번들)에, 라벨·순서만 코드에 — application에는
+    프롬프트 섹션 라벨 `[UPPER_SNAKE]`가 한 줄도 없어야 한다."""
+    pattern = re.compile(r"\"\[[A-Z_]{4,}[^\]]*\]")
+    offenders = []
+    for path in (SRC / "application").rglob("*.py"):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                offenders.append(f"{path.relative_to(SRC)}:{number}")
     assert offenders == []

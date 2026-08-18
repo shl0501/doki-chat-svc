@@ -385,7 +385,7 @@ def _live_outcome(
         },
         terminal_snapshot=terminal_snapshot,
     )
-    canonical = execution_module._canonical_generator_prompt_hashes(
+    canonical, _canonical_frame = execution_module._canonical_generator_prompt_hashes(
         snapshot=snapshot,
         scenario=scenario,
         outcome=outcome,
