@@ -842,6 +842,10 @@ def _request(
         ("promptVersion", compiled.prompt_version),
         ("promptHash", compiled.prompt_hash),
     ]
+    if compiled.prompt_frame_revision is not None:
+        metadata.append(("promptFrameRevision", compiled.prompt_frame_revision))
+    if compiled.prompt_frame_digest is not None:
+        metadata.append(("promptFrameDigest", compiled.prompt_frame_digest))
     if compiled.persona_revision is not None:
         required_text = (
             compiled.persona_digest,

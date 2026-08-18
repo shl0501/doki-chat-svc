@@ -468,6 +468,9 @@ class SplitPromptCompiler:
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
                     beat_instructions=dict(self._bundle.beat_instructions),
+                    # v1-bundle-only: a v1 bundle with beats but no matching
+                    # beatInstructions falls back to SHOW_BEGINS_TURN_BLOCKS below
+                    # (accepted, inert today — v2 bundles must author beatInstructions).
                     allow_show_begins_fallback=self._bundle.frame_revision is None,
                 ),
             ),
@@ -763,6 +766,9 @@ class SplitPromptCompiler:
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
                     beat_instructions=dict(self._bundle.beat_instructions),
+                    # v1-bundle-only: a v1 bundle with beats but no matching
+                    # beatInstructions falls back to SHOW_BEGINS_TURN_BLOCKS below
+                    # (accepted, inert today — v2 bundles must author beatInstructions).
                     allow_show_begins_fallback=self._bundle.frame_revision is None,
                 ),
             ),

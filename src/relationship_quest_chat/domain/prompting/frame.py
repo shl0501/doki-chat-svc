@@ -194,6 +194,16 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     def field(container: dict[str, Any], name: str, path: str) -> str:
         return _validated_text(container[name], path)
 
+    reason_axis_matrix_intro = field(
+        assessment, "reasonAxisMatrixIntro", "assessment.reasonAxisMatrixIntro"
+    )
+    if not reason_axis_matrix_intro.endswith("\n"):
+        # `_reason_axis_matrix` in split.py concatenates `intro + "\n".join(rows)` with no
+        # separator of its own — a missing trailing newline glues the intro onto the first row.
+        raise PromptFrameError(
+            'assessment.reasonAxisMatrixIntro must end with "\\n"'
+        )
+
     return PromptFrame(
         schema_version=PROMPT_FRAME_SCHEMA_VERSION,
         revision=revision,
@@ -218,9 +228,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
         ),
         assessment=AssessmentFrame(
             archive_boundary=field(assessment, "archiveBoundary", "assessment.archiveBoundary"),
-            reason_axis_matrix_intro=field(
-                assessment, "reasonAxisMatrixIntro", "assessment.reasonAxisMatrixIntro"
-            ),
+            reason_axis_matrix_intro=reason_axis_matrix_intro,
             current_turn_tail=field(assessment, "currentTurnTail", "assessment.currentTurnTail"),
         ),
         final_dialogue=FinalFrame(

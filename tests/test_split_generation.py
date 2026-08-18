@@ -503,6 +503,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     archive = _ch1_archive()
     prior = (archive,)
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    content = chapter_content("han-seoyun", contract.chapter_id)
     profile = _relationship_profile("han-seoyun-first-date-r1")
     history = (
         ChatMessage(ChatRole.USER, "오늘 공연 기대돼요."),
@@ -639,6 +640,8 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     }
     assert request_metadata == {
         (
+            ("promptFrameRevision", content.prompt_frame.revision),
+            ("promptFrameDigest", content.prompt_frame.source_digest),
             ("personaRevision", persona.revision),
             ("personaDigest", persona.source_digest),
             ("relationshipProfileRevision", profile.revision),
