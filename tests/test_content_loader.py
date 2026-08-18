@@ -108,6 +108,35 @@ def test_fixture_tree_passes_cross_reference_validation(tmp_path: Path) -> None:
     validate_tree(load_data_tree(build_fixture_data_tree(tmp_path)))
 
 
+def test_rejects_a_v2_bundle_pinning_a_missing_frame(tmp_path: Path) -> None:
+    # 기본 FIXTURE_QUEST_PAYLOAD는 chapterRevision 없는 quest-v1(archive-only)이라
+    # _validate_quest가 모든 바인딩을 건너뛴다 — 번들 cross-ref를 실제로 태우려면
+    # quest-v2 바인딩 하나가 필요하다. FIRST_DATE_MUSICAL은 픽스처가 이미 챕터 정의·
+    # 자산·프로필·번들을 다 갖춘 유일한 챕터다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    payload["schemaVersion"] = "split-prompt-bundle-v2"
+    payload["frameRevision"] = "no-such-frame"
+    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
+    # frameRevision 교차참조뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    write_json(bundle_path, payload)
+    with pytest.raises(ContentLoadError, match="frameRevision.*no-such-frame"):
+        validate_tree(load_data_tree(root))
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     (

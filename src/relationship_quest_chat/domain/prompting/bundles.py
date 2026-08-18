@@ -6,6 +6,14 @@ from dataclasses import dataclass
 from typing import Any
 
 SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION = "split-prompt-bundle-v1"
+SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2 = "split-prompt-bundle-v2"
+_SCHEMA_VERSIONS = frozenset(
+    {SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION, SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2}
+)
+
+# v1 번들(frameRevision 없음)이 컴파일되는 frame — 불변 revision id다. pointer가 아니므로
+# "pin이 권위" 규율을 깨지 않는다. 내용은 v1 시절 파이썬 상수와 byte 동일하다.
+LEGACY_IMPLICIT_FRAME_REVISION = "split-frame-r5-v1"
 
 _ROOT_FIELDS = frozenset(
     {
@@ -18,6 +26,7 @@ _ROOT_FIELDS = frozenset(
         "compilerOptions",
     }
 )
+_ROOT_FIELDS_V2 = _ROOT_FIELDS | frozenset({"frameRevision"})
 _ROLE_FIELDS = frozenset(
     {"promptVersion", "responseSchemaVersion", "modelConfigRevision", "contract"}
 )
@@ -73,14 +82,19 @@ class SplitPromptBundle:
     writer_register: str
     assessor_vocabulary: str
     source_digest: str
+    frame_revision: str | None
+
+    @property
+    def effective_frame_revision(self) -> str:
+        return self.frame_revision or LEGACY_IMPLICIT_FRAME_REVISION
 
 
 def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) -> SplitPromptBundle:
-    _exact(payload, _ROOT_FIELDS, "split_prompt_bundle")
-    if payload["schemaVersion"] != SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION:
-        raise SplitPromptBundleError(
-            f"unsupported split prompt bundle schema: {payload['schemaVersion']}"
-        )
+    schema_version = payload.get("schemaVersion")
+    if schema_version not in _SCHEMA_VERSIONS:
+        raise SplitPromptBundleError(f"unsupported split prompt bundle schema: {schema_version}")
+    is_v2 = schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
+    _exact(payload, _ROOT_FIELDS_V2 if is_v2 else _ROOT_FIELDS, "split_prompt_bundle")
     revision = _text(payload["splitPromptBundleRevision"], "splitPromptBundleRevision")
     if revision != key:
         raise SplitPromptBundleError("file name and splitPromptBundleRevision differ")
@@ -107,8 +121,9 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
             f"compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
             f"(expected {expected_rule_set!r})"
         )
+    frame_revision = _text(payload["frameRevision"], "frameRevision") if is_v2 else None
     return SplitPromptBundle(
-        schema_version=SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION,
+        schema_version=schema_version,
         revision=revision,
         dialogue=_role(dialogue, "dialogue"),
         assessment=AssessmentPromptDefinition(
@@ -126,6 +141,7 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         ),
         assessor_vocabulary=assessor_vocabulary,
         source_digest=_text(digest, "digest"),
+        frame_revision=frame_revision,
     )
 
 
@@ -188,8 +204,10 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
 
 
 __all__ = [
+    "LEGACY_IMPLICIT_FRAME_REVISION",
     "RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION",
+    "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2",
     "AssessmentPromptDefinition",
     "FinalPromptDefinition",
     "PromptRoleDefinition",

@@ -67,6 +67,19 @@ def test_resolve_prompt_frame(source: FileContentSource) -> None:
     assert len(frame.source_digest) == 64
 
 
+def test_resolve_quest_chapter_carries_the_prompt_frame() -> None:
+    # 픽스처 트리의 FIRST_MEETING_CAFE 바인딩은 chapterRevision이 없는 archive-only라
+    # resolve_quest_chapter를 완주하지 못한다 — 실 데이터로 v1 번들의 암묵 frame 해석을 본다.
+    real_source = FileContentSource(REAL_DATA)
+    quest = resolvers.quest_for_character(real_source, "han-seoyun")
+    content = resolvers.resolve_quest_chapter(real_source, quest, "FIRST_MEETING_CAFE")
+    assert content.prompt_frame.revision == content.prompt_bundle.effective_frame_revision
+    if content.prompt_bundle.frame_revision is None:
+        assert "prompt_frame" not in content.content_revisions
+    else:
+        assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
+
+
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
     assets, revision = resolvers.chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
 

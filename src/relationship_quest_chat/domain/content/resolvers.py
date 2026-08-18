@@ -106,6 +106,7 @@ class ResolvedChapterContent:
     assets: ChapterPromptAssets
     activity: ActivityDefinition | None
     prompt_bundle: SplitPromptBundle
+    prompt_frame: PromptFrame
     contract: ChapterContract
 
     @property
@@ -115,6 +116,8 @@ class ResolvedChapterContent:
             "chapter_asset": self.definition.scene.chapter_asset_revision,
             "split_prompt_bundle": self.prompt_bundle.revision,
         }
+        if self.prompt_bundle.frame_revision is not None:
+            revisions["prompt_frame"] = self.prompt_frame.revision
         for slot, revision in (
             ("scene_activity", self.definition.scene.activity_revision),
             ("terminal_activity", self.definition.terminal.activity_revision),
@@ -149,6 +152,7 @@ def resolve_quest_chapter(
             f"{assets.chapter_id}, expected {binding.chapter_id}"
         )
     prompt_bundle = resolve_split_prompt_bundle(source, definition.split_prompt_bundle_revision)
+    prompt_frame = resolve_prompt_frame(source, prompt_bundle.effective_frame_revision)
     activity_revision = definition.scene.activity_revision or definition.terminal.activity_revision
     activity = (
         resolve_activity(source, activity_revision) if activity_revision is not None else None
@@ -169,6 +173,7 @@ def resolve_quest_chapter(
         assets=assets,
         activity=activity,
         prompt_bundle=prompt_bundle,
+        prompt_frame=prompt_frame,
         contract=contract,
     )
 

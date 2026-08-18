@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.domain.prompting.bundles import (
+    LEGACY_IMPLICIT_FRAME_REVISION,
     RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY,
+    SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
     SplitPromptBundleError,
     parse_split_prompt_bundle,
 )
@@ -60,3 +62,29 @@ def test_v3_vocabulary_with_rules_v2_parses() -> None:
     bundle = parse_split_prompt_bundle(BASE_REVISION, payload, "digest")
     assert bundle.assessor_vocabulary == "v3"
     assert bundle.assessment.relationship_rule_set_version == "relationship-rules-v2"
+
+
+def test_v1_bundle_has_no_frame_revision_and_falls_back_to_the_implicit_one() -> None:
+    bundle = parse_split_prompt_bundle(BASE_REVISION, _payload(), "digest")
+    assert bundle.schema_version == "split-prompt-bundle-v1"
+    assert bundle.frame_revision is None
+    assert bundle.effective_frame_revision == LEGACY_IMPLICIT_FRAME_REVISION == "split-frame-r5-v1"
+
+
+def test_v2_bundle_requires_frame_revision() -> None:
+    payload = _payload()
+    payload["schemaVersion"] = SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
+    with pytest.raises(SplitPromptBundleError, match="frameRevision"):
+        parse_split_prompt_bundle(BASE_REVISION, payload, "digest")
+    payload["frameRevision"] = "split-frame-r5-v1"
+    bundle = parse_split_prompt_bundle(BASE_REVISION, payload, "digest")
+    assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
+    assert bundle.frame_revision == "split-frame-r5-v1"
+    assert bundle.effective_frame_revision == "split-frame-r5-v1"
+
+
+def test_v1_bundle_rejects_frame_revision() -> None:
+    payload = _payload()
+    payload["frameRevision"] = "split-frame-r5-v1"
+    with pytest.raises(SplitPromptBundleError, match="split_prompt_bundle fields differ"):
+        parse_split_prompt_bundle(BASE_REVISION, payload, "digest")
