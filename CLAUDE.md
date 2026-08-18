@@ -83,10 +83,18 @@ bundle·챕터 자산 본문·모델 설정은 `content_definitions`(불변 revi
 ```text
 quest pointer(characterId) → quest-v2
   → chapters[chapterId].chapterRevision → ChapterDefinition
-  → ChapterDefinition.to_contract() + split_prompt_bundle + chapter_asset 본문
+  → ChapterDefinition.to_contract() + split_prompt_bundle(v2) + prompt_frame + chapter_asset 본문
   → run pin (chapter_runs.content_revisions)
   → 이후 턴·워커 재수화·챕터 진행은 pin과 그 quest revision만
 ```
+
+서빙 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐
+이룬다(2026-08-19 프롬프트·코드 분리) — bundle은 챕터별 계약(dialogue/assessment/final
+contract, final 응답 문맥, beat 지시)만 갖고, frame은 6챕터가 공유하는 고정 산문(작가
+프레임·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동
+대필/ghostwriter)을 갖는다. bundle의 `frameRevision` 필드가 참조를 고정한다. `prompt_frame`은
+`data/prompt_frames/`에 저작하고 다른 콘텐츠 kind와 똑같이 `relationship-quest-content
+publish`로 반영한다(pointer 없는 kind — persona와 같은 방식).
 
 **새 챕터는 파이썬에 등록하지 않는다.** `data/chapter_definitions/` + quest-v2 binding +
 `data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 저작하고
@@ -245,7 +253,19 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/domain/chapter_output_contracts.py`
   - 세 JSON Schema와 dialogue/assessment/final validator
 - `src/relationship_quest_chat/domain/prompting/split.py`
-  - 세 prompt compiler와 독립 model pin
+  - 세 prompt compiler와 독립 model pin. r5 서빙 경로는 `frame` 인자로 받은
+    `PromptFrame`을 렌더하며 한국어 프롬프트 산문을 갖지 않는다(2026-08-19). 이 파일에
+    남아 있는 `_assessor_contract*`/`_r5_assessor_contract`/`_LEGACY_SERVICE_CONTRACTS`/
+    `SHOW_BEGINS_TURN_BLOCKS` 등은 **legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용
+    상수다 — 서빙 SSOT가 아니다.** 이 텍스트를 고쳐도 서빙 wire는 바뀌지 않는다. 서빙
+    r5 wire의 정본은 발행된 `split_prompt_bundle`(v2)과 `prompt_frame`이다
+- `src/relationship_quest_chat/domain/prompting/frame.py`,
+  `data/prompt_frames/split-frame-r5-v1.json`
+  - `PromptFrame`(frozen dataclass) 모델과 `parse_prompt_frame`. 파일 IO 없음(hex 규칙,
+    파서만). 6챕터가 공유하는 고정 산문(작가 프레임·loop rules·output contract·repair·
+    ghostwriter)의 서빙 정본이며, `{name}` 플레이스홀더는 필드별 허용 집합을 파서가
+    강제한다. v1 번들(구 run·eval)의 암묵 frame은 `bundles.py`의
+    `LEGACY_IMPLICIT_FRAME_REVISION = "split-frame-r5-v1"`(같은 revision id)
 - `src/relationship_quest_chat/domain/topic/`
   - character preference disclosure event와 ordered ledger
 - `data/personas/han-seoyun-musical-r3.json`
@@ -260,10 +280,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     빌더는 평가·역사 경로용으로만 남으며 **서빙 SSOT가 아니다**
 - `src/relationship_quest_chat/domain/chapter/definitions.py`,
   `data/chapter_definitions/`, `data/split_prompt_bundles/`
-  (현행 6개: `first-meeting-generic-r5-v4`, `first-date-musical-r5-v3`,
-  `some-date-yajang-r5-v3`, `wang-first-meeting-night-store-r2`,
-  `wang-first-date-photo-booth-r2`, `wang-some-date-pojang-r2` — quest
-  `han-seoyun-quest-v3`, `wang-dagyeong-quest-v4`가 pin)
+  (현행 6개, 전부 `split-prompt-bundle-v2` + `frameRevision: split-frame-r5-v1`:
+  `first-meeting-generic-r5-v5`, `first-date-musical-r5-v4`, `some-date-yajang-r5-v4`,
+  `wang-first-meeting-night-store-r3`, `wang-first-date-photo-booth-r3`,
+  `wang-some-date-pojang-r3` — quest `han-seoyun-quest-v4`, `wang-dagyeong-quest-v5`가 pin)
   - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
     **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
     `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
@@ -361,6 +381,14 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
   - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
     바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
+- `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
+  - split_prompt_bundle → chapter_definition → quest → pointer 재발급 체인 자동화(2026-08-19).
+    `--bundle CHAPTER_ID=REVISION`(저작자가 이미 만든 번들 revision을 챕터에 연결)과
+    `--frame REVISION`(그 frame을 아직 참조하지 않는 pointer-현행 번들마다 새 v2 revision을
+    자동 생성) 두 leaf. 기본 dry-run, `--write`로 기록. 다음 revision 이름은 마지막
+    `-([a-z]*)(\d+)$` 숫자 +1이며 이미 존재하면 중단(동시 작업 조기 감지), `--name`으로
+    override. 같은 quest는 여러 챕터가 바뀌어도 1회만 재발급한다. quest·pointer·
+    chapter_definition을 손으로 만들지 않는 것이 이 CLI의 존재 이유다
 - `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`,
   `migrations/versions/0002_content_definitions.py`
   - 콘텐츠 테이블 2개(**chat metadata와 분리된 별도 MetaData** — 0001의 `create_all`이
@@ -370,19 +398,35 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `apps/poc-web/src/api/catalog.ts`
   - 카탈로그 API와 그 프론트 소비자. `apps/poc-web/src/config/catalog.ts`의 하드코딩
     카탈로그는 삭제됐고, 캐릭터·챕터 목록·문구·`kernelReady`는 전부 서버에서 온다
+- `tests/support/served_wire.py`, `scripts/freeze_served_wire.py`,
+  `tests/fixtures/prompt_hashes/served-wire.json`, `tests/test_served_wire_snapshot.py`
+  - 서빙 wire byte-동일 안전망(2026-08-19). pointer-현행 6챕터마다 고정 입력으로 컴파일한
+    `{dialogue, assessment, final, repair, userFinalMessage}` 5개 `prompt_hash`를 fixture에
+    고정한다. `freeze_served_wire.py`가 fixture를 재생성하고, 테스트는 현재 컴파일과 fixture를
+    비교해 불일치 시 재생성 명령을 안내한다. **wire를 바꾸는 모든 PR은 이 스크립트 재실행
+    diff를 포함해야 한다** — frame/번들 문구 변경이든 컴파일러 리팩터든 예외 없음
+- `tests/test_served_bundle_invariants.py`
+  - 발행 번들 불변식을 **pointer-현행 챕터 순회**로 검증한다(2026-08-19, 옛
+    `tests/test_published_assessor_vocabulary.py`의 byte-일치 검사를 대체 — 그 검사가
+    강제하던 "번들 `assessment.contract`와 파이썬 렌더가 byte-동일"은 이제 반대 방향이
+    아니라 번들 자체가 SSOT이므로 삭제됐다). 어휘 `v3`·규칙표 `relationship-rules-v2`·
+    promptVersion 접미 `-turn-assessor-r5-v2`·13개 reason code 전체 포함을 하드코딩된
+    번들 목록이 아니라 실제 pointer 체인을 읽어 검사한다
 
 ## 6. 현재 검증 상태
 
 ```bash
 scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
-# 993 passed, 161 skipped
+# 1050 passed, 163 skipped
 
 scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
 # 819 passed
 ```
 
-두 레인 합계가 이전 전체(1802/161)와 같아야 하며(+ 이 사이클이 추가한 10건), `uv run pytest -q`만
-치면 서빙 레인만 돈다.
+두 레인 합계는 1869(서빙 1050 + 평가 819)다. 프롬프트·코드 분리 사이클(2026-08-19) 직전
+baseline은 서빙 1008 passed/161 skipped였고, `prompt_frame` 파서·`bump` CLI·served-wire
+스냅샷·번들 불변식·migration 0012 테스트가 서빙에 +42 passed/+2 skipped를 더했다(평가 레인은
+불변). `uv run pytest -q`만 치면 서빙 레인만 돈다.
 
 replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
 OPTION_SELECTED wire 왕복(validator→engine→ledger), ch2 runner stub 완주, first-date
@@ -681,6 +725,20 @@ eval tests는 서빙을 import해도 된다. 정본은
 `docs/superpowers/specs/2026-08-17-evaluation-package-split-design.md`, 옛→새 경로 대조는 그
 §16. hex 경계 테스트는 19건.
 
+### 프롬프트·코드 분리 (2026-08-19 완료)
+
+서빙 프롬프트 산문이 `domain/prompting/split.py`·`modular_frames.py`(코드)와
+`data/split_prompt_bundles/`(콘텐츠)에 이중으로 흩어져 있고, 그마저 byte-일치 테스트로
+서로를 고정하던 문제를 없앴다. 새 콘텐츠 kind `prompt_frame`(6챕터 공유 고정 산문)을
+번들 스키마 v2의 `frameRevision`으로 묶고, r5 서빙 컴파일 경로에서 한국어 프롬프트 상수를
+전부 제거했다(legacy r3/r4 컴파일 분기와 Langfuse mirror는 그대로 둠 — §2-8). 재발급은
+`relationship-quest-content bump` CLI로 체인화했고, 6챕터 wire가 byte-동일하다는 것을
+`tests/test_served_wire_snapshot.py` 스냅샷으로 상시 고정한다. 정본은
+`docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`, 실행 계획은
+`docs/superpowers/plans/2026-08-19-prompt-code-separation.md`, 작업일지는
+`docs/evaluations/prompt-code-separation-implementation-20260819.md`, 협업자용 절차는
+`docs/content/prompt-authoring-guide.md`다.
+
 ### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
 1. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
@@ -753,7 +811,10 @@ eval tests는 서빙을 import해도 된다. 정본은
     바꾸는 방식으로 어휘를 올리지 않는다. 평가 CLI(`_split_compiler_for`)는
     pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
     live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
-    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다.
+    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다. **pin된 규칙표의 reason
+    code는 번들 `assessment.contract` 본문에도 전부 등장해야 한다** — `content_cli/
+    loader.py::validate_tree`가 publish·verify 시점에 강제하므로(2026-08-19), 코드에서
+    reason code를 추가하면서 번들 본문 갱신을 빼먹으면 그 챕터의 publish 자체가 막힌다.
 21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
     `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`는 서빙 레인만 돌므로
     평가 변경 뒤에는 `scripts/gate_evaluation.sh`(또는 `scripts/gate_all.sh`)를 돌린다. 평가
@@ -769,6 +830,23 @@ eval tests는 서빙을 import해도 된다. 정본은
     구조적으로 없지만 첫 오디오가 전체 생성만큼 늦다 — provider 스트리밍은 완성 시점을
     앞당기지 않는다. `audio` 이벤트는 "수락"이지 "재생됨"이 아니고, chat-svc는 유실 발화를
     재전송하지 않는다.
+23. **번들의 `assessment.contract`가 서빙 SSOT다 — 파이썬 렌더가 아니다(2026-08-19).**
+    `domain/prompting/split.py`의 `_assessor_contract*`·`_LEGACY_SERVICE_CONTRACTS`·
+    `SHOW_BEGINS_TURN_BLOCKS` 등은 legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용이다.
+    이 상수들을 고쳐도 서빙 wire는 바뀌지 않는다 — 서빙 대사·assessment 계약을 바꾸려면
+    `data/split_prompt_bundles/`와 `data/prompt_frames/`의 새 revision을 저작한다. 옛
+    `tests/test_published_assessor_vocabulary.py`가 강제하던 "번들 본문과 파이썬 렌더가
+    byte-동일"이라는 반대 방향 제약은 삭제됐다(§5 참고).
+24. **wire를 바꾸는 PR은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를
+    포함해야 한다.** `tests/test_served_wire_snapshot.py`가 pointer-현행 6챕터의 컴파일
+    해시를 `tests/fixtures/prompt_hashes/served-wire.json`과 비교한다 — frame/번들
+    문구든 컴파일러 리팩터든, wire가 실제로 바뀌면 이 스냅샷이 실패로 알려준다. fixture
+    diff 없이 이 테스트가 통과했다면 wire가 안 바뀐 것이지 검증을 건너뛴 게 아니다.
+25. **프롬프트 재발급은 `relationship-quest-content bump`로만 한다.** quest·pointer·
+    chapter_definition을 손으로(직접 JSON 편집으로) 만들지 않는다 — 다음 revision 이름
+    계산, "같은 quest는 1회만" 규칙, 동시 작업 충돌 감지(이미 존재하는 이름이면 중단)를
+    사람이 손으로 재현하면 어긋나기 쉽다. 새 번들 revision 파일 저작까지는 협업자 몫이고,
+    그 위 체인 재발급은 `bump`가 한다(가이드: `docs/content/prompt-authoring-guide.md`).
 
 ## 10. 작업 규칙
 

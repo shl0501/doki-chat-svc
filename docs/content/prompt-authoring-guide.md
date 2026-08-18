@@ -1,0 +1,72 @@
+# 프롬프트 저작 가이드 (외부 협업자용)
+
+- 작성일: 2026-08-19 · 근거: `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`
+- 대상: 코드를 고치지 않고 `data/` JSON revision과 PR만으로 서빙 프롬프트를 바꾸는 협업자.
+
+## 1. 무엇이 어디에 있나
+
+| 바꾸고 싶은 것 | 파일 | kind |
+|---|---|---|
+| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (6챕터 공용, pointer 없음) |
+| 챕터별 dialogue/assessment/final 계약, final 응답 문맥, beat 지시 | `data/split_prompt_bundles/*.json` | `split_prompt_bundle` (v2, `frameRevision`으로 frame 참조) |
+| 캐릭터 정본 | `data/personas/*-r5.json` | `persona` |
+| 챕터별 관계 프로필(말투·개방 상한) | `data/relationship_profiles/*.json` | `relationship_profile` |
+| 장면 사실·작품 후보 | `data/chapters/*.json` | `chapter_asset` |
+| 소개팅/우연 문맥 문장, 게이트, 표시 메타 | `data/chapter_definitions/*.json` | `chapter_definition` |
+
+코드에 남는 것(고치려면 개발자):
+
+- 섹션 라벨과 메시지 순서(`[FIXED_PERSONA_R5]`, `[PAST_CHAPTER_START/END]`, `[CURRENT_BEAT / WRITE_CURRENT_TURN]` 등 — 가변 내용을 감싸는 헤더 자체).
+- `[REASON_AXIS_MATRIX]`의 행(엔진 규칙표 `RelationshipRuleSet`에서 파생 — validator와 같은 표를 보여주는 것이 목적이라 코드가 정본이다).
+- 응답 JSON 스키마(`domain/chapter_output_contracts.py`).
+- 아래 §4의 가드·라우터 어휘(대사를 막거나 최종 제안을 라우팅하는 정규식).
+
+`prompt_frame`은 6개 챕터가 공유하는 단일 파일이다 — frame의 한 문장을 고치면 그 문장을 쓰는
+모든 챕터가 함께 바뀐다(§2의 `bump --frame`이 영향받는 번들을 전부 재발급한다). 번들은
+챕터별 계약(what)만 갖고, 문체·구조(how)는 frame이 갖는다.
+
+## 2. 절차
+
+1. 기존 파일을 **복사**해 새 revision 파일을 만든다(`-v4` → `-v5`). 기존 파일은 절대 고치지
+   않는다 — 이미 발행된 revision의 내용을 고치면 `publish`가 전체 중단한다.
+2. `uv run relationship-quest-content bump --data-dir data --bundle FIRST_MEETING_CAFE=first-meeting-generic-r5-v5`
+   (frame을 바꿨으면 `--frame split-frame-r5-v2`)로 dry-run 계획을 확인한 뒤 `--write`를 붙여
+   실행한다. `bump`는 챕터 위의 `chapter_definition`·`quest`·pointer까지 자동으로 다음
+   revision으로 재발급한다 — quest·pointer·chapter_definition을 손으로 만들지 않는다.
+3. `scripts/gate_serving.sh`를 돌린다. 스냅샷 테스트(`tests/test_served_wire_snapshot.py`)가
+   실패하면 wire가 실제로 바뀌었다는 뜻이다(의도한 변경이면 정상) — `uv run python
+   scripts/freeze_served_wire.py`로 `tests/fixtures/prompt_hashes/served-wire.json`을
+   재생성하고 게이트를 다시 돌린다.
+4. PR을 올린다: 새 revision 파일 + `bump` 산출물(챕터 정의·quest·pointer 갱신) + 스냅샷
+   fixture diff. **1 PR = 1 bump**.
+5. 머지 후 담당자가 배포한다: `alembic upgrade head` → `uv run relationship-quest-content
+   publish --data-dir data`. 반영 범위는 카탈로그 응답과 이후 새로 만들어지는 run이다 —
+   이미 ACTIVE/RESOLVING인 run은 자신이 pin한 이전 revision을 계속 쓴다.
+
+## 3. PR 규칙
+
+- quest·pointer·chapter_definition은 손으로 만들지 않는다 — `bump`가 만든다.
+- 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire).
+- assessor 계약에 reason code를 더하거나 빼는 것은 코드 변경(`RelationshipRuleSet`·응답
+  스키마)이 필요하다 — 개발자에게 넘긴다. 다만 코드가 이미 아는 reason code를 번들
+  `assessment.contract` 본문에서 빼먹으면 `publish`가 거절한다(코드-콘텐츠 어휘 교차검증).
+- Langfuse UI에서 프롬프트를 고쳐도 서빙에는 반영되지 않는다 — mirror는 repo → Langfuse
+  단방향이고 평가 전용이다.
+- 문구 변경은 wire 변경이므로 Golden smoke(개발자 실행)를 동반한다. 가드가 새 문체를
+  막는지는 게이트가 아니라 live에서만 드러난다.
+
+## 4. 대사를 막거나 라우팅하는 어휘 (코드)
+
+| 어디 | 무엇 | 역할 |
+|---|---|---|
+| `domain/chapter_output_contracts.py:171-179` (`_FUTURE`/`_TOGETHER`/`_DATE_ACTIVITY`/`_INVITATION`) | 미래·동반·활동·초대 토큰 → 캐릭터 선제 제안 차단(ch1), ch2+는 `future_signal_required`로 미래 신호 조건부 | dialogue guard/repair |
+| `domain/chapter_output_contracts.py:180-196` (`_ACCEPTANCE`/`_DEFER`/`_DECLINE`/`_STRONG_DECLINE`) | 수락/보류/거절 토큰 → final act와 대사 모순 검사 | final guard |
+| `domain/chapter_output_contracts.py:197` (`_SHOW_BEGINS_EXPRESSION`) | 시작 표현 → `SHOW_BEGINS` beat guard | ch2 dialogue |
+| `domain/turn_proposal_validation.py:168-184` (`_INTERNAL_LEAKAGE`/`_SCENE_ESCAPE`/`_CASUAL_KOREAN_ENDING`) | 내부 수치·규칙 누설, 장면 이탈, 반말 어미(43개) | 모든 대사 |
+| `domain/chapter/proposal_router.py` | 챕터 1 최종 제안(뮤지컬 애프터) 라우팅 regex | 라우터 |
+| `domain/chapter/mutual_interest_router.py` | 챕터 2 상호 호감 확인 라우팅 regex | 라우터 |
+| `domain/chapter/confess_router.py` | 챕터 3 고백 라우팅 regex | 라우터 |
+
+"프롬프트로 대사 스타일을 바꾸면 이 표를 먼저 본다" — 새 어투가 위 정규식이 기대하는 토큰과
+어긋나면 writer는 스키마상 유효한 JSON을 내도 guard가 repair를 걸거나 reject한다. 이 표의
+정규식 자체를 넓히거나 좁히는 것은 코드 변경이며, 회귀 fixture(Golden)를 동반해야 한다.
