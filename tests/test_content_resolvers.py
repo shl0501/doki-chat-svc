@@ -94,15 +94,20 @@ def test_resolve_quest_chapter_carries_the_prompt_frame() -> None:
 def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
     character_id: str, chapter_id: str
 ) -> None:
-    """Task 10 bump: 서빙되는 6챕터 전부 split-prompt-bundle-v2 + split-frame-r5-v1이다."""
+    """서빙되는 6챕터 전부 split-prompt-bundle-v2 + 명시 frameRevision이다(Task 10 bump).
+
+    frame revision 문자열 자체는 pointer-현행이라 다음 frame 재발급에 바뀐다 — 여기서는
+    v2 스키마와 self-consistency만 확인한다.
+    """
 
     real_source = FileContentSource(REAL_DATA)
     quest = resolvers.quest_for_character(real_source, character_id)
     content = resolvers.resolve_quest_chapter(real_source, quest, chapter_id)
 
     assert content.prompt_bundle.schema_version == "split-prompt-bundle-v2"
-    assert content.prompt_bundle.frame_revision == "split-frame-r5-v1"
-    assert content.content_revisions["prompt_frame"] == "split-frame-r5-v1"
+    assert content.prompt_bundle.frame_revision is not None
+    assert content.prompt_bundle.frame_revision == content.prompt_frame.revision
+    assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
 
 
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:

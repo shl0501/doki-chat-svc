@@ -7,11 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
     validate_tree,
 )
+from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from tests.content_fixtures import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_PAYLOAD,
@@ -20,6 +22,8 @@ from tests.content_fixtures import (
     build_fixture_data_tree,
     write_json,
 )
+
+_SOURCE = FileContentSource(REAL_DATA)
 
 
 def test_loads_the_repository_data_tree_and_validates_it() -> None:
@@ -40,8 +44,12 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "prompt_frame",
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
-    assert ("quest", "han-seoyun", "han-seoyun-quest-v4") in tree.pointers
-    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v5") in tree.pointers
+    # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
+    # 다시 건드리지 않아도 되게 한다.
+    han_seoyun_quest_revision = quest_for_character(_SOURCE, "han-seoyun").quest_revision
+    wang_dagyeong_quest_revision = quest_for_character(_SOURCE, "wang-dagyeong").quest_revision
+    assert ("quest", "han-seoyun", han_seoyun_quest_revision) in tree.pointers
+    assert ("quest", "wang-dagyeong", wang_dagyeong_quest_revision) in tree.pointers
 
 
 def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
@@ -356,3 +364,32 @@ def test_rejects_active_quests_that_share_a_chapter_id(tmp_path: Path) -> None:
     )
     with pytest.raises(ContentLoadError, match="duplicate chapterId"):
         validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_bundle_whose_contract_omits_a_pinned_reason_code(tmp_path: Path) -> None:
+    # 기본 FIXTURE_QUEST_PAYLOAD는 chapterRevision 없는 quest-v1(archive-only)이라
+    # _validate_quest가 모든 바인딩을 건너뛴다 — reason-code cross-ref를 실제로 태우려면
+    # test_rejects_a_v2_bundle_pinning_a_missing_frame과 같은 quest-v2 바인딩이 필요하다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
+    # reason-code cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["assessment"]["contract"] = payload["assessment"]["contract"].replace(
+        "SHARED_INTEREST", "SHARED_INTERES"
+    )
+    write_json(bundle_path, payload)
+    with pytest.raises(ContentLoadError, match="SHARED_INTEREST"):
+        validate_tree(load_data_tree(root))

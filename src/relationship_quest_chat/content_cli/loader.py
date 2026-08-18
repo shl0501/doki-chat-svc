@@ -51,6 +51,7 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpec,
     parse_quest,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.content_registry import CONTENT_KINDS, POINTER_KINDS
 
 _BOM = b"\xef\xbb\xbf"
@@ -383,6 +384,15 @@ def _validate_quest(
                     f"prompt bundle {bundle.revision} pins an unknown "
                     f"modelConfigRevision: {role.model_config_revision}"
                 )
+        rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
+        missing_codes = [
+            rule.code for rule in rules.reason_rules if rule.code not in bundle.assessment.contract
+        ]
+        if missing_codes:
+            raise ContentLoadError(
+                f"prompt bundle {bundle.revision} assessment.contract omits reason code(s) "
+                f"of {bundle.assessment.relationship_rule_set_version}: {missing_codes}"
+            )
         if bundle.frame_revision is not None and bundle.frame_revision not in prompt_frames:
             raise ContentLoadError(
                 f"prompt bundle {bundle.revision} pins an unknown frameRevision: "

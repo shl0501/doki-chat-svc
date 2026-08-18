@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -69,12 +70,24 @@ def test_list_pointers_is_sorted_by_key(source: FileContentSource) -> None:
 
 
 def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -> None:
-    """`data/quests/`가 생긴 뒤에는 pointer가 실제 두 캐릭터를 가리킨다(설계 §7.2-4c)."""
+    """`data/quests/`가 생긴 뒤에는 pointer가 실제 두 캐릭터를 가리킨다(설계 §7.2-4c).
 
-    assert source.list_pointers("quest") == (
-        ("han-seoyun", "han-seoyun-quest-v4"),
-        ("wang-dagyeong", "wang-dagyeong-quest-v5"),
+    `source.list_pointers`가 시험 대상이므로 리터럴을 박는 대신 manifest 원문을 독립적으로
+    다시 읽어 비교한다 — 다음 pointer 이동이 이 테스트를 다시 건드리지 않아도 된다.
+    """
+
+    manifest = json.loads(
+        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
     )
+    expected = tuple(
+        sorted(
+            (item["key"], item["revision"])
+            for item in manifest["pointers"]
+            if item["kind"] == "quest" and item["state"] == "ACTIVE"
+        )
+    )
+    assert [key for key, _ in expected] == ["han-seoyun", "wang-dagyeong"]
+    assert source.list_pointers("quest") == expected
 
 
 def test_unknown_pointer_raises(source: FileContentSource) -> None:

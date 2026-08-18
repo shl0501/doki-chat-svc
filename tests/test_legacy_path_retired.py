@@ -84,7 +84,12 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
         user_id="user_pinless",
     )
     loaded = store._handle._repository.load_run(created["runId"], user_id="user_pinless")
-    assert loaded.content_revisions.get("quest") == "han-seoyun-quest-v4"
+    # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
+    # 다시 건드리지 않아도 되게 한다.
+    expected_quest_revision = quest_for_character(
+        FileContentSource(DATA), "han-seoyun"
+    ).quest_revision
+    assert loaded.content_revisions.get("quest") == expected_quest_revision
     pinless = replace(loaded, content_revisions={})
     with pytest.raises(RuntimeUseCaseError, match="content pin"):
         store._handle.rehydrate(pinless)

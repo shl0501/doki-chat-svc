@@ -1002,9 +1002,18 @@ class SplitPromptCompiler:
         )
 
 
-# Compatibility bodies for legacy quest-v1/evaluation compiles. Serving quest-v2
-# always injects `SplitPromptBundle.dialogue.contract`; do not add new product copy
-# here.
+# ---------------------------------------------------------------------------
+# LEGACY / MIRROR-ONLY PROMPT TEXT — NOT THE SERVING SOURCE OF TRUTH
+#
+# 아래 `_LEGACY_SERVICE_CONTRACTS`, `_assessor_contract*`, `_first_date_assessor_contract`,
+# `_some_date_assessor_contract`, `_r5_assessor_contract`, `_reason_vocabulary_lines`,
+# `_V3_*`, `_LEGACY_FINAL_RESPONSE_FOCUS`, `_final_settlement_contract`, `_scene_contract`,
+# `SHOW_BEGINS_TURN_BLOCKS`는 (1) r3/r4 persona의 legacy 컴파일 분기(평가 Golden)와
+# (2) Langfuse prompt mirror(relationship_quest_eval/observability)만 사용한다.
+# 서빙 r5 wire의 정본은 발행된 split prompt bundle(v2)과 prompt frame이다
+# (docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md §5).
+# 이 텍스트를 고쳐도 서빙은 바뀌지 않는다. 새 제품 문구를 여기에 추가하지 않는다.
+# ---------------------------------------------------------------------------
 _LEGACY_SERVICE_CONTRACTS: dict[str, str] = {
     "first-meeting-v1": (
         "[DIALOGUE_SERVICE_CONTRACT]\n"
