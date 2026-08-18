@@ -22,6 +22,7 @@ from relationship_quest_chat.domain.chapter.models import (
     MeetingContext,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting import split as split_module
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -43,9 +44,15 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_assets, chapter_contract, split_compiler
+from tests.content_contracts import (
+    chapter_assets,
+    chapter_content,
+    chapter_contract,
+    split_compiler,
+)
 
 
 def _ch1():
@@ -972,3 +979,47 @@ def test_three_chapters_pin_nine_distinct_prompt_versions() -> None:
     assert SOME_DATE_DIALOGUE_PROMPT_VERSION == "some-date-dialogue-writer-v1"
     assert SOME_DATE_ASSESSOR_PROMPT_VERSION == "some-date-turn-assessor-v1"
     assert SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION == "some-date-final-dialogue-writer-v1"
+
+
+def test_compiler_requires_a_frame_matching_the_bundle() -> None:
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    with pytest.raises(ValueError, match="prompt frame is required"):
+        SplitPromptCompiler(bundle=content.prompt_bundle, chapter_definition=content.definition)
+    other = replace(content.prompt_frame, revision="split-frame-r5-v999")
+    with pytest.raises(ValueError, match="different frame"):
+        SplitPromptCompiler(
+            bundle=content.prompt_bundle, frame=other, chapter_definition=content.definition
+        )
+    compiler = split_compiler("han-seoyun", "FIRST_MEETING_CAFE")
+    assert compiler.frame.revision == content.prompt_frame.revision
+
+
+def test_compiled_prompt_carries_the_frame_pin() -> None:
+    from relationship_quest_chat.adapters.content.file_source import FileContentSource
+    from relationship_quest_chat.domain.content.resolvers import (
+        quest_for_character,
+        resolve_persona_v5,
+        resolve_relationship_profile,
+    )
+
+    source = FileContentSource(PROJECT_ROOT / "data")
+    quest = quest_for_character(source, "han-seoyun")
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    compiler = split_compiler("han-seoyun", "FIRST_MEETING_CAFE")
+    compiled = compiler.compile_assessment(
+        persona=resolve_persona_v5(source, quest.persona_revision),
+        relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key="CAFE_FIRST_MEETING",
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="오늘 만나서 반가워요.",
+            character_dialogue="저도 반가워요.",
+        ),
+        contract=content.contract,
+        assets=content.assets,
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+    )
+    assert compiled.prompt_frame_revision == content.prompt_frame.revision
+    assert compiled.prompt_frame_digest == content.prompt_frame.source_digest

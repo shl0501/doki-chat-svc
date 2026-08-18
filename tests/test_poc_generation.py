@@ -133,6 +133,7 @@ def _make(factory, quest, chapter_id, **kwargs):
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=content.prompt_bundle,
+        prompt_frame=content.prompt_frame,
         **kwargs,
     )
 
@@ -179,6 +180,7 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
             contract=content.contract,
             chapter_definition=content.definition,
             prompt_bundle=content.prompt_bundle,
+            prompt_frame=content.prompt_frame,
         )
         assert pipeline.r5_context is not None
         assert pipeline.r5_context.persona.revision == quest.persona_revision
@@ -205,6 +207,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=content.prompt_bundle,
+        prompt_frame=content.prompt_frame,
     )
     context = pipeline.r5_context
     assert context is not None

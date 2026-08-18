@@ -403,6 +403,7 @@ class AssessmentWorker:
                 contract=chapter_content.contract,
                 chapter_definition=chapter_content.definition,
                 prompt_bundle=chapter_content.prompt_bundle,
+                prompt_frame=chapter_content.prompt_frame,
                 required_predecessors=quest.predecessors(persisted.chapter_id),
             )
             self._pipelines[key] = pipeline

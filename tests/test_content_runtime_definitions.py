@@ -95,6 +95,7 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
         writer_register=content.prompt_bundle.writer_register,
         assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
         bundle=content.prompt_bundle,
+        frame=content.prompt_frame,
         chapter_definition=content.definition,
     )
     compiled = compiler.compile_dialogue(
@@ -130,6 +131,7 @@ def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_conte
         writer_register=content.prompt_bundle.writer_register,
         assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
         bundle=content.prompt_bundle,
+        frame=content.prompt_frame,
         chapter_definition=content.definition,
     )
     compiled = compiler.compile_dialogue(

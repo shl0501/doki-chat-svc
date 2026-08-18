@@ -34,6 +34,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
     PROMPT_FRAME_VERSION_V5,
@@ -228,6 +229,8 @@ class SplitCompiledPrompt:
     prior_archive_digests: tuple[str, ...] = ()
     prior_transcript_message_count: int = 0
     current_history_message_count: int = 0
+    prompt_frame_revision: str | None = None
+    prompt_frame_digest: str | None = None
 
 
 class SplitPromptCompiler:
@@ -255,6 +258,7 @@ class SplitPromptCompiler:
         # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.
         assessor_model_config_version: str | None = None,
         bundle: SplitPromptBundle | None = None,
+        frame: PromptFrame | None = None,
         chapter_definition: ChapterDefinition | None = None,
     ) -> None:
         if bundle is None:
@@ -330,8 +334,17 @@ class SplitPromptCompiler:
         # assessor's provider client from the same override string (single source of
         # truth in the CLI handler).
         self._assessor_model_config_version = resolved_assessor_model_config_version
+        if frame is None:
+            raise ValueError("prompt frame is required")
+        if frame.revision != bundle.effective_frame_revision:
+            raise ValueError("prompt bundle pins a different frame")
+        self._frame = frame
         self._bundle = bundle
         self._chapter_definition = chapter_definition
+
+    @property
+    def frame(self) -> PromptFrame:
+        return self._frame
 
     @property
     def assessor_vocabulary(self) -> str:
@@ -432,6 +445,8 @@ class SplitPromptCompiler:
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def compile_assessment(
@@ -550,6 +565,8 @@ class SplitPromptCompiler:
             response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
             response_schema=response_schema,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def compile_final_dialogue(
@@ -638,6 +655,8 @@ class SplitPromptCompiler:
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=response_schema,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def _compile_modular_dialogue(
@@ -714,6 +733,8 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.dialogue.response_schema_version,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
@@ -793,6 +814,8 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.assessment.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
@@ -879,6 +902,8 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.final_dialogue.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
@@ -1690,6 +1715,8 @@ def _compiled(
     prior_archive_digests: tuple[str, ...] = (),
     prior_transcript_message_count: int = 0,
     current_history_message_count: int = 0,
+    prompt_frame_revision: str | None = None,
+    prompt_frame_digest: str | None = None,
 ) -> SplitCompiledPrompt:
     return SplitCompiledPrompt(
         messages=messages,
@@ -1707,6 +1734,8 @@ def _compiled(
         prior_archive_digests=prior_archive_digests,
         prior_transcript_message_count=prior_transcript_message_count,
         current_history_message_count=current_history_message_count,
+        prompt_frame_revision=prompt_frame_revision,
+        prompt_frame_digest=prompt_frame_digest,
     )
 
 
@@ -1766,6 +1795,7 @@ __all__ = [
 
 def compiler_for_bundle(
     bundle: SplitPromptBundle,
+    frame: PromptFrame,
     *,
     chapter_definition: ChapterDefinition | None = None,
     **kwargs: Any,
@@ -1787,6 +1817,7 @@ def compiler_for_bundle(
         writer_register=writer_register,
         assessor_vocabulary=assessor_vocabulary,
         bundle=bundle,
+        frame=frame,
         chapter_definition=chapter_definition,
         **kwargs,
     )

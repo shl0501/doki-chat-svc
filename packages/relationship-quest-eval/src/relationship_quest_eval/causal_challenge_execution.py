@@ -751,6 +751,7 @@ def _canonical_generator_prompt_hashes(
         assessor_vocabulary=vocabulary,
         assessor_model_config_version=configs["ASSESSOR"].config_version,
         bundle=bundle,
+        frame=content.prompt_frame,
         chapter_definition=content.definition,
     )
     rows = tuple(outcome.turn_results)

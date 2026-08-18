@@ -339,6 +339,9 @@ class RunHandle:
                     prompt_bundle=(
                         chapter_content.prompt_bundle if chapter_content is not None else None
                     ),
+                    prompt_frame=(
+                        chapter_content.prompt_frame if chapter_content is not None else None
+                    ),
                 )
             if quest is not None and (
                 "required_predecessors" in make_signature.parameters

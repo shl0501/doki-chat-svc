@@ -60,8 +60,9 @@ def served_chapters() -> tuple[tuple[str, str], ...]:
 
 
 def _build_compiler(content):
-    # Task 6에서 `frame=content.prompt_frame`가 추가된다. 그 외에는 바꾸지 않는다.
-    return compiler_for_bundle(content.prompt_bundle, chapter_definition=content.definition)
+    return compiler_for_bundle(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
+    )
 
 
 def _prior_chapter_transcripts(
