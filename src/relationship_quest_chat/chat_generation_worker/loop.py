@@ -18,6 +18,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
     GenerationJob,
     TextSegment,
+    TtsDispatchMode,
     TurnOutput,
     segment_dialogue,
 )
@@ -37,6 +38,9 @@ from relationship_quest_chat.ports.turn_output import (
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
 
 DEFAULT_PRESET_ID = "preset/cafe"
+# Local correlation id for the one whole-line dispatch of utterance mode. Like every
+# segment_id it never reaches tts-svc; run/turn/seq=0 travel inside the idempotency key.
+UTTERANCE_SEGMENT_ID = "utterance"
 
 
 def _spoken(text: str) -> str:
@@ -97,6 +101,7 @@ class GenerationWorker:
         backoff_base_seconds: float = 0.0,
         poll_seconds: float = 0.5,
         sleep: Callable[[float], None] = time.sleep,
+        tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -105,6 +110,7 @@ class GenerationWorker:
         self._repository = repository
         self._text = text
         self._tts = tts
+        self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -295,6 +301,11 @@ class GenerationWorker:
                 await self._accept_sentence(
                     job, segment, segments, tts_tasks, repo_lock, channel=channel
                 )
+        if self._tts_dispatch_mode is TtsDispatchMode.UTTERANCE:
+            # Both branches above end with the line committed (fresh commit or a
+            # reclaimed committed job), so this is the earliest point at which every
+            # word about to be voiced is already the run's truth.
+            self._speak_utterance(job, segments, tts_tasks, repo_lock, channel=channel)
         await self._emit_sentence_events(job, segments, repo_lock)
         return job
 
@@ -501,10 +512,53 @@ class GenerationWorker:
             return
         seq = len(segments)
         segments.append(accepted)
+        if self._tts_dispatch_mode is TtsDispatchMode.UTTERANCE:
+            # Collect only; the whole line is spoken once after commit
+            # (`_speak_utterance`). Nothing streamed is ever voiced.
+            return
         previous = tts_tasks.get(seq - 1)
         tts_tasks[seq] = asyncio.create_task(
             self._speak_in_order(job, accepted, seq, previous, repo_lock, channel=channel)
         )
+
+    def _speak_utterance(
+        self,
+        job: GenerationJob,
+        segments: list[TextSegment],
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
+    ) -> None:
+        """Utterance mode: one tts-svc request for the whole committed line.
+
+        The single dispatch Task is registered under every sentence's seq, so
+        `_finish_presentation` still emits one `audio` event per sentence — all
+        carrying the same acceptance (or all `null` on failure) — and
+        `output_ready.audioRefs` keeps its per-sentence shape. The idempotency key
+        is `(run, turn, seq=0, whole text)`, which differs from sentence mode's seq 0
+        key by content and is stable across a worker reclaim of the same commit.
+        """
+        if not segments:
+            return
+        whole = TextSegment(
+            UTTERANCE_SEGMENT_ID, " ".join(segment.text for segment in segments)
+        )
+        task = asyncio.create_task(self._speak_whole(job, whole, repo_lock, channel=channel))
+        for seq in range(len(segments)):
+            tts_tasks[seq] = task
+
+    async def _speak_whole(
+        self,
+        job: GenerationJob,
+        whole: TextSegment,
+        repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
+    ) -> str | None:
+        if channel is None:
+            return None
+        return await asyncio.to_thread(self._speak_or_fallback, job, whole, 0, repo_lock, channel)
 
     async def _speak_in_order(
         self,

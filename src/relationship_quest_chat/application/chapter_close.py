@@ -29,7 +29,7 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.application.voice_dispatch import speak_final_dialogue
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
-from relationship_quest_chat.domain.turn_output import GenerationStatus
+from relationship_quest_chat.domain.turn_output import GenerationStatus, TtsDispatchMode
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
@@ -45,10 +45,18 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
 
 
 class ChapterClose:
-    def __init__(self, handle: RunHandle, query: RunQuery, *, tts: TtsClient | None = None) -> None:
+    def __init__(
+        self,
+        handle: RunHandle,
+        query: RunQuery,
+        *,
+        tts: TtsClient | None = None,
+        tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+    ) -> None:
         self._handle = handle
         self._query = query
         self._tts = tts
+        self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._recovery: TurnRecovery
 
     def set_recovery(self, recovery: TurnRecovery) -> None:
@@ -426,6 +434,7 @@ class ChapterClose:
                 ),
                 run_id=rec.run_id,
                 dialogue=snap.final_character_dialogue,
+                mode=self._tts_dispatch_mode,
             )
         rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
         rec.snapshot = snap

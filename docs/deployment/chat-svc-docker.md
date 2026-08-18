@@ -54,7 +54,7 @@ relationship-quest-content verify
 
 선택 config — 음성 채널(tts-svc). **`chat-api`와 `chat-generation-worker` 양쪽**에 필요하다.
 일반 턴은 generation-worker가, finalize 최종 대사는 API 프로세스가 직접 발송하기 때문이다
-(`application/voice_dispatch.py`). `compose.yaml`은 세 값을 공용 `x-runtime-environment`
+(`application/voice_dispatch.py`). `compose.yaml`은 이 값들을 공용 `x-runtime-environment`
 anchor에 둔다.
 
 - `RQC_TTS_BASE_URL`: tts-svc(voice-service, fish-audio-server) origin — `/api/v1` 없이 host까지만
@@ -64,7 +64,13 @@ anchor에 둔다.
   (수락처럼 보이므로 production에서 비워 두면 안 된다). API는 기동 시 경고 한 줄을 남긴다
 - `RQC_TTS_INTERNAL_TOKEN`: voice-service `API_TOKEN` 값. `Authorization: Bearer`로 나간다.
   없으면 `RQC_INTERNAL_AUTH_TOKEN`로 폴백(같은 값이 아니면 401 → 자막 폴백)
-- `RQC_TTS_TIMEOUT_SECONDS`: 문장당 timeout, 기본 `10`
+- `RQC_TTS_TIMEOUT_SECONDS`: 요청당 timeout, 기본 `10`
+- `RQC_TTS_DISPATCH_MODE`: `sentence`(기본) 또는 `utterance`. `sentence`는 writer 스트림에서
+  문장이 닫힐 때마다 문장 하나씩 순서대로 보내고(첫 오디오가 가장 빠름, repair로 버려진
+  프리픽스는 그대로 재생됨), `utterance`는 대사 전체가 검증·commit된 뒤 **요청 하나**에
+  전체 대사를 실어 보낸다(commit되지 않은 문장은 절대 재생되지 않음, 첫 오디오는 전체 생성을
+  기다림). **`chat-api`와 `chat-generation-worker`에 같은 값**을 준다 — finalize 최종 대사도
+  같은 모드를 따르므로 둘이 다르면 일반 턴과 최종 대사가 다르게 발송된다. 다른 값은 기동 실패
 - `RQC_VOD_*`는 generation-worker 전용이다
 
 Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와

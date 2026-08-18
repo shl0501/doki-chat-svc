@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
     TextSegment,
+    TtsDispatchMode,
     tts_idempotency_key,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -90,6 +91,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
         tts_base_url = None
         tts_internal_token = None
         tts_timeout_seconds = 10.0
+        tts_dispatch_mode = TtsDispatchMode.UTTERANCE
         vod_base_url = None
         vod_internal_token = None
         vod_timeout_seconds = 30.0
@@ -149,6 +151,9 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     assert roles == [(settings, "runtime")]
     assert repository_calls == [(engine, content_source)]
     assert captured["max_in_flight"] == 32
+    # RQC_TTS_DISPATCH_MODE reaches the worker; a default here would silently pin
+    # sentence mode regardless of the deployment's choice.
+    assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
 
 
 @dataclass
@@ -1235,6 +1240,162 @@ def test_worker_skips_tts_when_the_message_carried_no_channel_id() -> None:
     assert ready.payload["audioRefs"] == (None, None)
     audio_events = [event for event in events if event.event_type == "audio"]
     assert [event.payload["audioRef"] for event in audio_events] == [None, None]
+
+
+def test_worker_in_utterance_mode_speaks_the_whole_committed_turn_once() -> None:
+    """RQC_TTS_DISPATCH_MODE=utterance: nothing goes out while the writer streams;
+    the whole validated line is sent once, after commit, and every sentence's audio
+    event carries that single acceptance (app contract unchanged: N audio events,
+    audioRefs length == sentence count)."""
+    repository = _repository_with_job(tts_client_id="cl_1")
+    committed_at_speak: list[str | None] = []
+
+    @dataclass
+    class CommitProbeTts:
+        utterances: list[TtsUtterance] = field(default_factory=list)
+
+        def speak(self, utterance: TtsUtterance) -> AudioResult:
+            turns = repository.load_run("run_1").snapshot.dialogue_turns
+            committed_at_speak.append(turns[-1].character_dialogue if turns else None)
+            self.utterances.append(utterance)
+            return AudioResult(f"tts:{utterance.idempotency_key}")
+
+    tts = CommitProbeTts()
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=tts,
+        media=FakeMedia("video/1"),
+        tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
+    ).run_once()
+
+    key = tts_idempotency_key("run_1", "1", 0, "첫 문장. 둘째 문장.")
+    assert [(u.seq, u.text, u.idempotency_key) for u in tts.utterances] == [
+        (0, "첫 문장. 둘째 문장.", key)
+    ]
+    assert committed_at_speak == ["첫 문장. 둘째 문장."]
+    assert tts.utterances[0].channel == VoiceChannel(
+        client_id="cl_1", character_id="han-seoyun", user_id="user_run_1"
+    )
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    audio = [event.payload for event in events if event.event_type == "audio"]
+    assert [(item["seq"], item["audioRef"]) for item in audio] == [
+        (0, f"tts:{key}"),
+        (1, f"tts:{key}"),
+    ]
+    ready = events[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (f"tts:{key}", f"tts:{key}")
+    assert ready.payload["segments"] == (
+        {"segmentId": "segment-0", "text": "첫 문장."},
+        {"segmentId": "segment-1", "text": "둘째 문장."},
+    )
+
+
+def test_worker_in_utterance_mode_keeps_text_and_nulls_every_audio_ref_when_tts_fails() -> None:
+    """One request carries the whole line, so one failure is every sentence's
+    caption fallback — never a half-voiced turn, never a failed turn."""
+    repository = _repository_with_job(tts_client_id="cl_1")
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=FailingTts(),
+        media=FakeMedia("video/1"),
+        tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
+    ).run_once()
+
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    ready = events[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (None, None)
+    assert [e.payload["audioRef"] for e in events if e.event_type == "audio"] == [None, None]
+    assert [e.payload["text"] for e in events if e.event_type == "sentence"] == [
+        "첫 문장.",
+        "둘째 문장.",
+    ]
+
+
+def test_worker_in_utterance_mode_skips_tts_without_a_channel() -> None:
+    repository = _repository_with_job(tts_client_id=None)
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=tts,
+        media=FakeMedia("video/1"),
+        tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
+    ).run_once()
+
+    assert tts.calls == []
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (None, None)
+
+
+def test_worker_in_utterance_mode_never_voices_a_discarded_repair_prefix() -> None:
+    """The structural payoff of utterance mode: guard/repair finishes before the
+    only dispatch, so the streamed prefix that validation threw out is never spoken."""
+
+    class RepairThenReplace:
+        def generate(self, job: GenerationJob, *, on_sentence=None) -> tuple[TextSegment, ...]:
+            if on_sentence is not None:
+                on_sentence(TextSegment("s0", "가드에 걸린 접두."))
+            return (TextSegment("s0", "검증된 대사예요."),)
+
+    repository = _repository_with_job(tts_client_id="cl_1")
+    tts = FakeTts("audio")
+    GenerationWorker(
+        repository,
+        text=RepairThenReplace(),
+        tts=tts,
+        media=FakeMedia("video/1"),
+        tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
+    ).run_once()
+
+    assert tts.calls == [("utterance", "검증된 대사예요.")]
+    assert tts.utterances[0].idempotency_key == tts_idempotency_key(
+        "run_1", "1", 0, "검증된 대사예요."
+    )
+
+
+def test_reclaimed_committed_job_in_utterance_mode_resends_one_key_for_the_whole_line() -> None:
+    """A worker crash after commit must resend the same single key (dedupe at the
+    receiver), never per-sentence keys or a fresh one."""
+    clock = FakeClock()
+    repository = _repository_with_job(tts_client_id="cl_1", clock=clock)
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사. 둘째 대사."
+    )
+    repository.project_generation_text(
+        claimed.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("segment-0", "정식 대사."), TextSegment("segment-1", "둘째 대사.")),
+    )
+    clock.now += 31
+    assert repository.recover_expired_generation_leases() == 1
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository,
+        text=CountingText(("다시 생성되면 안 됨",)),
+        tts=tts,
+        media=FakeMedia("video/1"),
+        tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
+    ).run_once()
+
+    assert [(u.seq, u.text, u.idempotency_key) for u in tts.utterances] == [
+        (0, "정식 대사. 둘째 대사.", tts_idempotency_key("run_1", "1", 0, "정식 대사. 둘째 대사."))
+    ]
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert len(ready.payload["audioRefs"]) == 2
 
 
 def test_reclaimed_committed_job_resends_the_same_idempotency_keys() -> None:

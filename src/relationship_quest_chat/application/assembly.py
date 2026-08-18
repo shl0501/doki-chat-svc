@@ -15,6 +15,7 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
 )
 from relationship_quest_chat.application.turn_intake import TurnIntake
+from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 from relationship_quest_chat.ports.turn_output import TtsClient
@@ -40,6 +41,7 @@ def assemble_application(
     final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     include_debug: bool = True,
     tts: TtsClient | None = None,
+    tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
 ) -> ApplicationServices:
     if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
         raise ValueError(f"unknown assessment mode: {assessment_mode}")
@@ -56,7 +58,7 @@ def assemble_application(
     )
     handle = RunHandle(ctx)
     query = RunQuery(handle)
-    close = ChapterClose(handle, query, tts=tts)
+    close = ChapterClose(handle, query, tts=tts, tts_dispatch_mode=tts_dispatch_mode)
     turns = TurnIntake(handle, query, settlement=close)
     close.set_recovery(turns)
     return ApplicationServices(

@@ -210,7 +210,9 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   `RQC_TTS_BASE_URL`이 있으면 voice-service(fish-audio-server 8787)의
   `POST /api/v1/tts/delivery/clients/{client_id}/utterances`로 문장 `text` +
   `character_id`/`user_id`(성우는 voice-service가 고른다) + `idempotency_key`를
-  Bearer 인증으로 보내고 202를 수락으로 본다. chat-svc는 게이트웨이를 직접 부르지 않는다.
+  Bearer 인증으로 보내고 202를 수락으로 본다. `RQC_TTS_DISPATCH_MODE`가 발송 단위를
+  정한다 — `sentence`(기본, 스트림 중 문장마다) / `utterance`(commit 후 대사 전체를 요청
+  1회). chat-svc는 게이트웨이를 직접 부르지 않는다.
   `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
   `POST /v1/render`. URL이 없으면 각각 local stub.
 - HTTP 공개 API·정산·assessor는 바꾸지 않는다.

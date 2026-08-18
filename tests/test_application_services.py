@@ -10,6 +10,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import CharacterNotFound
 from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
+from relationship_quest_chat.domain.turn_output import TtsDispatchMode, tts_idempotency_key
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VoiceChannel
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -28,6 +29,7 @@ def application_services(
     *,
     assessment_mode: str = "inline",
     tts=None,
+    tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
 ):
     source = FileContentSource(REPO / "data")
     repository = InMemoryChapterRunRepository(content_source=source)
@@ -37,6 +39,7 @@ def application_services(
         repository=repository,
         assessment_mode=assessment_mode,
         tts=tts,
+        tts_dispatch_mode=tts_dispatch_mode,
     )
 
 
@@ -163,6 +166,30 @@ def test_finalize_speaks_the_final_line_sentence_by_sentence_on_the_channel() ->
     assert {u.channel for u in tts.utterances} == {
         VoiceChannel(client_id="cl_1", character_id="han-seoyun", user_id=DEFAULT_LOCAL_USER_ID)
     }
+
+
+def test_finalize_in_utterance_mode_speaks_the_whole_final_line_once() -> None:
+    """RQC_TTS_DISPATCH_MODE=utterance applies to the chapter's last line too: one
+    request after the completion write, text = the committed final dialogue."""
+    tts = _RecordingTts()
+    services = application_services(
+        _final_pipeline(), tts=tts, tts_dispatch_mode=TtsDispatchMode.UTTERANCE
+    )
+    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
+        "runId"
+    ]
+
+    result = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
+
+    line = "좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요."
+    assert result["characterDialogue"] == line
+    assert [(u.run_id, u.turn_ref, u.seq, u.segment_id, u.text) for u in tts.utterances] == [
+        (run_id, "final", 0, "final", line)
+    ]
+    assert tts.utterances[0].idempotency_key == tts_idempotency_key(run_id, "final", 0, line)
+    assert tts.utterances[0].channel == VoiceChannel(
+        client_id="cl_1", character_id="han-seoyun", user_id=DEFAULT_LOCAL_USER_ID
+    )
 
 
 def test_finalize_without_channel_id_does_not_call_tts() -> None:

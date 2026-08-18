@@ -60,6 +60,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
             api_token=settings.tts_internal_token or settings.internal_auth_token,
             timeout_seconds=settings.tts_timeout_seconds,
         ),
+        tts_dispatch_mode=settings.tts_dispatch_mode,
         media=vod_client_for(
             base_url=settings.vod_base_url,
             internal_token=settings.vod_internal_token or settings.internal_auth_token,

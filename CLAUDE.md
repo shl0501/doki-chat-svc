@@ -339,8 +339,12 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     voice-service 몫(`character_id` 매핑 + `user_id` 오버라이드)이라 `VoiceChannel`이 run의
     character/user를 함께 나른다 — 워커는 job 시작 시 `load_run` 1회로 채운다. `audioRef`는
     `tts:<idempotencyKey>` 수락 표시(URL 아님)거나 `null`(자막 폴백 — 400/404 미접속
-    GW/409 큐 초과/장애 전부). GW·outbox·`cue_played`는 chat-svc 범위 밖. 정본은
-    `docs/superpowers/specs/2026-08-17-tts-voice-channel-dispatch-design.md`(§"2026-08-18 wire 확정")
+    GW/409 큐 초과/장애 전부). GW·outbox·`cue_played`는 chat-svc 범위 밖. **발송 모드는
+    `RQC_TTS_DISPATCH_MODE`**(2026-08-18, 팀 A/B 요청): `sentence`(기본, 스트림 중 문장
+    닫힘 즉시 문장별) / `utterance`(대사 전체 검증·commit 후 같은 경로로 **요청 1회**,
+    `seq=0`, audio 이벤트 N개 동일 ref) — api·워커에 같은 값. 정본은
+    `docs/superpowers/specs/2026-08-17-tts-voice-channel-dispatch-design.md`(§"2026-08-18 wire 확정",
+    §"2026-08-18 발송 모드 A/B")
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
   - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사
     import용으로 디스크에만 남는다. 새 챕터를 여기에 추가하지 않는다
@@ -758,10 +762,13 @@ eval tests는 서빙을 import해도 된다. 정본은
     남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
     `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
     (바이트코드만 남은 디렉터리)로 정리한다.
-22. **채널 TTS는 스트림 중 문장 닫힘 즉시 발송한다(사용자 결정, 2026-08-17).** writer
-    guard/repair(~3%)로 버려진 프리픽스는 취소되지 않고 그대로 재생된다 — 수용한 결함이며
-    tts-svc 취소 API가 생기면 `_abandon_attempt`에서 닫는다. `audio` 이벤트는 "수락"이지
-    "재생됨"이 아니고, chat-svc는 유실 발화를 재전송하지 않는다.
+22. **채널 TTS 기본 모드(`sentence`)는 스트림 중 문장 닫힘 즉시 발송한다(사용자 결정,
+    2026-08-17).** writer guard/repair(~3%)로 버려진 프리픽스는 취소되지 않고 그대로
+    재생된다 — 수용한 결함이며 tts-svc 취소 API가 생기면 `_abandon_attempt`에서 닫는다.
+    `RQC_TTS_DISPATCH_MODE=utterance`(2026-08-18 A/B용)는 commit 뒤 요청 1회라 이 결함이
+    구조적으로 없지만 첫 오디오가 전체 생성만큼 늦다 — provider 스트리밍은 완성 시점을
+    앞당기지 않는다. `audio` 이벤트는 "수락"이지 "재생됨"이 아니고, chat-svc는 유실 발화를
+    재전송하지 않는다.
 
 ## 10. 작업 규칙
 

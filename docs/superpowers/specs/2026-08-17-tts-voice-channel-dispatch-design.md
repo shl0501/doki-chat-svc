@@ -1,7 +1,7 @@
 # chat-svc → tts-svc 음성 채널 발송 설계
 
 - 작성일: 2026-08-17
-- 상태: 구현 완료(2026-08-17) + **wire 확정 개정 2026-08-18** — 아웃바운드 절의 `POST /v1/synthesize`·camelCase 바디는 tts-svc 실체 확인 전의 placeholder였다. 현행 wire는 맨 아래 §"2026-08-18 wire 확정"이 정본이며 본문 아웃바운드 절과 어긋나면 그쪽이 맞다
+- 상태: 구현 완료(2026-08-17) + **wire 확정 개정 2026-08-18** — 아웃바운드 절의 `POST /v1/synthesize`·camelCase 바디는 tts-svc 실체 확인 전의 placeholder였다. 현행 wire는 맨 아래 §"2026-08-18 wire 확정"이 정본이며 본문 아웃바운드 절과 어긋나면 그쪽이 맞다. **발송 모드 A/B 개정 2026-08-18(같은 날, 이후)** — 팀 피드백으로 "발화 전체 완성 후 요청 하나" 모드가 추가됐고 `RQC_TTS_DISPATCH_MODE`로 고른다(기본은 본문의 문장 단위). §"2026-08-18 발송 모드 A/B"가 정본이며 본문 "발송 시점·순서"·"수용한 결함"·"설정" 절은 `sentence` 모드의 서술로 읽는다
 - 선행 정본: `docs/superpowers/specs/2026-08-14-chat-svc-async-turn-output-design.md`
   (비동기 턴 출력), `docs/deployment/chat-svc-outbound-internal-api.md`(현행 아웃바운드
   계약), `docs/deployment/chat-svc-internal-api.md`(현행 인바운드 계약)
@@ -55,7 +55,7 @@ tts-svc가 "생성한 음성 파일 URL을 돌려주는" 서비스에서 "앱이
 | chat-svc가 부르는 상대 | **tts-svc만** (GW cue 직접 호출 안 함) |
 | 식별자 출처 | **매 요청 바디**(`ttsClientId`) — 재연결로 id가 갈려도 그 턴은 현재 채널로 |
 | tts-svc 응답 | **수락(2xx)만**, URL 없음 |
-| 발송 시점 | **스트림 중 문장이 닫힐 때 즉시**, 문장 단위(현행 유지). repair 프리픽스 재생 위험을 알고 수용 |
+| 발송 시점 | **스트림 중 문장이 닫힐 때 즉시**, 문장 단위(현행 유지). repair 프리픽스 재생 위험을 알고 수용. → 2026-08-18: 이 결정은 `sentence` 모드(기본)로 남고, 팀 요청으로 `utterance` 모드(발화 완성·commit 후 요청 하나)를 나란히 추가해 시험한다(§"2026-08-18 발송 모드 A/B") |
 | finalize 최종 대사 | **포함** — commit 후 문장별 순차 발송 |
 
 ## 흐름
@@ -246,6 +246,7 @@ tts-svc에 넘어간 문장은 **취소되지 않고 재생된다**(GW cue 큐�
 
 새 환경변수 없음. `RQC_TTS_BASE_URL`/`RQC_TTS_INTERNAL_TOKEN`/`RQC_TTS_TIMEOUT_SECONDS`
 그대로. `chat-svc-outbound-internal-api.md`의 표만 의미 갱신.
+(2026-08-18 이후: `RQC_TTS_DISPATCH_MODE`가 추가됐다 — §"2026-08-18 발송 모드 A/B".)
 
 ## 실패와 fallback
 
@@ -344,3 +345,71 @@ finalize는 `rec.character_id`/`rec.user_id`로 만든다. `GenerationJob` 행·
 - `RQC_TTS_INTERNAL_TOKEN` 미설정 시 `RQC_INTERNAL_AUTH_TOKEN`으로 폴백하는 규칙은
   그대로다 — voice-service의 `API_TOKEN`과 같은 값이 아니면 401이다. 배포 설정에서
   `RQC_TTS_INTERNAL_TOKEN`을 명시하는 편이 안전하다.
+
+## 2026-08-18 발송 모드 A/B (`RQC_TTS_DISPATCH_MODE`)
+
+**계기.** 팀이 위 구조(앱→GW / 앱→Platform→chat-svc / chat-svc→voice-service)를 맞다고
+확인하면서 "발화가 모두 완성됐을 때 보내라"고 요청했고, 이어서 "테스트해 봐야 하니 문장 단위
+버전은 유지하고 발화 전체를 요청 하나로 넘기는 것도 만들어 달라"고 했다. 그래서 8/17의
+"문장 닫힘 즉시" 결정을 뒤집지 않고 **모드 두 개를 나란히** 둔다.
+
+**먼저 답한 질문 — "스트리밍으로 받으면 전체 발화가 더 빨리 완성되나?"** 아니다. 모델은
+어느 모드든 토큰을 같은 속도로 내므로 마지막 토큰 도착 시각은 같다. 스트리밍이 주는 것은
+"완성이 빨라짐"이 아니라 "부분을 먼저 쓸 수 있음"이고, 이 저장소에서 그 부분을 먼저 쓰는
+소비자는 문장별 TTS 발송 하나였다(SSE `sentence`는 이미 commit 후 발행). 발송을 완성 후로
+미루면 첫 오디오 = 전체 생성 + voice-service 지연이 되고, 스트리밍이 남기는 이득은 TTFT
+계측과 스트림 중단 시 truncated commit뿐이다. provider 스트리밍은 두 모드 모두 그대로 켠다.
+
+**사용자 결정(2026-08-18).**
+
+| 질문 | 결정 |
+|---|---|
+| "요청 하나"의 wire | **`/utterances` 1회**, `text` = 문장을 공백으로 이어 붙인 전체 대사(commit되는 `character_dialogue`와 같은 문자열). `/scripts`(줄바꿈 대본·서버 분류·GW `script-delivery-v1` 필요)는 쓰지 않는다 |
+| 스위치 위치 | **환경변수** `RQC_TTS_DISPATCH_MODE=sentence\|utterance`, 기본 `sentence`. 배포 단위로 한 변수만 바꿔 비교한다(요청 바디 필드 없음, generation_jobs 컬럼 없음). 잘못된 값은 기동 실패 |
+| 앱 계약 | **무변경.** utterance 모드에서도 `audio` 이벤트는 문장 수만큼(seq별) 나가고 전부 같은 `audioRef`(수락) 또는 전부 `null`(실패). `output_ready.audioRefs` 길이 = 문장 수 |
+
+**모드 표.**
+
+| | `sentence`(기본, 8/17 결정) | `utterance`(8/18 추가) |
+|---|---|---|
+| 발송 시점 | 스트림 중 문장이 닫히는 즉시(commit 전) | 대사 전체가 검증·**commit된 뒤** |
+| 요청 수 / `text` | 문장당 1회, 문장 순서(seq n은 n-1 확정 후) | 턴당 **1회**, 전체 대사 |
+| 멱등키 | `rqc:{run}:{turn}:{seq}:{hash(문장)}` | `rqc:{run}:{turn}:0:{hash(전체)}` — sentence 모드 seq 0 키와 내용이 달라 겹치지 않고, 같은 commit의 재클레임 재발송엔 같은 키 |
+| 첫 오디오 | 첫 문장 도착 + voice-service | 전체 생성 + voice-service (차이 = 전체 생성 − 첫 문장 도착, 실측 필요) |
+| repair 프리픽스 재생(§"수용한 결함") | 있음 | **구조적으로 없음** — 발송 시점에 텍스트가 이미 run의 진실 |
+| attempt 경계 순서 caveat(`_speak_in_order`) | 있음 | 없음(체인 자체가 없음) |
+| finalize 최종 대사 | 문장별 순차(`final-{seq}`) | 1회(`seq=0`, `segment_id="final"`, `text`=최종 대사) |
+| 실패 | 그 문장만 `audioRef: null` | 그 턴 전부 `null` — 반쯤 들리는 턴은 없다 |
+
+**구현(코드).**
+
+- `domain/turn_output.py`: `TtsDispatchMode(StrEnum)` — `SENTENCE`/`UTTERANCE`.
+- `config.py`: `RuntimeSettings.tts_dispatch_mode` ← `RQC_TTS_DISPATCH_MODE`(`_tts_dispatch_mode`,
+  기본 `SENTENCE`, 다른 값은 `SettingsError`).
+- `chat_generation_worker/loop.py`: `GenerationWorker(..., tts_dispatch_mode=)`. utterance
+  모드에선 `_accept_sentence`가 segments만 쌓고 speak task를 만들지 않으며,
+  `_produce_text`가 fresh commit / 재클레임 두 분기 뒤 공통 지점에서 `_speak_utterance`를
+  한 번 부른다 — `TextSegment("utterance", 전체)`로 `_speak_or_fallback(seq=0)` task 1개를
+  만들어 **모든 seq에 공유 등록**하므로 `_finish_presentation`은 무변경으로 seq별 `audio`
+  이벤트(같은 ref)와 `audioRefs`를 낸다. 실패 정책·lease renew·채널 없음(0회) 동일.
+- `application/voice_dispatch.py`: `speak_final_dialogue(..., mode=)` — utterance면
+  `("final", 최종 대사)` 1건. `ChapterClose(tts_dispatch_mode=)` ← `assemble_application`
+  ← `RunStore` ← `app.py`(settings). 워커 `__main__`도 settings에서 넘긴다.
+- 어댑터·포트·카탈로그: 코드 무변경(docstring만). 같은 경로·같은 바디.
+- `compose.yaml` 공용 anchor에 `RQC_TTS_DISPATCH_MODE: ${RQC_TTS_DISPATCH_MODE:-sentence}`,
+  `.env.chat.example` 주석 한 줄.
+
+**테스트.** `tests/test_chat_generation_worker.py`(utterance 모드: commit 뒤 1회·전체
+텍스트·키·audio N개 동일 ref / 실패 시 전부 null·텍스트 유지 / 채널 없음 0회 / repair
+프리픽스 미발송 / 재클레임 1회 같은 키 / 엔트리포인트 배선), `tests/test_application_services.py`
+(finalize utterance 1회), `tests/test_chat_worker.py`(`_build_default_store` → `RunStore`
+배선), `tests/test_outbound_internal_tts.py`(설정 파싱·기본값·거절, 문서 언급). 기존
+sentence 테스트는 기본값으로 그대로 통과한다.
+
+**운영 메모.** `chat-api`와 `chat-generation-worker`에 **같은 값**을 준다 — 다르면 일반
+턴과 최종 대사가 다른 방식으로 발송된다. A/B는 이 변수 하나만 바꿔 같은 시나리오를 돌리고,
+첫 오디오 지연(앱 측 첫 `audio` 프레임 시각)과 repair 겹침 유무를 비교한다.
+
+**비목표(그대로).** 요청 바디 필드, `/scripts`, `sentence` 이벤트 시점 변경, tts-svc 재시도,
+tts-svc 취소 API.
+

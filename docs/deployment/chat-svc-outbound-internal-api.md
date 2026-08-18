@@ -42,13 +42,24 @@ chat-svc sends and expects. chat-svc does **not** talk to the streaming gateway:
 the gateway attaches to voice-service (`WS /api/v1/tts/delivery/gateway`) under the
 same `client_id`, and voice-service pushes the audio down that line.
 
-One finished spoken sentence for the app's **voice channel**. The app opens that
-channel on the streaming gateway and passes its identifier to chat-svc as
-`ttsClientId` on `POST /messages` / `POST /finalize`; chat-svc forwards it as the
-`{client_id}` **path segment** (percent-encoded) without interpreting it. chat-svc
-splits streamed dialogue at `. ! ? … ~` / newline (fragments under 4 characters
-merge into the next sentence) and calls this **once per closed sentence, in
-sentence order** — sentence `seq` n is sent only after n-1 was accepted or gave up.
+Text for the app's **voice channel**. The app opens that channel on the streaming
+gateway and passes its identifier to chat-svc as `ttsClientId` on `POST /messages`
+/ `POST /finalize`; chat-svc forwards it as the `{client_id}` **path segment**
+(percent-encoded) without interpreting it.
+
+**How much text per request, and when, is `RQC_TTS_DISPATCH_MODE`** (same value on
+`chat-api` and `chat-generation-worker`; default `sentence`):
+
+| mode | when | requests per turn | `text` | `seq` in the key |
+|---|---|---|---|---|
+| `sentence` (default) | as each sentence closes in the writer stream, before the turn is committed | one per sentence, **in sentence order** — `seq` n is sent only after n-1 was accepted or gave up | one sentence (split at `. ! ? … ~` / newline; fragments under 4 characters merge into the next) | 0, 1, 2, … |
+| `utterance` | once, **after the whole line is validated and committed** | one | the whole character line (sentences joined by a space; the same string the transcript commits) | always `0` |
+
+`sentence` buys the earliest first audio at the price of a repair prefix that was
+already spoken (see the spec's "수용한 결함"). `utterance` never voices anything the
+transcript did not commit and waits for the full generation before the single
+request; a worker reclaim after commit resends that one request with the same key.
+The final line of `POST /finalize` follows the same mode (`turnNo` = `final`).
 
 ```http
 POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/cl_ab12cd/utterances
@@ -101,6 +112,10 @@ Content-Type: application/json
   `idempotency_key`.
 - If the request carried no `ttsClientId`, chat-svc makes no call and every
   `audioRef` for that turn is `null`.
+- In `utterance` mode the SSE contract keeps its per-sentence shape: every
+  sentence's `audio` event and every `output_ready.audioRefs` item carries the
+  **same** `tts:<idempotency_key>` of the one accepted request, or all are `null`
+  when it failed.
 
 **`client_id` is a bearer-like capability.** chat-svc forwards it verbatim from the
 app's `ttsClientId` and holds no user→channel mapping, so it cannot check that the
@@ -141,12 +156,13 @@ lightweight analysis and clip/video choice.
 |---|---|---|
 | `RQC_TTS_BASE_URL` | no | voice-service origin **without** `/api/v1`, e.g. `http://voice-service:8787` |
 | `RQC_TTS_INTERNAL_TOKEN` | no | voice-service `API_TOKEN`, sent as `Authorization: Bearer`. Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
-| `RQC_TTS_TIMEOUT_SECONDS` | no | Per-sentence timeout. Default `10` |
+| `RQC_TTS_TIMEOUT_SECONDS` | no | Per-request timeout. Default `10` |
+| `RQC_TTS_DISPATCH_MODE` | no | `sentence` (default: one request per closed sentence, streamed) or `utterance` (one request with the whole line after commit). Same value on api and worker |
 | `RQC_VOD_BASE_URL` | no | vod-svc origin |
 | `RQC_VOD_INTERNAL_TOKEN` | no | Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
 | `RQC_VOD_TIMEOUT_SECONDS` | no | Per-turn timeout. Default `30` |
 
-The three `RQC_TTS_*` values must be set on **both** `chat-api` and
+The `RQC_TTS_*` values must be set on **both** `chat-api` and
 `chat-generation-worker` — `compose.yaml` keeps them in the shared
 `x-runtime-environment` anchor for that reason. `RQC_VOD_*` is
 generation-worker only.

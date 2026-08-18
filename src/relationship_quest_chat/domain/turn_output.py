@@ -108,6 +108,21 @@ TERMINAL_GENERATION_EVENTS = frozenset(
 )
 
 
+class TtsDispatchMode(StrEnum):
+    """How a character line reaches the app's voice channel.
+
+    `SENTENCE`: each sentence is sent the moment it closes in the writer stream —
+    first audio as early as possible, at the price of a discarded repair prefix
+    still being spoken. `UTTERANCE`: the whole line is sent once, after it has been
+    validated and committed — nothing unspoken-for is ever voiced, first audio waits
+    for the full generation. Both use the same tts-svc route; only *when* and *how
+    much text per request* differ.
+    """
+
+    SENTENCE = "sentence"
+    UTTERANCE = "utterance"
+
+
 @dataclass(frozen=True, slots=True)
 class TextSegment:
     segment_id: str

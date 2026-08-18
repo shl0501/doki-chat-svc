@@ -191,6 +191,7 @@ def _build_default_store() -> RunStore:
             api_token=settings.tts_internal_token or settings.internal_auth_token,
             timeout_seconds=settings.tts_timeout_seconds,
         ),
+        tts_dispatch_mode=settings.tts_dispatch_mode,
     )
 
 

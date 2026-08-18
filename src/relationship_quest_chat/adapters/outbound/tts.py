@@ -1,10 +1,11 @@
 """TTS adapters: local stub or outbound HTTP using the internal catalog.
 
 tts-svc (voice-service, `server/docs/contract/v1.md`) does not return audio. It
-accepts one sentence for the app's voice channel — the gateway line attached
-under `client_id` — and streams it there; chat-svc only learns "accepted"
-(202 / any 2xx). The returned `audio_ref` is the opaque `tts:<idempotencyKey>`
-marker the SSE `audio` event carries.
+accepts text for the app's voice channel — the gateway line attached under
+`client_id` — and streams it there; chat-svc only learns "accepted" (202 / any
+2xx). The returned `audio_ref` is the opaque `tts:<idempotencyKey>` marker the
+SSE `audio` event carries. Whether one request carries a sentence or the whole
+line is the caller's `TtsDispatchMode`; this adapter is the same either way.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ class LocalTtsClient:
 
 
 class HttpTtsClient:
-    """POST one sentence for the app's voice channel.
+    """POST one utterance (a sentence, or a whole line) for the app's voice channel.
 
     Bearer token = voice-service `API_TOKEN`. The voice is chosen server-side from
     `character_id` (+ optional `user_id` override); no set, profile, or emotion here.

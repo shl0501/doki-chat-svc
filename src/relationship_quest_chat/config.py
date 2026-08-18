@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from relationship_quest_chat.domain.turn_output import TtsDispatchMode
+
 Environment = Literal["development", "test", "production"]
 DatabaseRole = Literal["runtime", "migration", "content"]
 
@@ -43,6 +45,17 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     if value <= 0:
         raise SettingsError(f"{name} must be greater than zero")
     return value
+
+
+def _tts_dispatch_mode(env: Mapping[str, str]) -> TtsDispatchMode:
+    raw = _optional(env, "RQC_TTS_DISPATCH_MODE")
+    if raw is None:
+        return TtsDispatchMode.SENTENCE
+    try:
+        return TtsDispatchMode(raw)
+    except ValueError as error:
+        allowed = ", ".join(mode.value for mode in TtsDispatchMode)
+        raise SettingsError(f"RQC_TTS_DISPATCH_MODE must be one of: {allowed}") from error
 
 
 def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
@@ -87,6 +100,7 @@ class RuntimeSettings:
     tts_base_url: str | None
     tts_internal_token: str | None
     tts_timeout_seconds: float
+    tts_dispatch_mode: TtsDispatchMode
     vod_base_url: str | None
     vod_internal_token: str | None
     vod_timeout_seconds: float
@@ -131,6 +145,7 @@ class RuntimeSettings:
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
+            tts_dispatch_mode=_tts_dispatch_mode(env),
             vod_base_url=_optional(env, "RQC_VOD_BASE_URL"),
             vod_internal_token=_optional(env, "RQC_VOD_INTERNAL_TOKEN"),
             vod_timeout_seconds=_positive_float(env, "RQC_VOD_TIMEOUT_SECONDS", 30.0),

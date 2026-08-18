@@ -818,6 +818,28 @@ def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
     assert [record.message for record in caplog.records if _TTS_UNSET_WARNING in record.message]
 
 
+def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch) -> None:
+    """finalize speaks from the API process, so the mode must reach RunStore too —
+    otherwise the worker and finalize would disagree on how the channel is fed."""
+    from relationship_quest_chat.domain.turn_output import TtsDispatchMode
+
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
+    monkeypatch.setenv("RQC_TTS_DISPATCH_MODE", "utterance")
+    captured: dict[str, object] = {}
+
+    def fake_store(*args, **kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(app_module, "RunStore", fake_store)
+
+    app_module._build_default_store()
+
+    assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
+
+
 def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> None:
     """로컬 개발은 stub이 기본값이다 — 경고를 매 기동마다 찍어 무뎌지게 하지 않는다."""
 

@@ -418,6 +418,9 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
   marker `tts:<idempotencyKey>` when the sentence was accepted for the app's voice channel — it is not a URL
   and not fetchable; the audio itself arrives through the streaming gateway. `audioRef` is `null` for a
   caption-only fallback (no `ttsClientId`, tts-svc failure, or not dispatched). It means accepted, not played.
+  With `RQC_TTS_DISPATCH_MODE=utterance` chat-svc sends the whole line in one request after commit; there
+  are still N `audio` events (one per sentence) but they all carry that one request's `audioRef` — or all
+  `null` if it failed. Clients keep distinguishing only `null` from non-null.
 - `video`: media result for the turn (`videoRef`, `presetRef`). Starts from the committed full
   text and does not wait for every audio segment. A null `videoRef` uses `presetRef`.
 - `output_ready`: ordered `segments` and exactly one aligned `audioRefs` item per segment. A `null` audio reference

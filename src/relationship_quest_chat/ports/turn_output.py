@@ -24,7 +24,7 @@ class VideoResult:
 
 @dataclass(frozen=True, slots=True)
 class VoiceChannel:
-    """Where a sentence is spoken and as whom.
+    """Where an utterance is spoken and as whom.
 
     `client_id` is the app's gateway channel id (`ttsClientId`, forwarded verbatim —
     a capability, never logged). `character_id` / `user_id` are the run's identity:
@@ -39,7 +39,8 @@ class VoiceChannel:
 
 @dataclass(frozen=True, slots=True)
 class TtsUtterance:
-    """One sentence to push into the app's voice channel.
+    """One request's worth of text for the app's voice channel — a sentence in
+    `TtsDispatchMode.SENTENCE`, the whole committed line (seq 0) in `UTTERANCE`.
 
     `segment_id` is local correlation only (never sent to tts-svc). `turn_ref` is
     the turn number as a string, or ``"final"`` for the chapter's last line; it
