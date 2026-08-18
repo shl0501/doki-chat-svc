@@ -8,6 +8,7 @@ publish 이후 상태를 코드 수정 없이 재현할 수 있다.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -34,11 +35,7 @@ from relationship_quest_chat.application.pipeline import (
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
-from relationship_quest_chat.domain.content.resolvers import (
-    chapter_assets_for_chapter,
-    quest_for_character,
-    resolve_quest_chapter,
-)
+from relationship_quest_chat.domain.content.resolvers import chapter_assets_for_chapter
 from relationship_quest_chat.domain.prompting import split as split_prompting
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import (
@@ -134,6 +131,10 @@ def test_default_content_source_reads_git_data_tree() -> None:
     assert {"han-seoyun", "wang-dagyeong"} <= keys
 
 
+def _raw_json(relative_path: str) -> dict[str, Any]:
+    return json.loads((DATA / relative_path).read_text(encoding="utf-8"))
+
+
 def test_create_pins_every_resolved_content_revision() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
@@ -143,19 +144,50 @@ def test_create_pins_every_resolved_content_revision() -> None:
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
 
     persisted = store._repository.load_run(run["runId"])
-    # pointer-현행 revision을 리터럴로 박지 않고, 서빙이 실제로 쓰는 것과 같은 resolver로
-    # 파생한다(application/journey.py의 pin 조립과 같은 조각) — 다음 콘텐츠 재발급이
-    # 이 dict를 다시 건드리지 않아도 되게 한다.
-    quest = quest_for_character(source, "han-seoyun")
-    binding = quest.binding_for("FIRST_DATE_MUSICAL")
-    chapter_content = resolve_quest_chapter(source, quest, "FIRST_DATE_MUSICAL")
+    # 기대값은 resolver 모듈(quest_for_character/resolve_quest_chapter)을 거치지 않고
+    # data/ 원문 JSON을 직접 읽어 만든다 — resolver 안의 버그가 store가 실제로 쓰는 값과
+    # 기대값 양쪽에 똑같이 반영돼 테스트가 이를 못 잡는 것을 막기 위한 독립 oracle이다.
+    # pointer-현행 revision을 리터럴로 박지 않으므로 다음 콘텐츠 재발급이 이 테스트를
+    # 다시 건드리지 않아도 된다.
+    pointer_manifest = _raw_json("pointers/content-pointers-v1.json")
+    quest_revision = next(
+        item["revision"]
+        for item in pointer_manifest["pointers"]
+        if item["kind"] == "quest" and item["key"] == "han-seoyun" and item["state"] == "ACTIVE"
+    )
+    quest_payload = _raw_json(f"quests/{quest_revision}.json")
+    binding = next(
+        chapter
+        for chapter in quest_payload["chapters"]
+        if chapter["chapterId"] == "FIRST_DATE_MUSICAL"
+    )
+    chapter_definition = _raw_json(f"chapter_definitions/{binding['chapterRevision']}.json")
+    bundle_revision = chapter_definition["splitPromptBundleRevision"]
+    bundle_payload = _raw_json(f"split_prompt_bundles/{bundle_revision}.json")
+
     expected_revisions = {
-        "quest": quest.quest_revision,
-        "persona": quest.persona_revision,
-        "relationship_profile": binding.profile_revision,
-        "chapter_asset": chapter_content.definition.scene.chapter_asset_revision,
+        "quest": quest_revision,
+        "persona": quest_payload["personaRevision"],
+        "relationship_profile": binding["profileRevision"],
+        "chapter_definition": binding["chapterRevision"],
+        "chapter_asset": chapter_definition["scene"]["chapterAssetRevision"],
+        "split_prompt_bundle": bundle_revision,
     }
-    expected_revisions.update(chapter_content.content_revisions)
+    scene_activity = chapter_definition["scene"].get("activityRevision")
+    if scene_activity is not None:
+        expected_revisions["scene_activity"] = scene_activity
+    terminal_activity = chapter_definition["runtime"]["terminalAction"].get("activityRevision")
+    if terminal_activity is not None:
+        expected_revisions["terminal_activity"] = terminal_activity
+    prerequisite_activity = chapter_definition["runtime"]["gate"].get(
+        "prerequisiteActivityRevision"
+    )
+    if prerequisite_activity is not None:
+        expected_revisions["prerequisite_activity"] = prerequisite_activity
+    frame_revision = bundle_payload.get("frameRevision")
+    if frame_revision is not None:
+        expected_revisions["prompt_frame"] = frame_revision
+
     assert dict(persisted.content_revisions) == expected_revisions
     assert persisted.content_pin_version == 1
     assert persisted.content_release_id is None

@@ -11,6 +11,7 @@ without depending on the evaluation distribution.
 """
 
 import ast
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -84,11 +85,19 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
         user_id="user_pinless",
     )
     loaded = store._handle._repository.load_run(created["runId"], user_id="user_pinless")
-    # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
-    # 다시 건드리지 않아도 되게 한다.
-    expected_quest_revision = quest_for_character(
-        FileContentSource(DATA), "han-seoyun"
-    ).quest_revision
+    # 기대값은 resolver 모듈(quest_for_character)을 거치지 않고 pointer manifest 원문을
+    # 직접 읽어 만든다 — resolver 안의 버그가 store가 실제로 쓰는 값과 기대값 양쪽에
+    # 똑같이 반영돼 테스트가 이를 못 잡는 것을 막기 위한 독립 oracle이다. pointer-현행
+    # revision을 리터럴로 박지 않으므로 다음 콘텐츠 재발급이 이 테스트를 다시 건드리지
+    # 않아도 된다.
+    pointer_manifest = json.loads(
+        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    expected_quest_revision = next(
+        item["revision"]
+        for item in pointer_manifest["pointers"]
+        if item["kind"] == "quest" and item["key"] == "han-seoyun" and item["state"] == "ACTIVE"
+    )
     assert loaded.content_revisions.get("quest") == expected_quest_revision
     pinless = replace(loaded, content_revisions={})
     with pytest.raises(RuntimeUseCaseError, match="content pin"):
