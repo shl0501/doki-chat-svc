@@ -32,6 +32,7 @@ KIND_DIRECTORIES: dict[str, str] = {
     "activity": "activities",
     "split_prompt_bundle": "split_prompt_bundles",
     "model_config": "models",
+    "prompt_frame": "prompt_frames",
 }
 
 # kind별 revision 원천 필드 (§5.3). Task 10의 publish 로더가 같은 맵을 재사용한다.
@@ -44,6 +45,7 @@ KIND_REVISION_FIELDS: dict[str, str] = {
     "activity": "activityRevision",
     "split_prompt_bundle": "splitPromptBundleRevision",
     "model_config": "configVersion",
+    "prompt_frame": "promptFrameRevision",
 }
 
 KIND_POINTER_KEY_FIELDS: dict[str, str] = {

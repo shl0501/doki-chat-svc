@@ -64,3 +64,10 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
         with pg_engine.begin() as conn:
             conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
         truncate_content_tables(pg_engine)
+
+
+def test_prompt_frame_is_an_optional_v2_slot() -> None:
+    from relationship_quest_chat.domain.content.run_pins import PIN_SLOT_KINDS, REQUIRED_V2_SLOTS
+
+    assert PIN_SLOT_KINDS["prompt_frame"] == "prompt_frame"
+    assert "prompt_frame" not in REQUIRED_V2_SLOTS

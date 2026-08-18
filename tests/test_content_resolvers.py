@@ -59,6 +59,14 @@ def test_resolve_model_config(source: FileContentSource) -> None:
     assert config.api_key_env == "GEMINI_API_KEY"
 
 
+def test_resolve_prompt_frame(source: FileContentSource) -> None:
+    from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
+
+    frame = resolve_prompt_frame(source, "split-frame-r5-v1")
+    assert frame.revision == "split-frame-r5-v1"
+    assert len(frame.source_digest) == 64
+
+
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
     assets, revision = resolvers.chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
 

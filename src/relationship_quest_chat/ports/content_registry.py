@@ -21,6 +21,7 @@ CONTENT_KINDS: tuple[str, ...] = (
     "activity",
     "split_prompt_bundle",
     "model_config",
+    "prompt_frame",
 )
 
 # pointer를 갖는 kind. quest는 characterId, chapter_asset은 chapterId가 key다(§5.1).

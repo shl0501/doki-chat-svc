@@ -36,6 +36,11 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
     parse_split_prompt_bundle,
 )
+from relationship_quest_chat.domain.prompting.frame import (
+    PromptFrame,
+    PromptFrameError,
+    parse_prompt_frame,
+)
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -201,6 +206,8 @@ def validate_tree(tree: LoadedTree) -> None:
     chapter_definitions = _chapter_definitions(tree)
     activities = _activities(tree)
     prompt_bundles = _prompt_bundles(tree)
+    # 모든 frame이 파싱돼야 한다 — model_config와 같은 규율(현재 quest가 참조하지 않아도).
+    _prompt_frames(tree)
     # Every model config must parse even when no current quest references it.
     for definition in tree.definitions:
         if definition.kind == "model_config":
@@ -294,6 +301,19 @@ def _prompt_bundles(tree: LoadedTree) -> dict[str, SplitPromptBundle]:
             result[definition.revision] = parse_split_prompt_bundle(
                 definition.revision, definition.payload, definition.content_hash
             )
+    return result
+
+
+def _prompt_frames(tree: LoadedTree) -> dict[str, PromptFrame]:
+    result: dict[str, PromptFrame] = {}
+    for definition in tree.definitions:
+        if definition.kind == "prompt_frame":
+            try:
+                result[definition.revision] = parse_prompt_frame(
+                    definition.revision, definition.payload, definition.content_hash
+                )
+            except PromptFrameError as exc:
+                raise ContentLoadError(str(exc)) from exc
     return result
 
 

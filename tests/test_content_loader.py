@@ -37,6 +37,7 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "activity",
         "split_prompt_bundle",
         "model_config",
+        "prompt_frame",
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
     assert ("quest", "han-seoyun", "han-seoyun-quest-v3") in tree.pointers
@@ -77,6 +78,23 @@ def test_content_hash_is_the_raw_file_byte_digest() -> None:
 
     assert persona.content_hash == hashlib.sha256(persona.path.read_bytes()).hexdigest()
     assert hashlib.sha256(persona.content_text.encode("utf-8")).hexdigest() == persona.content_hash
+
+
+def test_repository_tree_includes_the_prompt_frame_kind() -> None:
+    tree = load_data_tree(REAL_DATA)  # 파일 상단의 기존 DATA 상수 사용
+    kinds = {d.kind for d in tree.definitions}
+    assert "prompt_frame" in kinds
+    validate_tree(tree)
+
+
+def test_rejects_a_broken_prompt_frame(tmp_path: Path) -> None:
+    root = build_fixture_data_tree(tmp_path)
+    write_json(
+        root / "prompt_frames" / "bad-frame-v1.json",
+        {"schemaVersion": "prompt-frame-v1", "promptFrameRevision": "bad-frame-v1"},
+    )
+    with pytest.raises(ContentLoadError, match="prompt_frame fields differ"):
+        validate_tree(load_data_tree(root))
 
 
 def test_fixture_tree_pointers_cover_quest_and_chapter_asset(tmp_path: Path) -> None:

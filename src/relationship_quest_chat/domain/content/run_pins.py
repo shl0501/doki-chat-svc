@@ -18,6 +18,7 @@ PIN_SLOT_KINDS: dict[str, str] = {
     "dialogue_model_config": "model_config",
     "assessor_model_config": "model_config",
     "final_model_config": "model_config",
+    "prompt_frame": "prompt_frame",
 }
 
 REQUIRED_V2_SLOTS = frozenset(

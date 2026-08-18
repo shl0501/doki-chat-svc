@@ -36,6 +36,7 @@ COPIED_FILES: dict[str, tuple[str, ...]] = {
     "chapter_definition": ("first-date-musical-v1.json",),
     "split_prompt_bundle": ("first-date-musical-r5-v2.json",),
     "model_config": ("dialogue-gemini-3-6-flash-minimal-v1.json",),
+    "prompt_frame": ("split-frame-r5-v1.json",),
 }
 
 FIXTURE_QUEST_PAYLOAD: dict[str, object] = {

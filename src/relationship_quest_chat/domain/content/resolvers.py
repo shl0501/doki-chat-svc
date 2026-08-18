@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
     parse_split_prompt_bundle,
 )
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, parse_prompt_frame
 from relationship_quest_chat.domain.prompting.modular_models import (
     PERSONA_SCHEMA_VERSION_V5,
     PersonaSpecV5,
@@ -89,6 +90,11 @@ def resolve_split_prompt_bundle(
 ) -> SplitPromptBundle:
     payload, digest = source.raw("split_prompt_bundle", revision)
     return parse_split_prompt_bundle(revision, payload, digest)
+
+
+def resolve_prompt_frame(source: ContentDefinitionSource, revision: str) -> PromptFrame:
+    payload, digest = source.raw("prompt_frame", revision)
+    return parse_prompt_frame(revision, payload, digest)
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +214,7 @@ __all__ = [
     "resolve_activity",
     "resolve_model_config",
     "resolve_persona_v5",
+    "resolve_prompt_frame",
     "resolve_quest",
     "resolve_relationship_profile",
     "resolve_quest_chapter",
