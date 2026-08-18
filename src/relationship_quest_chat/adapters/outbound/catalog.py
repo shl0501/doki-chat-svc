@@ -8,11 +8,16 @@ for chat→other services. Clients must take `path` from here, not hardcode it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import quote
 
 
 @dataclass(frozen=True, slots=True)
 class OutboundInternalApi:
-    """One service-to-service operation chat-svc may call."""
+    """One service-to-service operation chat-svc may call.
+
+    `path` may carry `{name}` placeholders; `route()` fills them percent-encoded so
+    a caller cannot break out of the path segment with a `/` in the value.
+    """
 
     service: str
     operation: str
@@ -22,13 +27,19 @@ class OutboundInternalApi:
     response_fields: tuple[str, ...]
     wired: bool
 
+    def route(self, **params: str) -> str:
+        return self.path.format(**{key: quote(value, safe="") for key, value in params.items()})
 
-TTS_SYNTHESIZE = OutboundInternalApi(
+
+# voice-service (fish-audio-server, 8787) — `server/docs/contract/v1.md`
+# `POST /tts/delivery/clients/:client_id/utterances`: pushes one sentence into the
+# gateway line attached for that client id. 202 = accepted; audio never comes back here.
+TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     service="tts-svc",
-    operation="synthesize",
+    operation="deliver_utterance",
     method="POST",
-    path="/v1/synthesize",
-    request_fields=("clientId", "text", "idempotencyKey", "runId", "turnNo", "seq"),
+    path="/api/v1/tts/delivery/clients/{client_id}/utterances",
+    request_fields=("text", "character_id", "user_id", "idempotency_key"),
     response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
     wired=True,
 )
@@ -44,6 +55,6 @@ VOD_RENDER = OutboundInternalApi(
 )
 
 OUTBOUND_INTERNAL_APIS: tuple[OutboundInternalApi, ...] = (
-    TTS_SYNTHESIZE,
+    TTS_DELIVER_UTTERANCE,
     VOD_RENDER,
 )

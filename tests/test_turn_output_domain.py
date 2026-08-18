@@ -162,10 +162,11 @@ def test_tts_idempotency_key_is_stable_for_same_sentence_and_differs_by_text() -
 
 def test_tts_utterance_build_fills_the_key_from_its_own_fields() -> None:
     from relationship_quest_chat.domain.turn_output import tts_idempotency_key
-    from relationship_quest_chat.ports.turn_output import TtsUtterance
+    from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
 
+    channel = VoiceChannel(client_id="cl_1", character_id="han-seoyun", user_id="user_1")
     utterance = TtsUtterance.build(
-        client_id="cl_1",
+        channel=channel,
         run_id="run_1",
         turn_ref="final",
         seq=2,
@@ -173,7 +174,7 @@ def test_tts_utterance_build_fills_the_key_from_its_own_fields() -> None:
         text="그럼 다음에 봐요.",
     )
 
-    assert utterance.client_id == "cl_1"
+    assert utterance.channel == channel
     assert utterance.turn_ref == "final"
     assert utterance.seq == 2
     assert utterance.segment_id == "final-2"

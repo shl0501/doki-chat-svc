@@ -9,7 +9,8 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import CharacterNotFound
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
+from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VoiceChannel
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -151,12 +152,17 @@ def test_finalize_speaks_the_final_line_sentence_by_sentence_on_the_channel() ->
     result = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
 
     assert result["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요."
-    assert [(u.client_id, u.run_id, u.turn_ref, u.seq, u.text) for u in tts.utterances] == [
-        ("cl_1", run_id, "final", 0, "좋아요."),
-        ("cl_1", run_id, "final", 1, "작품이랑 일정은 맞춰 봐요."),
-        ("cl_1", run_id, "final", 2, "연락 주세요."),
+    assert [(u.run_id, u.turn_ref, u.seq, u.text) for u in tts.utterances] == [
+        (run_id, "final", 0, "좋아요."),
+        (run_id, "final", 1, "작품이랑 일정은 맞춰 봐요."),
+        (run_id, "final", 2, "연락 주세요."),
     ]
     assert [u.segment_id for u in tts.utterances] == ["final-0", "final-1", "final-2"]
+    # tts-svc picks the voice from the run's character (+ user override), so the
+    # channel carries the run identity, not just the app's channel id.
+    assert {u.channel for u in tts.utterances} == {
+        VoiceChannel(client_id="cl_1", character_id="han-seoyun", user_id=DEFAULT_LOCAL_USER_ID)
+    }
 
 
 def test_finalize_without_channel_id_does_not_call_tts() -> None:

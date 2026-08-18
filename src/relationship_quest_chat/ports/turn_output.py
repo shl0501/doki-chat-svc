@@ -23,14 +23,30 @@ class VideoResult:
 
 
 @dataclass(frozen=True, slots=True)
+class VoiceChannel:
+    """Where a sentence is spoken and as whom.
+
+    `client_id` is the app's gateway channel id (`ttsClientId`, forwarded verbatim —
+    a capability, never logged). `character_id` / `user_id` are the run's identity:
+    tts-svc resolves the voice from them (character default, optional per-user
+    override); chat-svc never picks a voice set or emotion itself.
+    """
+
+    client_id: str
+    character_id: str
+    user_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TtsUtterance:
     """One sentence to push into the app's voice channel.
 
     `segment_id` is local correlation only (never sent to tts-svc). `turn_ref` is
-    the turn number as a string, or ``"final"`` for the chapter's last line.
+    the turn number as a string, or ``"final"`` for the chapter's last line; it
+    reaches tts-svc only inside `idempotency_key`.
     """
 
-    client_id: str
+    channel: VoiceChannel
     run_id: str
     turn_ref: str
     seq: int
@@ -42,7 +58,7 @@ class TtsUtterance:
     def build(
         cls,
         *,
-        client_id: str,
+        channel: VoiceChannel,
         run_id: str,
         turn_ref: str,
         seq: int,
@@ -50,7 +66,7 @@ class TtsUtterance:
         text: str,
     ) -> TtsUtterance:
         return cls(
-            client_id=client_id,
+            channel=channel,
             run_id=run_id,
             turn_ref=turn_ref,
             seq=seq,

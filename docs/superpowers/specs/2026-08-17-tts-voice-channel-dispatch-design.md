@@ -1,7 +1,7 @@
 # chat-svc → tts-svc 음성 채널 발송 설계
 
 - 작성일: 2026-08-17
-- 상태: DRAFT (사용자 설계 승인 완료, 구현 전)
+- 상태: 구현 완료(2026-08-17) + **wire 확정 개정 2026-08-18** — 아웃바운드 절의 `POST /v1/synthesize`·camelCase 바디는 tts-svc 실체 확인 전의 placeholder였다. 현행 wire는 맨 아래 §"2026-08-18 wire 확정"이 정본이며 본문 아웃바운드 절과 어긋나면 그쪽이 맞다
 - 선행 정본: `docs/superpowers/specs/2026-08-14-chat-svc-async-turn-output-design.md`
   (비동기 턴 출력), `docs/deployment/chat-svc-outbound-internal-api.md`(현행 아웃바운드
   계약), `docs/deployment/chat-svc-internal-api.md`(현행 인바운드 계약)
@@ -298,3 +298,49 @@ tts-svc에 넘어간 문장은 **취소되지 않고 재생된다**(GW cue 큐�
 - emotion·characterId 전달, 새 tts-svc 경로 — 3자 합의 후 별건.
 - 동기 `RunStore.send_message`(HTTP 라우트가 쓰지 않는 평가·테스트 경로)에는 TTS를
   붙이지 않는다.
+
+## 2026-08-18 wire 확정 (voice-service 계약 정렬)
+
+**발견.** 팀의 TTS 쪽 저장소는 둘이다 — `~/projects/streaming-gateway`(WebRTC GW, Python)와
+`~/projects/voice-service`(fish-audio-server, Node, 8787). 본문이 "tts-svc"라 부른 상대의
+실체는 **voice-service**다. streaming-gateway가 백엔드에 요구하는 면
+(`POST {instance_url}/api/session/{session_id}/cue` + `client_id→(session_id, instance_url)`
+매핑 + outbox + `cue_played` 수신, `docs/backend-guide.md`)은 이 스펙이 이미 "chat-svc가
+아니다"로 결정한 역할이고, voice-service의
+`POST /api/v1/tts/delivery/clients/:client_id/utterances`(`server/docs/contract/v1.md`)가
+정확히 본문이 전제한 push 모델("client id + text → 202 수락, 오디오는 GW로")이다.
+따라서 **설계는 유지, wire만 교체**한다. 본문의 `/v1/synthesize`와 camelCase 필드는 어느
+쪽 저장소에도 존재하지 않던 placeholder였다("경로·필드명은 tts-svc 담당자와 확정한다").
+
+**바뀐 것.**
+
+| 항목 | 본문(placeholder) | 확정 wire |
+|---|---|---|
+| 경로 | `POST {base}/v1/synthesize`, `clientId` 바디 | `POST {base}/api/v1/tts/delivery/clients/{client_id}/utterances` — client id는 **경로**(percent-encoding) |
+| 인증 | `X-RQC-Internal-Token` | `Authorization: Bearer <RQC_TTS_INTERNAL_TOKEN>` (= voice-service `API_TOKEN`) |
+| 바디 | `clientId, text, idempotencyKey, runId, turnNo, seq` | `text, character_id, user_id, idempotency_key` (snake_case) |
+| 성우 | 안 보냄("characterId 전달은 비목표") | **`character_id`(run의 캐릭터) + `user_id`(run 소유자) 전송** — voice-service가 캐릭터 매핑·사용자 오버라이드로 성우를 정한다. `set`/`profile_id`/emotion은 여전히 안 보냄 |
+| 상관관계 | `runId/turnNo/seq` 별도 필드 | **`idempotency_key` 안에만** — voice-service는 모르는 필드를 조용히 버리므로 별도 필드로 보내지 않는다 |
+| 응답 | 2xx 수락 | 202 수락(2xx 동일 취급), 본문 무시 |
+| 실패 | 비2xx 1회 실패 | 400(성우 매핑 없음 포함)·**404(그 client_id로 붙은 GW 없음)**·409(회선 큐 8 초과)·503 전부 1회 실패 → `audioRef: null`. voice-service 계약은 404/409에 outbox 재전송을 권하지만 chat-svc는 8/17 결정대로 재시도 없음 |
+
+**"characterId는 보내지 않는다" 결정의 번복.** 본문 비목표의 그 항목은 "tts-svc가
+client id만으로 채널과 성우를 안다"는 전제였는데, voice-service는 채널(client_id)과 성우
+(character_id/user_id 매핑)를 분리해 두었고 성우 인자 없이는 400이다. 그래서
+`VoiceChannel(client_id, character_id, user_id)`가 발화의 "어디로·누구로"를 한 값으로
+나른다 — 워커는 job 시작 시 `load_run` 1회로 채우고 문장 체인에 넘기며(`_voice_channel`),
+finalize는 `rec.character_id`/`rec.user_id`로 만든다. `GenerationJob` 행·스키마는 바꾸지
+않았다(채널 id만 job에 있고 캐릭터·사용자는 run의 것이다).
+
+**여전히 열려 있는 것(chat-svc 밖).**
+
+- voice-service는 `idempotency_key`를 GW 프레임에 통과만 시키고 자체 dedupe하지 않으며,
+  현재 streaming-gateway 저장소에는 voice-service WS에 붙는 코드(`attach`)가 없다 —
+  두 저장소가 아직 pull(GW 문서) vs push(voice-service 계약)로 갈려 있다. 재클레임 재발송의
+  dedupe 전제("실패와 fallback" 표)는 그쪽 통합이 끝나야 성립한다.
+- 캐릭터→성우 매핑(`PUT /characters/:character_id/voice`)은 voice-service 백오피스에서
+  chat-svc의 `characterId`(`han-seoyun`, `wang-dagyeong`)로 등록돼야 한다. 없으면 400 →
+  자막 폴백이며 chat-svc는 알리지 않는다.
+- `RQC_TTS_INTERNAL_TOKEN` 미설정 시 `RQC_INTERNAL_AUTH_TOKEN`으로 폴백하는 규칙은
+  그대로다 — voice-service의 `API_TOKEN`과 같은 값이 아니면 401이다. 배포 설정에서
+  `RQC_TTS_INTERNAL_TOKEN`을 명시하는 편이 안전하다.

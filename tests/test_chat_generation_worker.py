@@ -34,7 +34,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VideoResult
+from relationship_quest_chat.ports.turn_output import (
+    AudioResult,
+    TtsUtterance,
+    VideoResult,
+    VoiceChannel,
+)
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
 from tests.test_split_run_repository_contract import _created, _new_run
 from tests.test_split_serde import _start
@@ -445,6 +450,22 @@ def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
     assert types[-1] == "output_ready"
     assert types.count("audio") == 2
     assert types.count("video") == 1
+
+
+def test_worker_speaks_on_the_channel_as_the_run_character_for_the_run_user() -> None:
+    """tts-svc resolves the voice from character_id (+ user_id override); the job row
+    only carries the channel id, so the worker must hand the run identity along."""
+    repository = _repository_with_job()
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts, media=FakeMedia("video/1")
+    ).run_once()
+
+    assert {utterance.channel for utterance in tts.utterances} == {
+        VoiceChannel(client_id="client-test", character_id="han-seoyun", user_id="user_run_1")
+    }
+    assert [utterance.run_id for utterance in tts.utterances] == ["run_1", "run_1"]
 
 
 def test_worker_uses_static_preset_when_media_fails() -> None:
@@ -1190,7 +1211,7 @@ def test_worker_builds_utterances_with_channel_turn_and_seq() -> None:
         repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts, media=FakeMedia("video/1")
     ).run_once()
 
-    assert [(u.client_id, u.run_id, u.turn_ref, u.seq) for u in tts.utterances] == [
+    assert [(u.channel.client_id, u.run_id, u.turn_ref, u.seq) for u in tts.utterances] == [
         ("cl_ab12cd", "run_1", "1", 0),
         ("cl_ab12cd", "run_1", "1", 1),
     ]

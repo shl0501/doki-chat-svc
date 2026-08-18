@@ -7,7 +7,7 @@ import pytest
 
 from relationship_quest_chat.adapters.outbound.catalog import (
     OUTBOUND_INTERNAL_APIS,
-    TTS_SYNTHESIZE,
+    TTS_DELIVER_UTTERANCE,
 )
 from relationship_quest_chat.adapters.outbound.tts import (
     HttpTtsClient,
@@ -16,7 +16,7 @@ from relationship_quest_chat.adapters.outbound.tts import (
     tts_client_for,
 )
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.ports.turn_output import TtsUtterance
+from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
 
 
 class _Response:
@@ -33,9 +33,15 @@ class _Response:
         return None
 
 
-def _utterance(**overrides) -> TtsUtterance:
+def _channel(**overrides) -> VoiceChannel:
+    fields = dict(client_id="cl_ab12cd", character_id="han-seoyun", user_id="user_alice")
+    fields.update(overrides)
+    return VoiceChannel(**fields)
+
+
+def _utterance(channel: VoiceChannel | None = None, **overrides) -> TtsUtterance:
     fields = dict(
-        client_id="cl_ab12cd",
+        channel=channel or _channel(),
         run_id="run_01",
         turn_ref="3",
         seq=0,
@@ -46,24 +52,38 @@ def _utterance(**overrides) -> TtsUtterance:
     return TtsUtterance.build(**fields)
 
 
-def test_outbound_catalog_lists_tts_channel_dispatch_without_emotion() -> None:
-    assert TTS_SYNTHESIZE.service == "tts-svc"
-    assert TTS_SYNTHESIZE.method == "POST"
-    assert TTS_SYNTHESIZE.path == "/v1/synthesize"
-    assert TTS_SYNTHESIZE.request_fields == (
-        "clientId",
+def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> None:
+    """The wire is voice-service's `POST /tts/delivery/clients/:client_id/utterances`
+    (server/docs/contract/v1.md): client id in the path, snake_case body, voice chosen
+    by character_id (+ user_id override). No emotion, no set/profile."""
+    assert TTS_DELIVER_UTTERANCE.service == "tts-svc"
+    assert TTS_DELIVER_UTTERANCE.operation == "deliver_utterance"
+    assert TTS_DELIVER_UTTERANCE.method == "POST"
+    assert TTS_DELIVER_UTTERANCE.path == "/api/v1/tts/delivery/clients/{client_id}/utterances"
+    assert TTS_DELIVER_UTTERANCE.request_fields == (
         "text",
-        "idempotencyKey",
-        "runId",
-        "turnNo",
-        "seq",
+        "character_id",
+        "user_id",
+        "idempotency_key",
     )
-    assert TTS_SYNTHESIZE.response_fields == ()
-    assert TTS_SYNTHESIZE in OUTBOUND_INTERNAL_APIS
-    assert "emotion" not in TTS_SYNTHESIZE.request_fields
+    assert TTS_DELIVER_UTTERANCE.response_fields == ()
+    assert TTS_DELIVER_UTTERANCE in OUTBOUND_INTERNAL_APIS
+    for absent in ("emotion", "set", "profile_id", "clientId", "runId", "turnNo", "seq"):
+        assert absent not in TTS_DELIVER_UTTERANCE.request_fields
 
 
-def test_http_tts_posts_the_utterance_and_treats_2xx_as_accepted() -> None:
+def test_outbound_route_percent_encodes_path_parameters() -> None:
+    assert (
+        TTS_DELIVER_UTTERANCE.route(client_id="cl_ab12cd")
+        == "/api/v1/tts/delivery/clients/cl_ab12cd/utterances"
+    )
+    assert (
+        TTS_DELIVER_UTTERANCE.route(client_id="user 7/#x")
+        == "/api/v1/tts/delivery/clients/user%207%2F%23x/utterances"
+    )
+
+
+def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_accepted() -> None:
     seen: dict[str, object] = {}
 
     def opener(request, timeout):
@@ -71,12 +91,14 @@ def test_http_tts_posts_the_utterance_and_treats_2xx_as_accepted() -> None:
         seen["method"] = request.get_method()
         seen["body"] = json.loads(request.data)
         seen["timeout"] = timeout
-        seen["token"] = request.get_header("X-rqc-internal-token")
-        return _Response({})  # tts-svc body is ignored
+        seen["authorization"] = request.get_header("Authorization")
+        seen["legacy_header"] = request.get_header("X-rqc-internal-token")
+        seen["content_type"] = request.get_header("Content-type")
+        return _Response({"utterance_id": "u_1", "client_id": "cl_ab12cd"})  # 202 body ignored
 
     client = HttpTtsClient(
-        base_url="http://tts-svc:8080/",
-        internal_token="svc-secret",
+        base_url="http://tts-svc:8787/",
+        api_token="svc-secret",
         timeout_seconds=7.5,
         opener=opener,
     )
@@ -85,34 +107,77 @@ def test_http_tts_posts_the_utterance_and_treats_2xx_as_accepted() -> None:
 
     assert result.audio_ref == f"tts:{utterance.idempotency_key}"
     assert seen == {
-        "url": "http://tts-svc:8080/v1/synthesize",
+        "url": "http://tts-svc:8787/api/v1/tts/delivery/clients/cl_ab12cd/utterances",
         "method": "POST",
         "body": {
-            "clientId": "cl_ab12cd",
             "text": "반가워요.",
-            "idempotencyKey": utterance.idempotency_key,
-            "runId": "run_01",
-            "turnNo": 3,
-            "seq": 0,
+            "character_id": "han-seoyun",
+            "user_id": "user_alice",
+            "idempotency_key": utterance.idempotency_key,
         },
         "timeout": 7.5,
-        "token": "svc-secret",
+        "authorization": "Bearer svc-secret",
+        "legacy_header": None,
+        "content_type": "application/json",
     }
 
 
-def test_http_tts_sends_final_turn_ref_as_the_string_final() -> None:
+def test_http_tts_sends_no_authorization_header_without_a_token() -> None:
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["authorization"] = request.get_header("Authorization")
+        return _Response({})
+
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(_utterance())
+    assert seen["authorization"] is None
+
+
+def test_http_tts_percent_encodes_the_client_id_in_the_path() -> None:
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["url"] = request.full_url
+        return _Response({})
+
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
+        _utterance(_channel(client_id="user 7/#x"))
+    )
+    assert (
+        seen["url"] == "http://tts-svc:8787/api/v1/tts/delivery/clients/user%207%2F%23x/utterances"
+    )
+
+
+def test_http_tts_sends_a_null_user_id_when_the_channel_has_none() -> None:
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["body"] = json.loads(request.data)
+        return _Response({})
+
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
+        _utterance(_channel(user_id=None))
+    )
+    assert seen["body"]["user_id"] is None
+    assert seen["body"]["character_id"] == "han-seoyun"
+
+
+def test_http_tts_keeps_run_turn_and_seq_only_inside_the_idempotency_key() -> None:
+    """voice-service ignores unknown fields, so correlation lives in the key it echoes
+    back on the gateway frame — not in extra body fields it would silently drop."""
     seen: dict[str, object] = {}
 
     def opener(request, timeout):
         seen["body"] = json.loads(request.data)
         return _Response(None)
 
-    HttpTtsClient(base_url="http://tts-svc:8080", opener=opener).speak(
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
         _utterance(turn_ref="final", seq=1, segment_id="final-1")
     )
 
-    assert seen["body"]["turnNo"] == "final"
-    assert seen["body"]["seq"] == 1
+    body = seen["body"]
+    assert set(body) == {"text", "character_id", "user_id", "idempotency_key"}
+    assert body["idempotency_key"].startswith("rqc:run_01:final:1:")
 
 
 def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
@@ -120,7 +185,16 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
         raise HTTPError(request.full_url, 503, "busy", hdrs=None, fp=None)
 
     with pytest.raises(TtsHttpError, match="503"):
-        HttpTtsClient(base_url="http://tts-svc:8080", opener=rejecting).speak(_utterance())
+        HttpTtsClient(base_url="http://tts-svc:8787", opener=rejecting).speak(_utterance())
+
+    for status in (400, 404, 409):
+        # 400 bad request · 404 no gateway attached for that client_id · 409 channel
+        # queue full (8): all are one failed attempt → caption fallback, no retry here.
+        def rejecting_with(request, timeout, status=status):
+            raise HTTPError(request.full_url, status, "rejected", hdrs=None, fp=None)
+
+        with pytest.raises(TtsHttpError, match=str(status)):
+            HttpTtsClient(base_url="http://tts-svc:8787", opener=rejecting_with).speak(_utterance())
 
     def unreachable(request, timeout):
         from urllib.error import URLError
@@ -128,7 +202,7 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
         raise URLError("connection refused")
 
     with pytest.raises(TtsHttpError, match="unreachable"):
-        HttpTtsClient(base_url="http://tts-svc:8080", opener=unreachable).speak(_utterance())
+        HttpTtsClient(base_url="http://tts-svc:8787", opener=unreachable).speak(_utterance())
 
 
 def test_http_tts_refuses_an_empty_sentence_without_calling_out() -> None:
@@ -140,14 +214,14 @@ def test_http_tts_refuses_an_empty_sentence_without_calling_out() -> None:
         return _Response({})
 
     with pytest.raises(TtsHttpError, match="empty"):
-        HttpTtsClient(base_url="http://tts-svc:8080", opener=opener).speak(_utterance(text="   "))
+        HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(_utterance(text="   "))
     assert calls == 0
 
 
 def test_factory_uses_local_stub_until_a_base_url_is_set() -> None:
     assert isinstance(tts_client_for(base_url=None), LocalTtsClient)
     assert isinstance(
-        tts_client_for(base_url="http://tts-svc:8080"),
+        tts_client_for(base_url="http://tts-svc:8787"),
         HttpTtsClient,
     )
     utterance = _utterance()
@@ -174,12 +248,15 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
         / "deployment"
         / "chat-svc-outbound-internal-api.md"
     ).read_text(encoding="utf-8")
-    assert TTS_SYNTHESIZE.path in text
-    for field in TTS_SYNTHESIZE.request_fields:
+    assert TTS_DELIVER_UTTERANCE.path in text
+    for field in TTS_DELIVER_UTTERANCE.request_fields:
         assert f'"{field}"' in text
+    assert "/v1/synthesize" not in text
+    assert "Authorization: Bearer" in text
     assert "audioUrl" not in text
     assert "emotion" in text and "not sent" in text
-    assert "idempotencyKey" in text and "2xx" in text
+    assert "idempotency_key" in text and "2xx" in text
+    assert "404" in text and "409" in text
 
 
 def test_internal_alias_package_is_gone() -> None:

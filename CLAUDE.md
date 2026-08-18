@@ -36,7 +36,20 @@
     barrier 뒤 terminal blocker가 있으면 FAIL, 그 외에는 `HOLD_NO_USER_PROPOSAL`이다.
 12. PASS가 확정되면 `ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`로 즉시
     전이하고 자유 대화를 이어가지 않는다.
-13. 영상, UI, 다중 챕터, 기억, encounter는 아직 구현하지 않는다. PostgreSQL 영속화는 2026-08-12에
+13. 영상, UI, 다중 챕터, encounter는 아직 구현하지 않는다. "기억"은 둘로 나뉜다 — PRD §7.4의
+    명시적 memory 객체(FR-9, `CHARACTER_DETAIL_ACKNOWLEDGED` 등)는 미구현이지만, **선행 챕터
+    전사 carryover는 구현·서빙 중**이다(`successful-chapter-transcript-v1`, 설계 정본
+    `docs/superpowers/specs/2026-08-09-poc-live-play-r5-carryover-design.md`). PASS run의
+    user/character 발화 쌍(최종 제안·최종 대사 포함)을 `ChapterDialogueArchive`로 투영하고,
+    다음 챕터 run이 `carryover_from_run_id` 계보로 이어받으면 dialogue·assessor·final 세
+    프롬프트 모두에 `PAST_CHAPTER_START/END` 블록으로 원문이 통째로 들어간다(요약·길이 제한
+    없음). 세션 커맨드(`POST /v1/me/characters/{c}/chapters/{ch}/session`)는
+    `carryoverFromRunId` 없이도 진행 중 playthrough의 직전 PASS run을 자동 predecessor로
+    저장하므로 워커·재기동에서도 유지된다. 유일한 예외는 레거시 `POST /v1/runs`를
+    `carryoverFromRunId` 없이 부르는 경우 — 생성 시점엔 archive를 채우지만
+    `carryover_from_run_id=NULL`로 저장돼 생성 워커·assessment 워커·재기동 rehydration에서
+    빈 튜플이 되고 `no-carryover-evaluation-v1`로 조용히 강등된다(2026-08-17 실증, 사용자
+    결정으로 현 상태 유지). PostgreSQL 영속화는 2026-08-12에
     POC API 경로로 구현됐다 — `RQC_DATABASE_URL`이 있으면 run·전사·장부·정산이 DB에 남아
     재기동을 넘기고, 없으면 기존 in-memory 그대로다(§8 P3).
 14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
@@ -315,6 +328,19 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/adapters/http/service.py`
   - `RunStore`가 포트를 소비한다 — 재기동 생존, X-User-Id 소유(존재 은닉 404),
     clientMessageId 멱등, enqueue 모드의 final·beat assessment barrier
+- `src/relationship_quest_chat/adapters/outbound/tts.py`,
+  `src/relationship_quest_chat/application/voice_dispatch.py`
+  - tts-svc **음성 채널 발송**(2026-08-17, wire 확정 2026-08-18): tts-svc의 실체는
+    `~/projects/voice-service`(fish-audio-server, 8787)이고 `streaming-gateway`는 chat-svc와
+    직접 인터페이스가 없다. 앱이 `POST /messages`/`/finalize`에 실은 `ttsClientId`를 경로에
+    넣어 `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
+    (`Authorization: Bearer` = voice-service `API_TOKEN`, 바디 `text`·`character_id`·
+    `user_id`·`idempotency_key`, 202 수락)로 문장을 순서대로 보낸다. 성우 선택은
+    voice-service 몫(`character_id` 매핑 + `user_id` 오버라이드)이라 `VoiceChannel`이 run의
+    character/user를 함께 나른다 — 워커는 job 시작 시 `load_run` 1회로 채운다. `audioRef`는
+    `tts:<idempotencyKey>` 수락 표시(URL 아님)거나 `null`(자막 폴백 — 400/404 미접속
+    GW/409 큐 초과/장애 전부). GW·outbox·`cue_played`는 chat-svc 범위 밖. 정본은
+    `docs/superpowers/specs/2026-08-17-tts-voice-channel-dispatch-design.md`(§"2026-08-18 wire 확정")
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
   - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사
     import용으로 디스크에만 남는다. 새 챕터를 여기에 추가하지 않는다
@@ -732,6 +758,10 @@ eval tests는 서빙을 import해도 된다. 정본은
     남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
     `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
     (바이트코드만 남은 디렉터리)로 정리한다.
+22. **채널 TTS는 스트림 중 문장 닫힘 즉시 발송한다(사용자 결정, 2026-08-17).** writer
+    guard/repair(~3%)로 버려진 프리픽스는 취소되지 않고 그대로 재생된다 — 수용한 결함이며
+    tts-svc 취소 API가 생기면 `_abandon_attempt`에서 닫는다. `audio` 이벤트는 "수락"이지
+    "재생됨"이 아니고, chat-svc는 유실 발화를 재전송하지 않는다.
 
 ## 10. 작업 규칙
 

@@ -354,8 +354,9 @@ reuse it for every retry of the same turn. Missing, null, or blank values are HT
 LLM, TTS, or media output and never returns dialogue.
 
 `ttsClientId` is optional: the app's voice-channel id on the streaming gateway, 1–128 characters after trim.
-chat-svc does not interpret it; the generation worker forwards it to tts-svc as `clientId` and speaks each
-committed sentence on that channel in order. A blank string is `422` (same rule as `clientMessageId`); omit the
+chat-svc does not interpret it; the generation worker forwards it to tts-svc (voice-service) as the
+`{client_id}` path segment of its utterance-delivery route and speaks each committed sentence on that
+channel in order. A blank string is `422` (same rule as `clientMessageId`); omit the
 field or send `null` for a caption-only turn (every `audioRef` is then `null`). A retry of the same
 `clientMessageId` keeps the first accepted `ttsClientId` and ignores a different value.
 

@@ -31,6 +31,7 @@ from relationship_quest_chat.ports.turn_output import (
     TextGenerator,
     TtsClient,
     TtsUtterance,
+    VoiceChannel,
 )
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
@@ -171,7 +172,10 @@ class GenerationWorker:
         heartbeat = asyncio.create_task(self._lease_heartbeat(job, repo_lock))
         try:
             try:
-                job = await self._generate_and_commit(job, segments, tts_tasks, repo_lock)
+                channel = await self._voice_channel(job, repo_lock)
+                job = await self._generate_and_commit(
+                    job, segments, tts_tasks, repo_lock, channel=channel
+                )
             except ChapterRepositoryError:
                 LOGGER.warning("stale generation claim ignored for %s", job.job_id, exc_info=True)
                 return
@@ -231,15 +235,37 @@ class GenerationWorker:
         except asyncio.CancelledError:
             raise
 
+    async def _voice_channel(
+        self, job: GenerationJob, repo_lock: threading.Lock
+    ) -> VoiceChannel | None:
+        """Who speaks to whom for this job, or None when the app opened no channel.
+
+        The job row carries only the app's channel id; tts-svc chooses the voice from
+        the run's character (+ user override), so the run identity is read once here
+        and handed down the sentence chain rather than re-read per sentence.
+        """
+        if job.tts_client_id is None:
+            return None
+        persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
+        return VoiceChannel(
+            client_id=job.tts_client_id,
+            character_id=persisted.character_id,
+            user_id=persisted.user_id,
+        )
+
     async def _generate_and_commit(
         self,
         job: GenerationJob,
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
         repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
     ) -> GenerationJob:
         if job.committed_turn_no is None:
-            produced = await self._generate_text(job, segments, tts_tasks, repo_lock)
+            produced = await self._generate_text(
+                job, segments, tts_tasks, repo_lock, channel=channel
+            )
             snapshot = produced.snapshot
             persist_before = produced.persist_before
             state_version = produced.state_version
@@ -266,7 +292,9 @@ class GenerationWorker:
             )
         else:
             for segment in self._normalize_segments(job.committed_segments):
-                await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+                await self._accept_sentence(
+                    job, segment, segments, tts_tasks, repo_lock, channel=channel
+                )
         await self._emit_sentence_events(job, segments, repo_lock)
         return job
 
@@ -276,6 +304,8 @@ class GenerationWorker:
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
         repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
     ) -> _GeneratedAttempt:
         loop = asyncio.get_running_loop()
         for retry in range(self._max_attempts):
@@ -287,7 +317,9 @@ class GenerationWorker:
                 async def schedule() -> None:
                     pending.append(
                         asyncio.create_task(
-                            self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+                            self._accept_sentence(
+                                job, segment, segments, tts_tasks, repo_lock, channel=channel
+                            )
                         )
                     )
 
@@ -320,7 +352,9 @@ class GenerationWorker:
                     if segments:
                         await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                     for segment in normalized:
-                        await self._accept_sentence(job, segment, segments, tts_tasks, repo_lock)
+                        await self._accept_sentence(
+                            job, segment, segments, tts_tasks, repo_lock, channel=channel
+                        )
                 if not segments or any(not segment.text.strip() for segment in segments):
                     raise ValueError("text generator returned no usable dialogue segments")
                 if not attempt.dialogue:
@@ -456,6 +490,8 @@ class GenerationWorker:
         segments: list[TextSegment],
         tts_tasks: dict[int, asyncio.Task[str | None]],
         repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
     ) -> None:
         text = segment.text.strip()
         if not text:
@@ -467,7 +503,7 @@ class GenerationWorker:
         segments.append(accepted)
         previous = tts_tasks.get(seq - 1)
         tts_tasks[seq] = asyncio.create_task(
-            self._speak_in_order(job, accepted, seq, previous, repo_lock)
+            self._speak_in_order(job, accepted, seq, previous, repo_lock, channel=channel)
         )
 
     async def _speak_in_order(
@@ -477,6 +513,8 @@ class GenerationWorker:
         seq: int,
         previous: asyncio.Task[str | None] | None,
         repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
     ) -> str | None:
         """Voice-channel playback order is request arrival order, so seq n is
         sent only after seq n-1 settled (accepted or gave up). No channel → no call.
@@ -488,11 +526,13 @@ class GenerationWorker:
         with the repair-prefix-plays defect (see spec's "수용한 결함" section); to be
         closed together with a tts-svc cancel API.
         """
-        if job.tts_client_id is None:
+        if channel is None:
             return None
         if previous is not None:
             await asyncio.wait({previous})
-        return await asyncio.to_thread(self._speak_or_fallback, job, segment, seq, repo_lock)
+        return await asyncio.to_thread(
+            self._speak_or_fallback, job, segment, seq, repo_lock, channel
+        )
 
     async def _repo(self, repo_lock: threading.Lock, operation: Callable, *args, **kwargs):
         """One in-flight repository call per job so the K+2 pool formula holds."""
@@ -514,6 +554,7 @@ class GenerationWorker:
         segment: TextSegment,
         seq: int,
         repo_lock: threading.Lock,
+        channel: VoiceChannel,
     ) -> str | None:
         """Dispatch one sentence to the voice channel. **One attempt, no retry.**
 
@@ -528,9 +569,8 @@ class GenerationWorker:
         The lease is renewed once, as `_retry` did, so a slow dispatch cannot let the
         claim expire underneath the job.
         """
-        assert job.tts_client_id is not None
         utterance = TtsUtterance.build(
-            client_id=job.tts_client_id,
+            channel=channel,
             run_id=job.run_id,
             turn_ref=str(job.turn_no),
             seq=seq,

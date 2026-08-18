@@ -188,7 +188,7 @@ def _build_default_store() -> RunStore:
         include_debug=settings.environment != "production",
         tts=tts_client_for(
             base_url=settings.tts_base_url,
-            internal_token=settings.tts_internal_token or settings.internal_auth_token,
+            api_token=settings.tts_internal_token or settings.internal_auth_token,
             timeout_seconds=settings.tts_timeout_seconds,
         ),
     )

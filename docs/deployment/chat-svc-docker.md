@@ -57,11 +57,13 @@ relationship-quest-content verify
 (`application/voice_dispatch.py`). `compose.yaml`은 세 값을 공용 `x-runtime-environment`
 anchor에 둔다.
 
-- `RQC_TTS_BASE_URL`: tts-svc origin. **없으면** API와 generation-worker 모두 in-process
+- `RQC_TTS_BASE_URL`: tts-svc(voice-service, fish-audio-server) origin — `/api/v1` 없이 host까지만
+  (예 `http://voice-service:8787`). **없으면** API와 generation-worker 모두 in-process
   stub으로 떨어져 tts-svc로 나가는 요청이 없다 — 사용자에게 도달하는 오디오가 없는데도
   SSE `audio.audioRef`는 stub이 만든 `tts:<idempotencyKey>` 표시를 그대로 실어 보낸다
   (수락처럼 보이므로 production에서 비워 두면 안 된다). API는 기동 시 경고 한 줄을 남긴다
-- `RQC_TTS_INTERNAL_TOKEN`: tts-svc service token. 없으면 `RQC_INTERNAL_AUTH_TOKEN`로 폴백
+- `RQC_TTS_INTERNAL_TOKEN`: voice-service `API_TOKEN` 값. `Authorization: Bearer`로 나간다.
+  없으면 `RQC_INTERNAL_AUTH_TOKEN`로 폴백(같은 값이 아니면 401 → 자막 폴백)
 - `RQC_TTS_TIMEOUT_SECONDS`: 문장당 timeout, 기본 `10`
 - `RQC_VOD_*`는 generation-worker 전용이다
 

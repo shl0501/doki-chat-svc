@@ -13,15 +13,16 @@ line committed by `POST /finalize` (best-effort, in the synchronous request —
 ## Trust boundary
 
 ```text
-chat-generation-worker  →  POST {RQC_TTS_BASE_URL}/v1/synthesize
-chat-api (POST /finalize)  →  POST {RQC_TTS_BASE_URL}/v1/synthesize
+chat-generation-worker  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
+chat-api (POST /finalize)  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
 chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 ```
 
 - Same VPC, another container, or another instance are all this contract.
 - Do not put these routes on the Platform public API.
-- Optional header: `X-RQC-Internal-Token` from `RQC_TTS_INTERNAL_TOKEN`, falling
-  back to `RQC_INTERNAL_AUTH_TOKEN`.
+- tts-svc auth: `Authorization: Bearer <token>` — the value of
+  `RQC_TTS_INTERNAL_TOKEN` (falling back to `RQC_INTERNAL_AUTH_TOKEN`), which must
+  equal voice-service's `API_TOKEN`. vod-svc keeps `X-RQC-Internal-Token`.
 - `RQC_TTS_BASE_URL` / `RQC_VOD_BASE_URL` unset → in-process local stubs.
   No outbound call.
 
@@ -29,59 +30,83 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | synthesize | POST | `/v1/synthesize` | `{ "clientId", "text", "idempotencyKey", "runId", "turnNo", "seq" }` | any 2xx (body ignored) | yes |
+| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "character_id", "user_id", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 
-## `POST /v1/synthesize`
+## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
+
+**tts-svc is voice-service** (`fish-audio-server`, port 8787). This route is its
+`POST /tts/delivery/clients/:client_id/utterances` — the contract of record is
+`voice-service/server/docs/contract/v1.md`; this section restates only what
+chat-svc sends and expects. chat-svc does **not** talk to the streaming gateway:
+the gateway attaches to voice-service (`WS /api/v1/tts/delivery/gateway`) under the
+same `client_id`, and voice-service pushes the audio down that line.
 
 One finished spoken sentence for the app's **voice channel**. The app opens that
 channel on the streaming gateway and passes its identifier to chat-svc as
-`ttsClientId` on `POST /messages` / `POST /finalize`; chat-svc forwards it as
-`clientId` without interpreting it. chat-svc splits streamed dialogue at
-`. ! ? … ~` / newline (fragments under 4 characters merge into the next
-sentence) and calls this **once per closed sentence, in sentence order** —
-sentence `seq` n is sent only after n-1 was accepted or gave up. emotion and
-characterId are not sent.
+`ttsClientId` on `POST /messages` / `POST /finalize`; chat-svc forwards it as the
+`{client_id}` **path segment** (percent-encoded) without interpreting it. chat-svc
+splits streamed dialogue at `. ! ? … ~` / newline (fragments under 4 characters
+merge into the next sentence) and calls this **once per closed sentence, in
+sentence order** — sentence `seq` n is sent only after n-1 was accepted or gave up.
 
-```json
+```http
+POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/cl_ab12cd/utterances
+Authorization: Bearer <RQC_TTS_INTERNAL_TOKEN>
+Content-Type: application/json
+
 {
-  "clientId": "cl_ab12cd",
   "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요.",
-  "idempotencyKey": "rqc:run_01:3:0:ab12cd34ef56",
-  "runId": "run_01",
-  "turnNo": 3,
-  "seq": 0
+  "character_id": "han-seoyun",
+  "user_id": "user_alice",
+  "idempotency_key": "rqc:run_01:3:0:ab12cd34ef56"
 }
 ```
 
-- Response: **any 2xx = accepted.** chat-svc drains and ignores the body. No
-  audio URL comes back; audio reaches the app through the gateway, and the file
-  tts-svc keeps (S3) is tts-svc's own concern.
-- `idempotencyKey` = `rqc:{runId}:{turnNo|final}:{seq}:{sha256(text)[:12]}`.
+- **Voice selection is voice-service's.** `character_id` is the run's character
+  (`chapter_runs.character_id`); voice-service maps it to a voice actor
+  (`PUT /characters/:character_id/voice`), with `user_id` (`chapter_runs.user_id`,
+  the `X-User-Id` owner) allowing a per-user override
+  (`PUT /users/:user_id/characters/:character_id/voice`). chat-svc sends **no**
+  `set`, `profile_id`, or emotion — the neutral profile of the resolved set is
+  voice-service's default and emotion is **not sent** (unchanged decision). A
+  character with no voice mapping is a **400** from voice-service, i.e. caption
+  fallback until the mapping is registered.
+- Response: **`202` = accepted** (chat-svc treats any 2xx the same). The body
+  (`utterance_id`, `session_id`, `asset_id`, …) is drained and ignored. No audio URL
+  comes back; audio reaches the app through the gateway, and the file voice-service
+  keeps (S3) is its own concern.
+- `idempotency_key` = `rqc:{runId}:{turnNo|final}:{seq}:{sha256(text)[:12]}`.
   This path is at-least-once (worker crash → reclaim → same sentence resent), so
-  tts-svc / the gateway must dedupe on this key — forward it as the gateway cue's
-  `idempotency_key`. The content hash keeps a repaired sentence at the same `seq`
-  from being mistaken for a duplicate.
-- `runId` / `turnNo` / `seq` are correlation only (logs, S3 key naming). `turnNo`
-  is an integer for ordinary turns and the string `"final"` for the chapter's
-  last line.
-- Failures (timeout, non-2xx) stay inside the caller. The turn still commits;
-  that sentence's SSE `audio.audioRef` is `null` (caption-only fallback). On
-  acceptance `audioRef` is the opaque `tts:<idempotencyKey>` marker — not a URL.
+  the receiving side must dedupe on this key — voice-service echoes it verbatim on
+  the gateway `utterance-start` frame. The content hash keeps a repaired sentence at
+  the same `seq` from being mistaken for a duplicate. **run / turn / seq travel only
+  inside this key** — voice-service drops unknown body fields silently, so they are
+  not sent as separate fields. `turnNo` is an integer for ordinary turns and the
+  string `final` for the chapter's last line.
+- Failure codes voice-service defines and what chat-svc does with each: `400`
+  (bad text / no voice for that character / value out of range), `404` (**no
+  gateway attached for that `client_id`** — the app's channel is not open),
+  `409` (that line's utterance queue is full, cap 8), `503` (no Fish key). All of
+  them, plus timeout and connection failure, are **one failed attempt**: the turn
+  still commits and that sentence's SSE `audio.audioRef` is `null` (caption-only
+  fallback). On acceptance `audioRef` is the opaque `tts:<idempotency_key>` marker
+  — not a URL.
 - **Neither caller retries a dispatch: one attempt per sentence.** A voice cue is
   worthless once the caption is already on screen, and the worker's chain is serial,
   so retrying would multiply one hung request by the sentence count and hold back
-  every later sentence. Failure goes straight to `null` and the next sentence is
-  sent. Do not read a resend as a retry — a resend only happens after a worker crash
-  and reclaim, and it carries the same `idempotencyKey`.
+  every later sentence. voice-service's contract suggests an outbox for `404`/`409`;
+  chat-svc deliberately has none. Do not read a resend as a retry — a resend only
+  happens after a worker crash and reclaim, and it carries the same
+  `idempotency_key`.
 - If the request carried no `ttsClientId`, chat-svc makes no call and every
   `audioRef` for that turn is `null`.
 
-**`clientId` is a bearer-like capability.** chat-svc forwards it verbatim from the
+**`client_id` is a bearer-like capability.** chat-svc forwards it verbatim from the
 app's `ttsClientId` and holds no user→channel mapping, so it cannot check that the
 caller owns the channel it names. Anyone who learns another user's channel id and
 holds a valid chat session can make character speech play into that user's session.
-Binding a channel to the authenticated user is **tts-svc / streaming-gateway's**
+Binding a channel to the authenticated user is **voice-service / streaming-gateway's**
 responsibility — they issue the id and know the connection behind it. Until that
 check exists, treat the id as a secret: do not log it, do not put it in traces or
 error bodies, and do not expose it to any user but its owner.
@@ -114,8 +139,8 @@ lightweight analysis and clip/video choice.
 
 | Name | Required | Meaning |
 |---|---|---|
-| `RQC_TTS_BASE_URL` | no | tts-svc origin, e.g. `http://tts-svc:8080` or `https://tts.internal` |
-| `RQC_TTS_INTERNAL_TOKEN` | no | Service token. Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
+| `RQC_TTS_BASE_URL` | no | voice-service origin **without** `/api/v1`, e.g. `http://voice-service:8787` |
+| `RQC_TTS_INTERNAL_TOKEN` | no | voice-service `API_TOKEN`, sent as `Authorization: Bearer`. Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
 | `RQC_TTS_TIMEOUT_SECONDS` | no | Per-sentence timeout. Default `10` |
 | `RQC_VOD_BASE_URL` | no | vod-svc origin |
 | `RQC_VOD_INTERNAL_TOKEN` | no | Falls back to `RQC_INTERNAL_AUTH_TOKEN` |

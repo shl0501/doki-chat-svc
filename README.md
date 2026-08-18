@@ -196,7 +196,7 @@ canary 한 줄: 같은 digest로 migrate → publish → `/ready` → 왕다경
 generation-worker가 호출하는 포트(`src/relationship_quest_chat/ports/turn_output.py`):
 
 ```text
-TtsClient.synthesize(segment_id, text) -> audio_ref
+TtsClient.speak(TtsUtterance{channel: VoiceChannel(client_id, character_id, user_id), run_id, turn_ref, seq, text, idempotency_key}) -> audio_ref
 MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 ```
 
@@ -207,7 +207,10 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   문장 수만큼 곱한다. 텍스트·media 호출은 재시도한다.
 - outbound 계약은 `adapters/outbound/catalog.py`와
   `docs/deployment/chat-svc-outbound-internal-api.md`다.
-  `RQC_TTS_BASE_URL`이 있으면 문장 `text`만 `POST /v1/synthesize`.
+  `RQC_TTS_BASE_URL`이 있으면 voice-service(fish-audio-server 8787)의
+  `POST /api/v1/tts/delivery/clients/{client_id}/utterances`로 문장 `text` +
+  `character_id`/`user_id`(성우는 voice-service가 고른다) + `idempotency_key`를
+  Bearer 인증으로 보내고 202를 수락으로 본다. chat-svc는 게이트웨이를 직접 부르지 않는다.
   `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
   `POST /v1/render`. URL이 없으면 각각 local stub.
 - HTTP 공개 API·정산·assessor는 바꾸지 않는다.

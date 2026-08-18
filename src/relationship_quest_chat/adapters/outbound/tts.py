@@ -1,9 +1,10 @@
 """TTS adapters: local stub or outbound HTTP using the internal catalog.
 
-tts-svc no longer returns an audio URL. It accepts one sentence for the app's
-voice channel (identified by `clientId`) and streams it through the gateway;
-chat-svc only learns "accepted" (any 2xx). The returned `audio_ref` is the
-opaque `tts:<idempotencyKey>` marker the SSE `audio` event carries.
+tts-svc (voice-service, `server/docs/contract/v1.md`) does not return audio. It
+accepts one sentence for the app's voice channel — the gateway line attached
+under `client_id` — and streams it there; chat-svc only learns "accepted"
+(202 / any 2xx). The returned `audio_ref` is the opaque `tts:<idempotencyKey>`
+marker the SSE `audio` event carries.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from relationship_quest_chat.adapters.outbound.catalog import TTS_SYNTHESIZE
+from relationship_quest_chat.adapters.outbound.catalog import TTS_DELIVER_UTTERANCE
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsClient, TtsUtterance
 
 
@@ -24,10 +25,6 @@ def _accepted(utterance: TtsUtterance) -> AudioResult:
     return AudioResult(f"tts:{utterance.idempotency_key}")
 
 
-def _turn_no_field(turn_ref: str) -> int | str:
-    return int(turn_ref) if turn_ref.isdigit() else turn_ref
-
-
 class LocalTtsClient:
     """In-process stand-in. Used when `RQC_TTS_BASE_URL` is unset."""
 
@@ -36,18 +33,24 @@ class LocalTtsClient:
 
 
 class HttpTtsClient:
-    """POST one sentence for the app's voice channel. No emotion, no character id."""
+    """POST one sentence for the app's voice channel.
+
+    Bearer token = voice-service `API_TOKEN`. The voice is chosen server-side from
+    `character_id` (+ optional `user_id` override); no set, profile, or emotion here.
+    run/turn/seq travel only inside `idempotency_key`, which tts-svc echoes on the
+    gateway frame — voice-service drops unknown body fields silently.
+    """
 
     def __init__(
         self,
         *,
         base_url: str,
-        internal_token: str | None = None,
+        api_token: str | None = None,
         timeout_seconds: float = 10.0,
         opener=urlopen,
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._internal_token = internal_token
+        self._api_token = api_token
         self._timeout_seconds = timeout_seconds
         self._opener = opener
 
@@ -55,30 +58,32 @@ class HttpTtsClient:
         spoken = utterance.text.strip()
         if not spoken:
             raise TtsHttpError("speak text must not be empty")
+        channel = utterance.channel
         payload = json.dumps(
             {
-                "clientId": utterance.client_id,
                 "text": spoken,
-                "idempotencyKey": utterance.idempotency_key,
-                "runId": utterance.run_id,
-                "turnNo": _turn_no_field(utterance.turn_ref),
-                "seq": utterance.seq,
+                "character_id": channel.character_id,
+                "user_id": channel.user_id,
+                "idempotency_key": utterance.idempotency_key,
             },
             ensure_ascii=False,
         ).encode()
         request = Request(
-            f"{self._base_url}{TTS_SYNTHESIZE.path}",
+            f"{self._base_url}{TTS_DELIVER_UTTERANCE.route(client_id=channel.client_id)}",
             data=payload,
-            method=TTS_SYNTHESIZE.method,
+            method=TTS_DELIVER_UTTERANCE.method,
         )
         request.add_header("Content-Type", "application/json")
         request.add_header("Accept", "application/json")
-        if self._internal_token:
-            request.add_header("X-RQC-Internal-Token", self._internal_token)
+        if self._api_token:
+            request.add_header("Authorization", f"Bearer {self._api_token}")
         try:
             with self._opener(request, timeout=self._timeout_seconds) as response:
                 response.read()  # drain; any 2xx is acceptance, body is not a contract
         except HTTPError as exc:
+            # 400 bad input · 404 no gateway attached for client_id · 409 line queue full.
+            # All one failed attempt for the caller (caption fallback); the code is kept
+            # for the log line only. The client id is a capability: never echo it.
             raise TtsHttpError(f"tts-svc speak failed with HTTP {exc.code}") from exc
         except URLError as exc:
             raise TtsHttpError("tts-svc speak is unreachable") from exc
@@ -88,13 +93,13 @@ class HttpTtsClient:
 def tts_client_for(
     *,
     base_url: str | None,
-    internal_token: str | None = None,
+    api_token: str | None = None,
     timeout_seconds: float = 10.0,
 ) -> TtsClient:
     if base_url:
         return HttpTtsClient(
             base_url=base_url,
-            internal_token=internal_token,
+            api_token=api_token,
             timeout_seconds=timeout_seconds,
         )
     return LocalTtsClient()

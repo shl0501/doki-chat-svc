@@ -32,7 +32,7 @@ from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptIn
 from relationship_quest_chat.domain.turn_output import GenerationStatus
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
-from relationship_quest_chat.ports.turn_output import TtsClient
+from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
 
 _ACTIVE_GENERATION_STATUSES = frozenset(
     {
@@ -415,7 +415,15 @@ class ChapterClose:
             # and a replayed clientActionId never reaches this line.
             speak_final_dialogue(
                 self._tts,
-                client_id=tts_client_id,
+                channel=(
+                    None
+                    if tts_client_id is None
+                    else VoiceChannel(
+                        client_id=tts_client_id,
+                        character_id=rec.character_id,
+                        user_id=rec.user_id,
+                    )
+                ),
                 run_id=rec.run_id,
                 dialogue=snap.final_character_dialogue,
             )
