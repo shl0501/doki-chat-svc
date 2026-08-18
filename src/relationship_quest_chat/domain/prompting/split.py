@@ -432,7 +432,7 @@ class SplitPromptCompiler:
                     persona=persona,
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
-                    beat_instructions={},
+                    beat_instructions=dict(self._bundle.beat_instructions),
                     allow_show_begins_fallback=self._bundle.frame_revision is None,
                 ),
             ),
