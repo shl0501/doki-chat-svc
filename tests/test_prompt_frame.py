@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from relationship_quest_chat.domain.prompting.frame import (
+    PromptFrameError,
+    parse_prompt_frame,
+    render_field,
+)
+
+DATA = Path(__file__).resolve().parents[1] / "data" / "prompt_frames"
+REVISION = "split-frame-r5-v1"
+
+
+def _payload() -> dict:
+    return json.loads((DATA / f"{REVISION}.json").read_text(encoding="utf-8"))
+
+
+def test_parses_the_authored_v1_frame() -> None:
+    frame = parse_prompt_frame(REVISION, _payload(), "digest")
+    assert frame.revision == REVISION
+    assert frame.source_digest == "digest"
+    assert frame.writer.author_frame.count("{character_name}") >= 3
+    assert frame.user_final_message.action_instruction_for("USER_CONFESS").startswith(
+        "{character_display_name}"
+    )
+    assert frame.user_final_message.default_activity_display_name == "뮤지컬"
+
+
+def test_file_name_must_match_revision() -> None:
+    with pytest.raises(PromptFrameError, match="promptFrameRevision"):
+        parse_prompt_frame("other", _payload(), "digest")
+
+
+def test_rejects_unknown_placeholder() -> None:
+    payload = _payload()
+    payload["writer"]["authorFrame"] += " {oops}"
+    with pytest.raises(PromptFrameError, match="writer.authorFrame.*oops"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_rejects_missing_required_placeholder() -> None:
+    payload = _payload()
+    payload["writer"]["partnerNameBlock"] = "[PARTNER_NAME]\n이름 없음"
+    with pytest.raises(PromptFrameError, match="user_display_name"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_rejects_stray_brace_in_plain_field() -> None:
+    payload = _payload()
+    payload["context"]["pastToCurrentRules"] += " {"
+    with pytest.raises(PromptFrameError, match="context.pastToCurrentRules"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_rejects_extra_and_missing_fields() -> None:
+    payload = _payload()
+    payload["writer"]["extra"] = "x"
+    with pytest.raises(PromptFrameError, match="writer fields differ"):
+        parse_prompt_frame(REVISION, payload, "digest")
+    payload = _payload()
+    del payload["repair"]
+    with pytest.raises(PromptFrameError, match="prompt_frame fields differ"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_action_instructions_must_cover_the_three_terminal_actions() -> None:
+    payload = _payload()
+    del payload["userFinalMessage"]["actionInstructions"]["USER_CONFESS"]
+    with pytest.raises(PromptFrameError, match="USER_CONFESS"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_render_field_substitutes_only_declared_names_and_keeps_braces_in_values() -> None:
+    assert render_field("A {x} B {y}", x="1", y="{keep}") == "A 1 B {keep}"
+    with pytest.raises(PromptFrameError, match="unresolved placeholder"):
+        render_field("A {x} {z}", x="1")
