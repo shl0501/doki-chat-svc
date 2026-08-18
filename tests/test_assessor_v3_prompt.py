@@ -11,7 +11,7 @@ from relationship_quest_chat.domain.prompting.split import (
     _reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_content, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,14 +23,19 @@ _V1_MATRIX_FIRST_LINE = (
 )
 
 
+_REASON_AXIS_MATRIX_INTRO = chapter_content(
+    "han-seoyun", "FIRST_MEETING_CAFE"
+).prompt_frame.assessment.reason_axis_matrix_intro
+
+
 def test_matrix_renders_v1_rule_set_byte_identically() -> None:
-    matrix = _reason_axis_matrix(RelationshipRuleSet.bootstrap())
+    matrix = _reason_axis_matrix(RelationshipRuleSet.bootstrap(), intro=_REASON_AXIS_MATRIX_INTRO)
     assert matrix.splitlines()[2] == _V1_MATRIX_FIRST_LINE
     assert "FLIRTATIOUS_TENSION" not in matrix
 
 
 def test_matrix_renders_v2_rule_set_with_new_codes() -> None:
-    matrix = _reason_axis_matrix(RelationshipRuleSet.v2())
+    matrix = _reason_axis_matrix(RelationshipRuleSet.v2(), intro=_REASON_AXIS_MATRIX_INTRO)
     assert "FLIRTATIOUS_TENSION" in matrix
     assert "DISENGAGED_RESPONSE" in matrix
 
