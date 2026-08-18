@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from relationship_quest_chat.application.chapter_generation import (
     _terminal_action_instruction,
@@ -15,6 +16,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
 )
 from relationship_quest_chat.domain.prompting import split
+from relationship_quest_chat.domain.prompting.bundles import FinalPromptDefinition
 from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame, render_field
 from relationship_quest_chat.domain.prompting.frames import (
     AUTHOR_ACCEPTANCE_V2,
@@ -58,12 +60,12 @@ def test_writer_blocks() -> None:
 
 
 def test_normal_turn_block() -> None:
-    expected = (
-        "[NORMAL_DIALOGUE_TURN]\n"
-        f"사용자의 방금 말에 직접 반응해 {CHARACTER_NAME}이 실제로 할 대사 한 턴만 "
-        "쓴다. 챕터 결과를 결론내거나 다음 약속을 먼저 제안하지 않는다."
+    mock_persona = SimpleNamespace(display_name=CHARACTER_NAME)
+    expected = split._dialogue_turn_block(
+        persona=mock_persona, beat_variant=None, todays_activity=None
     )
-    assert render_field(FRAME.writer.normal_turn_block, character_name=CHARACTER_NAME) == expected
+    rendered = render_field(FRAME.writer.normal_turn_block, character_name=CHARACTER_NAME)
+    assert rendered == expected
 
 
 def test_context_past_to_current_rules() -> None:
@@ -116,6 +118,28 @@ def test_final_output_contract() -> None:
         "CURRENT_CHAPTER_RELATIONSHIP_PROFILE의 speech_level을 지킨다."
     )
     assert rendered == expected
+
+
+def test_final_response_focus_template() -> None:
+    final_dialogue = FinalPromptDefinition(
+        prompt_version="test-final-v1",
+        response_schema_version="test-final-schema-v1",
+        model_config_revision="test-final-model-v1",
+        contract="[FINAL_SETTLEMENT_CONTRACT_BODY]",
+        response_focus="테스트 초점",
+        response_contexts=(),
+    )
+    bundle = SimpleNamespace(final_dialogue=final_dialogue)
+    prompt_input = SimpleNamespace(
+        outcome=SimpleNamespace(value="PASS"),
+        required_character_act=SimpleNamespace(value="ACCEPT_WITH_CONDITION"),
+        response_context="테스트 문맥",
+    )
+    actual = split._bundle_final_settlement_contract(prompt_input, bundle)
+    rendered = render_field(
+        FRAME.final_dialogue.response_focus_template, response_focus="테스트 초점"
+    )
+    assert rendered + "\n" in actual
 
 
 def test_repair_one_shot_output_repair() -> None:
