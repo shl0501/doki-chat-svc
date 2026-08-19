@@ -41,13 +41,6 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_MODEL_CONFIG_VERSION,
-    ASSESSOR_PROMPT_VERSION_V3,
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    DIALOGUE_MODEL_CONFIG_VERSION,
-    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
@@ -66,9 +59,6 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
     R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
@@ -156,6 +146,19 @@ from relationship_quest_eval.langfuse_gateway import (
     LangfuseEvaluationGateway,
 )
 from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    ASSESSOR_PROMPT_VERSION_V3,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    LegacySplitPromptCompiler,
+    compiler_for_bundle_legacy,
+)
 from relationship_quest_eval.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,
@@ -1116,25 +1119,13 @@ def _han_chapter_content(project_root: Path, chapter_id: str):
     return resolve_quest_chapter(source, quest_for_character(source, "han-seoyun"), chapter_id)
 
 
-def _split_compiler_for(project_root: Path, chapter_id: str, **kwargs) -> SplitPromptCompiler:
+def _split_compiler_for(
+    project_root: Path, chapter_id: str, **kwargs
+) -> LegacySplitPromptCompiler:
     content = _han_chapter_content(project_root, chapter_id)
-    bundle = content.prompt_bundle
-    writer_register = kwargs.get("writer_register", bundle.writer_register)
-    assessor_vocabulary = kwargs.get("assessor_vocabulary", bundle.assessor_vocabulary)
-    if (
-        writer_register != bundle.writer_register
-        or assessor_vocabulary != bundle.assessor_vocabulary
-    ):
-        bundle = replace(
-            bundle,
-            writer_register=writer_register,
-            assessor_vocabulary=assessor_vocabulary,
-        )
-    kwargs.setdefault("writer_register", bundle.writer_register)
-    kwargs.setdefault("assessor_vocabulary", bundle.assessor_vocabulary)
-    return SplitPromptCompiler(
-        bundle=bundle,
-        frame=content.prompt_frame,
+    return compiler_for_bundle_legacy(
+        content.prompt_bundle,
+        content.prompt_frame,
         chapter_definition=content.definition,
         **kwargs,
     )

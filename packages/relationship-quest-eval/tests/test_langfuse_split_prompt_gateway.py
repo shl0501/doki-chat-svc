@@ -4,12 +4,10 @@ from relationship_quest_chat.adapters.content.local_registries import LocalPerso
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_PROMPT_VERSION_V3,
-    AssessmentPromptInput,
-)
+from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
 from tests.content_contracts import chapter_assets, split_compiler
 
+from relationship_quest_eval.legacy.split_compiler import ASSESSOR_PROMPT_VERSION_V3
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     LANGFUSE_SPLIT_PROMPT_NAMES,
     LangfuseSplitPromptGateway,

@@ -372,30 +372,32 @@ def test_writer_register_flag_rejects_an_unknown_choice(capsys) -> None:
 
 
 # ---------------------------------------------------------------------------------
-# --execute wiring: the actual `_run_*_live` body must construct
-# `SplitPromptCompiler` with the SAME resolved value the dry-run summary displayed.
-# Spies on `_chapter_prompt_bindings`/`build_author_client`/`SplitPromptCompiler`
+# --execute wiring: the actual `_run_*_live` body must construct the compiler (via
+# `_split_compiler_for` -> `compiler_for_bundle_legacy`, Task 6 of the
+# legacy-prompting-extraction plan) with the SAME resolved value the dry-run summary
+# displayed. Spies on
+# `_chapter_prompt_bindings`/`build_author_client`/`compiler_for_bundle_legacy`
 # directly (mirroring test_assessor_vocabulary_cli.py's `_StopAfterBindings`
 # pattern) so this is fully offline — no real Langfuse or provider credentials.
 # ---------------------------------------------------------------------------------
 
 
 class _StopAfterCompilerConstruction(Exception):
-    """Raised by the `SplitPromptCompiler` spy right after capturing its kwargs.
-    `main()`'s except clause only names domain error types, so this propagates
-    straight to `pytest.raises` (same reasoning as `_StopAfterBindings` in
+    """Raised by the `compiler_for_bundle_legacy` spy right after capturing its
+    kwargs. `main()`'s except clause only names domain error types, so this
+    propagates straight to `pytest.raises` (same reasoning as `_StopAfterBindings` in
     test_assessor_vocabulary_cli.py)."""
 
 
 def _fake_chapter_prompt_bindings(**_kwargs: object) -> tuple[object, dict[object, object]]:
     """A `_chapter_prompt_bindings`-shaped fake returning harmless stand-ins for
-    every `SplitPromptKind`, so execution reaches the `SplitPromptCompiler(...)`
+    every `SplitPromptKind`, so execution reaches the `compiler_for_bundle_legacy(...)`
     call without any real Langfuse network access."""
     return object(), {kind: SimpleNamespace(prompt_client=None) for kind in SplitPromptKind}
 
 
 def _patch_offline_execute_path(monkeypatch: pytest.MonkeyPatch, captured: dict[str, object]):
-    def _fake_compiler(**kwargs: object) -> None:
+    def _fake_compiler_for_bundle_legacy(*_args: object, **kwargs: object) -> None:
         captured.update(kwargs)
         raise _StopAfterCompilerConstruction
 
@@ -403,7 +405,7 @@ def _patch_offline_execute_path(monkeypatch: pytest.MonkeyPatch, captured: dict[
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(cli, "_chapter_prompt_bindings", _fake_chapter_prompt_bindings)
     monkeypatch.setattr(cli, "build_author_client", lambda **_kwargs: object())
-    monkeypatch.setattr(cli, "SplitPromptCompiler", _fake_compiler)
+    monkeypatch.setattr(cli, "compiler_for_bundle_legacy", _fake_compiler_for_bundle_legacy)
 
 
 @pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))

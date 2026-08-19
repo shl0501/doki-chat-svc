@@ -7,7 +7,6 @@ from relationship_quest_chat.adapters.content.chapter_files import load_chapter_
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
-from relationship_quest_chat.domain.prompting.split import FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3
 from tests.content_contracts import model_pipeline
 
 from relationship_quest_eval.first_date_chapter_live import (
@@ -17,6 +16,9 @@ from relationship_quest_eval.first_date_chapter_live import (
 )
 from relationship_quest_eval.first_date_golden_loader import (
     load_first_date_golden,
+)
+from relationship_quest_eval.legacy.split_compiler import (
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
 )
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.split_chapter_live import (

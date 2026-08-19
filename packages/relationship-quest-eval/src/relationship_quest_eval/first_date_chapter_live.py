@@ -26,17 +26,17 @@ from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.split import (
+
+from relationship_quest_eval.first_date_golden_loader import (
+    FirstDateGoldenScenario,
+)
+from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
-)
-
-from relationship_quest_eval.first_date_golden_loader import (
-    FirstDateGoldenScenario,
 )
 from relationship_quest_eval.split_chapter_live import (
     SplitChapterLiveEvaluationRunner,

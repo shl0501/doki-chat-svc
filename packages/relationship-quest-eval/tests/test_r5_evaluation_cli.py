@@ -5,10 +5,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from relationship_quest_chat.domain.prompting.split import (
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-)
 from tests.content_contracts import published_prompt_versions
 
 from relationship_quest_eval import cli
@@ -17,6 +13,10 @@ from relationship_quest_eval.cross_chapter_live import (
     CrossChapterLiveEvaluationRunner,
 )
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
+from relationship_quest_eval.legacy.split_compiler import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+)
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.r5_langfuse_gateway import (
     R5JourneyDatasetGateway,

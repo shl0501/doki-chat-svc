@@ -30,6 +30,15 @@ from relationship_quest_chat.domain.prompting.frames import (
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+    SplitCompiledPrompt,
+    dialogue_output_contract,
+)
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+
+from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
@@ -39,17 +48,11 @@ from relationship_quest_chat.domain.prompting.split import (
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_PROMPT_VERSION,
-    AssessmentPromptInput,
-    DialoguePromptInput,
-    FinalDialoguePromptInput,
-    SplitCompiledPrompt,
     _assessor_contract,
     _assessor_contract_v3,
     _dialogue_service_contract,
-    assessment_current_turn_text,
-    dialogue_output_contract,
+    legacy_assessment_current_turn_text,
 )
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
 LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-split-prompt-v1"
 LANGFUSE_SPLIT_PROMPT_TEMPLATE_VERSION = "split-runtime-chat-template-v1"
@@ -447,7 +450,7 @@ def build_repository_split_prompt_definitions(
         history,
         {
             "role": "user",
-            "content": assessment_current_turn_text(
+            "content": legacy_assessment_current_turn_text(
                 "{{current_pair}}",
                 frame=frame,
                 prompt_version=assessor_prompt_version,

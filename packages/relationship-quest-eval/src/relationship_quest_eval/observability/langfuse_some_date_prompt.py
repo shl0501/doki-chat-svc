@@ -21,14 +21,16 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.split import (
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
 )
 
+from relationship_quest_eval.legacy.split_compiler import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+)
 from relationship_quest_eval.local_prompt_blueprint import (
     build_missing_local_prompt_blueprints,
 )

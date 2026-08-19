@@ -35,14 +35,6 @@ from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
     ObjectiveAct,
 )
-from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_MODEL_CONFIG_VERSION,
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DIALOGUE_MODEL_CONFIG_VERSION,
-    DIALOGUE_PROMPT_VERSION,
-    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-    FINAL_DIALOGUE_PROMPT_VERSION,
-)
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TOPIC_EVENT_RULE_SET_VERSION
 
@@ -51,6 +43,14 @@ from relationship_quest_eval.golden_conversation import (
     GoldenConversationContractError,
     parse_response_contract,
     validate_conversation_turns,
+)
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    DIALOGUE_PROMPT_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_PROMPT_VERSION,
 )
 from relationship_quest_eval.models import GoldenSplit
 from relationship_quest_eval.modular_golden import (

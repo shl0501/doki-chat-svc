@@ -37,15 +37,17 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
 )
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 from relationship_quest_chat.domain.prompting.split import (
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.legacy.split_compiler import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    LegacySplitPromptCompiler,
+)
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     SplitPromptKind,
 )
@@ -240,7 +242,7 @@ def build_missing_local_prompt_blueprints(
     source = FileContentSource(project_root / "data")
     quest = quest_for_character(source, "han-seoyun")
 
-    def _compiler_for(chapter_id: str) -> SplitPromptCompiler:
+    def _compiler_for(chapter_id: str) -> LegacySplitPromptCompiler:
         content = resolve_quest_chapter(source, quest, chapter_id)
         bundle = content.prompt_bundle
         if (
@@ -252,7 +254,7 @@ def build_missing_local_prompt_blueprints(
                 writer_register=writer_register,
                 assessor_vocabulary=vocabulary,
             )
-        return SplitPromptCompiler(
+        return LegacySplitPromptCompiler(
             some_date_assessor_prompt_version=some_date_assessor_prompt_version,
             assessor_vocabulary=vocabulary,
             writer_register=writer_register,
@@ -295,7 +297,7 @@ def build_missing_local_prompt_blueprints(
 def _build_chapter_blueprints(
     *,
     project_root: Path,
-    compiler: SplitPromptCompiler,
+    compiler: LegacySplitPromptCompiler,
     arm: str,
     chapter_id: str,
     persona: object,

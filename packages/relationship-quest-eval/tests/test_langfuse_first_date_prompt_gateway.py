@@ -8,14 +8,16 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
 from tests.content_contracts import split_compiler
 
+from relationship_quest_eval.legacy.split_compiler import (
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+)
 from relationship_quest_eval.observability.langfuse_first_date_prompt import (
     LANGFUSE_FIRST_DATE_PROMPT_NAMES,
     LangfuseFirstDatePromptGateway,

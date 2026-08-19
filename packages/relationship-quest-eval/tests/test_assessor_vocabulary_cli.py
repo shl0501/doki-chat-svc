@@ -9,18 +9,12 @@ from types import SimpleNamespace
 import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_PROMPT_VERSION_V3,
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import model_pipeline, split_compiler
@@ -32,6 +26,14 @@ from relationship_quest_eval.cli import (
     _chapter_arm_summary,
     _resolve_assessor_vocabulary,
     main,
+)
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_PROMPT_VERSION_V3,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.split_chapter_live import (
