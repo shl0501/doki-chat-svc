@@ -589,7 +589,7 @@ class SplitPromptCompiler:
             ),
             ChatMessage(
                 ChatRole.SYSTEM,
-                assessor_contract_text + "\n\n" + self._frame.assessment.archive_boundary,
+                _assessment_system_contract(self._frame, assessor_contract_text),
             ),
             *prompt_input.history,
             ChatMessage(
@@ -969,6 +969,20 @@ def _bundle_final_settlement_contract(
         + f"- requiredCharacterAct={prompt_input.required_character_act.value}\n"
         + f"- responseContext={prompt_input.response_context.strip()}"
     )
+
+
+def _assessment_system_contract(frame: PromptFrame, contract_text: str) -> str:
+    """Assessor SYSTEM blob: bundle contract, optional frame semantics, boundary.
+
+    A frame that authors no `reasonSemantics` must produce exactly the pre-slot
+    string, so the empty case is skipped rather than joined as a blank part.
+    """
+    parts = [contract_text]
+    semantics = frame.assessment.reason_semantics
+    if semantics.strip():
+        parts.append(semantics)
+    parts.append(frame.assessment.archive_boundary)
+    return "\n\n".join(parts)
 
 
 def assessment_current_turn_text(

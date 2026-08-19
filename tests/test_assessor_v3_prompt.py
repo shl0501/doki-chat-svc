@@ -1,10 +1,24 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.domain.prompting.split import reason_axis_matrix
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_persona_v5,
+    resolve_relationship_profile,
+)
+from relationship_quest_chat.domain.prompting.frame import PromptFrame
+from relationship_quest_chat.domain.prompting.models import ChatRole
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    reason_axis_matrix,
+)
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import chapter_content, split_compiler
 
@@ -148,3 +162,69 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     # One version string must always name exactly one wire, so the pointer-current
     # (v3) and old (v2) revisions must compile to different prompts.
     assert default_compiled.prompt_hash != old_compiled.prompt_hash
+
+
+def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
+    """Compile the pointer-current 한서윤 첫 만남 assessor prompt under `frame`.
+
+    Only the frame varies between the two callers below; persona/profile/contract/
+    assets/input stay fixed, so any difference in the system blobs is attributable to
+    `frame.assessment` alone.
+    """
+    source = FileContentSource(PROJECT_ROOT / "data")
+    quest = quest_for_character(source, "han-seoyun")
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    compiled = split_compiler("han-seoyun", "FIRST_MEETING_CAFE", frame=frame).compile_assessment(
+        persona=resolve_persona_v5(source, quest.persona_revision),
+        relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
+        prompt_input=AssessmentPromptInput(
+            chapter_id="FIRST_MEETING_CAFE",
+            scene_key=content.contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="테스트 발화입니다.",
+            character_dialogue="테스트 대사입니다.",
+        ),
+        contract=content.contract,
+        assets=content.assets,
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+    )
+    return [message.content for message in compiled.messages if message.role is ChatRole.SYSTEM]
+
+
+def test_assessment_system_message_inserts_frame_reason_semantics() -> None:
+    """The reason-code semantics live on the frame, so the compiler must wire them.
+
+    Today that text only reaches the model because it is baked into the bundle's
+    authored assessor contract. This pins the frame slot as the seam a later content
+    task can author into without editing `split.py` again.
+    """
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    marker = "- UNITTEST_REASON_SEMANTICS_ONLY"
+    frame = replace(
+        content.prompt_frame,
+        assessment=replace(content.prompt_frame.assessment, reason_semantics=marker),
+    )
+
+    joined = "\n".join(_first_meeting_assessment_system_blobs(frame))
+
+    assert marker in joined
+    assert content.prompt_frame.assessment.archive_boundary in joined
+
+
+def test_empty_reason_semantics_keeps_the_current_assessor_system_blob() -> None:
+    """Empty semantics must stay byte-identical to the pre-change wire.
+
+    The pointer-current frame authors no `reasonSemantics`, so introducing the slot
+    must not add a stray blank-line join — otherwise every served assessor prompt hash
+    moves without any content revision naming the change.
+    """
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    assert content.prompt_frame.assessment.reason_semantics == ""
+    expected = (
+        content.prompt_bundle.assessment.contract
+        + "\n\n"
+        + content.prompt_frame.assessment.archive_boundary
+    )
+
+    assert expected in _first_meeting_assessment_system_blobs(content.prompt_frame)
