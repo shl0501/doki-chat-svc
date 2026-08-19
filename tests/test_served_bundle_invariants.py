@@ -13,6 +13,7 @@ from relationship_quest_chat.domain.prompting.bundles import (
     RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY,
     SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
 )
+from relationship_quest_chat.domain.prompting.split import reason_axis_matrix
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import chapter_content
 from tests.support.served_wire import served_chapters
@@ -33,5 +34,8 @@ def test_served_bundle_invariants(character_id: str, chapter_id: str) -> None:
     assert re.fullmatch(r".*-turn-assessor-r5-v\d+", bundle.assessment.prompt_version)
     assert bundle.assessment.response_schema_version == "turn-assessment-v1"
     rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
-    codes = {rule.code for rule in rules.reason_rules}
-    assert {code for code in codes if code not in bundle.assessment.contract} == set()
+    matrix = reason_axis_matrix(
+        rules, intro=content.prompt_frame.assessment.reason_axis_matrix_intro
+    )
+    missing = {rule.code for rule in rules.reason_rules if rule.code not in matrix}
+    assert missing == set()
