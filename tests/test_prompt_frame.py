@@ -23,6 +23,7 @@ def test_parses_the_authored_v1_frame() -> None:
     frame = parse_prompt_frame(REVISION, _payload(), "digest")
     assert frame.revision == REVISION
     assert frame.source_digest == "digest"
+    assert frame.assessment.reason_semantics == ""
     assert frame.writer.author_frame.count("{character_name}") >= 3
     assert frame.user_final_message.action_instruction_for("USER_CONFESS").startswith(
         "{character_display_name}"
@@ -64,6 +65,27 @@ def test_rejects_a_reason_axis_matrix_intro_without_a_trailing_newline() -> None
         "reasonAxisMatrixIntro"
     ].rstrip("\n")
     with pytest.raises(PromptFrameError, match="reasonAxisMatrixIntro"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_parses_reason_semantics_when_present() -> None:
+    payload = _payload()
+    payload["assessment"]["reasonSemantics"] = "- FLIRTATIOUS_TENSION은 테스트다.\n"
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+    assert "FLIRTATIOUS_TENSION" in frame.assessment.reason_semantics
+
+
+def test_rejects_empty_reason_semantics() -> None:
+    payload = _payload()
+    payload["assessment"]["reasonSemantics"] = "   "
+    with pytest.raises(PromptFrameError, match="reasonSemantics"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_rejects_unknown_assessment_field() -> None:
+    payload = _payload()
+    payload["assessment"]["extra"] = "x"
+    with pytest.raises(PromptFrameError, match="assessment fields differ"):
         parse_prompt_frame(REVISION, payload, "digest")
 
 

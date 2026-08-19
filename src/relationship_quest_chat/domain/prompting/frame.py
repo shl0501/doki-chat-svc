@@ -40,6 +40,7 @@ _WRITER_FIELDS = frozenset(
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
 _ASSESSMENT_FIELDS = frozenset({"archiveBoundary", "reasonAxisMatrixIntro", "currentTurnTail"})
+_ASSESSMENT_OPTIONAL = frozenset({"reasonSemantics"})
 _FINAL_FIELDS = frozenset(
     {"loopPriority", "outputContract", "responseFocusTemplate", "writeFinalTurn"}
 )
@@ -120,6 +121,7 @@ class AssessmentFrame:
     archive_boundary: str
     reason_axis_matrix_intro: str
     current_turn_tail: str
+    reason_semantics: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +179,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     context = _object(payload["context"], "context")
     _exact(context, _CONTEXT_FIELDS, "context")
     assessment = _object(payload["assessment"], "assessment")
-    _exact(assessment, _ASSESSMENT_FIELDS, "assessment")
+    _exact_with_optional(assessment, _ASSESSMENT_FIELDS, _ASSESSMENT_OPTIONAL, "assessment")
     final = _object(payload["finalDialogue"], "finalDialogue")
     _exact(final, _FINAL_FIELDS, "finalDialogue")
     repair = _object(payload["repair"], "repair")
@@ -230,6 +232,9 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             archive_boundary=field(assessment, "archiveBoundary", "assessment.archiveBoundary"),
             reason_axis_matrix_intro=reason_axis_matrix_intro,
             current_turn_tail=field(assessment, "currentTurnTail", "assessment.currentTurnTail"),
+            reason_semantics=field(assessment, "reasonSemantics", "assessment.reasonSemantics")
+            if "reasonSemantics" in assessment
+            else "",
         ),
         final_dialogue=FinalFrame(
             loop_priority=field(final, "loopPriority", "finalDialogue.loopPriority"),
@@ -312,6 +317,18 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
         raise PromptFrameError(
             f"{path} fields differ; missing={sorted(expected - actual)}, "
             f"unknown={sorted(actual - expected)}"
+        )
+
+
+def _exact_with_optional(
+    payload: dict[str, Any], required: frozenset[str], optional: frozenset[str], path: str
+) -> None:
+    actual = frozenset(payload)
+    missing = required - actual
+    unknown = actual - required - optional
+    if missing or unknown:
+        raise PromptFrameError(
+            f"{path} fields differ; missing={sorted(missing)}, unknown={sorted(unknown)}"
         )
 
 
