@@ -334,10 +334,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `relationship_quest_eval/legacy/in_memory.py`)
 - `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/` (hex 정렬 Phase D, 2026-08-16)
   - 결합형 Core 런타임 보존 구역 — `author_turn.py`·`replay.py`·`managed_prompt.py`·
-    `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation의
-    `live.py`/`chapter_live.py`만 import하고, 서빙 패키지(application·adapters/http·
-    assessment_worker·chat_generation_worker)는 import하지 않는다(경계 테스트가 고정).
-    루트 `relationship_quest_chat`은 더 이상 `replay_core_chapter`를 export하지 않는다.
+    `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation
+    러너·CLI·Langfuse mirror가 import하고(서빙 패키지는 import하지 않는다 — 경계
+    테스트가 고정). 루트 `relationship_quest_chat`은 더 이상 `replay_core_chapter`를
+    export하지 않는다.
     2026-08-19 legacy-prompting-extraction 사이클에서 서빙 `domain/prompting/`의 결합형
     PromptIR·r3/r4 렌더 층 전체가 여기로 이관됐다 — `prompt_models.py`(`PromptBundle`/
     `PromptBuildInput`/`PromptIR`/`CompiledPrompt`), `frames.py`(`render_persona`/
@@ -438,21 +438,24 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
-# 994 passed, 163 skipped
+# 995 passed, 163 skipped
 
 scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
-# 902 passed
+# 903 passed
 ```
 
-두 레인 합계는 1896(서빙 994 + 평가 902)다. legacy-prompting-extraction 사이클(2026-08-19,
+두 레인 합계는 1898(서빙 995 + 평가 903)다. legacy-prompting-extraction 사이클(2026-08-19,
 정본 `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`) 직전
 baseline은 서빙 1060 passed/163 skipped + 평가 819 passed(합계 1879)였다. `domain/prompting`의
 결합형 PromptIR 파이프라인(`frames.py`·`builder.py`·`compiler.py`의 legacy 절반)과 `split.py`의
 r3/r4 flat persona 컴파일 분기·legacy 텍스트·상수를 eval
 `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/`로 이관하면서 그 테스트도
 같이 옮겨(서빙 −66, 평가 +83 net), 서빙이 994 passed/163 skipped(+3 신규 경계·계약 테스트
-포함)로, 평가가 902 passed(+1 신규 회귀 사본 포함)로 마감했다(합계 +17 순증 — 이관 자체는
-1:1 이동이 아니라 서빙 쪽 hex 경계 테스트와 r5 전용화 회귀 테스트가 새로 늘었기 때문).
+포함)로, 평가가 902 passed(+1 신규 회귀 사본 포함)로 마감했다. 전체 whole-branch 리뷰 후
+최종 수정 파동(작업일지 §8)이 콘텐츠 로더 beat 교차검증을 v1 번들까지 넓히면서 서빙에
+회귀 테스트 1개, Port 파생 적합성 테스트를 eval에도 추가하면서 평가에 회귀 테스트 1개를
+더해 995/903(합계 1898)로 마감했다(baseline 대비 합계 +19 순증 — 이관 자체는 1:1 이동이
+아니라 서빙 쪽 hex 경계 테스트와 r5 전용화 회귀 테스트가 새로 늘었기 때문).
 프롬프트·코드 분리 사이클(2026-08-19) 직전 baseline은 서빙 1008 passed/161 skipped였고,
 `prompt_frame` 파서·`bump` CLI·served-wire 스냅샷·번들 불변식·migration 0012 테스트가
 서빙에 +42 passed/+2 skipped를 더했다(1050/163). 같은 사이클의 최종 리뷰 수정 파동이

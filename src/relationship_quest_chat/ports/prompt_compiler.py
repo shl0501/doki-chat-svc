@@ -1,5 +1,23 @@
 """Prompt-compiler port consumed by `ChapterModelPipeline` (serving r5 compiler and the
 eval legacy compiler both satisfy it structurally).
+
+Two typed asymmetries on `SplitPromptCompilerPort`'s three `compile_*` methods are
+intentional — both are documented here, in one place, instead of repeated per call site:
+
+1. `persona: PersonaSpecV5` — this port is typed r5-only because the serving-only
+   `SplitPromptCompiler` requires a `PersonaSpecV5`. The eval-only
+   `LegacySplitPromptCompiler` (`relationship_quest_eval.legacy.split_compiler`) accepts
+   a flat r3/r4 `PersonaSpec` too at runtime — Python does not enforce parameter types at
+   the call boundary, so it still satisfies this port structurally without narrowing its
+   own signature.
+2. `relationship_profile: ChapterRelationshipProfileSpec | None` — required in practice
+   by the serving compiler, but typed `| None` because `LegacySplitPromptCompiler`
+   passes `None` for its legacy (r3/r4) compile branches, which predate relationship
+   profiles.
+
+`application/chapter_generation.py`'s `ChapterModelPipeline` — the port's only consumer —
+keeps the wider `PersonaSpec | PersonaSpecV5` union on its own methods (spec §2 결정 4),
+precisely so it can hold either compiler behind this one port.
 """
 
 from __future__ import annotations
@@ -31,7 +49,8 @@ from relationship_quest_chat.domain.prompting.split import (
 
 class SplitPromptCompilerPort(Protocol):
     """What `ChapterModelPipeline` needs from a compiler — nothing about which
-    persona lineage (r5-only vs. legacy r3/r4-and-r5) it accepts underneath.
+    persona lineage (r5-only vs. legacy r3/r4-and-r5) it accepts underneath. See the
+    module docstring above for the two typed asymmetries this implies for callers.
     """
 
     @property
@@ -46,10 +65,7 @@ class SplitPromptCompilerPort(Protocol):
     def compile_dialogue(
         self,
         *,
-        # Typed as the r5 persona serving's concrete `SplitPromptCompiler` requires;
-        # a legacy compiler still accepts a flat `PersonaSpec` at runtime (Python does
-        # not enforce this at the call boundary), so `LegacySplitPromptCompiler`
-        # satisfies this port structurally without narrowing its own signature.
+        # See the module docstring for why this is typed r5-only.
         persona: PersonaSpecV5,
         prompt_input: DialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,

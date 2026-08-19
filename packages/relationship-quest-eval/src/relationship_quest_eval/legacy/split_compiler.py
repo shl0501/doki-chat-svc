@@ -737,9 +737,11 @@ class LegacySplitPromptCompiler:
             frame=frame,
             chapter_definition=chapter_definition,
         )
-        self._bundle = bundle
-        self._frame = frame
-        self._chapter_definition = chapter_definition
+        self._bundle: SplitPromptBundle = bundle
+        # `frame` itself may be the ctor's `None` default (resolved internally by
+        # `SplitPromptCompiler`); read the resolved, always-non-`None` value back off
+        # `self._r5` so this attribute is typed non-Optional.
+        self._frame: PromptFrame = self._r5.frame
         # Same fallback rule as serving's ctor: `None` (every real legacy call site's
         # default) falls back to the bundle's published assessment model config.
         self._assessor_model_config_version = (

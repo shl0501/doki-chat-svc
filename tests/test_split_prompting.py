@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import typing
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,31 +16,67 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     SplitPromptCompiler,
 )
+from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
 from tests.content_contracts import chapter_content, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def protocol_member_names(port: type) -> frozenset[str]:
+    """Derive a `Protocol`'s member names instead of hardcoding a list, so the port
+    conformance tests can never drift from `SplitPromptCompilerPort` itself.
+
+    `typing.get_protocol_members` is the documented way to do this but only exists
+    from Python 3.13 (pyproject.toml pins `>=3.12,<3.13`, so it is absent here);
+    `Protocol.__protocol_attrs__` is the private attribute `typing` itself computes
+    the public helper from on 3.12, so it is exact rather than approximate. The
+    `inspect` fallback covers a future interpreter where neither name exists yet.
+    """
+
+    get_members = getattr(typing, "get_protocol_members", None)
+    if get_members is not None:
+        return frozenset(get_members(port))
+    protocol_attrs = getattr(port, "__protocol_attrs__", None)
+    if protocol_attrs is not None:
+        return frozenset(protocol_attrs)
+    members: set[str] = set()
+    for name, value in vars(port).items():
+        if name.startswith("_"):
+            continue
+        if inspect.isfunction(value) or isinstance(value, property):
+            members.add(name)
+    return frozenset(members)
+
+
 def test_split_prompt_compiler_satisfies_the_prompt_compiler_port() -> None:
     """spec §2 결정 4·5, §5: `SplitPromptCompilerPort`는 `ChapterModelPipeline`이 요구하는
     전부다 — 구체 `SplitPromptCompiler`가 그 shape을 실제로 채우는지(속성은 값을 갖고,
-    메서드는 호출 가능한지) 여기서 고정한다. eval의 `LegacySplitPromptCompiler`(Task 6)도
-    같은 포트를 구조적으로 만족해야 파이프라인에 갈아끼울 수 있다."""
+    메서드는 호출 가능하며 파라미터 이름이 포트와 같은지) 여기서 고정한다. 멤버 목록은
+    하드코딩하지 않고 Protocol 자체에서 파생한다 — 포트에 멤버가 추가/삭제되면 이 테스트가
+    자동으로 따라간다. eval의 `LegacySplitPromptCompiler`(Task 6)도 같은 포트를 구조적으로
+    만족해야 파이프라인에 갈아끼울 수 있다."""
+
+    members = protocol_member_names(SplitPromptCompilerPort)
+    assert members, "protocol member derivation found nothing — derivation is broken"
 
     compiler = split_compiler()
 
-    assert compiler.frame is not None
-    assert isinstance(compiler.dialogue_model_config_version, str)
-    assert isinstance(compiler.assessor_vocabulary, str)
-
-    for method_name in (
-        "compile_dialogue",
-        "compile_assessment",
-        "compile_final_dialogue",
-        "repair_messages",
-        "compile_user_final_message",
-    ):
-        assert callable(getattr(compiler, method_name))
+    for name in sorted(members):
+        assert hasattr(compiler, name), f"compiler is missing port member {name!r}"
+        protocol_attr = inspect.getattr_static(SplitPromptCompilerPort, name)
+        instance_attr = getattr(compiler, name)
+        if isinstance(protocol_attr, property):
+            # Properties are read for their value, not called.
+            continue
+        assert callable(instance_attr), f"{name} should be callable"
+        # Drop the unbound Protocol method's leading `self` so the parameter-name
+        # lists line up with the bound instance method's signature.
+        protocol_params = list(inspect.signature(protocol_attr).parameters)[1:]
+        instance_params = list(inspect.signature(instance_attr).parameters)
+        assert instance_params == protocol_params, (
+            f"{name} parameter names differ from the port: "
+            f"{instance_params} != {protocol_params}"
+        )
 
 
 @pytest.mark.parametrize(

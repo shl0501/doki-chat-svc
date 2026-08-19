@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import typing
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
@@ -40,6 +41,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     compiler_for_bundle,
 )
+from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
 from tests.content_contracts import chapter_content
 
 from relationship_quest_eval.legacy import split_compiler as split_compiler_module
@@ -218,6 +220,60 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
     legacy_compiled = getattr(legacy_compiler, method_name)(**call_kwargs)
 
     assert legacy_compiled.prompt_hash == r5_compiled.prompt_hash
+
+
+# --- (b.1) `LegacySplitPromptCompiler` satisfies `SplitPromptCompilerPort` structurally
+# — eval twin of `tests/test_split_prompting.py::
+# test_split_prompt_compiler_satisfies_the_prompt_compiler_port`. Same member-name
+# derivation from the Port, same assertions, against the legacy compiler instead of the
+# serving-only one. ---
+
+
+def _protocol_member_names(port: type) -> frozenset[str]:
+    """Derive a `Protocol`'s member names instead of hardcoding a list. See the serving
+    twin (`tests/test_split_prompting.py::protocol_member_names`) for why
+    `__protocol_attrs__` is the exact (not approximate) fallback on this repo's pinned
+    Python 3.12 (`typing.get_protocol_members` only exists from 3.13)."""
+
+    get_members = getattr(typing, "get_protocol_members", None)
+    if get_members is not None:
+        return frozenset(get_members(port))
+    protocol_attrs = getattr(port, "__protocol_attrs__", None)
+    if protocol_attrs is not None:
+        return frozenset(protocol_attrs)
+    members: set[str] = set()
+    for name, value in vars(port).items():
+        if name.startswith("_"):
+            continue
+        if inspect.isfunction(value) or isinstance(value, property):
+            members.add(name)
+    return frozenset(members)
+
+
+def test_legacy_split_prompt_compiler_satisfies_the_prompt_compiler_port() -> None:
+    """`LegacySplitPromptCompiler` must satisfy `SplitPromptCompilerPort` structurally
+    (no inheritance) so `ChapterModelPipeline` accepts it exactly like the serving-only
+    `SplitPromptCompiler` — same member set, callable methods, matching parameter
+    names."""
+
+    members = _protocol_member_names(SplitPromptCompilerPort)
+    assert members, "protocol member derivation found nothing — derivation is broken"
+
+    compiler = _legacy_compiler("han-seoyun", "FIRST_MEETING_CAFE")
+
+    for name in sorted(members):
+        assert hasattr(compiler, name), f"compiler is missing port member {name!r}"
+        protocol_attr = inspect.getattr_static(SplitPromptCompilerPort, name)
+        instance_attr = getattr(compiler, name)
+        if isinstance(protocol_attr, property):
+            continue
+        assert callable(instance_attr), f"{name} should be callable"
+        protocol_params = list(inspect.signature(protocol_attr).parameters)[1:]
+        instance_params = list(inspect.signature(instance_attr).parameters)
+        assert instance_params == protocol_params, (
+            f"{name} parameter names differ from the port: "
+            f"{instance_params} != {protocol_params}"
+        )
 
 
 # --- (c) knob validation errors ---

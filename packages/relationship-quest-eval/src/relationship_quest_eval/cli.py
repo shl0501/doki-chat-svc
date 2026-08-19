@@ -1109,11 +1109,8 @@ _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2 = {
         "FINAL_DIALOGUE": R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
     },
 }
-# chapter_id -> (SplitPromptCompiler ctor kwarg that selects this chapter's legacy
-# assessor body, that kwarg's own vocabulary-independent default, the version string
-# --assessor-vocabulary v3 resolves to on the baseline arm, and the argparse attribute
-# carrying the operator's explicit choice for that kwarg — `None` where the live
-# command exposes no such flag at all, which is `run-some-date-live` today).
+
+
 def _han_chapter_content(project_root: Path, chapter_id: str):
     source = FileContentSource(project_root / "data")
     return resolve_quest_chapter(source, quest_for_character(source, "han-seoyun"), chapter_id)
@@ -1131,6 +1128,11 @@ def _split_compiler_for(
     )
 
 
+# chapter_id -> (LegacySplitPromptCompiler ctor kwarg that selects this chapter's
+# legacy assessor body, that kwarg's own vocabulary-independent default, the version
+# string --assessor-vocabulary v3 resolves to on the baseline arm, and the argparse
+# attribute carrying the operator's explicit choice for that kwarg — `None` where the
+# live command exposes no such flag at all, which is `run-some-date-live` today).
 _BASELINE_ASSESSOR_VERSION_PLAN: dict[str, tuple[str, str, str, str | None]] = {
     "FIRST_MEETING_CAFE": (
         "assessor_prompt_version",

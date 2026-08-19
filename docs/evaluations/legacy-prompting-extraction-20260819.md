@@ -180,3 +180,108 @@ uv run pytest -q packages/relationship-quest-eval/tests -k langfuse   # 93 passe
 ```
 
 pg 마커 스위트는 실행하지 않았다(스키마·콘텐츠 무변경). live provider 호출 0.
+
+## 8. 최종 리뷰 후 수정 (whole-branch 리뷰, 2026-08-19)
+
+Task 1~8을 모두 마친 뒤 브랜치 전체(HEAD `bdc12e5`)를 다시 리뷰해 지적된 항목 6개를 단일
+수정 파동으로 처리했다. r5 wire·legacy wire·경계 펜스는 전부 불변(§9 검증 명령이 그대로
+green)이고, pg·live는 이번에도 사용하지 않았다.
+
+1. **콘텐츠 로더 beat 교차검증이 v2 번들에만 걸려 있던 결함 수정.**
+   `content_cli/loader.py::_validate_quest`의 "챕터에 beat가 있으면 번들이
+   `beatInstructions`의 `<beatId>.WITH_SELECTION`/`.DEFAULT_PICK`을 둘 다 가져야 한다"
+   검사가 `if bundle.frame_revision is not None:` 뒤에 있어 v1 스키마 번들은 이 검사를
+   건너뛰었다. 서빙 `dialogue_turn_block`에서 `SHOW_BEGINS_TURN_BLOCKS` 폴백이 이미
+   빠진 뒤라 v1 번들이 beat instructions 없이 발행되면 런타임에서 조용히 실패할 여지가
+   있었다. 가드를 제거해 v1/v2 구분 없이 검사하도록 고쳤다(에러 메시지는 그대로
+   `f"v2 prompt bundle {bundle.revision} lacks beatInstructions ..."` — 메시지 텍스트
+   변경은 이 수정의 범위 밖).
+   `tests/test_content_loader.py::test_rejects_a_v1_bundle_for_a_beat_chapter_missing_beat_instructions`를
+   기존 v2 테스트 바로 아래에 추가했다 — 픽스처 번들(`first-date-musical-r5-v2.json`)의
+   기본 스키마가 이미 v1(`frameRevision` 없음)이라 스키마 변경 없이
+   `SHOW_BEGINS.DEFAULT_PICK`만 지워 v1 경로를 태웠다. `validate_tree(load_data_tree(DATA))`로
+   실 `data/` 트리(서빙·역사 번들 전부)가 여전히 통과함을 확인했다 — 모든 beat 챕터 번들이
+   이미 두 variant 키를 다 갖고 있었다는 뜻이다.
+
+2. **Port conformance 테스트의 하드코딩 제거.**
+   `tests/test_split_prompting.py::test_split_prompt_compiler_satisfies_the_prompt_compiler_port`가
+   5개 메서드 이름을 리터럴로 나열했었다. `typing.get_protocol_members`(3.13+, 이 저장소
+   `pyproject.toml`은 `>=3.12,<3.13`이라 없음) → `SplitPromptCompilerPort.__protocol_attrs__`
+   (3.12에서 `typing`이 내부적으로 쓰는 바로 그 값) → `inspect`(vars() 스캔) 3단 폴백으로
+   멤버 이름을 Protocol 자체에서 파생하는 `protocol_member_names()` 헬퍼로 바꿨다. 각
+   멤버에 대해 (a) 실 `SplitPromptCompiler` 인스턴스가 그 이름을 갖는지, (b) property면
+   읽히는지, (c) 메서드면 callable이고 `inspect.signature`의 파라미터 이름 리스트가
+   Protocol의 것과 일치하는지까지 검사한다. eval 쪽 twin
+   `packages/relationship-quest-eval/tests/legacy_prompting/test_legacy_split_compiler.py::test_legacy_split_prompt_compiler_satisfies_the_prompt_compiler_port`를
+   같은 파생·같은 단언으로 `LegacySplitPromptCompiler`에 대해 추가했다(헬퍼 함수는 두
+   패키지가 분리돼 있어 소규모 중복 — 서빙 twin의 위치를 헬퍼 docstring에서 서로
+   참조하게 했다).
+
+3. **Port 타이핑 비대칭 문서를 한 곳으로 모음.**
+   `src/relationship_quest_chat/ports/prompt_compiler.py`의 `persona: PersonaSpecV5`와
+   `relationship_profile: ChapterRelationshipProfileSpec | None` 타입 자체는 그대로 두고
+   (spec 결정 4가 요구하는 구조), 흩어져 있던 설명(클래스 docstring 한 줄 + `compile_dialogue`
+   인자 옆 인라인 주석)을 모듈 docstring 한 곳으로 합쳤다 — ① persona가 r5-only로 타입된
+   이유(서빙 `SplitPromptCompiler`는 `PersonaSpecV5` 필수, eval
+   `LegacySplitPromptCompiler`는 flat persona도 런타임에 받아들여 구조적으로만 만족),
+   ② `relationship_profile`이 `| None`인 이유(서빙은 사실상 필수, `LegacySplitPromptCompiler`의
+   legacy 분기는 `None`을 정상 인자로 넘김), ③ `application/chapter_generation.py`의
+   `ChapterModelPipeline`은 이 Port의 유일한 소비자로서 여전히 `PersonaSpec | PersonaSpecV5`
+   합집합 타입을 쓴다는 점(spec §2 결정 4). 클래스 docstring과 인라인 주석은 모듈
+   docstring을 가리키는 한 줄로 축소했다.
+
+4. **`LegacySplitPromptCompiler.__init__`의 dead field 제거·타입 명시.**
+   `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/split_compiler.py`에서
+   `self._chapter_definition`은 생성자에서 대입만 되고 클래스 어디서도 읽히지 않았다(grep
+   확인 — 서빙 `domain/prompting/split.py`의 동명 필드는 별개 클래스이므로 무관) — 삭제했다.
+   `self._bundle: SplitPromptBundle = bundle`(생성자 상단의 `if bundle is None: raise`가
+   이미 non-`None`을 보장), `self._frame: PromptFrame = self._r5.frame`(생성자 인자
+   `frame`은 `None` 기본값을 가질 수 있어 대신 `SplitPromptCompiler`가 내부에서 resolve한
+   값을 읽어 non-Optional로 타입)로 명시했다.
+
+5. **CLAUDE.md §5의 legacy import 문장 현행화.**
+   "evaluation의 `live.py`/`chapter_live.py`만 import하고"는 Task 6·7 이후 더 이상
+   정확하지 않다 — `cli.py`, Langfuse mirror 4종(`observability/langfuse_*_prompt.py`),
+   `local_prompt_blueprint.py`, `split_golden_loader.py`, `r5_candidate.py`,
+   `modular_golden.py`, `some_date_chapter_live.py`, `first_date_chapter_live.py`,
+   `split_chapter_live.py`, `testing/journey_runtime.py`도 `relationship_quest_eval.legacy`를
+   import한다(`grep -rl` 확인). "evaluation 러너·CLI·Langfuse mirror가 import하고(서빙
+   패키지는 import하지 않는다 — 경계 테스트가 고정)"로 일반화해 다시 어긋나지 않게 했다.
+
+6. **`cli.py`의 stale 주석 이동.**
+   `_han_chapter_content` 바로 위에 있던 "chapter_id -> (SplitPromptCompiler ctor kwarg …)"
+   주석은 실제로는 그 아래 `_BASELINE_ASSESSOR_VERSION_PLAN` 딕셔너리의 값 튜플 shape을
+   설명하는 것이었고, 클래스 이름도 이제는 존재하지 않는 `SplitPromptCompiler`(그 ctor는
+   legacy assessor 버전 knob이 없다)를 가리키고 있었다. 주석을
+   `_BASELINE_ASSESSOR_VERSION_PLAN` 바로 위로 옮기고 `LegacySplitPromptCompiler`로
+   정정했다.
+
+### 8.1 게이트 카운트 (이 수정 파동 전후)
+
+| 시점 | 서빙 | 평가 |
+|---|---|---|
+| Task 8 이후(§3 마지막 행) | 994 passed / 163 skipped | 902 passed |
+| 최종 리뷰 수정 후 | **995 passed / 163 skipped** | **903 passed** |
+
+서빙 +1은 항목 1의 v1 beat 교차검증 회귀 테스트, 평가 +1은 항목 2의
+`LegacySplitPromptCompiler` port conformance 테스트다. 두 게이트 합계는
+1896 → 1898(+2). `git stash`로 수정 전 상태를 되돌려 두 카운트(994/902)를 직접 재실행해
+diff가 정확히 이 두 테스트분만큼임을 확인했다.
+
+### 8.2 검증 명령 (이 수정 파동)
+
+```bash
+uv run pytest -q tests/test_content_loader.py tests/test_split_prompting.py \
+  tests/test_served_wire_snapshot.py packages/relationship-quest-eval/tests/legacy_prompting
+# 128 passed
+
+uv run ruff check .            # All checks passed!
+scripts/gate_serving.sh        # 995 passed, 163 skipped
+scripts/gate_evaluation.sh     # 903 passed; validate-split-chapter-dataset OK; validate-causal-challenge OK
+```
+
+r5 wire(`tests/test_served_wire_snapshot.py`, 7 passed)와 legacy wire(eval
+`legacy_prompting/` 해시 테스트·Langfuse mirror byte 테스트, 93 passed)는 값 변화 없이
+그대로 통과했다 — 이번 수정은 loader 검증 로직·테스트·주석·docstring만 건드렸고 컴파일
+경로·프롬프트 산출물은 손대지 않았다. pg 마커 스위트는 이번에도 실행하지 않았다(스키마·
+콘텐츠 무변경). live provider 호출 0.
