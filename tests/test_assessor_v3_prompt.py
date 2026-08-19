@@ -245,3 +245,51 @@ def test_empty_reason_semantics_keeps_the_current_assessor_system_blob() -> None
     )
 
     assert expected in _first_meeting_assessment_system_blobs(frame)
+
+
+def test_served_assessor_contract_does_not_repeat_the_reason_table() -> None:
+    """Pointer-current split: shared reason prose belongs to the frame, not the bundle.
+
+    The compact "이유와 최대 크기" one-liner is retired outright (the near-output
+    `[REASON_AXIS_MATRIX]` is now the only axis/magnitude listing) and the shared
+    per-code semantics moved onto `prompt_frame.assessment.reasonSemantics`. A bundle
+    that re-authored either would duplicate the frame's bullets in the served wire, so
+    this asserts on pointer-current content rather than a synthesized frame.
+    """
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = content.prompt_bundle.assessment.contract
+    semantics = content.prompt_frame.assessment.reason_semantics
+
+    assert "이유와 최대 크기" not in contract
+    assert "FLIRTATIOUS_TENSION은" not in contract
+    assert semantics is not None
+    assert "FLIRTATIOUS_TENSION은" in semantics
+
+
+def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -> None:
+    """The frame move must not double-print shared prose into the compiled wire.
+
+    The test above pins the authored bundle text; this pins the compiled result the
+    model actually receives, which is where a chapter-local re-author or a second frame
+    insertion would surface. The matrix keeps all 13 rules-v2 codes.
+    """
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    joined = "\n".join(_first_meeting_assessment_system_blobs(content.prompt_frame))
+    bullets = [
+        line
+        for line in (content.prompt_frame.assessment.reason_semantics or "").splitlines()
+        if line.strip()
+    ]
+
+    assert len(bullets) == 10
+    for bullet in bullets:
+        assert joined.count(bullet) == 1, bullet
+    assert "이유와 최대 크기" not in joined
+
+    # The matrix rides the USER turn (asserted above in the compiler-wiring test), so
+    # its 13 rows are counted on the rendered table itself.
+    matrix = reason_axis_matrix(
+        RelationshipRuleSet.v2(),
+        intro=content.prompt_frame.assessment.reason_axis_matrix_intro,
+    )
+    assert len([line for line in matrix.splitlines() if line.startswith("- ")]) == 13

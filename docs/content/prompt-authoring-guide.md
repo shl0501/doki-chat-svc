@@ -7,7 +7,7 @@
 
 | 바꾸고 싶은 것 | 파일 | kind |
 |---|---|---|
-| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (6챕터 공용, pointer 없음) |
+| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·**공유 reason code 설명**(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (6챕터 공용, pointer 없음) |
 | 챕터별 dialogue/assessment/final 계약, final 응답 문맥, beat 지시 | `data/split_prompt_bundles/*.json` | `split_prompt_bundle` (v2, `frameRevision`으로 frame 참조) |
 | 캐릭터 정본 | `data/personas/*-r5.json` | `persona` |
 | 챕터별 관계 프로필(말투·개방 상한) | `data/relationship_profiles/*.json` | `relationship_profile` |
@@ -17,13 +17,23 @@
 코드에 남는 것(고치려면 개발자):
 
 - 섹션 라벨과 메시지 순서(`[FIXED_PERSONA_R5]`, `[PAST_CHAPTER_START/END]`, `[CURRENT_BEAT / WRITE_CURRENT_TURN]` 등 — 가변 내용을 감싸는 헤더 자체).
-- `[REASON_AXIS_MATRIX]`의 행(엔진 규칙표 `RelationshipRuleSet`에서 파생 — validator와 같은 표를 보여주는 것이 목적이라 코드가 정본이다).
+- `[REASON_AXIS_MATRIX]`의 행(엔진 규칙표 `RelationshipRuleSet`에서 파생 — validator와 같은 표를 보여주는 것이 목적이라 코드가 정본이다). 이 행렬이 축·최대 크기의 **유일한** 목록이다 — 번들이나 frame에 같은 표를 문장으로 다시 적지 않는다.
 - 응답 JSON 스키마(`domain/chapter_output_contracts.py`).
 - 아래 §4의 가드·라우터 어휘(대사를 막거나 최종 제안을 라우팅하는 정규식).
 
 `prompt_frame`은 6개 챕터가 공유하는 단일 파일이다 — frame의 한 문장을 고치면 그 문장을 쓰는
 모든 챕터가 함께 바뀐다(§2의 `bump --frame`이 영향받는 번들을 전부 재발급한다). 번들은
 챕터별 계약(what)만 갖고, 문체·구조(how)는 frame이 갖는다.
+
+assessor 프롬프트의 세 조각은 이렇게 나뉜다:
+
+- **공유 reason code 설명**(FLIRTATIOUS_TENSION의 성립 조건, SINCERE_COMPLIMENT와
+  GENERIC_COMPLIMENT의 구분, 겹침 축 선택 규칙 등)은 `prompt_frame`의
+  `assessment.reasonSemantics`에 있다. 6챕터 공용이므로 한 곳만 고친다.
+- **축·최대 크기 표**는 저작 대상이 아니다 — 코드가 `[REASON_AXIS_MATRIX]`로 렌더한다.
+- **장면 로컬 규칙**(그 챕터에서만 무변화인 운영 질문, 그 챕터의 topic 사건 등)만 번들
+  `assessment.contract`에 남는다. 공유 문장을 번들에 다시 적으면 서빙 wire에 같은 불릿이
+  두 번 실린다.
 
 ## 2. 절차
 
@@ -63,8 +73,9 @@
   없다고 **입증 가능**할 때만 `--keep-prompt-versions`로 이를 끈다. `bump --bundle`은 저작자가
   이미 만든 번들을 그대로 연결하므로 이 자동 갱신을 하지 않는다 — 저작자가 직접 올린다.
 - assessor 계약에 reason code를 더하거나 빼는 것은 코드 변경(`RelationshipRuleSet`·응답
-  스키마)이 필요하다 — 개발자에게 넘긴다. 다만 코드가 이미 아는 reason code를 번들
-  `assessment.contract` 본문에서 빼먹으면 `publish`가 거절한다(코드-콘텐츠 어휘 교차검증).
+  스키마)이 필요하다 — 개발자에게 넘긴다. 번들 `assessment.contract`에는 reason code 목록을
+  나열하지 않는다 — `[REASON_AXIS_MATRIX]`가 규칙표에서 파생되므로 계약이 코드를 빠뜨렸는지
+  검사하지 않는다. 코드 설명이 필요하면 frame의 `assessment.reasonSemantics`에 쓴다.
 - Langfuse UI에서 프롬프트를 고쳐도 서빙에는 반영되지 않는다 — mirror는 repo → Langfuse
   단방향이고 평가 전용이다.
 - 문구 변경은 wire 변경이므로 Golden smoke(개발자 실행)를 동반한다. 가드가 새 문체를
