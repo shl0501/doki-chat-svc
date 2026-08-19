@@ -1,64 +1,19 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
-
-from relationship_quest_chat.adapters.content.local_registries import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
-)
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import MeetingContext
-from relationship_quest_chat.domain.prompting.builder import PromptBuilder
-from relationship_quest_chat.domain.prompting.compiler import (
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.relationship.models import RelationshipState
+from support import PROJECT_ROOT, compile_fixture, compile_product_fixture
+
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
+from relationship_quest_eval.legacy.prompt_builder import PromptBuilder
+from relationship_quest_eval.legacy.prompt_compiler import (
     OpenAICompatiblePromptCompiler,
     build_prompt_compiler,
 )
-from relationship_quest_chat.domain.prompting.models import (
-    ChatMessage,
-    ChatRole,
-    PromptBuildInput,
-)
-from relationship_quest_chat.domain.relationship.models import RelationshipState
-
-PROJECT_ROOT = Path(__file__).parents[1]
-
-
-def compile_fixture():
-    bundle = LocalPromptRegistry(PROJECT_ROOT / "data" / "prompts").resolve("core-dating-v1")
-    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        bundle.persona_revision
-    )
-    prompt_input = PromptBuildInput(
-        chapter_id="FIRST_MEETING_CAFE",
-        scene_key="CAFE_FIRST_MEETING",
-        relationship_state=RelationshipState(),
-        recent_history=(
-            ChatMessage(ChatRole.USER, "공연은 자주 봐?"),
-            ChatMessage(ChatRole.ASSISTANT, "가끔. 마음에 들면 같은 작품도 다시 봐."),
-        ),
-        current_user_message="뮤지컬은 좀 지루하지 않아?",
-        turn_no=3,
-    )
-    ir = PromptBuilder().build(bundle=bundle, persona=persona, prompt_input=prompt_input)
-    return OpenAICompatiblePromptCompiler().compile(ir, bundle)
-
-
-def compile_product_fixture(bundle_version: str = "core-dating-product-combined-v2"):
-    bundle = LocalPromptRegistry(PROJECT_ROOT / "data" / "prompts").resolve(bundle_version)
-    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        bundle.persona_revision
-    )
-    prompt_input = PromptBuildInput(
-        chapter_id="FIRST_MEETING_CAFE",
-        scene_key="CAFE_FIRST_MEETING",
-        relationship_state=RelationshipState(),
-        recent_history=(),
-        current_user_message="공연을 고를 때 배우를 먼저 보는 편이에요?",
-        turn_no=1,
-    )
-    ir = PromptBuilder().build(bundle=bundle, persona=persona, prompt_input=prompt_input)
-    return OpenAICompatiblePromptCompiler().compile(ir, bundle)
+from relationship_quest_eval.legacy.prompt_models import PromptBuildInput
 
 
 def test_author_scaffold_and_acceptance_prefills_have_fixed_order() -> None:

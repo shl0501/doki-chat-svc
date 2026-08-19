@@ -18,7 +18,18 @@ def test_observability_package_lives_in_eval() -> None:
 
 
 def test_legacy_package_lives_in_eval() -> None:
-    for name in ("author_turn", "replay", "managed_prompt", "repository", "in_memory"):
+    for name in (
+        "author_turn",
+        "replay",
+        "managed_prompt",
+        "repository",
+        "in_memory",
+        "prompt_models",
+        "prompt_builder",
+        "prompt_compiler",
+        "behavior_policy",
+        "local_prompt_registry",
+    ):
         assert (EVAL_SRC / "legacy" / f"{name}.py").exists(), name
 
 

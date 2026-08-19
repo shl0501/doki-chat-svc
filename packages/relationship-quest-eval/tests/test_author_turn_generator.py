@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.prompting.models import PromptBuildInput
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 
 from relationship_quest_eval.legacy.author_turn import (
     AuthorOutputInvalidAfterRepair,
     AuthorTurnGenerator,
 )
+from relationship_quest_eval.legacy.prompt_models import PromptBuildInput
 from relationship_quest_eval.paths import repo_root
 
 PROJECT_ROOT = repo_root()

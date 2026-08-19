@@ -206,6 +206,50 @@ def test_domain_has_no_file_backed_local_registries() -> None:
     assert "pathlib" not in imported
 
 
+LEGACY_PROMPT_PIPELINE_NAMES = {
+    "PromptIR",
+    "PromptBuilder",
+    "OpenAICompatiblePromptCompiler",
+    "BehaviorPolicyCompiler",
+    "LocalPromptRegistry",
+}
+
+
+def test_domain_prompting_legacy_pipeline_files_are_gone() -> None:
+    """`builder.py`/`compiler.py` (the combined PromptIR pipeline) moved to
+    `relationship_quest_eval.legacy.prompt_builder`/`prompt_compiler` — only
+    `hashing.py` (hash_messages) stayed behind, since serving needs it."""
+
+    assert not (SRC / "domain" / "prompting" / "builder.py").exists()
+    assert not (SRC / "domain" / "prompting" / "compiler.py").exists()
+
+
+def test_serving_src_has_no_legacy_prompt_pipeline_names() -> None:
+    """None of the combined PromptIR pipeline's public names should be importable,
+    defined or referenced anywhere under serving `src/` any more."""
+
+    offenders: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif (
+                isinstance(node, (ast.ClassDef, ast.FunctionDef))
+                and node.name in LEGACY_PROMPT_PIPELINE_NAMES
+            ):
+                offenders.append(f"{path}:{node.lineno}: def {node.name}")
+            elif isinstance(node, ast.Name) and node.id in LEGACY_PROMPT_PIPELINE_NAMES:
+                offenders.append(f"{path}:{node.lineno}: {node.id}")
+    assert offenders == []
+
+
 def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):

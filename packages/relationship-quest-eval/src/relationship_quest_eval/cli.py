@@ -19,7 +19,6 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
-    LocalPromptRegistry,
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.llm.factory import build_author_client
@@ -156,6 +155,7 @@ from relationship_quest_eval.langfuse_gateway import (
     LangfuseEvaluationError,
     LangfuseEvaluationGateway,
 )
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
 from relationship_quest_eval.live import (
     LiveEvaluationRequest,
     LiveEvaluationRunner,

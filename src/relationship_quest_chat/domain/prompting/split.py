@@ -34,7 +34,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.domain.prompting.compiler import hash_messages
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
@@ -42,6 +41,7 @@ from relationship_quest_chat.domain.prompting.frames import (
     render_author_frame,
     render_persona,
 )
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
     ChatRole,

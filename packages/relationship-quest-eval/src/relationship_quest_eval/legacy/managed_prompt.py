@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from relationship_quest_chat.domain.prompting.models import CompiledPrompt, PromptBuildInput
+from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBuildInput
 
 
 class ManagedPromptVerifier(Protocol):

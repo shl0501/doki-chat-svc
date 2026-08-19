@@ -19,7 +19,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.split import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,

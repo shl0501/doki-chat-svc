@@ -28,7 +28,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
-from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
     ChatRole,

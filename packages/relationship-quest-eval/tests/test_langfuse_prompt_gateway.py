@@ -3,19 +3,17 @@ from __future__ import annotations
 import re
 
 import pytest
-from relationship_quest_chat.adapters.content.local_registries import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
-)
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import (
     MeetingContext,
     ObjectiveOfferDirective,
 )
-from relationship_quest_chat.domain.prompting.builder import PromptBuilder
-from relationship_quest_chat.domain.prompting.compiler import OpenAICompatiblePromptCompiler
-from relationship_quest_chat.domain.prompting.models import PromptBuildInput
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
+from relationship_quest_eval.legacy.prompt_builder import PromptBuilder
+from relationship_quest_eval.legacy.prompt_compiler import OpenAICompatiblePromptCompiler
+from relationship_quest_eval.legacy.prompt_models import PromptBuildInput
 from relationship_quest_eval.observability.langfuse_prompt import (
     LANGFUSE_CHARACTER_TURN_PROMPT_NAME,
     LangfusePromptError,

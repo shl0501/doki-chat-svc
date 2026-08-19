@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from tests.test_prompt_compiler import compile_fixture
+from support import compile_fixture
 
-PROJECT_ROOT = Path(__file__).parents[1]
+from relationship_quest_eval.paths import eval_package_root
 
 
 def test_core_dating_v1_wire_matches_reviewable_golden_fixture() -> None:
@@ -17,7 +16,9 @@ def test_core_dating_v1_wire_matches_reviewable_golden_fixture() -> None:
         "messages": [message.as_dict() for message in compiled.messages],
     }
     golden = json.loads(
-        (PROJECT_ROOT / "tests" / "fixtures" / "prompt_golden" / "core-dating-v1.json").read_text()
+        (
+            eval_package_root() / "tests" / "fixtures" / "prompt_golden" / "core-dating-v1.json"
+        ).read_text()
     )
 
     assert actual == golden

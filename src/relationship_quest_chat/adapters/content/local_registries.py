@@ -1,11 +1,15 @@
 """File-backed `Local*` registries over the git `data/` tree (evaluation·tests·legacy).
 
 These are the versioned-asset loaders the evaluation runners, Langfuse mirrors and the
-legacy combined runtime use to read `data/personas`, `data/prompts`,
-`data/relationship_profiles` and `data/models` directly. Serving never uses them — it
-resolves the same kinds through `ContentDefinitionSource` (`adapters/content/file_source.py`
-or `pg_source.py`) and the storage-neutral parsers that stay in domain
-(`parse_persona`, `parse_relationship_profile`, `parse_model_config`).
+legacy combined runtime use to read `data/personas`, `data/relationship_profiles` and
+`data/models` directly. Serving never uses them — it resolves the same kinds through
+`ContentDefinitionSource` (`adapters/content/file_source.py` or `pg_source.py`) and the
+storage-neutral parsers that stay in domain (`parse_persona`, `parse_relationship_profile`,
+`parse_model_config`).
+
+The combined-runtime prompt bundle loader (`LocalPromptRegistry`, `data/prompts/`) lives
+in `relationship_quest_eval.legacy.local_prompt_registry` instead — no serving path or
+test ever resolves a `PromptBundle`.
 
 Each registry pins the sha256 of the first read per revision and raises
 `ImmutableAssetChanged` / `ImmutableModelConfigChanged` if the same revision is read with
@@ -27,7 +31,7 @@ from relationship_quest_chat.domain.model_config import (
     WriterModelConfig,
     parse_model_config,
 )
-from relationship_quest_chat.domain.prompting.models import PersonaSpec, PromptBundle
+from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import (
     ImmutableAssetChanged,
@@ -45,58 +49,6 @@ def _load_json(path: Path) -> tuple[dict[str, Any], str]:
     if not isinstance(payload, dict):
         raise ValueError(f"asset root must be an object: {path}")
     return payload, hashlib.sha256(raw).hexdigest()
-
-
-def _require_exact_fields(payload: dict[str, Any], expected: frozenset[str]) -> None:
-    actual = frozenset(payload)
-    if actual != expected:
-        missing = sorted(expected - actual)
-        unknown = sorted(actual - expected)
-        raise ValueError(f"asset fields differ; missing={missing}, unknown={unknown}")
-
-
-class LocalPromptRegistry:
-    """Combined-runtime prompt bundle files (`data/prompts/<bundleVersion>.json`)."""
-
-    _FIELDS = frozenset(
-        {
-            "bundleVersion",
-            "authorFrameVersion",
-            "serviceContractVersion",
-            "personaRevision",
-            "relationshipPolicyVersion",
-            "responseSchemaVersion",
-            "compilerVersion",
-            "modelConfigVersion",
-            "ruleSetVersion",
-        }
-    )
-
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._digests: dict[str, str] = {}
-
-    def resolve(self, version: str) -> PromptBundle:
-        path = self._directory / f"{version}.json"
-        payload, digest = _load_json(path)
-        _require_exact_fields(payload, self._FIELDS)
-        if payload["bundleVersion"] != version:
-            raise ValueError("bundle file name and bundleVersion differ")
-        previous_digest = self._digests.setdefault(version, digest)
-        if previous_digest != digest:
-            raise ImmutableAssetChanged(f"prompt bundle {version} changed after it was pinned")
-        return PromptBundle(
-            bundle_version=payload["bundleVersion"],
-            author_frame_version=payload["authorFrameVersion"],
-            service_contract_version=payload["serviceContractVersion"],
-            persona_revision=payload["personaRevision"],
-            relationship_policy_version=payload["relationshipPolicyVersion"],
-            response_schema_version=payload["responseSchemaVersion"],
-            compiler_version=payload["compilerVersion"],
-            model_config_version=payload["modelConfigVersion"],
-            rule_set_version=payload["ruleSetVersion"],
-            source_digest=digest,
-        )
 
 
 class LocalPersonaRegistry:
@@ -159,6 +111,5 @@ class LocalModelConfigRegistry:
 __all__ = [
     "LocalModelConfigRegistry",
     "LocalPersonaRegistry",
-    "LocalPromptRegistry",
     "LocalRelationshipProfileRegistry",
 ]

@@ -5,25 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.adapters.content.local_registries import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
-)
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
-from relationship_quest_chat.domain.prompting.builder import PromptBuilder
-from relationship_quest_chat.domain.prompting.compiler import (
-    PromptCompiler,
-    build_prompt_compiler,
-    hash_messages,
-)
 from relationship_quest_chat.domain.prompting.frames import render_repair_instruction
-from relationship_quest_chat.domain.prompting.models import (
-    ChatMessage,
-    ChatRole,
-    CompiledPrompt,
-    PromptBuildInput,
-    SpeechLevel,
-)
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, SpeechLevel
 from relationship_quest_chat.domain.relationship.models import CoreTurnProposal
 from relationship_quest_chat.domain.turn_proposal_validation import (
     SUPPORTED_CORE_TURN_PROPOSAL_SCHEMA_VERSIONS,
@@ -39,7 +25,11 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorRequest,
 )
 
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
 from relationship_quest_eval.legacy.managed_prompt import ManagedPromptVerifier
+from relationship_quest_eval.legacy.prompt_builder import PromptBuilder
+from relationship_quest_eval.legacy.prompt_compiler import PromptCompiler, build_prompt_compiler
+from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBuildInput
 
 
 class AuthorOutputInvalidAfterRepair(RuntimeError):

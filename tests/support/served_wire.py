@@ -25,7 +25,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
-from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
