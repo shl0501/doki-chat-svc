@@ -266,6 +266,10 @@ LEGACY_SPLIT_COMPILE_NAMES = {
     "SHOW_BEGINS_TURN_BLOCKS",
     "_LEGACY_SERVICE_CONTRACTS",
     "_assessor_contract",
+    "assessor_prompt_version",
+    "_first_date_assessor_contract",
+    "_some_date_assessor_contract",
+    "_r5_assessor_contract",
 }
 
 

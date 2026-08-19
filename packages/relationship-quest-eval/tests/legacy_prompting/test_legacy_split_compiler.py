@@ -12,6 +12,7 @@ source it was copied from, both for the legacy branch (a) and the delegated r5 b
 
 from __future__ import annotations
 
+import inspect
 import json
 
 import pytest
@@ -41,6 +42,7 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from tests.content_contracts import chapter_content
 
+from relationship_quest_eval.legacy import split_compiler as split_compiler_module
 from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
     compiler_for_bundle_legacy,
@@ -274,3 +276,19 @@ def test_legacy_compiler_drives_generation_pipeline_for_flat_persona() -> None:
 
     assert generated.dialogue == dialogue_text
     assert generated.repaired is False
+
+
+# --- source hygiene: eval twin of the serving
+# `tests/test_split_prompting.py::test_split_module_source_does_not_hardcode_the_character_name`
+# regression (spec §11 완료 기준, Task 8 polish item) ---
+
+
+def test_legacy_split_compiler_source_does_not_hardcode_the_character_name() -> None:
+    """Regression: the legacy (r3/r4) compile branches must read the display name off
+    `PersonaSpec`, not a literal — this module was copied byte-for-byte out of serving
+    `split.py` (Task 6), which the serving-side twin of this test already guards."""
+
+    source = inspect.getfile(split_compiler_module)
+    with open(source, encoding="utf-8") as handle:
+        text = handle.read()
+    assert "한서윤" not in text

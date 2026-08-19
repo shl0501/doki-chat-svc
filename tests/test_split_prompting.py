@@ -95,6 +95,37 @@ def test_compile_dialogue_rejects_a_flat_persona() -> None:
         )
 
 
+def test_compile_dialogue_rejects_a_missing_relationship_profile() -> None:
+    """r5 persona여도 `relationship_profile=None`이면 명시적으로 거절한다 — 이 가드는
+    지금까지 eval의 `LegacySplitPromptCompiler` 위임 테스트에서만 간접 검증됐다
+    (`relationship_quest_eval.legacy.split_compiler`의 r5 위임 분기가 같은 예외를
+    던진다). 서빙 자체 테스트로도 고정한다."""
+    from relationship_quest_chat.adapters.content.file_source import FileContentSource
+    from relationship_quest_chat.domain.content.resolvers import (
+        quest_for_character,
+        resolve_persona_v5,
+    )
+
+    source = FileContentSource(PROJECT_ROOT / "data")
+    quest = quest_for_character(source, "han-seoyun")
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+
+    with pytest.raises(ValueError, match="requires a relationship profile"):
+        split_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
+            persona=resolve_persona_v5(source, quest.persona_revision),
+            prompt_input=DialoguePromptInput(
+                chapter_id=content.contract.chapter_id,
+                scene_key=content.contract.scene_key,
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+                history=(),
+                current_user_message="공연도 자주 보세요?",
+            ),
+            relationship_profile=None,
+            contract=content.contract,
+            assets=content.assets,
+        )
+
+
 def test_compiler_requires_a_frame_matching_the_bundle() -> None:
     content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="prompt frame is required"):

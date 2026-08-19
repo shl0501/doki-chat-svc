@@ -296,10 +296,12 @@ class SplitPromptCompiler:
         self._writer_register = resolved_writer_register
         # 2026-08-12 assessor vendor A/B seam: `compile_assessment` falls back to this
         # when its own `model_config_version` argument is left at `None` (the default
-        # every real call site — including `assess_turn` — uses). Both the legacy and
-        # r5/modular assessment compile paths read it, since the pipeline builds the
-        # assessor's provider client from the same override string (single source of
-        # truth in the CLI handler).
+        # every real call site — including `assess_turn` — uses). The r5/modular
+        # assessment compile path reads it, since the pipeline builds the assessor's
+        # provider client from the same override string (single source of truth in
+        # the CLI handler). `relationship_quest_eval.legacy.split_compiler.
+        # LegacySplitPromptCompiler` reads the same override off its own copy for the
+        # r3/r4 compile path.
         self._assessor_model_config_version = resolved_assessor_model_config_version
         if frame is None:
             raise ValueError("prompt frame is required")
