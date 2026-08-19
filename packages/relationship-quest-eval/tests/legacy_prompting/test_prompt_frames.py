@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 
 import pytest
-
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
-from relationship_quest_chat.domain.prompting.frames import (
+
+from relationship_quest_eval.legacy.frames import (
     render_canonical_facts,
     render_output_contract,
     render_persona,
@@ -16,12 +15,13 @@ from relationship_quest_chat.domain.prompting.frames import (
     render_service_contract,
     render_turn_instruction,
 )
+from relationship_quest_eval.paths import eval_package_root, repo_root
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = repo_root()
 
 
 def _legacy_r4_hash_fixture() -> dict[str, object]:
-    path = PROJECT_ROOT / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
+    path = eval_package_root() / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
     return json.loads(path.read_text())
 
 

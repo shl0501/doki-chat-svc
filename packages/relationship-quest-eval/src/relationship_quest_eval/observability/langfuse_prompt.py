@@ -10,19 +10,14 @@ from typing import Any
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
-    LocalPromptRegistry,
 )
-from relationship_quest_chat.domain.prompting import frames
-from relationship_quest_chat.domain.prompting.models import (
-    ChatMessage,
-    ChatRole,
-    CompiledPrompt,
-    PromptBuildInput,
-)
-from relationship_quest_chat.domain.prompting.policy import (
-    BehaviorPolicyCompiler,
-    meeting_context_fact,
-)
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
+
+from relationship_quest_eval.legacy import frames
+from relationship_quest_eval.legacy.behavior_policy import BehaviorPolicyCompiler
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
+from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBuildInput
 
 LANGFUSE_CHARACTER_TURN_PROMPT_NAME = "relationship-quest/character-turn"
 LANGFUSE_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-langfuse-prompt-v1"

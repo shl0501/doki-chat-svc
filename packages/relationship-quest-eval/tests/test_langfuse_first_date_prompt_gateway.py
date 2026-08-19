@@ -8,14 +8,17 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_content
 
+from relationship_quest_eval.legacy.split_compiler import (
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    compiler_for_bundle_legacy,
+)
 from relationship_quest_eval.observability.langfuse_first_date_prompt import (
     LANGFUSE_FIRST_DATE_PROMPT_NAMES,
     LangfuseFirstDatePromptGateway,
@@ -37,6 +40,17 @@ _CONTRACT = first_date_contract(assets=_ASSETS)
 def _persona():
     return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
+    )
+
+
+def _legacy_compiler(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_DATE_MUSICAL",
+    **kwargs,
+):
+    content = chapter_content(character_id, chapter_id)
+    return compiler_for_bundle_legacy(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
 
 
@@ -89,7 +103,7 @@ def test_first_date_dialogue_binding_round_trips_including_beat_turns(
     todays_activity = (
         _ASSETS.activity_candidates[0] if beat_variant is not None else None
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
@@ -114,7 +128,7 @@ def test_first_date_assessment_binding_round_trips() -> None:
         current_user_message="저는 달빛 도서관이 더 끌려요.",
         character_dialogue="그럼 그걸로 볼까요? 저도 그 작품 좋아해요.",
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
+    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
@@ -148,7 +162,7 @@ def test_first_date_assessor_v2_candidate_binding_round_trips() -> None:
         current_user_message="자리는 어디쯤이에요?",
         character_dialogue="무대가 잘 보이는 중앙 쪽이에요.",
     )
-    compiled = split_compiler(
+    compiled = _legacy_compiler(
         "han-seoyun",
         "FIRST_DATE_MUSICAL",
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -205,7 +219,7 @@ def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
         current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
-    compiled = split_compiler(
+    compiled = _legacy_compiler(
         "han-seoyun",
         "FIRST_DATE_MUSICAL",
         first_date_assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
@@ -236,7 +250,7 @@ def test_first_date_final_binding_round_trips() -> None:
         required_character_act=ObjectiveAct.ACCEPT,
         response_context="서로의 마음이 같다는 것을 분명하고 따뜻하게 받아들인다.",
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
+    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,

@@ -253,12 +253,22 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/domain/chapter_output_contracts.py`
   - 세 JSON Schema와 dialogue/assessment/final validator
 - `src/relationship_quest_chat/domain/prompting/split.py`
-  - 세 prompt compiler와 독립 model pin. r5 서빙 경로는 `frame` 인자로 받은
-    `PromptFrame`을 렌더하며 한국어 프롬프트 산문을 갖지 않는다(2026-08-19). 이 파일에
-    남아 있는 `_assessor_contract*`/`_r5_assessor_contract`/`_LEGACY_SERVICE_CONTRACTS`/
-    `SHOW_BEGINS_TURN_BLOCKS` 등은 **legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용
-    상수다 — 서빙 SSOT가 아니다.** 이 텍스트를 고쳐도 서빙 wire는 바뀌지 않는다. 서빙
-    r5 wire의 정본은 발행된 `split_prompt_bundle`(v2)과 `prompt_frame`이다
+  - r5 전용 컴파일러(`SplitPromptCompiler`, `PersonaSpecV5`+`ChapterRelationshipProfileSpec`만
+    받는다 — flat `PersonaSpec`을 넘기면 `ValueError`). `frame` 인자로 받은 `PromptFrame`을
+    렌더하며 한국어 프롬프트 산문을 갖지 않는다(2026-08-19). r3/r4 flat persona 컴파일과
+    legacy 프롬프트 텍스트·상수는
+    `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/split_compiler.py`
+    (`LegacySplitPromptCompiler`)로 이관됐다(2026-08-19 legacy-prompting-extraction 완료,
+    1932→1180줄 — 정본 `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`).
+    서빙 r5 wire의 정본은 발행된 `split_prompt_bundle`(v2)과 `prompt_frame`이다
+- `src/relationship_quest_chat/domain/prompting/hashing.py`
+  - `hash_messages`(+`_digest`) — 결합형 PromptIR 파이프라인(`compiler.py`, eval `legacy/`로
+    이관)에서 분리된 서빙 필수 해시 헬퍼. `split.py`·`chapter_generation.py`가 여기서 import한다
+- `src/relationship_quest_chat/ports/prompt_compiler.py`
+  - `SplitPromptCompilerPort` — `ChapterModelPipeline`이 요구하는 컴파일러 shape을 정의하는
+    구조적 Protocol(상속 없음). 서빙 `SplitPromptCompiler`와 eval `LegacySplitPromptCompiler`
+    둘 다 구조적으로 만족한다. `application/pipeline.py`가 구체 r5 컴파일러를 조립하고,
+    다른 application/adapters/workers는 이 포트로만 컴파일러를 받는다
 - `src/relationship_quest_chat/domain/prompting/frame.py`,
   `data/prompt_frames/split-frame-r5-v1.json`
   - `PromptFrame`(frozen dataclass) 모델과 `parse_prompt_frame`. 파일 IO 없음(hex 규칙,
@@ -324,15 +334,26 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `relationship_quest_eval/legacy/in_memory.py`)
 - `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/` (hex 정렬 Phase D, 2026-08-16)
   - 결합형 Core 런타임 보존 구역 — `author_turn.py`·`replay.py`·`managed_prompt.py`·
-    `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation의
-    `live.py`/`chapter_live.py`만 import하고, 서빙 패키지(application·adapters/http·
-    assessment_worker·chat_generation_worker)는 import하지 않는다(경계 테스트가 고정).
-    루트 `relationship_quest_chat`은 더 이상 `replay_core_chapter`를 export하지 않는다
+    `repository.py`·`in_memory.py`(`InMemoryCoreRunRepository`). evaluation
+    러너·CLI·Langfuse mirror가 import하고(서빙 패키지는 import하지 않는다 — 경계
+    테스트가 고정). 루트 `relationship_quest_chat`은 더 이상 `replay_core_chapter`를
+    export하지 않는다.
+    2026-08-19 legacy-prompting-extraction 사이클에서 서빙 `domain/prompting/`의 결합형
+    PromptIR·r3/r4 렌더 층 전체가 여기로 이관됐다 — `prompt_models.py`(`PromptBundle`/
+    `PromptBuildInput`/`PromptIR`/`CompiledPrompt`), `frames.py`(`render_persona`/
+    `render_service_contract`/`render_author_frame` 등 프롬프트 산문 렌더러),
+    `prompt_builder.py`(`PromptBuilder`), `prompt_compiler.py`
+    (`OpenAICompatiblePromptCompiler`/`PromptCompiler`/`build_prompt_compiler`),
+    `behavior_policy.py`(`BehaviorPolicyCompiler`), `local_prompt_registry.py`
+    (`LocalPromptRegistry`), `split_compiler.py`(`LegacySplitPromptCompiler` — r3/r4 flat
+    persona 컴파일 + `PersonaSpecV5`는 서빙 `SplitPromptCompiler`로 위임)
 - `src/relationship_quest_chat/adapters/content/local_registries.py`
-  - `LocalPersonaRegistry`·`LocalPromptRegistry`·`LocalRelationshipProfileRegistry`·
-    `LocalModelConfigRegistry` — git `data/`를 직접 여는 평가·테스트·레거시 전용 로더
-    (Phase D에서 domain 밖으로). domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을
-    열지 않는다. 서빙은 `ContentDefinitionSource`만 쓴다
+  - `LocalPersonaRegistry`·`LocalRelationshipProfileRegistry`·`LocalModelConfigRegistry` —
+    git `data/`를 직접 여는 평가·테스트·레거시 전용 로더(Phase D에서 domain 밖으로).
+    domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을 열지 않는다. 서빙은
+    `ContentDefinitionSource`만 쓴다. `LocalPromptRegistry`(결합형 prompt bundle 로더)는
+    2026-08-19 legacy-prompting-extraction에서 eval
+    `legacy/local_prompt_registry.py`로 이동했다
 - `src/relationship_quest_chat/ports/managed_prompt.py`
   - 현행 세 역할 verifier 포트. 결합형
     `ManagedPromptVerifier`는 `relationship_quest_eval/legacy/managed_prompt.py`
@@ -417,16 +438,28 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 
 ```bash
 scripts/gate_serving.sh      # 배포 게이트 = uv run ruff check . + uv run pytest -q (서빙 tests/만)
-# 1060 passed, 163 skipped
+# 995 passed, 163 skipped
 
 scripts/gate_evaluation.sh   # 평가 레인 = uv run pytest -q packages/relationship-quest-eval/tests + validate-* 2개
-# 819 passed
+# 903 passed
 ```
 
-두 레인 합계는 1879(서빙 1060 + 평가 819)다. 프롬프트·코드 분리 사이클(2026-08-19) 직전
-baseline은 서빙 1008 passed/161 skipped였고, `prompt_frame` 파서·`bump` CLI·served-wire
-스냅샷·번들 불변식·migration 0012 테스트가 서빙에 +42 passed/+2 skipped를 더했다(1050/163).
-같은 사이클의 최종 리뷰 수정 파동이 `bump --frame` promptVersion 갱신·`_request` frame
+두 레인 합계는 1898(서빙 995 + 평가 903)다. legacy-prompting-extraction 사이클(2026-08-19,
+정본 `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`) 직전
+baseline은 서빙 1060 passed/163 skipped + 평가 819 passed(합계 1879)였다. `domain/prompting`의
+결합형 PromptIR 파이프라인(`frames.py`·`builder.py`·`compiler.py`의 legacy 절반)과 `split.py`의
+r3/r4 flat persona 컴파일 분기·legacy 텍스트·상수를 eval
+`packages/relationship-quest-eval/src/relationship_quest_eval/legacy/`로 이관하면서 그 테스트도
+같이 옮겨(서빙 −66, 평가 +83 net), 서빙이 994 passed/163 skipped(+3 신규 경계·계약 테스트
+포함)로, 평가가 902 passed(+1 신규 회귀 사본 포함)로 마감했다. 전체 whole-branch 리뷰 후
+최종 수정 파동(작업일지 §8)이 콘텐츠 로더 beat 교차검증을 v1 번들까지 넓히면서 서빙에
+회귀 테스트 1개, Port 파생 적합성 테스트를 eval에도 추가하면서 평가에 회귀 테스트 1개를
+더해 995/903(합계 1898)로 마감했다(baseline 대비 합계 +19 순증 — 이관 자체는 1:1 이동이
+아니라 서빙 쪽 hex 경계 테스트와 r5 전용화 회귀 테스트가 새로 늘었기 때문).
+프롬프트·코드 분리 사이클(2026-08-19) 직전 baseline은 서빙 1008 passed/161 skipped였고,
+`prompt_frame` 파서·`bump` CLI·served-wire 스냅샷·번들 불변식·migration 0012 테스트가
+서빙에 +42 passed/+2 skipped를 더했다(1050/163). 같은 사이클의 최종 리뷰 수정 파동이
+`bump --frame` promptVersion 갱신·`_request` frame
 metadata·`validate_tree` 음성 테스트·`reasonAxisMatrixIntro` 개행 검증에 회귀 테스트 10개를
 더 얹어 서빙이 1060 passed/163 skipped로 마감했다(평가 레인은 두 파동 모두 불변). `uv run
 pytest -q`만 치면 서빙 레인만 돈다.
@@ -743,6 +776,27 @@ eval tests는 서빙을 import해도 된다. 정본은
 `docs/evaluations/prompt-code-separation-implementation-20260819.md`, 협업자용 절차는
 `docs/content/prompt-authoring-guide.md`다.
 
+### legacy 프롬프트 컴파일 경로 이관 (2026-08-19 완료)
+
+프롬프트·코드 분리 사이클이 §2-8에서 미뤄 둔 항목(legacy r3/r4 컴파일 분기와 Langfuse
+mirror는 이동하지 않는다)을 이 후속 사이클이 처리했다. 서빙 `domain/prompting/`에
+남아 있던 서빙 도달 불가 코드 두 층 — ① `split.py`의 r3/r4 flat persona 컴파일 갈래와
+legacy 프롬프트 텍스트·상수, ② 결합형 PromptIR 파이프라인(`frames.py`·`builder.py`·
+`compiler.py`의 legacy 절반·`policy.py`의 `BehaviorPolicyCompiler`·`models.py`의
+`PromptBundle`/`PromptBuildInput`/`PromptIR`/`CompiledPrompt`·`local_registries.py`의
+`LocalPromptRegistry`) — 를 전부
+`packages/relationship-quest-eval/src/relationship_quest_eval/legacy/`로 이관했다.
+`split.py`는 1932→1180줄로 줄어 `SplitPromptCompiler`가 완전한 r5 전용(`PersonaSpecV5`+
+`ChapterRelationshipProfileSpec` 필수, flat persona는 `ValueError`)이 됐고, r3/r4 컴파일은
+새 `LegacySplitPromptCompiler`(`PersonaSpecV5`면 서빙 컴파일러로 위임, flat persona면
+이관된 legacy 본문)가 `SplitPromptCompilerPort`(신규, `ports/prompt_compiler.py`)를 통해
+`ChapterModelPipeline`에 그대로 갈아끼워진다. `hash_messages`는 서빙 필수라 새
+`hashing.py`로 분리해 남겼다. 서빙 wire byte-동일(`tests/test_served_wire_snapshot.py`)·
+legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 통과로 검증했다.
+정본은 `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`, 실행
+계획은 `docs/superpowers/plans/2026-08-19-legacy-prompting-extraction.md`, 작업일지는
+`docs/evaluations/legacy-prompting-extraction-20260819.md`다.
+
 ### 다음 — 잔여 저작·리뷰 (assessor v2 승격 완료 후)
 
 1. hold_10 재저작: readiness는 v2로 해결됐고, 호감 공개 여지를 여는 얕은 온기 턴 1~2개
@@ -833,7 +887,10 @@ eval tests는 서빙을 import해도 된다. 정본은
     뒤 기존 체크아웃에는 `src/relationship_quest_chat/evaluation/`·`legacy/`에 `__pycache__`만
     남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
     `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
-    (바이트코드만 남은 디렉터리)로 정리한다.
+    (바이트코드만 남은 디렉터리)로 정리한다. 서빙 `SplitPromptCompiler`는 r5 전용이며 flat
+    persona를 넘기면 `ValueError`다 — eval Golden r3/r4 러너는
+    `compiler_for_bundle_legacy`(`relationship_quest_eval.legacy.split_compiler`)로
+    컴파일러를 만든다.
 22. **채널 TTS 기본 모드(`sentence`)는 스트림 중 문장 닫힘 즉시 발송한다(사용자 결정,
     2026-08-17).** writer guard/repair(~3%)로 버려진 프리픽스는 취소되지 않고 그대로
     재생된다 — 수용한 결함이며 tts-svc 취소 API가 생기면 `_abandon_attempt`에서 닫는다.
@@ -842,10 +899,13 @@ eval tests는 서빙을 import해도 된다. 정본은
     앞당기지 않는다. `audio` 이벤트는 "수락"이지 "재생됨"이 아니고, chat-svc는 유실 발화를
     재전송하지 않는다.
 23. **번들의 `assessment.contract`가 서빙 SSOT다 — 파이썬 렌더가 아니다(2026-08-19).**
-    `domain/prompting/split.py`의 `_assessor_contract*`·`_LEGACY_SERVICE_CONTRACTS`·
-    `SHOW_BEGINS_TURN_BLOCKS` 등은 legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용이다.
-    이 상수들을 고쳐도 서빙 wire는 바뀌지 않는다 — 서빙 대사·assessment 계약을 바꾸려면
-    `data/split_prompt_bundles/`와 `data/prompt_frames/`의 새 revision을 저작한다. 옛
+    `_assessor_contract*`·`_LEGACY_SERVICE_CONTRACTS`·`SHOW_BEGINS_TURN_BLOCKS` 등
+    legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용 상수는 더 이상 서빙
+    `domain/prompting/split.py`에 없다 — 2026-08-19 legacy-prompting-extraction 사이클로
+    `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/split_compiler.py`
+    로 이관됐고, eval Langfuse mirror는 이제 거기서 읽는다. 이 상수들을 고쳐도 서빙 wire는
+    바뀌지 않는다 — 서빙 대사·assessment 계약을 바꾸려면 `data/split_prompt_bundles/`와
+    `data/prompt_frames/`의 새 revision을 저작한다. 옛
     `tests/test_published_assessor_vocabulary.py`가 강제하던 "번들 본문과 파이썬 렌더가
     byte-동일"이라는 반대 방향 제약은 삭제됐다(§5 참고).
 24. **wire를 바꾸는 PR은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를

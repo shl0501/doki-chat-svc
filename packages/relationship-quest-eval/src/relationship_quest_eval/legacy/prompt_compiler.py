@@ -1,30 +1,20 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Callable
 from typing import Protocol
 
-from relationship_quest_chat.domain.prompting.frames import acceptance_prefills
-from relationship_quest_chat.domain.prompting.models import (
-    ChatMessage,
-    ChatRole,
-    CompiledPrompt,
-    PromptBundle,
-    PromptIR,
-)
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+
+from relationship_quest_eval.legacy.frames import acceptance_prefills
+from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBundle, PromptIR
 
 COMPILER_VERSION = "openai-compatible-prompt-v1"
 
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
-
-
-def hash_messages(messages: tuple[ChatMessage, ...]) -> str:
-    payload = [message.as_dict() for message in messages]
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return _digest(canonical)
 
 
 class OpenAICompatiblePromptCompiler:

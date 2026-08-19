@@ -20,12 +20,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    DIALOGUE_PROMPT_VERSION,
-    FINAL_DIALOGUE_PROMPT_VERSION,
-    FIRST_DATE_DIALOGUE_PROMPT_VERSION,
-    FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
@@ -35,13 +29,21 @@ from relationship_quest_chat.domain.prompting.split import (
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
     R5_SOME_DATE_FINAL_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_DIALOGUE_PROMPT_VERSION,
-    SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
 )
 
 from relationship_quest_eval.cross_chapter_journey import (
     CrossChapterJourneySnapshot,
+)
+from relationship_quest_eval.legacy.split_compiler import (
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    DIALOGUE_PROMPT_VERSION,
+    FINAL_DIALOGUE_PROMPT_VERSION,
+    FIRST_DATE_DIALOGUE_PROMPT_VERSION,
+    FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
 )
 from relationship_quest_eval.local_prompt_blueprint import (
     build_missing_local_prompt_blueprints,

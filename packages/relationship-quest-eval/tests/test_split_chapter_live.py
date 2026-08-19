@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import chapter_content, model_pipeline
 
 from relationship_quest_eval.golden_conversation import (
     response_contract_dict,
 )
+from relationship_quest_eval.legacy.split_compiler import compiler_for_bundle_legacy
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.split_chapter_live import (
     SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION,
@@ -24,6 +25,18 @@ from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
 PROJECT_ROOT = repo_root()
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
 V2_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.5.0"
+
+
+def _legacy_pipeline(**kwargs):
+    """Both Golden datasets in this file pin `personaRevision: han-seoyun-musical-r4`
+    (flat `PersonaSpec`), so every runner pipeline in this file needs the eval
+    `LegacySplitPromptCompiler` — serving `SplitPromptCompiler` is r5-only."""
+    if "prompt_compiler" not in kwargs:
+        content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+        kwargs["prompt_compiler"] = compiler_for_bundle_legacy(
+            content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
+        )
+    return model_pipeline(**kwargs)
 
 
 class _RecordingLangfuseGateway:
@@ -141,7 +154,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=model_pipeline(
+        pipeline=_legacy_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -382,7 +395,7 @@ def test_split_runner_run_config_reports_assessor_model_override_and_skips_bindi
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=model_pipeline(
+        pipeline=_legacy_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -467,7 +480,7 @@ def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=model_pipeline(
+        pipeline=_legacy_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=final_client,
@@ -564,7 +577,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=snapshot,
-        pipeline=model_pipeline(
+        pipeline=_legacy_pipeline(
             dialogue_client=dialogue_client,
             assessor_client=assessor_client,
             final_dialogue_client=StubStructuredAuthorClient([]),

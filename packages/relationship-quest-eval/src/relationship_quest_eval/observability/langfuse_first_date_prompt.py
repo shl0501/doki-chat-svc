@@ -28,13 +28,22 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
 from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
-from relationship_quest_chat.domain.prompting.frames import (
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+    SplitCompiledPrompt,
+    dialogue_output_contract,
+)
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+
+from relationship_quest_eval.legacy.frames import (
     PROMPT_FRAME_VERSION_V3,
     acceptance_prefills,
     render_author_frame,
     render_persona,
 )
-from relationship_quest_chat.domain.prompting.split import (
+from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
@@ -44,17 +53,10 @@ from relationship_quest_chat.domain.prompting.split import (
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     FIRST_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
-    AssessmentPromptInput,
-    DialoguePromptInput,
-    FinalDialoguePromptInput,
-    SplitCompiledPrompt,
-    _dialogue_output_contract,
     _first_date_assessor_contract,
     _service_contract_for,
-    assessment_current_turn_text,
+    legacy_assessment_current_turn_text,
 )
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     DEFAULT_SPLIT_PROMPT_LABEL,
     LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION,
@@ -228,7 +230,7 @@ def build_repository_first_date_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _service_contract_for("first-date-v1")},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": _dialogue_output_contract(frame)},
+        {"role": "user", "content": dialogue_output_contract(frame)},
         {"role": "assistant", "content": output_acceptance},
         history,
         {"role": "system", "content": "{{dialogue_turn_block}}"},
@@ -257,7 +259,7 @@ def build_repository_first_date_prompt_definitions(
         history,
         {
             "role": "user",
-            "content": assessment_current_turn_text(
+            "content": legacy_assessment_current_turn_text(
                 "{{current_pair}}",
                 frame=frame,
                 prompt_version=assessor_prompt_version,

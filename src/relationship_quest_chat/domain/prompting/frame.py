@@ -198,7 +198,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
         assessment, "reasonAxisMatrixIntro", "assessment.reasonAxisMatrixIntro"
     )
     if not reason_axis_matrix_intro.endswith("\n"):
-        # `_reason_axis_matrix` in split.py concatenates `intro + "\n".join(rows)` with no
+        # `reason_axis_matrix` in split.py concatenates `intro + "\n".join(rows)` with no
         # separator of its own — a missing trailing newline glues the intro onto the first row.
         raise PromptFrameError(
             'assessment.reasonAxisMatrixIntro must end with "\\n"'

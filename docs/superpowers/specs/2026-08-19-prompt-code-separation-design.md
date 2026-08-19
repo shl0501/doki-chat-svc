@@ -35,7 +35,7 @@
 5. **v1 번들(기존 run·eval)의 frame = 고정 revision `split-frame-r5-v1`을 소스에서 로드.** 코드에 프롬프트 상수를 남기지 않는다(shim 없음).
 6. **재발급은 `relationship-quest-content bump` CLI로.** 문서만으로 끝내지 않는다.
 7. **서빙 wire 스냅샷 fixture는 상시 유지 + 재생성 스크립트.**
-8. **legacy(r3/r4) 컴파일 경로와 Langfuse mirror는 이동하지 않는다.** eval 14파일이 `split.py` 렌더를 import하고, 서빙 경로에서 상수가 빠지면 hot-spot은 그 자체로 해소된다.
+8. **legacy(r3/r4) 컴파일 경로와 Langfuse mirror는 이동하지 않는다.** eval 14파일이 `split.py` 렌더를 import하고, 서빙 경로에서 상수가 빠지면 hot-spot은 그 자체로 해소된다. (2026-08-19 후속 사이클에서 이관 완료: `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`)
 9. **가드·라우터 어휘는 코드에 남긴다**(ch3 `ConfessRouter` 파라미터화 포함 범위 밖). 대신 프롬프트 작가용 문서에 표로 노출한다.
 
 ## 3. `prompt_frame` kind
@@ -198,7 +198,7 @@
 ## 9. 범위 밖 (기록)
 
 - 프롬프트 문구 변경 일체(작가 프레임의 영문 `she/her`, `Iris` 이름 포함).
-- legacy(r3/r4) 컴파일 분기·`frames.py`·Langfuse mirror 이동(§2-8).
+- legacy(r3/r4) 컴파일 분기·`frames.py`·Langfuse mirror 이동(§2-8). (2026-08-19 후속 사이클에서 이관 완료: `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`)
 - 가드·라우터 어휘의 데이터화, `ConfessRouter` 파라미터화.
 - `DEFAULT_USER_PROFILE_DISPLAY_NAME="차성우"`(사용자 프로필 stub — 프롬프트가 아니라 애플리케이션 상수), `CHAPTER_OPENING_LINE`(사용자 화면 문구).
 - 어드민 UI·DB 직접 편집 경로.

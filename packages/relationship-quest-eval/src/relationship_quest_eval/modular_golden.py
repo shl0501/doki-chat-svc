@@ -20,9 +20,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_MODEL_CONFIG_VERSION,
-    DIALOGUE_MODEL_CONFIG_VERSION,
-    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION,
@@ -35,6 +32,11 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+)
 from relationship_quest_eval.paths import repo_root
 
 MODULAR_PERSONA_REVISION = "han-seoyun-musical-r5"

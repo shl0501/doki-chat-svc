@@ -206,6 +206,114 @@ def test_domain_has_no_file_backed_local_registries() -> None:
     assert "pathlib" not in imported
 
 
+LEGACY_PROMPT_PIPELINE_NAMES = {
+    "PromptIR",
+    "PromptBuilder",
+    "OpenAICompatiblePromptCompiler",
+    "BehaviorPolicyCompiler",
+    "LocalPromptRegistry",
+}
+
+
+def test_domain_prompting_legacy_pipeline_files_are_gone() -> None:
+    """`builder.py`/`compiler.py` (the combined PromptIR pipeline) moved to
+    `relationship_quest_eval.legacy.prompt_builder`/`prompt_compiler` — only
+    `hashing.py` (hash_messages) stayed behind, since serving needs it."""
+
+    assert not (SRC / "domain" / "prompting" / "builder.py").exists()
+    assert not (SRC / "domain" / "prompting" / "compiler.py").exists()
+
+
+def test_serving_src_has_no_legacy_prompt_pipeline_names() -> None:
+    """None of the combined PromptIR pipeline's public names should be importable,
+    defined or referenced anywhere under serving `src/` any more."""
+
+    offenders: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif (
+                isinstance(node, (ast.ClassDef, ast.FunctionDef))
+                and node.name in LEGACY_PROMPT_PIPELINE_NAMES
+            ):
+                offenders.append(f"{path}:{node.lineno}: def {node.name}")
+            elif isinstance(node, ast.Name) and node.id in LEGACY_PROMPT_PIPELINE_NAMES:
+                offenders.append(f"{path}:{node.lineno}: {node.id}")
+    assert offenders == []
+
+
+def test_domain_prompting_frames_file_is_gone() -> None:
+    """`frames.py` moved to `relationship_quest_eval.legacy.frames` (Task 7 of the
+    2026-08-19 legacy-prompting-extraction design) — serving `SplitPromptCompiler` is
+    r5-only and reads persona/service-contract prose from the split prompt bundle and
+    prompt frame content, not from this legacy renderer module."""
+
+    assert not (SRC / "domain" / "prompting" / "frames.py").exists()
+
+
+LEGACY_SPLIT_COMPILE_NAMES = {
+    "render_service_contract",
+    "render_persona",
+    "LegacySplitPromptCompiler",
+    "SHOW_BEGINS_TURN_BLOCKS",
+    "_LEGACY_SERVICE_CONTRACTS",
+    "_assessor_contract",
+    "assessor_prompt_version",
+    "_first_date_assessor_contract",
+    "_some_date_assessor_contract",
+    "_r5_assessor_contract",
+}
+
+
+def test_serving_src_has_no_legacy_split_compile_names() -> None:
+    """None of the legacy (r3/r4, flat `PersonaSpec`) split-compile helper names
+    should be importable, defined or referenced anywhere under serving `src/` any
+    more — they live only in `relationship_quest_eval.legacy.split_compiler` /
+    `.frames` now (Task 7 of the 2026-08-19 legacy-prompting-extraction design)."""
+
+    offenders: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif (
+                isinstance(node, (ast.ClassDef, ast.FunctionDef))
+                and node.name in LEGACY_SPLIT_COMPILE_NAMES
+            ):
+                offenders.append(f"{path}:{node.lineno}: def {node.name}")
+            elif isinstance(node, ast.Name) and node.id in LEGACY_SPLIT_COMPILE_NAMES:
+                offenders.append(f"{path}:{node.lineno}: {node.id}")
+    assert offenders == []
+
+
+def test_split_module_does_not_import_the_flat_persona_spec() -> None:
+    """`domain/prompting/split.py` is r5-only (`SplitPromptCompiler.compile_*` only
+    accept `PersonaSpecV5`) — the flat legacy `PersonaSpec` import must not remain."""
+
+    path = SRC / "domain" / "prompting" / "split.py"
+    tree = ast.parse(path.read_text(), filename=str(path))
+    imported_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            imported_names.update(alias.name for alias in node.names)
+    assert "PersonaSpec" not in imported_names
+
+
 def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):
@@ -348,4 +456,34 @@ def test_application_holds_no_prompt_prose() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if pattern.search(line):
                 offenders.append(f"{path.relative_to(SRC)}:{number}")
+    assert offenders == []
+
+
+def _imported_names(path: Path) -> set[str]:
+    """The names bound by `import x` / `from m import x [as y]` in one file — as
+    opposed to `_imported_modules`, which only records the module a `from` import
+    came from and would miss a `SplitPromptCompiler` leak into an unrelated module.
+    """
+
+    found: set[str] = set()
+    tree = ast.parse(path.read_text(), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.update(alias.asname or alias.name for alias in node.names)
+    return found
+
+
+def test_application_depends_on_the_prompt_compiler_port() -> None:
+    """spec §2 결정 4·5, §5: `ChapterModelPipeline`은 구체 `SplitPromptCompiler`가 아니라
+    `SplitPromptCompilerPort`(Protocol)만 본다 — eval의 legacy 컴파일러도 같은 포트로
+    파이프라인에 들어가려면 application이 구체 타입을 요구하면 안 된다.
+    `application/pipeline.py`만 예외다: 그 파일이 `SplitPromptCompiler`를 실제로
+    생성해서 포트를 만족하는 구체 인스턴스를 파이프라인에 건네준다."""
+
+    offenders = []
+    for path in sorted((SRC / "application").rglob("*.py")):
+        if path.name == "pipeline.py":
+            continue
+        if "SplitPromptCompiler" in _imported_names(path):
+            offenders.append(str(path.relative_to(SRC)))
     assert offenders == []

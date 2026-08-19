@@ -57,7 +57,7 @@ def test_rejects_stray_brace_in_plain_field() -> None:
 
 
 def test_rejects_a_reason_axis_matrix_intro_without_a_trailing_newline() -> None:
-    # `_reason_axis_matrix` in split.py does `intro + "\n".join(rows)` with no separator
+    # `reason_axis_matrix` in split.py does `intro + "\n".join(rows)` with no separator
     # of its own — a missing trailing newline glues the intro onto the first matrix row.
     payload = _payload()
     payload["assessment"]["reasonAxisMatrixIntro"] = payload["assessment"][

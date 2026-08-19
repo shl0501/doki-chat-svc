@@ -36,7 +36,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import (
     render_prior_chapter_messages,

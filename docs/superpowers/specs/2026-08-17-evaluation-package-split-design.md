@@ -365,6 +365,23 @@ packages/relationship-quest-eval/pyproject.toml packages/relationship-quest-eval
 | `uv run pytest -q` (전체) | `uv run pytest -q`(서빙) + `uv run pytest -q packages/relationship-quest-eval/tests`(평가) 또는 `scripts/gate_all.sh` |
 | `data/evaluation/**`, `data/evaluators/**` | 불변 |
 
+**2026-08-19 legacy-prompting-extraction 사이클 추가분** (정본
+`docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md` — 서빙
+`domain/prompting/`에 남아 있던 결합형 PromptIR 파이프라인과 r3/r4 flat persona 컴파일
+분기를 이 사이클이 같은 원칙으로 eval `legacy/`로 이관했다):
+
+| 옛 | 새 |
+|---|---|
+| `src/relationship_quest_chat/domain/prompting/frames.py` | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/frames.py` |
+| `src/relationship_quest_chat/domain/prompting/builder.py` | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/prompt_builder.py` |
+| `src/relationship_quest_chat/domain/prompting/compiler.py`(단 `hash_messages`는 `domain/prompting/hashing.py`로 서빙 잔류) | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/prompt_compiler.py` |
+| `src/relationship_quest_chat/domain/prompting/policy.py::BehaviorPolicyCompiler` | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/behavior_policy.py` |
+| `src/relationship_quest_chat/domain/prompting/models.py::{PromptBundle,PromptBuildInput,PromptIR,CompiledPrompt}` | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/prompt_models.py` |
+| `src/relationship_quest_chat/adapters/content/local_registries.py::LocalPromptRegistry` | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/local_prompt_registry.py` |
+| `src/relationship_quest_chat/domain/prompting/split.py`의 legacy(r3/r4) 갈래·상수·텍스트 빌더 | `packages/relationship-quest-eval/src/relationship_quest_eval/legacy/split_compiler.py`(`LegacySplitPromptCompiler`) |
+| `tests/test_prompt_compiler.py`, `tests/test_prompt_frames.py`, `tests/test_prompt_golden_wire.py`, `tests/test_some_date_stub_pipeline.py`, `tests/test_split_prompting.py`/`test_assessor_v3_prompt.py`/`test_split_generation.py`/`test_modular_split_prompting.py`의 legacy 절반 | `packages/relationship-quest-eval/tests/legacy_prompting/…` |
+| `tests/fixtures/prompt_golden/`, `tests/fixtures/prompt_hashes/legacy-r4.json` | `packages/relationship-quest-eval/tests/fixtures/…` |
+
 ## 17. 리스크와 대응
 
 - `parents[3]` 잔존 → §6의 grep 0건을 4단계 완료 조건에 포함.

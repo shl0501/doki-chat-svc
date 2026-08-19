@@ -10,17 +10,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.adapters.content.local_registries import (
-    LocalPersonaRegistry,
-    LocalPromptRegistry,
-)
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.model_config import WriterModelConfig
-from relationship_quest_chat.domain.prompting.models import (
-    ChatRole,
-    CompiledPrompt,
-    PromptBuildInput,
-    PromptBundle,
-)
+from relationship_quest_chat.domain.prompting.models import ChatRole
 from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     StructuredAuthorCompletion,
@@ -32,6 +24,12 @@ from relationship_quest_eval.legacy.author_turn import (
     AuthorOutputInvalidAfterRepair,
     AuthorProviderFailure,
     AuthorTurnGenerator,
+)
+from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
+from relationship_quest_eval.legacy.prompt_models import (
+    CompiledPrompt,
+    PromptBuildInput,
+    PromptBundle,
 )
 from relationship_quest_eval.models import (
     CandidateEvaluation,

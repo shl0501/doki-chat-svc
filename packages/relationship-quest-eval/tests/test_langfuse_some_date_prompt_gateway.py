@@ -13,13 +13,16 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_content
 
+from relationship_quest_eval.legacy.split_compiler import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+    compiler_for_bundle_legacy,
+)
 from relationship_quest_eval.observability.langfuse_some_date_prompt import (
     LANGFUSE_SOME_DATE_PROMPT_NAMES,
     LangfuseSomeDatePromptGateway,
@@ -40,6 +43,17 @@ ASSETS = load_chapter_assets(CONTRACT.chapter_id)
 
 def _persona():
     return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve("han-seoyun-musical-r4")
+
+
+def _legacy_compiler(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "SOME_DATE_YAJANG",
+    **kwargs,
+):
+    content = chapter_content(character_id, chapter_id)
+    return compiler_for_bundle_legacy(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
+    )
 
 
 def _history() -> tuple[ChatMessage, ...]:
@@ -78,7 +92,7 @@ def test_some_date_fake_sync_is_idempotent_and_all_roles_match_local_wire() -> N
     created = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     unchanged = gateway.sync_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
-    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
+    compiler = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG")
     common = {
         "chapter_id": CONTRACT.chapter_id,
         "scene_key": CONTRACT.scene_key,
@@ -179,7 +193,7 @@ def test_some_date_assessor_v2_candidate_binding_round_trips() -> None:
         current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
-    compiled = split_compiler(
+    compiled = _legacy_compiler(
         "han-seoyun",
         "SOME_DATE_YAJANG",
         some_date_assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -226,7 +240,7 @@ def test_some_date_binding_rejects_compiled_hash_or_schema_drift() -> None:
         history=_history(),
         current_user_message="마감 끝난 날에는 보통 어떻게 쉬어요?",
     )
-    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
+    compiled = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=CONTRACT,

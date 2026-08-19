@@ -5,8 +5,9 @@ from pathlib import Path
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import chapter_content, model_pipeline
 
+from relationship_quest_eval.legacy.split_compiler import compiler_for_bundle_legacy
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.some_date_chapter_live import (
     SomeDateChapterLiveEvaluationRunner,
@@ -46,6 +47,12 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
     budget = some_date_provider_call_budget(scenario)
     assert budget.as_dict()["normalDialogue"] == 6
     contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
+    # `core-some-date-golden-v0.2.0` pins `personaRevision: han-seoyun-musical-r4`
+    # (flat `PersonaSpec`) — serving `SplitPromptCompiler` is r5-only.
+    content = chapter_content("han-seoyun", contract.chapter_id)
+    legacy_compiler = compiler_for_bundle_legacy(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
+    )
     runner = SomeDateChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
         snapshot=_SNAPSHOT,
@@ -68,6 +75,7 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
             ),
             contract=contract,
             assets=load_chapter_assets(contract.chapter_id),
+            prompt_compiler=legacy_compiler,
         ),
         output_directory=tmp_path / "run",
     )

@@ -27,12 +27,13 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import chapter_content, model_pipeline
 
 from relationship_quest_eval.cross_chapter_live import (
     AttemptRuntime,
     CrossChapterAttemptRequest,
 )
+from relationship_quest_eval.legacy.split_compiler import compiler_for_bundle_legacy
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.r5_candidate import ExperimentArm
 from relationship_quest_eval.split_chapter_live import EvaluationArmRuntimeContext
@@ -171,11 +172,23 @@ class DeterministicAttemptRuntimeFactory:
                 request.prior_chapter_transcripts,
             )
             persona = context.persona
+            prompt_compiler_kwargs: dict[str, object] = {}
         else:
             context = None
             persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
                 request.experiment_arm.persona_revision
             )
+            # "baseline" arm drives a flat legacy PersonaSpec — serving
+            # `SplitPromptCompiler` is r5-only, so this arm needs the eval
+            # `LegacySplitPromptCompiler` instead of `model_pipeline`'s r5-only default.
+            content = chapter_content("han-seoyun", chapter_id)
+            prompt_compiler_kwargs = {
+                "prompt_compiler": compiler_for_bundle_legacy(
+                    content.prompt_bundle,
+                    content.prompt_frame,
+                    chapter_definition=content.definition,
+                )
+            }
         return AttemptRuntime(
             pipeline=model_pipeline(
                 dialogue_client=clients[0],
@@ -184,6 +197,7 @@ class DeterministicAttemptRuntimeFactory:
                 contract=contract,
                 assets=assets,
                 r5_context=context,
+                **prompt_compiler_kwargs,
             ),
             arm_runtime_context=_arm_runtime_context(
                 experiment_arm=request.experiment_arm,

@@ -21,15 +21,24 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
 from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
-from relationship_quest_chat.domain.prompting.frames import (
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    DialoguePromptInput,
+    FinalDialoguePromptInput,
+    SplitCompiledPrompt,
+    dialogue_output_contract,
+)
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+
+from relationship_quest_eval.legacy.frames import (
     PROMPT_FRAME_VERSION_V3,
     acceptance_prefills,
     render_author_frame,
     render_persona,
 )
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
-from relationship_quest_chat.domain.prompting.split import (
+from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     ASSESSOR_PROMPT_VERSION,
     ASSESSOR_PROMPT_VERSION_V2,
@@ -39,17 +48,11 @@ from relationship_quest_chat.domain.prompting.split import (
     DIALOGUE_PROMPT_VERSION,
     FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     FINAL_DIALOGUE_PROMPT_VERSION,
-    AssessmentPromptInput,
-    DialoguePromptInput,
-    FinalDialoguePromptInput,
-    SplitCompiledPrompt,
     _assessor_contract,
     _assessor_contract_v3,
-    _dialogue_output_contract,
     _dialogue_service_contract,
-    assessment_current_turn_text,
+    legacy_assessment_current_turn_text,
 )
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
 LANGFUSE_SPLIT_PROMPT_CONFIG_SCHEMA_VERSION = "relationship-quest-split-prompt-v1"
 LANGFUSE_SPLIT_PROMPT_TEMPLATE_VERSION = "split-runtime-chat-template-v1"
@@ -412,7 +415,7 @@ def build_repository_split_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _dialogue_service_contract()},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": _dialogue_output_contract(frame)},
+        {"role": "user", "content": dialogue_output_contract(frame)},
         {"role": "assistant", "content": output_acceptance},
         history,
         {
@@ -447,7 +450,7 @@ def build_repository_split_prompt_definitions(
         history,
         {
             "role": "user",
-            "content": assessment_current_turn_text(
+            "content": legacy_assessment_current_turn_text(
                 "{{current_pair}}",
                 frame=frame,
                 prompt_version=assessor_prompt_version,

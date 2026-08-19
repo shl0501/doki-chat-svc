@@ -9,21 +9,15 @@ from types import SimpleNamespace
 import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.prompting.split import (
-    ASSESSOR_PROMPT_VERSION_V3,
-    DEFAULT_ASSESSOR_PROMPT_VERSION,
-    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
     R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import model_pipeline, split_compiler
+from tests.content_contracts import model_pipeline
 
 from relationship_quest_eval import cli
 from relationship_quest_eval import split_chapter_live as split_chapter_live_module
@@ -31,7 +25,16 @@ from relationship_quest_eval.cli import (
     _baseline_binding_resolve_kwargs,
     _chapter_arm_summary,
     _resolve_assessor_vocabulary,
+    _split_compiler_for,
     main,
+)
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_PROMPT_VERSION_V3,
+    DEFAULT_ASSESSOR_PROMPT_VERSION,
+    DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
+    FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 )
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.split_chapter_live import (
@@ -572,6 +575,9 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
         dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
         assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
         final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
+        # `core-split-chapter-golden-v5.3.1` pins `personaRevision: han-seoyun-musical-r4`
+        # (flat `PersonaSpec`) — serving `SplitPromptCompiler` is r5-only.
+        prompt_compiler=_split_compiler_for(PROJECT_ROOT, "FIRST_MEETING_CAFE"),
     )
     runner = SplitChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
@@ -619,7 +625,9 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
         dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
         assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
         final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
-        prompt_compiler=split_compiler(**plan.compiler_kwargs),
+        prompt_compiler=_split_compiler_for(
+            PROJECT_ROOT, "FIRST_MEETING_CAFE", **plan.compiler_kwargs
+        ),
         assessment_validator=plan.assessment_validator,
     )
     runner = SplitChapterLiveEvaluationRunner(
@@ -718,7 +726,9 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
         ),
         contract=contract,
         assets=load_chapter_assets(contract.chapter_id),
-        prompt_compiler=split_compiler(**plan.compiler_kwargs),
+        prompt_compiler=_split_compiler_for(
+            PROJECT_ROOT, "SOME_DATE_YAJANG", **plan.compiler_kwargs
+        ),
         assessment_validator=plan.assessment_validator,
     )
     runner = SomeDateChapterLiveEvaluationRunner(
