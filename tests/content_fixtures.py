@@ -36,7 +36,15 @@ COPIED_FILES: dict[str, tuple[str, ...]] = {
     "chapter_definition": ("first-date-musical-v1.json",),
     "split_prompt_bundle": ("first-date-musical-r5-v2.json",),
     "model_config": ("dialogue-gemini-3-6-flash-minimal-v1.json",),
+    "prompt_frame": ("split-frame-r5-v1.json",),
 }
+
+FIXTURE_DEFINITION_COUNT = sum(len(names) for names in COPIED_FILES.values()) + 1
+"""`build_fixture_data_tree`가 만드는 전체 definition 개수(COPIED_FILES 각 kind + quest 1개).
+
+새 kind가 COPIED_FILES에 추가될 때마다 이 값이 함께 움직이므로, publish/verify 개수를
+검증하는 테스트는 리터럴 대신 이 상수를 참조한다.
+"""
 
 FIXTURE_QUEST_PAYLOAD: dict[str, object] = {
     "schemaVersion": "character-quest-v1",

@@ -1,5 +1,7 @@
 # 콘텐츠 정의 DB 서빙 설계 — 캐릭터·챕터 연결의 모듈화
 
+- 개정: 2026-08-19 `prompt_frame` kind 추가 —
+  `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`
 - 작성일: 2026-08-12
 - 상태: Draft v1.1 (독립 리뷰 3종 반영 — 인용 검증·정합성·구현가능성)
 - 기준 커밋: `3145bee` (`Merge branch 'feat/chat-db-persistence'`), 실측은 2026-08-12 워킹 트리

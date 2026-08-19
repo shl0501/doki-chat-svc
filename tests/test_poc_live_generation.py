@@ -171,6 +171,7 @@ class ScriptedPipelineFactory:
         contract=None,
         chapter_definition=None,
         prompt_bundle=None,
+        prompt_frame=None,
         required_predecessors=None,
     ):
         self.make_calls.append(
@@ -183,6 +184,7 @@ class ScriptedPipelineFactory:
                 "contract": contract,
                 "chapter_definition": chapter_definition,
                 "prompt_bundle": prompt_bundle,
+                "prompt_frame": prompt_frame,
             }
         )
         if chapter_id in self._by_chapter:

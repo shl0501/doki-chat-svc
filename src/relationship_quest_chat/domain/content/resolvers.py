@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
     parse_split_prompt_bundle,
 )
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, parse_prompt_frame
 from relationship_quest_chat.domain.prompting.modular_models import (
     PERSONA_SCHEMA_VERSION_V5,
     PersonaSpecV5,
@@ -91,6 +92,11 @@ def resolve_split_prompt_bundle(
     return parse_split_prompt_bundle(revision, payload, digest)
 
 
+def resolve_prompt_frame(source: ContentDefinitionSource, revision: str) -> PromptFrame:
+    payload, digest = source.raw("prompt_frame", revision)
+    return parse_prompt_frame(revision, payload, digest)
+
+
 @dataclass(frozen=True, slots=True)
 class ResolvedChapterContent:
     """The immutable content closure selected by one quest-v2 chapter binding."""
@@ -100,6 +106,7 @@ class ResolvedChapterContent:
     assets: ChapterPromptAssets
     activity: ActivityDefinition | None
     prompt_bundle: SplitPromptBundle
+    prompt_frame: PromptFrame
     contract: ChapterContract
 
     @property
@@ -109,6 +116,8 @@ class ResolvedChapterContent:
             "chapter_asset": self.definition.scene.chapter_asset_revision,
             "split_prompt_bundle": self.prompt_bundle.revision,
         }
+        if self.prompt_bundle.frame_revision is not None:
+            revisions["prompt_frame"] = self.prompt_frame.revision
         for slot, revision in (
             ("scene_activity", self.definition.scene.activity_revision),
             ("terminal_activity", self.definition.terminal.activity_revision),
@@ -143,6 +152,7 @@ def resolve_quest_chapter(
             f"{assets.chapter_id}, expected {binding.chapter_id}"
         )
     prompt_bundle = resolve_split_prompt_bundle(source, definition.split_prompt_bundle_revision)
+    prompt_frame = resolve_prompt_frame(source, prompt_bundle.effective_frame_revision)
     activity_revision = definition.scene.activity_revision or definition.terminal.activity_revision
     activity = (
         resolve_activity(source, activity_revision) if activity_revision is not None else None
@@ -163,6 +173,7 @@ def resolve_quest_chapter(
         assets=assets,
         activity=activity,
         prompt_bundle=prompt_bundle,
+        prompt_frame=prompt_frame,
         contract=contract,
     )
 
@@ -208,6 +219,7 @@ __all__ = [
     "resolve_activity",
     "resolve_model_config",
     "resolve_persona_v5",
+    "resolve_prompt_frame",
     "resolve_quest",
     "resolve_relationship_profile",
     "resolve_quest_chapter",

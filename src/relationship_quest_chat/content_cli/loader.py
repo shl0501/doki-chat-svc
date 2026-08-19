@@ -33,8 +33,14 @@ from relationship_quest_chat.domain.chapter.template_assets import (
 )
 from relationship_quest_chat.domain.model_config import parse_model_config
 from relationship_quest_chat.domain.prompting.bundles import (
+    LEGACY_IMPLICIT_FRAME_REVISION,
     SplitPromptBundle,
     parse_split_prompt_bundle,
+)
+from relationship_quest_chat.domain.prompting.frame import (
+    PromptFrame,
+    PromptFrameError,
+    parse_prompt_frame,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import parse_persona
@@ -45,6 +51,7 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpec,
     parse_quest,
 )
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.content_registry import CONTENT_KINDS, POINTER_KINDS
 
 _BOM = b"\xef\xbb\xbf"
@@ -201,6 +208,8 @@ def validate_tree(tree: LoadedTree) -> None:
     chapter_definitions = _chapter_definitions(tree)
     activities = _activities(tree)
     prompt_bundles = _prompt_bundles(tree)
+    # 모든 frame이 파싱돼야 한다 — model_config와 같은 규율(현재 quest가 참조하지 않아도).
+    prompt_frames = _prompt_frames(tree)
     # Every model config must parse even when no current quest references it.
     for definition in tree.definitions:
         if definition.kind == "model_config":
@@ -216,6 +225,7 @@ def validate_tree(tree: LoadedTree) -> None:
             chapter_definitions=chapter_definitions,
             activities=activities,
             prompt_bundles=prompt_bundles,
+            prompt_frames=prompt_frames,
         )
     if tree.explicit_pointer_manifest:
         _validate_active_quest_packs(tree, definitions)
@@ -297,6 +307,19 @@ def _prompt_bundles(tree: LoadedTree) -> dict[str, SplitPromptBundle]:
     return result
 
 
+def _prompt_frames(tree: LoadedTree) -> dict[str, PromptFrame]:
+    result: dict[str, PromptFrame] = {}
+    for definition in tree.definitions:
+        if definition.kind == "prompt_frame":
+            try:
+                result[definition.revision] = parse_prompt_frame(
+                    definition.revision, definition.payload, definition.content_hash
+                )
+            except PromptFrameError as exc:
+                raise ContentLoadError(str(exc)) from exc
+    return result
+
+
 def _validate_quest(
     quest: QuestSpec,
     *,
@@ -305,6 +328,7 @@ def _validate_quest(
     chapter_definitions: dict[str, ChapterDefinition],
     activities: dict[str, ActivityDefinition],
     prompt_bundles: dict[str, SplitPromptBundle],
+    prompt_frames: dict[str, PromptFrame],
 ) -> None:
     persona = _persona_v5(quest, definitions)
     previous = None
@@ -360,6 +384,34 @@ def _validate_quest(
                     f"prompt bundle {bundle.revision} pins an unknown "
                     f"modelConfigRevision: {role.model_config_revision}"
                 )
+        rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
+        missing_codes = [
+            rule.code for rule in rules.reason_rules if rule.code not in bundle.assessment.contract
+        ]
+        if missing_codes:
+            raise ContentLoadError(
+                f"prompt bundle {bundle.revision} assessment.contract omits reason code(s) "
+                f"of {bundle.assessment.relationship_rule_set_version}: {missing_codes}"
+            )
+        if bundle.frame_revision is not None and bundle.frame_revision not in prompt_frames:
+            raise ContentLoadError(
+                f"prompt bundle {bundle.revision} pins an unknown frameRevision: "
+                f"{bundle.frame_revision}"
+            )
+        if bundle.frame_revision is None and LEGACY_IMPLICIT_FRAME_REVISION not in prompt_frames:
+            raise ContentLoadError(
+                f"v1 prompt bundle {bundle.revision} needs the implicit frame "
+                f"{LEGACY_IMPLICIT_FRAME_REVISION} in the tree"
+            )
+        if bundle.frame_revision is not None:
+            for beat in chapter_definition.beats:
+                for variant in ("WITH_SELECTION", "DEFAULT_PICK"):
+                    if f"{beat.beat_id}.{variant}" not in dict(bundle.beat_instructions):
+                        raise ContentLoadError(
+                            f"v2 prompt bundle {bundle.revision} lacks beatInstructions "
+                            f"{beat.beat_id}.{variant} required by "
+                            f"{chapter_definition.chapter_revision}"
+                        )
         activity_revisions = {
             revision
             for revision in (

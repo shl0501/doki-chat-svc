@@ -22,6 +22,7 @@ def test_content_kinds_are_the_publishable_kinds() -> None:
         "activity",
         "split_prompt_bundle",
         "model_config",
+        "prompt_frame",
     )
 
 

@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
@@ -27,10 +29,30 @@ def _source() -> FileContentSource:
     return FileContentSource(DATA)
 
 
+def _pointer_current_quest_payload(character_id: str) -> dict[str, Any]:
+    """pointer-현행 quest revision과 그 원문 JSON을, 코드가 아니라 트리에서 직접 읽는다.
+
+    `tests/test_file_content_source.py::test_quest_pointers_come_from_the_authored_tree`와
+    같은 raw-JSON 패턴이다 — revision 리터럴을 테스트에 박으면 다음 재발급(`bump`)마다
+    이 파일을 다시 고쳐야 한다.
+    """
+
+    manifest = json.loads(
+        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    quest_revision = next(
+        item["revision"]
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["key"] == character_id and item["state"] == "ACTIVE"
+    )
+    return json.loads((DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8"))
+
+
 def test_han_seoyun_quest_pins_the_r5_wire() -> None:
     quest = quest_for_character(_source(), "han-seoyun")
+    payload = _pointer_current_quest_payload("han-seoyun")
 
-    assert quest.quest_revision == "han-seoyun-quest-v3"
+    assert quest.quest_revision == payload["questRevision"]
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "han-seoyun"
     assert quest.display_name == "한서윤"
@@ -44,16 +66,15 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
         ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
-        "first-meeting-cafe-han-musical-v2",
-        "first-date-musical-v2",
-        "some-date-yajang-v2",
+        binding["chapterRevision"] for binding in payload["chapters"]
     ]
 
 
 def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     quest = quest_for_character(_source(), "wang-dagyeong")
+    payload = _pointer_current_quest_payload("wang-dagyeong")
 
-    assert quest.quest_revision == "wang-dagyeong-quest-v4"
+    assert quest.quest_revision == payload["questRevision"]
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
@@ -66,9 +87,7 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
         ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r1"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
-        "wang-first-meeting-night-store-v2",
-        "wang-first-date-photo-booth-v2",
-        "wang-some-date-pojang-v2",
+        binding["chapterRevision"] for binding in payload["chapters"]
     ]
 
 

@@ -257,6 +257,7 @@ def build_missing_local_prompt_blueprints(
             assessor_vocabulary=vocabulary,
             writer_register=writer_register,
             bundle=bundle,
+            frame=content.prompt_frame,
             chapter_definition=content.definition,
         )
 

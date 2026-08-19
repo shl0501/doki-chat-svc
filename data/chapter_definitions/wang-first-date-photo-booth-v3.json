@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "chapter-definition-v1",
+  "chapterRevision": "wang-first-date-photo-booth-v3",
+  "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "상호 호감을 확인하고 썸으로 진입한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PHOTO_BOOTH_FIRST_DATE",
+    "chapterAssetRevision": "wang-first-date-photo-booth-context-v1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 35,
+      "trust": 30,
+      "comfort": 35,
+      "attraction": 30
+    },
+    "dialoguePolicyId": "first-date-v1",
+    "beats": [],
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": "AFFECTION_DISCLOSED",
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_AFFECTION_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
+      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_CONFIRMATION",
+        "PASS_AFFECTION_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "USER/CONFIRM_MUTUAL_INTEREST",
+      "CHARACTER/ACCEPT",
+      "MUTUAL_INTEREST_CONFIRMED"
+    ],
+    "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+    "metricCatalogVersion": "first-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "wang-first-date-photo-booth-r3"
+}

@@ -7,11 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
     validate_tree,
 )
+from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from tests.content_fixtures import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_PAYLOAD,
@@ -20,6 +22,8 @@ from tests.content_fixtures import (
     build_fixture_data_tree,
     write_json,
 )
+
+_SOURCE = FileContentSource(REAL_DATA)
 
 
 def test_loads_the_repository_data_tree_and_validates_it() -> None:
@@ -37,10 +41,15 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "activity",
         "split_prompt_bundle",
         "model_config",
+        "prompt_frame",
     }
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
-    assert ("quest", "han-seoyun", "han-seoyun-quest-v3") in tree.pointers
-    assert ("quest", "wang-dagyeong", "wang-dagyeong-quest-v4") in tree.pointers
+    # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
+    # 다시 건드리지 않아도 되게 한다.
+    han_seoyun_quest_revision = quest_for_character(_SOURCE, "han-seoyun").quest_revision
+    wang_dagyeong_quest_revision = quest_for_character(_SOURCE, "wang-dagyeong").quest_revision
+    assert ("quest", "han-seoyun", han_seoyun_quest_revision) in tree.pointers
+    assert ("quest", "wang-dagyeong", wang_dagyeong_quest_revision) in tree.pointers
 
 
 def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
@@ -79,6 +88,23 @@ def test_content_hash_is_the_raw_file_byte_digest() -> None:
     assert hashlib.sha256(persona.content_text.encode("utf-8")).hexdigest() == persona.content_hash
 
 
+def test_repository_tree_includes_the_prompt_frame_kind() -> None:
+    tree = load_data_tree(REAL_DATA)  # 파일 상단의 기존 DATA 상수 사용
+    kinds = {d.kind for d in tree.definitions}
+    assert "prompt_frame" in kinds
+    validate_tree(tree)
+
+
+def test_rejects_a_broken_prompt_frame(tmp_path: Path) -> None:
+    root = build_fixture_data_tree(tmp_path)
+    write_json(
+        root / "prompt_frames" / "bad-frame-v1.json",
+        {"schemaVersion": "prompt-frame-v1", "promptFrameRevision": "bad-frame-v1"},
+    )
+    with pytest.raises(ContentLoadError, match="prompt_frame fields differ"):
+        validate_tree(load_data_tree(root))
+
+
 def test_fixture_tree_pointers_cover_quest_and_chapter_asset(tmp_path: Path) -> None:
     tree = load_data_tree(build_fixture_data_tree(tmp_path))
 
@@ -88,6 +114,90 @@ def test_fixture_tree_pointers_cover_quest_and_chapter_asset(tmp_path: Path) -> 
 
 def test_fixture_tree_passes_cross_reference_validation(tmp_path: Path) -> None:
     validate_tree(load_data_tree(build_fixture_data_tree(tmp_path)))
+
+
+def test_rejects_a_v2_bundle_pinning_a_missing_frame(tmp_path: Path) -> None:
+    # 기본 FIXTURE_QUEST_PAYLOAD는 chapterRevision 없는 quest-v1(archive-only)이라
+    # _validate_quest가 모든 바인딩을 건너뛴다 — 번들 cross-ref를 실제로 태우려면
+    # quest-v2 바인딩 하나가 필요하다. FIRST_DATE_MUSICAL은 픽스처가 이미 챕터 정의·
+    # 자산·프로필·번들을 다 갖춘 유일한 챕터다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    payload["schemaVersion"] = "split-prompt-bundle-v2"
+    payload["frameRevision"] = "no-such-frame"
+    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
+    # frameRevision 교차참조뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    write_json(bundle_path, payload)
+    with pytest.raises(ContentLoadError, match="frameRevision.*no-such-frame"):
+        validate_tree(load_data_tree(root))
+
+
+def test_rejects_a_v2_bundle_for_a_beat_chapter_missing_beat_instructions(
+    tmp_path: Path,
+) -> None:
+    # 같은 quest-v2 바인딩(위 테스트 참조)에 유효한 frameRevision을 주고, 대신
+    # FIRST_DATE_MUSICAL의 유일한 beat SHOW_BEGINS의 두 variant 중 하나를
+    # beatInstructions에서 지워 beat cross-ref를 태운다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    payload["schemaVersion"] = "split-prompt-bundle-v2"
+    payload["frameRevision"] = "split-frame-r5-v1"
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    del payload["beatInstructions"]["SHOW_BEGINS.DEFAULT_PICK"]
+    write_json(bundle_path, payload)
+    with pytest.raises(ContentLoadError, match="SHOW_BEGINS.DEFAULT_PICK"):
+        validate_tree(load_data_tree(root))
+
+
+def test_rejects_a_v1_bundle_when_the_implicit_frame_is_deleted(tmp_path: Path) -> None:
+    # FIRST_DATE_MUSICAL의 픽스처 번들은 v1 스키마(frameRevision 없음)라, 이 챕터를
+    # 서빙 가능하게 만드는 quest-v2 바인딩만으로 암묵 frame `split-frame-r5-v1`이
+    # 트리에 있어야 하는 요구가 걸린다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
+    # implicit-frame cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    write_json(bundle_path, payload)
+    (root / "prompt_frames" / "split-frame-r5-v1.json").unlink()
+    with pytest.raises(ContentLoadError, match="split-frame-r5-v1"):
+        validate_tree(load_data_tree(root))
 
 
 @pytest.mark.parametrize(
@@ -309,3 +419,32 @@ def test_rejects_active_quests_that_share_a_chapter_id(tmp_path: Path) -> None:
     )
     with pytest.raises(ContentLoadError, match="duplicate chapterId"):
         validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_bundle_whose_contract_omits_a_pinned_reason_code(tmp_path: Path) -> None:
+    # 기본 FIXTURE_QUEST_PAYLOAD는 chapterRevision 없는 quest-v1(archive-only)이라
+    # _validate_quest가 모든 바인딩을 건너뛴다 — reason-code cross-ref를 실제로 태우려면
+    # test_rejects_a_v2_bundle_pinning_a_missing_frame과 같은 quest-v2 바인딩이 필요하다.
+    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    quest["schemaVersion"] = "character-quest-v2"
+    quest["chapters"] = [
+        {
+            "chapterId": "FIRST_DATE_MUSICAL",
+            "chapterRevision": "first-date-musical-v1",
+            "profileRevision": "han-seoyun-first-date-r1",
+        }
+    ]
+    root = build_fixture_data_tree(tmp_path, quest=quest)
+    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
+    # reason-code cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
+    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
+    payload["assessment"]["contract"] = payload["assessment"]["contract"].replace(
+        "SHARED_INTEREST", "SHARED_INTERES"
+    )
+    write_json(bundle_path, payload)
+    with pytest.raises(ContentLoadError, match="SHARED_INTEREST"):
+        validate_tree(load_data_tree(root))

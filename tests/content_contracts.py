@@ -45,6 +45,7 @@ def split_compiler(
     content = chapter_content(character_id, chapter_id)
     return compiler_for_bundle(
         kwargs.pop("bundle", content.prompt_bundle),
+        kwargs.pop("frame", content.prompt_frame),
         chapter_definition=kwargs.pop("chapter_definition", content.definition),
         **kwargs,
     )

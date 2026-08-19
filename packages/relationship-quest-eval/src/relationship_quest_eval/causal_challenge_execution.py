@@ -12,7 +12,6 @@ from relationship_quest_chat.adapters.content.local_registries import LocalModel
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     SplitOutputInvalidAfterRepair,
-    split_repair_messages,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.chapter.contract import (
@@ -35,12 +34,14 @@ from relationship_quest_chat.domain.content.resolvers import (
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitPromptCompiler,
+    split_repair_messages,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import AuthorClientError, StructuredAuthorClient
@@ -291,7 +292,7 @@ def _validate_generator_run_config_and_artifacts(
             )
 
     rows = tuple(outcome.turn_results)
-    expected_prompt_hashes = _canonical_generator_prompt_hashes(
+    expected_prompt_hashes, frame = _canonical_generator_prompt_hashes(
         snapshot=snapshot,
         scenario=scenario,
         outcome=outcome,
@@ -335,6 +336,7 @@ def _validate_generator_run_config_and_artifacts(
                 expected_config=configs[role],
                 expected_prompt_hash=expected_prompt_hashes[(turn_no, role)][0],
                 expected_prompt_messages=expected_prompt_hashes[(turn_no, role)][1],
+                frame=frame,
                 identity_binding=identity_binding,
                 allow_mutable_model_alias=allow_mutable_model_alias,
                 payload_validator=_generation_payload_validator(
@@ -375,6 +377,7 @@ def _validate_generation_artifact(
     expected_config: WriterModelConfig,
     expected_prompt_hash: str,
     expected_prompt_messages: tuple[ChatMessage, ...],
+    frame: PromptFrame,
     identity_binding: CompletionModelIdentityBinding,
     allow_mutable_model_alias: bool,
     payload_validator: Callable[[object], object],
@@ -466,6 +469,7 @@ def _validate_generation_artifact(
                 f"live turn {turn_no} {role} repair first payload is valid"
             )
         canonical_repair_hash = _repair_prompt_hash(
+            frame=frame,
             base_prompt_messages=expected_prompt_messages,
             invalid_payload=attempt_payloads[0],
             validation_details=normalized_details,
@@ -700,6 +704,7 @@ def _validate_assessment_settlement_replay(
 
 def _repair_prompt_hash(
     *,
+    frame: PromptFrame,
     base_prompt_messages: tuple[ChatMessage, ...],
     invalid_payload: object,
     validation_details: tuple[tuple[str, str, str], ...],
@@ -708,6 +713,7 @@ def _repair_prompt_hash(
 
     return hash_messages(
         split_repair_messages(
+            frame=frame,
             base_messages=base_prompt_messages,
             invalid_payload=invalid_payload,
             validation_details=validation_details,
@@ -722,7 +728,7 @@ def _canonical_generator_prompt_hashes(
     outcome: SplitChapterLiveEvaluationOutcome,
     project_root: Path,
     configs: dict[str, WriterModelConfig],
-) -> dict[tuple[int, str], tuple[str, tuple[ChatMessage, ...]]]:
+) -> tuple[dict[tuple[int, str], tuple[str, tuple[ChatMessage, ...]]], PromptFrame]:
     """Independently compile every provider-bound base prompt from trusted inputs."""
 
     arm_context = build_causal_challenge_arm_runtime_context(
@@ -751,6 +757,7 @@ def _canonical_generator_prompt_hashes(
         assessor_vocabulary=vocabulary,
         assessor_model_config_version=configs["ASSESSOR"].config_version,
         bundle=bundle,
+        frame=content.prompt_frame,
         chapter_definition=content.definition,
     )
     rows = tuple(outcome.turn_results)
@@ -866,7 +873,7 @@ def _canonical_generator_prompt_hashes(
             ChatMessage(ChatRole.USER, turn.user_message),
             ChatMessage(ChatRole.ASSISTANT, response),
         )
-    return prompts
+    return prompts, compiler.frame
 
 
 def _generator_completion_attempts(

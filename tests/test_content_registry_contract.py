@@ -50,6 +50,7 @@ CASES: tuple[tuple[str, str], ...] = (
     ("activity", "musical-v1"),
     ("split_prompt_bundle", "first-date-musical-r5-v2"),
     ("model_config", "dialogue-gemini-3-6-flash-minimal-v1"),
+    ("prompt_frame", "split-frame-r5-v1"),
 )
 
 RESOLVERS = {
@@ -61,6 +62,7 @@ RESOLVERS = {
     "activity": resolvers.resolve_activity,
     "split_prompt_bundle": resolvers.resolve_split_prompt_bundle,
     "model_config": resolvers.resolve_model_config,
+    "prompt_frame": resolvers.resolve_prompt_frame,
 }
 
 DIGEST_CARRYING_KINDS = ("persona", "relationship_profile", "model_config")

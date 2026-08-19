@@ -68,6 +68,7 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=bundle,
+        prompt_frame=content.prompt_frame,
         required_predecessors=quest.predecessors("FIRST_MEETING_CAFE"),
     )
 

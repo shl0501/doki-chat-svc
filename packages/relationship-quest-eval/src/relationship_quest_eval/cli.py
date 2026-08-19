@@ -1134,6 +1134,7 @@ def _split_compiler_for(project_root: Path, chapter_id: str, **kwargs) -> SplitP
     kwargs.setdefault("assessor_vocabulary", bundle.assessor_vocabulary)
     return SplitPromptCompiler(
         bundle=bundle,
+        frame=content.prompt_frame,
         chapter_definition=content.definition,
         **kwargs,
     )

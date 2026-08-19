@@ -6,6 +6,7 @@ from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
+    TerminalActionType,
 )
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
 from relationship_quest_chat.domain.chapter.models import (
@@ -34,9 +35,9 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.compiler import hash_messages
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
-    PROMPT_FRAME_VERSION_V5,
     acceptance_prefills,
     render_author_frame,
     render_persona,
@@ -48,11 +49,8 @@ from relationship_quest_chat.domain.prompting.models import (
 )
 from relationship_quest_chat.domain.prompting.modular_frames import (
     ResolvedCharacterContext,
-    render_assessment_archive_boundary,
     render_current_relationship_context,
-    render_final_loop_priority,
     render_fixed_persona_v5,
-    render_loop_application_rules,
     render_prior_chapter_messages,
     resolve_character_context,
 )
@@ -228,6 +226,42 @@ class SplitCompiledPrompt:
     prior_archive_digests: tuple[str, ...] = ()
     prior_transcript_message_count: int = 0
     current_history_message_count: int = 0
+    prompt_frame_revision: str | None = None
+    prompt_frame_digest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UserFinalMessagePrompt:
+    messages: tuple[ChatMessage, ...]
+    repair_message: ChatMessage
+    prompt_hash: str
+
+
+def split_repair_messages(
+    *,
+    frame: PromptFrame,
+    base_messages: tuple[ChatMessage, ...],
+    invalid_payload: object,
+    validation_details: tuple[tuple[str, str, str], ...],
+) -> tuple[ChatMessage, ...]:
+    """Build the one canonical provider repair prompt from auditable details."""
+    invalid_payload_text = json.dumps(
+        invalid_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    codes = tuple(code for code, _, _ in validation_details)
+    violation_details = "; ".join(f"{path}: {message}" for _, path, message in validation_details)
+    return (
+        *base_messages,
+        ChatMessage(ChatRole.ASSISTANT, invalid_payload_text),
+        ChatMessage(
+            ChatRole.USER,
+            render_field(
+                frame.repair.one_shot_output_repair,
+                codes=", ".join(codes),
+                violation_details=violation_details,
+            ),
+        ),
+    )
 
 
 class SplitPromptCompiler:
@@ -255,6 +289,7 @@ class SplitPromptCompiler:
         # different vendor while DIALOGUE/FINAL_DIALOGUE stay on Gemini.
         assessor_model_config_version: str | None = None,
         bundle: SplitPromptBundle | None = None,
+        frame: PromptFrame | None = None,
         chapter_definition: ChapterDefinition | None = None,
     ) -> None:
         if bundle is None:
@@ -330,8 +365,17 @@ class SplitPromptCompiler:
         # assessor's provider client from the same override string (single source of
         # truth in the CLI handler).
         self._assessor_model_config_version = resolved_assessor_model_config_version
+        if frame is None:
+            raise ValueError("prompt frame is required")
+        if frame.revision != bundle.effective_frame_revision:
+            raise ValueError("prompt bundle pins a different frame")
+        self._frame = frame
         self._bundle = bundle
         self._chapter_definition = chapter_definition
+
+    @property
+    def frame(self) -> PromptFrame:
+        return self._frame
 
     @property
     def assessor_vocabulary(self) -> str:
@@ -413,15 +457,21 @@ class SplitPromptCompiler:
             ),
             ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, _dialogue_output_contract()),
+            ChatMessage(ChatRole.USER, _dialogue_output_contract(self._frame)),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(
                 ChatRole.SYSTEM,
                 _dialogue_turn_block(
+                    frame=self._frame,
                     persona=persona,
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
+                    beat_instructions=dict(self._bundle.beat_instructions),
+                    # v1-bundle-only: a v1 bundle with beats but no matching
+                    # beatInstructions falls back to SHOW_BEGINS_TURN_BLOCKS below
+                    # (accepted, inert today — v2 bundles must author beatInstructions).
+                    allow_show_begins_fallback=self._bundle.frame_revision is None,
                 ),
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
@@ -432,6 +482,8 @@ class SplitPromptCompiler:
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def compile_assessment(
@@ -536,6 +588,7 @@ class SplitPromptCompiler:
                 ChatRole.USER,
                 assessment_current_turn_text(
                     current_pair,
+                    frame=self._frame,
                     # The per-compile version, not the ctor's ch1 A/B knob: one prompt
                     # version string must always name exactly one wire (ch2 pins the
                     # near-output reason-axis matrix from birth).
@@ -550,6 +603,8 @@ class SplitPromptCompiler:
             response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
             response_schema=response_schema,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def compile_final_dialogue(
@@ -638,6 +693,8 @@ class SplitPromptCompiler:
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=response_schema,
             model_config_version=resolved_model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
         )
 
     def _compile_modular_dialogue(
@@ -663,13 +720,16 @@ class SplitPromptCompiler:
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
         )
-        author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
-            PROMPT_FRAME_VERSION_V5
+        author_acceptance, service_acceptance, output_acceptance = (
+            self._frame.writer.author_acceptance,
+            self._frame.writer.service_acceptance,
+            self._frame.writer.output_acceptance,
         )
         messages = (
             ChatMessage(
                 ChatRole.USER,
                 _r5_author_frame_text(
+                    frame=self._frame,
                     display_name=persona.display_name,
                     writer_register=self._writer_register,
                     user_display_name=prompt_input.user_display_name,
@@ -682,6 +742,7 @@ class SplitPromptCompiler:
                 ChatRole.SYSTEM,
                 render_current_relationship_context(
                     context,
+                    past_to_current_rules=self._frame.context.past_to_current_rules,
                     meeting_context=prompt_input.meeting_context,
                     meeting_context_fact_override=self._meeting_context_fact(
                         prompt_input.meeting_context
@@ -690,20 +751,25 @@ class SplitPromptCompiler:
             ),
             ChatMessage(
                 ChatRole.USER,
-                self._bundle.dialogue.contract + "\n\n" + render_loop_application_rules(),
+                self._bundle.dialogue.contract + "\n\n" + self._frame.writer.loop_application_rules,
             ),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, _dialogue_output_contract()),
+            ChatMessage(ChatRole.USER, _dialogue_output_contract(self._frame)),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(
                 ChatRole.SYSTEM,
                 "[CURRENT_BEAT / WRITE_CURRENT_TURN]\n"
                 + _dialogue_turn_block(
+                    frame=self._frame,
                     persona=persona,
                     beat_variant=beat_variant,
                     todays_activity=todays_activity,
                     beat_instructions=dict(self._bundle.beat_instructions),
+                    # v1-bundle-only: a v1 bundle with beats but no matching
+                    # beatInstructions falls back to SHOW_BEGINS_TURN_BLOCKS below
+                    # (accepted, inert today — v2 bundles must author beatInstructions).
+                    allow_show_begins_fallback=self._bundle.frame_revision is None,
                 ),
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
@@ -714,6 +780,8 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.dialogue.response_schema_version,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
@@ -764,6 +832,7 @@ class SplitPromptCompiler:
                 ChatRole.SYSTEM,
                 render_current_relationship_context(
                     context,
+                    past_to_current_rules=self._frame.context.past_to_current_rules,
                     meeting_context=prompt_input.meeting_context,
                     meeting_context_fact_override=self._meeting_context_fact(
                         prompt_input.meeting_context
@@ -772,13 +841,14 @@ class SplitPromptCompiler:
             ),
             ChatMessage(
                 ChatRole.SYSTEM,
-                assessor_contract_text + "\n\n" + render_assessment_archive_boundary(),
+                assessor_contract_text + "\n\n" + self._frame.assessment.archive_boundary,
             ),
             *prompt_input.history,
             ChatMessage(
                 ChatRole.USER,
                 assessment_current_turn_text(
                     current_pair,
+                    frame=self._frame,
                     prompt_version=prompt_version,
                     # Must track `_assessor_vocabulary`: the near-output matrix has to
                     # match the published bundle's reason vocabulary, or the prompt
@@ -793,6 +863,8 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.assessment.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
@@ -817,25 +889,27 @@ class SplitPromptCompiler:
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
         )
-        author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
-            PROMPT_FRAME_VERSION_V5
+        author_acceptance, service_acceptance, output_acceptance = (
+            self._frame.writer.author_acceptance,
+            self._frame.writer.service_acceptance,
+            self._frame.writer.output_acceptance,
         )
         final_contract = (
-            _bundle_final_settlement_contract(prompt_input, self._bundle)
+            _bundle_final_settlement_contract(prompt_input, self._bundle, self._frame)
             + "\n\n"
-            + render_final_loop_priority()
+            + self._frame.final_dialogue.loop_priority
         )
-        output_contract = (
-            f"[STRUCTURED_OUTPUT_CONTRACT: {FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION}]\n"
-            "schemaVersion, requiredCharacterAct, dialogue만 반환한다. requiredCharacterAct는 "
-            f"반드시 {prompt_input.required_character_act.value}다. dialogue는 엔진의 확정된 "
-            f"행동을 {persona.display_name}의 말로 표현하되 "
-            "CURRENT_CHAPTER_RELATIONSHIP_PROFILE의 speech_level을 지킨다."
+        output_contract = render_field(
+            self._frame.final_dialogue.output_contract,
+            schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
+            required_act=prompt_input.required_character_act.value,
+            character_name=persona.display_name,
         )
         messages = (
             ChatMessage(
                 ChatRole.USER,
                 _r5_author_frame_text(
+                    frame=self._frame,
                     display_name=persona.display_name,
                     writer_register=self._writer_register,
                     user_display_name=prompt_input.user_display_name,
@@ -848,6 +922,7 @@ class SplitPromptCompiler:
                 ChatRole.SYSTEM,
                 render_current_relationship_context(
                     context,
+                    past_to_current_rules=self._frame.context.past_to_current_rules,
                     meeting_context=prompt_input.meeting_context,
                     meeting_context_fact_override=self._meeting_context_fact(
                         prompt_input.meeting_context
@@ -859,11 +934,7 @@ class SplitPromptCompiler:
             ChatMessage(ChatRole.USER, output_contract),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
-            ChatMessage(
-                ChatRole.SYSTEM,
-                "[WRITE_FINAL_TURN]\n"
-                "확정된 requiredCharacterAct를 현재 관계 범위 안의 한 턴 대사로 쓴다.",
-            ),
+            ChatMessage(ChatRole.SYSTEM, self._frame.final_dialogue.write_final_turn),
             ChatMessage(ChatRole.USER, prompt_input.user_proposal.strip()),
         )
         response_schema = {
@@ -879,13 +950,76 @@ class SplitPromptCompiler:
             response_schema_version=self._bundle.final_dialogue.response_schema_version,
             response_schema=response_schema,
             model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
         )
 
+    def repair_messages(
+        self,
+        *,
+        base_messages: tuple[ChatMessage, ...],
+        invalid_payload: object,
+        validation_details: tuple[tuple[str, str, str], ...],
+    ) -> tuple[ChatMessage, ...]:
+        return split_repair_messages(
+            frame=self._frame,
+            base_messages=base_messages,
+            invalid_payload=invalid_payload,
+            validation_details=validation_details,
+        )
 
-# Compatibility bodies for legacy quest-v1/evaluation compiles. Serving quest-v2
-# always injects `SplitPromptBundle.dialogue.contract`; do not add new product copy
-# here.
+    def compile_user_final_message(
+        self,
+        *,
+        history: tuple[ChatMessage, ...],
+        terminal_action: TerminalActionType,
+        character_display_name: str,
+        activity_display_name: str | None,
+    ) -> UserFinalMessagePrompt:
+        block = self._frame.user_final_message
+        values = {"character_display_name": character_display_name}
+        if terminal_action is TerminalActionType.USER_PROPOSE_ACTIVITY:
+            values["activity_display_name"] = (
+                activity_display_name or block.default_activity_display_name
+            )
+        action_instruction = render_field(
+            block.action_instruction_for(terminal_action.value), **values
+        )
+        transcript_json = json.dumps(
+            [message.as_dict() for message in history], ensure_ascii=False, separators=(",", ":")
+        )
+        messages = (
+            ChatMessage(ChatRole.SYSTEM, block.system),
+            ChatMessage(
+                ChatRole.USER,
+                render_field(
+                    block.user_template,
+                    character_display_name=character_display_name,
+                    action_instruction=action_instruction,
+                    transcript_json=transcript_json,
+                ),
+            ),
+        )
+        return UserFinalMessagePrompt(
+            messages=messages,
+            repair_message=ChatMessage(ChatRole.USER, block.repair),
+            prompt_hash=hash_messages(messages),
+        )
+
+
+# ---------------------------------------------------------------------------
+# LEGACY / MIRROR-ONLY PROMPT TEXT — NOT THE SERVING SOURCE OF TRUTH
+#
+# 아래 `_LEGACY_SERVICE_CONTRACTS`, `_assessor_contract*`, `_first_date_assessor_contract`,
+# `_some_date_assessor_contract`, `_r5_assessor_contract`, `_reason_vocabulary_lines`,
+# `_V3_*`, `_LEGACY_FINAL_RESPONSE_FOCUS`, `_final_settlement_contract`, `_scene_contract`,
+# `SHOW_BEGINS_TURN_BLOCKS`는 (1) r3/r4 persona의 legacy 컴파일 분기(평가 Golden)와
+# (2) Langfuse prompt mirror(relationship_quest_eval/observability)만 사용한다.
+# 서빙 r5 wire의 정본은 발행된 split prompt bundle(v2)과 prompt frame이다
+# (docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md §5).
+# 이 텍스트를 고쳐도 서빙은 바뀌지 않는다. 새 제품 문구를 여기에 추가하지 않는다.
+# ---------------------------------------------------------------------------
 _LEGACY_SERVICE_CONTRACTS: dict[str, str] = {
     "first-meeting-v1": (
         "[DIALOGUE_SERVICE_CONTRACT]\n"
@@ -1040,11 +1174,9 @@ def _dialogue_service_contract() -> str:
     return _service_contract_for("first-meeting-v1")
 
 
-def _dialogue_output_contract() -> str:
-    return (
-        f"[STRUCTURED_OUTPUT_CONTRACT: {CHARACTER_DIALOGUE_SCHEMA_VERSION}]\n"
-        "schemaVersion과 dialogue만 반환한다. dialogue에는 실제 캐릭터 발화만 넣는다. "
-        "평가, 사건, 점수, 감정 라벨, 행동, 장면, URL 또는 추가 필드를 만들지 않는다."
+def _dialogue_output_contract(frame: PromptFrame) -> str:
+    return render_field(
+        frame.writer.dialogue_output_contract, schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION
     )
 
 
@@ -1119,42 +1251,30 @@ def _r5_prompt_version_for(
 # writer-spoken-register-username design spec (2026-08-11): the r5 writer (dialogue +
 # final) author-role frame gains an always-on spoken-register norm and an optional
 # partner-name block once `writer_register="v2"`. Both are appended to the SAME
-# author-frame message `render_author_frame` already produces — `render_author_frame`
-# itself is untouched (it is also the legacy, non-r5 writer's author frame, which must
-# stay byte-identical), and assessment never calls `render_author_frame` or this
-# helper at all, so neither axis can leak into an assessor render.
+# author-frame message `frame.writer.author_frame` already renders (that field is also
+# the legacy, non-r5 writer's author frame body source and must stay byte-identical),
+# and assessment never renders the author frame or this helper at all, so neither axis
+# can leak into an assessor render.
 # ---------------------------------------------------------------------------
-
-_R5_SPOKEN_REGISTER_NORM = (
-    "[SPOKEN_REGISTER_NORM]\n"
-    "대사는 대면 실시간 발화의 구어체(회화체)로 조사 생략, 후치(우측 전위), 구어적 축약, "
-    "간투사, 담화 표지, 맞장구(백채널), 비완결 발화를 자연스럽게 활용해 쓴다. 설명조 "
-    "문어체와 서면식 접속 정리는 피한다."
-)
-
-
-def _r5_partner_name_block(user_display_name: str) -> str:
-    return (
-        "[PARTNER_NAME]\n"
-        f"상대 이름: {user_display_name}. 이름 호명은 자연스러운 빈도로 하며, 강제는 아니다."
-    )
 
 
 def _r5_author_frame_text(
     *,
+    frame: PromptFrame,
     display_name: str,
     writer_register: str,
     user_display_name: str | None,
 ) -> str:
     """Author-role frame text for the r5 dialogue/final writer compile paths.
 
-    `writer_register="v1"` (default) returns `render_author_frame` unchanged — byte-
-    identical to every render from before this knob existed. `writer_register="v2"`
-    appends the always-on spoken-register norm and, only when `user_display_name` is
-    set, a short partner-naming block. The two v2 features are independently
-    gate-able (norm always renders under v2; the name block only when supplied), but
-    both still resolve to exactly one prompt-version string (r5-v2) — see
-    `_r5_prompt_version_for`.
+    `writer_register="v1"` (default) returns `frame.writer.author_frame` rendered
+    unchanged — byte-identical to every render from before this knob existed.
+    `writer_register="v2"` appends the always-on spoken-register norm
+    (`frame.writer.spoken_register_norm`) and, only when `user_display_name` is set, a
+    short partner-naming block (`frame.writer.partner_name_block`). The two v2
+    features are independently gate-able (norm always renders under v2; the name
+    block only when supplied), but both still resolve to exactly one prompt-version
+    string (r5-v2) — see `_r5_prompt_version_for`.
 
     A `user_display_name` supplied while `writer_register="v1"` is rejected rather
     than silently dropped: that combination can only mean the caller forgot to opt
@@ -1162,42 +1282,46 @@ def _r5_author_frame_text(
     """
     if writer_register not in {"v1", "v2"}:
         raise ValueError(f"unsupported writer register: {writer_register}")
-    text = render_author_frame(display_name, version=PROMPT_FRAME_VERSION_V5)
+    text = render_field(frame.writer.author_frame, character_name=display_name)
     if writer_register == "v1":
         if user_display_name is not None:
             raise ValueError(
                 'user_display_name requires writer_register="v2" (got writer_register="v1")'
             )
         return text
-    blocks = [text, _R5_SPOKEN_REGISTER_NORM]
+    blocks = [text, frame.writer.spoken_register_norm]
     if user_display_name:
-        blocks.append(_r5_partner_name_block(user_display_name))
+        blocks.append(
+            render_field(frame.writer.partner_name_block, user_display_name=user_display_name)
+        )
     return "\n\n".join(blocks)
 
 
 def _dialogue_turn_block(
     *,
+    frame: PromptFrame,
     persona: PersonaSpec | PersonaSpecV5,
     beat_variant: str | None,
     todays_activity: ActivityCandidate | None,
-    beat_instructions: dict[str, str] | None = None,
+    beat_instructions: dict[str, str],
+    allow_show_begins_fallback: bool,
 ) -> str:
     if beat_variant is None:
-        return (
-            "[NORMAL_DIALOGUE_TURN]\n"
-            f"사용자의 방금 말에 직접 반응해 {persona.display_name}이 실제로 할 대사 한 턴만 "
-            "쓴다. 챕터 결과를 결론내거나 다음 약속을 먼저 제안하지 않는다."
-        )
+        return render_field(frame.writer.normal_turn_block, character_name=persona.display_name)
     if todays_activity is None:
         raise ValueError("beat_variant requires todays_activity")
-    try:
-        body = (
-            beat_instructions[f"SHOW_BEGINS.{beat_variant}"]
-            if beat_instructions is not None
-            else SHOW_BEGINS_TURN_BLOCKS[beat_variant]
+    key = f"SHOW_BEGINS.{beat_variant}"
+    if key in beat_instructions:
+        body = beat_instructions[key]
+    elif allow_show_begins_fallback:
+        try:
+            body = SHOW_BEGINS_TURN_BLOCKS[beat_variant]
+        except KeyError as error:
+            raise ValueError(f"unsupported beat variant: {beat_variant}") from error
+    else:
+        raise ValueError(
+            f"v2 prompt bundle lacks beat instructions for SHOW_BEGINS.{beat_variant}"
         )
-    except KeyError as error:
-        raise ValueError(f"unsupported beat variant: {beat_variant}") from error
     return f"[SHOW_BEGINS_TURN: {beat_variant}]\n" + body.format(
         title=todays_activity.title, canon=todays_activity.canon
     )
@@ -1220,11 +1344,17 @@ def _final_settlement_contract(prompt_input: FinalDialoguePromptInput, *, policy
 
 
 def _bundle_final_settlement_contract(
-    prompt_input: FinalDialoguePromptInput, bundle: SplitPromptBundle
+    prompt_input: FinalDialoguePromptInput, bundle: SplitPromptBundle, frame: PromptFrame
 ) -> str:
     header = "[FINAL_SETTLEMENT_CONTRACT]\n"
     if bundle.final_dialogue.response_focus is not None:
-        header += f"이 대사는 {bundle.final_dialogue.response_focus}이다.\n"
+        header += (
+            render_field(
+                frame.final_dialogue.response_focus_template,
+                response_focus=bundle.final_dialogue.response_focus,
+            )
+            + "\n"
+        )
     return (
         header
         + bundle.final_dialogue.contract
@@ -1238,20 +1368,26 @@ def _bundle_final_settlement_contract(
 def assessment_current_turn_text(
     current_pair: str,
     *,
+    frame: PromptFrame,
     prompt_version: str,
     rules: RelationshipRuleSet | None = None,
 ) -> str:
     head = f"[CURRENT_COMMITTED_TURN]\n{current_pair}\n\n"
-    tail = (
-        "위의 현재 턴에서 사용자 발화가 관계에 준 영향과 캐릭터가 실제로 공개한 "
-        "취향 사건만 구조화해 반환한다."
-    )
+    tail = frame.assessment.current_turn_tail
     if prompt_version == ASSESSOR_PROMPT_VERSION:
         return head + tail
-    return head + _reason_axis_matrix(rules or RelationshipRuleSet.bootstrap()) + "\n\n" + tail
+    return (
+        head
+        + _reason_axis_matrix(
+            rules or RelationshipRuleSet.bootstrap(),
+            intro=frame.assessment.reason_axis_matrix_intro,
+        )
+        + "\n\n"
+        + tail
+    )
 
 
-def _reason_axis_matrix(rules: RelationshipRuleSet) -> str:
+def _reason_axis_matrix(rules: RelationshipRuleSet, *, intro: str) -> str:
     axis_order = tuple(RelationshipAxis)
     lines = []
     for rule in rules.reason_rules:
@@ -1262,11 +1398,7 @@ def _reason_axis_matrix(rules: RelationshipRuleSet) -> str:
             f"- {rule.code}: {direction}, 축은 {allowed}만 허용, "
             f"최대 {rule.max_magnitude.value}. 금지 축: {forbidden}."
         )
-    return (
-        "[REASON_AXIS_MATRIX]\n"
-        "impact를 반환하기 전에 각 reasonCode의 허용 축을 다시 확인한다. "
-        "금지 축 조합은 검증에서 거부된다.\n" + "\n".join(lines)
-    )
+    return intro + "\n".join(lines)
 
 
 def _reason_vocabulary_lines(rules: RelationshipRuleSet) -> str:
@@ -1690,6 +1822,8 @@ def _compiled(
     prior_archive_digests: tuple[str, ...] = (),
     prior_transcript_message_count: int = 0,
     current_history_message_count: int = 0,
+    prompt_frame_revision: str | None = None,
+    prompt_frame_digest: str | None = None,
 ) -> SplitCompiledPrompt:
     return SplitCompiledPrompt(
         messages=messages,
@@ -1707,6 +1841,8 @@ def _compiled(
         prior_archive_digests=prior_archive_digests,
         prior_transcript_message_count=prior_transcript_message_count,
         current_history_message_count=current_history_message_count,
+        prompt_frame_revision=prompt_frame_revision,
+        prompt_frame_digest=prompt_frame_digest,
     )
 
 
@@ -1759,13 +1895,16 @@ __all__ = [
     "FinalDialoguePromptInput",
     "SplitCompiledPrompt",
     "SplitPromptCompiler",
+    "UserFinalMessagePrompt",
     "assessment_current_turn_text",
     "compiler_for_bundle",
+    "split_repair_messages",
 ]
 
 
 def compiler_for_bundle(
     bundle: SplitPromptBundle,
+    frame: PromptFrame,
     *,
     chapter_definition: ChapterDefinition | None = None,
     **kwargs: Any,
@@ -1787,6 +1926,7 @@ def compiler_for_bundle(
         writer_register=writer_register,
         assessor_vocabulary=assessor_vocabulary,
         bundle=bundle,
+        frame=frame,
         chapter_definition=chapter_definition,
         **kwargs,
     )

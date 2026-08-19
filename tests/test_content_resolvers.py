@@ -59,6 +59,57 @@ def test_resolve_model_config(source: FileContentSource) -> None:
     assert config.api_key_env == "GEMINI_API_KEY"
 
 
+def test_resolve_prompt_frame(source: FileContentSource) -> None:
+    from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
+
+    frame = resolve_prompt_frame(source, "split-frame-r5-v1")
+    assert frame.revision == "split-frame-r5-v1"
+    assert len(frame.source_digest) == 64
+
+
+def test_resolve_quest_chapter_carries_the_prompt_frame() -> None:
+    # 픽스처 트리의 FIRST_MEETING_CAFE 바인딩은 chapterRevision이 없는 archive-only라
+    # resolve_quest_chapter를 완주하지 못한다 — 실 데이터로 v1 번들의 암묵 frame 해석을 본다.
+    real_source = FileContentSource(REAL_DATA)
+    quest = resolvers.quest_for_character(real_source, "han-seoyun")
+    content = resolvers.resolve_quest_chapter(real_source, quest, "FIRST_MEETING_CAFE")
+    assert content.prompt_frame.revision == content.prompt_bundle.effective_frame_revision
+    if content.prompt_bundle.frame_revision is None:
+        assert "prompt_frame" not in content.content_revisions
+    else:
+        assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
+
+
+@pytest.mark.parametrize(
+    "character_id,chapter_id",
+    [
+        ("han-seoyun", "FIRST_MEETING_CAFE"),
+        ("han-seoyun", "FIRST_DATE_MUSICAL"),
+        ("han-seoyun", "SOME_DATE_YAJANG"),
+        ("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"),
+        ("wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"),
+        ("wang-dagyeong", "WANG_SOME_DATE_POJANG"),
+    ],
+)
+def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
+    character_id: str, chapter_id: str
+) -> None:
+    """서빙되는 6챕터 전부 split-prompt-bundle-v2 + 명시 frameRevision이다(Task 10 bump).
+
+    frame revision 문자열 자체는 pointer-현행이라 다음 frame 재발급에 바뀐다 — 여기서는
+    v2 스키마와 self-consistency만 확인한다.
+    """
+
+    real_source = FileContentSource(REAL_DATA)
+    quest = resolvers.quest_for_character(real_source, character_id)
+    content = resolvers.resolve_quest_chapter(real_source, quest, chapter_id)
+
+    assert content.prompt_bundle.schema_version == "split-prompt-bundle-v2"
+    assert content.prompt_bundle.frame_revision is not None
+    assert content.prompt_bundle.frame_revision == content.prompt_frame.revision
+    assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
+
+
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
     assets, revision = resolvers.chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
 

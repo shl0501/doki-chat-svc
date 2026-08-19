@@ -39,11 +39,110 @@ def _parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--database-url", default=None, help="defaults to RQC_DATABASE_URL")
         sub.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+    bump = subparsers.add_parser(
+        "bump",
+        help="reissue the split_prompt_bundle -> chapter_definition -> quest -> pointer chain",
+    )
+    bump.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+    bump.add_argument(
+        "--bundle",
+        action="append",
+        metavar="CHAPTER_ID=REVISION",
+        help="link an authored split_prompt_bundle revision to a chapter (repeatable)",
+    )
+    bump.add_argument(
+        "--frame",
+        default=None,
+        metavar="REVISION",
+        help="reissue every served bundle not yet on this prompt_frame revision",
+    )
+    bump.add_argument(
+        "--name",
+        action="append",
+        metavar="KIND:CURRENT=NEW",
+        help="override a computed next revision name (repeatable)",
+    )
+    bump.add_argument(
+        "--keep-prompt-versions",
+        action="store_true",
+        help=(
+            "on --frame, keep every role's promptVersion unchanged (only when the frame "
+            "change is provably byte-identical)"
+        ),
+    )
+    bump.add_argument(
+        "--write", action="store_true", help="apply the plan (default: dry-run, plan only)"
+    )
     return parser
+
+
+def _parse_bundle_args(items: list[str]) -> dict[str, str]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    bundles: dict[str, str] = {}
+    for item in items:
+        if "=" not in item:
+            raise ContentBumpError(
+                f"malformed --bundle value {item!r}; expected --bundle CHAPTER_ID=REVISION"
+            )
+        chapter_id, revision = item.split("=", 1)
+        bundles[chapter_id] = revision
+    return bundles
+
+
+def _parse_name_args(items: list[str]) -> dict[tuple[str, str], str]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    names: dict[tuple[str, str], str] = {}
+    for item in items:
+        kind_current, sep, new = item.partition("=")
+        kind, colon, current = kind_current.partition(":")
+        if not sep or not colon:
+            raise ContentBumpError(
+                f"malformed --name value {item!r}; expected --name KIND:CURRENT=NEW"
+            )
+        names[(kind, current)] = new
+    return names
+
+
+def _bump(args: argparse.Namespace) -> int:
+    from relationship_quest_chat.content_cli.bump import (
+        ContentBumpError,
+        apply_bump,
+        describe,
+        plan_bump,
+    )
+
+    data_dir = Path(args.data_dir)
+    try:
+        bundles = _parse_bundle_args(args.bundle or [])
+        names = _parse_name_args(args.name or [])
+        plan = plan_bump(
+            data_dir,
+            bundles=bundles,
+            frame=args.frame,
+            names=names,
+            keep_prompt_versions=args.keep_prompt_versions,
+        )
+        print(describe(plan, data_dir))
+        if args.write:
+            apply_bump(plan, data_dir)
+            print(
+                f"wrote {len(plan.writes)} file(s), "
+                f"{len(plan.pointer_updates)} pointer update(s)"
+            )
+        else:
+            print("dry-run; pass --write to apply")
+        return 0
+    except (ContentBumpError, ContentLoadError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "bump":
+        return _bump(args)
     env = dict(os.environ)
     if args.database_url:
         env["RQC_CONTENT_DATABASE_URL"] = args.database_url

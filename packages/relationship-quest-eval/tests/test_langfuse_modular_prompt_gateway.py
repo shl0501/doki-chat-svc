@@ -84,6 +84,7 @@ class _ProfileDriftCompiler(SplitPromptCompiler):
             writer_register=content.prompt_bundle.writer_register,
             assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
             bundle=content.prompt_bundle,
+            frame=content.prompt_frame,
             chapter_definition=content.definition,
         )
 

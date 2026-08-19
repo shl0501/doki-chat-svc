@@ -113,6 +113,7 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
         writer_register="v2",
         assessor_vocabulary="v2",
         source_digest="d",
+        frame_revision=None,
     )
 
     clients = EnvRoleClientFactory(_file_source()).clients_for(bundle)

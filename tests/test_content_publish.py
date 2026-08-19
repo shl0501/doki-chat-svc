@@ -15,6 +15,7 @@ from relationship_quest_chat.content_cli.publish import (
 )
 from tests.content_fixtures import (
     FIXTURE_CHARACTER_ID,
+    FIXTURE_DEFINITION_COUNT,
     FIXTURE_QUEST_PAYLOAD,
     FIXTURE_QUEST_REVISION,
     build_fixture_data_tree,
@@ -40,11 +41,11 @@ def _counts(engine) -> tuple[int, int]:
 def test_first_publish_creates_every_definition_and_pointer(pg_content_clean, tree: Path) -> None:
     report = publish(data_dir=tree, engine=pg_content_clean)
 
-    # 기존 9종 + activity/chapter-definition/prompt-bundle 각 1종.
-    assert report.created == 12
+    # COPIED_FILES 각 kind + quest 1개(FIXTURE_DEFINITION_COUNT 참조).
+    assert report.created == FIXTURE_DEFINITION_COUNT
     assert report.unchanged == 0
     assert report.pointers_updated == 4  # quest 1 + chapter_asset 3
-    assert _counts(pg_content_clean) == (12, 4)
+    assert _counts(pg_content_clean) == (FIXTURE_DEFINITION_COUNT, 4)
 
 
 def test_second_publish_is_idempotent(pg_content_clean, tree: Path) -> None:
@@ -52,7 +53,11 @@ def test_second_publish_is_idempotent(pg_content_clean, tree: Path) -> None:
 
     report = publish(data_dir=tree, engine=pg_content_clean)
 
-    assert (report.created, report.unchanged, report.pointers_updated) == (0, 12, 0)
+    assert (report.created, report.unchanged, report.pointers_updated) == (
+        0,
+        FIXTURE_DEFINITION_COUNT,
+        0,
+    )
 
 
 def test_stored_bytes_round_trip_to_the_source_digest(pg_content_clean, tree: Path) -> None:
@@ -169,7 +174,7 @@ def test_verify_reports_nothing_after_a_publish(pg_content_clean, tree: Path) ->
 def test_verify_reports_missing_rows(pg_content_clean, tree: Path) -> None:
     findings = verify(data_dir=tree, engine=pg_content_clean)
 
-    assert len(findings) == 12
+    assert len(findings) == FIXTURE_DEFINITION_COUNT
     assert {finding.reason for finding in findings} == {"missing_in_db"}
 
 

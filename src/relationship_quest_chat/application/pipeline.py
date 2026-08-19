@@ -30,6 +30,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
+from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -108,11 +109,13 @@ class PipelineFactory:
         contract: ChapterContract | None = None,
         chapter_definition: ChapterDefinition | None = None,
         prompt_bundle: SplitPromptBundle | None = None,
+        prompt_frame: PromptFrame | None = None,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> ChapterModelPipeline:
-        if prompt_bundle is None or contract is None:
+        if prompt_bundle is None or contract is None or prompt_frame is None:
             raise ValueError(
-                f"pipeline requires a chapter contract and prompt bundle for {chapter_id}"
+                "pipeline requires a chapter contract, prompt bundle and prompt frame "
+                f"for {chapter_id}"
             )
         persona = self.persona_for(persona_revision)
         profile = self.profile_for(profile_revision)
@@ -130,6 +133,7 @@ class PipelineFactory:
             assessor_vocabulary=prompt_bundle.assessor_vocabulary,
             assessor_model_config_version=(prompt_bundle.assessment.model_config_revision),
             bundle=prompt_bundle,
+            frame=prompt_frame,
             chapter_definition=chapter_definition,
         )
         # 이 run의 validator와(런타임에 넘겨질) 엔진 규칙표는 pin한 번들의

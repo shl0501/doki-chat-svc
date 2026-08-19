@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
@@ -18,6 +19,8 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     TURN_ASSESSMENT_SCHEMA_VERSION,
 )
+from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
+from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
 from relationship_quest_chat.domain.prompting.frames import (
     PROMPT_FRAME_VERSION_V3,
     acceptance_prefills,
@@ -386,6 +389,9 @@ def build_repository_split_prompt_definitions(
         SPLIT_PERSONA_REVISION
     )
     model_registry = LocalModelConfigRegistry(project_root / "data" / "models")
+    frame = resolve_prompt_frame(
+        FileContentSource(project_root / "data"), LEGACY_IMPLICIT_FRAME_REVISION
+    )
     author_acceptance, service_acceptance, output_acceptance = acceptance_prefills(
         PROMPT_FRAME_VERSION_V3
     )
@@ -406,7 +412,7 @@ def build_repository_split_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _dialogue_service_contract()},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": _dialogue_output_contract()},
+        {"role": "user", "content": _dialogue_output_contract(frame)},
         {"role": "assistant", "content": output_acceptance},
         history,
         {
@@ -443,6 +449,7 @@ def build_repository_split_prompt_definitions(
             "role": "user",
             "content": assessment_current_turn_text(
                 "{{current_pair}}",
+                frame=frame,
                 prompt_version=assessor_prompt_version,
                 rules=matrix_rules,
             ),
