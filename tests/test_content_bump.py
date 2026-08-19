@@ -48,6 +48,27 @@ def _copy_data(tmp_path: Path) -> Path:
     return root
 
 
+def _author_next_frame(root: Path) -> str:
+    """Author an unused frame revision one past the pointer-current one.
+
+    A `--frame` bump only reissues bundles that pin a *different* frame, so the
+    target must be a revision no served bundle pins yet. Deriving it from the
+    pointer-current frame keeps these tests from needing an edit every time content
+    publishes a new frame (as the reasonSemantics move to split-frame-r5-v2 did).
+    """
+    current = resolve_quest_chapter(
+        _SOURCE, quest_for_character(_SOURCE, "han-seoyun"), "FIRST_MEETING_CAFE"
+    ).prompt_frame.revision
+    target = next_revision(current)
+    frame_dir = root / "prompt_frames"
+    src = json.loads((frame_dir / f"{current}.json").read_text(encoding="utf-8"))
+    src["promptFrameRevision"] = target
+    (frame_dir / f"{target}.json").write_text(
+        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return target
+
+
 def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     tmp_path: Path,
 ) -> None:
@@ -59,14 +80,9 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     expected_bundle_revision = next_revision(bundle_before.revision)
 
     root = _copy_data(tmp_path)
-    frame_dir = root / "prompt_frames"
-    src = json.loads((frame_dir / "split-frame-r5-v1.json").read_text(encoding="utf-8"))
-    src["promptFrameRevision"] = "split-frame-r5-v2"
-    (frame_dir / "split-frame-r5-v2.json").write_text(
-        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    target_frame = _author_next_frame(root)
 
-    plan = plan_bump(root, frame="split-frame-r5-v2")
+    plan = plan_bump(root, frame=target_frame)
     kinds = [w.kind for w in plan.writes]
     assert kinds.count("split_prompt_bundle") == 6
     assert kinds.count("chapter_definition") == 6
@@ -87,7 +103,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
         )
     )
     assert new_bundle["schemaVersion"] == "split-prompt-bundle-v2"
-    assert new_bundle["frameRevision"] == "split-frame-r5-v2"
+    assert new_bundle["frameRevision"] == target_frame
     # --frame changes all three roles' wire, so 한 이름 = 한 wire requires each promptVersion
     # to move too (and the assessor contract's `[TURN_ASSESSOR: ...]` header with it).
     for role, before in (
@@ -113,14 +129,9 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     expected_bundle_revision = next_revision(bundle_before.revision)
 
     root = _copy_data(tmp_path)
-    frame_dir = root / "prompt_frames"
-    src = json.loads((frame_dir / "split-frame-r5-v1.json").read_text(encoding="utf-8"))
-    src["promptFrameRevision"] = "split-frame-r5-v2"
-    (frame_dir / "split-frame-r5-v2.json").write_text(
-        json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    target_frame = _author_next_frame(root)
 
-    plan = plan_bump(root, frame="split-frame-r5-v2", keep_prompt_versions=True)
+    plan = plan_bump(root, frame=target_frame, keep_prompt_versions=True)
     apply_bump(plan, root)
     validate_tree(load_data_tree(root))
     new_bundle = json.loads(

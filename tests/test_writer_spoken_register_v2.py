@@ -23,7 +23,6 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
     R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
     R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
@@ -33,7 +32,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.content_contracts import split_compiler
+from tests.content_contracts import chapter_content, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -394,7 +393,10 @@ def test_assessor_compile_is_byte_unaffected_by_writer_register() -> None:
 
     assert default_assessment.messages == v2_writer_assessment.messages
     assert default_assessment.prompt_version == v2_writer_assessment.prompt_version
-    assert default_assessment.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    # The assessor name is authored on the served bundle (한 이름 = 한 wire), so derive
+    # it from the pointer rather than pinning a constant content reissues move past.
+    served = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    assert default_assessment.prompt_version == served.prompt_bundle.assessment.prompt_version
     wire = _wire(v2_writer_assessment.messages)
     assert "SPOKEN_REGISTER_NORM" not in wire
     assert "PARTNER_NAME" not in wire

@@ -220,9 +220,14 @@ NEXT_DATE_CONFIRMED:MUSICAL
 - topic evidence는 현재 캐릭터 대사의 정확한 부분문자열이어야 한다.
 - 서빙 어휘(2026-08-16 승격): 발행 번들 6개가 `assessorVocabulary: v3` +
   `relationshipRuleSetVersion: relationship-rules-v2`(13코드, `RelationshipRuleSet.v2()`) +
-  `*-turn-assessor-r5-v2`를 pin한다. run이 pin한 번들의 규칙표로 validator와 엔진을
+  `*-turn-assessor-r5-v3`를 pin한다(2026-08-19 reasonSemantics 이동으로 r5-v2에서 승계).
+  run이 pin한 번들의 규칙표로 validator와 엔진을
   고르므로(`RelationshipRuleSet.for_version`, `ChapterModelPipeline.relationship_rules`,
   `submit_assessment(relationship_rules=)`), 승격 이전 run은 8코드(rules-v1) 그대로다.
+- 공유 reason code 설명 10불릿의 SSOT는 `prompt_frame.assessment.reasonSemantics`다
+  (2026-08-19, `split-frame-r5-v2`). 축·최대 크기 목록은 코드가 near-output
+  `[REASON_AXIS_MATRIX]`로 렌더하는 것 하나뿐이고(옛 compact `이유와 최대 크기` 줄은
+  폐기), 번들 `assessment.contract`에는 장면 로컬 규칙만 남는다.
 
 ### 4.3 Final dialogue
 
@@ -270,11 +275,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     둘 다 구조적으로 만족한다. `application/pipeline.py`가 구체 r5 컴파일러를 조립하고,
     다른 application/adapters/workers는 이 포트로만 컴파일러를 받는다
 - `src/relationship_quest_chat/domain/prompting/frame.py`,
-  `data/prompt_frames/split-frame-r5-v1.json`
+  `data/prompt_frames/split-frame-r5-v1.json`, `data/prompt_frames/split-frame-r5-v2.json`
   - `PromptFrame`(frozen dataclass) 모델과 `parse_prompt_frame`. 파일 IO 없음(hex 규칙,
     파서만). 6챕터가 공유하는 고정 산문(작가 프레임·loop rules·output contract·repair·
-    ghostwriter)의 서빙 정본이며, `{name}` 플레이스홀더는 필드별 허용 집합을 파서가
-    강제한다. v1 번들(구 run·eval)의 암묵 frame은 `bundles.py`의
+    ghostwriter·assessor 공유 reason 설명)의 서빙 정본이며, `{name}` 플레이스홀더는 필드별
+    허용 집합을 파서가 강제한다. pointer-현행은 `split-frame-r5-v2`(옵셔널
+    `assessment.reasonSemantics` 추가, v1은 byte-불변으로 남는다).
+    v1 번들(구 run·eval)의 암묵 frame은 `bundles.py`의
     `LEGACY_IMPLICIT_FRAME_REVISION = "split-frame-r5-v1"`(같은 revision id)
 - `src/relationship_quest_chat/domain/topic/`
   - character preference disclosure event와 ordered ledger
@@ -290,10 +297,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     빌더는 평가·역사 경로용으로만 남으며 **서빙 SSOT가 아니다**
 - `src/relationship_quest_chat/domain/chapter/definitions.py`,
   `data/chapter_definitions/`, `data/split_prompt_bundles/`
-  (현행 6개, 전부 `split-prompt-bundle-v2` + `frameRevision: split-frame-r5-v1`:
-  `first-meeting-generic-r5-v5`, `first-date-musical-r5-v4`, `some-date-yajang-r5-v4`,
-  `wang-first-meeting-night-store-r3`, `wang-first-date-photo-booth-r3`,
-  `wang-some-date-pojang-r3` — quest `han-seoyun-quest-v4`, `wang-dagyeong-quest-v5`가 pin)
+  (현행 6개, 전부 `split-prompt-bundle-v2` + `frameRevision: split-frame-r5-v2`:
+  `first-meeting-generic-r5-v6`, `first-date-musical-r5-v5`, `some-date-yajang-r5-v5`,
+  `wang-first-meeting-night-store-r4`, `wang-first-date-photo-booth-r4`,
+  `wang-some-date-pojang-r4` — quest pointer가 pin. revision 이름은 bump마다 움직이므로
+  정본은 pointer 체인이다)
   - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
     **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
     `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
@@ -431,8 +439,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `tests/test_published_assessor_vocabulary.py`의 byte-일치 검사를 대체 — 그 검사가
     강제하던 "번들 `assessment.contract`와 파이썬 렌더가 byte-동일"은 이제 반대 방향이
     아니라 번들 자체가 SSOT이므로 삭제됐다). 어휘 `v3`·규칙표 `relationship-rules-v2`·
-    promptVersion 접미 `-turn-assessor-r5-v2`·13개 reason code 전체 포함을 하드코딩된
-    번들 목록이 아니라 실제 pointer 체인을 읽어 검사한다
+    promptVersion 접미 `-turn-assessor-r5-v\d+`·13개 reason code 전체 포함을 하드코딩된
+    번들 목록이 아니라 실제 pointer 체인을 읽어 검사한다. reason code 포함 검사는 번들
+    본문이 아니라 **컴파일된 assessor USER 턴**(`[REASON_AXIS_MATRIX]`가 실리는 near-output
+    메시지)에서 한다 — 공유 설명이 frame으로 옮겨간 뒤 계약 본문에는 코드 목록이 없다
 
 ## 6. 현재 검증 상태
 
@@ -876,10 +886,13 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     바꾸는 방식으로 어휘를 올리지 않는다. 평가 CLI(`_split_compiler_for`)는
     pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
     live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
-    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다. **pin된 규칙표의 reason
-    code는 번들 `assessment.contract` 본문에도 전부 등장해야 한다** — `content_cli/
-    loader.py::validate_tree`가 publish·verify 시점에 강제하므로(2026-08-19), 코드에서
-    reason code를 추가하면서 번들 본문 갱신을 빼먹으면 그 챕터의 publish 자체가 막힌다.
+    사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다. **번들
+    `assessment.contract`는 reason code를 나열하지 않으며 `validate_tree`도 그 포함을
+    검사하지 않는다**(2026-08-19 reasonSemantics 이동으로 철회 — 잠깐 존재했던 loader
+    부분문자열 강제는 삭제됐다). 코드 목록의 정본은 규칙표에서 파생되는 near-output
+    `[REASON_AXIS_MATRIX]` 하나이고, 공유 설명 산문은 `prompt_frame.assessment.
+    reasonSemantics`다 — reason code를 추가할 때 손대는 곳은 규칙표와 (필요하면) frame이지
+    챕터 번들 6개가 아니다.
 21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
     `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`는 서빙 레인만 돌므로
     평가 변경 뒤에는 `scripts/gate_evaluation.sh`(또는 `scripts/gate_all.sh`)를 돌린다. 평가

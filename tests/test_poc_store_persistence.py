@@ -20,6 +20,7 @@ from relationship_quest_chat.application.errors import GenerationFailure
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
+from tests.content_contracts import chapter_content
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -182,20 +183,22 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
 
 
 @pytest.mark.parametrize(
-    ("chapter_id", "expected_assessor"),
-    [
-        ("FIRST_MEETING_CAFE", "first-meeting-turn-assessor-r5-v2"),
-        ("FIRST_DATE_MUSICAL", "first-date-turn-assessor-r5-v2"),
-        ("SOME_DATE_YAJANG", "some-date-turn-assessor-r5-v2"),
-    ],
+    "chapter_id",
+    ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG"],
 )
-def test_created_run_pins_the_poc_wire(repository, chapter_id, expected_assessor) -> None:
+def test_created_run_pins_the_poc_wire(repository, chapter_id) -> None:
     """생성된 run 행이 이 POC wire의 persona/prompt/model 버전을 실제로 pin한다.
 
     `PersistedRun.assessor_version`은 태스크 7 워커가 turn_assessments를 쓸 때 쓰는
     pin이므로, 여기서 비어 있거나 다른 계보를 가리키면 나중에 조용히 틀린 행이 쌓인다.
+
+    기대값은 pointer-현행 번들의 `assessment.promptVersion`에서 파생한다 — 한 이름 =
+    한 wire이므로 콘텐츠 재발급이 이 리터럴을 다시 건드리지 않아도 된다.
     """
 
+    expected_assessor = chapter_content(
+        "han-seoyun", chapter_id
+    ).prompt_bundle.assessment.prompt_version
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,

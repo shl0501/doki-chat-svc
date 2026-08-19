@@ -452,9 +452,9 @@ def test_rejects_active_quests_that_share_a_chapter_id(tmp_path: Path) -> None:
         validate_tree(load_data_tree(data_dir))
 
 
-def test_rejects_a_bundle_whose_contract_omits_a_pinned_reason_code(tmp_path: Path) -> None:
+def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) -> None:
     # 기본 FIXTURE_QUEST_PAYLOAD는 chapterRevision 없는 quest-v1(archive-only)이라
-    # _validate_quest가 모든 바인딩을 건너뛴다 — reason-code cross-ref를 실제로 태우려면
+    # _validate_quest가 모든 바인딩을 건너뛴다 — 번들 cross-ref를 실제로 태우려면
     # test_rejects_a_v2_bundle_pinning_a_missing_frame과 같은 quest-v2 바인딩이 필요하다.
     quest = dict(FIXTURE_QUEST_PAYLOAD)
     quest["schemaVersion"] = "character-quest-v2"
@@ -469,7 +469,7 @@ def test_rejects_a_bundle_whose_contract_omits_a_pinned_reason_code(tmp_path: Pa
     bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
     payload = json.loads(bundle_path.read_text(encoding="utf-8"))
     # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
-    # reason-code cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
+    # 계약 본문뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
     # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
     payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
     payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
@@ -477,5 +477,6 @@ def test_rejects_a_bundle_whose_contract_omits_a_pinned_reason_code(tmp_path: Pa
         "SHARED_INTEREST", "SHARED_INTERES"
     )
     write_json(bundle_path, payload)
-    with pytest.raises(ContentLoadError, match="SHARED_INTEREST"):
-        validate_tree(load_data_tree(root))
+    # 이유 코드 목록은 컴파일 시점 REASON_AXIS_MATRIX가 SSOT다 — 계약 본문에 코드
+    # 이름이 없어도 tree는 valid하다.
+    validate_tree(load_data_tree(root))
