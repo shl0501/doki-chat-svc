@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
+    _assessment_system_contract,
     reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
@@ -176,23 +177,33 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assert default_compiled.prompt_hash != old_compiled.prompt_hash
 
 
-def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
-    """Compile the pointer-current 한서윤 첫 만남 assessor prompt under `frame`.
+def _assessment_system_blobs(
+    character_id: str,
+    chapter_id: str,
+    frame: PromptFrame | None = None,
+) -> list[str]:
+    """Compile one pointer-current assessor prompt, optionally overriding the frame.
 
-    Only the frame varies between the two callers below; persona/profile/contract/
-    assets/input stay fixed, so any difference in the system blobs is attributable to
+    Only the frame varies between callers; persona/profile/contract/assets/input stay
+    fixed for a given chapter, so any difference in the system blobs is attributable to
     `frame.assessment` alone.
     """
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, "han-seoyun")
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
-    compiled = split_compiler("han-seoyun", "FIRST_MEETING_CAFE", frame=frame).compile_assessment(
+    quest = quest_for_character(source, character_id)
+    content = chapter_content(character_id, chapter_id)
+    # Only first-meeting scenes declare meeting contexts; later chapters reject one.
+    meeting_context = (
+        MeetingContext.ARRANGED_INTRODUCTION if content.definition.scene.meeting_contexts else None
+    )
+    compiled = split_compiler(
+        character_id, chapter_id, frame=content.prompt_frame if frame is None else frame
+    ).compile_assessment(
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_id=chapter_id,
             scene_key=content.contract.scene_key,
-            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            meeting_context=meeting_context,
             history=(),
             current_user_message="테스트 발화입니다.",
             character_dialogue="테스트 대사입니다.",
@@ -202,6 +213,20 @@ def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
     return [message.content for message in compiled.messages if message.role is ChatRole.SYSTEM]
+
+
+def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
+    return _assessment_system_blobs("han-seoyun", "FIRST_MEETING_CAFE", frame)
+
+
+def _assessor_contract_blob(character_id: str, chapter_id: str) -> str:
+    blobs = [
+        blob
+        for blob in _assessment_system_blobs(character_id, chapter_id)
+        if "[RELATIONSHIP_EVIDENCE]" in blob
+    ]
+    assert len(blobs) == 1
+    return blobs[0]
 
 
 def test_assessment_system_message_inserts_frame_reason_semantics() -> None:
@@ -293,3 +318,46 @@ def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -
         intro=content.prompt_frame.assessment.reason_axis_matrix_intro,
     )
     assert len([line for line in matrix.splitlines() if line.startswith("- ")]) == 13
+
+
+@pytest.mark.parametrize(
+    ("character_id", "chapter_id"),
+    [
+        ("han-seoyun", "FIRST_MEETING_CAFE"),
+        ("han-seoyun", "FIRST_DATE_MUSICAL"),
+        ("han-seoyun", "SOME_DATE_YAJANG"),
+        ("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"),
+        ("wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"),
+        ("wang-dagyeong", "WANG_SOME_DATE_POJANG"),
+    ],
+)
+def test_served_assessor_wire_places_shared_reason_prose_under_its_own_header(
+    character_id: str, chapter_id: str
+) -> None:
+    """Membership is not enough: the shared bullets must land in the right section.
+
+    The bundle owns the section headers and the frame owns the shared prose, so a
+    compiler that appends semantics after the contract files relationship-evidence
+    rules under `[TOPIC_EVIDENCE]` and — for the two bundles whose local bullets all
+    moved to the frame — serves an empty `[RELATIONSHIP_EVIDENCE]` header. The move is
+    supposed to leave product behaviour unchanged, so pin the position, not membership.
+    """
+    blob = _assessor_contract_blob(character_id, chapter_id)
+    relationship_at = blob.index("[RELATIONSHIP_EVIDENCE]\n")
+    topic_at = blob.index("[TOPIC_EVIDENCE]\n")
+
+    assert "[RELATIONSHIP_EVIDENCE]\n\n" not in blob
+    assert relationship_at < blob.index("FLIRTATIOUS_TENSION은") < topic_at
+    assert relationship_at < blob.index("- impact는 현재 사용자 발화가") < topic_at
+
+
+def test_assessor_contract_without_the_relationship_header_fails_loudly() -> None:
+    """A contract with no anchor must raise, never silently append the shared prose.
+
+    Appending would file relationship-evidence rules under whichever section happens to
+    come last, which is exactly the placement bug this seam exists to prevent.
+    """
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+
+    with pytest.raises(ValueError, match="RELATIONSHIP_EVIDENCE"):
+        _assessment_system_contract(content.prompt_frame, "[TURN_ASSESSOR: x]\nno sections")

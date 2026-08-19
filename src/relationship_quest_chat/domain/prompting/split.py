@@ -95,6 +95,11 @@ R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2 = "first-date-final-dialogue-writer-r5-v2"
 R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2 = "some-date-dialogue-writer-r5-v2"
 R5_SOME_DATE_FINAL_PROMPT_VERSION_V2 = "some-date-final-dialogue-writer-r5-v2"
 
+# Anchor for the frame's shared reason prose inside the published assessor contract.
+# The bundle owns the section headers, so the compiler inserts under this one instead
+# of appending after the contract (which would land the prose past [TOPIC_EVIDENCE]).
+_RELATIONSHIP_EVIDENCE_MARKER = "[RELATIONSHIP_EVIDENCE]\n"
+
 
 @dataclass(frozen=True, slots=True)
 class DialoguePromptInput:
@@ -972,17 +977,38 @@ def _bundle_final_settlement_contract(
 
 
 def _assessment_system_contract(frame: PromptFrame, contract_text: str) -> str:
-    """Assessor SYSTEM blob: bundle contract, optional frame semantics, boundary.
+    """Assessor SYSTEM blob: bundle contract with frame semantics inlined, boundary.
+
+    The shared reason prose is relationship-evidence guidance, so it has to sit
+    under the contract's `[RELATIONSHIP_EVIDENCE]` header — appending it to the
+    whole contract would push it past `[TOPIC_EVIDENCE]` and leave bundles whose
+    local bullets all moved to the frame shipping an empty section header.
 
     A frame that authors no `reasonSemantics` must produce exactly the pre-slot
     string, so the empty case is skipped rather than joined as a blank part.
     """
-    parts = [contract_text]
     semantics = frame.assessment.reason_semantics
     if semantics.strip():
-        parts.append(semantics)
-    parts.append(frame.assessment.archive_boundary)
-    return "\n\n".join(parts)
+        contract_text = _inline_reason_semantics(contract_text, semantics)
+    return contract_text + "\n\n" + frame.assessment.archive_boundary
+
+
+def _inline_reason_semantics(contract_text: str, semantics: str) -> str:
+    """Insert frame semantics right after the contract's relationship-evidence header.
+
+    Fails loudly instead of appending: a contract without the anchor would silently
+    serve the shared bullets under the wrong section.
+    """
+    marker = _RELATIONSHIP_EVIDENCE_MARKER
+    index = contract_text.find(marker)
+    if index < 0:
+        raise ValueError(
+            "assessor contract is missing the "
+            f"{marker.strip()} header required to place frame reasonSemantics"
+        )
+    cut = index + len(marker)
+    body = semantics if semantics.endswith("\n") else semantics + "\n"
+    return contract_text[:cut] + body + contract_text[cut:]
 
 
 def assessment_current_turn_text(
