@@ -86,13 +86,15 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     from relationship_quest_chat.domain.chapter.transcript import (
         NO_CARRYOVER_EVALUATION_POLICY,
     )
-    from relationship_quest_chat.domain.content.resolvers import resolve_split_prompt_bundle
+    from relationship_quest_chat.domain.content.resolvers import (
+        resolve_prompt_frame,
+        resolve_split_prompt_bundle,
+    )
     from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
     from relationship_quest_chat.domain.prompting.split import (
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
         R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
         AssessmentPromptInput,
     )
 
@@ -126,23 +128,33 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     default_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         **common
     )
-    old_bundle = resolve_split_prompt_bundle(
-        FileContentSource(PROJECT_ROOT / "data"), "first-date-musical-r5-v2"
-    )
+    source = FileContentSource(PROJECT_ROOT / "data")
+    old_bundle = resolve_split_prompt_bundle(source, "first-date-musical-r5-v2")
+    # A bundle compiles only under the frame it pins. This historical revision pins the
+    # frame that was current when it was published, so it must be compiled with that
+    # frame rather than whichever frame the pointer has since moved to.
+    old_frame = resolve_prompt_frame(source, old_bundle.effective_frame_revision)
     old_compiled = split_compiler(
         "han-seoyun",
         "FIRST_DATE_MUSICAL",
         bundle=old_bundle,
+        frame=old_frame,
         chapter_definition=None,
     ).compile_assessment(**common)
 
     default_wire = "\n".join(message.content for message in default_compiled.messages)
     old_wire = "\n".join(message.content for message in old_compiled.messages)
 
-    # Content promotion (13-code vocabulary, r5-v2): the pointer-current bundle's own
+    # Content promotion (13-code vocabulary): the pointer-current bundle's own
     # `assessorVocabulary` is "v3", so the no-override default compiles the
-    # v3-vocabulary body/schema/matrix.
-    assert default_compiled.prompt_version == R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2
+    # v3-vocabulary body/schema/matrix. The compiled name comes from the bundle
+    # (한 이름 = 한 wire), so derive it from the pointer instead of pinning a code
+    # constant that content reissues move past.
+    served_assessor_version = chapter_content(
+        "han-seoyun", "FIRST_DATE_MUSICAL"
+    ).prompt_bundle.assessment.prompt_version
+    assert default_compiled.prompt_version == served_assessor_version
+    assert served_assessor_version != R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     assert "FLIRTATIOUS_TENSION" in default_wire
     assert default_compiled.response_schema is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
     # The near-output matrix (not just the static contract prose) must also carry the

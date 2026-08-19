@@ -75,6 +75,18 @@ def test_parses_reason_semantics_when_present() -> None:
     assert "FLIRTATIOUS_TENSION" in frame.assessment.reason_semantics
 
 
+def test_parses_the_authored_v2_frame() -> None:
+    # v2 carries the shared assessor reason prose that the six served bundles dropped.
+    # The compiler joins contract/semantics/boundary with "\n\n", so the field must not
+    # end with its own newline, and the compact "이유와 최대 크기" line stays retired.
+    payload = json.loads((DATA / "split-frame-r5-v2.json").read_text(encoding="utf-8"))
+    frame = parse_prompt_frame("split-frame-r5-v2", payload, "digest")
+    semantics = frame.assessment.reason_semantics
+    assert semantics.startswith("- impact는")
+    assert "이유와 최대 크기" not in semantics
+    assert not semantics.endswith("\n")
+
+
 def test_rejects_empty_reason_semantics() -> None:
     payload = _payload()
     payload["assessment"]["reasonSemantics"] = "   "
