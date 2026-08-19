@@ -213,7 +213,6 @@ FORBIDDEN = {
     "some_date_contract",
     "chapter_module",
     "chapter_assets_for_chapter",
-    "_LEGACY_SERVICE_CONTRACTS",
 }
 
 

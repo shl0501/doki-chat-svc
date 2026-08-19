@@ -250,6 +250,66 @@ def test_serving_src_has_no_legacy_prompt_pipeline_names() -> None:
     assert offenders == []
 
 
+def test_domain_prompting_frames_file_is_gone() -> None:
+    """`frames.py` moved to `relationship_quest_eval.legacy.frames` (Task 7 of the
+    2026-08-19 legacy-prompting-extraction design) — serving `SplitPromptCompiler` is
+    r5-only and reads persona/service-contract prose from the split prompt bundle and
+    prompt frame content, not from this legacy renderer module."""
+
+    assert not (SRC / "domain" / "prompting" / "frames.py").exists()
+
+
+LEGACY_SPLIT_COMPILE_NAMES = {
+    "render_service_contract",
+    "render_persona",
+    "LegacySplitPromptCompiler",
+    "SHOW_BEGINS_TURN_BLOCKS",
+    "_LEGACY_SERVICE_CONTRACTS",
+    "_assessor_contract",
+}
+
+
+def test_serving_src_has_no_legacy_split_compile_names() -> None:
+    """None of the legacy (r3/r4, flat `PersonaSpec`) split-compile helper names
+    should be importable, defined or referenced anywhere under serving `src/` any
+    more — they live only in `relationship_quest_eval.legacy.split_compiler` /
+    `.frames` now (Task 7 of the 2026-08-19 legacy-prompting-extraction design)."""
+
+    offenders: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
+                        offenders.append(f"{path}: import {alias.name}")
+            elif (
+                isinstance(node, (ast.ClassDef, ast.FunctionDef))
+                and node.name in LEGACY_SPLIT_COMPILE_NAMES
+            ):
+                offenders.append(f"{path}:{node.lineno}: def {node.name}")
+            elif isinstance(node, ast.Name) and node.id in LEGACY_SPLIT_COMPILE_NAMES:
+                offenders.append(f"{path}:{node.lineno}: {node.id}")
+    assert offenders == []
+
+
+def test_split_module_does_not_import_the_flat_persona_spec() -> None:
+    """`domain/prompting/split.py` is r5-only (`SplitPromptCompiler.compile_*` only
+    accept `PersonaSpecV5`) — the flat legacy `PersonaSpec` import must not remain."""
+
+    path = SRC / "domain" / "prompting" / "split.py"
+    tree = ast.parse(path.read_text(), filename=str(path))
+    imported_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            imported_names.update(alias.name for alias in node.names)
+    assert "PersonaSpec" not in imported_names
+
+
 def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):

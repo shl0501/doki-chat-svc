@@ -16,10 +16,7 @@ validator reads as contradicted) fails here rather than in a live run.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
-
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
@@ -42,20 +39,33 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
-    SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    SOME_DATE_DIALOGUE_PROMPT_VERSION,
-    SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicEventKind
-from tests.content_contracts import model_pipeline
+from tests.content_contracts import chapter_content, model_pipeline
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+from relationship_quest_eval.legacy.split_compiler import (
+    SOME_DATE_ASSESSOR_PROMPT_VERSION,
+    SOME_DATE_DIALOGUE_PROMPT_VERSION,
+    SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION,
+    LegacySplitPromptCompiler,
+    compiler_for_bundle_legacy,
+)
+from relationship_quest_eval.paths import repo_root
+
+PROJECT_ROOT = repo_root()
 _ASSETS = load_chapter_assets("SOME_DATE_YAJANG")
 _CONTRACT = some_date_contract(assets=_ASSETS)
+
+
+def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
+    content = chapter_content(character_id, chapter_id)
+    return compiler_for_bundle_legacy(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
+    )
 
 _DISCLOSURE_EVIDENCE = "요즘 무너지는 날이 많아요"
 
@@ -124,6 +134,7 @@ def _pipeline(
         final_dialogue_client=StubStructuredAuthorClient(finals),
         contract=_CONTRACT,
         assets=_ASSETS,
+        prompt_compiler=_legacy_compiler("han-seoyun", "SOME_DATE_YAJANG"),
     )
 
 

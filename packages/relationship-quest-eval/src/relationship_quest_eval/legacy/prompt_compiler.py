@@ -4,10 +4,10 @@ import hashlib
 from collections.abc import Callable
 from typing import Protocol
 
-from relationship_quest_chat.domain.prompting.frames import acceptance_prefills
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 
+from relationship_quest_eval.legacy.frames import acceptance_prefills
 from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBundle, PromptIR
 
 COMPILER_VERSION = "openai-compatible-prompt-v1"

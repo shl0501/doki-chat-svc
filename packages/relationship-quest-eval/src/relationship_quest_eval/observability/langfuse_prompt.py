@@ -11,10 +11,10 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalModelConfigRegistry,
     LocalPersonaRegistry,
 )
-from relationship_quest_chat.domain.prompting import frames
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 
+from relationship_quest_eval.legacy import frames
 from relationship_quest_eval.legacy.behavior_policy import BehaviorPolicyCompiler
 from relationship_quest_eval.legacy.local_prompt_registry import LocalPromptRegistry
 from relationship_quest_eval.legacy.prompt_models import CompiledPrompt, PromptBuildInput

@@ -43,8 +43,9 @@ SPLIT_RUNTIME_CONTRACT_VERSION = (
 )
 
 # `BeatResolution.variant` values. Kept as plain string literals (not a shared enum)
-# to match `domain.prompting.split.SHOW_BEGINS_TURN_BLOCKS`'s existing dict-key
-# convention for the same two variants.
+# to match the split prompt bundle's `beat_instructions` dict-key convention
+# (`SHOW_BEGINS.<variant>`, see `domain.prompting.split.dialogue_turn_block`) for the
+# same two variants.
 BEAT_VARIANT_WITH_SELECTION = "WITH_SELECTION"
 BEAT_VARIANT_DEFAULT_PICK = "DEFAULT_PICK"
 

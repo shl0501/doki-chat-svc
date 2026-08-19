@@ -15,7 +15,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
 )
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
-from relationship_quest_chat.domain.prompting.models import ChatMessage, PersonaSpec
+from relationship_quest_chat.domain.prompting.models import ChatMessage
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -46,7 +46,11 @@ class SplitPromptCompilerPort(Protocol):
     def compile_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        # Typed as the r5 persona serving's concrete `SplitPromptCompiler` requires;
+        # a legacy compiler still accepts a flat `PersonaSpec` at runtime (Python does
+        # not enforce this at the call boundary), so `LegacySplitPromptCompiler`
+        # satisfies this port structurally without narrowing its own signature.
+        persona: PersonaSpecV5,
         prompt_input: DialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
@@ -61,7 +65,7 @@ class SplitPromptCompilerPort(Protocol):
     def compile_assessment(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
@@ -74,7 +78,7 @@ class SplitPromptCompilerPort(Protocol):
     def compile_final_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,

@@ -45,7 +45,7 @@ from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
     compiler_for_bundle_legacy,
 )
-from relationship_quest_eval.paths import repo_root
+from relationship_quest_eval.paths import eval_package_root, repo_root
 
 PROJECT_ROOT = repo_root()
 
@@ -66,11 +66,7 @@ def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCom
 
 
 def _legacy_r4_prompt_hash_fixture() -> dict[str, object]:
-    # This fixture still lives under the serving tree as of this task — Phase E of the
-    # legacy-prompting-extraction design spec moves it into this package's own fixtures
-    # directory once serving's legacy compile branches (and their fixture-owning test)
-    # are deleted. The read path below follows at that point.
-    path = PROJECT_ROOT / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
+    path = eval_package_root() / "tests" / "fixtures" / "prompt_hashes" / "legacy-r4.json"
     return json.loads(path.read_text())
 
 
@@ -152,19 +148,53 @@ def test_legacy_r4_empty_history_prompt_hashes_match_frozen_fixture() -> None:
 # --- (b) r5 persona delegates unchanged to a real serving SplitPromptCompiler ---
 
 
-def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compiler() -> None:
+def _r5_delegation_prompt_input(method_name: str, *, chapter_id: str, scene_key: str):
+    """Build the prompt input `method_name` needs — one shape per compile
+    responsibility, otherwise identical scene/history content across the three."""
+
+    if method_name == "compile_dialogue":
+        return DialoguePromptInput(
+            chapter_id=chapter_id,
+            scene_key=scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="오늘 만나서 반가워요.",
+        )
+    if method_name == "compile_assessment":
+        return AssessmentPromptInput(
+            chapter_id=chapter_id,
+            scene_key=scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="오늘 만나서 반가워요.",
+            character_dialogue="저도 반가워요.",
+        )
+    return FinalDialoguePromptInput(
+        chapter_id=chapter_id,
+        scene_key=scene_key,
+        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        history=(),
+        user_proposal="다음에 같이 뮤지컬 보러 가실래요?",
+        outcome=ChapterOutcome.PASS,
+        required_character_act=ObjectiveAct.ACCEPT_WITH_CONDITION,
+        response_context="관람 의사는 받아들이고 세부 선택은 열어 둔다.",
+    )
+
+
+@pytest.mark.parametrize(
+    "method_name", ["compile_dialogue", "compile_assessment", "compile_final_dialogue"]
+)
+def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compiler(
+    method_name: str,
+) -> None:
     source = FileContentSource(PROJECT_ROOT / "data")
     quest = quest_for_character(source, "han-seoyun")
     content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
     persona = resolve_persona_v5(source, quest.persona_revision)
     profile = resolve_relationship_profile(source, content.binding.profile_revision)
     contract = content.contract
-    prompt_input = DialoguePromptInput(
-        chapter_id=contract.chapter_id,
-        scene_key=contract.scene_key,
-        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-        history=(),
-        current_user_message="오늘 만나서 반가워요.",
+    prompt_input = _r5_delegation_prompt_input(
+        method_name, chapter_id=contract.chapter_id, scene_key=contract.scene_key
     )
     r5_compiler = compiler_for_bundle(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
@@ -174,22 +204,16 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
     )
 
     required_predecessors = quest.predecessors("FIRST_MEETING_CAFE")
-    r5_compiled = r5_compiler.compile_dialogue(
-        persona=persona,
-        relationship_profile=profile,
-        prompt_input=prompt_input,
-        contract=contract,
-        assets=content.assets,
-        required_predecessors=required_predecessors,
-    )
-    legacy_compiled = legacy_compiler.compile_dialogue(
-        persona=persona,
-        relationship_profile=profile,
-        prompt_input=prompt_input,
-        contract=contract,
-        assets=content.assets,
-        required_predecessors=required_predecessors,
-    )
+    call_kwargs = {
+        "persona": persona,
+        "relationship_profile": profile,
+        "prompt_input": prompt_input,
+        "contract": contract,
+        "assets": content.assets,
+        "required_predecessors": required_predecessors,
+    }
+    r5_compiled = getattr(r5_compiler, method_name)(**call_kwargs)
+    legacy_compiled = getattr(legacy_compiler, method_name)(**call_kwargs)
 
     assert legacy_compiled.prompt_hash == r5_compiled.prompt_hash
 

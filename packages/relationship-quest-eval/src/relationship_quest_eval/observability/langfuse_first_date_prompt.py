@@ -28,12 +28,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
 from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
-from relationship_quest_chat.domain.prompting.frames import (
-    PROMPT_FRAME_VERSION_V3,
-    acceptance_prefills,
-    render_author_frame,
-    render_persona,
-)
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
@@ -43,6 +37,12 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
+from relationship_quest_eval.legacy.frames import (
+    PROMPT_FRAME_VERSION_V3,
+    acceptance_prefills,
+    render_author_frame,
+    render_persona,
+)
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,

@@ -5,9 +5,12 @@ from relationship_quest_chat.domain.chapter.contract import first_meeting_contra
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
-from tests.content_contracts import chapter_assets, split_compiler
+from tests.content_contracts import chapter_assets, chapter_content
 
-from relationship_quest_eval.legacy.split_compiler import ASSESSOR_PROMPT_VERSION_V3
+from relationship_quest_eval.legacy.split_compiler import (
+    ASSESSOR_PROMPT_VERSION_V3,
+    compiler_for_bundle_legacy,
+)
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     LANGFUSE_SPLIT_PROMPT_NAMES,
     LangfuseSplitPromptGateway,
@@ -24,6 +27,17 @@ CANDIDATE_LABEL = "split-runtime-v1"
 def _persona():
     return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
+    )
+
+
+def _legacy_compiler(
+    character_id: str = "han-seoyun",
+    chapter_id: str = "FIRST_MEETING_CAFE",
+    **kwargs,
+):
+    content = chapter_content(character_id, chapter_id)
+    return compiler_for_bundle_legacy(
+        content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
 
 
@@ -136,7 +150,7 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
         current_user_message="그렇게 보니까 갑자기 심장이 두근거리네요.",
         character_dialogue="그런 말을 들으니 저도 조금 두근거려요.",
     )
-    compiled = split_compiler(
+    compiled = _legacy_compiler(
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3
     ).compile_assessment(
         persona=_persona(),

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from relationship_quest_chat.domain.prompting import frames
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 
+from relationship_quest_eval.legacy import frames
 from relationship_quest_eval.legacy.behavior_policy import (
     RELATIONSHIP_POLICY_VERSION,
     BehaviorPolicyCompiler,

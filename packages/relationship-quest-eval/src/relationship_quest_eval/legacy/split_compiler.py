@@ -52,16 +52,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
-
-# NOTE: this still targets the serving module. `frames.py` itself moves to
-# `relationship_quest_eval.legacy.frames` in a later task (Phase E of the design
-# spec) — that task retargets this import; nothing here changes at that point.
-from relationship_quest_chat.domain.prompting.frames import (
-    PROMPT_FRAME_VERSION_V3,
-    acceptance_prefills,
-    render_author_frame,
-    render_persona,
-)
 from relationship_quest_chat.domain.prompting.models import (
     ChatMessage,
     ChatRole,
@@ -88,6 +78,13 @@ from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import (
     ReasonPolarity,
     RelationshipRuleSet,
+)
+
+from relationship_quest_eval.legacy.frames import (
+    PROMPT_FRAME_VERSION_V3,
+    acceptance_prefills,
+    render_author_frame,
+    render_persona,
 )
 
 # ---------------------------------------------------------------------------

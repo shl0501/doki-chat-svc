@@ -18,7 +18,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, PersonaSpec
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_assets, chapter_contract, split_compiler
+from tests.content_contracts import chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -39,14 +39,6 @@ def _r5() -> PersonaSpecV5:
         "han-seoyun-musical-r5"
     )
     assert isinstance(persona, PersonaSpecV5)
-    return persona
-
-
-def _r4() -> PersonaSpec:
-    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r4"
-    )
-    assert isinstance(persona, PersonaSpec)
     return persona
 
 
@@ -218,29 +210,6 @@ def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> No
             relationship_profile=_profile("han-seoyun-first-date-r1"),
             prior_chapter_transcripts=(_ch1_archive(),),
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
-        )
-
-
-def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
-    prompt_input = _dialogue_input(
-        chapter_id=contract.chapter_id,
-        scene_key=contract.scene_key,
-        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-    )
-
-    with pytest.raises(ValueError, match="relationship profile"):
-        split_compiler().compile_dialogue(
-            persona=_r5(),
-            prompt_input=prompt_input,
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
-        )
-    with pytest.raises(ValueError, match="legacy persona"):
-        split_compiler().compile_dialogue(
-            persona=_r4(),
-            relationship_profile=_profile("han-seoyun-first-meeting-r1"),
-            prompt_input=prompt_input,
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
         )
 
 
@@ -672,19 +641,3 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
     }
     assert len(metadata) == 1
     assert prompts[0].prompt_version.endswith("-r5-v2")
-
-
-def test_legacy_persona_rejects_prior_transcript_instead_of_changing_r4_wire() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
-
-    with pytest.raises(ValueError, match="legacy persona"):
-        split_compiler().compile_dialogue(
-            persona=_r4(),
-            prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_id,
-                scene_key=contract.scene_key,
-                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
-                prior=(_ch1_archive(),),
-            ),
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
-        )

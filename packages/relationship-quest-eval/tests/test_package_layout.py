@@ -30,6 +30,7 @@ def test_legacy_package_lives_in_eval() -> None:
         "behavior_policy",
         "local_prompt_registry",
         "split_compiler",
+        "frames",
     ):
         assert (EVAL_SRC / "legacy" / f"{name}.py").exists(), name
 

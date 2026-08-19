@@ -34,8 +34,8 @@ _ASSESSMENT_FIELDS = _ROLE_FIELDS | frozenset({"relationshipRuleSetVersion"})
 _FINAL_FIELDS = _ROLE_FIELDS | frozenset({"responseFocus", "responseContexts"})
 _COMPILER_FIELDS = frozenset({"writerRegister", "assessorVocabulary"})
 
-# 어휘 라벨과 규칙표 이름은 숫자가 어긋난다(`_r5_assessor_contract` docstring이 정본):
-# "v2" = 8코드 rule-set v1, "v3" = 13코드 rule-set v2. 이 표가 두 필드를 묶는 유일한 곳이다.
+# 어휘 라벨과 규칙표 이름은 숫자가 어긋난다: "v2" = 8코드 rule-set v1, "v3" = 13코드
+# rule-set v2. 이 표가 두 필드를 묶는 유일한 곳이다.
 RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY: dict[str, str] = {
     "v2": "relationship-rules-v1",
     "v3": "relationship-rules-v2",
