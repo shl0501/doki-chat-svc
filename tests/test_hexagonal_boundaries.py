@@ -393,3 +393,33 @@ def test_application_holds_no_prompt_prose() -> None:
             if pattern.search(line):
                 offenders.append(f"{path.relative_to(SRC)}:{number}")
     assert offenders == []
+
+
+def _imported_names(path: Path) -> set[str]:
+    """The names bound by `import x` / `from m import x [as y]` in one file — as
+    opposed to `_imported_modules`, which only records the module a `from` import
+    came from and would miss a `SplitPromptCompiler` leak into an unrelated module.
+    """
+
+    found: set[str] = set()
+    tree = ast.parse(path.read_text(), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.update(alias.asname or alias.name for alias in node.names)
+    return found
+
+
+def test_application_depends_on_the_prompt_compiler_port() -> None:
+    """spec §2 결정 4·5, §5: `ChapterModelPipeline`은 구체 `SplitPromptCompiler`가 아니라
+    `SplitPromptCompilerPort`(Protocol)만 본다 — eval의 legacy 컴파일러도 같은 포트로
+    파이프라인에 들어가려면 application이 구체 타입을 요구하면 안 된다.
+    `application/pipeline.py`만 예외다: 그 파일이 `SplitPromptCompiler`를 실제로
+    생성해서 포트를 만족하는 구체 인스턴스를 파이프라인에 건네준다."""
+
+    offenders = []
+    for path in sorted((SRC / "application").rglob("*.py")):
+        if path.name == "pipeline.py":
+            continue
+        if "SplitPromptCompiler" in _imported_names(path):
+            offenders.append(str(path.relative_to(SRC)))
+    assert offenders == []

@@ -87,6 +87,28 @@ def _legacy_r4_prompt_hash_fixture() -> dict[str, object]:
     return json.loads(path.read_text())
 
 
+def test_split_prompt_compiler_satisfies_the_prompt_compiler_port() -> None:
+    """spec §2 결정 4·5, §5: `SplitPromptCompilerPort`는 `ChapterModelPipeline`이 요구하는
+    전부다 — 구체 `SplitPromptCompiler`가 그 shape을 실제로 채우는지(속성은 값을 갖고,
+    메서드는 호출 가능한지) 여기서 고정한다. eval의 `LegacySplitPromptCompiler`(Task 6)도
+    같은 포트를 구조적으로 만족해야 파이프라인에 갈아끼울 수 있다."""
+
+    compiler = split_compiler()
+
+    assert compiler.frame is not None
+    assert isinstance(compiler.dialogue_model_config_version, str)
+    assert isinstance(compiler.assessor_vocabulary, str)
+
+    for method_name in (
+        "compile_dialogue",
+        "compile_assessment",
+        "compile_final_dialogue",
+        "repair_messages",
+        "compile_user_final_message",
+    ):
+        assert callable(getattr(compiler, method_name))
+
+
 def test_legacy_r4_empty_history_split_prompt_hashes_are_frozen() -> None:
     fixture = _legacy_r4_prompt_hash_fixture()
     chapters = (

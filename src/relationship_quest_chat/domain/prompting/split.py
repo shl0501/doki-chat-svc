@@ -457,12 +457,12 @@ class SplitPromptCompiler:
             ),
             ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, _dialogue_output_contract(self._frame)),
+            ChatMessage(ChatRole.USER, dialogue_output_contract(self._frame)),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(
                 ChatRole.SYSTEM,
-                _dialogue_turn_block(
+                dialogue_turn_block(
                     frame=self._frame,
                     persona=persona,
                     beat_variant=beat_variant,
@@ -476,7 +476,7 @@ class SplitPromptCompiler:
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=_dialogue_prompt_version_for(contract.dialogue_policy_id),
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
@@ -597,7 +597,7 @@ class SplitPromptCompiler:
                 ),
             ),
         )
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=assessor_prompt_version,
             response_schema_version=TURN_ASSESSMENT_SCHEMA_VERSION,
@@ -687,7 +687,7 @@ class SplitPromptCompiler:
                 "requiredCharacterAct": {"const": prompt_input.required_character_act.value},
             },
         }
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=_final_dialogue_prompt_version_for(contract.dialogue_policy_id),
             response_schema_version=FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
@@ -754,13 +754,13 @@ class SplitPromptCompiler:
                 self._bundle.dialogue.contract + "\n\n" + self._frame.writer.loop_application_rules,
             ),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, _dialogue_output_contract(self._frame)),
+            ChatMessage(ChatRole.USER, dialogue_output_contract(self._frame)),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(
                 ChatRole.SYSTEM,
                 "[CURRENT_BEAT / WRITE_CURRENT_TURN]\n"
-                + _dialogue_turn_block(
+                + dialogue_turn_block(
                     frame=self._frame,
                     persona=persona,
                     beat_variant=beat_variant,
@@ -774,7 +774,7 @@ class SplitPromptCompiler:
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=self._bundle.dialogue.prompt_version,
             response_schema_version=self._bundle.dialogue.response_schema_version,
@@ -857,7 +857,7 @@ class SplitPromptCompiler:
                 ),
             ),
         )
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=prompt_version,
             response_schema_version=self._bundle.assessment.response_schema_version,
@@ -944,7 +944,7 @@ class SplitPromptCompiler:
                 "requiredCharacterAct": {"const": prompt_input.required_character_act.value},
             },
         }
-        return _compiled(
+        return compiled_prompt(
             messages=messages,
             prompt_version=self._bundle.final_dialogue.prompt_version,
             response_schema_version=self._bundle.final_dialogue.response_schema_version,
@@ -1111,7 +1111,7 @@ _R5_PROMPT_VERSIONS: dict[str, dict[str, str]] = {
     },
 }
 
-# `vocabulary="v3"` assessment-only override for `_r5_prompt_version_for`. There is no
+# `vocabulary="v3"` assessment-only override for `r5_prompt_version_for`. There is no
 # dialogue/final counterpart (yet) — those kinds still resolve solely through
 # `_R5_PROMPT_VERSIONS` regardless of vocabulary.
 _R5_ASSESSOR_PROMPT_VERSIONS_V2: dict[str, str] = {
@@ -1120,7 +1120,7 @@ _R5_ASSESSOR_PROMPT_VERSIONS_V2: dict[str, str] = {
     "some-date-v1": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 }
 
-# `writer_register="v2"` dialogue/final-only override for `_r5_prompt_version_for` —
+# `writer_register="v2"` dialogue/final-only override for `r5_prompt_version_for` —
 # the writer-lineage mirror of `_R5_ASSESSOR_PROMPT_VERSIONS_V2` above. There is no
 # assessment counterpart: assessment never reads `writer_register`.
 _R5_WRITER_PROMPT_VERSIONS_V2: dict[str, dict[str, str]] = {
@@ -1174,7 +1174,7 @@ def _dialogue_service_contract() -> str:
     return _service_contract_for("first-meeting-v1")
 
 
-def _dialogue_output_contract(frame: PromptFrame) -> str:
+def dialogue_output_contract(frame: PromptFrame) -> str:
     return render_field(
         frame.writer.dialogue_output_contract, schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION
     )
@@ -1194,7 +1194,7 @@ def _final_dialogue_prompt_version_for(policy_id: str) -> str:
         raise ValueError(f"unsupported dialogue policy id: {policy_id}") from error
 
 
-def _r5_prompt_version_for(
+def r5_prompt_version_for(
     policy_id: str,
     *,
     kind: str,
@@ -1274,7 +1274,7 @@ def _r5_author_frame_text(
     short partner-naming block (`frame.writer.partner_name_block`). The two v2
     features are independently gate-able (norm always renders under v2; the name
     block only when supplied), but both still resolve to exactly one prompt-version
-    string (r5-v2) — see `_r5_prompt_version_for`.
+    string (r5-v2) — see `r5_prompt_version_for`.
 
     A `user_display_name` supplied while `writer_register="v1"` is rejected rather
     than silently dropped: that combination can only mean the caller forgot to opt
@@ -1297,7 +1297,7 @@ def _r5_author_frame_text(
     return "\n\n".join(blocks)
 
 
-def _dialogue_turn_block(
+def dialogue_turn_block(
     *,
     frame: PromptFrame,
     persona: PersonaSpec | PersonaSpecV5,
@@ -1378,7 +1378,7 @@ def assessment_current_turn_text(
         return head + tail
     return (
         head
-        + _reason_axis_matrix(
+        + reason_axis_matrix(
             rules or RelationshipRuleSet.bootstrap(),
             intro=frame.assessment.reason_axis_matrix_intro,
         )
@@ -1387,7 +1387,7 @@ def assessment_current_turn_text(
     )
 
 
-def _reason_axis_matrix(rules: RelationshipRuleSet, *, intro: str) -> str:
+def reason_axis_matrix(rules: RelationshipRuleSet, *, intro: str) -> str:
     axis_order = tuple(RelationshipAxis)
     lines = []
     for rule in rules.reason_rules:
@@ -1699,7 +1699,7 @@ def _r5_assessor_contract(
     _, separator, body = source_contract.partition("\n")
     if not separator:
         raise ValueError("assessor contract must have a versioned header")
-    prompt_version = _r5_prompt_version_for(policy_id, kind="assessment", vocabulary=vocabulary)
+    prompt_version = r5_prompt_version_for(policy_id, kind="assessment", vocabulary=vocabulary)
     return f"[TURN_ASSESSOR: {prompt_version}]\n{body}", response_schema
 
 
@@ -1806,7 +1806,7 @@ def _scene_contract(
     return "\n\n".join(parts)
 
 
-def _compiled(
+def compiled_prompt(
     *,
     messages: tuple[ChatMessage, ...],
     prompt_version: str,
@@ -1897,7 +1897,12 @@ __all__ = [
     "SplitPromptCompiler",
     "UserFinalMessagePrompt",
     "assessment_current_turn_text",
+    "compiled_prompt",
     "compiler_for_bundle",
+    "dialogue_output_contract",
+    "dialogue_turn_block",
+    "r5_prompt_version_for",
+    "reason_axis_matrix",
     "split_repair_messages",
 ]
 

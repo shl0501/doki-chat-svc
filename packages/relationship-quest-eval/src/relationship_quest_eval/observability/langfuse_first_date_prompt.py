@@ -48,10 +48,10 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
-    _dialogue_output_contract,
     _first_date_assessor_contract,
     _service_contract_for,
     assessment_current_turn_text,
+    dialogue_output_contract,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
@@ -228,7 +228,7 @@ def build_repository_first_date_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _service_contract_for("first-date-v1")},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": _dialogue_output_contract(frame)},
+        {"role": "user", "content": dialogue_output_contract(frame)},
         {"role": "assistant", "content": output_acceptance},
         history,
         {"role": "system", "content": "{{dialogue_turn_block}}"},

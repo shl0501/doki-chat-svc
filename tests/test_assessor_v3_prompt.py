@@ -8,7 +8,7 @@ from relationship_quest_chat.domain.prompting.split import (
     ASSESSOR_PROMPT_VERSION_V2,
     ASSESSOR_PROMPT_VERSION_V3,
     _assessor_contract_v3,
-    _reason_axis_matrix,
+    reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import chapter_content, split_compiler
@@ -29,13 +29,13 @@ _REASON_AXIS_MATRIX_INTRO = chapter_content(
 
 
 def test_matrix_renders_v1_rule_set_byte_identically() -> None:
-    matrix = _reason_axis_matrix(RelationshipRuleSet.bootstrap(), intro=_REASON_AXIS_MATRIX_INTRO)
+    matrix = reason_axis_matrix(RelationshipRuleSet.bootstrap(), intro=_REASON_AXIS_MATRIX_INTRO)
     assert matrix.splitlines()[2] == _V1_MATRIX_FIRST_LINE
     assert "FLIRTATIOUS_TENSION" not in matrix
 
 
 def test_matrix_renders_v2_rule_set_with_new_codes() -> None:
-    matrix = _reason_axis_matrix(RelationshipRuleSet.v2(), intro=_REASON_AXIS_MATRIX_INTRO)
+    matrix = reason_axis_matrix(RelationshipRuleSet.v2(), intro=_REASON_AXIS_MATRIX_INTRO)
     assert "FLIRTATIOUS_TENSION" in matrix
     assert "DISENGAGED_RESPONSE" in matrix
 
@@ -233,7 +233,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
 
     This closes a coupling gap this task's own change could silently reintroduce: the
     r5 compile path derives `prompt_version` for the compiled-prompt metadata via a
-    *separate* call to `_r5_prompt_version_for`, not from `_r5_assessor_contract`'s
+    *separate* call to `r5_prompt_version_for`, not from `_r5_assessor_contract`'s
     return value. If that second call site didn't also receive `vocabulary`,
     `compiled.prompt_version` would keep reporting r5-v1 while the actual body/schema
     were already the v3-vocabulary ones — exactly the "one version string must name
@@ -247,7 +247,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     the v3 bundle: the no-override default already resolves to v3, so the override
     would name the same wire the default already compiles (byte-identical prompt hash,
     proving nothing). Loading the old revision by name keeps this test able to catch a
-    real regression in `_r5_prompt_version_for` / `_assessment_response_schema` wiring.
+    real regression in `r5_prompt_version_for` / `_assessment_response_schema` wiring.
     """
     from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
     from relationship_quest_chat.adapters.content.file_source import FileContentSource

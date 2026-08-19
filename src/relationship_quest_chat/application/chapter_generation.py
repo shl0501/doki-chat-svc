@@ -48,7 +48,6 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
     SplitCompiledPrompt,
-    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import (
@@ -61,6 +60,7 @@ from relationship_quest_chat.ports.managed_prompt import (
     DialogueManagedPromptVerifier,
     FinalDialogueManagedPromptVerifier,
 )
+from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +218,7 @@ class ChapterModelPipeline:
         contract: ChapterContract,
         assets: ChapterPromptAssets,
         r5_context: R5SplitGenerationContext | None = None,
-        prompt_compiler: SplitPromptCompiler | None = None,
+        prompt_compiler: SplitPromptCompilerPort | None = None,
         dialogue_validator: CharacterDialogueValidator | None = None,
         assessment_validator: TurnAssessmentValidator | None = None,
         final_dialogue_validator: FinalChapterDialogueValidator | None = None,

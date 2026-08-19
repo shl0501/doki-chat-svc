@@ -22,7 +22,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.split import _r5_prompt_version_for
+from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
@@ -266,17 +266,17 @@ def prompt_version_pins(
     policy_id = contract.dialogue_policy_id
     return {
         "dialogue": {
-            "version": _r5_prompt_version_for(
+            "version": r5_prompt_version_for(
                 policy_id, kind="dialogue", writer_register=WRITER_REGISTER
             )
         },
         "assessor": {
-            "version": _r5_prompt_version_for(
+            "version": r5_prompt_version_for(
                 policy_id, kind="assessment", vocabulary=ASSESSOR_VOCABULARY
             )
         },
         "final": {
-            "version": _r5_prompt_version_for(
+            "version": r5_prompt_version_for(
                 policy_id, kind="final", writer_register=WRITER_REGISTER
             )
         },

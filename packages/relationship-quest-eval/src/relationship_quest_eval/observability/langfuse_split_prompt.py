@@ -45,9 +45,9 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitCompiledPrompt,
     _assessor_contract,
     _assessor_contract_v3,
-    _dialogue_output_contract,
     _dialogue_service_contract,
     assessment_current_turn_text,
+    dialogue_output_contract,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
@@ -412,7 +412,7 @@ def build_repository_split_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _dialogue_service_contract()},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": _dialogue_output_contract(frame)},
+        {"role": "user", "content": dialogue_output_contract(frame)},
         {"role": "assistant", "content": output_acceptance},
         history,
         {
