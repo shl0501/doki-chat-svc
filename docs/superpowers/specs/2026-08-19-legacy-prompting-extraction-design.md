@@ -1,7 +1,7 @@
 # legacy 프롬프트 컴파일 경로 이관 — `split.py`를 r5 전용으로, 결합형 파이프라인은 eval `legacy/`로
 
 - 작성일: 2026-08-19
-- 상태: 설계 승인(2026-08-19), 구현 대기
+- 상태: 구현 완료 (2026-08-19)
 - 전제 코드: `main` @ `e27d86c` (프롬프트·코드 분리 사이클 머지 직후)
 - 선행: `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`(§2-8이 "legacy 컴파일 경로·mirror는 이동하지 않는다"고 미뤄 둔 항목을 이 문서가 처리한다),
   `docs/superpowers/specs/2026-08-17-evaluation-package-split-design.md`(`legacy/`가 eval 패키지에 있는 이유와 규칙: 서빙 `tests/`는 eval을 import하지 않는다, eval tests는 서빙을 import해도 된다)
@@ -126,8 +126,8 @@ A. 안전망 확인(서빙 스냅샷·legacy-r4·golden·mirror 테스트가 현
 
 ## 11. 완료 기준
 
-- [ ] `domain/prompting/split.py`에 flat `PersonaSpec` 분기·legacy 상수·텍스트 빌더가 없다(grep 0건); `frames.py`·`builder.py`·`compiler.py` 부재.
-- [ ] `application/`·`adapters/`·workers는 `relationship_quest_eval*`를 import하지 않고, `SplitPromptCompilerPort`로만 컴파일러를 받는다.
-- [ ] eval `legacy/`에 신규 7모듈; eval 호출부(src 21파일)가 서빙의 legacy 이름을 더 이상 import하지 않는다.
-- [ ] r5 스냅샷·legacy-r4 해시·PromptIR golden·mirror byte 테스트 전부 불변 통과.
-- [ ] 두 게이트 green, 테스트 합계 보존(±이 사이클 추가분).
+- [x] `domain/prompting/split.py`에 flat `PersonaSpec` 분기·legacy 상수·텍스트 빌더가 없다(grep 0건); `frames.py`·`builder.py`·`compiler.py` 부재.
+- [x] `application/`·`adapters/`·workers는 `relationship_quest_eval*`를 import하지 않고, `SplitPromptCompilerPort`로만 컴파일러를 받는다.
+- [x] eval `legacy/`에 신규 7모듈; eval 호출부(src 21파일)가 서빙의 legacy 이름을 더 이상 import하지 않는다.
+- [x] r5 스냅샷·legacy-r4 해시·PromptIR golden·mirror byte 테스트 전부 불변 통과.
+- [x] 두 게이트 green, 테스트 합계 보존(±이 사이클 추가분) — 서빙 994 passed/163 skipped, 평가 902 passed(직전 baseline 1060/163 + 819 = 1879, 합계 1896).
