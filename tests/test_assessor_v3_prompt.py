@@ -215,16 +215,21 @@ def test_assessment_system_message_inserts_frame_reason_semantics() -> None:
 def test_empty_reason_semantics_keeps_the_current_assessor_system_blob() -> None:
     """Empty semantics must stay byte-identical to the pre-change wire.
 
-    The pointer-current frame authors no `reasonSemantics`, so introducing the slot
-    must not add a stray blank-line join — otherwise every served assessor prompt hash
-    moves without any content revision naming the change.
+    A frame that authors no `reasonSemantics` must not add a stray blank-line join —
+    otherwise every served assessor prompt hash moves without any content revision
+    naming the change. The empty frame is synthesized here rather than read off the
+    pointer, so this pins the compiler's empty branch instead of today's content state
+    (a later content task authors semantics onto the served frame).
     """
     content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
-    assert content.prompt_frame.assessment.reason_semantics == ""
+    frame = replace(
+        content.prompt_frame,
+        assessment=replace(content.prompt_frame.assessment, reason_semantics=""),
+    )
     expected = (
         content.prompt_bundle.assessment.contract
         + "\n\n"
         + content.prompt_frame.assessment.archive_boundary
     )
 
-    assert expected in _first_meeting_assessment_system_blobs(content.prompt_frame)
+    assert expected in _first_meeting_assessment_system_blobs(frame)
