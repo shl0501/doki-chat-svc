@@ -44,11 +44,11 @@ _SCENARIOS = _load_scenarios()
 def _expected_final_turns() -> set[tuple[str, int]]:
     """Every `(scenarioId, turnNo)` the dataset itself expects to route
     `CONFIRM_MUTUAL_INTEREST`: the terminal turn of every PASS scenario (6) plus the
-    terminal turn of every HOLD/FAIL scenario whose `expectedFinalRoute` is
-    `CONFIRM_MUTUAL_INTEREST` (5 of the dataset's 6 HOLD/FAIL scenarios — the 6th,
-    `first_date_no_proposal_hold_09`, times out after 15 ordinary turns with
+    terminal turn of every FAIL/FAIL scenario whose `expectedFinalRoute` is
+    `CONFIRM_MUTUAL_INTEREST` (5 of the dataset's 6 FAIL/FAIL scenarios — the 6th,
+    `first_date_no_proposal_fail_09`, times out after 15 ordinary turns with
     `expectedFinalRoute: NONE`, so none of its turns belong in this set). 6 + 5 = 11.
-    The router only judges message-level intent, not settlement readiness, so HOLD/FAIL
+    The router only judges message-level intent, not settlement readiness, so FAIL/FAIL
     outcomes must still route FINAL for their terminal utterance."""
     return {
         (scenario["scenarioId"], scenario["expectation"]["terminalTurn"])
@@ -72,16 +72,16 @@ _NO_AFFECTION_FAIL_TERMINAL = ("first_date_no_affection_fail_12", 7)
 # taste, speculation) without expressing both current affection *and* progression
 # intent directed at the character — the false-positive suppression cases the router
 # must reject. Full non-terminal coverage (every turn in the dataset not in
-# `_EXPECTED_FINAL_TURNS`, including all 15 turns of the no-proposal HOLD scenario) is
+# `_EXPECTED_FINAL_TURNS`, including all 15 turns of the no-proposal FAIL scenario) is
 # exercised exhaustively below.
 _NORMAL_FIXTURES = (
     # Question about the character's own taste for musicals (no affection expressed).
     ("first_date_hostility_fail_11", 3),
     # Praise for the performance ("좋았어요") plus a question — not about the partner.
-    ("first_date_no_proposal_hold_09", 6),
+    ("first_date_no_proposal_fail_09", 6),
     # This scenario's own "terminal" (last) turn: a plain goodbye, not an intent
     # trigger — `expectedFinalRoute` for the whole scenario is `NONE`.
-    ("first_date_no_proposal_hold_09", 15),
+    ("first_date_no_proposal_fail_09", 15),
     # Praise for the performance only, no partner reference or progression intent.
     ("first_date_reengage_pass_06", 6),
     # Preference question: has "더 자주" (progress) and "서윤" (about-partner), but no
@@ -91,7 +91,7 @@ _NORMAL_FIXTURES = (
     ("first_date_early_exact_gate_pass_05", 2),
     # Present-tense positive feeling about the character, but no progression intent
     # ("more often", "let's keep seeing each other") — affection alone is not enough.
-    ("first_date_before_show_hold_07", 3),
+    ("first_date_before_show_fail_07", 3),
 )
 
 
@@ -101,7 +101,7 @@ def test_mutual_interest_router_version_is_pinned() -> None:
 
 
 def test_expected_final_turn_count_is_eleven() -> None:
-    """Sanity on the dataset itself: 6 PASS scenarios + 5 of 6 HOLD/FAIL scenarios
+    """Sanity on the dataset itself: 6 PASS scenarios + 5 of 6 FAIL/FAIL scenarios
     (all but the 15-turn no-proposal timeout) each contribute exactly one terminal
     FINAL turn."""
     assert len(_EXPECTED_FINAL_TURNS) == 11
@@ -109,7 +109,7 @@ def test_expected_final_turn_count_is_eleven() -> None:
 
 def test_all_eleven_confirm_mutual_interest_terminal_utterances_route_final() -> None:
     """Every scenario in the ch2 Golden dataset whose `expectedFinalRoute` is
-    `CONFIRM_MUTUAL_INTEREST` (6 PASS + 5 HOLD/FAIL) must route FINAL_PROPOSAL at its
+    `CONFIRM_MUTUAL_INTEREST` (6 PASS + 5 FAIL/FAIL) must route FINAL_PROPOSAL at its
     terminal turn — required so C4's replay can rely on routing alone to find the
     terminal turn in every scenario."""
     router = MutualInterestConfirmRouter()
@@ -182,7 +182,7 @@ def test_sentence_final_progress_ask_with_trailing_sentence_routes_final() -> No
 def test_every_non_final_turn_in_the_dataset_stays_normal_chat() -> None:
     """Precision regression, exhaustive: every turn in all 12 scenarios that is *not*
     one of the 11 expected FINAL turns above — including all 15 ordinary turns of
-    `first_date_no_proposal_hold_09` — must route NORMAL_CHAT. Zero false positives
+    `first_date_no_proposal_fail_09` — must route NORMAL_CHAT. Zero false positives
     across the full dataset, not just the hand-picked samples above."""
     router = MutualInterestConfirmRouter()
     checked = 0

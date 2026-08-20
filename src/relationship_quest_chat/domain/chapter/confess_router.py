@@ -28,7 +28,7 @@ _AFFECTION = re.compile(
     r"반했|반한\s*(?:거|것)|반해\s*버|반해서)"
 )
 # 사귀/사귈 covers every dataset phrasing of the ask (사귀어 줄래요 / 사귀어 주세요 /
-# 사귀어요 / 사귈래요 / 사귀는 건 어때요 / 사귀죠). `yajang_no_tsd_hold_09` is the one
+# 사귀어요 / 사귈래요 / 사귀는 건 어때요 / 사귀죠). `yajang_no_tsd_fail_09` is the one
 # terminal utterance that never uses the verb — "우리 연인으로 만나요" — so 연인 in a
 # relationship-forming form is the second alternative. Bare 연인 is deliberately not
 # accepted: "연인 같은 사이" or a third-person mention of someone else's 연인 is not an

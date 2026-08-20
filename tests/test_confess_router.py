@@ -3,7 +3,7 @@
 Same shape as `tests/test_mutual_interest_router.py`: the router is only allowed to fire
 on the terminal utterance of the 11 scenarios whose `expectedFinalRoute` is `CONFESS`,
 and must stay NORMAL_CHAT on every one of the dataset's other 126 turns — including all
-15 turns of `yajang_no_confession_hold_10`, whose whole point is that no confession ever
+15 turns of `yajang_no_confession_fail_10`, whose whole point is that no confession ever
 arrives. Zero false positives across the dataset, not just hand-picked samples.
 """
 
@@ -72,10 +72,10 @@ _NORMAL_FIXTURES = (
     # later in the same scenario, without confessing. The nearest miss in the dataset.
     ("yajang_early_exact_gate_pass_06", 8),
     # "서윤 씨 얘기 들을 때가 좋아요" — enjoying the conversation, no ask.
-    ("yajang_no_tsd_hold_09", 10),
+    ("yajang_no_tsd_fail_09", 10),
     # "서윤 씨가 좋아하는 공연 뒤풀이 자리도 가봐요" — proposing a future outing inside
     # the 15-turn no-confession scenario; a plan is not a confession.
-    ("yajang_no_confession_hold_10", 9),
+    ("yajang_no_confession_fail_10", 9),
 )
 
 
@@ -90,12 +90,12 @@ def test_confess_router_is_registered_for_the_user_confess_terminal_action() -> 
 
 
 def test_expected_final_turn_count_is_eleven() -> None:
-    """Sanity on the dataset itself: 6 PASS + 5 of 6 HOLD/FAIL scenarios each contribute
-    exactly one terminal CONFESS turn; `yajang_no_confession_hold_10` contributes none
+    """Sanity on the dataset itself: 6 PASS + 5 of 6 FAIL/FAIL scenarios each contribute
+    exactly one terminal CONFESS turn; `yajang_no_confession_fail_10` contributes none
     (`expectedFinalRoute: NONE`)."""
     assert len(_EXPECTED_FINAL_TURNS) == 11
     assert not any(
-        scenario_id == "yajang_no_confession_hold_10"
+        scenario_id == "yajang_no_confession_fail_10"
         for scenario_id, _ in _EXPECTED_FINAL_TURNS
     )
 
@@ -117,10 +117,10 @@ def test_all_eleven_confession_terminal_utterances_route_final() -> None:
 
 
 def test_confession_without_the_word_사귀_still_routes_final() -> None:
-    """`yajang_no_tsd_hold_09` ends with "우리 연인으로 만나요" — the one terminal
+    """`yajang_no_tsd_fail_09` ends with "우리 연인으로 만나요" — the one terminal
     utterance that asks for the relationship without the verb 사귀다, which is why the
     relationship-ask signal also covers 연인 in a relationship-forming form."""
-    message = _turn_message(_SCENARIOS["yajang_no_tsd_hold_09"], 12)
+    message = _turn_message(_SCENARIOS["yajang_no_tsd_fail_09"], 12)
     assert "사귀" not in message and "사귈" not in message
     assert ConfessRouter().route(message).route is ProposalRoute.FINAL_PROPOSAL
 
