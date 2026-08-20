@@ -64,14 +64,14 @@ def _sample_dump(**overrides: Any) -> dict[str, Any]:
         ],
         "evaluation": {
             "phase": "TERMINAL",
-            "outcome": "HOLD",
+            "outcome": "FAIL",
             "completionAction": "END_RUN",
-            "summary": "HOLD_NO_USER_PROPOSAL",
+            "summary": "FAIL_NO_USER_PROPOSAL",
         },
         "settlement": {
-            "outcome": "HOLD",
+            "outcome": "FAIL",
             "requiredCharacterAct": None,
-            "reasonCodes": ["HOLD_NO_USER_PROPOSAL"],
+            "reasonCodes": ["FAIL_NO_USER_PROPOSAL"],
             "targetStage": None,
             "nextChapterId": None,
             "metrics": {
@@ -186,8 +186,8 @@ def test_map_run_to_items_metadata_pulls_settlement_and_relationship_fields() ->
     for item in items:
         assert item.metadata == {
             "referenceOnly": True,
-            "sourceRunOutcome": "HOLD",
-            "settlementReasonCodes": ["HOLD_NO_USER_PROPOSAL"],
+            "sourceRunOutcome": "FAIL",
+            "settlementReasonCodes": ["FAIL_NO_USER_PROPOSAL"],
             "positiveMeaningfulTurns": 2,
             "distinctPositiveReasons": ["RESPECTFUL_CURIOSITY", "SHARED_INTEREST"],
             "finalAxes": {
@@ -239,7 +239,7 @@ def test_map_run_to_items_prefers_settlement_outcome_over_evaluation_outcome() -
     # wins when both are present.
     dump = _sample_dump()
     dump["settlement"]["outcome"] = "PASS"
-    dump["evaluation"]["outcome"] = "HOLD"
+    dump["evaluation"]["outcome"] = "FAIL"
 
     items, _skipped = gw.map_run_to_items(dump)
 

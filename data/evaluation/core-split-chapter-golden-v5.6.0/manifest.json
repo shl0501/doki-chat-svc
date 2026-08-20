@@ -34,8 +34,7 @@
   ],
   "expectedOutcomes": {
     "PASS": 1,
-    "HOLD": 1,
-    "FAIL": 1
+    "FAIL": 2
   },
   "createdAt": "2026-08-09"
 }

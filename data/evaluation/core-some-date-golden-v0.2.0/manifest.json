@@ -10,8 +10,7 @@
   "sceneKey": "YAJANG_SOME_DATE",
   "expectedOutcomes": {
     "PASS": 6,
-    "HOLD": 4,
-    "FAIL": 2
+    "FAIL": 6
   },
   "scenarioFiles": [
     "scenarios.jsonl"

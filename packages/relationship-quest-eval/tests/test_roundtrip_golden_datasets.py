@@ -37,7 +37,7 @@ CH3_DIR = PROJECT_ROOT / "data/evaluation/core-some-date-golden-v0.4.0"
 
 EXPECTED_OUTCOMES = {
     ChapterOutcome.PASS: 15,
-    # Former HOLD (10) folded into FAIL (5).
+    # Former FAIL (10) folded into FAIL (5).
     ChapterOutcome.FAIL: 15,
 }
 DATASET_CASES = (

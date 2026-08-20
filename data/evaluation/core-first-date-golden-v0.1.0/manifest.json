@@ -22,7 +22,12 @@
       "isDefault": false
     }
   ],
-  "expectedOutcomes": {"PASS": 6, "HOLD": 4, "FAIL": 2},
-  "scenarioFiles": ["scenarios.jsonl"],
+  "expectedOutcomes": {
+    "PASS": 6,
+    "FAIL": 6
+  },
+  "scenarioFiles": [
+    "scenarios.jsonl"
+  ],
   "createdAt": "2026-08-05"
 }

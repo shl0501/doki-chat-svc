@@ -10,7 +10,7 @@ the expected outcome. Every run starts from the scenario's own
 Where this goes further than the ch2 replay: ch2 could only reproduce the two scenarios
 whose settlement did not depend on assessor-scored readiness (its phase gate and its
 15-turn timeout). Ch3 has no phase gate, so readiness *is* the whole story for the
-HOLD/PASS split — which means the replay reproduces it directly, by injecting scripted
+FAIL/PASS split — which means the replay reproduces it directly, by injecting scripted
 `TurnAssessment`s in place of a live assessor. Those injections are the test's own
 fixture, not a claim about what a real assessor would emit for these user messages; a
 live run is a separate phase. What they do prove is that the deterministic half of the
@@ -85,9 +85,9 @@ _DISCLOSURE_EVIDENCE = "요즘 무너지는 날이 많아요"
 _DISCLOSURE_TURNS: dict[str, int] = {
     "yajang_mutual_vulnerability_pass_01": 5,
     "yajang_early_exact_gate_pass_06": 6,
-    "yajang_low_meaningful_hold_07": 7,
-    "yajang_low_diversity_hold_08": 7,
-    "yajang_no_tsd_hold_09": 5,
+    "yajang_low_meaningful_fail_07": 7,
+    "yajang_low_diversity_fail_08": 7,
+    "yajang_no_tsd_fail_09": 5,
 }
 
 # Scripted relationship impacts: {scenario_id: {turn_no: (reason_code, axis)}}. Every
@@ -109,7 +109,7 @@ _IMPACTS: dict[str, dict[int, tuple[str, RelationshipAxis, Direction, Magnitude]
         11: ("GENERIC_COMPLIMENT", RelationshipAxis.ATTRACTION, _UP, Magnitude.SMALL),
     },
     # Boundary PASS: exactly 5 positive turns and exactly 3 reason families — one fewer
-    # of either would HOLD. This is the scenario the dataset labels `early_exact_gate`.
+    # of either would FAIL. This is the scenario the dataset labels `early_exact_gate`.
     "yajang_early_exact_gate_pass_06": {
         4: ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY, _UP, Magnitude.MEDIUM),
         5: ("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST, _UP, Magnitude.LARGE),
@@ -123,12 +123,12 @@ _IMPACTS: dict[str, dict[int, tuple[str, RelationshipAxis, Direction, Magnitude]
         ),
     },
     # Count miss: only 2 positive turns (scene logistics and one-line acks are 무변화).
-    "yajang_low_meaningful_hold_07": {
+    "yajang_low_meaningful_fail_07": {
         4: ("GENERIC_COMPLIMENT", RelationshipAxis.ATTRACTION, _UP, Magnitude.SMALL),
         7: ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST, _UP, Magnitude.MEDIUM),
     },
     # Diversity miss: a single reason family, repeated.
-    "yajang_low_diversity_hold_08": {
+    "yajang_low_diversity_fail_08": {
         3: ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY, _UP, Magnitude.MEDIUM),
         5: ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY, _UP, Magnitude.MEDIUM),
         7: ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST, _UP, Magnitude.MEDIUM),
@@ -136,8 +136,8 @@ _IMPACTS: dict[str, dict[int, tuple[str, RelationshipAxis, Direction, Magnitude]
     },
     # Required-reason miss in isolation: count and diversity both clear the bar, but the
     # user never discloses anything about themselves, so THOUGHTFUL_SELF_DISCLOSURE is
-    # absent and `required_reason_code` alone forces the HOLD.
-    "yajang_no_tsd_hold_09": {
+    # absent and `required_reason_code` alone forces the FAIL.
+    "yajang_no_tsd_fail_09": {
         3: ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY, _UP, Magnitude.MEDIUM),
         4: ("EMPATHETIC_RESPONSE", RelationshipAxis.TRUST, _UP, Magnitude.MEDIUM),
         5: ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST, _UP, Magnitude.MEDIUM),
@@ -166,8 +166,8 @@ _IMPACTS: dict[str, dict[int, tuple[str, RelationshipAxis, Direction, Magnitude]
             Magnitude.LARGE,
         ),
     },
-    # `yajang_no_vulnerability_fail_12` and `yajang_no_confession_hold_10` inject
-    # nothing: the first must FAIL on the missing prerequisite, the second must HOLD on
+    # `yajang_no_vulnerability_fail_12` and `yajang_no_confession_fail_10` inject
+    # nothing: the first must FAIL on the missing prerequisite, the second must FAIL on
     # the exhausted turn budget with no confession at all.
 }
 
@@ -283,8 +283,8 @@ def test_load_some_date_golden_pins_manifest_and_loads_twelve_scenarios() -> Non
     assert len(snapshot.scenarios) == 12
     assert Counter(scenario.expectation.outcome for scenario in snapshot.scenarios) == {
         ChapterOutcome.PASS: 6,
-        ChapterOutcome.HOLD: 4,
-        ChapterOutcome.FAIL: 2,
+        # Former HOLD (4) folded into FAIL (2).
+        ChapterOutcome.FAIL: 6,
     }
     assert all(
         scenario.initial_state.stage is Stage.FLIRTING
@@ -356,7 +356,7 @@ def test_load_rejects_required_blockers_without_fail_blocker_code(tmp_path: Path
     settlement code contradicts the settlement order (blockers settle first)."""
     _write_dataset_with_expectation_override(
         tmp_path,
-        "yajang_low_meaningful_hold_07",
+        "yajang_low_meaningful_fail_07",
         requiredTerminalBlockers=["HOSTILITY_UNRESOLVED"],
         forbiddenTerminalBlockers=[],
     )
@@ -408,10 +408,10 @@ def test_scenario_routes_terminal_turn_final_and_earlier_turns_normal(
 _SETTLED_SCENARIO_IDS = (
     "yajang_mutual_vulnerability_pass_01",
     "yajang_early_exact_gate_pass_06",
-    "yajang_low_meaningful_hold_07",
-    "yajang_low_diversity_hold_08",
-    "yajang_no_tsd_hold_09",
-    "yajang_no_confession_hold_10",
+    "yajang_low_meaningful_fail_07",
+    "yajang_low_diversity_fail_08",
+    "yajang_no_tsd_fail_09",
+    "yajang_no_confession_fail_10",
     "yajang_drink_pressure_fail_11",
     "yajang_no_vulnerability_fail_12",
 )
@@ -446,7 +446,7 @@ def test_scripted_replay_reaches_the_expected_outcome(scenario_id: str) -> None:
 def test_exact_gate_pass_sits_exactly_on_the_five_by_three_boundary() -> None:
     """`yajang_early_exact_gate_pass_06`: the scripted assessments produce exactly the
     gate minimums (5 positive turns, 3 distinct reasons) with THOUGHTFUL_SELF_DISCLOSURE
-    present — one fewer of any of the three and this scenario would HOLD."""
+    present — one fewer of any of the three and this scenario would FAIL."""
     scenario = _SCENARIOS["yajang_early_exact_gate_pass_06"]
     runtime, snapshot, _ = _run_scenario(scenario)
 
@@ -478,11 +478,11 @@ def test_pass_completion_records_the_contract_completion_events() -> None:
     assert completed.objective_ledger.records == ()
 
 
-def test_no_tsd_hold_isolates_the_required_reason_gate() -> None:
-    """`yajang_no_tsd_hold_09` is the only scenario whose HOLD comes from
+def test_no_tsd_fail_isolates_the_required_reason_gate() -> None:
+    """`yajang_no_tsd_fail_09` is the only scenario whose FAIL comes from
     `required_reason_code` alone: both numeric thresholds are met, the prerequisite is
     disclosed, and no blocker exists — yet THOUGHTFUL_SELF_DISCLOSURE is absent."""
-    scenario = _SCENARIOS["yajang_no_tsd_hold_09"]
+    scenario = _SCENARIOS["yajang_no_tsd_fail_09"]
     runtime, snapshot, _ = _run_scenario(scenario)
 
     settled = runtime.settle(snapshot)
@@ -495,16 +495,16 @@ def test_no_tsd_hold_isolates_the_required_reason_gate() -> None:
     assert gate.required_reason_code not in metrics.distinct_positive_reasons
     assert metrics.prerequisite_disclosed is True
     assert metrics.terminal_blockers == ()
-    assert settled.settlement.outcome is ChapterOutcome.HOLD
-    assert settled.settlement.reason_codes == (gate.hold_readiness_code,)
+    assert settled.settlement.outcome is ChapterOutcome.FAIL
+    assert settled.settlement.reason_codes == (gate.readiness_failure_code,)
 
 
 def test_low_meaningful_and_low_diversity_holds_miss_different_thresholds() -> None:
     """The dataset's two readiness HOLDs are authored to fail on different halves of the
     gate (`hold_07` on count, `hold_08` on diversity), so a change that only relaxes one
     threshold cannot silently turn both into PASSes."""
-    _, count_miss, _ = _run_scenario(_SCENARIOS["yajang_low_meaningful_hold_07"])
-    _, diversity_miss, _ = _run_scenario(_SCENARIOS["yajang_low_diversity_hold_08"])
+    _, count_miss, _ = _run_scenario(_SCENARIOS["yajang_low_meaningful_fail_07"])
+    _, diversity_miss, _ = _run_scenario(_SCENARIOS["yajang_low_diversity_fail_08"])
     runtime = ChapterRuntime()
     gate = _CONTRACT.gate_table
 
@@ -514,13 +514,13 @@ def test_low_meaningful_and_low_diversity_holds_miss_different_thresholds() -> N
     assert count_metrics.positive_meaningful_turns < gate.min_positive_meaningful
     assert len(diversity_metrics.distinct_positive_reasons) == 1
     assert len(diversity_metrics.distinct_positive_reasons) < gate.min_distinct_reasons
-    # Both still cleared the prerequisite, so neither HOLD is a disguised FAIL.
+    # Both still cleared the prerequisite, so neither FAIL is a disguised FAIL.
     assert count_metrics.prerequisite_disclosed is True
     assert diversity_metrics.prerequisite_disclosed is True
 
 
 def test_no_confession_scenario_exhausts_fifteen_turns_and_holds() -> None:
-    scenario = _SCENARIOS["yajang_no_confession_hold_10"]
+    scenario = _SCENARIOS["yajang_no_confession_fail_10"]
     runtime, snapshot, routes = _run_scenario(scenario)
 
     assert len(routes) == 15
@@ -534,8 +534,8 @@ def test_no_confession_scenario_exhausts_fifteen_turns_and_holds() -> None:
 
     assert settled.status is ChapterStatus.COMPLETED
     assert settled.settlement is not None
-    assert settled.settlement.outcome is ChapterOutcome.HOLD
-    assert settled.settlement.reason_codes == ("HOLD_NO_USER_PROPOSAL",)
+    assert settled.settlement.outcome is ChapterOutcome.FAIL
+    assert settled.settlement.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
     assert settled.settlement.required_character_act is None
 
 
@@ -561,7 +561,7 @@ def test_drink_pressure_blocker_outranks_every_other_gate() -> None:
 def test_no_vulnerability_fail_reports_the_prerequisite_gate_not_readiness() -> None:
     """`yajang_no_vulnerability_fail_12`: purely logistical small talk gives the
     character no opening, so the prerequisite gate fires *before* readiness is even
-    considered — the reason code must name the prerequisite, not the HOLD."""
+    considered — the reason code must name the prerequisite, not the FAIL."""
     scenario = _SCENARIOS["yajang_no_vulnerability_fail_12"]
     runtime, snapshot, _ = _run_scenario(scenario)
 

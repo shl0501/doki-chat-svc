@@ -83,8 +83,8 @@ class _RecordingLangfuseGateway:
 
 def test_split_call_budget_counts_three_roles_and_one_repair_each() -> None:
     snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
-    early = snapshot.scenario_map()["split_arranged_early_proposal_hold_07"]
-    timeout = snapshot.scenario_map()["split_chance_no_proposal_timeout_hold_08"]
+    early = snapshot.scenario_map()["split_arranged_early_proposal_fail_07"]
+    timeout = snapshot.scenario_map()["split_chance_no_proposal_timeout_fail_08"]
 
     assert split_provider_call_budget(early).as_dict() == {
         "normalDialogue": 1,
@@ -165,8 +165,8 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
 
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
-            run_id="split-live-hold-001",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            run_id="split-live-fail-001",
+            scenario_id="split_arranged_early_proposal_fail_07",
             turn_trace_ids=((1, "1" * 32), (2, "2" * 32)),
         )
     )
@@ -179,7 +179,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
     assert SPLIT_CHAPTER_LIVE_RUN_SCHEMA_VERSION.endswith("run-v2")
     assert SPLIT_CHAPTER_LIVE_RUNNER_VERSION.endswith("runner-v4")
     assert outcome.summary["goldenStatus"] == "PASS"
-    assert outcome.summary["actualOutcome"] == "HOLD"
+    assert outcome.summary["actualOutcome"] == "FAIL"
     assert outcome.summary["requiredCharacterAct"] == "DEFER"
     assert outcome.summary["settlementCutoffTurn"] == 1
     assert outcome.summary["assessedThroughTurn"] == 1
@@ -220,7 +220,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         "generate-final-dialogue"
     ]
     summary = json.loads((tmp_path / "split-live" / "summary.json").read_text())
-    assert summary["settlement"]["reasonCodes"] == ["HOLD_RELATIONSHIP_READINESS_UNMET"]
+    assert summary["settlement"]["reasonCodes"] == ["FAIL_RELATIONSHIP_READINESS_UNMET"]
     expected_state = {
         "stage": "STRANGER",
         "familiarity": 12,
@@ -264,7 +264,7 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
                 "userMessage": "이번 주말에 저랑 같이 뮤지컬 보러 가실래요?",
             },
             "output": {
-                "outcome": "HOLD",
+                "outcome": "FAIL",
                 "requiredCharacterAct": "DEFER",
                 "relationshipStateAtSettlement": expected_state,
                 "settlementMetrics": {
@@ -304,9 +304,9 @@ def test_split_runner_waits_for_assessment_then_defers_early_proposal(
         if attributes.get("trace_name") == "character-chat-turn"
     ]
     assert len(turn_trace_propagations) == 2
-    assert turn_trace_propagations[1]["session_id"] == "split-live-hold-001"
+    assert turn_trace_propagations[1]["session_id"] == "split-live-fail-001"
     assert turn_trace_propagations[1]["metadata"] == {
-        "scenario_id": "split_arranged_early_proposal_hold_07",
+        "scenario_id": "split_arranged_early_proposal_fail_07",
         "turn_no": 1,
         "manifest_hash": snapshot.manifest_hash,
     }
@@ -411,7 +411,7 @@ def test_split_runner_run_config_reports_assessor_model_override_and_skips_bindi
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="split-live-override-001",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            scenario_id="split_arranged_early_proposal_fail_07",
             turn_trace_ids=((1, "1" * 32), (2, "2" * 32)),
         )
     )
@@ -431,7 +431,7 @@ def test_split_runner_keeps_v2_contract_out_of_writers_and_in_review_artifacts(
     tmp_path: Path,
 ) -> None:
     snapshot = SplitGoldenDatasetLoader().load(V2_DATASET_DIR)
-    scenario = snapshot.scenario_map()["split_arranged_early_proposal_hold_07"]
+    scenario = snapshot.scenario_map()["split_arranged_early_proposal_fail_07"]
     dialogue_client = StubStructuredAuthorClient(
         [
             {
@@ -550,7 +550,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     tmp_path: Path,
 ) -> None:
     snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
-    scenario = snapshot.scenario_map()["split_chance_no_proposal_timeout_hold_08"]
+    scenario = snapshot.scenario_map()["split_chance_no_proposal_timeout_fail_08"]
     dialogue_client = StubStructuredAuthorClient(
         [
             {
@@ -594,7 +594,7 @@ def test_split_runner_records_final_relationship_state_without_user_proposal(
     )
 
     assert outcome.summary["runStatus"] == "COMPLETED"
-    assert outcome.summary["actualOutcome"] == "HOLD"
+    assert outcome.summary["actualOutcome"] == "FAIL"
     assert outcome.summary["relationshipStateAtSettlement"] == {
         "stage": "STRANGER",
         "familiarity": 10,

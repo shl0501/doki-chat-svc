@@ -56,7 +56,7 @@ _CHAPTER_FIXTURES: dict[str, tuple[str, Path, str, str, str, str]] = {
     "FIRST_MEETING_CAFE": (
         "run-split-chapter-live",
         CH1_DATASET_DIR,
-        "split_arranged_early_proposal_hold_07",
+        "split_arranged_early_proposal_fail_07",
         ASSESSOR_PROMPT_VERSION_V3,
         R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
         R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
@@ -279,7 +279,7 @@ def test_assessor_vocabulary_flag_rejects_an_unknown_choice(capsys) -> None:
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--assessor-vocabulary",
                 "v9",
             ]
@@ -395,7 +395,7 @@ def test_cli_rejects_a_conflicting_assessor_prompt_version_with_vocabulary_v3(ca
             "--dataset",
             str(CH1_DATASET_DIR),
             "--scenario-id",
-            "split_arranged_early_proposal_hold_07",
+            "split_arranged_early_proposal_fail_07",
             "--assessor-vocabulary",
             "v3",
             "--assessor-prompt-version",
@@ -466,11 +466,11 @@ def test_summary_assessor_version_matches_the_resolved_plan(arm: str, vocabulary
 # plan/context carry the right values unread.
 # ---------------------------------------------------------------------------------
 
-_EARLY_HOLD_DIALOGUE_PAYLOAD = {
+_EARLY_FAIL_DIALOGUE_PAYLOAD = {
     "schemaVersion": "character-dialogue-v1",
     "dialogue": "안녕하세요. 저는 쉬는 날에 뮤지컬을 보러 가는 편이에요.",
 }
-_EARLY_HOLD_ASSESSMENT_PAYLOAD = {
+_EARLY_FAIL_ASSESSMENT_PAYLOAD = {
     "schemaVersion": "turn-assessment-v1",
     "impacts": [
         {
@@ -493,7 +493,7 @@ _EARLY_HOLD_ASSESSMENT_PAYLOAD = {
     ],
     "meaningful": True,
 }
-_EARLY_HOLD_FINAL_PAYLOAD = {
+_EARLY_FAIL_FINAL_PAYLOAD = {
     "schemaVersion": "final-chapter-dialogue-v1",
     "requiredCharacterAct": "DEFER",
     "dialogue": "조금 더 이야기해 본 뒤에 정해도 괜찮을까요?",
@@ -537,9 +537,9 @@ def test_candidate_v3_run_wires_relationship_rules_v2_into_the_engine(
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
     pipeline = model_pipeline(
-        dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
-        assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
-        final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
+        dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_DIALOGUE_PAYLOAD]),
+        assessor_client=StubStructuredAuthorClient([_EARLY_FAIL_ASSESSMENT_PAYLOAD]),
+        final_dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_FINAL_PAYLOAD]),
         r5_context=context.r5_generation_context,
     )
     runner = SplitChapterLiveEvaluationRunner(
@@ -554,7 +554,7 @@ def test_candidate_v3_run_wires_relationship_rules_v2_into_the_engine(
     runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="assessor-vocab-v3-wiring-001",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            scenario_id="split_arranged_early_proposal_fail_07",
         )
     )
 
@@ -572,9 +572,9 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
     pipeline = model_pipeline(
-        dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
-        assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
-        final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
+        dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_DIALOGUE_PAYLOAD]),
+        assessor_client=StubStructuredAuthorClient([_EARLY_FAIL_ASSESSMENT_PAYLOAD]),
+        final_dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_FINAL_PAYLOAD]),
         # `core-split-chapter-golden-v5.3.1` pins `personaRevision: han-seoyun-musical-r4`
         # (flat `PersonaSpec`) — serving `SplitPromptCompiler` is r5-only.
         prompt_compiler=_split_compiler_for(PROJECT_ROOT, "FIRST_MEETING_CAFE"),
@@ -589,7 +589,7 @@ def test_baseline_run_keeps_the_default_rules_in_the_engine(
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="assessor-vocab-baseline-wiring-001",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            scenario_id="split_arranged_early_proposal_fail_07",
         )
     )
 
@@ -622,9 +622,9 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
 
     snapshot = SplitGoldenDatasetLoader().load(CH1_DATASET_DIR)
     pipeline = model_pipeline(
-        dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_DIALOGUE_PAYLOAD]),
-        assessor_client=StubStructuredAuthorClient([_EARLY_HOLD_ASSESSMENT_PAYLOAD]),
-        final_dialogue_client=StubStructuredAuthorClient([_EARLY_HOLD_FINAL_PAYLOAD]),
+        dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_DIALOGUE_PAYLOAD]),
+        assessor_client=StubStructuredAuthorClient([_EARLY_FAIL_ASSESSMENT_PAYLOAD]),
+        final_dialogue_client=StubStructuredAuthorClient([_EARLY_FAIL_FINAL_PAYLOAD]),
         prompt_compiler=_split_compiler_for(
             PROJECT_ROOT, "FIRST_MEETING_CAFE", **plan.compiler_kwargs
         ),
@@ -642,7 +642,7 @@ def test_baseline_v3_run_wires_legacy_v3_body_and_rules_v2_into_the_engine_ch1(
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="assessor-vocab-baseline-v3-wiring-ch1-001",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            scenario_id="split_arranged_early_proposal_fail_07",
         )
     )
 
@@ -932,7 +932,7 @@ def test_candidate_execute_threads_assessor_vocabulary_into_modular_resolve_all(
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--arm",
                 "candidate",
                 "--assessor-vocabulary",
@@ -974,7 +974,7 @@ def test_candidate_execute_default_vocabulary_reaches_modular_resolve_all_too(
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--arm",
                 "candidate",
                 "--execute",

@@ -21,8 +21,8 @@ def test_some_date_v03_loads_thirty_balanced_scenarios() -> None:
     assert len(snapshot.scenarios) == 30
     assert Counter(scenario.expectation.outcome.value for scenario in snapshot.scenarios) == {
         "PASS": 15,
-        "HOLD": 10,
-        "FAIL": 5,
+        # Former HOLD (10) folded into FAIL (5).
+        "FAIL": 15,
     }
 
 

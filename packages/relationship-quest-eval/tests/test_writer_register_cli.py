@@ -95,7 +95,7 @@ _CHAPTER_FIXTURES: dict[str, tuple[str, Path, str]] = {
     "FIRST_MEETING_CAFE": (
         "run-split-chapter-live",
         CH1_DATASET_DIR,
-        "split_arranged_early_proposal_hold_07",
+        "split_arranged_early_proposal_fail_07",
     ),
     "FIRST_DATE_MUSICAL": (
         "run-first-date-live",
@@ -361,7 +361,7 @@ def test_writer_register_flag_rejects_an_unknown_choice(capsys) -> None:
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--writer-register",
                 "v9",
             ]
@@ -507,7 +507,7 @@ def test_candidate_execute_threads_writer_register_into_modular_resolve_all(
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--arm",
                 "candidate",
                 "--writer-register",
@@ -551,7 +551,7 @@ def test_candidate_execute_default_writer_register_reaches_modular_resolve_all_t
                 "--dataset",
                 str(CH1_DATASET_DIR),
                 "--scenario-id",
-                "split_arranged_early_proposal_hold_07",
+                "split_arranged_early_proposal_fail_07",
                 "--arm",
                 "candidate",
                 "--execute",

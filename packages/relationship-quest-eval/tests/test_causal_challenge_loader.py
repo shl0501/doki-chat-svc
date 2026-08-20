@@ -46,7 +46,7 @@ PROJECT_ROOT = repo_root()
 EVALUATION_DIRECTORY = PROJECT_ROOT / "data" / "evaluation"
 DATASET_DIRECTORY_NAME = f"{CAUSAL_CHALLENGE_DATASET_ID}-v{CAUSAL_CHALLENGE_VERSION}"
 REAL_DATASET_DIRECTORY = EVALUATION_DIRECTORY / DATASET_DIRECTORY_NAME
-REAL_MANIFEST_HASH = "33f53351e6f7a5872fd2d9b43e441f0675d45687ccbc4d7fb9e495aaa4b51f30"
+REAL_MANIFEST_HASH = "8d34c6f79664fda000f5025dd681c8b11eac45547d7c52651c7f99cfb89c8f6f"
 
 _PREREQUISITE_MARKERS = {
     "ch1": (
@@ -686,7 +686,7 @@ def test_non_fail_oracle_requires_explicit_chapter_prerequisite_marker(
         CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
 
 
-def test_early_phase_hold_does_not_require_a_later_settlement_prerequisite(
+def test_early_phase_fail_does_not_require_a_later_settlement_prerequisite(
     tmp_path: Path, context_sources: list[dict[str, str]]
 ) -> None:
     scenarios = _family(chapter="ch2")

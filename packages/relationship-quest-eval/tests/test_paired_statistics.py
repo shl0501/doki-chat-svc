@@ -14,8 +14,8 @@ def test_stratified_cluster_bootstrap_is_reproducible_and_preserves_clusters() -
         ClusteredPairedValue("ch1-pass-a", "ch1:PASS", 1.0),
         ClusteredPairedValue("ch1-pass-a", "ch1:PASS", 1.0),
         ClusteredPairedValue("ch1-pass-b", "ch1:PASS", 0.0),
-        ClusteredPairedValue("ch2-hold-a", "ch2:HOLD", 0.5),
-        ClusteredPairedValue("ch2-hold-b", "ch2:HOLD", 1.0),
+        ClusteredPairedValue("ch2-fail-a", "ch2:FAIL", 0.5),
+        ClusteredPairedValue("ch2-fail-b", "ch2:FAIL", 1.0),
     )
 
     first = stratified_cluster_bootstrap(rows, samples=2_000, seed=17)

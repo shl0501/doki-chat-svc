@@ -198,7 +198,7 @@ def test_review_items_read_the_terminal_trace_from_run_artifacts(tmp_path: Path)
         tmp_path / "run-1",
         {
             "runId": "split-live-001",
-            "scenarioId": "split_arranged_early_proposal_hold_07",
+            "scenarioId": "split_arranged_early_proposal_fail_07",
             "traceIds": ["trace-1", "trace-2"],
             "terminalTraceId": "trace-2",
         },
@@ -208,7 +208,7 @@ def test_review_items_read_the_terminal_trace_from_run_artifacts(tmp_path: Path)
 
     assert items == (
         ReviewItem(
-            scenario_id="split_arranged_early_proposal_hold_07",
+            scenario_id="split_arranged_early_proposal_fail_07",
             run_id="split-live-001",
             trace_id="trace-2",
         ),

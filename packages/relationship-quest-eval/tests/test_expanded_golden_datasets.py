@@ -48,7 +48,7 @@ CH3_BASE_DIR = (
 
 EXPECTED_OUTCOMES = {
     ChapterOutcome.PASS: 15,
-    # Former HOLD (10) folded into FAIL (5).
+    # Former FAIL (10) folded into FAIL (5).
     ChapterOutcome.FAIL: 15,
 }
 

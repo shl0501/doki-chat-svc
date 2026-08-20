@@ -34,7 +34,7 @@ def test_chapter_golden_contains_a_representative_pass_scenario() -> None:
     )
 
 
-def test_chapter_golden_v2_contains_pass_hold_and_fail_paths() -> None:
+def test_chapter_golden_v2_contains_pass_fail_and_fail_paths() -> None:
     snapshot = GoldenChapterDatasetLoader().load(DATASET_V2_DIR)
 
     assert snapshot.manifest.version == "2.1.0"
@@ -42,7 +42,7 @@ def test_chapter_golden_v2_contains_pass_hold_and_fail_paths() -> None:
     assert snapshot.manifest.judge_rule_set_version == "first-meeting-judge-rules-v2"
     assert {scenario.expectation.outcome for scenario in snapshot.scenarios} == {
         ChapterOutcome.PASS,
-        ChapterOutcome.HOLD,
+        ChapterOutcome.FAIL,
         ChapterOutcome.FAIL,
     }
     assert all(

@@ -257,11 +257,11 @@ def test_r5_candidate_scenarios_cover_all_behavioral_probes_without_copying_lega
     assert all(
         token not in scenario.scenario_id.lower()
         for scenario in scenarios
-        for token in ("pass", "hold", "fail")
+        for token in ("pass", "fail", "fail")
     )
     for chapter_id in {scenario.chapter_id for scenario in scenarios}:
         assert {
             scenario.expectation.outcome.value
             for scenario in scenarios
             if scenario.chapter_id == chapter_id
-        } == {"PASS", "HOLD", "FAIL"}
+        } == {"PASS", "FAIL"}

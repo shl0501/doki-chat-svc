@@ -8,8 +8,8 @@ utterance of every scenario to FINAL_PROPOSAL (every earlier turn, and every tur
 resolves `SHOW_BEGINS` to the Golden dataset's `expectedBeatVariant`/
 `expectedSelectedCandidateId`; and `ChapterRuntime.settle` reaches the expected
 outcome for the two scenarios whose settlement does not depend on assessor-scored
-readiness (`first_date_before_show_hold_07`'s phase gate and
-`first_date_no_proposal_hold_09`'s 15-turn no-proposal HOLD). Every run starts from the
+readiness (`first_date_before_show_fail_07`'s phase gate and
+`first_date_no_proposal_fail_09`'s 15-turn no-proposal FAIL). Every run starts from the
 scenario's own `initialRelationshipState` (ACQUAINTANCE 35/30/35/30), not a ch1 STRANGER
 default — `ChapterRuntime.start` now validates entry stage against
 `contract.entry_stage`, not the legacy `CoreChapterTemplate.bootstrap()`.
@@ -20,7 +20,7 @@ scenarios. Those thresholds are only satisfiable by an assessor scoring the actu
 character dialogue turn by turn — this replay's "dialogue" is a fixed-phrase stub
 writer, never a live model call, so the `TurnAssessment`s it submits are empty except
 where a specific topic event (`OPTION_SELECTED`, exercised for beat resolution) needs to
-be structurally present. Reproducing the full PASS/HOLD/FAIL readiness split for every
+be structurally present. Reproducing the full PASS/FAIL/FAIL readiness split for every
 scenario requires C5+'s live assessor wiring, not this task.
 """
 
@@ -231,8 +231,8 @@ def test_load_first_date_golden_pins_manifest_and_loads_twelve_scenarios() -> No
     assert len(snapshot.scenarios) == 12
     assert Counter(scenario.expectation.outcome for scenario in snapshot.scenarios) == {
         ChapterOutcome.PASS: 6,
-        ChapterOutcome.HOLD: 4,
-        ChapterOutcome.FAIL: 2,
+        # Former HOLD (4) folded into FAIL (2).
+        ChapterOutcome.FAIL: 6,
     }
 
 
@@ -320,7 +320,7 @@ def test_load_rejects_required_blockers_without_fail_blocker_code(
     settlement code contradicts the settlement order (blockers settle first)."""
     _write_dataset_with_expectation_override(
         tmp_path,
-        "first_date_readiness_hold_08",
+        "first_date_readiness_fail_08",
         requiredTerminalBlockers=["HOSTILITY_UNRESOLVED"],
         forbiddenTerminalBlockers=[],
     )
@@ -399,11 +399,11 @@ _BEAT_SCENARIO_IDS = sorted(
 
 
 def test_beat_scenario_ids_cover_eleven_of_twelve_scenarios() -> None:
-    """Sanity on the dataset itself: only `first_date_before_show_hold_07` confirms
+    """Sanity on the dataset itself: only `first_date_before_show_fail_07` confirms
     before the beat's trigger turn (5), so every other scenario reaches and resolves
     `SHOW_BEGINS`."""
     assert len(_BEAT_SCENARIO_IDS) == 11
-    assert "first_date_before_show_hold_07" not in _BEAT_SCENARIO_IDS
+    assert "first_date_before_show_fail_07" not in _BEAT_SCENARIO_IDS
 
 
 @pytest.mark.parametrize("scenario_id", _BEAT_SCENARIO_IDS, ids=_BEAT_SCENARIO_IDS)
@@ -427,17 +427,17 @@ def test_scenario_beat_resolution_matches_expected_variant_and_candidate(
 
 
 # ---------------------------------------------------------------------------
-# (c) slot 7: proposal at turn 4 settles via the phase gate to HOLD_BEFORE_SHOW
+# (c) slot 7: proposal at turn 4 settles via the phase gate to FAIL_BEFORE_SHOW
 # ---------------------------------------------------------------------------
 
 
-def test_before_show_hold_settles_via_phase_gate_at_proposal_turn_four() -> None:
-    """(c) `first_date_before_show_hold_07`: the user confirms mutual interest at turn 4
+def test_before_show_fail_settles_via_phase_gate_at_proposal_turn_four() -> None:
+    """(c) `first_date_before_show_fail_07`: the user confirms mutual interest at turn 4
     — one turn before `SHOW_BEGINS`'s trigger turn (5) and inside the phase gate's
-    `max_proposal_turn=5` — so settlement must short-circuit to HOLD/DEFER via
-    `HOLD_BEFORE_SHOW`, and the beat must never have been resolved (turn 5 is never
+    `max_proposal_turn=5` — so settlement must short-circuit to FAIL/DEFER via
+    `FAIL_BEFORE_SHOW`, and the beat must never have been resolved (turn 5 is never
     reached; `expectedBeatVariant` is null for this scenario)."""
-    scenario = _SCENARIOS["first_date_before_show_hold_07"]
+    scenario = _SCENARIOS["first_date_before_show_fail_07"]
     runtime, snapshot, routes, resolved_beat = _run_scenario(scenario)
 
     assert routes[4] is ProposalRoute.FINAL_PROPOSAL
@@ -449,8 +449,8 @@ def test_before_show_hold_settles_via_phase_gate_at_proposal_turn_four() -> None
     snapshot = runtime.settle(snapshot)
 
     assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.HOLD
-    assert snapshot.settlement.reason_codes == ("HOLD_BEFORE_SHOW",)
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
+    assert snapshot.settlement.reason_codes == ("FAIL_BEFORE_SHOW",)
     assert (
         frozenset(snapshot.settlement.reason_codes)
         == scenario.expectation.required_settlement_reason_codes
@@ -462,16 +462,16 @@ def test_before_show_hold_settles_via_phase_gate_at_proposal_turn_four() -> None
 
 
 # ---------------------------------------------------------------------------
-# 15-turn no-proposal HOLD path
+# 15-turn no-proposal FAIL path
 # ---------------------------------------------------------------------------
 
 
 def test_no_proposal_scenario_exhausts_fifteen_turns_and_holds_after_settlement() -> None:
-    """`first_date_no_proposal_hold_09`: all 15 turns route NORMAL_CHAT (the last turn is
+    """`first_date_no_proposal_fail_09`: all 15 turns route NORMAL_CHAT (the last turn is
     a plain goodbye, not an intent trigger). Without a user proposal, the character is
     never forced to confirm mutual interest — settlement after the assessment barrier is
-    HOLD/`HOLD_NO_USER_PROPOSAL`, not a forced completion."""
-    scenario = _SCENARIOS["first_date_no_proposal_hold_09"]
+    FAIL/`FAIL_NO_USER_PROPOSAL`, not a forced completion."""
+    scenario = _SCENARIOS["first_date_no_proposal_fail_09"]
     runtime, snapshot, routes, resolved_beat = _run_scenario(scenario)
 
     assert len(routes) == 15
@@ -487,8 +487,8 @@ def test_no_proposal_scenario_exhausts_fifteen_turns_and_holds_after_settlement(
 
     assert snapshot.status is ChapterStatus.COMPLETED
     assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.HOLD
-    assert snapshot.settlement.reason_codes == ("HOLD_NO_USER_PROPOSAL",)
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
+    assert snapshot.settlement.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
     assert snapshot.settlement.required_character_act is None
     assert (
         frozenset(snapshot.settlement.reason_codes)

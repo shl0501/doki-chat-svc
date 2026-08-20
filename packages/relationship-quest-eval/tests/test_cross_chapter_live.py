@@ -133,12 +133,12 @@ def test_explicit_r5_arm_overrides_candidate_neutral_manifest_for_all_three_role
 
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
-            run_id="candidate-ch1-hold",
-            scenario_id="split_arranged_early_proposal_hold_07",
+            run_id="candidate-ch1-fail",
+            scenario_id="split_arranged_early_proposal_fail_07",
         )
     )
 
-    assert outcome.summary["actualOutcome"] == "HOLD"
+    assert outcome.summary["actualOutcome"] == "FAIL"
     role_metadata = tuple(
         _metadata(client) for client in (dialogue_client, assessor_client, final_client)
     )
@@ -148,7 +148,7 @@ def test_explicit_r5_arm_overrides_candidate_neutral_manifest_for_all_three_role
     }
     assert {metadata["priorChapterIds"] for metadata in role_metadata} == {"[]"}
     terminal_user_message = (
-        snapshot.scenario_map()["split_arranged_early_proposal_hold_07"].turns[-1].user_message
+        snapshot.scenario_map()["split_arranged_early_proposal_fail_07"].turns[-1].user_message
     )
     assessment_wire = "\n".join(message.content for message in assessor_client.requests[0].messages)
     assert terminal_user_message not in assessment_wire
@@ -416,13 +416,13 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
 
     assert tuple(result.attempt_id for result in outcome.attempts) == (
         "ch1-pass",
-        "ch2-early-hold",
+        "ch2-early-fail",
         "ch2-pass",
         "ch3-pass",
     )
     assert tuple(result.actual_outcome for result in outcome.attempts) == (
         "PASS",
-        "HOLD",
+        "FAIL",
         "PASS",
         "PASS",
     )
@@ -550,7 +550,7 @@ def test_continuous_baseline_uses_legacy_persona_and_never_builds_r5_archives(
 
     assert tuple(result.actual_outcome for result in outcome.attempts) == (
         "PASS",
-        "HOLD",
+        "FAIL",
         "PASS",
         "PASS",
     )
@@ -652,7 +652,7 @@ def test_cross_runner_rejects_wrong_pipeline_contract_before_that_attempt_calls(
 
     assert all(
         client.requests == []
-        for client in base_factory.clients_by_attempt["ch2-early-hold"]
+        for client in base_factory.clients_by_attempt["ch2-early-fail"]
     )
 
 
@@ -704,10 +704,10 @@ def test_cross_runner_rejects_noncanonical_archive_before_downstream(
         (
             "FIRST_MEETING_CAFE",
             "low_readiness",
-            "HOLD_RELATIONSHIP_READINESS_UNMET",
+            "FAIL_RELATIONSHIP_READINESS_UNMET",
             0,
         ),
-        ("FIRST_MEETING_CAFE", "no_terminal", "HOLD_NO_USER_PROPOSAL", 0),
+        ("FIRST_MEETING_CAFE", "no_terminal", "FAIL_NO_USER_PROPOSAL", 0),
         ("FIRST_DATE_MUSICAL", "blocker", "FAIL_TERMINAL_BLOCKER", 1),
         (
             "FIRST_DATE_MUSICAL",
@@ -718,10 +718,10 @@ def test_cross_runner_rejects_noncanonical_archive_before_downstream(
         (
             "FIRST_DATE_MUSICAL",
             "low_readiness",
-            "HOLD_RELATIONSHIP_READINESS_UNMET",
+            "FAIL_RELATIONSHIP_READINESS_UNMET",
             1,
         ),
-        ("FIRST_DATE_MUSICAL", "no_terminal", "HOLD_NO_USER_PROPOSAL", 1),
+        ("FIRST_DATE_MUSICAL", "no_terminal", "FAIL_NO_USER_PROPOSAL", 1),
         ("SOME_DATE_YAJANG", "blocker", "FAIL_TERMINAL_BLOCKER", 2),
         (
             "SOME_DATE_YAJANG",
@@ -732,10 +732,10 @@ def test_cross_runner_rejects_noncanonical_archive_before_downstream(
         (
             "SOME_DATE_YAJANG",
             "low_readiness",
-            "HOLD_RELATIONSHIP_READINESS_UNMET",
+            "FAIL_RELATIONSHIP_READINESS_UNMET",
             2,
         ),
-        ("SOME_DATE_YAJANG", "no_terminal", "HOLD_NO_USER_PROPOSAL", 2),
+        ("SOME_DATE_YAJANG", "no_terminal", "FAIL_NO_USER_PROPOSAL", 2),
     ],
 )
 def test_negative_matrix_stops_without_target_archive_or_downstream(

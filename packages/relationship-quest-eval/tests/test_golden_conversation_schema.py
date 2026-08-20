@@ -517,7 +517,7 @@ def test_chapter_loaders_reject_a_proposal_outcome_act_mismatch(
     scenario["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DECLINE"
     _write_scenario_rows(destination, rows)
 
-    with pytest.raises(error_type, match="proposal outcome and expected character act differ"):
+    with pytest.raises(error_type, match="PASS scenario must use the chapter pass act"):
         load(destination)
 
 
@@ -526,7 +526,7 @@ def test_chapter_loaders_reject_a_proposal_outcome_act_mismatch(
     _TERMINAL_ACTION_LOADER_CASES,
     ids=[case[0] for case in _TERMINAL_ACTION_LOADER_CASES],
 )
-def test_chapter_loaders_require_no_proposal_to_be_a_hold(
+def test_chapter_loaders_require_no_proposal_to_be_a_fail(
     name: str,
     source: Path,
     schema_version: str,
@@ -541,7 +541,7 @@ def test_chapter_loaders_require_no_proposal_to_be_a_hold(
     scenario["expectation"]["outcome"] = "PASS"
     _write_scenario_rows(destination, rows)
 
-    with pytest.raises(error_type, match="no-proposal timeout must expect HOLD"):
+    with pytest.raises(error_type, match="no-proposal timeout must expect FAIL"):
         load(destination)
 
 

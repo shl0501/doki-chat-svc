@@ -118,7 +118,7 @@ def test_journey_dataset_item_input_materializes_turns_without_candidate_configu
     assert item.input["chapters"][0]["attempts"][0]["turns"]
     assert item.expected_output["chapters"][1]["attempts"][0]["expectation"][
         "requiredReasonCodes"
-    ] == ["HOLD_BEFORE_SHOW"]
+    ] == ["FAIL_BEFORE_SHOW"]
     encoded = json.dumps(
         {"input": item.input, "expectedOutput": item.expected_output},
         ensure_ascii=False,
@@ -326,13 +326,13 @@ def test_journey_task_output_records_identities_digests_and_relative_artifact_re
     assert output["finalStage"] == "DATING"
     assert [attempt["attemptId"] for attempt in output["attempts"]] == [
         "ch1-pass",
-        "ch2-early-hold",
+        "ch2-early-fail",
         "ch2-pass",
         "ch3-pass",
     ]
     assert [attempt["actualOutcome"] for attempt in output["attempts"]] == [
         "PASS",
-        "HOLD",
+        "FAIL",
         "PASS",
         "PASS",
     ]
@@ -455,7 +455,7 @@ def test_journey_contract_evaluator_fails_when_an_attempt_outcome_differs(
         experiment_arm=experiment_arm,
         output_root=output_root,
     )
-    output["attempts"][3]["actualOutcome"] = "HOLD"
+    output["attempts"][3]["actualOutcome"] = "FAIL"
 
     evaluations = journey_deterministic_evaluator(
         input=item.input,
@@ -468,7 +468,7 @@ def test_journey_contract_evaluator_fails_when_an_attempt_outcome_differs(
     assert by_name["journey_contract_pass"]["value"] is False
 
 
-def test_journey_archive_evaluator_fails_when_a_hold_attempt_carries_an_archive(
+def test_journey_archive_evaluator_fails_when_a_fail_attempt_carries_an_archive(
     tmp_path: Path,
 ) -> None:
     snapshot, experiment_arm, outcome, output_root = _run_continuous(tmp_path, "candidate")

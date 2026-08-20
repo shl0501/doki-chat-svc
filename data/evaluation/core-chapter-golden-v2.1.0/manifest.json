@@ -14,13 +14,12 @@
   "objectiveEventRuleSetVersion": "core-objective-event-rules-v1",
   "scenarioFiles": [
     "../core-chapter-golden-v2.0.0/pass-scenarios.jsonl",
-    "../core-chapter-golden-v2.0.0/hold-scenarios.jsonl",
+    "../core-chapter-golden-v2.0.0/fail-defer-scenarios.jsonl",
     "../core-chapter-golden-v2.0.0/fail-scenarios.jsonl"
   ],
   "expectedOutcomes": {
     "PASS": 1,
-    "HOLD": 1,
-    "FAIL": 1
+    "FAIL": 2
   },
   "createdAt": "2026-08-04"
 }

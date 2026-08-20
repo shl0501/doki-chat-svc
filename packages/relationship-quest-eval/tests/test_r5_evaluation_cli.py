@@ -117,7 +117,7 @@ def test_plan_r5_langfuse_evaluation_pins_names_hashes_and_remote_null_state(
 
     assert output["candidateId"] == "han-seoyun-persona-r5-carryover-v1"
     assert output["journeyDataset"]["manifestHash"] == (
-        "d22b8a55e07a0e106dff5a1279862f022d57b3af45cd9d6f226214b448e42330"
+        "f2834bf43b09c6afa2c6e5cdbbdeae35a2c243cbc1db495c398b720bbdaf6326"
     )
     assert len(output["arms"]["candidate"]["manifestHash"]) == 64
     assert output["arms"]["baseline"]["personaRevision"] == "han-seoyun-musical-r4"
@@ -946,7 +946,7 @@ CHAPTER_COMMANDS = {
     "FIRST_MEETING_CAFE": (
         "run-split-chapter-live",
         CH1_DATASET_DIR,
-        "split_arranged_early_proposal_hold_07",
+        "split_arranged_early_proposal_fail_07",
         {
             "DIALOGUE": "first-meeting-dialogue-writer-r5-v1",
             "ASSESSOR": "first-meeting-turn-assessor-r5-v1",

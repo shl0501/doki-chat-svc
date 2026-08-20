@@ -139,7 +139,8 @@ def test_validate_split_chapter_dataset_reports_role_pins(capsys) -> None:
     assert exit_code == 0
     assert output["version"] == "5.3.1"
     assert output["scenarioCount"] == 14
-    assert output["outcomeCounts"] == {"FAIL": 2, "HOLD": 3, "PASS": 9}
+    # Former HOLD (3) folded into FAIL (2).
+    assert output["outcomeCounts"] == {"FAIL": 5, "PASS": 9}
     assert output["modelConfigVersions"] == {
         "ASSESSOR": "assessor-gemini-3-6-flash-low-v1",
         "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",
@@ -197,7 +198,7 @@ def test_run_split_chapter_live_reports_three_role_call_budget_without_execution
             "--dataset",
             str(SPLIT_CHAPTER_DATASET_DIR),
             "--scenario-id",
-            "split_arranged_early_proposal_hold_07",
+            "split_arranged_early_proposal_fail_07",
             "--run-id",
             "split-dry-001",
             "--output",
@@ -208,7 +209,7 @@ def test_run_split_chapter_live_reports_three_role_call_budget_without_execution
 
     assert exit_code == 0
     assert output["runStatus"] == "DRY_RUN"
-    assert output["expectedOutcome"] == "HOLD"
+    assert output["expectedOutcome"] == "FAIL"
     assert output["callBudget"] == {
         "normalDialogue": 1,
         "assessment": 1,
@@ -236,7 +237,7 @@ def test_run_split_chapter_live_dry_run_with_assessor_model_override(
             "--dataset",
             str(SPLIT_CHAPTER_DATASET_DIR),
             "--scenario-id",
-            "split_arranged_early_proposal_hold_07",
+            "split_arranged_early_proposal_fail_07",
             "--assessor-model-config",
             "assessor-openai-gpt-5-6-luna-low-v1",
             "--run-id",
@@ -276,7 +277,7 @@ def test_run_split_chapter_live_execute_with_override_requires_openai_key(
             "--dataset",
             str(SPLIT_CHAPTER_DATASET_DIR),
             "--scenario-id",
-            "split_arranged_early_proposal_hold_07",
+            "split_arranged_early_proposal_fail_07",
             "--assessor-model-config",
             "assessor-openai-gpt-5-6-luna-low-v1",
             "--output",
@@ -303,7 +304,7 @@ def test_run_first_date_live_reports_ch2_pins_and_budget_without_execution(
             "--dataset",
             str(FIRST_DATE_DATASET_DIR),
             "--scenario-id",
-            "first_date_before_show_hold_07",
+            "first_date_before_show_fail_07",
             "--run-id",
             "first-date-dry-001",
             "--output",
@@ -315,7 +316,7 @@ def test_run_first_date_live_reports_ch2_pins_and_budget_without_execution(
     assert exit_code == 0
     assert output["runStatus"] == "DRY_RUN"
     assert output["chapterId"] == "FIRST_DATE_MUSICAL"
-    assert output["expectedOutcome"] == "HOLD"
+    assert output["expectedOutcome"] == "FAIL"
     assert output["callBudget"] == {
         "normalDialogue": 3,
         "assessment": 3,

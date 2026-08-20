@@ -12,17 +12,17 @@
     {
       "chapterId": "FIRST_MEETING_CAFE",
       "datasetDirectory": "core-split-chapter-golden-v5.6.0",
-      "manifestHash": "2db65439a4d496e26d722bc4f50ebf7a909bbe7d7c0db0012dac23627f3b4c4b"
+      "manifestHash": "e74f66e1d100085c494add507f936bc9a56d5cafcca70b6a8c2ec9038ba30721"
     },
     {
       "chapterId": "FIRST_DATE_MUSICAL",
       "datasetDirectory": "core-first-date-golden-v0.5.0",
-      "manifestHash": "568fcb2110f2be78a0ef27200873b17f6aca50889a0c6291739de814dab1eba1"
+      "manifestHash": "1f0a80a8734176cc54d8d4abb1de10b991cbcd16cae81432bd9bc1ac9af74b8d"
     },
     {
       "chapterId": "SOME_DATE_YAJANG",
       "datasetDirectory": "core-some-date-golden-v0.5.0",
-      "manifestHash": "338539b368f469f6f41e336da95061160f351914512478fd02483212b6fa3ffc"
+      "manifestHash": "6971243e2f6e5c0dfd32fd54b6700ab1fbd82bac637895f26f71d4799a28ab5a"
     }
   ],
   "assetSources": [
@@ -76,7 +76,11 @@
   "referenceAssessmentFile": "reference_assessments.jsonl",
   "relationshipRuleSetVersion": "core-relationship-rules-v1",
   "assessorVocabulary": "v2",
-  "requiredRepetitions": [1, 2, 3],
+  "requiredRepetitions": [
+    1,
+    2,
+    3
+  ],
   "expectedFamilyCount": 10,
   "expectedScenarioCount": 30,
   "variantsPerFamily": 3,

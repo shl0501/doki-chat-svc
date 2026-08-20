@@ -85,7 +85,7 @@ def _pipeline(
 def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
     scenarios = _SNAPSHOT.scenario_map()
 
-    early = first_date_provider_call_budget(scenarios["first_date_before_show_hold_07"])
+    early = first_date_provider_call_budget(scenarios["first_date_before_show_fail_07"])
     assert early.as_dict() == {
         "normalDialogue": 3,
         "assessment": 3,
@@ -94,7 +94,7 @@ def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
         "maximumProviderCallsWithRepair": 14,
     }
 
-    timeout = first_date_provider_call_budget(scenarios["first_date_no_proposal_hold_09"])
+    timeout = first_date_provider_call_budget(scenarios["first_date_no_proposal_fail_09"])
     assert timeout.as_dict() == {
         "normalDialogue": 15,
         "assessment": 15,
@@ -104,7 +104,7 @@ def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
     }
 
 
-def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
+def test_first_date_runner_settles_pre_show_confirmation_as_phase_fail(
     tmp_path: Path,
 ) -> None:
     pipeline = _pipeline(
@@ -135,14 +135,14 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="first-date-hold07-test",
-            scenario_id="first_date_before_show_hold_07",
+            scenario_id="first_date_before_show_fail_07",
         )
     )
 
     summary = outcome.summary
-    assert summary["actualOutcome"] == "HOLD"
+    assert summary["actualOutcome"] == "FAIL"
     assert summary["requiredCharacterAct"] == "DEFER"
-    assert summary["settlement"]["reasonCodes"] == ["HOLD_BEFORE_SHOW"]
+    assert summary["settlement"]["reasonCodes"] == ["FAIL_BEFORE_SHOW"]
     assert summary["goldenStatus"] == "PASS"
     assert summary["goldenEvaluation"]["beatVariantMatch"] is True
     assert summary["providerCalls"] == {
@@ -153,7 +153,7 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_hold(
     }
     assert (
         json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["scenarioId"]
-        == "first_date_before_show_hold_07"
+        == "first_date_before_show_fail_07"
     )
     # Req 3 invariance pin: omitting `resolved_assessor_prompt_version` (the
     # pre-fix zero-argument shape) must keep reporting the ch2 static ASSESSOR pin,
@@ -197,7 +197,7 @@ def test_first_date_runner_records_the_resolved_baseline_v3_assessor_version(
     outcome = runner.run(
         SplitChapterLiveEvaluationRequest(
             run_id="first-date-hold07-provenance-v3-test",
-            scenario_id="first_date_before_show_hold_07",
+            scenario_id="first_date_before_show_fail_07",
         )
     )
 
@@ -339,7 +339,7 @@ def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
 def test_first_date_runner_drains_t4_selection_before_response_five_and_pins_it(
     tmp_path: Path,
 ) -> None:
-    scenario = _SNAPSHOT.scenario_map()["first_date_no_proposal_hold_09"]
+    scenario = _SNAPSHOT.scenario_map()["first_date_no_proposal_fail_09"]
     dialogues = [
         _dialogue(
             "달빛 도서관이 시작되네요. 이제 들어가요."

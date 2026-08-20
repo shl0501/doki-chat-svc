@@ -55,24 +55,24 @@ def test_load_cross_chapter_journey_pins_exact_materialized_source() -> None:
     assert snapshot.manifest.dataset_id == "core-cross-chapter-journey"
     assert snapshot.manifest.version == "1"
     assert snapshot.manifest_hash == (
-        "d22b8a55e07a0e106dff5a1279862f022d57b3af45cd9d6f226214b448e42330"
+        "f2834bf43b09c6afa2c6e5cdbbdeae35a2c243cbc1db495c398b720bbdaf6326"
     )
     assert len(snapshot.journeys) == 14
     journey = snapshot.journey_map()["r5_cross_chapter_continuous_acceptance_01"]
     assert journey.journey_id == "r5_cross_chapter_continuous_acceptance_01"
     assert tuple(chapter.chapter_id for chapter in journey.chapters) == EXPECTED_CHAPTERS
     assert tuple(attempt.attempt_id for attempt in journey.chapters[1].attempts) == (
-        "ch2-early-hold",
+        "ch2-early-fail",
         "ch2-pass",
     )
     assert journey.chapters[1].attempts[0].expectation.required_reason_codes == (
-        "HOLD_BEFORE_SHOW",
+        "FAIL_BEFORE_SHOW",
     )
     assert journey.chapters[1].attempts[1].authored_probe_turn_nos == (3, 4)
     assert "달빛 도서관" not in journey.chapters[1].attempts[1].turns[2].user_message
     assert "달빛 도서관으로 정하니" in (journey.chapters[1].attempts[1].turns[3].user_message)
     assert journey.content_digest == (
-        "ab02aab30db9a860b7ad1e664fbde04fe20cf7e4697745efa47c9bf3b5c57816"
+        "26c8c67d44c19f0ff03e5601a1ee0c939f161dc347bd49d83f0e7dec9f466281"
     )
     assert snapshot.journey_map()[journey.journey_id] is journey
     assert snapshot.dataset_item_id(journey.journey_id) == ("934b5931-7e91-5eb0-9b44-0d3a2bbb7262")
@@ -185,25 +185,25 @@ def test_explicit_authored_probe_turn_may_change_its_intent_and_user_message(
     assert attempt.authored_probe_turn_nos == (3,)
 
 
-def test_terminal_hold_prefix_is_valid_but_downstream_after_hold_is_rejected(
+def test_terminal_fail_prefix_is_valid_but_downstream_after_fail_is_rejected(
     tmp_path: Path,
 ) -> None:
     valid_directory = _copy_dataset(tmp_path / "valid")
 
-    def make_hold_prefix(payload) -> None:
+    def make_fail_prefix(payload) -> None:
         payload["chapters"][1]["attempts"] = payload["chapters"][1]["attempts"][:1]
         payload["chapters"] = payload["chapters"][:2]
 
-    _rewrite_first_journey(valid_directory, make_hold_prefix)
+    _rewrite_first_journey(valid_directory, make_fail_prefix)
     snapshot = load_cross_chapter_journey(valid_directory)
     assert len(snapshot.journeys[0].chapters) == 2
 
     invalid_directory = _copy_dataset(tmp_path / "invalid")
 
-    def leave_downstream_after_hold(payload) -> None:
+    def leave_downstream_after_fail(payload) -> None:
         payload["chapters"][1]["attempts"] = payload["chapters"][1]["attempts"][:1]
 
-    _rewrite_first_journey(invalid_directory, leave_downstream_after_hold)
+    _rewrite_first_journey(invalid_directory, leave_downstream_after_fail)
     with pytest.raises(CrossChapterJourneyError, match="downstream chapter"):
         load_cross_chapter_journey(invalid_directory)
 

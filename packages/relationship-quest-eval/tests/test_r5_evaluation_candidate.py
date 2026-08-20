@@ -65,7 +65,7 @@ def test_load_r5_experiment_arms_pins_reproducible_symmetric_inputs() -> None:
     assert snapshot.remote_prompt_versions == ()
     assert snapshot.remote_dataset_run_id is None
     assert snapshot.manifest_hash == (
-        "0b5f76935f8666400a172e43196fa8106a84236468f1dd0a555e7a4b127057aa"
+        "ba7b15818d1581fa76c9aada557e548bdcbd2ff931d38299ad7ad8ff12f1268b"
     )
 
 
