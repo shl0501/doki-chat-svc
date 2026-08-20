@@ -176,7 +176,7 @@ _FINAL_PROPOSAL_COLUMNS = ("proposal_turn_no", "user_message", "router_evidence"
 _SETTLEMENT_COLUMNS = (
     "outcome",
     "character_act",
-    "hold_reason",
+    "failure_reason",
     "axes_snapshot",
     "decision_digest",
     "rules_version",

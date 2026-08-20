@@ -654,7 +654,7 @@ def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> 
 
 
 def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository) -> None:
-    completed = SCENARIOS["no_proposal_hold"]()
+    completed = SCENARIOS["no_proposal_fail"]()
     playthrough_id = f"quest_{completed.run_id}"
     repository.create_run(_new_run(completed.run_id), initial_snapshot=completed)
 

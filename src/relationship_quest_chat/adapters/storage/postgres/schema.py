@@ -340,7 +340,7 @@ final_proposals = sa.Table(
     _created_at(),
 )
 
-# 15턴 무제안 HOLD는 settlements만 있고 final_proposals가 없는 상태로 표현된다.
+# 15턴 무제안 FAIL은 settlements만 있고 final_proposals가 없는 상태로 표현된다.
 settlements = sa.Table(
     "settlements",
     metadata,
@@ -348,8 +348,8 @@ settlements = sa.Table(
     sa.Column("outcome", sa.Text, nullable=False),
     # ACCEPT_WITH_CONDITION/DEFER/DECLINE/NO_ACT 등
     sa.Column("character_act", sa.Text, nullable=False),
-    # 예: HOLD_NO_USER_PROPOSAL. 그 외 NULL
-    sa.Column("hold_reason", sa.Text),
+    # 예: FAIL_NO_USER_PROPOSAL. PASS 정산에서는 NULL
+    sa.Column("failure_reason", sa.Text),
     # 정산 시점 4축
     sa.Column("axes_snapshot", JSONB, nullable=False),
     # 결정 근거 digest(관측·재현용)
@@ -361,7 +361,7 @@ settlements = sa.Table(
     # D3: FinalSettlementDecision 전체 직렬형
     sa.Column("payload", JSONB, nullable=False),
     _created_at("settled_at"),
-    sa.CheckConstraint("outcome IN ('PASS','HOLD','FAIL')", name="ck_settlements_outcome"),
+    sa.CheckConstraint("outcome IN ('PASS','FAIL')", name="ck_settlements_outcome"),
 )
 
 assessment_jobs = sa.Table(

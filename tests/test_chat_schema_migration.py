@@ -25,6 +25,27 @@ def test_migration_creates_all_tables(pg_engine):
     assert EXPECTED_TABLES <= set(inspector.get_table_names(schema="runtime"))
 
 
+def test_settlements_schema_is_binary(pg_engine) -> None:
+    """Migration 0013's head schema: a renamed failure column and a two-value check."""
+
+    inspector = sa.inspect(pg_engine)
+    columns = {c["name"] for c in inspector.get_columns("settlements", schema="runtime")}
+    assert "failure_reason" in columns
+    assert "hold_reason" not in columns
+
+    with pg_engine.connect() as conn:
+        definition = conn.execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'runtime.settlements'::regclass "
+                "AND conname = 'ck_settlements_outcome'"
+            )
+        ).scalar_one()
+    assert "PASS" in definition
+    assert "FAIL" in definition
+    assert "HOLD" not in definition
+
+
 def test_open_run_partial_unique_index_exists(pg_engine):
     inspector = sa.inspect(pg_engine)
     names = {

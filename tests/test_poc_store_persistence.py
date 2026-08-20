@@ -440,8 +440,8 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
     dto = store.send_message(run_id, "아무 메시지.")
 
     assert dto["chapter"]["status"] == "COMPLETED"
-    assert dto["settlement"]["outcome"] == "HOLD"
-    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]
+    assert dto["settlement"]["outcome"] == "FAIL"
+    assert dto["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]
     # 이 호출은 턴을 소비하지 않는다 — 대사를 새로 만들지 않았으므로 지어내지도 않는다.
     assert dto["turn"]["used"] == turn_limit
     assert "characterDialogue" not in dto
@@ -508,5 +508,5 @@ def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
     dto = store.send_message(run_id, "아무 메시지.")
 
     assert dto["chapter"]["status"] == "COMPLETED"
-    assert dto["settlement"]["outcome"] == "HOLD"
-    assert dto["settlement"]["reasonCodes"] == ["HOLD_NO_USER_PROPOSAL"]
+    assert dto["settlement"]["outcome"] == "FAIL"
+    assert dto["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]

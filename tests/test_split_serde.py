@@ -362,8 +362,8 @@ def scenario_completed_pass() -> ChapterSnapshot:
     return snapshot
 
 
-def scenario_no_proposal_hold() -> ChapterSnapshot:
-    """⑥ 15턴 무제안 HOLD(COMPLETED, final_proposal 없음)."""
+def scenario_no_proposal_fail() -> ChapterSnapshot:
+    """⑥ 15턴 무제안 FAIL(COMPLETED, final_proposal 없음)."""
 
     runtime, snapshot = _start("run_serde0006", "FIRST_MEETING_CAFE")
     axis = RelationshipAxis
@@ -388,7 +388,7 @@ def scenario_no_proposal_hold() -> ChapterSnapshot:
     assert snapshot.status is ChapterStatus.COMPLETED
     assert snapshot.final_proposal is None
     assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.HOLD
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
     return snapshot
 
 
@@ -504,7 +504,7 @@ SCENARIOS = {
     "ch2_beat_with_selection": scenario_ch2_beat_with_selection,
     "resolving_pass": scenario_resolving_pass,
     "completed_pass": scenario_completed_pass,
-    "no_proposal_hold": scenario_no_proposal_hold,
+    "no_proposal_fail": scenario_no_proposal_fail,
     "ch2_completed_fail": scenario_ch2_completed_fail,
 }
 
@@ -734,7 +734,7 @@ def test_topic_and_objective_event_types_use_the_documented_format() -> None:
 
 
 def test_recent_turn_reasons_window_is_stored_truncated() -> None:
-    snapshot = scenario_no_proposal_hold()
+    snapshot = scenario_no_proposal_fail()
     rows = snapshot_to_rows(snapshot)
 
     stored = rows.aggregate["recent_turn_reasons"]
@@ -823,7 +823,7 @@ def test_settlement_row_flattens_query_columns_and_keeps_full_payload() -> None:
 
     assert rows.settlement["outcome"] == "PASS"
     assert rows.settlement["character_act"] == "ACCEPT_WITH_CONDITION"
-    assert rows.settlement["hold_reason"] is None
+    assert rows.settlement["failure_reason"] is None
     assert rows.settlement["decision_digest"] == snapshot.settlement.digest
     assert rows.settlement["rules_version"] == "first-meeting-settlement-rules-v2"
     assert rows.settlement["metrics_version"] == "first-meeting-success-metrics-v5"
@@ -836,20 +836,21 @@ def test_settlement_row_flattens_query_columns_and_keeps_full_payload() -> None:
     assert rows.settlement["payload"]["metrics"]["settlementCutoffTurn"] == 4
 
 
-def test_no_proposal_hold_stores_settlement_without_a_proposal() -> None:
-    rows = snapshot_to_rows(scenario_no_proposal_hold())
+def test_no_proposal_fail_stores_settlement_without_a_proposal() -> None:
+    rows = snapshot_to_rows(scenario_no_proposal_fail())
 
     assert rows.final_proposal is None
     assert rows.settlement is not None
-    assert rows.settlement["outcome"] == "HOLD"
+    assert rows.settlement["outcome"] == "FAIL"
     # required_character_act가 None인 정산은 NO_ACT로 평탄화한다(컬럼 NOT NULL).
     assert rows.settlement["character_act"] == "NO_ACT"
-    assert rows.settlement["hold_reason"] == "HOLD_NO_USER_PROPOSAL"
+    assert rows.settlement["failure_reason"] == "FAIL_NO_USER_PROPOSAL"
+    assert rows.settlement["payload"]["completionAction"] == "RETRY_CHAPTER"
     assert rows.run_fields["status"] == "COMPLETED"
 
 
 def test_completed_run_without_final_dialogue_replays_empty_completion_events() -> None:
-    snapshot = scenario_no_proposal_hold()
+    snapshot = scenario_no_proposal_fail()
     rebuilt = _from_rows(snapshot)
     assert snapshot.completion_events == ()
     assert rebuilt.completion_events == ()

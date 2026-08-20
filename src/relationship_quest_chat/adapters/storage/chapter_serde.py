@@ -413,9 +413,9 @@ def _settlement_row(snapshot: ChapterSnapshot) -> dict | None:
             if decision.required_character_act is not None
             else NO_ACT
         ),
-        "hold_reason": (
+        "failure_reason": (
             decision.reason_codes[0]
-            if decision.outcome is ChapterOutcome.HOLD and decision.reason_codes
+            if decision.outcome is ChapterOutcome.FAIL and decision.reason_codes
             else None
         ),
         # 정산 시점 4축. 스냅샷은 정산 당시 축을 따로 들고 있지 않으므로 현재 state를 쓴다
