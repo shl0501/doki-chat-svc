@@ -332,7 +332,7 @@ def _build_chapter_blueprints(
     )
     final_input = FinalDialoguePromptInput(
         user_proposal=_USER_PROPOSAL,
-        outcome=ChapterOutcome.HOLD,
+        outcome=ChapterOutcome.FAIL,
         required_character_act=ObjectiveAct.DEFER,
         response_context=_RESPONSE_CONTEXT,
         **common,
@@ -452,7 +452,7 @@ def _blueprint_from_compiled(
         _replace_scalar(parts, current_pair, "current_pair", expected=1)
         values["current_pair"] = current_pair
     else:
-        _replace_scalar(parts, ChapterOutcome.HOLD.value, "outcome", expected=1)
+        _replace_scalar(parts, ChapterOutcome.FAIL.value, "outcome", expected=1)
         _replace_scalar(
             parts,
             ObjectiveAct.DEFER.value,
@@ -463,7 +463,7 @@ def _blueprint_from_compiled(
         _replace_scalar(parts, _USER_PROPOSAL, "user_proposal", expected=1)
         values.update(
             {
-                "outcome": ChapterOutcome.HOLD.value,
+                "outcome": ChapterOutcome.FAIL.value,
                 "required_character_act": ObjectiveAct.DEFER.value,
                 "response_context": _RESPONSE_CONTEXT,
                 "user_proposal": _USER_PROPOSAL,

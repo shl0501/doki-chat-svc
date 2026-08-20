@@ -151,8 +151,8 @@ _KNOWN_SETTLEMENT_REASON_CODES = frozenset(
         "PASS_MUSICAL_PREFERENCE_DISCLOSED",
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET",
-        "HOLD_NO_USER_PROPOSAL",
-        "HOLD_RELATIONSHIP_READINESS_UNMET",
+        "FAIL_NO_USER_PROPOSAL",
+        "FAIL_RELATIONSHIP_READINESS_UNMET",
         "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",
         "FAIL_TERMINAL_BLOCKER",
     }
@@ -507,18 +507,26 @@ class SplitGoldenDatasetLoader:
             if expectation.expected_final_route is ProposalRoute.NORMAL_CHAT:
                 if len(scenario.turns) != template.turn_limit:
                     self._fail("no-proposal scenario must exhaust the turn limit")
-                if expectation.outcome is not ChapterOutcome.HOLD:
-                    self._fail("no-proposal timeout must expect HOLD")
+                if expectation.outcome is not ChapterOutcome.FAIL:
+                    self._fail("no-proposal timeout must expect FAIL")
                 if expectation.expected_character_act is not None:
                     self._fail("no-proposal timeout cannot require a character act")
             else:
-                expected_act = {
-                    ChapterOutcome.PASS: ObjectiveAct.ACCEPT_WITH_CONDITION,
-                    ChapterOutcome.HOLD: ObjectiveAct.DEFER,
-                    ChapterOutcome.FAIL: ObjectiveAct.DECLINE,
-                }[expectation.outcome]
-                if expectation.expected_character_act is not expected_act:
-                    self._fail("proposal outcome and expected character act differ")
+                # The act is authored, not derived: a failed proposal is narrated
+                # as either a defer or a decline, and both are legitimate FAILs.
+                if expectation.outcome is ChapterOutcome.PASS:
+                    if (
+                        expectation.expected_character_act
+                        is not ObjectiveAct.ACCEPT_WITH_CONDITION
+                    ):
+                        self._fail("PASS scenario must use the chapter pass act")
+                elif expectation.expected_character_act not in {
+                    ObjectiveAct.DEFER,
+                    ObjectiveAct.DECLINE,
+                }:
+                    self._fail(
+                        "FAIL scenario with a proposal requires a DEFER or DECLINE act"
+                    )
             if expectation.outcome is ChapterOutcome.PASS:
                 if (
                     expectation.minimum_positive_meaningful_turns
@@ -547,7 +555,7 @@ class SplitGoldenDatasetLoader:
                     f"expected {expected.get(outcome, 0)}, got {actual[outcome]}"
                 )
         if any(actual[outcome] < 1 for outcome in ChapterOutcome):
-            self._fail("split Golden requires PASS, HOLD, and FAIL scenarios")
+            self._fail("split Golden requires PASS and FAIL scenarios")
 
     def _role_map(self, value: object, path: str) -> dict[str, str]:
         payload = self._object(value, path)

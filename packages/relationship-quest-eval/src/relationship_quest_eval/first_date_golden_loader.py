@@ -518,11 +518,11 @@ def _known_settlement_reason_codes(contract: ChapterContract) -> frozenset[str]:
         *gate.pass_codes,
         gate.fail_blocker_code,
         gate.fail_prerequisite_code,
-        gate.hold_readiness_code,
-        gate.hold_no_proposal_code,
+        gate.readiness_failure_code,
+        gate.no_proposal_failure_code,
     }
     if gate.phase_gate is not None:
-        codes.add(gate.phase_gate.hold_reason_code)
+        codes.add(gate.phase_gate.failure_reason_code)
     return frozenset(codes)
 
 
@@ -585,18 +585,24 @@ def _validate_scenarios(
         if scenario.expectation.expected_final_route == "NONE":
             if len(scenario.turns) != contract.turn_limit:
                 _fail("no-proposal scenario must exhaust the turn limit")
-            if scenario.expectation.outcome is not ChapterOutcome.HOLD:
-                _fail("no-proposal timeout must expect HOLD")
+            if scenario.expectation.outcome is not ChapterOutcome.FAIL:
+                _fail("no-proposal timeout must expect FAIL")
             if scenario.expectation.expected_character_act is not None:
                 _fail("no-proposal timeout cannot require a character act")
         else:
-            expected_act = {
-                ChapterOutcome.PASS: contract.gate_table.pass_act,
-                ChapterOutcome.HOLD: ObjectiveAct.DEFER,
-                ChapterOutcome.FAIL: ObjectiveAct.DECLINE,
-            }[scenario.expectation.outcome]
-            if scenario.expectation.expected_character_act is not expected_act:
-                _fail("proposal outcome and expected character act differ")
+            # The act is authored independently of the binary outcome: PASS uses the
+            # chapter's pass act, and a failed proposal defers or declines.
+            if scenario.expectation.outcome is ChapterOutcome.PASS:
+                if (
+                    scenario.expectation.expected_character_act
+                    is not contract.gate_table.pass_act
+                ):
+                    _fail("PASS scenario must use the chapter pass act")
+            elif scenario.expectation.expected_character_act not in {
+                ObjectiveAct.DEFER,
+                ObjectiveAct.DECLINE,
+            }:
+                _fail("FAIL scenario with a proposal requires a DEFER or DECLINE act")
         selected = scenario.expectation.expected_selected_candidate_id
         if selected is not None and selected not in candidate_ids:
             _fail(

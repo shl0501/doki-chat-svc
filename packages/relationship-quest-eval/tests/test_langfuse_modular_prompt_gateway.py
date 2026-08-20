@@ -233,7 +233,7 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
         )
         final_input = FinalDialoguePromptInput(
             user_proposal="우리 관계를 한 걸음 더 이어 가고 싶어요.",
-            outcome=ChapterOutcome.HOLD,
+            outcome=ChapterOutcome.FAIL,
             required_character_act=ObjectiveAct.DEFER,
             response_context="현재 관계 범위에서 따뜻하게 보류한다.",
             **common,
@@ -444,7 +444,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
     )
     final_input = FinalDialoguePromptInput(
         user_proposal="우리 관계를 한 걸음 더 이어 가고 싶어요.",
-        outcome=ChapterOutcome.HOLD,
+        outcome=ChapterOutcome.FAIL,
         required_character_act=ObjectiveAct.DEFER,
         response_context="현재 관계 범위에서 따뜻하게 보류한다.",
         **common,

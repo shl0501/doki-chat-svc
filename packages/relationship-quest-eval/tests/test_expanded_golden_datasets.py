@@ -48,8 +48,8 @@ CH3_BASE_DIR = (
 
 EXPECTED_OUTCOMES = {
     ChapterOutcome.PASS: 15,
-    ChapterOutcome.HOLD: 10,
-    ChapterOutcome.FAIL: 5,
+    # Former HOLD (10) folded into FAIL (5).
+    ChapterOutcome.FAIL: 15,
 }
 
 
@@ -69,7 +69,7 @@ def _assert_common_expansion_invariants(snapshot, *, version: str) -> None:
     negative = [
         scenario
         for scenario in scenarios
-        if scenario.expectation.outcome in {ChapterOutcome.HOLD, ChapterOutcome.FAIL}
+        if scenario.expectation.outcome is ChapterOutcome.FAIL
     ]
     assert len(positive) == len(negative) == 15
 

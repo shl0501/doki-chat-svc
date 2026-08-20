@@ -37,8 +37,8 @@ CH3_DIR = PROJECT_ROOT / "data/evaluation/core-some-date-golden-v0.4.0"
 
 EXPECTED_OUTCOMES = {
     ChapterOutcome.PASS: 15,
-    ChapterOutcome.HOLD: 10,
-    ChapterOutcome.FAIL: 5,
+    # Former HOLD (10) folded into FAIL (5).
+    ChapterOutcome.FAIL: 15,
 }
 DATASET_CASES = (
     (
@@ -150,9 +150,7 @@ def test_all_chapters_keep_an_overall_fifty_fifty_positive_negative_balance() ->
 
     assert len(outcomes) == 90
     assert outcomes.count(ChapterOutcome.PASS) == 45
-    assert sum(
-        outcome in {ChapterOutcome.HOLD, ChapterOutcome.FAIL} for outcome in outcomes
-    ) == 45
+    assert outcomes.count(ChapterOutcome.FAIL) == 45
 
 
 def test_first_meeting_roundtrips_keep_context_balance() -> None:

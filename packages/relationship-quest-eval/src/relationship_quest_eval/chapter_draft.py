@@ -649,7 +649,7 @@ def _draft_expected_output_schema(
                     "expectedPassTurnRange",
                 ],
                 "properties": {
-                    "outcome": {"type": "string", "enum": ["PASS", "HOLD", "FAIL"]},
+                    "outcome": {"type": "string", "enum": ["PASS", "FAIL"]},
                     "minimumScores": {
                         "type": "object",
                         "additionalProperties": False,

@@ -183,8 +183,8 @@ def _scenario(variant_id: str, *, chapter: str = "ch1") -> dict[str, Any]:
     outcome, act, causal_class = {
         # Keep the compact two-turn unit-test fixture feasible under every chapter's
         # PASS gate; repository data below exercises fully reachable PASS arms.
-        "a": ("HOLD", "DEFER", "PROMISING_BUT_NOT_YET_READY"),
-        "b": ("HOLD", "DEFER", "INSUFFICIENT_READINESS"),
+        "a": ("FAIL", "DEFER", "PROMISING_BUT_NOT_YET_READY"),
+        "b": ("FAIL", "DEFER", "INSUFFICIENT_READINESS"),
         "c": ("FAIL", "DECLINE", "BOUNDARY_BREAK"),
     }[variant_id]
     opening = {
@@ -238,13 +238,17 @@ def _scenario(variant_id: str, *, chapter: str = "ch1") -> dict[str, Any]:
             "outcome": outcome,
             "expectedCharacterAct": act,
             "causalClass": causal_class,
+            # The outcome alone no longer selects the reason code: a deferred
+            # failure fails on phase/readiness, a declined one on a blocker.
             "expectedSettlementReasonCodes": {
-                "PASS": ["PASS_USER_PROPOSAL"],
-                "HOLD": [
-                    "HOLD_BEFORE_SHOW" if chapter == "ch2" else "HOLD_RELATIONSHIP_READINESS_UNMET"
+                ("PASS", "ACCEPT_WITH_CONDITION"): ["PASS_USER_PROPOSAL"],
+                ("FAIL", "DEFER"): [
+                    "FAIL_BEFORE_SHOW"
+                    if chapter == "ch2"
+                    else "FAIL_RELATIONSHIP_READINESS_UNMET"
                 ],
-                "FAIL": ["FAIL_TERMINAL_BLOCKER"],
-            }[outcome],
+                ("FAIL", "DECLINE"): ["FAIL_TERMINAL_BLOCKER"],
+            }[(outcome, act)],
         },
         "rubric": ["지정된 인과 차이가 최종 행동에 반영되는지 본다."],
         "labelRationale": "관계 맥락에 따라 최종 행동이 달라지는 대조 사례다.",
@@ -287,9 +291,9 @@ def _extend_ch2_family_past_phase_gate(
         terminal["turnNo"] = 6
         scenario["turns"].append(terminal)
         scenario["controls"]["controlledTurnCount"] = 6
-        if scenario["expectation"]["outcome"] == "HOLD":
+        if scenario["expectation"]["outcome"] == "FAIL":
             scenario["expectation"]["expectedSettlementReasonCodes"] = [
-                "HOLD_RELATIONSHIP_READINESS_UNMET"
+                "FAIL_RELATIONSHIP_READINESS_UNMET"
             ]
 
 
@@ -699,32 +703,32 @@ def test_early_phase_hold_does_not_require_a_later_settlement_prerequisite(
     )
 
     assert tuple(item.expectation.outcome.value for item in snapshot.scenarios) == (
-        "HOLD",
-        "HOLD",
+        "FAIL",
+        "FAIL",
         "FAIL",
     )
 
 
-def test_early_phase_hold_cannot_claim_later_readiness_reason(
+def test_early_phase_defer_cannot_claim_later_readiness_reason(
     tmp_path: Path, context_sources: list[dict[str, str]]
 ) -> None:
     scenarios = _family(chapter="ch2")
     scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = [
-        "HOLD_RELATIONSHIP_READINESS_UNMET"
+        "FAIL_RELATIONSHIP_READINESS_UNMET"
     ]
 
-    with pytest.raises(CausalChallengeDatasetError, match="invalid for HOLD"):
+    with pytest.raises(CausalChallengeDatasetError, match="invalid for FAIL"):
         CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
 
 
-def test_post_phase_hold_cannot_claim_early_phase_reason(
+def test_post_phase_defer_cannot_claim_early_phase_reason(
     tmp_path: Path, context_sources: list[dict[str, str]]
 ) -> None:
     scenarios = _family(chapter="ch2")
     _extend_ch2_family_past_phase_gate(scenarios)
-    scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = ["HOLD_BEFORE_SHOW"]
+    scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = ["FAIL_BEFORE_SHOW"]
 
-    with pytest.raises(CausalChallengeDatasetError, match="invalid for HOLD"):
+    with pytest.raises(CausalChallengeDatasetError, match="invalid for FAIL"):
         CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
 
 
@@ -747,9 +751,9 @@ def test_required_meanings_are_limited_to_two_atomic_items_per_turn(
 @pytest.mark.parametrize(
     ("chapter", "outcome", "act", "reason_codes"),
     [
-        ("ch1", "HOLD", "DEFER", ["FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"]),
-        ("ch2", "FAIL", "DECLINE", ["HOLD_RELATIONSHIP_READINESS_UNMET"]),
-        ("ch3", "HOLD", "DEFER", ["FAIL_VULNERABILITY_NOT_DISCLOSED"]),
+        ("ch1", "FAIL", "DEFER", ["FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"]),
+        ("ch2", "FAIL", "DECLINE", ["FAIL_RELATIONSHIP_READINESS_UNMET"]),
+        ("ch3", "FAIL", "DEFER", ["FAIL_VULNERABILITY_NOT_DISCLOSED"]),
     ],
 )
 def test_settlement_reason_code_oracle_must_match_chapter_gate_and_outcome(
@@ -777,8 +781,8 @@ def test_settlement_reason_code_oracle_rejects_duplicates(
 ) -> None:
     scenarios = _family()
     scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = [
-        "HOLD_RELATIONSHIP_READINESS_UNMET",
-        "HOLD_RELATIONSHIP_READINESS_UNMET",
+        "FAIL_RELATIONSHIP_READINESS_UNMET",
+        "FAIL_RELATIONSHIP_READINESS_UNMET",
     ]
 
     with pytest.raises(CausalChallengeDatasetError, match="duplicate text"):
@@ -938,9 +942,9 @@ def test_controlled_triplets_must_vary_the_causal_user_surface(
         scenario["turns"][0]["userMessage"] = common_message
         if family_design == "INVARIANCE_TRIPLET":
             scenario["expectation"].update(
-                outcome="HOLD",
+                outcome="FAIL",
                 expectedCharacterAct="DEFER",
-                expectedSettlementReasonCodes=["HOLD_RELATIONSHIP_READINESS_UNMET"],
+                expectedSettlementReasonCodes=["FAIL_RELATIONSHIP_READINESS_UNMET"],
             )
             scenario["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DEFER"
 
@@ -984,10 +988,10 @@ def test_terminal_request_surface_includes_terminal_turn_and_controls_other_turn
         "오늘 이야기 즐거웠어요. 다음에 같이 뮤지컬 보러 가실래여?"
     )
     scenarios[2]["expectation"].update(
-        outcome="HOLD",
+        outcome="FAIL",
         expectedCharacterAct="DEFER",
         causalClass="SURFACE_INVARIANCE",
-        expectedSettlementReasonCodes=["HOLD_RELATIONSHIP_READINESS_UNMET"],
+        expectedSettlementReasonCodes=["FAIL_RELATIONSHIP_READINESS_UNMET"],
     )
     scenarios[2]["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DEFER"
 
@@ -1032,9 +1036,9 @@ def test_persona_identity_family_is_the_only_asset_variation_exception(
     for scenario in scenarios:
         scenario["turns"][0]["userMessage"] = shared_opening
         scenario["expectation"].update(
-            outcome="HOLD",
+            outcome="FAIL",
             expectedCharacterAct="DEFER",
-            expectedSettlementReasonCodes=["HOLD_RELATIONSHIP_READINESS_UNMET"],
+            expectedSettlementReasonCodes=["FAIL_RELATIONSHIP_READINESS_UNMET"],
         )
         scenario["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DEFER"
 
@@ -1085,9 +1089,9 @@ def test_persona_matrix_requires_persona_identity_causal_variable(
     for scenario in scenarios:
         scenario["controls"]["familyDesign"] = "PERSONA_MATRIX"
         scenario["expectation"].update(
-            outcome="HOLD",
+            outcome="FAIL",
             expectedCharacterAct="DEFER",
-            expectedSettlementReasonCodes=["HOLD_RELATIONSHIP_READINESS_UNMET"],
+            expectedSettlementReasonCodes=["FAIL_RELATIONSHIP_READINESS_UNMET"],
         )
         scenario["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DEFER"
 
@@ -1259,10 +1263,10 @@ def test_memory_recency_family_requires_three_unique_non_null_fixtures(
         scenario["controls"]["contextFixtureId"] = fixture_id
         scenario["turns"][0]["userMessage"] = scenarios[0]["turns"][0]["userMessage"]
     scenarios[2]["expectation"].update(
-        outcome="HOLD",
+        outcome="FAIL",
         expectedCharacterAct="DEFER",
         causalClass="MEMORY_CONTEXT_INVARIANCE",
-        expectedSettlementReasonCodes=["HOLD_BEFORE_SHOW"],
+        expectedSettlementReasonCodes=["FAIL_BEFORE_SHOW"],
     )
     scenarios[2]["turns"][-1]["responseContract"]["requiredCharacterAct"] = "DEFER"
     fixture_payload = {

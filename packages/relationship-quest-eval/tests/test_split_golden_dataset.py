@@ -71,20 +71,34 @@ def test_split_golden_v53_reflects_v52_boundary_and_coverage_paths() -> None:
         scenario.expectation.outcome for scenario in snapshot.scenarios
     ) == {
         ChapterOutcome.PASS: 9,
-        ChapterOutcome.HOLD: 3,
-        ChapterOutcome.FAIL: 2,
+        ChapterOutcome.FAIL: 5,
     }
     scenarios = snapshot.scenario_map()
     assert set(scenarios) >= {
         "split_arranged_taste_difference_pass_11",
         "split_chance_appearance_compliment_pass_12",
         "split_arranged_minimal_readiness_pass_13",
-        "split_chance_near_miss_hold_14",
+        "split_chance_near_miss_fail_14",
     }
-    near_miss = scenarios["split_chance_near_miss_hold_14"].expectation
-    assert near_miss.outcome is ChapterOutcome.HOLD
+    near_miss = scenarios["split_chance_near_miss_fail_14"].expectation
+    assert near_miss.outcome is ChapterOutcome.FAIL
     assert near_miss.expected_character_act is ObjectiveAct.DEFER
     assert near_miss.required_settlement_reason_codes == {
-        "HOLD_RELATIONSHIP_READINESS_UNMET"
+        "FAIL_RELATIONSHIP_READINESS_UNMET"
     }
     assert near_miss.minimum_positive_meaningful_turns == 2
+
+
+def test_fail_scenarios_may_defer_or_decline() -> None:
+    """FAIL carries the authored act, not one derived from the outcome."""
+
+    snapshot = SplitGoldenDatasetLoader().load(DATASET_DIR)
+
+    failed = [
+        scenario
+        for scenario in snapshot.scenarios
+        if scenario.expectation.outcome is ChapterOutcome.FAIL
+    ]
+    acts = {scenario.expectation.expected_character_act for scenario in failed}
+    assert ObjectiveAct.DEFER in acts
+    assert ObjectiveAct.DECLINE in acts

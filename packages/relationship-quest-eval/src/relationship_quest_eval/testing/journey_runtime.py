@@ -357,7 +357,7 @@ class DeterministicAttemptRuntimeFactory:
         is_no_terminal = expectation.expected_character_act is None
         is_ch1_low_readiness = (
             request.chapter.chapter_id == "FIRST_MEETING_CAFE"
-            and "HOLD_RELATIONSHIP_READINESS_UNMET" in expectation.required_reason_codes
+            and "FAIL_RELATIONSHIP_READINESS_UNMET" in expectation.required_reason_codes
         )
         if not (is_pass or is_no_terminal or is_ch1_low_readiness):
             return None

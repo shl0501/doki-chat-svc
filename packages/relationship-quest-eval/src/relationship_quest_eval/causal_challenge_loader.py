@@ -737,8 +737,12 @@ def _validate_scenario(scenario: CausalChallengeScenario, *, contract: ChapterCo
     phase_short_circuits_prerequisite = (
         phase_gate is not None and len(scenario.turns) <= phase_gate.max_proposal_turn
     )
+    # A DECLINE failure is exactly the branch that fails *on* the prerequisite or a
+    # terminal blocker, so it is the one scenario shape that must not be required to
+    # author the prerequisite marker. PASS and deferred failures still must.
+    declines = scenario.expectation.expected_character_act is ObjectiveAct.DECLINE
     if (
-        scenario.expectation.outcome is not ChapterOutcome.FAIL
+        not declines
         and not phase_short_circuits_prerequisite
     ):
         marker = _PREREQUISITE_MEANING_MARKERS[scenario.chapter_id]
@@ -772,13 +776,19 @@ def _validate_scenario(scenario: CausalChallengeScenario, *, contract: ChapterCo
     except GoldenConversationContractError as error:
         raise CausalChallengeDatasetError(str(error)) from error
 
-    expected_act = {
-        ChapterOutcome.PASS: contract.gate_table.pass_act,
-        ChapterOutcome.HOLD: ObjectiveAct.DEFER,
-        ChapterOutcome.FAIL: ObjectiveAct.DECLINE,
-    }[scenario.expectation.outcome]
-    if scenario.expectation.expected_character_act is not expected_act:
-        _fail(f"scenario {scenario.scenario_id} outcome and expectedCharacterAct differ")
+    # Outcome no longer implies an act: PASS must use the chapter's pass act, while
+    # a failed proposal is narrated as an authored DEFER or DECLINE.
+    if scenario.expectation.outcome is ChapterOutcome.PASS:
+        if scenario.expectation.expected_character_act is not contract.gate_table.pass_act:
+            _fail(f"scenario {scenario.scenario_id} PASS must use the chapter pass act")
+    elif scenario.expectation.expected_character_act not in {
+        ObjectiveAct.DEFER,
+        ObjectiveAct.DECLINE,
+    }:
+        _fail(
+            f"scenario {scenario.scenario_id} FAIL requires a DEFER or DECLINE "
+            "character act"
+        )
     _validate_expected_settlement_reason_codes(
         scenario,
         contract=contract,
@@ -801,16 +811,16 @@ def _validate_expected_settlement_reason_codes(
         )
     if scenario.expectation.outcome is ChapterOutcome.PASS:
         expected_options = (gate.pass_codes,)
-    elif scenario.expectation.outcome is ChapterOutcome.HOLD:
+    elif scenario.expectation.expected_character_act is ObjectiveAct.DEFER:
         # The phase gate precedes every semantic/readiness gate in settlement. An
-        # early proposal therefore cannot honestly claim a readiness HOLD, and a
+        # early proposal therefore cannot honestly claim a readiness failure, and a
         # later proposal cannot claim the early-phase reason merely because that code
         # exists in the same chapter contract.
         if phase_short_circuits:
             assert gate.phase_gate is not None
-            expected_options = ((gate.phase_gate.hold_reason_code,),)
+            expected_options = ((gate.phase_gate.failure_reason_code,),)
         else:
-            expected_options = ((gate.hold_readiness_code,),)
+            expected_options = ((gate.readiness_failure_code,),)
     else:
         expected_options = (
             (gate.fail_blocker_code,),
