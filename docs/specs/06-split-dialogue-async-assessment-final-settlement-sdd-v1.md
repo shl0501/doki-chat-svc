@@ -33,7 +33,7 @@
 | 정산 기준 | proposal 직전까지 commit된 state와 ledger. proposal 발화는 점수를 올리지 않음 |
 | 동기화 | 일반 턴은 기다리지 않음. 최종 제안 시 `assessedThroughTurn >= proposalTurn - 1` 강제 |
 | 최종 반응 | deterministic settlement가 act를 결정하고 final response writer가 대사만 작성 |
-| 최대 턴 | 애프터 신청도 사용자 턴에 포함. 15턴 비제안 경로는 강제 선제 제안 없이 최종 HOLD/FAIL |
+| 최대 턴 | 애프터 신청도 사용자 턴에 포함. 15턴 비제안 경로는 강제 선제 제안 없이 최종 FAIL |
 
 ## 3. 용어
 
@@ -185,14 +185,14 @@ CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 없음
 
 positive meaningful turns < 4
 OR distinct positive reasons < 2
-→ HOLD / DEFER
+→ FAIL / DEFER
 
 그 외
 → PASS / ACCEPT_WITH_CONDITION
 
 proposal 없이 15번째 normal dialogue가 commit됨
 → cutoff=15로 RESOLVING
-→ terminal blocker가 있으면 FAIL, 그 외에는 HOLD_NO_USER_PROPOSAL
+→ terminal blocker가 있으면 FAIL, 그 외에는 FAIL_NO_USER_PROPOSAL
 → 별도 requiredCharacterAct/final dialogue 없이 15번째 일반 대사를 마지막 대사로 사용
 ```
 
@@ -291,20 +291,20 @@ writer가 없는 무제안 종료만 `NO_ACT`로 기록한다. Golden runner가 
 
 - `ChapterRuntime`: 대사 선커밋, out-of-order assessment 저장, contiguous projector,
   `RESOLVING` barrier, proposal 직전 snapshot 정산
-- `FinalSettlementJudge`: 사용자 proposal PASS/HOLD/FAIL과 15턴 비제안 HOLD/FAIL
+- `FinalSettlementJudge`: 사용자 proposal PASS/FAIL과 15턴 비제안 FAIL
 - `FinalProposalRouter`: 지연 없는 명시적 뮤지컬 제안 분류
 - 독립 출력 schema·validator와 각 1회 repair
 - `SplitPromptCompiler`: 작가 역할·Persona r3를 유지하는 dialogue prompt, reasoning assessor prompt,
   결정된 act만 문장화하는 final prompt
 - 독립 model config: dialogue minimal, assessor low, final dialogue minimal
 - provider-neutral `StructuredAuthorClient` 호출과 Langfuse용 operation metadata
-- `core-split-chapter-golden-v5.0.0`: PASS 6, HOLD 2, FAIL 2와 두 meeting context 균형
+- `core-split-chapter-golden-v5.0.0`: PASS 6, FAIL 4(보류 2·거절 2)와 두 meeting context 균형
 - split managed chat prompt 3종, candidate-only label과 provider 호출 전 remote/local wire 검증
 - repository-backed Golden v5 Langfuse DEV mirror
 - 한 턴 지연 assessment와 final barrier를 실행하는 `run-split-chapter-live` 및 역할별 call budget
 - 사용자 턴별 root trace, shared session, 원 turn trace에 명시적으로 연결되는 async assessment
 - candidate managed prompt 3종과 Golden v5 DEV dataset의 Langfuse 동기화·왕복 검증
-- 대표 PASS/HOLD live API smoke, managed prompt link·score·TTFT·trace hierarchy 감사
+- 대표 PASS·보류 실패 live API smoke, managed prompt link·score·TTFT·trace hierarchy 감사
 - 시간 범위가 명시된 `DEFER`를 영구 `DECLINE`으로 오인하지 않는 final act 회귀 검증
 - 조기 proposal과 15턴 무제안 양쪽의 최종 관계 snapshot 회귀 테스트
 - Langfuse 종료 trace snapshot·정산 evaluator·세션 단위 최종 관계 4축 Score Config live 감사
@@ -320,11 +320,12 @@ writer가 없는 무제안 종료만 `NO_ACT`로 기록한다. Golden runner가 
   구조화 JSON 전체를 조립·검증한 뒤 원자적으로 반환한다.
 
 대표 PASS run `split-v5-pass-smoke-20260805-01`은 Golden `PASS`였고 dialogue TTFT p50
-1,648ms, assessment TTFT p50 1,396ms, final TTFT 1,837ms였다. 조기 HOLD run
-`split-v5-hold-smoke-20260805-03`은 actual `HOLD / DEFER`와 outcome score는 맞았지만 첫 일반
+1,648ms, assessment TTFT p50 1,396ms, final TTFT 1,837ms였다. 조기 보류 run
+`split-v5-hold-smoke-20260805-03`(당시 세 값 계약의 run id를 그대로 둔 기록)은 actual
+`FAIL / DEFER`에 해당하는 결과와 outcome score는 맞았지만 첫 일반
 질문을 assessor가 중립으로 처리하여 `golden_chapter_pass=0`이었다. 이 경계는 expectation을
 낮추지 않고 반복 평가한다.
 
 각 3회 반복에서는 대표 PASS가 2/3 완주했고 1회는 assessor의 invalid reason-axis mapping이
-repair 뒤에도 반복되어 중단됐다. 조기 HOLD는 actual outcome 3/3, Golden 전체 조건 1/3이었다.
+repair 뒤에도 반복되어 중단됐다. 조기 보류 실패는 actual outcome 3/3, Golden 전체 조건 1/3이었다.
 세부 호출 유효율과 TTFT는 `docs/evaluations/split-v5-repeat-stability-20260805.md`가 정본이다.

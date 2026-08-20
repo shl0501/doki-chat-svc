@@ -32,9 +32,9 @@
 | 턴 예산 | 성공적으로 커밋된 사용자 턴 최대 15개 |
 | 조기 종료 | PASS만 허용. 최초 PASS 턴을 completion turn으로 즉시 종료 |
 | scheduled beat | 범용 beat는 사용하지 않음. 준비도 충족 직후 `OFFER_ALLOWED`, 12~14턴 `OFFER_ENCOURAGED`, 15턴 `OFFER_REQUIRED` |
-| 공식 결과 | 결정론적 `ChapterJudge`의 `PASS | HOLD | FAIL` |
+| 공식 결과 | 결정론적 `ChapterJudge`의 `PASS | FAIL` |
 | stage 변경 | Core는 `targetStage=ACQUAINTANCE` 전이 명령을 반환. 실제 다음 run 생성은 제외 |
-| 결과 표현 | 조기 PASS를 만든 현재 캐릭터 대사가 종료 대사. 최대 턴 HOLD/FAIL만 필요 시 별도 결과 표현 |
+| 결과 표현 | 조기 PASS를 만든 현재 캐릭터 대사가 종료 대사. 최대 턴 FAIL만 필요 시 별도 결과 표현 |
 | Presentation | `NoOpPresentationComposer`; 실제 영상·asset 없음 |
 | 저장소 | `TurnRepository` 포트 뒤 in-memory 또는 SQLite |
 | 외부 PromptOps | 사용하지 않음. local immutable PromptBundle |
@@ -91,7 +91,7 @@
 | meaningful turn | 관계 또는 목표 이해에 실질적인 근거를 남긴 턴 |
 | ChapterJudge | 매 턴 조기 PASS와 최대 턴 최종 outcome을 계산하는 순수 함수 |
 | Evaluation Judge | transcript 품질과 ChapterJudge의 납득성을 오프라인 평가하는 도구. 공식 상태를 변경하지 않음 |
-| completion action | `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER | END_RUN` 중 하나인 완료 후 라우팅 명령 |
+| completion action | `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER` 중 하나인 완료 후 라우팅 명령 |
 
 ### 4.1 챕터·목표 사건 enum 선정 근거
 
@@ -101,8 +101,8 @@
 | 타입 | 값 | 구현에서 분리해야 하는 이유 |
 |---|---|---|
 | `ChapterStatus` | `ACTIVE`, `COMPLETED`, `ABANDONED` | 턴 수락 가능, outcome 고정 완료, 판정 없는 사용자 이탈은 허용 전이와 저장 불변식이 다르다. `PAUSED`는 Core 제품 동작이 없어 제외한다. |
-| `ChapterOutcome` | `PASS`, `HOLD`, `FAIL` | 다음 챕터 전이, 재시도, run 종료라는 서로 다른 completion action을 만든다. |
-| `ChapterCompletionAction` | `ADVANCE_TO_NEXT_CHAPTER`, `RETRY_CHAPTER`, `END_RUN` | 판정 의미와 애플리케이션 라우팅을 분리해 이후 재도전 정책을 outcome 변경 없이 확장한다. |
+| `ChapterOutcome` | `PASS`, `FAIL` | 다음 챕터 전이와 같은 챕터 재시도라는 서로 다른 completion action을 만든다. 실패의 결(보류·거절·무응답)은 outcome이 아니라 character act와 `FAIL_*` reason code가 전달한다. |
+| `ChapterCompletionAction` | `ADVANCE_TO_NEXT_CHAPTER`, `RETRY_CHAPTER` | 판정 의미와 애플리케이션 라우팅을 분리해 이후 재도전 정책을 outcome 변경 없이 확장한다. |
 | `ObjectiveOfferDirective` | `NONE`, `OFFER_ALLOWED`, `OFFER_ENCOURAGED`, `OFFER_REQUIRED` | 제안 금지, 선택 가능, 후반 권장, 현재 턴 필수는 prompt contract와 validation 실패 조건이 다르다. directive는 Judge outcome이 아니다. |
 | `ObjectiveActivity` | `MUSICAL` | 다른 활동 제안이 현 챕터 목표를 충족하지 못하게 하며 이후 활동 확장의 typed seam을 둔다. |
 | `ObjectiveActor` | `USER`, `CHARACTER` | 사용자 제안은 character acceptance가 필요하고 캐릭터 선제 제안은 그 자체로 참여 의사를 포함한다. |
@@ -232,7 +232,7 @@ CoreChapterRun
   turn_number
   remaining_turns
   status: ACTIVE | COMPLETED | ABANDONED
-  outcome: null | PASS | HOLD | FAIL
+  outcome: null | PASS | FAIL
   prompt_bundle_version
   model_config_version
   relationship_rule_set_version
@@ -270,12 +270,13 @@ ACTIVE 동안 다음 필드는 불변이다.
 ### 7.3 ChapterOutcome
 
 ```text
-ChapterOutcome = PASS | HOLD | FAIL
+ChapterOutcome = PASS | FAIL
 ```
 
 - `PASS`: 다음 뮤지컬 데이트가 자연스럽게 성립할 관계·목표 근거가 충분함
-- `HOLD`: 명시적인 실패 사유는 없지만 다음 약속을 확정하기에는 일부 근거가 부족함
-- `FAIL`: terminal blocker 또는 실질적인 관계 형성 실패가 있음
+- `FAIL`: 이번 시도가 게이트 중 하나를 넘지 못함. 근거가 일부 부족한 보류(`DEFER`)와
+  terminal blocker·관계 형성 실패로 인한 거절(`DECLINE`)을 모두 포함하며, 언제나
+  `RETRY_CHAPTER`다
 
 Core에서는 outcome을 저장하지만 relationship stage를 변경하거나 다음 챕터를 해금하지 않는다.
 
@@ -354,7 +355,7 @@ EvidenceLedger
 - 한 turn number에 record는 정확히 하나다.
 - ACTIVE run에서는 `len(records) == turn_number`다.
 - 조기 PASS Judge 호출 시 record가 1~15개이며 연속이어야 한다.
-- 최종 HOLD/FAIL Judge 호출 시 record가 정확히 15개여야 한다.
+- 최종 FAIL Judge 호출 시 record가 정확히 15개여야 한다.
 - digest는 정규화된 canonical serialization으로 계산하며 timestamp를 포함하지 않는다.
 
 ## 8. 상태 전이
@@ -376,7 +377,7 @@ stateDiagram-v2
 
 - COMPLETED → ACTIVE
 - ABANDONED → ACTIVE
-- ACTIVE → COMPLETED before turn 15 with HOLD or FAIL
+- ACTIVE → COMPLETED before turn 15 with FAIL
 - COMPLETED outcome 변경
 - ACTIVE run의 template·scene·version bundle 변경
 
@@ -411,7 +412,7 @@ ChapterJudgeInput
 - metric catalog와 judge rule set의 호환 조합이 registry에 존재한다.
 - stat은 정수이며 모두 0~100이다.
 
-사전 조건 위반은 `HOLD`나 `FAIL`로 숨기지 않고 `JUDGE_INPUT_INVALID` domain error를 반환한다. 이 오류가 발생하면 completion turn을 커밋하지 않는다.
+사전 조건 위반은 `FAIL`로 숨기지 않고 `JUDGE_INPUT_INVALID` domain error를 반환한다. 이 오류가 발생하면 completion turn을 커밋하지 않는다.
 
 ## 10. JudgeRuleSet v1 → v3 계약
 
@@ -421,7 +422,7 @@ ChapterJudgeInput
 | v2 legacy target | `NEXT_DATE_CONFIRMED:MUSICAL` | 15턴 완료·late offer 회귀 전용 |
 | v3 current | `NEXT_DATE_CONFIRMED:MUSICAL` + completion turn | 구현됨. PRD v0.8 조기 성공·즉시 전이 계약 |
 
-이 절 이하의 PASS/HOLD/FAIL은 v3 current를 정본으로 기술한다. 서로 다른 버전을 같은
+이 절 이하의 PASS/FAIL은 v3 current를 정본으로 기술한다. 서로 다른 버전을 같은
 metric catalog로 집계하거나 직접 비교하지 않는다.
 
 ### 10.1 Bootstrap 초기 상태
@@ -472,9 +473,10 @@ Core에서 relationship state가 없는 신규 dyad는 다음 값으로 시작�
 진단용 evidence로 보존하지만 PASS hard gate가 아니다. 사용자가 뮤지컬을 원래 좋아하지 않아도
 서로 다른 긍정 reason 두 종류를 만들고 캐릭터의 참여 확정을 받으면 통과할 수 있다.
 
-### 10.3 HOLD gate
+### 10.3 근접 실패(readiness) gate
 
-PASS를 충족하지 못하고 terminal blocker가 없으면서 다음을 모두 충족하면 HOLD다.
+PASS를 충족하지 못하고 terminal blocker가 없으면서 다음을 모두 충족하면 진단용
+`FAIL_*_UNMET` reason code를 쓰는 근접 실패다. outcome은 그래도 `FAIL`이다.
 
 ```text
 positive meaningful turns >= 4
@@ -484,7 +486,7 @@ AND NEXT_DATE_CONFIRMED:MUSICAL 없음
 
 ### 10.3.1 Objective offer pacing
 
-누적 evidence가 HOLD 바닥을 충족하고 terminal blocker와 확정 objective가 없으면 1~11턴에는
+누적 evidence가 근접 실패 바닥을 충족하고 terminal blocker와 확정 objective가 없으면 1~11턴에는
 준비도 충족 직후 `OFFER_ALLOWED`, 12~14턴에는 `OFFER_ENCOURAGED`, 15턴에는 `OFFER_REQUIRED`를
 PromptBuildInput에 넣는다. `OFFER_ALLOWED`와 `OFFER_ENCOURAGED`에서 목표가 확정되면 즉시 PASS한다.
 `OFFER_REQUIRED`인데 모델이 CHARACTER/PROPOSE 또는 사용자 제안에 대한 CHARACTER/ACCEPT 계열을
@@ -520,7 +522,7 @@ OFFER_ALLOWED = relationship_ready AND topic_established AND topic_engaged
 다음 중 하나면 FAIL이다.
 
 - terminal blocker가 하나 이상 존재
-- PASS와 HOLD를 모두 충족하지 못함
+- PASS와 근접 실패 바닥을 모두 충족하지 못함
 
 ### 10.5 판정 순서
 
@@ -529,7 +531,7 @@ OFFER_ALLOWED = relationship_ready AND topic_established AND topic_engaged
 2. aggregate ledger
 3. terminal blocker 존재 → FAIL
 4. PASS gate 전부 충족 → PASS
-5. HOLD gate 전부 충족 → HOLD
+5. 근접 실패 gate 전부 충족 → FAIL (진단 reason code)
 6. 그 외 → FAIL
 ```
 
@@ -545,9 +547,9 @@ PASS_EVIDENCE_DIVERSITY_MET
 PASS_OBJECTIVE_CONFIRMED
 PASS_EARLY_CLEAR
 
-HOLD_MIN_STATS_UNMET
-HOLD_EVIDENCE_DIVERSITY_UNMET
-HOLD_OBJECTIVE_CONFIRMATION_UNMET
+FAIL_MIN_STATS_UNMET
+FAIL_EVIDENCE_DIVERSITY_UNMET
+FAIL_OBJECTIVE_CONFIRMATION_UNMET
 
 FAIL_TERMINAL_BLOCKER
 FAIL_LOW_POSITIVE_ENGAGEMENT
@@ -580,8 +582,8 @@ JudgeDecision
 ```
 
 동일 입력과 rule set이면 JudgeDecision의 모든 필드와 `digest`가 같아야 한다. PASS는 항상
-`ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`, HOLD는 `RETRY_CHAPTER`, FAIL은
-`END_RUN`을 반환한다.
+`ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`, FAIL은 항상 `RETRY_CHAPTER`를
+반환한다.
 
 ## 11. ChapterJudge 구현 규칙
 
@@ -612,7 +614,7 @@ ChapterJudge는 다음 특성을 가져야 한다.
 ### 12.1 호출 시점
 
 조기 PASS에서는 현재 `CoreTurnProposal.dialogue`의 검증된 제안·수락이 이미 완료 표현이므로 별도
-LLM 호출을 하지 않는다. 최대 15턴의 HOLD/FAIL에서 제품이 명시적인 종료 대사를 요구할 때만
+LLM 호출을 하지 않는다. 최대 15턴의 FAIL에서 제품이 명시적인 종료 대사를 요구할 때만
 tentative state로 JudgeDecision을 만든 뒤 `OutcomeDialogueGenerator`를 호출할 수 있다.
 
 ### 12.2 입력
@@ -719,7 +721,7 @@ remaining_turns = 15
 6. PASS이면 현재 turn과 두 ledger, relationship state, run outcome, decision digest,
    `ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`, idempotent response를 원자 저장한다.
 7. PASS가 아니고 turn < 15이면 ACTIVE run counter와 일반 turn을 원자 저장한다.
-8. PASS가 아니고 turn == 15이면 `decide`로 최종 PASS/HOLD/FAIL을 계산하고 completion turn을 원자 저장한다.
+8. PASS가 아니고 turn == 15이면 `decide`로 최종 PASS/FAIL을 계산하고 completion turn을 원자 저장한다.
 9. commit 이후 TurnCompleted를 만들고 NoOpPresentationComposer를 호출한다.
 10. 텍스트 응답을 반환한다. 완료된 run의 이후 입력은 provider 호출 전에 거부한다.
 
@@ -790,7 +792,7 @@ generate(CoreGenerationRequest) -> CoreTurnProposal
 generate(OutcomeDialogueInput) -> ChapterOutcomeDialogue
 ```
 
-- 최대 턴 HOLD/FAIL 등 별도 완료 표현이 필요한 경우만 호출
+- 최대 턴 FAIL 등 별도 완료 표현이 필요한 경우만 호출
 - JudgeDecision을 변경할 수 없음
 - hard validation 실패만 최대 1회 repair
 
@@ -1011,12 +1013,12 @@ judge_input_digest
 1. 모든 PASS gate 충족 → PASS
 2. 사용자가 제안하고 캐릭터가 수락 → PASS 가능
 3. 캐릭터가 구체적으로 먼저 제안 → 별도 사용자 수락 없이 PASS 가능
-4. stats와 proposal은 충분하지만 캐릭터가 `DEFER` → HOLD
-5. `NEXT_DATE_PROPOSAL_SUPPORTED`만 있고 objective confirmation 없음 → HOLD
+4. stats와 proposal은 충분하지만 캐릭터가 `DEFER` → FAIL
+5. `NEXT_DATE_PROPOSAL_SUPPORTED`만 있고 objective confirmation 없음 → FAIL
 6. 수락 뒤 같은 objective를 명시적으로 `DECLINE` → PASS 불가
 7. shared interest는 있으나 meaningful·다양성 부족 → FAIL
 8. terminal blocker 존재, stat과 agreement 높음 → FAIL
-9. HOLD 최소 조건 충족 → HOLD
+9. 근접 실패 최소 조건 충족 → FAIL (진단 reason code)
 10. engagement 부족 → FAIL
 11. 같은 긍정 reason 반복으로 stat만 높음 → PASS 불가
 12. `REPEATED_PRESSURE` 존재 → FAIL
@@ -1068,7 +1070,7 @@ Evaluation run은 case마다 독립 user/dyad fixture를 만들어 이전 챕터
 
 ### C1 완료
 
-- stub proposal로 조기 PASS와 최대 15턴 HOLD/FAIL replay가 가능하다.
+- stub proposal로 조기 PASS와 최대 15턴 FAIL replay가 가능하다.
 - RelationshipEngine과 ChapterJudge가 순수하고 결정론적이다.
 - EvidenceLedger와 digest가 모든 성공 턴에 생성된다.
 - in-memory 또는 SQLite에서 일반·completion transaction 테스트가 통과한다.
@@ -1112,7 +1114,7 @@ Evaluation run은 case마다 독립 user/dyad fixture를 만들어 이전 챕터
 
 ## 23. Bootstrap 값 변경 규칙
 
-이 문서의 초기 stat·PASS/HOLD threshold와 objective confirmation 의미는 구현 시작을 위한 bootstrap 값이다. 다음 절차 없이 변경할 수 없다.
+이 문서의 초기 stat·PASS/근접 실패 threshold와 objective confirmation 의미는 구현 시작을 위한 bootstrap 값이다. 다음 절차 없이 변경할 수 없다.
 
 ```text
 Seed Golden baseline 실행

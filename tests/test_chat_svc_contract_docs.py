@@ -1,8 +1,35 @@
 """Lock the public chat-svc contract docs to 202 + GET /events + catalog goal."""
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "docs" / "deployment"
+REPO = Path(__file__).resolve().parents[1]
+
+# Current product and technical contracts. Historical plans, older design specs,
+# archived evaluation reports, and frozen migrations deliberately keep the old
+# three-value vocabulary as a record of the contract in effect when written.
+CURRENT_CONTRACTS = (
+    REPO / "README.md",
+    *sorted((REPO / "docs" / "product").glob("*.md")),
+    *sorted((REPO / "docs" / "specs").glob("*.md")),
+)
+
+
+# `HOLDOUT` is a Golden dataset split name, not a chapter outcome, so the scan
+# looks for the outcome token itself rather than any substring.
+_HOLD_OUTCOME = re.compile(r"(?<![A-Za-z0-9_])HOLD(?!OUT)(?![A-Za-z0-9_])")
+
+
+def test_current_contracts_do_not_describe_hold_outcomes() -> None:
+    offenders = [
+        str(path.relative_to(REPO))
+        for path in CURRENT_CONTRACTS
+        if _HOLD_OUTCOME.search(path.read_text(encoding="utf-8"))
+        or "HOLD_" in path.read_text(encoding="utf-8")
+        or "END_RUN" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
 
 
 def _read(name: str) -> str:

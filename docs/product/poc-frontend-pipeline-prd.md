@@ -29,7 +29,7 @@
 5. **일반 턴 성공 커밋 시** 턴이 차감되는가 (실패 시 미차감)  
 6. assessment 반영 후 관계 상태가 누적되는가  
 7. 챕터 terminal 성공 시 `PASS` + 다음 챕터 해금이 되는가  
-8. 제한 턴 소진·정산 `HOLD`/`FAIL` 시 결과 화면이 구분되는가  
+8. 제한 턴 소진·정산 `FAIL` 시 결과 화면이 재도전 안내와 함께 구분되는가  
 9. 개발자가 요청/응답 JSON과 판정 이유를 디버그 패널에서 보는가  
 
 **비목적:** 로그인, 결제, 다중 유저, 영상, 장기 기억 UI, 디자인 시스템.
@@ -43,7 +43,7 @@
 | H1 | 커널 입출력만으로 메신저 UX를 구성할 수 있다. |
 | H2 | 프론트는 **판정 주체가 아니며**, `ChapterOutcome` / act / turn / 4축은 서버(커널)가 소유한다. |
 | H3 | 일반 턴과 terminal 턴(제안·호감 확인·고백)을 같은 입력창에서 보내고, **라우팅은 서버**가 한다. |
-| H4 | 제품 outcome은 이진 SUCCESS/FAIL이 아니라 **`PASS` / `HOLD` / `FAIL`** 이며, UI는 셋 다 구분한다. |
+| H4 | 제품 outcome은 **`PASS` / `FAIL`** 이진값이며, 실패의 결이(defer/decline/무응답) `requiredCharacterAct`와 `FAIL_*` reason code로 전달돼 UI가 이를 구분한다. |
 | H5 | assessment가 비동기여도 POC API는 **한 요청 안에서 dialogue + (가능하면) 해당 턴 assessment projection**까지 묶어 프론트를 단순화할 수 있다. |
 | H6 | 챕터 1·2는 live/runtime 커널이 있고, 챕터 3은 계약·Golden draft만 있으므로 POC는 **ch1 필수, ch2 조건부, ch3 stub/mock 허용**으로 단계화한다. |
 
@@ -64,12 +64,12 @@
        └─ FINAL_PROPOSAL (챕터별 terminal)
             → RESOLVING → barrier → settlement
             → final dialogue (고정 act)
-            → COMPLETED + PASS|HOLD|FAIL
-  → 결과 오버레이 (PASS / HOLD / FAIL)
+            → COMPLETED + PASS|FAIL
+  → 결과 오버레이 (PASS / FAIL)
   → 다음 챕터 | 재도전 | 목록
 ```
 
-POC 기본 시나리오: **챕터 1(`FIRST_MEETING_CAFE`) 한 판을 PASS 또는 HOLD/FAIL까지 완주**.
+POC 기본 시나리오: **챕터 1(`FIRST_MEETING_CAFE`) 한 판을 PASS 또는 FAIL까지 완주**.
 
 ---
 
@@ -172,10 +172,13 @@ POC 캐릭터 ID: **`han-seoyun`** (내부 persona revision `han-seoyun-musical-
 | 커널 `ChapterOutcome` | UI | 의미 |
 |----------------------|-----|------|
 | `PASS` | 성공 | 목표 달성, 다음 챕터 해금, `completionAction=ADVANCE_TO_NEXT_CHAPTER` |
-| `HOLD` | 유보/재도전 권장 | readiness 미달·무제안·phase 등. `RETRY_CHAPTER`. **실패 이펙트와 구분** |
-| `FAIL` | 실패 | blocker·prerequisite 실패 등. `END_RUN` 또는 재도전 가능 |
+| `FAIL` | 실패 | 이번 시도만 실패하고 항상 `RETRY_CHAPTER`. stage·해금은 변하지 않는다 |
 
-프롬프트의 “턴 0 = 실패”만 쓰지 않는다. ch1은 **15턴 무제안 → HOLD** (`HOLD_NO_USER_PROPOSAL`)가 제품 규칙이다.
+`ChapterOutcome`은 “이번 시도가 챕터를 통과했는가” 하나만 답한다. 실패의 결은
+outcome이 아니라 `requiredCharacterAct`(`DEFER` / `DECLINE` / 없음)와 `FAIL_*`
+reason code가 전달하므로, UI는 같은 `FAIL`이라도 defer를 decline보다 부드럽게
+연출한다. 프롬프트의 “턴 0 = 실패”만 쓰지 않는다. ch1은 **15턴 무제안 → FAIL +
+무응답**(`FAIL_NO_USER_PROPOSAL`)이 제품 규칙이다.
 
 오버레이 공통: 마지막 캐릭터 대사 · reason codes 요약 · 목록 / 재도전 / (PASS 시) 다음 챕터.
 
@@ -272,7 +275,7 @@ AND turn.remaining > 0   // COMPLETED 전; 마지막 턴 처리 정책은 서버
 | `relationship.axes.{familiarity,trust,comfort,attraction}` | number 0–100 | 상태 표시 |
 | `chapter.status` | enum | 입력 잠금 |
 | `evaluation.phase` | `IN_PROGRESS` \| `TERMINAL` | UI |
-| `evaluation.outcome` | `null` \| `PASS` \| `HOLD` \| `FAIL` | 결과 |
+| `evaluation.outcome` | `null` \| `PASS` \| `FAIL` | 결과 |
 | `settlement.requiredCharacterAct` | string \| null | 결과 카피 |
 | `settlement.reasonCodes` | string[] | 결과·디버그 |
 | `unlockedChapterId` | string \| null | PASS 해금 |
@@ -472,7 +475,7 @@ AND turn.remaining > 0   // COMPLETED 전; 마지막 턴 처리 정책은 서버
 ch2 PASS 시 act는 `ACCEPT`, `unlockedChapterId`는 `SOME_DATE_EVENING_WALK`.  
 ch1 PASS act는 **`ACCEPT_WITH_CONDITION`** (커널 `pass_act`).
 
-#### C) 유보 (HOLD) — 예: 조기 제안 / readiness 미달 / 15턴 무제안
+#### C) 실패 + 보류 응답 (FAIL + DEFER) — 예: 조기 제안 / readiness 미달 / 15턴 무제안
 
 ```json
 {
@@ -488,14 +491,14 @@ ch1 PASS act는 **`ACCEPT_WITH_CONDITION`** (커널 `pass_act`).
   "chapter": { "status": "COMPLETED" },
   "evaluation": {
     "phase": "TERMINAL",
-    "outcome": "HOLD",
+    "outcome": "FAIL",
     "completionAction": "RETRY_CHAPTER",
     "summary": "관계 readiness 또는 타이밍 조건 미충족. 재도전 가능."
   },
   "settlement": {
-    "outcome": "HOLD",
+    "outcome": "FAIL",
     "requiredCharacterAct": "DEFER",
-    "reasonCodes": ["HOLD_RELATIONSHIP_READINESS_UNMET"],
+    "reasonCodes": ["FAIL_RELATIONSHIP_READINESS_UNMET"],
     "targetStage": null,
     "nextChapterId": null,
     "metrics": {
@@ -514,7 +517,7 @@ ch1 PASS act는 **`ACCEPT_WITH_CONDITION`** (커널 `pass_act`).
 }
 ```
 
-#### D) 실패 (FAIL)
+#### D) 실패 + 거절 응답 (FAIL + DECLINE)
 
 ```json
 {
@@ -531,7 +534,7 @@ ch1 PASS act는 **`ACCEPT_WITH_CONDITION`** (커널 `pass_act`).
   "evaluation": {
     "phase": "TERMINAL",
     "outcome": "FAIL",
-    "completionAction": "END_RUN",
+    "completionAction": "RETRY_CHAPTER",
     "summary": "terminal blocker 또는 prerequisite 미충족으로 거절."
   },
   "settlement": {
@@ -620,12 +623,12 @@ repair 여부
 
 ## 13. POC 성공 기준
 
-1. 캐릭터 선택 → ch1 채팅 → PASS 또는 HOLD/FAIL 결과까지 **1회 이상** 완주  
+1. 캐릭터 선택 → ch1 채팅 → PASS 또는 FAIL 결과까지 **1회 이상** 완주  
 2. 실제 provider 경로로 대사 생성 (mock 모드만으로 최종 합격 불가; mock은 개발 보조)  
 3. 매 성공 턴 후 4축 또는 stage가 응답과 일치  
 4. 턴 카운트가 서버 `turn`과 일치  
 5. PASS 시 다음 챕터 AVAILABLE  
-6. HOLD/FAIL 시 재도전으로 **새 runId**  
+6. FAIL 시 재도전으로 **새 runId**  
 7. 디버그 패널에서 요청/응답 확인  
 8. 연속 3회 플레이 시 run 상태 비혼선  
 9. (가능 시) ch2 1회 smoke  
@@ -639,7 +642,7 @@ repair 여부
 1. 챕터 catalog + 해금 상태  
 2. thin API + in-memory run store + ch1 kernel  
 3. 채팅 UI + 전송 루프  
-4. PASS/HOLD/FAIL 오버레이  
+4. PASS/FAIL 오버레이  
 5. 디버그 패널  
 6. mock 모드  
 
@@ -680,13 +683,13 @@ repair 여부
 - **When** terminal 응답을 수신한다  
 - **Then** 성공 오버레이, act=`ACCEPT_WITH_CONDITION`, `unlockedChapterId=FIRST_DATE_MUSICAL`, 챕터 목록에서 ch2 AVAILABLE  
 
-### AC5 — HOLD
+### AC5 — FAIL + DEFER
 
-- **Given** early proposal 등으로 HOLD  
+- **Given** early proposal 등으로 FAIL + `DEFER`  
 - **When** 응답 수신  
-- **Then** 유보 오버레이(실패와 다른 카피), 재도전 시 새 runId, ch2 미해금  
+- **Then** 보류 카피의 실패 오버레이(거절과 다른 카피), 재도전 시 새 runId, ch2 미해금  
 
-### AC6 — FAIL
+### AC6 — FAIL + DECLINE
 
 - **Given** FAIL settlement  
 - **When** 응답 수신  
@@ -739,7 +742,7 @@ repair 여부
 |---------------|----------|
 | `sessionId` | `runId` |
 | `evaluation.status: SUCCESS` | `evaluation.outcome: PASS` |
-| `FAILURE` | `HOLD` 또는 `FAIL` (구분 필수) |
+| `FAILURE` | `FAIL` (응답 결은 `requiredCharacterAct`로 구분) |
 | `relationship.score` | 4축 `axes` (단일 점수 없음) |
 | `stage: GETTING_CLOSER` | `STRANGER` / `ACQUAINTANCE` / `FLIRTING` … |
 | `reaction.type` | `reaction.polarity` + reasonCodes |

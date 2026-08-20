@@ -114,7 +114,7 @@ C3 final turn에서 별도 validator를 사용한다. payload의 `outcome`과
 `requiredDialogueAct`는 서버가 요청한 값과 정확히 같아야 한다. 허용 act 초기값:
 
 - PASS: `AGREE_TO_MUSICAL_DATE`
-- HOLD: `LEAVE_OPEN_NEXT_CONVERSATION`
+- FAIL + DEFER: `LEAVE_OPEN_NEXT_CONVERSATION`
 - FAIL: `DECLINE_NEXT_DATE_POLITELY`
 
 LLM은 결과를 재판정하거나 내부 judge reason을 설명할 수 없다. 이 generator와 final turn

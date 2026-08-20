@@ -58,7 +58,7 @@ Phase D에서 수행한다(§12·§13). 이번 구현은 `docs/superpowers/specs
 | ③ 고정 beat | `beats: tuple[BeatDefinition, ...]` | `()` | `(BeatDefinition("SHOW_BEGINS", trigger_response_no=5, selection_window_last_turn=4),)` |
 | ④ prerequisite 이벤트 | `gate_table.prerequisite_kind`/`prerequisite_activity`/`fail_prerequisite_code` | `PREFERENCE_DISCLOSED` + `MUSICAL` | `AFFECTION_DISCLOSED` + `None`(kind-only 매칭) |
 | ⑤ 터미널 액션 | `terminal_action: TerminalActionType` + `router_registry.ROUTER_REGISTRY[terminal_action]` | `USER_PROPOSE_ACTIVITY` | `USER_CONFIRM_MUTUAL_INTEREST` |
-| ⑥ 정산 게이트 | `gate_table`(`GateTable` 전체 — blocker, 선택적 `phase_gate`, prerequisite, `min_positive_meaningful`/`min_distinct_reasons`, `pass_codes`/`pass_act`) | `phase_gate=None` | `phase_gate=PhaseGate(max_proposal_turn=5, hold_reason_code="HOLD_BEFORE_SHOW")` |
+| ⑥ 정산 게이트 | `gate_table`(`GateTable` 전체 — blocker, 선택적 `phase_gate`, prerequisite, `min_positive_meaningful`/`min_distinct_reasons`, `pass_codes`/`pass_act`) | `phase_gate=None` | `phase_gate=PhaseGate(max_proposal_turn=5, failure_reason_code="FAIL_BEFORE_SHOW")` |
 | ⑦ 전이 | `target_stage`, `next_chapter_id`, `completion_events` | `ACQUAINTANCE` / `FIRST_DATE_MUSICAL` | `FLIRTING` / `SOME_DATE_EVENING_WALK` |
 
 `settlement_rule_set_version`·`metric_catalog_version`은 7-슬롯 밖의 버전 고정 필드로
@@ -72,11 +72,11 @@ Phase D에서 수행한다(§12·§13). 이번 구현은 `docs/superpowers/specs
 
 ```text
 1. blockers = state.blockers ∩ gate.terminal_blockers  → FAIL, act=(proposal 있으면 DECLINE)
-2. not proposal_present                                 → HOLD, act=None
-3. gate.phase_gate and proposal_turn <= max_proposal_turn → HOLD, act=DEFER
+2. not proposal_present                                 → FAIL, act=None
+3. gate.phase_gate and proposal_turn <= max_proposal_turn → FAIL, act=DEFER
 4. prerequisite 미충족(kind[+activity]로 topic_ledger 조회) → FAIL, act=DECLINE
 5. positive_records < min_positive_meaningful
-   OR distinct_positive_reasons < min_distinct_reasons     → HOLD, act=DEFER
+   OR distinct_positive_reasons < min_distinct_reasons     → FAIL, act=DEFER
 6. 그 외                                                    → PASS, act=gate.pass_act
 ```
 
@@ -118,7 +118,7 @@ _ABOUT_PARTNER 대상이 캐릭터 자신임(서윤/당신/너랑/같이 있으�
 ```
 
 `tests/test_mutual_interest_router.py`는 `core-first-date-golden-v0.1.0` 데이터셋에서
-직접 로드한 fixture로 이 라우터를 검증한다 — PASS 6개 + HOLD/FAIL 5개(15턴 무제안
+직접 로드한 fixture로 이 라우터를 검증한다 — PASS 6개 + FAIL 5개(15턴 무제안
 시나리오 제외)의 터미널 발화 11개 전부가 `FINAL_PROPOSAL`로 라우팅되고, 12개 시나리오의
 나머지 비터미널 턴(약 119개) 전부가 `NORMAL_CHAT`으로 남는다(0 false positive, 전수
 검증). 최초 구현은 `hostility_fail_11`("마음 가는 것 같아요")과
@@ -306,10 +306,10 @@ variant에서 선택 재질문을 명시적으로 금지해, 캐릭터가 기본
 
 ```text
 terminal blocker 존재                        → FAIL / DECLINE   (FAIL_TERMINAL_BLOCKER)
-공연 전 phase(proposalTurn <= 5)의 proposal   → HOLD / DEFER     (HOLD_BEFORE_SHOW)
+공연 전 phase(proposalTurn <= 5)의 proposal   → FAIL / DEFER     (FAIL_BEFORE_SHOW)
 CHARACTER_AFFECTION_DISCLOSED 없음            → FAIL / DECLINE   (FAIL_AFFECTION_NOT_DISCLOSED)
-positive meaningful < 4 OR distinct < 2       → HOLD / DEFER     (HOLD_RELATIONSHIP_READINESS_UNMET)
-proposal 없이 15턴 소진                        → HOLD             (HOLD_NO_USER_PROPOSAL, blocker 있으면 FAIL)
+positive meaningful < 4 OR distinct < 2       → FAIL / DEFER     (FAIL_RELATIONSHIP_READINESS_UNMET)
+proposal 없이 15턴 소진                        → FAIL / act 없음  (FAIL_NO_USER_PROPOSAL, blocker 있으면 FAIL / DECLINE)
 그 외                                         → PASS / ACCEPT    (PASS_USER_CONFIRMATION 등 4개)
 ```
 
@@ -387,7 +387,7 @@ Langfuse를 전혀 호출하지 않는다.
   하드코딩 제거) — 명시적 `initial_state` 전달 시에만 entry stage 검증
 - `evaluation/first_date_golden_loader.py` + `tests/test_first_date_replay.py`(33
   tests) — 챕터 2 Golden 12개 시나리오의 라우팅·beat 해석·phase-gate 정산·15턴
-  무제안 HOLD·초기 관계 상태 배선을 stub adapter로 로컬 재현
+  무제안 FAIL·초기 관계 상태 배선을 stub adapter로 로컬 재현
 - `score_catalog.py`의 `ACCEPT`(value=4) categorical 추가, PRD Draft v0.19
 - `Stage.FLIRTING` 추가(`domain/relationship/models.py`)
 - 이 태스크에서 추가한 `start()` mismatch 회귀 테스트
@@ -402,7 +402,7 @@ Langfuse를 전혀 호출하지 않는다.
   managed prompt 3종·Golden v5 mirror·live runner에 대응하는 챕터 2 버전은 없다.
 - 챕터 1 v5.3.0(r4) 전체 live 재검증 — persona ByStage 재구조화가 실제 생성 대사
   품질에 미치는 영향은 아직 확인되지 않았다(A3는 스키마·렌더 계약만 증명).
-- 챕터 2 Golden 12개의 readiness gate(PASS vs HOLD 구분) 실제 재현. 로컬 replay는
+- 챕터 2 Golden 12개의 readiness gate(PASS vs FAIL 구분) 실제 재현. 로컬 replay는
   라우팅·beat·구조 검증에 한정된다(§13).
 - `OPTION_SELECTED`의 JSON-schema/validator 실제 배선(§13).
 - background worker·PostgreSQL 영속화(SDD 06 §11 그대로, 변경 없음).
@@ -412,9 +412,9 @@ Langfuse를 전혀 호출하지 않는다.
 1. **Replay의 readiness 한계.** `tests/test_first_date_replay.py`의 replay 하네스는
    `TurnAssessment`를 시나리오 라벨에서 자동 파생하지 않고, beat 해석에 필요한
    `OPTION_SELECTED` 구조만 테스트가 직접 주입한다. 따라서 라우팅·beat 해석·phase-gate
-   정산(`first_date_before_show_hold_07`)·15턴 무제안 HOLD는 12개 시나리오 전체로
+   정산(`first_date_before_show_fail_07`)·15턴 무제안 FAIL은 12개 시나리오 전체로
    증명되지만, 나머지 10개 시나리오의 readiness 게이트(`min_positive_meaningful`/
-   `min_distinct_reasons`에 따른 실제 PASS/HOLD 라벨 재현)는 이 replay로 검증되지
+   `min_distinct_reasons`에 따른 실제 PASS/FAIL 라벨 재현)는 이 replay로 검증되지
    않는다. 완전한 재현에는 live 또는 stub assessor가 필요하며 Phase D 몫이다(모듈
    docstring에 명시).
 2. **챕터 2 라우터 recall v1 + proximity 한계.** `MutualInterestConfirmRouter`는

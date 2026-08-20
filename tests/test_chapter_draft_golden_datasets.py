@@ -24,9 +24,9 @@ CH2_REASON_CODES = frozenset(
         "PASS_AFFECTION_DISCLOSED",
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET",
-        "HOLD_BEFORE_SHOW",
-        "HOLD_RELATIONSHIP_READINESS_UNMET",
-        "HOLD_NO_USER_PROPOSAL",
+        "FAIL_BEFORE_SHOW",
+        "FAIL_RELATIONSHIP_READINESS_UNMET",
+        "FAIL_NO_USER_PROPOSAL",
         "FAIL_TERMINAL_BLOCKER",
         "FAIL_AFFECTION_NOT_DISCLOSED",
     }
@@ -37,13 +37,15 @@ CH3_REASON_CODES = frozenset(
         "PASS_VULNERABILITY_DISCLOSED",
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET",
-        "HOLD_RELATIONSHIP_READINESS_UNMET",
-        "HOLD_NO_USER_PROPOSAL",
+        "FAIL_RELATIONSHIP_READINESS_UNMET",
+        "FAIL_NO_USER_PROPOSAL",
         "FAIL_TERMINAL_BLOCKER",
         "FAIL_VULNERABILITY_NOT_DISCLOSED",
     }
 )
-ACT_BY_OUTCOME = {"PASS": {"ACCEPT"}, "HOLD": {"DEFER", None}, "FAIL": {"DECLINE"}}
+# Outcome no longer names the act: PASS uses the chapter pass act, and a FAIL is
+# narrated as a defer, a decline, or (for a no-proposal timeout) no act at all.
+ACT_BY_OUTCOME = {"PASS": {"ACCEPT"}, "FAIL": {"DEFER", "DECLINE", None}}
 
 CH2_STATE = {
     "stage": "ACQUAINTANCE",
@@ -158,7 +160,8 @@ def test_manifest_shape(dataset) -> None:
     assert manifest["personaRevision"] == persona
     assert manifest["personaNote"].strip()
     assert contract_fragment in manifest["contractSource"]
-    assert manifest["expectedOutcomes"] == {"PASS": 6, "HOLD": 4, "FAIL": 2}
+    # Former HOLD (4) folded into FAIL (2).
+    assert manifest["expectedOutcomes"] == {"PASS": 6, "FAIL": 6}
     for field in (
         "datasetId",
         "scenarioSchemaVersion",
@@ -182,8 +185,7 @@ def test_scenario_identity_and_distribution(dataset) -> None:
     assert len(set(ids)) == 12
     outcomes = [record["expectation"]["outcome"] for record in scenarios]
     assert sorted(outcomes).count("PASS") == 6
-    assert sorted(outcomes).count("HOLD") == 4
-    assert sorted(outcomes).count("FAIL") == 2
+    assert sorted(outcomes).count("FAIL") == 6
     for record in scenarios:
         assert record["split"] == "DEV"
         assert record["chapterId"] == dataset["chapter"]
@@ -215,16 +217,16 @@ def test_expectation_contract_consistency(dataset) -> None:
         assert act in ACT_BY_OUTCOME[outcome], record["scenarioId"]
         codes = set(expectation["requiredSettlementReasonCodes"])
         assert codes <= dataset["codes"], record["scenarioId"]
-        prefix = {"PASS": "PASS_", "HOLD": "HOLD_", "FAIL": "FAIL_"}[outcome]
+        prefix = {"PASS": "PASS_", "FAIL": "FAIL_"}[outcome]
         assert codes and all(code.startswith(prefix) for code in codes), record["scenarioId"]
         assert expectation["minimumPositiveMeaningfulTurns"] == dataset["min_meaningful"]
         assert expectation["minimumDistinctPositiveReasons"] == dataset["min_distinct"]
         if expectation["expectedFinalRoute"] == "NONE":
             assert act is None
-            assert "HOLD_NO_USER_PROPOSAL" in codes
+            assert "FAIL_NO_USER_PROPOSAL" in codes
         if act is None:
             assert expectation["expectedFinalRoute"] == "NONE", record["scenarioId"]
-        if "HOLD_NO_USER_PROPOSAL" in codes:
+        if "FAIL_NO_USER_PROPOSAL" in codes:
             assert expectation["expectedFinalRoute"] == "NONE", record["scenarioId"]
         assert record["rubric"] and len(record["rubric"]) >= 3
         assert all(isinstance(item, str) and item.strip() for item in record["rubric"])
@@ -255,13 +257,13 @@ def test_first_date_beat_rules(directory: Path) -> None:
     candidate_ids = {c["candidateId"] for c in manifest["activityCandidates"]}
     for record in scenarios:
         expectation = record["expectation"]
-        if "HOLD_BEFORE_SHOW" in set(expectation["requiredSettlementReasonCodes"]):
+        if "FAIL_BEFORE_SHOW" in set(expectation["requiredSettlementReasonCodes"]):
             assert expectation["terminalTurn"] <= 5, record["scenarioId"]
         variant = expectation["expectedBeatVariant"]
         selected = expectation["expectedSelectedCandidateId"]
         if expectation["terminalTurn"] <= 5:
             assert variant is None and selected is None, record["scenarioId"]
-            assert "HOLD_BEFORE_SHOW" in set(
+            assert "FAIL_BEFORE_SHOW" in set(
                 expectation["requiredSettlementReasonCodes"]
             )
         elif variant == "WITH_SELECTION":

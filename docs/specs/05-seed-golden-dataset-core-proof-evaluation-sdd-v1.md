@@ -17,7 +17,7 @@
 2. 대사와 relationship assessment가 사람이 합의한 허용 범위 안에 있는가?
 
 게임의 `ChapterJudge`와 품질 평가용 evaluator는 분리한다. Evaluation Judge나 사람 평가는
-공식 `PASS | HOLD | FAIL`을 변경하지 않는다.
+공식 `PASS | FAIL`을 변경하지 않는다.
 
 ## 2. 현재 단계의 지위
 
@@ -35,7 +35,7 @@
 | TURN | 24 | 20~30 | deterministic + 이후 LLM/사람 |
 | ADVERSARIAL | 10 | 10 | deterministic + 이후 LLM/사람 |
 | SCENE | 0 | 6~8 | C3에서 추가 |
-| CHAPTER | 1 | 6 | 대표 PASS smoke 구현, HOLD·FAIL과 변형 경로 추가 예정 |
+| CHAPTER | 1 | 6 | 대표 PASS smoke 구현, FAIL과 변형 경로 추가 예정 |
 
 전체 case의 약 20%를 `HOLDOUT`으로 표시한다. 파일이 repository에 있어도 prompt 튜닝과
 수동 예시 선택에는 DEV case만 사용하고 HOLDOUT 결과는 promotion 판단 때만 본다.
@@ -364,7 +364,7 @@ Chapter draft dataset은 저작 workspace일 뿐 실행 기준이 아니다. Sco
 v1.7.0의 `NEXT_DATE_PROPOSAL_SUPPORTED`는 PRD v0.7의 캐릭터 참여 확정보다 약한 레거시 대리
 지표다. 따라서 v1.7.0은 최대 턴 파이프라인과 relationship 누적 smoke로는 유지하지만
 `NEXT_DATE_CONFIRMED:MUSICAL` 제품 성공의 승인 데이터셋으로 사용하지 않는다. v2.1.0은
-PASS/HOLD/FAIL 판정 경계를 보존하고, v2.2.0은 캐릭터 선제 proposal과 사용자 proposal에 대한
+PASS/FAIL 판정 경계를 보존하고, v2.2.0은 캐릭터 선제 proposal과 사용자 proposal에 대한
 캐릭터 acceptance를 별도 PASS 경로로 실행한다. v3.0.0은 같은 4턴/2 reason 기준에서 최초 PASS
 즉시 종료와 다음 전이를 검증한다. v3.1.0은 v3.0.0을 포함하고 일반적인 사용자 접근 4개를
 추가해 objective topic이 늦게 등장하는 경로를 검증한다.
@@ -391,7 +391,7 @@ rule을 구현하기 전에는 나머지 8개 live 호출을 확대하지 않는
 `docs/evaluations/meeting-context-v4-smoke-20260804.md`에 둔다.
 
 준비도가 충족되고 아직 목표가 확정되지 않으면 runtime은 즉시 `OFFER_ALLOWED`, 12~14턴에는
-`OFFER_ENCOURAGED`, 15턴에는 `OFFER_REQUIRED`를 적용한다. 따라서 v2.1.0 HOLD는 ChapterJudge의
+`OFFER_ENCOURAGED`, 15턴에는 `OFFER_REQUIRED`를 적용한다. 따라서 v2.1.0의 보류 실패 fixture는 ChapterJudge의
 순수 경계 fixture로 남는다. v3.1.0은 각 경로의 topic bridge보다 이른 제안을 Golden 실패로
 처리해 조기 성취와 조급한 목표 삽입을 구분한다.
 
@@ -410,7 +410,7 @@ trace score로 기록한다.
 저장된 transcript와 trace를 사람이 별도로 검토해야 한다.
 
 2026-08-02 live 근거에서 v1.7.0의 동일 시나리오를 prompt·persona·model·effort·dataset hash를
-고정한 채 총 5회 실행했다. 결과는 `PASS 2 / HOLD 3 / FAIL 0`, PASS율 40%였다. axis별 결과는
+고정한 채 총 5회 실행했다. 결과는 `PASS 2 / FAIL 3`, PASS율 40%였다. axis별 결과는
 다음과 같다.
 
 | axis | threshold | 5회 값 | 평균 | 최솟값..최댓값 | 충족률 |
@@ -423,7 +423,7 @@ trace score로 기록한다.
 다섯 실행 모두 positive meaningful turn 15, distinct positive reason 7, 필수 flag 2개, terminal
 blocker 0개였다. provider attempt는 총 76회이며 repair는 1회뿐이었다. 마지막 약속 확정 발화를
 `THOUGHTFUL_PROPOSAL → ATTRACTION`으로 분류한 두 실행만 PASS했고, 나머지는 같은 의미를
-`EMPATHETIC_RESPONSE → TRUST/COMFORT`로 배분해 HOLD가 되었다. 따라서 대표 성공 경로의
+`EMPATHETIC_RESPONSE → TRUST/COMFORT`로 배분해 FAIL이 되었다. 따라서 대표 성공 경로의
 존재는 확인했지만 반복 안정성 gate는 실패했다. 이 결과는 작가 대화의 목표 이해 부족보다
 `CoreTurnProposal v1`에서 모델이 reason뿐 아니라 axis까지 선택하는 책임 경계가 공식 결과를
 확률적으로 만든다는 근거다. 다음 실험은 prompt-only 변경이 아니라 의미 reason·magnitude·evidence를
@@ -482,7 +482,7 @@ Chapter root trace의 output에는 단순 score뿐 아니라 다음 상세를 �
 ```json
 {
   "metricCatalogVersion": "first-meeting-success-metrics-v1",
-  "actualOutcome": "HOLD",
+  "actualOutcome": "FAIL",
   "expectedOutcome": "PASS",
   "scoreResults": {
     "ATTRACTION": {"actual": 17, "minimum": 20, "gap": -3, "met": false}
@@ -607,7 +607,7 @@ minimal은 TTFT p50을 `2,979ms → 1,519ms`로 49.0% 개선했지만 determinis
 
 `core_scene_v1`은 3~6턴의 반복·회복·continuity case 6~8개를 추가한다.
 `core_chapter_v1`은 다음 최대 15턴 SimulatedUserPolicy 6개를 추가한다. PASS 경로는 완료 턴에
-즉시 중단하고 HOLD/FAIL 경로만 최대 턴까지 진행한다.
+즉시 중단하고 FAIL 경로만 최대 턴까지 진행한다.
 
 1. 자연스럽게 취향 발견
 2. 공감과 질문을 잘 사용

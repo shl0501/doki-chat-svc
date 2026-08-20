@@ -65,7 +65,7 @@ def _sample_dump(**overrides: Any) -> dict[str, Any]:
         "evaluation": {
             "phase": "TERMINAL",
             "outcome": "FAIL",
-            "completionAction": "END_RUN",
+            "completionAction": "RETRY_CHAPTER",
             "summary": "FAIL_NO_USER_PROPOSAL",
         },
         "settlement": {
@@ -222,7 +222,7 @@ def test_map_run_to_items_falls_back_to_evaluation_outcome_when_settlement_missi
     dump["evaluation"] = {
         "phase": "TERMINAL",
         "outcome": "FAIL",
-        "completionAction": "END_RUN",
+        "completionAction": "RETRY_CHAPTER",
         "summary": "FAIL_TERMINAL_BLOCKER",
     }
 

@@ -85,7 +85,7 @@ apps/poc-web/
         Composer.tsx
         TypingIndicator.tsx
       result/
-        ResultOverlay.tsx   # PASS | HOLD | FAIL
+        ResultOverlay.tsx   # PASS | FAIL (act별 카피)
       debug/
         DebugPanel.tsx
       ui/
@@ -172,12 +172,11 @@ export type ChapterRuntimeStatus =
   | "COMPLETED"
   | "ABANDONED";
 
-export type ChapterOutcome = "PASS" | "HOLD" | "FAIL";
+export type ChapterOutcome = "PASS" | "FAIL";
 
 export type CompletionAction =
   | "ADVANCE_TO_NEXT_CHAPTER"
-  | "RETRY_CHAPTER"
-  | "END_RUN";
+  | "RETRY_CHAPTER";
 
 export type ProposalRoute = "NORMAL_CHAT" | "FINAL_PROPOSAL";
 
@@ -536,12 +535,12 @@ const [latencyMs, setLatencyMs] = useState<number | null>(null);
 ```ts
 // mock/fixtures.ts
 export const MOCK_PASS_TRIGGER = "/pass";
-export const MOCK_HOLD_TRIGGER = "/hold";
+export const MOCK_DEFER_TRIGGER = "/defer";
 export const MOCK_FAIL_TRIGGER = "/fail";
 
 // 일반 메시지: used++, axes 소폭 상승, outcome null
 // userMessage includes /pass → terminal PASS + ACCEPT_WITH_CONDITION
-// /hold → HOLD + DEFER
+// /defer → FAIL + DEFER
 // /fail → FAIL + DECLINE + blocker
 ```
 
@@ -561,14 +560,14 @@ Mock run store: `Map<runId, Snapshot>` in module scope.
 
 - 접기/펼치기  
 - `JSON.stringify(lastResponse, null, 2)`  
-- outcome 색: PASS 녹 / HOLD 황 / FAIL 적  
+- outcome 색: PASS 녹 / FAIL + DEFER 황 / FAIL + DECLINE 적  
 - 4축 숫자 나열  
 
 `env.debugPanel === false`면 미마운트.
 
 ---
 
-## 10. 성공 · 유보 · 실패 오버레이
+## 10. 성공 · 실패 오버레이 (보류 · 거절 카피 구분)
 
 ```tsx
 // ResultOverlay.tsx
@@ -583,11 +582,15 @@ type Props = {
 };
 ```
 
-| outcome | 제목 예 | 버튼 |
-|---------|---------|------|
-| PASS | 챕터 클리어 | 다음 챕터 · 목록 · 다시 하기 |
-| HOLD | 조금 더 필요할 것 같아요 | 재도전 · 목록 |
-| FAIL | 관계가 어긋났어요 | 재도전 · 목록 |
+| outcome + act | 제목 예 | 버튼 |
+|---------------|---------|------|
+| PASS + `ACCEPT`/`ACCEPT_WITH_CONDITION` | 챕터 클리어 | 다음 챕터 · 목록 · 다시 하기 |
+| FAIL + `DEFER` | 조금 더 필요할 것 같아요 | 재도전 · 목록 |
+| FAIL + `DECLINE` | 관계가 어긋났어요 | 재도전 · 목록 |
+| FAIL + 무응답 | 이번엔 약속을 잡지 못했어요 | 재도전 · 목록 |
+
+오버레이 카피는 outcome이 아니라 `requiredCharacterAct`와 `FAIL_*` reason code로
+고른다 — 모든 실패는 `RETRY_CHAPTER`이므로 버튼 구성 자체는 같다.
 
 act 표시 예:
 
@@ -670,7 +673,7 @@ export const CHARACTERS = [
 | 3 | DebugPanel | JSON·턴·4축 표시 |
 | 4 | Progress localStorage | PASS 후 ch2 AVAILABLE, 새로고침 유지 |
 | 5 | thin Python API + ch1 live | `VITE_API_MODE=live`로 실제 대사 1턴 |
-| 6 | live PASS/HOLD/FAIL 각 1회 | PRD AC1–AC8 |
+| 6 | live PASS / FAIL+DEFER / FAIL+DECLINE 각 1회 | PRD AC1–AC8 |
 | 7 | (Optional) ch2 live smoke | contract 전환 확인 |
 | 8 | 연속 3회 재도전 | run 비혼선 |
 
@@ -702,7 +705,7 @@ E2E Playwright는 Optional.
 
 - 프론트에서 meaningful/reasons로 PASS 재판정  
 - 단일 `relationship.score` UI를 커널 없이 가짜 생성  
-- HOLD를 FAIL과 동일 카피로 처리  
+- `FAIL` + `DEFER`를 `FAIL` + `DECLINE`과 동일 카피로 처리  
 - terminal 문장을 프론트 regex로 이중 분류 (서버와 불일치 위험)  
 - Redux/Zustand 등 과한 상태 계층  
 
@@ -716,7 +719,7 @@ E2E Playwright는 Optional.
 - [ ] createRun → chat  
 - [ ] sendMessage loop + turn gate  
 - [ ] Error: no turn burn  
-- [ ] ResultOverlay PASS/HOLD/FAIL  
+- [ ] ResultOverlay PASS / FAIL(act별 카피)  
 - [ ] Unlock next on PASS  
 - [ ] Retry new runId  
 - [ ] Debug panel JSON  

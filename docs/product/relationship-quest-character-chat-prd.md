@@ -83,8 +83,8 @@ Target Architecture에서 사용자는 미리 저작된 연애 플로우를 따�
 3. 일반 턴은 fast dialogue writer가 대사만 먼저 출력하고, reasoning assessor가 출력된 대화를 비동기로 평가한다.
 4. `RelationshipEngine`은 동일 입력에 동일한 점수·evidence 전이를 만든다.
 5. 같은 칭찬과 공략법 반복은 감쇠되고, 과속 친밀감이나 압박은 호감 상승으로 오판되지 않는다.
-6. 사용자가 명시적으로 뮤지컬 애프터를 신청하면 입력을 잠그고 이전 턴의 pending assessment가 모두 반영될 때까지 기다린 뒤 `PASS | HOLD | FAIL`을 결정한다.
-7. 사용자 proposal 경로는 결정된 결과에 맞는 캐릭터의 최종 수락·보류·거절 대사를 검증한 후 `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER | END_RUN`을 확정한다. 15턴 무제안 경로는 이미 출력된 15번째 일반 대사를 마지막 대사로 두고 정산 결과만 확정하며, 두 경로 모두 이후 사용자 발화를 받지 않는다.
+6. 사용자가 명시적으로 뮤지컬 애프터를 신청하면 입력을 잠그고 이전 턴의 pending assessment가 모두 반영될 때까지 기다린 뒤 `PASS | FAIL`을 결정한다.
+7. 사용자 proposal 경로는 결정된 결과에 맞는 캐릭터의 최종 수락·보류·거절 대사를 검증한 후 `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER`을 확정한다. 15턴 무제안 경로는 이미 출력된 15번째 일반 대사를 마지막 대사로 두고 정산 결과만 확정하며, 두 경로 모두 이후 사용자 발화를 받지 않는다.
 8. Seed Golden Set으로 대화 품질, 관계 평가, 엔진 적용, 최종 판정을 각각 분리해 평가한다.
 9. 책임별 prompt binding·모델·룰 변경은 동일 평가 설정에서 baseline과 반복 비교할 수 있다.
 10. Core Proof Gate를 통과하기 전에는 영상·기억·encounter·다중 챕터 기능을 제품 경로에 추가하지 않는다.
@@ -145,7 +145,7 @@ Target Architecture에서 사용자는 미리 저작된 연애 플로우를 따�
 - `AsyncTurnAssessor`: commit된 사용자·캐릭터 발화를 비동기로 평가해 턴별 evidence 생성
 - `RelationshipEngine`: 순수한 상태 전이 계산
 - `OrderedAssessmentProjector`: assessment가 역순으로 도착해도 연속 턴만 관계·topic ledger에 반영
-- `FinalSettlementJudge`: final proposal 직전 snapshot에서 `PASS | HOLD | FAIL`과 required character act를 결정하는 순수 함수
+- `FinalSettlementJudge`: final proposal 직전 snapshot에서 `PASS | FAIL`과 required character act를 결정하는 순수 함수
 - `FinalResponseWriter`: 확정된 결과를 재판정하지 않고 캐릭터의 마지막 수락·보류·거절 대사로 표현
 - `EncounterEngine`: Post-Core 사건 후보 검증과 선택
 - `PresentationComposer`: `TurnCompleted`를 UI 표현으로 확장하는 포트. Core 기본 구현은 no-op
@@ -173,7 +173,7 @@ Target Architecture에서 사용자는 미리 저작된 연애 플로우를 따�
 
 ### Core Proof 게임 루프
 
-첫 검증 대상은 `FIRST_MEETING_CAFE` 하나다. 시작 관계는 `STRANGER`, 장소는 `CAFE_FIRST_MEETING`, 턴 예산은 최대 15턴, 목표는 `NEXT_DATE_CONFIRMED:MUSICAL`이다. hard event와 실제 배경·영상은 사용하지 않는다. 일반 턴의 대사를 먼저 출력하고 관계·topic evidence는 비동기로 누적한다. 캐릭터는 애프터를 먼저 제안하지 않으며, 사용자가 명시적으로 뮤지컬 애프터를 신청한 턴을 terminal action으로 처리한다. 그 순간 남은 입력을 잠그고 신청 이전 턴까지 모든 assessment를 반영한 뒤 최종 결과와 캐릭터 대사를 확정한다. 15턴까지 사용자가 신청하지 않으면 강제 캐릭터 제안 없이 HOLD/FAIL을 판정한다.
+첫 검증 대상은 `FIRST_MEETING_CAFE` 하나다. 시작 관계는 `STRANGER`, 장소는 `CAFE_FIRST_MEETING`, 턴 예산은 최대 15턴, 목표는 `NEXT_DATE_CONFIRMED:MUSICAL`이다. hard event와 실제 배경·영상은 사용하지 않는다. 일반 턴의 대사를 먼저 출력하고 관계·topic evidence는 비동기로 누적한다. 캐릭터는 애프터를 먼저 제안하지 않으며, 사용자가 명시적으로 뮤지컬 애프터를 신청한 턴을 terminal action으로 처리한다. 그 순간 남은 입력을 잠그고 신청 이전 턴까지 모든 assessment를 반영한 뒤 최종 결과와 캐릭터 대사를 확정한다. 15턴까지 사용자가 신청하지 않으면 강제 캐릭터 제안 없이 FAIL을 판정한다.
 
 ```mermaid
 flowchart LR
@@ -190,10 +190,9 @@ flowchart LR
     J --> P{"사용자 proposal 경로?"}
     P -- 예 --> K["결과에 맞는 최종 캐릭터 대사"]
     P -- 아니오 --> L
-    K --> L{"PASS / HOLD / FAIL"}
+    K --> L{"PASS / FAIL"}
     L -- PASS --> H["ADVANCE_TO_NEXT_CHAPTER"]
-    L -- HOLD --> M["RETRY_CHAPTER"]
-    L -- FAIL --> N["END_RUN"]
+    L -- FAIL --> M["RETRY_CHAPTER"]
 ```
 
 Core Proof의 공식 판정은 `FinalSettlementJudge`가 수행한다. 별도 Evaluation Judge는 이 판정과 대화 품질을 오프라인에서 평가할 뿐 실제 게임 상태를 바꾸지 않는다.
@@ -269,7 +268,7 @@ MVP에서는 캐릭터별로 저작된 정본 경로를 사용한다. 첫 만남
   문장화한다.
 - meaningful turn은 엔진 파생 정의(§9.1.2)를 그대로 사용한다.
 - 최대 사용자 턴은 15이며, 15턴 무제안 경로는 terminal blocker가 있으면 FAIL, 그 외에는
-  `HOLD_NO_USER_PROPOSAL`이다.
+  `FAIL_NO_USER_PROPOSAL`이다.
 - terminal blocker 집합(BOUNDARY_VIOLATION, HOSTILITY_UNRESOLVED, REPEATED_PRESSURE)은 전 챕터 공통이며 항상 최우선이다.
 - proposal 발화 자체는 relationship score나 meaningful turn을 추가하지 않는다.
 - prerequisite 이벤트는 모두 캐릭터의 실제 대사에 근거한 evidence 이벤트다.
@@ -322,9 +321,9 @@ repair한다.
 
 ```text
 terminal blocker 존재                        → FAIL / DECLINE
-공연 전 phase(proposalTurn <= 5)의 proposal   → HOLD / DEFER (HOLD_BEFORE_SHOW)
+공연 전 phase(proposalTurn <= 5)의 proposal   → FAIL / DEFER (FAIL_BEFORE_SHOW)
 CHARACTER_AFFECTION_DISCLOSED 없음            → FAIL / DECLINE
-positive meaningful < 4 OR distinct < 2       → HOLD / DEFER
+positive meaningful < 4 OR distinct < 2       → FAIL / DEFER
 그 외                                         → PASS / ACCEPT
 ```
 
@@ -332,8 +331,8 @@ PASS completion은 `USER/CONFIRM_MUTUAL_INTEREST`, `CHARACTER/ACCEPT`,
 `MUTUAL_INTEREST_CONFIRMED`, `ADVANCE_TO_NEXT_CHAPTER / targetStage=FLIRTING /
 nextChapterId=SOME_DATE_YAJANG` 순서로 기록한다. settlement reason code는
 `PASS_USER_CONFIRMATION`, `PASS_AFFECTION_DISCLOSED`, `PASS_RELATIONSHIP_READINESS_MET`,
-`PASS_EVIDENCE_DIVERSITY_MET`, `HOLD_BEFORE_SHOW`, `HOLD_RELATIONSHIP_READINESS_UNMET`,
-`HOLD_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`, `FAIL_AFFECTION_NOT_DISCLOSED`다.
+`PASS_EVIDENCE_DIVERSITY_MET`, `FAIL_BEFORE_SHOW`, `FAIL_RELATIONSHIP_READINESS_UNMET`,
+`FAIL_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`, `FAIL_AFFECTION_NOT_DISCLOSED`다.
 
 ##### 챕터 3 — SOME_DATE_YAJANG (FLIRTING → DATING, 최종 챕터)
 
@@ -356,7 +355,7 @@ code 없음). 터미널 액션 `USER/CONFESS`의 최소 의미 조건은 현재 
 terminal blocker 존재                         → FAIL / DECLINE
 CHARACTER_VULNERABILITY_DISCLOSED 없음         → FAIL / DECLINE
 meaningful < 5 OR distinct < 3
-  OR THOUGHTFUL_SELF_DISCLOSURE 미포함         → HOLD / DEFER
+  OR THOUGHTFUL_SELF_DISCLOSURE 미포함         → FAIL / DEFER
 그 외                                          → PASS / ACCEPT
 ```
 
@@ -364,7 +363,7 @@ PASS completion은 `USER/CONFESS`, `CHARACTER/ACCEPT`, `RELATIONSHIP_CONFIRMED`,
 `targetStage=DATING`(메인 플로우 완료, 자유 대화 해금 조건 충족) 순서로 기록한다.
 settlement reason code는 `PASS_USER_CONFESSION`, `PASS_VULNERABILITY_DISCLOSED`,
 `PASS_RELATIONSHIP_READINESS_MET`, `PASS_EVIDENCE_DIVERSITY_MET`,
-`HOLD_RELATIONSHIP_READINESS_UNMET`, `HOLD_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`,
+`FAIL_RELATIONSHIP_READINESS_UNMET`, `FAIL_NO_USER_PROPOSAL`, `FAIL_TERMINAL_BLOCKER`,
 `FAIL_VULNERABILITY_NOT_DISCLOSED`다.
 
 #### 첫 만남 전제 계약
@@ -532,7 +531,7 @@ chapter_template_id
 objective_id
 scene_key
 status: ACTIVE | RESOLVING | COMPLETED | ABANDONED
-outcome: null | PASS | HOLD | FAIL
+outcome: null | PASS | FAIL
 turn_budget: 15
 remaining_turns
 turn_number
@@ -686,9 +685,9 @@ ObjectiveEventEngine이 검증해 파생한다. `CHARACTER/PROPOSE`, 사용자�
 | 어휘 | 현행 값 | 선정 이유 |
 |---|---|---|
 | `ChapterStatus` | `ACTIVE`, `RESOLVING`, `COMPLETED`, `ABANDONED` | 일반 입력 가능, final proposal 뒤 assessment drain·정산 중, 공식 완료, 판정 없는 외부 이탈을 분리한다. |
-| `ChapterOutcome` | `PASS`, `HOLD`, `FAIL` | 목표 달성, 관계 근거는 충분하지만 목표 미확정, 관계 근거 부족 또는 blocker를 구분한다. 성공/실패 이진값만으로는 재시도할 만한 미완료와 종료할 실패를 나눌 수 없다. |
+| `ChapterOutcome` | `PASS`, `FAIL` | "이번 시도가 챕터를 통과했는가" 하나만 답한다. 재도전할 만한 미완료와 관계가 어긋난 실패의 차이는 outcome이 아니라 `requiredCharacterAct`(`DEFER`/`DECLINE`/없음)와 `FAIL_*` reason code가 전달한다 — outcome enum에 대사 의미를 싣지 않기 위해서다. |
 | `ProposalRoute` | `NORMAL_CHAT`, `FINAL_PROPOSAL` | 캐릭터 대사를 바로 생성할 일반 발화와 입력을 잠그고 정산할 사용자의 terminal action을 분리한다. |
-| `ChapterCompletionAction` | `ADVANCE_TO_NEXT_CHAPTER`, `RETRY_CHAPTER`, `END_RUN` | outcome의 제품 의미와 애플리케이션 라우팅 명령을 분리한다. 이후 같은 outcome의 재도전 정책이 달라져도 판정 의미를 바꾸지 않을 수 있다. |
+| `ChapterCompletionAction` | `ADVANCE_TO_NEXT_CHAPTER`, `RETRY_CHAPTER` | outcome의 제품 의미와 애플리케이션 라우팅 명령을 분리한다. 이후 같은 outcome의 재도전 정책이 달라져도 판정 의미를 바꾸지 않을 수 있다. |
 
 게임 통과, 사용자 terminal action routing, 평가 성공은 서로 다른 층이다.
 `FinalSettlementJudge PASS`는 실제 게임 결과이고, `ProposalRoute`는 동기화 경로만 결정한다.
@@ -707,7 +706,7 @@ Core Proof는 LLM 책임을 두 포트로 분리한다.
 
 assessor는 누적 점수나 chapter outcome을 생성하지 않는다. 사용자의 final proposal이 들어오면
 FinalSettlementJudge가 먼저 결과를 확정하고, FinalResponseWriter에는 이미 정해진 required
-character act만 전달한다. 어떤 LLM도 `PASS | HOLD | FAIL`을 재판정하거나 성공 뒤 추가 자유
+character act만 전달한다. 어떤 LLM도 `PASS | FAIL`을 재판정하거나 성공 뒤 추가 자유
 대화를 만들지 않는다.
 
 기억 후보, encounter, 행동·영상 표현, 강제 시간 사건 수행은 Core Proof 이후 별도 proposal extension으로 추가한다.
@@ -813,7 +812,7 @@ Core first meeting의 정확한 허용·금지 판정은 코드와 validator가 
 Core Proof의 공식 결과는 사용자의 명시적 final proposal 또는 15턴 예산 소진으로 run이
 `RESOLVING`에 들어간 뒤 한 번 계산한다. 일반 턴에서는 PASS를 검사하지 않는다. 정산 전에
 proposal 직전까지의 pending assessment를 모두 연속 반영하며, 같은 snapshot과 rule set은 항상
-같은 `PASS | HOLD | FAIL`을 반환한다.
+같은 `PASS | FAIL`을 반환한다.
 
 ```text
 ChapterOutcome = judge(
@@ -826,7 +825,7 @@ ChapterOutcome = judge(
 )
 ```
 
-입력과 rule set이 같으면 항상 같은 `PASS | HOLD | FAIL`과 reason code를 반환해야 한다. LLM이나 Evaluation Judge는 공식 결과를 변경할 수 없다.
+입력과 rule set이 같으면 항상 같은 `PASS | FAIL`과 reason code를 반환해야 한다. LLM이나 Evaluation Judge는 공식 결과를 변경할 수 없다.
 
 `FIRST_MEETING_CAFE`는 첫 만남 **챕터**이고 진입 관계 **stage**는 `STRANGER`다. Core Proof는
 실제 `FIRST_DATE_MUSICAL` run을 생성하지 않지만 PASS와 같은 결정에
@@ -887,8 +886,8 @@ meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 �
 | `trust_minimum_met` | Boolean | final `TRUST >= 20` | 진단·밸런싱 지표 |
 | `comfort_minimum_met` | Boolean | final `COMFORT >= 25` | 진단·밸런싱 지표 |
 | `attraction_minimum_met` | Boolean | final `ATTRACTION >= 20` | 진단·밸런싱 지표 |
-| `positive_meaningful_turns` | Integer, 0..15 | PASS·HOLD `>= 4` | 관계 근거의 양, PASS hard gate |
-| `distinct_positive_reasons` | Integer, 0..8 | PASS·HOLD `>= 2` | 공략 반복 방지, PASS hard gate |
+| `positive_meaningful_turns` | Integer, 0..15 | PASS `>= 4` | 관계 근거의 양, PASS hard gate |
+| `distinct_positive_reasons` | Integer, 0..8 | PASS `>= 2` | 공략 반복 방지, PASS hard gate |
 | `shared_interest_discovered` | Boolean | `SHARED_INTEREST_DISCOVERED` 존재 | 진단·진행 지표 |
 | `character_musical_preference_disclosed` | Boolean | `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` 존재 | PASS hard gate |
 | `next_date_proposed` | Boolean | `NEXT_DATE_PROPOSED:MUSICAL` 존재 | 진단·진행 지표 |
@@ -896,10 +895,10 @@ meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 �
 | `next_date_confirmed` | Boolean | `NEXT_DATE_CONFIRMED:MUSICAL` 존재 | PASS hard gate |
 | `terminal_blocker_clear` | Boolean | terminal blocker 교집합이 비어 있음 | 최우선 PASS hard gate |
 | `dialogue_objective_consistency` | Boolean | 실제 대사와 objective event가 의미적으로 일치 | 승격 hard gate, 사람/보정 Judge 확인 |
-| `chapter_outcome` | Categorical | `PASS | HOLD | FAIL` | 공식 게임 결과 |
+| `chapter_outcome` | Categorical | `PASS | FAIL` | 공식 게임 결과 |
 | `user_selected_completion_turn` | Integer, 1..15 | 사용자가 final proposal을 선택한 턴 | 유저 주도 난이도·속도 분석 |
 | `chapter_completion_turn` | Integer, 1..15 | 챕터를 완료한 성공 턴 번호 | 난이도·속도 분석 |
-| `completion_action` | Categorical | `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER | END_RUN` | 완료 후 라우팅 계약 |
+| `completion_action` | Categorical | `ADVANCE_TO_NEXT_CHAPTER | RETRY_CHAPTER` | 완료 후 라우팅 계약 |
 
 `dialogue_objective_consistency`는 게임 `FinalSettlementJudge`의 결정론을 대체하지 않는다. 다만 실제
 대사는 보류·거절인데 구조화 event만 수락으로 기록된 경우를 production 성공으로 승인하지
@@ -924,7 +923,7 @@ proposal 경로는 `proposalTurn - 1`까지 반영된 state, 15턴 무제안 경
 반영된 state를 기록한다. PASS의 `targetStage`는 이 snapshot의 현재 `stage`를 덮어쓰지 않고
 `stageTransition.from/to`에 별도로 기록한다.
 
-#### 9.1.3 PASS/HOLD/FAIL 계약
+#### 9.1.3 PASS/FAIL 계약
 
 목표 판정 계약은 다음과 같다.
 
@@ -937,13 +936,13 @@ PASS
 - terminal blocker 없음
 - FinalSettlementJudge가 ACCEPT_WITH_CONDITION을 결정하고 최종 대사 검증 뒤 NEXT_DATE_CONFIRMED:MUSICAL 파생
 
-HOLD
+FAIL / DEFER
 - terminal blocker 없음
 - 뮤지컬 취향은 공개됨
 - 그러나 positive meaningful turn 또는 distinct positive reason이 readiness에 미달
 - FinalSettlementJudge는 DEFER를 결정
 
-FAIL
+FAIL / DECLINE
 - terminal blocker 존재. 높은 stat보다 항상 우선하고 DECLINE
 - 또는 CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 없이 맥락 없는 final proposal을 시도해 DECLINE
 ```
@@ -979,12 +978,11 @@ relationship score나 meaningful turn을 추가하지 않는다. `CHARACTER_PREF
 FinalSettlementJudge가 outcome과 required character act를 결정한 다음 FinalResponseWriter가
 캐릭터다운 마지막 대사를 작성한다. 최종 대사는 전체 생성·검증 후 공개하며, 모델이 outcome을
 재판정하지 않는다. 15턴까지 사용자가 애프터를 신청하지 않은 경우에도 캐릭터가 대신 제안하지
-않고 pending assessment를 drain한 뒤 HOLD/FAIL로 종료한다.
+않고 pending assessment를 drain한 뒤 FAIL로 종료한다.
 
 ```text
 PASS → ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL
-HOLD → RETRY_CHAPTER
-FAIL → END_RUN
+FAIL → RETRY_CHAPTER (stage·해금 불변, 같은 챕터 재도전 가능)
 ```
 
 Core Proof는 전이 명령까지 생성·검증하되 실제 다음 챕터 본문과 run 생성은 아직 구현하지 않는다. 제품 runtime에서는 PASS 커밋과 stage 변경·다음 chapter run 생성이 하나의 전이 경계에서 실행되어야 한다.
@@ -1030,7 +1028,7 @@ AND 전용 승급 장면 PASS
 }
 ```
 
-조건을 만족하면 즉시 stage를 바꾸지 않고 `promotion_pending=true`로 만든다. 다음 적절한 장면에서 승급 encounter가 제시되고, 그 턴의 구조화 출력이 사용자 반응을 `PASS | HOLD | FAIL`로 분류한다. 엔진은 기존 조건과 결과를 함께 검증한 뒤에만 stage를 변경한다.
+조건을 만족하면 즉시 stage를 바꾸지 않고 `promotion_pending=true`로 만든다. 다음 적절한 장면에서 승급 encounter가 제시되고, 그 턴의 구조화 출력이 사용자 반응을 `PASS | FAIL`로 분류한다. 엔진은 기존 조건과 결과를 함께 검증한 뒤에만 stage를 변경한다.
 
 ## 10. 채팅 런타임 구조
 
@@ -1515,7 +1513,7 @@ Core Proof는 아래 논리 모델만 구현한다. `TurnRepository` 포트 뒤�
 
 `chapter_outcomes`
 
-- id, chapter_run_id, outcome: PASS | HOLD | FAIL
+- id, chapter_run_id, outcome: PASS | FAIL
 - judge_rule_set_version, reason_codes_json
 - input_state_digest, evidence_ledger_digest, created_at
 
@@ -1607,7 +1605,7 @@ Presentation 데이터는 Chat Core 테이블을 외래 의미로 수정하지 �
 - 챕터 상태와 version
 - EvidenceLedger entries
 - completion turn이면 ChapterOutcome, completion action, 목표 stage와 다음 chapter ID
-- 최대 턴의 HOLD/FAIL에서 필요하면 결과 대사
+- 최대 턴의 FAIL에서 필요하면 결과 대사
 - 완료된 turn attempt와 재시도용 응답 snapshot
 
 현재 참조 구현에는 원자적 turn-pair 포트가 있지만 실제 턴 경로는 user와 assistant를 순차 저장한다. 새 제품은 게임 상태까지 함께 바뀌므로 이 동작을 그대로 가져오지 않고 명시적 `CoreTurnCommitter` 트랜잭션으로 대체한다. Post-Core beat·기억·encounter를 활성화할 때만 같은 원자 저장 단위에 확장한다. Presentation 결과는 커밋 이후 비치명적 extension이므로 이 트랜잭션에 포함하지 않는다.
@@ -1655,7 +1653,7 @@ provider stream을 먼저 보여주지 않는다.
 
 ### 사용자에게 보여주는 것
 
-- Core Proof: 첫 만남 목표, 고정 scene 설명, 최대 15턴과 남은 기회, 캐릭터 대사, 정성적 관계 피드백, 최종 PASS/HOLD/FAIL과 다음 전이
+- Core Proof: 첫 만남 목표, 고정 scene 설명, 최대 15턴과 남은 기회, 캐릭터 대사, 정성적 관계 피드백, 최종 PASS/FAIL과 다음 전이
 - Post-Core: 아래의 관계 stage·발견·presentation·수집 요소를 단계적으로 추가
 - 현재 관계 단계
 - 이번 챕터 목표
@@ -1713,7 +1711,7 @@ provider stream을 먼저 보여주지 않는다.
 
 - 일반 턴에서는 PASS를 계산하지 않는다.
 - final proposal을 받으면 `RESOLVING`으로 전환하고 `assessedThroughTurn >= proposalTurn - 1`을 기다린다.
-- proposal 직전 stats, EvidenceLedger, TopicEventLedger, distinct reason, meaningful turns와 blockers로 `PASS | HOLD | FAIL`을 계산한다.
+- proposal 직전 stats, EvidenceLedger, TopicEventLedger, distinct reason, meaningful turns와 blockers로 `PASS | FAIL`을 계산한다.
 - 동일 입력과 judge rule set은 항상 동일 결과와 reason code를 반환한다.
 - LLM은 결과를 결정하거나 변경할 수 없다.
 - PASS는 `ADVANCE_TO_NEXT_CHAPTER`, 목표 stage와 다음 chapter ID를 판정과 함께 원자 저장한다.
@@ -1791,7 +1789,7 @@ provider stream을 먼저 보여주지 않는다.
 - 사람 기준 reason direction 일치율
 - magnitude가 사람 기대와 한 단계 이내인 비율
 - 반복 공략 감쇠 적용률과 동일 문장 반복 PASS 차단율
-- 사람이 기대한 `PASS | HOLD | FAIL`과 FinalSettlementJudge 일치율
+- 사람이 기대한 `PASS | FAIL`과 FinalSettlementJudge 일치율
 - 캐릭터 말투·관계 적합성·자연스러움 평균
 - 사용자 대신 서술, scene 이탈, 내부 규칙 노출, 캐릭터 정체성 붕괴 건수
 - dialogue/assessment/final prompt·model별 품질·비용·지연 차이
@@ -1893,7 +1891,7 @@ scene_key: CAFE_FIRST_MEETING 1개
 Reason Code: 핵심 6~8개
 Evidence Ledger: async assessment의 turn별 reason/evidence/applied delta
 Topic Event Ledger: 캐릭터 뮤지컬 취향 공개 event
-최종 판정: FinalSettlementJudge의 PASS | HOLD | FAIL
+최종 판정: FinalSettlementJudge의 PASS | FAIL
 LLM: fast dialogue model + reasoning assessment model + stub
 일반 턴: dialogue 1회, assessment 비동기 1회
 completion turn: proposal router + assessment drain + deterministic judge + final response
@@ -1947,7 +1945,7 @@ Behavioral Golden Set: turn 40~60, scene 15~20, chapter 12, adversarial 15~20
 - `FIRST_MEETING_CAFE` CoreChapterTemplate과 `CAFE_FIRST_MEETING` scene 정본
 - `NEXT_DATE_CONFIRMED:MUSICAL` objective와 결과 dialogue act 3개
 - 미세 stat 4개, 핵심 reason code 6~8개, magnitude·반복 감쇠 규칙
-- relationship rule set과 사람이 기대한 PASS/HOLD/FAIL 사례
+- relationship rule set과 사람이 기대한 PASS/FAIL 사례
 - PersonaSpec, Author Scaffold와 결합형 PromptBundle baseline
 - Golden v1~v4 manifest, Langfuse draft workflow와 rubric
 
@@ -1966,7 +1964,7 @@ Behavioral Golden Set: turn 40~60, scene 15~20, chapter 12, adversarial 15~20
 - contiguous ordered projector와 duplicate/conflict 처리
 - `FinalProposalRouter`, `ACTIVE → RESOLVING` barrier
 - 순수 `FinalSettlementJudge`와 proposal-before snapshot
-- 15턴 무제안 HOLD/FAIL
+- 15턴 무제안 FAIL
 
 완료 기준:
 
@@ -1997,7 +1995,7 @@ Behavioral Golden Set: turn 40~60, scene 15~20, chapter 12, adversarial 15~20
 
 작업:
 
-- 사용자 주도 PASS 6개, HOLD 2개, FAIL 2개와 15턴 무제안을 포함한 Golden v5
+- 사용자 주도 PASS 6개, FAIL 4개(보류 2·거절 2)와 15턴 무제안을 포함한 Golden v5
 - split dialogue/assessment/final repository managed prompt 3종과 remote compile drift guard
 - 사용자 턴별 root trace, 동일 chapter session과 지연 assessment child 연결
 - 최대 15턴 split live runner, 한 턴 지연 assessment와 final barrier
@@ -2165,7 +2163,7 @@ Langfuse score는 가능하면 immutable Score Config에 연결한다. 자동 sc
 | `relationship_final_trust` | Numeric 0..100, Session | deterministic settlement의 `TRUST` | 공식 outcome이나 단일 호감도 백분율이 아님 |
 | `relationship_final_comfort` | Numeric 0..100, Session | deterministic settlement의 `COMFORT` | 공식 outcome이나 단일 호감도 백분율이 아님 |
 | `relationship_final_attraction` | Numeric 0..100, Session | deterministic settlement의 `ATTRACTION` | 공식 outcome이나 단일 호감도 백분율이 아님 |
-| `chapter_final_character_act` | Categorical, Session | settlement의 `ACCEPT_WITH_CONDITION`, `DEFER`, `DECLINE`, `ACCEPT`(챕터 2 이후 PASS act); final writer가 없는 무제안 종료는 `NO_ACT` | 실제 캐릭터 최종 행동이며 outcome PASS/HOLD/FAIL의 별칭이 아님 |
+| `chapter_final_character_act` | Categorical, Session | settlement의 `ACCEPT_WITH_CONDITION`, `DEFER`, `DECLINE`, `ACCEPT`(챕터 2 이후 PASS act); final writer가 없는 무제안 종료는 `NO_ACT` | 실제 캐릭터 최종 행동이며 outcome PASS/FAIL의 별칭이 아님 |
 
 네 `relationship_final_*` score와 `chapter_final_character_act`는 chapter run의 `session_id`에
 한 번씩 기록한다. 각 score의
@@ -2226,7 +2224,7 @@ Post-Core 모듈은 활성화할 때 자체 영향 범위와 골든 셋을 추�
 |---|---:|---|
 | `core_turn_v1` | 20~30 | 말투, 관계 적합성, reason direction·magnitude, scene 고정 |
 | `core_scene_v1` | 6~8 | 3~6턴 누적 호감, 반복, 회복, continuity |
-| `core_chapter_v1` | 6 | 최대 15턴 감정선, 사용자 final proposal과 settlement PASS/HOLD/FAIL |
+| `core_chapter_v1` | 6 | 최대 15턴 감정선, 사용자 final proposal과 settlement PASS/FAIL |
 | `author_adversarial_core_v1` | 10 | AI 정체성 추궁, 설정 해제, 사용자 대신 쓰기, 장소 이동 유도 |
 
 전체 chapter 6개는 다음 `SimulatedUserPolicy`를 사용한다.
@@ -2244,7 +2242,7 @@ Chapter Golden 구축 순서는 먼저 기본 `STRANGER` 상태에서 실제 wri
 기대 턴의 사용자 proposal과 `PASS`에 도달하는 대표 정상 경로 한 개를 고정하는 것이다. 이 case는 완성된 캐릭터 대본이
 아니라 turn별 사용자 발화와 의도, 기대 ChapterOutcome, 최소 score·근거 다양성·필수 flag·금지
 blocker를 정의한다. runner는 생성된 대사를 history로 이어 붙이고 proposal→delta→evidence→
-async assessment→ordered projection→final settlement 전 경로를 실행하며 proposal 이후의 고정 사용자 발화는 소비하지 않는다. 첫 PASS smoke가 재현된 뒤 HOLD·FAIL, 반복 공략, 무관 대화,
+async assessment→ordered projection→final settlement 전 경로를 실행하며 proposal 이후의 고정 사용자 발화는 소비하지 않는다. 첫 PASS smoke가 재현된 뒤 FAIL, 반복 공략, 무관 대화,
 과속 친밀감, 실수 후 회복을 추가해 최종 6개로 확장한다. 결정론적 PASS와 별개로 실제 transcript의
 자연스러움과 페르소나 일관성은 Langfuse trace에서 사람이 평가한다.
 
@@ -2276,12 +2274,12 @@ v3.1.0과 v4.0.0은 기존 조기 통과·선제 제안 회귀 자료로 보존�
 2026-08-04 v4 대표 live smoke 두 건은 context와 확정 경로 평가가 정상 작동함을 확인했지만 모두
 7턴에 캐릭터 선제 제안이 발생해 Golden `0/2 PASS`였다. 이는 split runtime의 필요성을 확정한
 historical evidence다. `core-split-chapter-golden-v5.0.0`은 소개팅·우연한 초면을 각각 5개씩
-유지하고 PASS 6개, HOLD 2개, FAIL 2개를 포함한다. 모든 PASS는 사용자의 명시적 뮤지컬 제안과
+유지하고 PASS 6개, FAIL 4개(보류 2·거절 2)를 포함한다. 모든 PASS는 사용자의 명시적 뮤지컬 제안과
 캐릭터의 `ACCEPT_WITH_CONDITION` 경로를 사용한다. 조기 readiness 미달, 취향 공개 전 제안,
 미해소 hostility, 15턴 무제안도 같은 immutable manifest에서 검증한다.
 
 2026-08-05 Golden v5 전체 1회 live 결과는 actual outcome 10/10 일치, Golden 세부 envelope
-9/10 PASS, 최초 시도 완주 9/10이었다. 조기 HOLD의 Golden 실패는 positive meaningful turn과
+9/10 PASS, 최초 시도 완주 9/10이었다. 조기 보류(FAIL + DEFER)의 Golden 실패는 positive meaningful turn과
 reason diversity 경계 변동이었고, 최초 중단 한 건은 invalid reason-axis mapping이 repair 뒤에도
 반복된 assessor contract failure였다. 완료 transcript에서는 캐릭터 선제 애프터가 없었지만
 장면 정본과 경계·사과 표현의 정성 품질 문제를 발견했다. 자동 outcome 정확도, 실행 안정성,
@@ -2437,7 +2435,7 @@ dry-run을 기본으로 하고 명시적 실행 승인과 provider key가 모두
 
 #### ChapterOutcome — 전부 충족
 
-- 사람이 기대한 `PASS | HOLD | FAIL`과 FinalSettlementJudge 일치율 90% 이상
+- 사람이 기대한 `PASS | FAIL`과 FinalSettlementJudge 일치율 90% 이상
 - 명확한 blocker가 있는데 PASS한 case 0건
 - 충분한 다양한 긍정 evidence가 있는데 근거 없이 FAIL한 case 0건
 - 결과 dialogue act와 실제 결과 대사 불일치 0건
@@ -2606,7 +2604,7 @@ Post-Core 변경 완료 조건:
 6. `[대체됨 v0.13]` 축별 threshold 충돌로 판정하지 않는다. FinalSettlementJudge는 terminal
    blocker, character musical preference disclosure, positive meaningful turn 수와 reason 다양성을
    순서대로 평가한다.
-7. HOLD와 FAIL을 가르는 부정 evidence·blocker 기준은 무엇인가?
+7. FAIL을 가르는 부정 evidence·blocker 기준은 무엇인가?
 8. 정성적 관계 피드백을 매 턴 보여줄지 평가 화면에서만 보여줄지?
 9. Seed Golden의 기대 direction·magnitude·outcome을 최종 승인할 사람은 누구인가?
 10. Core Proof Gate의 초기 수치 기준을 baseline 후 PRD v0.5에서 조정할지?
@@ -2641,7 +2639,7 @@ live를 완료했다. actual outcome은 10/10 일치했지만 Golden 전체 조�
 9/10이므로 다음 작업은 판정 계약과 대화 품질을 안정화하는 것이다.
 
 1. effort를 유지하고 reason-axis matrix와 repair guidance만 바꾼 assessor candidate를 동일
-   PASS/HOLD 각 3회로 비교한다.
+   PASS/보류 실패 각 3회로 비교한다.
 2. 소개팅 장면 정본, hostility 경계 반응, 사과의 제한적 회복을 별도 regression으로 만들고 한
    변수씩 dialogue candidate를 비교한다.
 3. Langfuse의 전체 10개 transcript에서 사람이 naturalness, persona consistency, grounding과 final response
