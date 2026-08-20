@@ -49,7 +49,7 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
 
     assert settlement is not None
     assert isinstance(settlement["metrics"]["prerequisiteSatisfied"], bool)
-    assert settlement["outcome"] in {"PASS", "HOLD", "FAIL"}
+    assert settlement["outcome"] in {"PASS", "FAIL"}
 
 
 def test_chapter_ids_match_the_live_contracts() -> None:

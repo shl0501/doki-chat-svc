@@ -303,11 +303,11 @@ class TurnIntake:
             ) from exc
         rec.snapshot = snap
 
-        # Turn limit exhaustion without proposal → settle HOLD path
+        # Turn limit exhaustion without proposal → settle FAIL path
         if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
             settled_before = snap
             snap = self._handle._runtime.settle(snap)
-            # no final dialogue on no-proposal HOLD
+            # no final dialogue on a no-proposal failure
             rec.state_version = self._handle._repository.record_settlement(
                 rec.run_id,
                 expected_state_version=rec.state_version,

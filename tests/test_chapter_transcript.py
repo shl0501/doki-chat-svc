@@ -211,8 +211,10 @@ def test_archive_builder_rejects_non_completed_snapshot(status: ChapterStatus) -
         build_successful_chapter_archive(replace(snapshot, status=status), "quest-1")
 
 
-@pytest.mark.parametrize("outcome", [ChapterOutcome.HOLD, ChapterOutcome.FAIL])
-def test_archive_builder_rejects_non_pass_settlement(outcome: ChapterOutcome) -> None:
+def test_archive_builder_rejects_a_failed_settlement() -> None:
+    """FAIL is the only non-PASS outcome, and it never produces an archive."""
+
+    outcome = ChapterOutcome.FAIL
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{outcome}")
     assert snapshot.settlement is not None
     snapshot = replace(

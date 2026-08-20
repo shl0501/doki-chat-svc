@@ -8,11 +8,14 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
+    StubUserFinalMessage,
+    musical_preference_disclosed,
     simple_assessment,
 )
 from tests.test_poc_store_persistence import (
@@ -20,6 +23,101 @@ from tests.test_poc_store_persistence import (
     _CH1_PROPOSAL,
     _ch1_pass_pipeline,
 )
+
+
+def _ch1_failed_attempt(pipeline: ScriptedPipeline, messages: tuple[str, ...]) -> dict:
+    """Run ch1 to a terminal proposal under `pipeline` and return the journey card."""
+
+    store = RunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        repository=InMemoryChapterRunRepository(),
+    )
+    created = store.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="oauth-user"
+    )
+    for message in messages:
+        store.send_message(created["runId"], message, user_id="oauth-user")
+    terminal = store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
+    journey = store.character_journey("han-seoyun", user_id="oauth-user")
+    return {"terminal": terminal, "journey": journey, "store": store}
+
+
+def test_readiness_failure_defers_and_stays_retryable() -> None:
+    """A proposal that clears the prerequisite but not the readiness thresholds:
+    the attempt fails, the character defers, and the chapter stays retryable."""
+
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("저는 뮤지컬을 자주 보러 가요.")],
+        assess_script=[
+            StubAssessment(
+                simple_assessment(
+                    "RESPECTFUL_CURIOSITY",
+                    RelationshipAxis.FAMILIARITY,
+                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
+                )
+            )
+        ],
+        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
+        final_script=[StubDialogue("조금만 더 이야기해 봐요.")],
+    )
+    result = _ch1_failed_attempt(pipeline, ("뮤지컬 좋아하세요?",))
+    run_dto = result["terminal"]
+    chapter_card = result["journey"]["chapters"][0]
+
+    assert run_dto["evaluation"] == {
+        "phase": "TERMINAL",
+        "outcome": "FAIL",
+        "completionAction": "RETRY_CHAPTER",
+        "summary": "FAIL_RELATIONSHIP_READINESS_UNMET",
+    }
+    assert run_dto["settlement"]["requiredCharacterAct"] == "DEFER"
+    assert chapter_card["status"] == "FAILED"
+    assert chapter_card["latestOutcome"] == "FAIL"
+
+    retried = result["store"].resume_or_create_session(
+        "han-seoyun",
+        "FIRST_MEETING_CAFE",
+        user_id="oauth-user",
+        idempotency_key="retry-after-defer",
+    )
+    assert retried["runId"] != run_dto["runId"]
+
+
+def test_prerequisite_failure_declines_and_stays_retryable() -> None:
+    """A proposal with no musical disclosure fails the prerequisite gate: the
+    character declines, and the chapter is still retryable."""
+
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("오늘 날씨가 좋네요.")],
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            )
+        ],
+        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
+        final_script=[StubDialogue("미안해요, 아직은 어려울 것 같아요.")],
+    )
+    result = _ch1_failed_attempt(pipeline, ("이 동네 자주 오세요?",))
+    run_dto = result["terminal"]
+    chapter_card = result["journey"]["chapters"][0]
+
+    assert run_dto["evaluation"] == {
+        "phase": "TERMINAL",
+        "outcome": "FAIL",
+        "completionAction": "RETRY_CHAPTER",
+        "summary": "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",
+    }
+    assert run_dto["settlement"]["requiredCharacterAct"] == "DECLINE"
+    assert chapter_card["status"] == "FAILED"
+    assert chapter_card["latestOutcome"] == "FAIL"
+
+    retried = result["store"].resume_or_create_session(
+        "han-seoyun",
+        "FIRST_MEETING_CAFE",
+        user_id="oauth-user",
+        idempotency_key="retry-after-decline",
+    )
+    assert retried["runId"] != run_dto["runId"]
 
 
 def _store() -> RunStore:
@@ -90,7 +188,7 @@ def test_session_command_requires_nonempty_idempotency_key() -> None:
         )
 
 
-def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
+def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     from tests.content_contracts import chapter_contract
 
     turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
@@ -115,7 +213,9 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
             first["runId"], f"일반 대화 {turn}.", user_id="oauth-user"
         )
     assert terminal is not None
-    assert terminal["settlement"]["outcome"] == "HOLD"
+    assert terminal["settlement"]["outcome"] == "FAIL"
+    assert terminal["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]
+    assert terminal["evaluation"]["completionAction"] == "RETRY_CHAPTER"
 
     replayed = store.resume_or_create_session(
         "han-seoyun",
@@ -130,10 +230,11 @@ def test_hold_retries_in_same_playthrough_with_a_new_run() -> None:
         "han-seoyun",
         "FIRST_MEETING_CAFE",
         user_id="oauth-user",
-        idempotency_key="retry-after-hold",
+        idempotency_key="retry-after-fail",
     )
 
     assert before_retry["chapters"][0]["status"] == "FAILED"
+    assert before_retry["chapters"][0]["latestOutcome"] == "FAIL"
     assert retried["runId"] != first["runId"]
     assert retried["debug"]["questSessionId"] == first["debug"]["questSessionId"]
 

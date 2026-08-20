@@ -230,7 +230,7 @@ class _DeterministicQuestCards:
             or snapshot.settlement is None
             or snapshot.settlement.outcome is ChapterOutcome.PASS
         ):
-            raise ChapterProgressionViolation("close_non_pass requires completed HOLD/FAIL")
+            raise ChapterProgressionViolation("close_non_pass requires completed FAIL")
         self.active_run = None
 
 
@@ -455,7 +455,7 @@ def test_recorded_pass_unlocks_next_card_without_auto_start() -> None:
 
 
 def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue() -> None:
-    """Ch1 PASS -> Ch2 early HOLD/retry PASS -> Ch3 PASS, with canonical archives."""
+    """Ch1 PASS -> Ch2 early FAIL/retry PASS -> Ch3 PASS, with canonical archives."""
 
     quest = _DeterministicQuestCards(QUEST_SESSION_ID)
 
@@ -540,13 +540,13 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     assert past_evidence_error.value.codes == ("IMPACT_EVIDENCE_NOT_GROUNDED",)
 
     # Chapter 2 first attempt: a proposal strictly before turn 5 is frozen and settles
-    # HOLD_BEFORE_SHOW.  It cannot replace the canonical Ch1 archive or unlock Ch3.
+    # FAIL_BEFORE_SHOW.  It cannot replace the canonical Ch1 archive or unlock Ch3.
     assert quest.store.archive_for_next_chapter(
         QUEST_SESSION_ID, ch2_contract.chapter_id, quest=HAN_QUEST
     ) == (ch1_archive,)
     created_early_ch2 = quest.select_and_create(
         ch2_contract.chapter_id,
-        run_id="acceptance-ch2-early-hold",
+        run_id="acceptance-ch2-early-fail",
         initial_state=RelationshipState(stage=Stage.ACQUAINTANCE),
     )
     early_runtime, early_ch2 = (
@@ -563,12 +563,12 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     )
     early_ch2 = _begin_terminal(early_runtime, early_ch2)
     early_ch2 = _settle_and_complete(
-        early_runtime, early_ch2, ChapterOutcome.HOLD
+        early_runtime, early_ch2, ChapterOutcome.FAIL
     )
     assert early_ch2.final_proposal is not None
     assert early_ch2.final_proposal.turn_no == 4
     assert early_ch2.settlement is not None
-    assert early_ch2.settlement.reason_codes == ("HOLD_BEFORE_SHOW",)
+    assert early_ch2.settlement.reason_codes == ("FAIL_BEFORE_SHOW",)
     assert early_ch2.settlement.target_stage is None
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
         quest.store.record(early_ch2, QUEST_SESSION_ID, quest=HAN_QUEST)
@@ -738,7 +738,7 @@ def test_missing_prerequisite_fails_even_when_readiness_is_met(contract_builder)
 
 
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
-def test_low_readiness_holds_and_never_archives(contract_builder) -> None:
+def test_low_readiness_fails_and_never_archives(contract_builder) -> None:
     contract = contract_builder()
     runtime, snapshot = _start(contract, f"low-readiness-{contract.chapter_id}")
     committed_turns = max(
@@ -758,10 +758,10 @@ def test_low_readiness_holds_and_never_archives(contract_builder) -> None:
         disclose_prerequisite=True,
     )
     snapshot = _begin_terminal(runtime, snapshot)
-    snapshot = _settle_and_complete(runtime, snapshot, ChapterOutcome.HOLD)
+    snapshot = _settle_and_complete(runtime, snapshot, ChapterOutcome.FAIL)
     assert snapshot.settlement is not None
     assert snapshot.settlement.reason_codes == (
-        contract.gate_table.hold_readiness_code,
+        contract.gate_table.readiness_failure_code,
     )
     assert snapshot.settlement.metrics.positive_meaningful_turns == positive_count
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
@@ -771,7 +771,7 @@ def test_low_readiness_holds_and_never_archives(contract_builder) -> None:
 
 
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
-def test_no_terminal_proposal_at_turn_limit_holds_and_never_archives(
+def test_no_terminal_proposal_at_turn_limit_fails_and_never_archives(
     contract_builder,
 ) -> None:
     contract = contract_builder()
@@ -788,9 +788,9 @@ def test_no_terminal_proposal_at_turn_limit_holds_and_never_archives(
     snapshot = runtime.settle(snapshot)
     assert snapshot.status is ChapterStatus.COMPLETED
     assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.HOLD
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
     assert snapshot.settlement.reason_codes == (
-        contract.gate_table.hold_no_proposal_code,
+        contract.gate_table.no_proposal_failure_code,
     )
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
         ChapterProgressionStore().record(
@@ -855,7 +855,7 @@ def test_terminal_confession_is_not_readiness_evidence() -> None:
         "서윤 씨를 좋아해요. 저랑 사귀어 줄래요?"
     )
     snapshot = _begin_terminal(runtime, snapshot, user_message=terminal)
-    snapshot = _settle_and_complete(runtime, snapshot, ChapterOutcome.HOLD)
+    snapshot = _settle_and_complete(runtime, snapshot, ChapterOutcome.FAIL)
     assert snapshot.final_proposal is not None
     assert snapshot.final_proposal.turn_no == 5
     assert snapshot.settlement is not None

@@ -285,7 +285,7 @@ class JourneyService:
                 status = "PASSED"
             elif open_run is not None:
                 status = "IN_PROGRESS"
-            elif latest_outcome in {ChapterOutcome.FAIL.value, ChapterOutcome.HOLD.value}:
+            elif latest_outcome == ChapterOutcome.FAIL.value:
                 status = "FAILED"
             elif all(
                 predecessor in passed

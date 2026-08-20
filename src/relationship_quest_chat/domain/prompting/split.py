@@ -172,10 +172,12 @@ class FinalDialoguePromptInput:
         _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.user_proposal.strip() or not self.response_context.strip():
             raise ValueError("final proposal and response context must not be empty")
+        # A binary outcome does not name the act. PASS takes an accepting act;
+        # FAIL is narrated as either a defer or a decline, and which one it is
+        # comes from the settlement, not from the outcome.
         allowed = {
             ChapterOutcome.PASS: {ObjectiveAct.ACCEPT, ObjectiveAct.ACCEPT_WITH_CONDITION},
-            ChapterOutcome.HOLD: {ObjectiveAct.DEFER},
-            ChapterOutcome.FAIL: {ObjectiveAct.DECLINE},
+            ChapterOutcome.FAIL: {ObjectiveAct.DEFER, ObjectiveAct.DECLINE},
         }
         if self.required_character_act not in allowed[self.outcome]:
             raise ValueError("outcome and required character act contradict")

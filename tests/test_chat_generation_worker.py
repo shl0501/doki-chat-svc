@@ -946,7 +946,8 @@ _CH2_HAN_CONTENT_PINS = {
     "chapter_definition": "first-date-musical-v5",
     "chapter_asset": "first-date-musical-context-v1",
     "scene_activity": "musical-v1",
-    "split_prompt_bundle": "first-date-musical-r5-v2",
+    "split_prompt_bundle": "first-date-musical-r5-v5",
+    "prompt_frame": "split-frame-r5-v2",
 }
 
 

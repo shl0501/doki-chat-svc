@@ -515,8 +515,8 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
     resumed = store.send_message(run_id, "그러면 오늘은 여기까지 할까요?")
 
     assert resumed["chapter"]["status"] == "COMPLETED"
-    assert resumed["settlement"]["outcome"] == "HOLD"
-    assert "HOLD_NO_USER_PROPOSAL" in resumed["settlement"]["reasonCodes"]
+    assert resumed["settlement"]["outcome"] == "FAIL"
+    assert "FAIL_NO_USER_PROPOSAL" in resumed["settlement"]["reasonCodes"]
     assert resumed["debug"]["assessedThroughTurn"] == 15
 
 

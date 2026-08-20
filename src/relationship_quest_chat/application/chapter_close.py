@@ -250,7 +250,7 @@ class ChapterClose:
     def resume_no_proposal_settlement(self, rec: RunRecord) -> dict[str, Any]:
         """Settle an exhausted, proposal-less chapter whose settlement write was lost.
 
-        Returns the same HOLD-shaped body the original 15-turn completion returns, minus
+        Returns the same failure-shaped body the original 15-turn completion returns, minus
         this call's own dialogue/reaction: no turn was consumed and nothing was
         generated, so inventing either would misreport what happened. The settled
         chapter — status, outcome, reason codes — is what the caller is missing.
@@ -390,10 +390,11 @@ class ChapterClose:
             except ChapterRuntimeViolation as exc:
                 raise RuntimeUseCaseError(str(exc)) from exc
         else:
-            # HOLD without a character act (no proposal was ever present) — this
-            # path is only reached via a proposal, so the settlement judge always
-            # pins an act here today; kept for contract-driven chapters that could
-            # settle a proposal-present HOLD with no act. No final dialogue line.
+            # A failure with no character act (no proposal was ever present) —
+            # this path is only reached via a proposal, so the settlement judge
+            # always pins an act here today; kept for contract-driven chapters
+            # that could settle a proposal-present failure with no act. No final
+            # dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
         quest = self._handle.quest(rec.character_id)

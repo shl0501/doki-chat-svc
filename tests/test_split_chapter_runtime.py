@@ -323,7 +323,7 @@ def test_terminal_blocker_overrides_ready_relationship() -> None:
     assert "FAIL_TERMINAL_BLOCKER" in snapshot.settlement.reason_codes
 
 
-def test_turn_limit_without_user_proposal_resolves_to_hold_after_assessment_barrier() -> None:
+def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barrier() -> None:
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-turn-limit")
     for turn_no in range(1, 16):
@@ -349,9 +349,9 @@ def test_turn_limit_without_user_proposal_resolves_to_hold_after_assessment_barr
 
     assert snapshot.status is ChapterStatus.COMPLETED
     assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.HOLD
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
     assert snapshot.settlement.required_character_act is None
-    assert snapshot.settlement.reason_codes == ("HOLD_NO_USER_PROPOSAL",)
+    assert snapshot.settlement.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
     assert NEXT_DATE_CONFIRMED_MUSICAL not in snapshot.objective_ledger.objective_keys
 
 
