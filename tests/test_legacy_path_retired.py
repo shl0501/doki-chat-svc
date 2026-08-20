@@ -11,6 +11,7 @@ without depending on the evaluation distribution.
 """
 
 import ast
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -42,6 +43,33 @@ from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFac
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
+# Archive-only quest-v1 payload. The publishable content tree now carries only the
+# two active quest-v2 revisions, so these regression guards author the historical
+# shape here instead of reading a deleted `data/quests` document. What they pin is
+# serving behavior against a binding with no `chapterRevision`, not the presence of
+# any particular archived file.
+_ARCHIVE_QUEST_V1_REVISION = "fixture-archive-han-seoyun-quest-v1"
+_ARCHIVE_QUEST_V1_PAYLOAD: dict = {
+    "schemaVersion": "character-quest-v1",
+    "questRevision": _ARCHIVE_QUEST_V1_REVISION,
+    "characterId": "han-seoyun",
+    "display": {"name": "한서윤", "tagline": "뮤지컬을 좋아하는 북 디자이너", "order": 1},
+    "personaRevision": "han-seoyun-musical-r5",
+    "chapters": [
+        {"chapterId": "FIRST_MEETING_CAFE", "profileRevision": "han-seoyun-first-meeting-r1"},
+        {"chapterId": "FIRST_DATE_MUSICAL", "profileRevision": "han-seoyun-first-date-r1"},
+        {"chapterId": "SOME_DATE_YAJANG", "profileRevision": "han-seoyun-some-date-r1"},
+    ],
+}
+
+
+def _archive_quest_v1():
+    payload = json.loads(json.dumps(_ARCHIVE_QUEST_V1_PAYLOAD))
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return parse_quest(_ARCHIVE_QUEST_V1_REVISION, payload, digest)
+
 
 def test_compiler_requires_a_prompt_bundle():
     with pytest.raises(ValueError, match="prompt bundle"):
@@ -56,9 +84,7 @@ def test_han_first_meeting_contract_matches_chapter_definition():
 
 
 def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):
-    source = FileContentSource(DATA)
-    payload, digest = source.raw("quest", "han-seoyun-quest-v1")
-    quest = parse_quest("han-seoyun-quest-v1", payload, digest)
+    quest = _archive_quest_v1()
     assert quest.binding_for("FIRST_MEETING_CAFE").chapter_revision is None
 
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
@@ -120,9 +146,7 @@ def test_worker_pins_reject_empty_content_revisions():
 
 def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
-    source = FileContentSource(DATA)
-    payload, digest = source.raw("quest", "han-seoyun-quest-v1")
-    quest = parse_quest("han-seoyun-quest-v1", payload, digest)
+    quest = _archive_quest_v1()
 
     monkeypatch.setattr(store._handle, "quest_with_release", lambda _cid: (quest, None))
     body = store.character_catalog("han-seoyun")

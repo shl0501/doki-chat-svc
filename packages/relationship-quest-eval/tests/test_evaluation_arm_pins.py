@@ -16,7 +16,7 @@ def _file_source() -> FileContentSource:
 def test_evaluation_arm_pins_match_the_quest_it_measures():
     """서빙과 평가가 같은 콘텐츠를 측정하는지 고정한다.
 
-    `data/quests/han-seoyun-quest-v2.json`이 이제 `personaRevision`/챕터별
+    `data/quests/han-seoyun-quest-v6.json`이 이제 `personaRevision`/챕터별
     `profileRevision`의 정본이고 서빙은 여기서 pin을 유도한다(§CLAUDE.md 8·15).
     반면 `evaluation/cli.py`의 `_r5_chapter_arm_context`/`_R5_CHAPTER_PROFILE_REVISIONS`는
     독립적으로 하드코딩된 사본이며 이 quest를 참조하지 않는다 — 누군가 새 프로필
@@ -44,7 +44,7 @@ def test_evaluation_arm_pins_match_the_quest_it_measures():
         assert arm.persona.revision == quest.persona_revision, (
             f"evaluation/cli.py's _r5_chapter_arm_context pins persona revision "
             f"{arm.persona.revision!r} for {binding.chapter_id}, but "
-            f"data/quests/han-seoyun-quest-v2.json declares personaRevision "
+            f"data/quests/han-seoyun-quest-v6.json declares personaRevision "
             f"{quest.persona_revision!r} — fix the persona literal in "
             "evaluation/cli.py's _r5_chapter_arm_context to match the quest (the quest "
             "is the serving source of truth; do not edit it to match evaluation)."
@@ -54,7 +54,7 @@ def test_evaluation_arm_pins_match_the_quest_it_measures():
         assert resolved_profile_revision == binding.profile_revision, (
             f"evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS[{binding.chapter_id!r}] "
             f"pins {resolved_profile_revision!r}, but "
-            f"data/quests/han-seoyun-quest-v2.json declares profileRevision "
+            f"data/quests/han-seoyun-quest-v6.json declares profileRevision "
             f"{binding.profile_revision!r} for that chapter — fix "
             "evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS to match the quest (the "
             "quest is the serving source of truth; do not edit it to match evaluation)."

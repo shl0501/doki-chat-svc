@@ -219,7 +219,7 @@ def test_unknown_character_is_not_found() -> None:
 
 def test_chapter_outside_the_quest_is_a_bad_request() -> None:
     source = dict_source_from_data()
-    quest, digest = source.raw("quest", "han-seoyun-quest-v2")
+    quest, digest = source.raw("quest", "han-seoyun-quest-v6")
     trimmed = {
         **quest,
         "questRevision": "fixture-han-seoyun-quest-ch1-only",
@@ -355,14 +355,14 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
         "relationship_profile", "han-seoyun-first-meeting-r1"
     )
     fixture_profile = {**profile, "revision": "fixture-han-seoyun-first-meeting-r2"}
-    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v2")
+    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v6")
     fixture_quest = {
         **quest,
-        "questRevision": "fixture-han-seoyun-quest-v2",
+        "questRevision": "fixture-han-seoyun-quest-v6",
         "chapters": [
             {
                 "chapterId": "FIRST_MEETING_CAFE",
-                "chapterRevision": "first-meeting-cafe-han-musical-v1",
+                "chapterRevision": "first-meeting-cafe-han-musical-v5",
                 "profileRevision": "fixture-han-seoyun-first-meeting-r2",
             },
             *quest["chapters"][1:],
@@ -376,9 +376,9 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
             profile_digest,
         )
         .with_definition(
-            "quest", "fixture-han-seoyun-quest-v2", fixture_quest, quest_digest
+            "quest", "fixture-han-seoyun-quest-v6", fixture_quest, quest_digest
         )
-        .with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-v2")
+        .with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-v6")
     )
 
 

@@ -45,7 +45,7 @@ CASES: tuple[tuple[str, str], ...] = (
     ("persona", "han-seoyun-musical-r5"),
     ("relationship_profile", "han-seoyun-first-meeting-r1"),
     ("quest", FIXTURE_QUEST_REVISION),
-    ("chapter_definition", "first-date-musical-v1"),
+    ("chapter_definition", "first-date-musical-v5"),
     ("chapter_asset", "first-date-musical-context-v1"),
     ("activity", "musical-v1"),
     ("split_prompt_bundle", "first-date-musical-r5-v2"),

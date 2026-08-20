@@ -12,7 +12,7 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 
 def test_wang_quest_v3_closes_photo_not_musical() -> None:
     source = FileContentSource(DATA)
-    quest = resolve_quest(source, "wang-dagyeong-quest-v3")
+    quest = resolve_quest(source, "wang-dagyeong-quest-v7")
     assert [b.chapter_id for b in quest.chapters] == [
         "WANG_FIRST_MEETING_NIGHT_STORE",
         "WANG_FIRST_DATE_PHOTO_BOOTH",

@@ -52,8 +52,12 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
     assert ("quest", "wang-dagyeong", wang_dagyeong_quest_revision) in tree.pointers
 
 
-def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
-    """quest-v1 is archive-only: publish must not need chapter_module (Task 10 deletes it)."""
+def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None:
+    """Publish must not need chapter_module (Task 10 deletes it).
+
+    The binary-outcome reset removed every archived quest revision, so the
+    publishable tree now holds exactly the two ACTIVE quest-v2 revisions.
+    """
 
     import relationship_quest_chat.content_cli.loader as loader_mod
 
@@ -64,8 +68,10 @@ def test_loader_accepts_historical_quest_v1_without_module_registry() -> None:
     validate_tree(tree)
 
     quest_revisions = {d.revision for d in tree.definitions if d.kind == "quest"}
-    assert "han-seoyun-quest-v1" in quest_revisions
-    assert "wang-dagyeong-quest-v1" in quest_revisions
+    assert quest_revisions == {
+        quest_for_character(_SOURCE, "han-seoyun").quest_revision,
+        quest_for_character(_SOURCE, "wang-dagyeong").quest_revision,
+    }
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:
@@ -126,7 +132,7 @@ def test_rejects_a_v2_bundle_pinning_a_missing_frame(tmp_path: Path) -> None:
     quest["chapters"] = [
         {
             "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v1",
+            "chapterRevision": "first-date-musical-v5",
             "profileRevision": "han-seoyun-first-date-r1",
         }
     ]
@@ -156,7 +162,7 @@ def test_rejects_a_v2_bundle_for_a_beat_chapter_missing_beat_instructions(
     quest["chapters"] = [
         {
             "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v1",
+            "chapterRevision": "first-date-musical-v5",
             "profileRevision": "han-seoyun-first-date-r1",
         }
     ]
@@ -176,21 +182,23 @@ def test_rejects_a_v2_bundle_for_a_beat_chapter_missing_beat_instructions(
 def test_rejects_a_v1_bundle_for_a_beat_chapter_missing_beat_instructions(
     tmp_path: Path,
 ) -> None:
-    # 픽스처 번들(first-date-musical-r5-v2.json)은 기본이 v1 스키마(frameRevision 없음)다.
-    # beat cross-check는 v1/v2 스키마를 가리지 않고 걸려야 하므로, schemaVersion은
-    # 건드리지 않고 FIRST_DATE_MUSICAL의 SHOW_BEGINS.DEFAULT_PICK만 지운다.
+    # 픽스처 번들은 이제 v2 스키마(first-date-musical-r5-v5)다. beat cross-check는
+    # v1/v2 스키마를 가리지 않고 걸려야 하므로, 이 테스트가 번들을 명시적으로 v1
+    # 스키마로 되돌린 뒤 SHOW_BEGINS.DEFAULT_PICK만 지운다.
     quest = dict(FIXTURE_QUEST_PAYLOAD)
     quest["schemaVersion"] = "character-quest-v2"
     quest["chapters"] = [
         {
             "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v1",
+            "chapterRevision": "first-date-musical-v5",
             "profileRevision": "han-seoyun-first-date-r1",
         }
     ]
     root = build_fixture_data_tree(tmp_path, quest=quest)
     bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
     payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    payload["schemaVersion"] = "split-prompt-bundle-v1"
+    payload.pop("frameRevision", None)
     assert payload["schemaVersion"] == "split-prompt-bundle-v1"
     assert "frameRevision" not in payload
     # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
@@ -205,21 +213,23 @@ def test_rejects_a_v1_bundle_for_a_beat_chapter_missing_beat_instructions(
 
 
 def test_rejects_a_v1_bundle_when_the_implicit_frame_is_deleted(tmp_path: Path) -> None:
-    # FIRST_DATE_MUSICAL의 픽스처 번들은 v1 스키마(frameRevision 없음)라, 이 챕터를
-    # 서빙 가능하게 만드는 quest-v2 바인딩만으로 암묵 frame `split-frame-r5-v1`이
-    # 트리에 있어야 하는 요구가 걸린다.
+    # 이 테스트는 픽스처 번들을 v1 스키마로 되돌린다(frameRevision 없음). 그러면 이
+    # 챕터를 서빙 가능하게 만드는 quest-v2 바인딩만으로 암묵 frame
+    # `split-frame-r5-v1`이 트리에 있어야 하는 요구가 걸린다.
     quest = dict(FIXTURE_QUEST_PAYLOAD)
     quest["schemaVersion"] = "character-quest-v2"
     quest["chapters"] = [
         {
             "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v1",
+            "chapterRevision": "first-date-musical-v5",
             "profileRevision": "han-seoyun-first-date-r1",
         }
     ]
     root = build_fixture_data_tree(tmp_path, quest=quest)
     bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
     payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    payload["schemaVersion"] = "split-prompt-bundle-v1"
+    payload.pop("frameRevision", None)
     # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
     # implicit-frame cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
     # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
@@ -301,8 +311,8 @@ def test_rejects_two_chapter_assets_sharing_a_chapter_asset_id_across_different_
 def test_rejects_two_quests_for_the_same_character(tmp_path: Path) -> None:
     data_dir = build_fixture_data_tree(tmp_path)
     second = dict(FIXTURE_QUEST_PAYLOAD)
-    second["questRevision"] = "fixture-han-seoyun-quest-v2"
-    write_json(data_dir / "quests" / "fixture-han-seoyun-quest-v2.json", second)
+    second["questRevision"] = "fixture-han-seoyun-quest-v6"
+    write_json(data_dir / "quests" / "fixture-han-seoyun-quest-v6.json", second)
 
     with pytest.raises(ContentLoadError, match="declared by two files"):
         load_data_tree(data_dir)
@@ -339,7 +349,7 @@ def test_rejects_a_profile_that_does_not_validate_against_the_persona(tmp_path: 
     shutil.copytree(REAL_DATA, data_dir)
     # Keep the pointer manifest so dual v1/v2 definitions for the same character
     # stay loadable; only the ACTIVE v2 revision is mutated.
-    quest_path = data_dir / "quests" / "han-seoyun-quest-v2.json"
+    quest_path = data_dir / "quests" / "han-seoyun-quest-v6.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     # ch2 profile on ch1 binding — validate_for fails on chapterId.
     quest["chapters"][0]["profileRevision"] = "han-seoyun-first-date-r1"
@@ -366,7 +376,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
-    quest_path = data_dir / "quests" / "han-seoyun-quest-v2.json"
+    quest_path = data_dir / "quests" / "han-seoyun-quest-v6.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = [quest["chapters"][0], quest["chapters"][2]]
     write_json(quest_path, quest)
@@ -387,7 +397,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
                     "kind": "quest",
                     "key": "wang-dagyeong",
                     "state": "ACTIVE",
-                    "revision": "wang-dagyeong-quest-v3",
+                    "revision": "wang-dagyeong-quest-v7",
                 },
             ],
         },
@@ -461,7 +471,7 @@ def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) 
     quest["chapters"] = [
         {
             "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v1",
+            "chapterRevision": "first-date-musical-v5",
             "profileRevision": "han-seoyun-first-date-r1",
         }
     ]

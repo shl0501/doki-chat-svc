@@ -17,6 +17,10 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
+from relationship_quest_chat.domain.chapter.definitions import (
+    ChapterDefinitionError,
+    parse_chapter_definition,
+)
 from relationship_quest_chat.domain.model_config import parse_model_config
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.registry import parse_persona
@@ -30,6 +34,11 @@ R4 = DATA / "personas" / "han-seoyun-musical-r4.json"
 R3 = DATA / "personas" / "han-seoyun-musical-r3.json"
 PROFILE = DATA / "relationship_profiles" / "han-seoyun-first-meeting-r1.json"
 MODEL = DATA / "models" / "dialogue-gemini-3-6-flash-minimal-v1.json"
+V2_CHAPTER = DATA / "chapter_definitions" / "first-date-musical-v5.json"
+
+
+def chapter_definition_payload_v2() -> dict:
+    return json.loads(V2_CHAPTER.read_text(encoding="utf-8"))
 
 
 def _payload_and_digest(path: Path) -> tuple[dict, str]:
@@ -116,3 +125,41 @@ def test_parse_model_config_rejects_a_mismatched_key() -> None:
 
     with pytest.raises(ValueError, match="file name and configVersion differ"):
         parse_model_config("dialogue-gemini-3-6-flash-minimal-v2", payload, digest)
+
+
+def test_chapter_definition_v2_parses_the_reissued_document() -> None:
+    payload = chapter_definition_payload_v2()
+
+    parsed = parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+    assert parsed.schema_version == "chapter-definition-v2"
+    assert parsed.gate.readiness_failure_code == "FAIL_RELATIONSHIP_READINESS_UNMET"
+    assert parsed.gate.no_proposal_failure_code == "FAIL_NO_USER_PROPOSAL"
+    assert parsed.gate.phase_gate is not None
+    assert parsed.gate.phase_gate.failure_reason_code == "FAIL_BEFORE_SHOW"
+
+
+def test_chapter_definition_v2_rejects_v1() -> None:
+    payload = chapter_definition_payload_v2()
+    payload["schemaVersion"] = "chapter-definition-v1"
+
+    with pytest.raises(ChapterDefinitionError, match="unsupported chapter definition schema"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+def test_chapter_definition_v2_rejects_hold_fields() -> None:
+    payload = chapter_definition_payload_v2()
+    gate = payload["runtime"]["gate"]
+    gate["holdReadinessCode"] = gate.pop("readinessFailureCode")
+
+    with pytest.raises(ChapterDefinitionError, match="fields differ"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+def test_chapter_definition_v2_rejects_a_hold_phase_gate_field() -> None:
+    payload = chapter_definition_payload_v2()
+    phase_gate = payload["runtime"]["gate"]["phaseGate"]
+    phase_gate["holdReasonCode"] = phase_gate.pop("failureReasonCode")
+
+    with pytest.raises(ChapterDefinitionError, match="fields differ"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")

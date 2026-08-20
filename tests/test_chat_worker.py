@@ -1048,8 +1048,8 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
     factory = ScriptedPipelineFactory()
     persisted = _persisted_run(
         content_revisions={
-            "quest": "han-seoyun-quest-v2",
-            "chapter_definition": "first-meeting-cafe-han-musical-v1",
+            "quest": "han-seoyun-quest-v6",
+            "chapter_definition": "first-meeting-cafe-han-musical-v5",
             "relationship_profile": "han-seoyun-first-date-r1",
             "chapter_asset": "first-meeting-cafe-context-v2",
         }

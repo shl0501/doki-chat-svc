@@ -33,10 +33,13 @@ COPIED_FILES: dict[str, tuple[str, ...]] = {
         "some-date-yajang-v1.json",
     ),
     "activity": ("musical-v1.json",),
-    "chapter_definition": ("first-date-musical-v1.json",),
-    "split_prompt_bundle": ("first-date-musical-r5-v2.json",),
+    "chapter_definition": ("first-date-musical-v5.json",),
+    "split_prompt_bundle": ("first-date-musical-r5-v5.json",),
     "model_config": ("dialogue-gemini-3-6-flash-minimal-v1.json",),
-    "prompt_frame": ("split-frame-r5-v1.json",),
+    # Both frames: the pinned v2 bundle names `split-frame-r5-v2` explicitly, and
+    # `split-frame-r5-v1` stays the implicit frame for tests that downgrade that
+    # bundle to the v1 schema.
+    "prompt_frame": ("split-frame-r5-v1.json", "split-frame-r5-v2.json"),
 }
 
 FIXTURE_DEFINITION_COUNT = sum(len(names) for names in COPIED_FILES.values()) + 1

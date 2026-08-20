@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "chapter-definition-v1",
-  "chapterRevision": "wang-first-meeting-night-store-v3",
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "wang-first-meeting-night-store-v5",
   "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
   "display": {
     "title": "친해지기",
@@ -49,8 +49,8 @@
       "minPositiveMeaningful": 4,
       "minDistinctReasons": 2,
       "requiredReasonCode": null,
-      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
-      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
       "passCodes": [
         "PASS_USER_PROPOSAL",
         "PASS_RELATIONSHIP_READINESS_MET",
@@ -66,5 +66,5 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "wang-first-meeting-night-store-r3"
+  "splitPromptBundleRevision": "wang-first-meeting-night-store-r4"
 }

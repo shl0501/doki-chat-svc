@@ -940,10 +940,10 @@ def _ch2_window_steps() -> tuple[tuple[str, TurnAssessment], ...]:
 
 
 _CH2_HAN_CONTENT_PINS = {
-    "quest": "han-seoyun-quest-v2",
+    "quest": "han-seoyun-quest-v6",
     "persona": "han-seoyun-musical-r5",
     "relationship_profile": "han-seoyun-first-date-r1",
-    "chapter_definition": "first-date-musical-v1",
+    "chapter_definition": "first-date-musical-v5",
     "chapter_asset": "first-date-musical-context-v1",
     "scene_activity": "musical-v1",
     "split_prompt_bundle": "first-date-musical-r5-v2",

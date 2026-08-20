@@ -1,10 +1,10 @@
 {
-  "schemaVersion": "chapter-definition-v1",
-  "chapterRevision": "first-meeting-cafe-wang-musical-v1",
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "first-meeting-cafe-han-musical-v5",
   "chapterId": "FIRST_MEETING_CAFE",
   "display": {
     "title": "카페 첫 만남",
-    "goalSummary": "대화를 나눈 뒤 뮤지컬 데이트를 제안하고 수락받는다",
+    "goalSummary": "뮤지컬 취향을 나눈 뒤 애프터를 제안하고 수락받는다",
     "inputHint": "메시지를 입력하세요",
     "kernelReady": true
   },
@@ -43,16 +43,17 @@
       ],
       "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
       "phaseGate": null,
-      "prerequisiteKind": null,
-      "prerequisiteActivityRevision": null,
-      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "prerequisiteKind": "PREFERENCE_DISCLOSED",
+      "prerequisiteActivityRevision": "musical-v1",
+      "failPrerequisiteCode": "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",
       "minPositiveMeaningful": 4,
       "minDistinctReasons": 2,
       "requiredReasonCode": null,
-      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
-      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
       "passCodes": [
         "PASS_USER_PROPOSAL",
+        "PASS_MUSICAL_PREFERENCE_DISCLOSED",
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET"
       ],
@@ -66,5 +67,5 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "first-meeting-generic-r5-v3"
+  "splitPromptBundleRevision": "first-meeting-generic-r5-v6"
 }

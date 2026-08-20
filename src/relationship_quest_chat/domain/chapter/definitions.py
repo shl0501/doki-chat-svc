@@ -1,7 +1,13 @@
-"""DB-backed authored chapter definition (`chapter-definition-v1`).
+"""DB-backed authored chapter definition (`chapter-definition-v2`).
 
 The parser owns data shape and safe enum conversion. Runtime algorithms remain in
 code; `to_contract()` turns the immutable definition into the existing kernel contract.
+
+v2 is the binary-outcome wire contract: it names the three failure reason fields
+directly (`failureReasonCode`, `readinessFailureCode`, `noProposalFailureCode`)
+and accepts no `hold*` predecessor. Exact-field validation means a v1 document
+fails on its schema version and a stray `hold*` key fails on the field set,
+rather than being silently translated.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct, Object
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
 
-CHAPTER_DEFINITION_SCHEMA_VERSION = "chapter-definition-v1"
+CHAPTER_DEFINITION_SCHEMA_VERSION = "chapter-definition-v2"
 
 _ROOT_FIELDS = frozenset(
     {
@@ -66,13 +72,13 @@ _GATE_FIELDS = frozenset(
         "minPositiveMeaningful",
         "minDistinctReasons",
         "requiredReasonCode",
-        "holdReadinessCode",
-        "holdNoProposalCode",
+        "readinessFailureCode",
+        "noProposalFailureCode",
         "passCodes",
         "passAct",
     }
 )
-_PHASE_GATE_FIELDS = frozenset({"maxProposalTurn", "holdReasonCode"})
+_PHASE_GATE_FIELDS = frozenset({"maxProposalTurn", "failureReasonCode"})
 _ROUTER_STRATEGIES = frozenset(
     {"ACTIVITY_INVITATION", "MUTUAL_INTEREST_CONFIRMATION", "CONFESSION"}
 )
@@ -299,10 +305,10 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
                 gate["requiredReasonCode"], "runtime.gate.requiredReasonCode"
             ),
             readiness_failure_code=_text(
-                gate["holdReadinessCode"], "runtime.gate.holdReadinessCode"
+                gate["readinessFailureCode"], "runtime.gate.readinessFailureCode"
             ),
             no_proposal_failure_code=_text(
-                gate["holdNoProposalCode"], "runtime.gate.holdNoProposalCode"
+                gate["noProposalFailureCode"], "runtime.gate.noProposalFailureCode"
             ),
             pass_codes=_text_tuple(gate["passCodes"], "runtime.gate.passCodes"),
             pass_act=_enum(ObjectiveAct, gate["passAct"], "runtime.gate.passAct"),
@@ -345,7 +351,7 @@ def _phase_gate(value: object) -> PhaseGate | None:
             payload["maxProposalTurn"], "runtime.gate.phaseGate.maxProposalTurn"
         ),
         failure_reason_code=_text(
-            payload["holdReasonCode"], "runtime.gate.phaseGate.holdReasonCode"
+            payload["failureReasonCode"], "runtime.gate.phaseGate.failureReasonCode"
         ),
     )
 

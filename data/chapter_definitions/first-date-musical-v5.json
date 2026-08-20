@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "chapter-definition-v1",
-  "chapterRevision": "first-date-musical-v2",
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "first-date-musical-v5",
   "chapterId": "FIRST_DATE_MUSICAL",
   "display": {
     "title": "뮤지컬 첫 데이트",
@@ -47,7 +47,7 @@
       "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
       "phaseGate": {
         "maxProposalTurn": 5,
-        "holdReasonCode": "HOLD_BEFORE_SHOW"
+        "failureReasonCode": "FAIL_BEFORE_SHOW"
       },
       "prerequisiteKind": "AFFECTION_DISCLOSED",
       "prerequisiteActivityRevision": null,
@@ -55,8 +55,8 @@
       "minPositiveMeaningful": 4,
       "minDistinctReasons": 2,
       "requiredReasonCode": null,
-      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
-      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
       "passCodes": [
         "PASS_USER_CONFIRMATION",
         "PASS_AFFECTION_DISCLOSED",
@@ -73,5 +73,5 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "first-date-musical-r5-v3"
+  "splitPromptBundleRevision": "first-date-musical-r5-v5"
 }

@@ -1,17 +1,17 @@
 {
-  "schemaVersion": "chapter-definition-v1",
-  "chapterRevision": "first-date-musical-v4",
-  "chapterId": "FIRST_DATE_MUSICAL",
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "wang-first-date-photo-booth-v5",
+  "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
   "display": {
-    "title": "뮤지컬 첫 데이트",
-    "goalSummary": "상호 호감을 확인하고 썸 단계로 진입한다",
+    "title": "썸타기",
+    "goalSummary": "상호 호감을 확인하고 썸으로 진입한다",
     "inputHint": "메시지를 입력하세요",
     "kernelReady": true
   },
   "scene": {
-    "sceneKey": "MUSICAL_VENUE_FIRST_DATE",
-    "chapterAssetRevision": "first-date-musical-context-v1",
-    "activityRevision": "musical-v1",
+    "sceneKey": "PHOTO_BOOTH_FIRST_DATE",
+    "chapterAssetRevision": "wang-first-date-photo-booth-context-v1",
+    "activityRevision": null,
     "meetingContexts": {}
   },
   "runtime": {
@@ -25,13 +25,7 @@
       "attraction": 30
     },
     "dialoguePolicyId": "first-date-v1",
-    "beats": [
-      {
-        "beatId": "SHOW_BEGINS",
-        "triggerResponseNo": 5,
-        "selectionWindowLastTurn": 4
-      }
-    ],
+    "beats": [],
     "terminalAction": {
       "type": "USER_CONFIRM_MUTUAL_INTEREST",
       "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
@@ -45,18 +39,15 @@
         "REPEATED_PRESSURE"
       ],
       "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
-      "phaseGate": {
-        "maxProposalTurn": 5,
-        "holdReasonCode": "HOLD_BEFORE_SHOW"
-      },
+      "phaseGate": null,
       "prerequisiteKind": "AFFECTION_DISCLOSED",
       "prerequisiteActivityRevision": null,
       "failPrerequisiteCode": "FAIL_AFFECTION_NOT_DISCLOSED",
       "minPositiveMeaningful": 4,
       "minDistinctReasons": 2,
       "requiredReasonCode": null,
-      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
-      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
       "passCodes": [
         "PASS_USER_CONFIRMATION",
         "PASS_AFFECTION_DISCLOSED",
@@ -73,5 +64,5 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "first-date-musical-r5-v5"
+  "splitPromptBundleRevision": "wang-first-date-photo-booth-r4"
 }

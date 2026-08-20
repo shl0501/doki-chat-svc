@@ -47,10 +47,10 @@ ASSESSOR_VERSION = "first-meeting-turn-assessor-r5-v1"
 DATA = Path(__file__).resolve().parents[1] / "data"
 
 _CONTENT_PINS = {
-    "quest": "han-seoyun-quest-v2",
+    "quest": "han-seoyun-quest-v6",
     "persona": "han-seoyun-musical-r5",
     "relationship_profile": "han-seoyun-first-meeting-r1",
-    "chapter_definition": "first-meeting-cafe-han-musical-v1",
+    "chapter_definition": "first-meeting-cafe-han-musical-v5",
     "chapter_asset": "first-meeting-cafe-context-v2",
     "scene_activity": "musical-v1",
     "terminal_activity": "musical-v1",

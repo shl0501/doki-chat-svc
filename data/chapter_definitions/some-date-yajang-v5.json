@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "chapter-definition-v1",
-  "chapterRevision": "some-date-yajang-v4",
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "some-date-yajang-v5",
   "chapterId": "SOME_DATE_YAJANG",
   "display": {
     "title": "야장 술자리",
@@ -46,8 +46,8 @@
       "minPositiveMeaningful": 5,
       "minDistinctReasons": 3,
       "requiredReasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
-      "holdReadinessCode": "HOLD_RELATIONSHIP_READINESS_UNMET",
-      "holdNoProposalCode": "HOLD_NO_USER_PROPOSAL",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
       "passCodes": [
         "PASS_USER_CONFESSION",
         "PASS_VULNERABILITY_DISCLOSED",

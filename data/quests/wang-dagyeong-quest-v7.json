@@ -1,6 +1,6 @@
 {
   "schemaVersion": "character-quest-v2",
-  "questRevision": "wang-dagyeong-quest-v3",
+  "questRevision": "wang-dagyeong-quest-v7",
   "characterId": "wang-dagyeong",
   "display": {
     "name": "왕다경",
@@ -11,17 +11,17 @@
   "chapters": [
     {
       "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
-      "chapterRevision": "wang-first-meeting-night-store-v1",
+      "chapterRevision": "wang-first-meeting-night-store-v5",
       "profileRevision": "wang-dagyeong-first-meeting-night-store-r1"
     },
     {
       "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
-      "chapterRevision": "wang-first-date-photo-booth-v1",
+      "chapterRevision": "wang-first-date-photo-booth-v5",
       "profileRevision": "wang-dagyeong-first-date-photo-booth-r1"
     },
     {
       "chapterId": "WANG_SOME_DATE_POJANG",
-      "chapterRevision": "wang-some-date-pojang-v1",
+      "chapterRevision": "wang-some-date-pojang-v5",
       "profileRevision": "wang-dagyeong-some-date-pojang-r1"
     }
   ]
