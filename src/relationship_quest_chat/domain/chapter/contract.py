@@ -25,7 +25,7 @@ class BeatDefinition:
 @dataclass(frozen=True, slots=True)
 class PhaseGate:
     max_proposal_turn: int
-    hold_reason_code: str
+    failure_reason_code: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,8 +43,8 @@ class GateTable:
     min_positive_meaningful: int
     min_distinct_reasons: int
     required_reason_code: str | None
-    hold_readiness_code: str
-    hold_no_proposal_code: str
+    readiness_failure_code: str
+    no_proposal_failure_code: str
     pass_codes: tuple[str, ...]
     pass_act: ObjectiveAct
 
@@ -104,8 +104,8 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
             min_positive_meaningful=4,
             min_distinct_reasons=2,
             required_reason_code=None,
-            hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
-            hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+            readiness_failure_code="FAIL_RELATIONSHIP_READINESS_UNMET",
+            no_proposal_failure_code="FAIL_NO_USER_PROPOSAL",
             pass_codes=(
                 "PASS_USER_PROPOSAL",
                 "PASS_MUSICAL_PREFERENCE_DISCLOSED",
@@ -147,15 +147,17 @@ def first_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
                 {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
             ),
             fail_blocker_code="FAIL_TERMINAL_BLOCKER",
-            phase_gate=PhaseGate(max_proposal_turn=5, hold_reason_code="HOLD_BEFORE_SHOW"),
+            phase_gate=PhaseGate(
+                max_proposal_turn=5, failure_reason_code="FAIL_BEFORE_SHOW"
+            ),
             prerequisite_kind=TopicEventKind.AFFECTION_DISCLOSED,
             prerequisite_activity=None,
             fail_prerequisite_code="FAIL_AFFECTION_NOT_DISCLOSED",
             min_positive_meaningful=4,
             min_distinct_reasons=2,
             required_reason_code=None,
-            hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
-            hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+            readiness_failure_code="FAIL_RELATIONSHIP_READINESS_UNMET",
+            no_proposal_failure_code="FAIL_NO_USER_PROPOSAL",
             pass_codes=(
                 "PASS_USER_CONFIRMATION",
                 "PASS_AFFECTION_DISCLOSED",
@@ -221,8 +223,8 @@ def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
             min_positive_meaningful=5,
             min_distinct_reasons=3,
             required_reason_code="THOUGHTFUL_SELF_DISCLOSURE",
-            hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
-            hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+            readiness_failure_code="FAIL_RELATIONSHIP_READINESS_UNMET",
+            no_proposal_failure_code="FAIL_NO_USER_PROPOSAL",
             pass_codes=(
                 "PASS_USER_CONFESSION",
                 "PASS_VULNERABILITY_DISCLOSED",

@@ -123,8 +123,8 @@ class GateDefinition:
     min_positive_meaningful: int
     min_distinct_reasons: int
     required_reason_code: str | None
-    hold_readiness_code: str
-    hold_no_proposal_code: str
+    readiness_failure_code: str
+    no_proposal_failure_code: str
     pass_codes: tuple[str, ...]
     pass_act: ObjectiveAct
 
@@ -185,8 +185,8 @@ class ChapterDefinition:
                 min_positive_meaningful=self.gate.min_positive_meaningful,
                 min_distinct_reasons=self.gate.min_distinct_reasons,
                 required_reason_code=self.gate.required_reason_code,
-                hold_readiness_code=self.gate.hold_readiness_code,
-                hold_no_proposal_code=self.gate.hold_no_proposal_code,
+                readiness_failure_code=self.gate.readiness_failure_code,
+                no_proposal_failure_code=self.gate.no_proposal_failure_code,
                 pass_codes=self.gate.pass_codes,
                 pass_act=self.gate.pass_act,
             ),
@@ -298,8 +298,10 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             required_reason_code=_optional_text(
                 gate["requiredReasonCode"], "runtime.gate.requiredReasonCode"
             ),
-            hold_readiness_code=_text(gate["holdReadinessCode"], "runtime.gate.holdReadinessCode"),
-            hold_no_proposal_code=_text(
+            readiness_failure_code=_text(
+                gate["holdReadinessCode"], "runtime.gate.holdReadinessCode"
+            ),
+            no_proposal_failure_code=_text(
                 gate["holdNoProposalCode"], "runtime.gate.holdNoProposalCode"
             ),
             pass_codes=_text_tuple(gate["passCodes"], "runtime.gate.passCodes"),
@@ -342,7 +344,9 @@ def _phase_gate(value: object) -> PhaseGate | None:
         max_proposal_turn=_positive_int(
             payload["maxProposalTurn"], "runtime.gate.phaseGate.maxProposalTurn"
         ),
-        hold_reason_code=_text(payload["holdReasonCode"], "runtime.gate.phaseGate.holdReasonCode"),
+        failure_reason_code=_text(
+            payload["holdReasonCode"], "runtime.gate.phaseGate.holdReasonCode"
+        ),
     )
 
 

@@ -121,7 +121,7 @@ def passing_proposals() -> tuple[CoreTurnProposal, ...]:
 
 
 @pytest.fixture
-def hold_proposals() -> tuple[CoreTurnProposal, ...]:
+def near_miss_proposals() -> tuple[CoreTurnProposal, ...]:
     axis = RelationshipAxis
     meaningful = (
         CoreTurnProposal(

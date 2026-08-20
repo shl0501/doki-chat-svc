@@ -45,13 +45,22 @@ def test_pass_completes_early_and_advances_to_the_next_chapter(
     assert result.decision.next_chapter_id == "FIRST_DATE_MUSICAL"
 
 
-def test_hold_preserves_a_promising_but_incomplete_result(
-    hold_proposals: tuple[CoreTurnProposal, ...],
+def test_promising_but_incomplete_result_fails_and_retries(
+    near_miss_proposals: tuple[CoreTurnProposal, ...],
 ) -> None:
-    result = replay_core_chapter(hold_proposals)
+    """A promising run that never confirms the objective still fails the chapter;
+    only the diagnostic reason code separates it from a low-engagement failure."""
 
-    assert result.decision.outcome is ChapterOutcome.HOLD
-    assert result.decision.reason_codes == ("HOLD_OBJECTIVE_CONFIRMATION_UNMET",)
+    result = replay_core_chapter(near_miss_proposals)
+
+    assert result.decision.outcome is ChapterOutcome.FAIL
+    assert result.decision.reason_codes == ("FAIL_OBJECTIVE_CONFIRMATION_UNMET",)
+    assert (
+        result.decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
+    )
+    assert result.decision.target_stage is None
+    assert result.decision.next_chapter_id is None
+    assert result.decision.unlocked_objective_key is None
 
 
 def test_terminal_blocker_overrides_positive_scores(

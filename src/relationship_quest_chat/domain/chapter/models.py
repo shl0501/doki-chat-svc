@@ -26,7 +26,6 @@ class ChapterStatus(StrEnum):
 
 class ChapterOutcome(StrEnum):
     PASS = "PASS"
-    HOLD = "HOLD"
     FAIL = "FAIL"
 
 
@@ -45,7 +44,6 @@ class ObjectiveOfferDirective(StrEnum):
 class ChapterCompletionAction(StrEnum):
     ADVANCE_TO_NEXT_CHAPTER = "ADVANCE_TO_NEXT_CHAPTER"
     RETRY_CHAPTER = "RETRY_CHAPTER"
-    END_RUN = "END_RUN"
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,10 +105,13 @@ class JudgeRuleSet:
     required_flags: frozenset[str]
     required_objective_keys: frozenset[str]
     terminal_blockers: frozenset[str]
-    hold_minimum_positive_meaningful_turns: int
-    hold_minimum_distinct_positive_reasons: int
-    hold_attraction_floor: int
-    hold_comfort_floor: int
+    # Readiness floors that separate a near-miss failure (diagnostic
+    # `FAIL_*_UNMET` codes) from an outright low-engagement failure. Both are
+    # `ChapterOutcome.FAIL`; only the reason codes differ.
+    readiness_minimum_positive_meaningful_turns: int
+    readiness_minimum_distinct_positive_reasons: int
+    readiness_attraction_floor: int
+    readiness_comfort_floor: int
 
     @classmethod
     def bootstrap(cls) -> JudgeRuleSet:
@@ -137,10 +138,10 @@ class JudgeRuleSet:
             terminal_blockers=frozenset(
                 {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
             ),
-            hold_minimum_positive_meaningful_turns=4,
-            hold_minimum_distinct_positive_reasons=2,
-            hold_attraction_floor=14,
-            hold_comfort_floor=18,
+            readiness_minimum_positive_meaningful_turns=4,
+            readiness_minimum_distinct_positive_reasons=2,
+            readiness_attraction_floor=14,
+            readiness_comfort_floor=18,
         )
 
     @classmethod
@@ -157,14 +158,14 @@ class JudgeRuleSet:
             required_flags=target.required_flags,
             required_objective_keys=target.required_objective_keys,
             terminal_blockers=target.terminal_blockers,
-            hold_minimum_positive_meaningful_turns=(
-                target.hold_minimum_positive_meaningful_turns
+            readiness_minimum_positive_meaningful_turns=(
+                target.readiness_minimum_positive_meaningful_turns
             ),
-            hold_minimum_distinct_positive_reasons=(
-                target.hold_minimum_distinct_positive_reasons
+            readiness_minimum_distinct_positive_reasons=(
+                target.readiness_minimum_distinct_positive_reasons
             ),
-            hold_attraction_floor=target.hold_attraction_floor,
-            hold_comfort_floor=target.hold_comfort_floor,
+            readiness_attraction_floor=target.readiness_attraction_floor,
+            readiness_comfort_floor=target.readiness_comfort_floor,
         )
 
     @classmethod
@@ -183,14 +184,14 @@ class JudgeRuleSet:
             ),
             required_objective_keys=frozenset(),
             terminal_blockers=target.terminal_blockers,
-            hold_minimum_positive_meaningful_turns=(
-                target.hold_minimum_positive_meaningful_turns
+            readiness_minimum_positive_meaningful_turns=(
+                target.readiness_minimum_positive_meaningful_turns
             ),
-            hold_minimum_distinct_positive_reasons=(
-                target.hold_minimum_distinct_positive_reasons
+            readiness_minimum_distinct_positive_reasons=(
+                target.readiness_minimum_distinct_positive_reasons
             ),
-            hold_attraction_floor=target.hold_attraction_floor,
-            hold_comfort_floor=target.hold_comfort_floor,
+            readiness_attraction_floor=target.readiness_attraction_floor,
+            readiness_comfort_floor=target.readiness_comfort_floor,
         )
 
     @classmethod

@@ -13,13 +13,15 @@ from relationship_quest_chat.domain.chapter.settlement import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 
-def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDecision:
-    outcome = {
-        ObjectiveAct.ACCEPT: ChapterOutcome.PASS,
-        ObjectiveAct.ACCEPT_WITH_CONDITION: ChapterOutcome.PASS,
-        ObjectiveAct.DEFER: ChapterOutcome.HOLD,
-        ObjectiveAct.DECLINE: ChapterOutcome.FAIL,
-    }[required_character_act]
+def _fake_settlement(
+    outcome: ChapterOutcome, required_character_act: ObjectiveAct | None
+) -> FinalSettlementDecision:
+    """Outcome and character act are independent inputs.
+
+    The binary contract derives no act from an outcome: FAIL carries DEFER,
+    DECLINE, or no act at all, so callers must state both explicitly.
+    """
+
     metrics = FinalSettlementMetrics(
         positive_meaningful_turns=4,
         distinct_positive_reasons=("RESPECTFUL_CURIOSITY", "THOUGHTFUL_SELF_DISCLOSURE"),
@@ -36,7 +38,11 @@ def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDec
         required_character_act=required_character_act,
         reason_codes=("SOME_REASON_CODE",),
         metrics=metrics,
-        completion_action=ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER,
+        completion_action=(
+            ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
+            if outcome is ChapterOutcome.PASS
+            else ChapterCompletionAction.RETRY_CHAPTER
+        ),
         target_stage=None,
         next_chapter_id=None,
         rule_set_version="test-rule-set",
@@ -46,10 +52,16 @@ def _fake_settlement(required_character_act: ObjectiveAct) -> FinalSettlementDec
 
 
 @pytest.mark.parametrize(
-    "act",
-    [ObjectiveAct.ACCEPT_WITH_CONDITION, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+    ("outcome", "act"),
+    [
+        (ChapterOutcome.PASS, ObjectiveAct.ACCEPT_WITH_CONDITION),
+        (ChapterOutcome.FAIL, ObjectiveAct.DEFER),
+        (ChapterOutcome.FAIL, ObjectiveAct.DECLINE),
+    ],
 )
-def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> None:
+def test_response_context_matches_evaluation_source_ch1(
+    outcome: ChapterOutcome, act: ObjectiveAct
+) -> None:
     """`response_context("FIRST_MEETING_CAFE", ...)` must be byte-identical to
     `evaluation.split_chapter_live._response_context` — the evaluation module is
     imported here, in a test, only; `poc_api` runtime code must never import it."""
@@ -57,7 +69,7 @@ def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> No
         _response_context as ch1_evaluation_response_context,
     )
 
-    settlement = _fake_settlement(act)
+    settlement = _fake_settlement(outcome, act)
 
     assert response_context(
         "FIRST_MEETING_CAFE", settlement
@@ -65,10 +77,16 @@ def test_response_context_matches_evaluation_source_ch1(act: ObjectiveAct) -> No
 
 
 @pytest.mark.parametrize(
-    "act",
-    [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+    ("outcome", "act"),
+    [
+        (ChapterOutcome.PASS, ObjectiveAct.ACCEPT),
+        (ChapterOutcome.FAIL, ObjectiveAct.DEFER),
+        (ChapterOutcome.FAIL, ObjectiveAct.DECLINE),
+    ],
 )
-def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> None:
+def test_response_context_matches_evaluation_source_ch2(
+    outcome: ChapterOutcome, act: ObjectiveAct
+) -> None:
     """`response_context("FIRST_DATE_MUSICAL", ...)` must be byte-identical to
     ch2's own evaluation dict `_FIRST_DATE_RESPONSE_CONTEXTS`
     (`evaluation/first_date_chapter_live.py:61-73`), keyed ACCEPT/DEFER/DECLINE — not
@@ -78,7 +96,7 @@ def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> No
         _FIRST_DATE_RESPONSE_CONTEXTS,
     )
 
-    settlement = _fake_settlement(act)
+    settlement = _fake_settlement(outcome, act)
 
     assert response_context("FIRST_DATE_MUSICAL", settlement) == (
         _FIRST_DATE_RESPONSE_CONTEXTS[act]
@@ -86,10 +104,16 @@ def test_response_context_matches_evaluation_source_ch2(act: ObjectiveAct) -> No
 
 
 @pytest.mark.parametrize(
-    "act",
-    [ObjectiveAct.ACCEPT, ObjectiveAct.DEFER, ObjectiveAct.DECLINE],
+    ("outcome", "act"),
+    [
+        (ChapterOutcome.PASS, ObjectiveAct.ACCEPT),
+        (ChapterOutcome.FAIL, ObjectiveAct.DEFER),
+        (ChapterOutcome.FAIL, ObjectiveAct.DECLINE),
+    ],
 )
-def test_response_context_matches_evaluation_source_ch3(act: ObjectiveAct) -> None:
+def test_response_context_matches_evaluation_source_ch3(
+    outcome: ChapterOutcome, act: ObjectiveAct
+) -> None:
     """`response_context("SOME_DATE_YAJANG", ...)` must be byte-identical to
     ch3's own evaluation dict `_SOME_DATE_RESPONSE_CONTEXTS`
     (`evaluation/some_date_chapter_live.py:53-65`) — ch3 does NOT share ch2's dict;
@@ -99,7 +123,7 @@ def test_response_context_matches_evaluation_source_ch3(act: ObjectiveAct) -> No
         _SOME_DATE_RESPONSE_CONTEXTS,
     )
 
-    settlement = _fake_settlement(act)
+    settlement = _fake_settlement(outcome, act)
 
     assert response_context("SOME_DATE_YAJANG", settlement) == (
         _SOME_DATE_RESPONSE_CONTEXTS[act]

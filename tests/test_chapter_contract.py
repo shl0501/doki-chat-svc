@@ -18,6 +18,7 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
     FINAL_SETTLEMENT_RULE_SET_VERSION,
     ChapterSettlementJudge,
+    FinalSettlementDecision,
     FinalSettlementJudge,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -78,15 +79,17 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
         {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
     )
     assert gate.fail_blocker_code == "FAIL_TERMINAL_BLOCKER"
-    assert gate.phase_gate == PhaseGate(max_proposal_turn=5, hold_reason_code="HOLD_BEFORE_SHOW")
+    assert gate.phase_gate == PhaseGate(
+        max_proposal_turn=5, failure_reason_code="FAIL_BEFORE_SHOW"
+    )
     assert gate.prerequisite_kind is TopicEventKind.AFFECTION_DISCLOSED
     assert gate.prerequisite_activity is None
     assert gate.fail_prerequisite_code == "FAIL_AFFECTION_NOT_DISCLOSED"
     assert gate.min_positive_meaningful == 4
     assert gate.min_distinct_reasons == 2
     assert gate.required_reason_code is None
-    assert gate.hold_readiness_code == "HOLD_RELATIONSHIP_READINESS_UNMET"
-    assert gate.hold_no_proposal_code == "HOLD_NO_USER_PROPOSAL"
+    assert gate.readiness_failure_code == "FAIL_RELATIONSHIP_READINESS_UNMET"
+    assert gate.no_proposal_failure_code == "FAIL_NO_USER_PROPOSAL"
     assert gate.pass_codes == (
         "PASS_USER_CONFIRMATION",
         "PASS_AFFECTION_DISCLOSED",
@@ -135,8 +138,8 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
     assert gate.min_positive_meaningful == 5
     assert gate.min_distinct_reasons == 3
     assert gate.required_reason_code == "THOUGHTFUL_SELF_DISCLOSURE"
-    assert gate.hold_readiness_code == "HOLD_RELATIONSHIP_READINESS_UNMET"
-    assert gate.hold_no_proposal_code == "HOLD_NO_USER_PROPOSAL"
+    assert gate.readiness_failure_code == "FAIL_RELATIONSHIP_READINESS_UNMET"
+    assert gate.no_proposal_failure_code == "FAIL_NO_USER_PROPOSAL"
     assert gate.pass_codes == (
         "PASS_USER_CONFESSION",
         "PASS_VULNERABILITY_DISCLOSED",
@@ -173,34 +176,48 @@ def test_first_date_contract_canon_is_sourced_from_chapter_assets() -> None:
     assert contract.starting_relationship_canon != ()
 
 
-def test_chapter_settlement_judge_applies_phase_gate_before_max_proposal_turn() -> None:
-    """Carry-forward (A1 review, addressed in B1): exercise the phase_gate
-    branch with a real contract (first_date_contract's HOLD_BEFORE_SHOW)."""
+def first_date_phase_failure_decision() -> FinalSettlementDecision:
+    """Settle ch2 at cutoff turn 0, i.e. a proposal on turn 1, inside the phase gate."""
 
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
-    judge = ChapterSettlementJudge()
-    state = RelationshipState(stage=Stage.ACQUAINTANCE, version=0)
-    evidence_ledger = EvidenceLedger(run_id="phase-gate-run")
-    topic_ledger = TopicEventLedger(run_id="phase-gate-run", processed_turns=0)
-
-    decision = judge.decide(
-        contract=contract,
-        state_before_proposal=state,
-        evidence_ledger=evidence_ledger,
-        topic_ledger=topic_ledger,
+    return ChapterSettlementJudge().decide(
+        contract=first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
+        state_before_proposal=RelationshipState(stage=Stage.ACQUAINTANCE, version=0),
+        evidence_ledger=EvidenceLedger(run_id="phase-failure"),
+        topic_ledger=TopicEventLedger(run_id="phase-failure", processed_turns=0),
         assessed_through_turn=0,
         settlement_cutoff_turn=0,
         proposal_present=True,
     )
 
-    # proposal_turn = settlement_cutoff_turn + 1 = 1 <= max_proposal_turn (5)
-    assert decision.outcome is ChapterOutcome.HOLD
+
+def test_chapter_result_enums_are_binary_and_retryable() -> None:
+    assert tuple(ChapterOutcome) == (ChapterOutcome.PASS, ChapterOutcome.FAIL)
+    assert tuple(ChapterCompletionAction) == (
+        ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER,
+        ChapterCompletionAction.RETRY_CHAPTER,
+    )
+
+
+def test_phase_failure_defers_and_retries() -> None:
+    """Carry-forward (A1 review, addressed in B1): exercise the phase_gate
+    branch with a real contract (first_date_contract's FAIL_BEFORE_SHOW).
+
+    proposal_turn = settlement_cutoff_turn + 1 = 1 <= max_proposal_turn (5).
+    A too-early proposal fails the attempt while the character still defers,
+    so the player may retry the same chapter.
+    """
+
+    decision = first_date_phase_failure_decision()
+
+    assert decision.outcome is ChapterOutcome.FAIL
     assert decision.required_character_act is ObjectiveAct.DEFER
-    assert decision.reason_codes == ("HOLD_BEFORE_SHOW",)
+    assert decision.reason_codes == ("FAIL_BEFORE_SHOW",)
     assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
+    assert decision.target_stage is None
+    assert decision.next_chapter_id is None
 
 
-def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> None:
+def test_chapter_settlement_judge_fails_when_required_reason_code_missing() -> None:
     """Carry-forward (A1 review, addressed in B1): exercise the
     required_reason_code branch with a synthetic GateTable, since neither
     first_meeting_contract() nor first_date_contract() sets this field.
@@ -223,8 +240,8 @@ def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> N
         min_positive_meaningful=1,
         min_distinct_reasons=1,
         required_reason_code="REQUIRED_REASON",
-        hold_readiness_code="HOLD_RELATIONSHIP_READINESS_UNMET",
-        hold_no_proposal_code="HOLD_NO_USER_PROPOSAL",
+        readiness_failure_code="FAIL_RELATIONSHIP_READINESS_UNMET",
+        no_proposal_failure_code="FAIL_NO_USER_PROPOSAL",
         pass_codes=("PASS_SYNTHETIC",),
         pass_act=ObjectiveAct.ACCEPT,
     )
@@ -285,9 +302,10 @@ def test_chapter_settlement_judge_holds_when_required_reason_code_missing() -> N
         proposal_present=True,
     )
 
-    assert decision.outcome is ChapterOutcome.HOLD
+    assert decision.outcome is ChapterOutcome.FAIL
     assert decision.required_character_act is ObjectiveAct.DEFER
-    assert decision.reason_codes == ("HOLD_RELATIONSHIP_READINESS_UNMET",)
+    assert decision.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
     assert "REQUIRED_REASON" not in decision.metrics.distinct_positive_reasons
 
 
@@ -345,6 +363,7 @@ def test_chapter_settlement_judge_fails_ch2_when_affection_not_disclosed() -> No
     assert decision.outcome is ChapterOutcome.FAIL
     assert decision.required_character_act is ObjectiveAct.DECLINE
     assert decision.reason_codes == ("FAIL_AFFECTION_NOT_DISCLOSED",)
+    assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
     # Chapter-neutral field name: this metric is "the chapter's topic prerequisite was
     # satisfied", which for ch2 is AFFECTION_DISCLOSED, not a musical preference.
     assert decision.metrics.prerequisite_disclosed is False
@@ -401,6 +420,28 @@ def _injected_assets() -> ChapterPromptAssets:
         relationship_canon=("주입된 관계 정본",),
         activity_candidates=(),
     )
+
+
+def test_no_user_proposal_fails_without_a_character_act() -> None:
+    """Turn limit reached with no terminal proposal: the attempt fails, the
+    character performs no act, and the player may retry the chapter."""
+
+    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
+    run_id = "no-proposal-run"
+    decision = ChapterSettlementJudge().decide(
+        contract=contract,
+        state_before_proposal=RelationshipState(stage=Stage.ACQUAINTANCE, version=5),
+        evidence_ledger=_readiness_evidence_ledger(run_id),
+        topic_ledger=TopicEventLedger(run_id=run_id, processed_turns=5, records=()),
+        assessed_through_turn=5,
+        settlement_cutoff_turn=5,
+        proposal_present=False,
+    )
+
+    assert decision.outcome is ChapterOutcome.FAIL
+    assert decision.required_character_act is None
+    assert decision.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
+    assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
 
 
 def test_contract_builders_accept_an_injected_assets_keyword() -> None:

@@ -131,17 +131,17 @@ class ChapterSettlementJudge:
             reason_codes = (gate.fail_blocker_code,)
         # 2. no terminal proposal yet — nothing else to settle.
         elif not proposal_present:
-            outcome = ChapterOutcome.HOLD
+            outcome = ChapterOutcome.FAIL
             character_act = None
-            reason_codes = (gate.hold_no_proposal_code,)
+            reason_codes = (gate.no_proposal_failure_code,)
         # 3. optional phase gate: proposal arrived before the earliest
         #    allowed turn for this chapter's terminal action.
         elif gate.phase_gate is not None and (
             settlement_cutoff_turn + 1 <= gate.phase_gate.max_proposal_turn
         ):
-            outcome = ChapterOutcome.HOLD
+            outcome = ChapterOutcome.FAIL
             character_act = ObjectiveAct.DEFER
-            reason_codes = (gate.phase_gate.hold_reason_code,)
+            reason_codes = (gate.phase_gate.failure_reason_code,)
         # 4. topic-ledger prerequisite (e.g. a disclosure) must be present.
         elif not disclosed:
             outcome = ChapterOutcome.FAIL
@@ -156,9 +156,9 @@ class ChapterSettlementJudge:
                 and gate.required_reason_code not in positive_reasons
             )
         ):
-            outcome = ChapterOutcome.HOLD
+            outcome = ChapterOutcome.FAIL
             character_act = ObjectiveAct.DEFER
-            reason_codes = (gate.hold_readiness_code,)
+            reason_codes = (gate.readiness_failure_code,)
         # 6. every gate cleared.
         else:
             outcome = ChapterOutcome.PASS
@@ -169,12 +169,10 @@ class ChapterSettlementJudge:
             completion_action = ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
             target_stage = contract.target_stage
             next_chapter_id = contract.next_chapter_id
-        elif outcome is ChapterOutcome.HOLD:
-            completion_action = ChapterCompletionAction.RETRY_CHAPTER
-            target_stage = None
-            next_chapter_id = None
         else:
-            completion_action = ChapterCompletionAction.END_RUN
+            # Every failed attempt is retryable and advances nothing; the
+            # character act and reason codes carry the narrative difference.
+            completion_action = ChapterCompletionAction.RETRY_CHAPTER
             target_stage = None
             next_chapter_id = None
 

@@ -72,14 +72,14 @@ class ChapterJudge:
                 "PASS_EVIDENCE_DIVERSITY_MET",
                 objective_reason,
             )
-        elif self._qualifies_for_hold(final_state, metrics):
-            outcome = ChapterOutcome.HOLD
+        elif self._qualifies_as_near_miss(final_state, metrics):
+            outcome = ChapterOutcome.FAIL
             reason_codes = tuple(
                 code
                 for passed, code in (
-                    (scores_gate_pass, "HOLD_MIN_STATS_UNMET"),
-                    (diversity_pass, "HOLD_EVIDENCE_DIVERSITY_UNMET"),
-                    (objective_pass, "HOLD_OBJECTIVE_CONFIRMATION_UNMET"),
+                    (scores_gate_pass, "FAIL_MIN_STATS_UNMET"),
+                    (diversity_pass, "FAIL_EVIDENCE_DIVERSITY_UNMET"),
+                    (objective_pass, "FAIL_OBJECTIVE_CONFIRMATION_UNMET"),
                 )
                 if not passed
             )
@@ -87,11 +87,11 @@ class ChapterJudge:
             outcome = ChapterOutcome.FAIL
             fail_reasons: list[str] = []
             if metrics.positive_meaningful_turns < (
-                self._rules.hold_minimum_positive_meaningful_turns
+                self._rules.readiness_minimum_positive_meaningful_turns
             ):
                 fail_reasons.append("FAIL_LOW_POSITIVE_ENGAGEMENT")
             if len(metrics.distinct_positive_reasons) < (
-                self._rules.hold_minimum_distinct_positive_reasons
+                self._rules.readiness_minimum_distinct_positive_reasons
             ):
                 fail_reasons.append("FAIL_LOW_EVIDENCE_DIVERSITY")
             if not objective_pass:
@@ -186,12 +186,9 @@ class ChapterJudge:
             completion_action = ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
             target_stage = template.pass_target_stage
             next_chapter_id = template.next_chapter_id
-        elif outcome is ChapterOutcome.HOLD:
-            completion_action = ChapterCompletionAction.RETRY_CHAPTER
-            target_stage = None
-            next_chapter_id = None
         else:
-            completion_action = ChapterCompletionAction.END_RUN
+            # Every failed attempt is retryable and advances nothing.
+            completion_action = ChapterCompletionAction.RETRY_CHAPTER
             target_stage = None
             next_chapter_id = None
         digest = self._decision_digest(
@@ -278,12 +275,21 @@ class ChapterJudge:
             terminal_blockers=tuple(terminal_blockers),
         )
 
-    def _qualifies_for_hold(self, final_state: RelationshipState, metrics: JudgeMetrics) -> bool:
-        if metrics.positive_meaningful_turns < self._rules.hold_minimum_positive_meaningful_turns:
+    def _qualifies_as_near_miss(
+        self, final_state: RelationshipState, metrics: JudgeMetrics
+    ) -> bool:
+        """Whether a failed run cleared the readiness floors.
+
+        Both branches fail the chapter; this only selects the diagnostic
+        `FAIL_*_UNMET` reason codes over the blunt low-engagement ones.
+        """
+        if metrics.positive_meaningful_turns < (
+            self._rules.readiness_minimum_positive_meaningful_turns
+        ):
             return False
         if (
             len(metrics.distinct_positive_reasons)
-            < self._rules.hold_minimum_distinct_positive_reasons
+            < self._rules.readiness_minimum_distinct_positive_reasons
         ):
             return False
         if (
@@ -297,8 +303,8 @@ class ChapterJudge:
                 "NEXT_DATE_PROPOSAL_SUPPORTED" in final_state.flags,
                 NEXT_DATE_PROPOSED_MUSICAL in metrics.objective_keys,
                 NEXT_DATE_ACCEPTED_MUSICAL in metrics.objective_keys,
-                final_state.attraction >= self._rules.hold_attraction_floor,
-                final_state.comfort >= self._rules.hold_comfort_floor,
+                final_state.attraction >= self._rules.readiness_attraction_floor,
+                final_state.comfort >= self._rules.readiness_comfort_floor,
             )
         )
 
