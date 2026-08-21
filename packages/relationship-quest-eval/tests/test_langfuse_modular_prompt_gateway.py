@@ -311,14 +311,14 @@ def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | 
 
 @pytest.mark.parametrize("chapter_id", sorted(CONTRACTS))
 def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -> None:
-    """r5-v2 (assessor-v3-reason-axis-rebalance) must byte-match the local compiler.
+    """r5-v3 (assessor-v3-reason-axis-rebalance) must byte-match the local compiler.
 
     Same rules= threading trap as the legacy ch1/ch2/ch3 mirrors: `_r5_assessor_contract`
     is vocabulary-aware, but the near-output turn text also needs
     `rules=RelationshipRuleSet.v2()`, sourced from `SplitPromptCompiler`'s own
-    `_assessor_vocabulary` — not the ctor's unrelated per-chapter legacy knobs. Only the
-    ASSESSOR role varies with vocabulary (dialogue/final have no v3 variant yet), so this
-    parametrizes chapters, not roles.
+    `_assessor_vocabulary` — not the ctor's unrelated per-chapter legacy knobs. The
+    published bundle version is independent of that vocabulary override, so the body
+    assertion below must distinguish v3 from v2 directly.
     """
 
     definitions = build_repository_modular_prompt_definitions(
@@ -335,8 +335,15 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
     assessor_text = "\n".join(
         part.get("content", "") for part in assessor_definition.prompt
     )
-    assert "FLIRTATIOUS_TENSION" in assessor_text
-    assert assessor_definition.prompt_version.endswith("-r5-v3")
+    assert (
+        "- FLIRTATIOUS_TENSION: UP, 축은 ATTRACTION만 허용, 최대 MEDIUM. "
+        "금지 축: FAMILIARITY|TRUST|COMFORT."
+    ) in assessor_text
+    assert assessor_definition.prompt_version == {
+        "FIRST_MEETING_CAFE": "first-meeting-turn-assessor-r5-v3",
+        "FIRST_DATE_MUSICAL": "first-date-turn-assessor-r5-v3",
+        "SOME_DATE_YAJANG": "some-date-turn-assessor-r5-v3",
+    }[chapter_id]
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)
