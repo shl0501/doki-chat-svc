@@ -5,13 +5,17 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from relationship_quest_chat.admin.canary_reset import (
+    EXPECTED_MIGRATION_REVISION,
     CanaryResetError,
     CanaryResetSettings,
     _verify_invariants,
     reset_canary,
 )
+from tests.conftest import _REPO_ROOT
 
 BASE_ENV = {
     "RQC_DEPLOY_ENV": "canary",
@@ -19,6 +23,14 @@ BASE_ENV = {
     "RQC_DATABASE_URL": "postgresql+psycopg://runtime:secret@db:5432/chat_canary",
     "RQC_CANARY_DATABASE_OWNER": "runtime",
 }
+
+
+def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
+    """A stale constant must fail here, not after a destructive canary reset."""
+
+    head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
+
+    assert EXPECTED_MIGRATION_REVISION == head
 
 
 @pytest.mark.parametrize("value", [None, "", "local", "production", "CANARY"])
