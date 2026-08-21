@@ -36,13 +36,28 @@ def fresh_database(monkeypatch):
         pytest.skip("PostgreSQL test role cannot create an isolated database")
 
     target_url = base_url.set(database=database)
-    monkeypatch.setenv("RQC_DATABASE_URL", target_url.render_as_string(hide_password=False))
+    rendered = target_url.render_as_string(hide_password=False)
+    # The migration/content roles prefer their dedicated URLs over RQC_DATABASE_URL, so a
+    # caller that exports them (the isolated gate does) would otherwise migrate the shared
+    # gate database instead of this test's own throwaway one.
+    monkeypatch.setenv("RQC_DATABASE_URL", rendered)
+    monkeypatch.setenv("RQC_MIGRATION_DATABASE_URL", rendered)
+    monkeypatch.setenv("RQC_CONTENT_DATABASE_URL", rendered)
     target = sa.create_engine(target_url, future=True)
     try:
         yield target
     finally:
         target.dispose()
         with admin.connect() as conn:
+            # A migration that raises leaves Alembic's engine undisposed, and PostgreSQL
+            # refuses to drop a database that still has any backend attached.
+            conn.execute(
+                sa.text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :database AND pid <> pg_backend_pid()"
+                ),
+                {"database": database},
+            )
             conn.execute(sa.text(f'DROP DATABASE "{database}"'))
         admin.dispose()
 
@@ -142,3 +157,47 @@ def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(
     assert runs[0].status == "ABANDONED"
     assert runs[1].status == "ABANDONED"
     assert runs[2].status == "ACTIVE"
+
+
+def test_binary_outcome_upgrade_rejects_existing_settlement_rows(fresh_database) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0012_prompt_frame_kind")
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash, published_by) "
+                "VALUES ('release-before-binary', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id) VALUES "
+                "('playthrough-before-binary', 'user', 'character', 'release-before-binary')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, chapter_id, content_release_id) VALUES "
+                "('run-before-binary', 'playthrough-before-binary', 'chapter', "
+                "'release-before-binary')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.settlements "
+                "(run_id, outcome, character_act, hold_reason, axes_snapshot, "
+                "decision_digest, rules_version, metrics_version, payload) VALUES "
+                "('run-before-binary', 'HOLD', 'DEFER', 'HOLD_READINESS', "
+                "'{}'::jsonb, repeat('1', 64), 'rules-v1', 'metrics-v1', '{}'::jsonb)"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="requires an empty runtime.settlements table"):
+        command.upgrade(config, "0013_binary_chapter_outcome")
+
+    with fresh_database.connect() as conn:
+        assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == (
+            "0012_prompt_frame_kind"
+        )

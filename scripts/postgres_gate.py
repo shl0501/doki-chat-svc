@@ -1,0 +1,200 @@
+"""Isolated PostgreSQL gate: migrate, publish, verify, and run the pg contract lane.
+
+The gate never touches a caller's application database. It creates one uniquely
+named disposable database on the admin server, points every child command at it,
+and drops it again even when a child command fails. No message, label, or
+exception in this module renders a database URL, DSN, or credential.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import psycopg
+
+from relationship_quest_chat.admin.postgres_database import (
+    PostgresAdminError,
+    PostgresEndpoint,
+    connect_admin,
+    create_database,
+    drop_database,
+)
+
+ADMIN_URL_VARIABLE = "RQC_PG_TEST_ADMIN_URL"
+DATABASE_PREFIX = "rqc_test_"
+SAFE_TOKEN = re.compile(r"[a-z0-9]+")
+
+GATE_COMMANDS: tuple[tuple[str, ...], ...] = (
+    ("alembic", "upgrade", "head"),
+    ("relationship-quest-content", "publish"),
+    ("relationship-quest-content", "verify"),
+)
+
+CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
+
+
+class PostgresGateError(RuntimeError):
+    """The isolated PostgreSQL gate could not run or did not prove what it claims."""
+
+
+def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
+    subprocess.run(command, check=True, env=dict(env))
+
+
+def require_createdb(connection: psycopg.Connection, username: str | None) -> None:
+    """Fail before any DDL unless the admin role may create databases."""
+
+    if not username:
+        raise PostgresGateError("admin URL must include a PostgreSQL role")
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = %s",
+            (username,),
+        )
+        row = cursor.fetchone()
+    if row is None or row[0] is not True:
+        raise PostgresGateError("PostgreSQL gate role must have CREATEDB")
+
+
+def _suite_elements(root: ElementTree.Element) -> list[ElementTree.Element]:
+    if root.tag == "testsuite":
+        return [root]
+    nested = list(root.iter("testsuite"))
+    if nested:
+        return nested
+    if root.get("tests") is not None:
+        return [root]
+    return []
+
+
+def _counter(element: ElementTree.Element, name: str) -> int:
+    raw = element.get(name)
+    if raw is None:
+        return 0
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise PostgresGateError("JUnit report has a malformed counter") from exc
+
+
+def assert_executed_without_skips(report: Path) -> None:
+    """Prove the gate lane actually ran tests and skipped none of them."""
+
+    try:
+        root = ElementTree.parse(report).getroot()
+    except (OSError, ElementTree.ParseError) as exc:
+        raise PostgresGateError("JUnit report is missing or malformed") from exc
+
+    suites = _suite_elements(root)
+    if not suites:
+        raise PostgresGateError("JUnit report contains no test suite")
+
+    total = sum(_counter(suite, "tests") for suite in suites)
+    skipped = sum(_counter(suite, "skipped") for suite in suites)
+    if total <= 0:
+        raise PostgresGateError("PostgreSQL gate executed no tests")
+    if skipped:
+        raise PostgresGateError(
+            f"PostgreSQL gate skipped {skipped} test(s); it proves nothing"
+        )
+
+
+def run_gate(
+    environ: Mapping[str, str],
+    *,
+    run_command: CommandRunner | None = None,
+    random_token: Callable[[], str] | None = None,
+    connect: Callable[[PostgresEndpoint], Any] | None = None,
+    create: Callable[[Any, str, str], None] | None = None,
+    drop: Callable[[Any, str], None] | None = None,
+) -> None:
+    """Run the full gate against one disposable database and always clean it up.
+
+    Collaborators default to None and resolve to this module's functions at call
+    time, so tests substitute them by patching the module attributes.
+    """
+
+    run_command = run_command or _run_command
+    random_token = random_token or (lambda: secrets.token_hex(6))
+    connect = connect or connect_admin
+    create = create or create_database
+    drop = drop or drop_database
+
+    try:
+        raw_admin_url = environ[ADMIN_URL_VARIABLE]
+    except KeyError as exc:
+        raise PostgresGateError(f"{ADMIN_URL_VARIABLE} is required") from exc
+    try:
+        admin = PostgresEndpoint.parse(raw_admin_url)
+    except PostgresAdminError as exc:
+        raise PostgresGateError(str(exc)) from exc
+
+    token = random_token()
+    if SAFE_TOKEN.fullmatch(token) is None:
+        raise PostgresGateError("generated database token is unsafe")
+    database = f"{DATABASE_PREFIX}{token}"
+
+    target_url = admin.url.set(database=database).render_as_string(hide_password=False)
+    child_env = dict(environ)
+    child_env.update(
+        RQC_DATABASE_URL=target_url,
+        RQC_MIGRATION_DATABASE_URL=target_url,
+        RQC_CONTENT_DATABASE_URL=target_url,
+    )
+
+    primary_error: Exception | None = None
+    created = False
+    try:
+        with connect(admin) as connection:
+            require_createdb(connection, admin.url.username)
+            print(f"postgres gate: creating disposable database {database}")
+            create(connection, database, admin.url.username or "postgres")
+            created = True
+        with tempfile.TemporaryDirectory(prefix="rqc-pg-gate-") as temporary:
+            for command in GATE_COMMANDS:
+                print(f"postgres gate: {' '.join(command)}")
+                run_command(command, child_env)
+            report = Path(temporary) / "pytest.xml"
+            print("postgres gate: pytest -m pg")
+            run_command(("pytest", "-q", "-m", "pg", f"--junitxml={report}"), child_env)
+            assert_executed_without_skips(report)
+    except Exception as exc:  # noqa: BLE001 - every failure must still reach cleanup
+        primary_error = exc
+
+    try:
+        with connect(admin) as connection:
+            if created:
+                print(f"postgres gate: dropping disposable database {database}")
+            drop(connection, database)
+    except Exception as cleanup_exc:  # noqa: BLE001 - a leaked database must fail loudly
+        raise PostgresGateError("temporary PostgreSQL database cleanup failed") from cleanup_exc
+
+    if primary_error is not None:
+        raise PostgresGateError("PostgreSQL gate failed") from primary_error
+    print(f"postgres gate: OK ({database} removed)")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    if argv:
+        print("postgres_gate takes no arguments", file=sys.stderr)
+        return 2
+    try:
+        run_gate(os.environ)
+    except PostgresGateError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+
