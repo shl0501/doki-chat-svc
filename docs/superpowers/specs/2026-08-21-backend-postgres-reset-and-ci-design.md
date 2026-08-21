@@ -52,6 +52,12 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
   chat-api chat-worker chat-generation-worker
 ```
 
+Before reset, `RQC_CHAT_IMAGE` must identify an image built from the current
+checkout. For the default local tag, run
+`docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .`.
+Resetting the volume while reusing an older image would recreate that older
+image's migration head and repeat the schema/content mismatch.
+
 The existing Compose dependency chain runs the singleton migration and content
 jobs before the API and workers. No confirmation prompt or custom reset program
 is added for local development. The command deletes every volume owned by this
