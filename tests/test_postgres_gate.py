@@ -119,6 +119,24 @@ def test_gate_creates_unique_database_and_never_uses_caller_application_url(
     )
 
 
+def test_gate_child_dsns_use_the_psycopg_driver_even_for_a_bare_admin_url(
+    fake_gate: _FakeGate,
+) -> None:
+    """A bare postgresql:// admin URL must not hand children the default DBAPI."""
+
+    env = {"RQC_PG_TEST_ADMIN_URL": "postgresql://admin:secret@db:5432/postgres"}
+    run_gate(env, run_command=fake_gate.run, random_token=lambda: "abc123")
+
+    assert fake_gate.commands
+    for _command, child_env in fake_gate.commands:
+        for variable in (
+            "RQC_DATABASE_URL",
+            "RQC_MIGRATION_DATABASE_URL",
+            "RQC_CONTENT_DATABASE_URL",
+        ):
+            assert child_env[variable].startswith("postgresql+psycopg://")
+
+
 def test_gate_runs_migration_content_and_marked_pytest_commands(fake_gate: _FakeGate) -> None:
     run_gate(fake_gate.env, run_command=fake_gate.run, random_token=lambda: "ordered")
 

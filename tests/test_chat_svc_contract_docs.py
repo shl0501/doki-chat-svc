@@ -187,7 +187,10 @@ def test_deploy_docs_keep_both_gates_mandatory_without_a_known_failure_exception
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
     assert "scripts/gate_all.sh" in deploy
     assert "알려진" in deploy and "release blocker" in deploy
-    assert "예외" not in deploy or "예외는 없다" in deploy
+    assert "예외는 없다" in deploy
+    # Every other use of 예외 would be a carve-out, so the only allowed occurrences
+    # are the ones inside the exact no-exception sentence.
+    assert deploy.count("예외") == deploy.count("예외는 없다")
 
 
 def test_deploy_docs_require_a_disposable_admin_dsn_for_the_postgres_gate() -> None:
@@ -195,6 +198,25 @@ def test_deploy_docs_require_a_disposable_admin_dsn_for_the_postgres_gate() -> N
     assert "RQC_PG_TEST_ADMIN_URL" in deploy
     assert "일회용" in deploy
     assert "운영 DSN을 쓰지 않는다" in deploy
+
+
+def test_canary_reset_docs_require_all_six_inputs_and_owner_parity() -> None:
+    """The reset bootstraps with least-privilege roles, so four variables are not enough."""
+
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    for variable in (
+        "RQC_DEPLOY_ENV",
+        "RQC_CANARY_ADMIN_DATABASE_URL",
+        "RQC_DATABASE_URL",
+        "RQC_MIGRATION_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
+        "RQC_CANARY_DATABASE_OWNER",
+    ):
+        assert variable in deploy
+    assert "네 변수" not in deploy
+    assert "여섯 변수" in deploy
+    # The migration role must equal the recreated owner, or post-drop DDL fails.
+    assert "RQC_MIGRATION_DATABASE_URL의 username" in deploy
 
 
 def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:

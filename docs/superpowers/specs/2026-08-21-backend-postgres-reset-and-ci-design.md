@@ -76,6 +76,8 @@ Required inputs are:
 - `RQC_CANARY_ADMIN_DATABASE_URL`, connected to a maintenance database such as
   `postgres`
 - `RQC_DATABASE_URL`, naming the disposable chat database
+- `RQC_MIGRATION_DATABASE_URL`, the migration role for the same database
+- `RQC_CONTENT_DATABASE_URL`, the content publish role for the same database
 - `RQC_CANARY_DATABASE_OWNER`, the owner for the recreated database
 - `--confirm-destructive-reset <database-name>`, whose value must exactly match
   the target DSN database name
@@ -86,7 +88,12 @@ The reset program performs these steps in order:
 2. Parse both DSNs without logging credentials.
 3. Require the confirmation value to equal the target database name.
 4. Reject `postgres`, `template0`, `template1`, and an empty database name.
-5. Require admin and target DSNs to identify the same host and port.
+5. Require the admin, runtime, migration, and content DSNs to identify the same
+   host and port, require runtime/migration/content to name the exact same
+   database, and require the migration DSN username to equal
+   `RQC_CANARY_DATABASE_OWNER`. The recreated database is owned by that role, so
+   proving the equality before any connection prevents a post-DROP DDL failure.
+   There is no fallback to the runtime credential.
 6. Check `pg_stat_activity` and refuse reset while non-admin sessions remain on
    the target database. The operator must stop API and worker traffic first.
 7. Drop and recreate the target database with

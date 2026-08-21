@@ -50,9 +50,15 @@ image digest를 쓴다.
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
    `0013_binary_chapter_outcome`인지 확인한다. 불일치하면 리셋하지 않는다.
-3. 네 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
+3. 여섯 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
-   `RQC_DATABASE_URL`(대상), `RQC_CANARY_DATABASE_OWNER`.
+   `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
+   `RQC_CONTENT_DATABASE_URL`(content publish 역할), `RQC_CANARY_DATABASE_OWNER`.
+   runtime·migration·content DSN은 **같은 host/port의 같은 대상 DB**를 가리켜야 하고,
+   admin DSN만 별도 유지보수 DB를 쓴다. 또한 `RQC_MIGRATION_DATABASE_URL의 username`이
+   `RQC_CANARY_DATABASE_OWNER`와 **정확히 같아야** 한다. 재생성된 DB의 owner가 곧 DDL을
+   수행할 역할이기 때문이며, 다르면 연결 전에 거부한다(파괴적 DROP 이후 migrate가
+   권한 부족으로 실패하는 것을 구조적으로 막는다). runtime 자격증명으로의 fallback은 없다.
 4. 대상 DB 이름을 확인 인자로 명시해 실행한다.
 
    ```bash

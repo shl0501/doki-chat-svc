@@ -21,7 +21,9 @@ BASE_ENV = {
     "RQC_DEPLOY_ENV": "canary",
     "RQC_CANARY_ADMIN_DATABASE_URL": "postgresql://admin:secret@db:5432/postgres",
     "RQC_DATABASE_URL": "postgresql+psycopg://runtime:secret@db:5432/chat_canary",
-    "RQC_CANARY_DATABASE_OWNER": "runtime",
+    "RQC_MIGRATION_DATABASE_URL": "postgresql+psycopg://migrator:secret@db:5432/chat_canary",
+    "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://publisher:secret@db:5432/chat_canary",
+    "RQC_CANARY_DATABASE_OWNER": "migrator",
 }
 
 
@@ -58,7 +60,13 @@ def test_settings_reject_system_database(database: str) -> None:
 
 @pytest.mark.parametrize(
     "missing",
-    ["RQC_CANARY_ADMIN_DATABASE_URL", "RQC_DATABASE_URL", "RQC_CANARY_DATABASE_OWNER"],
+    [
+        "RQC_CANARY_ADMIN_DATABASE_URL",
+        "RQC_DATABASE_URL",
+        "RQC_MIGRATION_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
+        "RQC_CANARY_DATABASE_OWNER",
+    ],
 )
 def test_settings_reject_missing_configuration_without_leaking_values(missing: str) -> None:
     env = dict(BASE_ENV)
@@ -66,6 +74,54 @@ def test_settings_reject_missing_configuration_without_leaking_values(missing: s
     with pytest.raises(CanaryResetError) as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
     assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "variable",
+    ["RQC_MIGRATION_DATABASE_URL", "RQC_CONTENT_DATABASE_URL"],
+)
+def test_settings_reject_bootstrap_endpoints_on_another_server(variable: str) -> None:
+    """A bootstrap DSN pointing elsewhere would migrate a database the reset never made."""
+
+    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@other:5432/chat_canary"})
+    with pytest.raises(CanaryResetError, match="same PostgreSQL server") as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+    assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "variable",
+    ["RQC_MIGRATION_DATABASE_URL", "RQC_CONTENT_DATABASE_URL"],
+)
+def test_settings_reject_bootstrap_endpoints_naming_another_database(variable: str) -> None:
+    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@db:5432/chat_other"})
+    with pytest.raises(CanaryResetError, match="same database") as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+    assert "secret" not in str(excinfo.value)
+
+
+def test_settings_require_the_migration_username_to_be_the_recreated_owner() -> None:
+    """The migration role must own the recreated database or post-drop DDL fails."""
+
+    env = dict(BASE_ENV, RQC_CANARY_DATABASE_OWNER="someone_else")
+    with pytest.raises(CanaryResetError, match="RQC_CANARY_DATABASE_OWNER") as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+    assert "secret" not in str(excinfo.value)
+
+
+def test_settings_reject_a_migration_endpoint_without_a_username() -> None:
+    env = dict(BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://db:5432/chat_canary")
+    with pytest.raises(CanaryResetError):
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+
+def test_settings_expose_validated_migration_and_content_endpoints() -> None:
+    settings = CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+
+    assert settings.migration.url.username == "migrator"
+    assert settings.content.url.username == "publisher"
+    assert settings.migration.database == settings.target.database
+    assert settings.content.database == settings.target.database
 
 
 def test_settings_reject_blank_owner() -> None:
@@ -111,7 +167,8 @@ def test_settings_validate_same_server_before_any_connection(monkeypatch) -> Non
     )
     CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
 
-    assert calls == ["require_same_server"]
+    # Admin, runtime, migration, and content must all be proven co-located first.
+    assert set(calls) == {"require_same_server"} and len(calls) >= 3
 
 
 @pytest.fixture()
@@ -128,6 +185,7 @@ class _FakeDependencies:
         self.sessions_count = 0
         self.fail_at: str | None = None
         self.closed = False
+        self.invariant_urls: list[str] = []
 
     def _record(self, operation: str) -> None:
         self.operations.append(operation)
@@ -162,6 +220,7 @@ class _FakeDependencies:
         self._record(stage)
 
     def verify_invariants(self, target_url: str) -> None:
+        self.invariant_urls.append(target_url)
         self._record("invariants")
 
     def kwargs(self) -> dict[str, Any]:
@@ -203,6 +262,28 @@ def test_reset_runs_destructive_and_bootstrap_steps_in_order(settings, fake_depe
         assert env["RQC_DATABASE_URL"].endswith("/chat_canary")
         assert env["RQC_MIGRATION_DATABASE_URL"].endswith("/chat_canary")
         assert env["RQC_CONTENT_DATABASE_URL"].endswith("/chat_canary")
+
+
+def test_reset_gives_each_child_role_its_own_credential(settings, fake_dependencies) -> None:
+    """Bootstrapping must not silently downgrade migration/content to the runtime role."""
+
+    reset_canary(settings, **fake_dependencies.kwargs())
+
+    assert fake_dependencies.commands
+    for _command, env in fake_dependencies.commands:
+        assert "//runtime:" in env["RQC_DATABASE_URL"]
+        assert "//migrator:" in env["RQC_MIGRATION_DATABASE_URL"]
+        assert "//publisher:" in env["RQC_CONTENT_DATABASE_URL"]
+
+
+def test_reset_checks_invariants_through_the_runtime_endpoint(settings, fake_dependencies) -> None:
+    """Invariants describe what the application role can actually see."""
+
+    reset_canary(settings, **fake_dependencies.kwargs())
+
+    assert len(fake_dependencies.invariant_urls) == 1
+    assert "//runtime:" in fake_dependencies.invariant_urls[0]
+    assert fake_dependencies.invariant_urls[0].endswith("/chat_canary")
 
 
 def test_reset_closes_the_admin_connection_before_running_commands(

@@ -46,6 +46,8 @@ class CanaryResetSettings:
 
     admin: PostgresEndpoint
     target: PostgresEndpoint
+    migration: PostgresEndpoint
+    content: PostgresEndpoint
     owner: str
 
     @classmethod
@@ -55,6 +57,8 @@ class CanaryResetSettings:
         try:
             admin = PostgresEndpoint.parse(environ["RQC_CANARY_ADMIN_DATABASE_URL"])
             target = PostgresEndpoint.parse(environ["RQC_DATABASE_URL"])
+            migration = PostgresEndpoint.parse(environ["RQC_MIGRATION_DATABASE_URL"])
+            content = PostgresEndpoint.parse(environ["RQC_CONTENT_DATABASE_URL"])
             owner = environ["RQC_CANARY_DATABASE_OWNER"].strip()
         except (KeyError, PostgresAdminError) as exc:
             raise CanaryResetError("canary reset database configuration is invalid") from exc
@@ -65,14 +69,26 @@ class CanaryResetSettings:
         if confirm_database != target.database:
             raise CanaryResetError("confirmation database name does not match target")
         try:
-            require_same_server(admin, target)
+            for endpoint in (target, migration, content):
+                require_same_server(admin, endpoint)
         except PostgresAdminError as exc:
             raise CanaryResetError(str(exc)) from exc
         if admin.database == target.database:
             raise CanaryResetError(
                 "admin must connect to a separate maintenance database such as postgres"
             )
-        return cls(admin=admin, target=target, owner=owner)
+        if {migration.database, content.database} != {target.database}:
+            raise CanaryResetError(
+                "runtime, migration, and content DSNs must name the same database"
+            )
+        # The recreated database is owned by RQC_CANARY_DATABASE_OWNER, so migrations
+        # can only perform DDL if the migration role is exactly that owner. Falling
+        # back to the runtime DML credential would fail after the destructive DROP.
+        if migration.url.username != owner:
+            raise CanaryResetError(
+                "RQC_MIGRATION_DATABASE_URL username must equal RQC_CANARY_DATABASE_OWNER"
+            )
+        return cls(admin=admin, target=target, migration=migration, content=content, owner=owner)
 
 
 def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
@@ -137,12 +153,15 @@ def reset_canary(
         env = dict(os.environ)
         env.update(
             RQC_DATABASE_URL=target_url,
-            RQC_MIGRATION_DATABASE_URL=target_url,
-            RQC_CONTENT_DATABASE_URL=target_url,
+            RQC_MIGRATION_DATABASE_URL=settings.migration.url.render_as_string(
+                hide_password=False
+            ),
+            RQC_CONTENT_DATABASE_URL=settings.content.url.render_as_string(hide_password=False),
         )
         run_command(MIGRATE_COMMAND, env)
         run_command(PUBLISH_COMMAND, env)
         run_command(VERIFY_COMMAND, env)
+        # Invariants describe what the application role can see, so they use runtime.
         verify_invariants(target_url)
     except CanaryResetError:
         raise

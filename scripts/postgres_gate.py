@@ -164,7 +164,11 @@ def run_gate(
         raise PostgresGateError("generated database token is unsafe")
     database = f"{DATABASE_PREFIX}{token}"
 
-    target_url = admin.url.set(database=database).render_as_string(hide_password=False)
+    # Children resolve their engines through SQLAlchemy, so a bare postgresql:// admin
+    # URL must be normalized or they would fall back to the default DBAPI.
+    target_url = admin.url.set(
+        drivername="postgresql+psycopg", database=database
+    ).render_as_string(hide_password=False)
     child_env = dict(environ)
     child_env.update(
         RQC_DATABASE_URL=target_url,
