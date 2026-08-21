@@ -96,9 +96,20 @@ pointer 전환을 시도할 수 있기 때문이다.
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** generation-worker의
 claim 질의가 `generation_jobs.tts_client_id`를 RETURNING 한다
 (`adapters/storage/postgres/repository.py`의 `_CLAIM_GENERATION_SQL`). 마이그레이션이 안 된 DB에
-새 worker를 붙이면 모든 claim이 실패한다. 반대 방향(구 image + 새 DB)은 안전하다 — 컬럼은
-nullable additive라 구 질의가 그대로 돈다. 즉 이 릴리스는 roll-forward 전용이며,
-image rollback은 되지만 schema rollback은 필요 없다.
+새 worker를 붙이면 모든 claim이 실패한다.
+
+**`0013_binary_chapter_outcome`에서는 반대 방향이 안전하지 않다.** `0011`의 additive 컬럼
+추가와 달리 `0013`은 `runtime.settlements`를 이름 바꾸고 좁힌다 — `hold_reason` →
+`failure_reason`, 체크 제약 `outcome IN ('PASS','FAIL')`. `0013` 이전 image는 아직
+`hold_reason`과 `HOLD` 결과를 쓰므로 `0013` 스키마에 붙이면 없는 컬럼을 읽고 제약이 거부하는
+값을 쓴다. 즉 **구 image + `0013` DB 조합은 호환되지 않는다.**
+
+따라서 이 릴리스의 rollback은 image만 되돌리는 것이 아니라 **옛 릴리스 전체**를 되돌리는
+것이다 — 그 시점 image digest와 같은 content tree(`data/`), 그리고 `0012` 시점 backup을
+함께 복원한다. migration downgrade는 rollback 수단이 아니다(`0013`의 downgrade도 빈
+`runtime.settlements`를 요구하며 운영 데이터를 되돌리지 못한다). 자세한 것은
+[deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)과
+[backup/restore runbook](../runbooks/chat-db-backup-restore.md)이다.
 
 ## 로컬 실행
 
@@ -170,7 +181,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 ### production (리셋 금지)
 
-production에서 리셋 명령은 **자동으로 거부**된다 — `RQC_DEPLOY_ENV`가 `canary`가
+**production에서 리셋은 자동으로 거부된다** — `RQC_DEPLOY_ENV`가 정확히 `canary`가
 아니면 연결을 열기도 전에 실패한다. 이 가드를 우회하지 않는다. production은 평소의
 추가(additive) 배포만 한다.
 

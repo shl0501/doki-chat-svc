@@ -141,6 +141,11 @@ CURRENT_OPERATIONAL_DOCS = (
     REPO / "docs/runbooks/chat-db-backup-restore.md",
 )
 
+# The refusal is a single operator-visible sentence, not three words that happen to
+# co-occur once every operational doc is concatenated. Both docs that describe running
+# a reset must carry it verbatim.
+PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
+
 
 def test_operational_docs_identify_binary_outcome_migration_head() -> None:
     for path in CURRENT_OPERATIONAL_DOCS[:3]:
@@ -160,7 +165,53 @@ def test_operational_docs_separate_local_canary_and_production_reset() -> None:
     assert "자동" in combined and "거부" in combined
 
 
+def test_reset_docs_state_production_refusal_as_one_exact_sentence() -> None:
+    """Scope the refusal to the docs that actually describe running a reset."""
+
+    docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    for text in (docker, deploy):
+        assert PRODUCTION_REFUSAL in text
+        assert "RQC_DEPLOY_ENV" in text
+
+
 def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
     assert "scripts/gate_postgres.sh" in deploy
     assert "relationship-quest-content verify" in deploy
+
+
+def test_deploy_docs_keep_both_gates_mandatory_without_a_known_failure_exception() -> None:
+    """A red gate is a release blocker even when the failure is old and understood."""
+
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    assert "scripts/gate_all.sh" in deploy
+    assert "알려진" in deploy and "release blocker" in deploy
+    assert "예외" not in deploy or "예외는 없다" in deploy
+
+
+def test_deploy_docs_require_a_disposable_admin_dsn_for_the_postgres_gate() -> None:
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    assert "RQC_PG_TEST_ADMIN_URL" in deploy
+    assert "일회용" in deploy
+    assert "운영 DSN을 쓰지 않는다" in deploy
+
+
+def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:
+    """0011's additive 'old image + new DB is safe' story is false at 0013."""
+
+    docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
+    assert "nullable additive라 구 질의가 그대로 돈다" not in docker
+    assert "image rollback은 되지만 schema rollback은 필요 없다" not in docker
+    assert "0013_binary_chapter_outcome" in docker
+    assert "0012" in docker
+    assert "downgrade" in docker
+
+
+def test_canary_reset_docs_pin_the_host_checkout_to_the_deploy_image() -> None:
+    """The reset runs alembic/publish from the host tree, so it must match the image."""
+
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    assert "체크아웃" in deploy
+    assert "digest" in deploy
+    assert "data/" in deploy

@@ -10,7 +10,20 @@ image digest를 쓴다.
 1. backend test, PG contract, image build, Compose smoke, restore smoke가 모두 green인지 확인한다.
    게이트는 두 개 다 돌린다 — `scripts/gate_all.sh`(빠른 서빙·평가 레인)와
    `scripts/gate_postgres.sh`(실 PostgreSQL 계약. skip이 하나라도 있으면 실패로 본다).
-   둘 중 하나라도 red면 배포하지 않는다.
+   둘 다 green이어야 한다. **예외는 없다** — 어떤 red도, 이미 **알려진** 실패나 오래된
+   stale expectation이라도 `P0 release blocker`이며 배포 전에 해소한다. "알던 것"이라는
+   이유로 통과 처리하거나 필터링·skip하지 않는다. 둘 중 하나라도 red면 배포하지 않는다.
+
+   `scripts/gate_postgres.sh`는 `RQC_PG_TEST_ADMIN_URL`이 **필수**다. 게이트가 그 DSN으로
+   접속해 일회용 테스트 데이터베이스를 만들고 migrate/publish/verify와 `pg` 스위트를 돌린
+   뒤 그 데이터베이스를 지운다. 값은 **일회용** 테스트 PostgreSQL의 admin DSN이어야 하며,
+   대상은 별도 유지보수 DB(예 `postgres`)다. **운영 DSN을 쓰지 않는다** — canary나
+   production DSN도 넣지 않는다. 게이트는 데이터베이스를 만들고 지운다.
+
+   ```bash
+   RQC_PG_TEST_ADMIN_URL='postgresql+psycopg://<user>:<password>@<disposable-host>:<port>/postgres' \
+     scripts/gate_postgres.sh
+   ```
 2. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. API / assessment-worker /
    generation-worker / migrate / content job 모두 같은 digest다.
 3. managed PostgreSQL PITR 상태와 최근 복구 성공 시각을 확인하고 migration 직전 manual recovery
@@ -30,10 +43,17 @@ image digest를 쓴다.
 
 1. Platform→chat traffic을 멈추고 **assessment-worker와 generation-worker를 모두 정지**한다.
    대상 DB에 client session이 남아 있으면 리셋이 거부된다.
-2. 네 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
+2. 리셋을 실행할 **호스트 체크아웃이 배포 image와 정확히 같은 revision**인지 확인한다.
+   이 스크립트는 컨테이너가 아니라 호스트 트리에서 `alembic upgrade head`와
+   `relationship-quest-content publish && verify`를 돌리므로, 체크아웃이 앞서거나 뒤처지면
+   canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
+   digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
+   tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
+   `0013_binary_chapter_outcome`인지 확인한다. 불일치하면 리셋하지 않는다.
+3. 네 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(대상), `RQC_CANARY_DATABASE_OWNER`.
-3. 대상 DB 이름을 확인 인자로 명시해 실행한다.
+4. 대상 DB 이름을 확인 인자로 명시해 실행한다.
 
    ```bash
    uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABASE_NAME"
@@ -43,9 +63,9 @@ image digest를 쓴다.
    `relationship-quest-content verify` 순으로 돌고, alembic head가
    `0013_binary_chapter_outcome`인지, `runtime.settlements`가 비었는지, ACTIVE quest
    pointer가 있는지 검증한다. 어느 단계든 실패하면 traffic을 멈춘 채로 둔다.
-4. API와 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래 일반 배포 절차로 간다.
+5. API와 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래 일반 배포 절차로 간다.
 
-**production에서는 이 명령이 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 `canary`가
+**production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가
 아니면 실패). 가드를 우회하지 않는다. production은 아래 추가 배포만 한다.
 
 ## 순서 (일반 추가 배포)
@@ -83,6 +103,12 @@ migration은 구 image가 완전히 제거되고 rollback window가 끝난 별�
 `0013` 이전(`0012`) backup은 **그 시점 image와 content tree로만** 복원한다. 옛 3값
 `settlements` 스키마이므로 `0013` 애플리케이션에 붙이지 않는다. 즉 이 릴리스에서
 `0012` backup은 구 릴리스 전체로 돌아가는 선택지이지 현재 앱의 복구 경로가 아니다.
+
+반대 방향도 안전하지 않다. `0013`은 additive가 아니라 `runtime.settlements`를 이름 바꾸고
+좁히는 리비전이므로 `0013` 이전 image를 `0013` DB에 붙일 수 없다(없는 `hold_reason`을 읽고
+`HOLD`가 체크 제약에 걸린다). `0013`에서 되돌린다면 image만이 아니라 **옛 릴리스 전체**를
+되돌린다 — 그 시점 image digest, 같은 `data/` content tree, 그리고 `0012` backup을 함께
+복원한다. migration downgrade는 이 경로에서도 rollback 수단이 아니다.
 
 DB 쓰기 자체가 잘못된 경우 traffic/worker를 멈추고 DBA와 복구 시점을 정한 뒤
 [chat DB backup/restore](chat-db-backup-restore.md)를 따른다. PITR은 chat DB만 복구하므로 Platform DB와
