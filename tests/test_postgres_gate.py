@@ -9,6 +9,7 @@ import pytest
 
 from scripts.postgres_gate import (
     GATE_COMMANDS,
+    PostgresGateCleanupError,
     PostgresGateError,
     assert_executed_without_skips,
     require_createdb,
@@ -63,6 +64,7 @@ class _FakeGate:
         self.connection = _FakeConnection()
         self.created: list[tuple[str, str]] = []
         self.dropped: list[str] = []
+        self.drop_attempts: list[str] = []
         self.commands: list[tuple[tuple[str, ...], dict[str, str]]] = []
         self.fail_command: tuple[str, ...] | None = None
         self.fail_drop = False
@@ -74,6 +76,7 @@ class _FakeGate:
         self.created.append((database, owner))
 
     def drop(self, _connection: Any, database: str) -> None:
+        self.drop_attempts.append(database)
         if self.fail_drop:
             raise RuntimeError("drop failed")
         self.dropped.append(database)
@@ -228,4 +231,71 @@ def test_junit_report_rejects_a_root_without_any_suite(tmp_path: Path) -> None:
     report = tmp_path / "pytest.xml"
     report.write_text("<testsuites/>")
     with pytest.raises(PostgresGateError):
+        assert_executed_without_skips(report)
+
+
+def test_cleanup_failure_preserves_the_original_body_failure(fake_gate: _FakeGate) -> None:
+    """Both failures must survive: the body failure is the more useful diagnosis."""
+
+    fake_gate.fail_command = ("alembic", "upgrade", "head")
+    fake_gate.fail_drop = True
+    with pytest.raises(PostgresGateCleanupError) as failure:
+        run_gate(fake_gate.env, run_command=fake_gate.run, random_token=lambda: "both")
+
+    error = failure.value
+    assert "cleanup" in str(error)
+    assert "rqc_test_both" in str(error)
+    assert "the gate body had already failed" in str(error)
+    # The cleanup failure is the direct cause, and the body failure is still reachable.
+    assert isinstance(error.__cause__, RuntimeError)
+    assert str(error.__cause__) == "drop failed"
+    assert isinstance(error.primary_error, RuntimeError)
+    assert str(error.primary_error) == "child command failed"
+
+
+def test_cleanup_failure_after_a_passing_body_has_no_primary_error(fake_gate: _FakeGate) -> None:
+    fake_gate.fail_drop = True
+    with pytest.raises(PostgresGateCleanupError) as failure:
+        run_gate(fake_gate.env, run_command=fake_gate.run, random_token=lambda: "onlydrop")
+
+    assert failure.value.primary_error is None
+    assert "the gate body had already failed" not in str(failure.value)
+
+
+def test_preflight_rejection_creates_and_drops_nothing(fake_gate: _FakeGate) -> None:
+    """A database that was never created must never be dropped."""
+
+    fake_gate.connection.row = (False,)
+    with pytest.raises(PostgresGateError):
+        run_gate(fake_gate.env, run_command=fake_gate.run, random_token=lambda: "nocreate")
+
+    assert fake_gate.created == []
+    assert fake_gate.drop_attempts == []
+    assert fake_gate.dropped == []
+    assert fake_gate.commands == []
+
+
+def test_an_unsafe_token_never_reaches_a_drop(fake_gate: _FakeGate) -> None:
+    with pytest.raises(PostgresGateError, match="token"):
+        run_gate(fake_gate.env, run_command=fake_gate.run, random_token=lambda: "BAD-TOKEN")
+    assert fake_gate.drop_attempts == []
+
+
+def test_keyboard_interrupt_still_drops_the_database(fake_gate: _FakeGate) -> None:
+    """Cleanup on every exit outranks the brief's narrower Exception handling."""
+
+    def interrupt(command: tuple[str, ...], env: dict[str, str]) -> None:
+        fake_gate.commands.append((tuple(command), dict(env)))
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_gate(fake_gate.env, run_command=interrupt, random_token=lambda: "interrupted")
+
+    assert fake_gate.dropped == ["rqc_test_interrupted"]
+
+
+def test_junit_report_rejects_recorded_failures_and_errors(tmp_path: Path) -> None:
+    report = tmp_path / "pytest.xml"
+    report.write_text('<testsuites tests="9" failures="2" errors="1" skipped="0"/>')
+    with pytest.raises(PostgresGateError, match="failure"):
         assert_executed_without_skips(report)

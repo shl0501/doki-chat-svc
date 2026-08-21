@@ -48,7 +48,12 @@ CASES: tuple[tuple[str, str], ...] = (
     ("chapter_definition", "first-date-musical-v5"),
     ("chapter_asset", "first-date-musical-context-v1"),
     ("activity", "musical-v1"),
-    ("split_prompt_bundle", "first-date-musical-r5-v2"),
+    # `sources`가 만드는 합성 트리(`tests/content_fixtures.COPIED_FILES`)에 실제로 들어 있는
+    # 번들이어야 한다. c9173f9가 그 트리를 `...r5-v5`로 옮겼으므로 이 pin도 따라간다 —
+    # 이 케이스의 목적은 "같은 revision이 file/pg 두 source에서 같게 나오는가"이지 특정
+    # 역사적 revision의 보존이 아니다. `...r5-v2`의 역사적 커버리지는 실 `data/` 트리를
+    # 직접 읽는 `tests/test_assessor_v3_prompt.py`가 계속 고정한다.
+    ("split_prompt_bundle", "first-date-musical-r5-v5"),
     ("model_config", "dialogue-gemini-3-6-flash-minimal-v1"),
     ("prompt_frame", "split-frame-r5-v1"),
 )

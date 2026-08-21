@@ -46,6 +46,19 @@ class PostgresGateError(RuntimeError):
     """The isolated PostgreSQL gate could not run or did not prove what it claims."""
 
 
+class PostgresGateCleanupError(PostgresGateError):
+    """Cleanup failed, so a disposable database may still exist.
+
+    When the gate body also failed, that original failure is the more useful
+    diagnosis, so it is preserved on ``primary_error`` and in this exception's
+    message rather than being discarded in favour of the cleanup failure.
+    """
+
+    def __init__(self, message: str, *, primary_error: BaseException | None = None) -> None:
+        super().__init__(message)
+        self.primary_error = primary_error
+
+
 def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
     subprocess.run(command, check=True, env=dict(env))
 
@@ -100,11 +113,19 @@ def assert_executed_without_skips(report: Path) -> None:
 
     total = sum(_counter(suite, "tests") for suite in suites)
     skipped = sum(_counter(suite, "skipped") for suite in suites)
+    failures = sum(_counter(suite, "failures") for suite in suites)
+    errors = sum(_counter(suite, "errors") for suite in suites)
     if total <= 0:
         raise PostgresGateError("PostgreSQL gate executed no tests")
     if skipped:
         raise PostgresGateError(
             f"PostgreSQL gate skipped {skipped} test(s); it proves nothing"
+        )
+    # The child pytest already fails the gate via a non-zero exit, so this is defence in
+    # depth: the report must not claim a passing lane that recorded failures.
+    if failures or errors:
+        raise PostgresGateError(
+            f"PostgreSQL gate recorded {failures} failure(s) and {errors} error(s)"
         )
 
 
@@ -151,7 +172,7 @@ def run_gate(
         RQC_CONTENT_DATABASE_URL=target_url,
     )
 
-    primary_error: Exception | None = None
+    primary_error: BaseException | None = None
     created = False
     try:
         with connect(admin) as connection:
@@ -167,18 +188,29 @@ def run_gate(
             print("postgres gate: pytest -m pg")
             run_command(("pytest", "-q", "-m", "pg", f"--junitxml={report}"), child_env)
             assert_executed_without_skips(report)
-    except Exception as exc:  # noqa: BLE001 - every failure must still reach cleanup
+    except BaseException as exc:  # noqa: BLE001 - Ctrl-C must still drop the database
         primary_error = exc
 
-    try:
-        with connect(admin) as connection:
-            if created:
+    # Only a database this call actually created may be dropped. Dropping
+    # unconditionally would let a preflight rejection issue a DROP against a name the
+    # gate never owned.
+    if created:
+        try:
+            with connect(admin) as connection:
                 print(f"postgres gate: dropping disposable database {database}")
-            drop(connection, database)
-    except Exception as cleanup_exc:  # noqa: BLE001 - a leaked database must fail loudly
-        raise PostgresGateError("temporary PostgreSQL database cleanup failed") from cleanup_exc
+                drop(connection, database)
+        except Exception as cleanup_exc:
+            message = f"temporary PostgreSQL database cleanup failed; {database} may remain"
+            if primary_error is not None:
+                message += " (the gate body had already failed)"
+            error = PostgresGateCleanupError(message, primary_error=primary_error)
+            # Chain cleanup onto the body failure so neither is lost: __cause__ is the
+            # cleanup failure, and the original body failure stays on primary_error.
+            raise error from cleanup_exc
 
     if primary_error is not None:
+        if isinstance(primary_error, KeyboardInterrupt | SystemExit):
+            raise primary_error
         raise PostgresGateError("PostgreSQL gate failed") from primary_error
     print(f"postgres gate: OK ({database} removed)")
 
@@ -197,4 +229,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
-
