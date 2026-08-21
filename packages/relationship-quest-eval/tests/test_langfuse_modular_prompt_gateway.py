@@ -336,8 +336,7 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         part.get("content", "") for part in assessor_definition.prompt
     )
     assert "FLIRTATIOUS_TENSION" in assessor_text
-    # Published bundles pin the assessor version name; v3 changes the body, not the pin.
-    assert assessor_definition.prompt_version.endswith(("-r5-v1", "-r5-v2"))
+    assert assessor_definition.prompt_version.endswith("-r5-v3")
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)
