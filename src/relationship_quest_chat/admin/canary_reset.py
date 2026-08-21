@@ -35,6 +35,10 @@ PUBLIC_SCHEMA = "public"
 ALEMBIC_VERSION_TABLE = "alembic_version"
 DML = "SELECT, INSERT, UPDATE, DELETE"
 
+# Application schemas the privilege stage covers. `test_every_application_schema_has_
+# grant_coverage` fails if a new mapped schema appears without a matching grant.
+GRANTED_SCHEMAS = (RUNTIME_SCHEMA, CONTENT_SCHEMA)
+
 CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
 
@@ -84,6 +88,16 @@ class CanaryResetSettings:
             raise CanaryResetError(
                 "admin must connect to a separate maintenance database such as postgres"
             )
+        # Grants are composed from these usernames, so each must be present before any
+        # connection or mutation. The messages name the variable, never its value.
+        for variable, endpoint in (
+            ("RQC_DATABASE_URL", target),
+            ("RQC_MIGRATION_DATABASE_URL", migration),
+            ("RQC_CONTENT_DATABASE_URL", content),
+        ):
+            username = endpoint.url.username
+            if not username or not username.strip():
+                raise CanaryResetError(f"{variable} must include a PostgreSQL role")
         if {migration.database, content.database} != {target.database}:
             raise CanaryResetError(
                 "runtime, migration, and content DSNs must name the same database"
@@ -193,8 +207,11 @@ def _grant_privileges(
         runtime_role=settings.target.url.username or "",
         content_role=settings.content.url.username or "",
     )
+    # connect_admin is autocommit because DROP/CREATE DATABASE cannot run in a
+    # transaction, but grants can and must: a partially granted database looks
+    # bootstrapped while leaving a role unable to work.
     with connect_target(settings.migration) as connection:
-        with connection.cursor() as cursor:
+        with connection.transaction(), connection.cursor() as cursor:
             for statement in statements:
                 cursor.execute(statement)
 

@@ -49,7 +49,21 @@ def admin_endpoint() -> PostgresEndpoint:
     return PostgresEndpoint.parse(raw)
 
 
-def _drop_role(connection, role: str) -> None:
+def drop_generated_role(connection, role: str) -> None:
+    """Drop one generated role, tolerating a role that was never created.
+
+    `DROP OWNED BY` errors on a nonexistent role, so existence is checked first;
+    otherwise a partially created role set would abort cleanup for the roles that
+    do exist. Only names this module generated are ever passed here.
+    """
+
+    if not role.startswith(ROLE_PREFIX):
+        raise AssertionError(f"refusing to drop a role outside the generated set: {role}")
+    exists = connection.execute(
+        "SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)
+    ).fetchone()
+    if exists is None:
+        return
     # The role may own leftover objects if a previous stage failed, so surrender them
     # first. DROP OWNED BY only covers the current database, which is all that remains
     # once the disposable database itself has been dropped.
@@ -71,6 +85,7 @@ def separated_roles(admin_endpoint: PostgresEndpoint) -> Iterator[tuple[str, str
         f"{ROLE_PREFIX}run_{suffix}",
         f"{ROLE_PREFIX}con_{suffix}",
     )
+    created: list[str] = []
     try:
         with connect_admin(admin_endpoint) as connection:
             for role in roles:
@@ -79,11 +94,20 @@ def separated_roles(admin_endpoint: PostgresEndpoint) -> Iterator[tuple[str, str
                         sql.Identifier(role), sql.Literal(ROLE_PASSWORD)
                     )
                 )
+                created.append(role)
         yield roles
     finally:
+        # Every successfully created role is dropped even if one drop fails, so a
+        # partial CREATE or a mid-test error cannot strand a role on the server.
+        failures: list[Exception] = []
         with connect_admin(admin_endpoint) as connection:
-            for role in roles:
-                _drop_role(connection, role)
+            for role in created:
+                try:
+                    drop_generated_role(connection, role)
+                except Exception as exc:  # noqa: BLE001 - report after trying them all
+                    failures.append(exc)
+        if failures:
+            raise RuntimeError(f"failed to drop {len(failures)} disposable test role(s)")
 
 
 @pytest.fixture()

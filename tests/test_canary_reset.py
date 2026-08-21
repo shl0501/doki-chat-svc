@@ -110,8 +110,57 @@ def test_settings_require_the_migration_username_to_be_the_recreated_owner() -> 
 
 
 def test_settings_reject_a_migration_endpoint_without_a_username() -> None:
+    """A missing role is reported as such, before the owner-parity comparison."""
+
     env = dict(BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://db:5432/chat_canary")
+    with pytest.raises(
+        CanaryResetError, match="RQC_MIGRATION_DATABASE_URL must include a PostgreSQL role"
+    ):
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+
+def test_settings_still_report_owner_parity_when_the_username_is_present() -> None:
+    env = dict(
+        BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://other:secret@db:5432/chat_canary"
+    )
     with pytest.raises(CanaryResetError, match="RQC_MIGRATION_DATABASE_URL username"):
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+
+@pytest.mark.parametrize(
+    ("variable", "expected"),
+    [
+        ("RQC_DATABASE_URL", "RQC_DATABASE_URL"),
+        ("RQC_CONTENT_DATABASE_URL", "RQC_CONTENT_DATABASE_URL"),
+        ("RQC_MIGRATION_DATABASE_URL", "RQC_MIGRATION_DATABASE_URL"),
+    ],
+)
+def test_settings_require_a_username_on_every_child_endpoint(
+    variable: str, expected: str
+) -> None:
+    """Grants are composed from these usernames, so a missing one must fail early."""
+
+    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://:secret@db:5432/chat_canary"})
+    with pytest.raises(CanaryResetError, match=expected) as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+    assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "variable", ["RQC_DATABASE_URL", "RQC_CONTENT_DATABASE_URL", "RQC_MIGRATION_DATABASE_URL"]
+)
+def test_settings_reject_a_missing_username_before_opening_any_connection(
+    variable: str, monkeypatch
+) -> None:
+    import relationship_quest_chat.admin.canary_reset as module
+
+    monkeypatch.setattr(
+        module,
+        "connect_admin",
+        lambda endpoint: pytest.fail("username validation must not connect"),
+    )
+    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://db:5432/chat_canary"})
+    with pytest.raises(CanaryResetError):
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
 
 
