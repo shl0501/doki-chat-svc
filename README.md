@@ -35,7 +35,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0010_opening_dialogue` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0013_binary_chapter_outcome` |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
@@ -128,7 +128,7 @@ TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 �
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 다섯 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0010`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0013`. 손 DDL 없음 |
 | 그다음 `publish && verify` | git `data/` → pointer. 왕다경 v3 포함 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
@@ -272,7 +272,7 @@ URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 
 **이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
 
 ```bash
-docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
+docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
 docker compose -f compose.yaml -f compose.local.yaml up -d \
   chat-api chat-worker chat-generation-worker
 ./scripts/chat_compose_smoke.sh
@@ -280,6 +280,26 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 
 운영 compose는 `migrate` → `publish && verify` → API/워커 순이다. 이미지에 `data/`가
 들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
+
+### 로컬 DB 리셋 (파괴적)
+
+로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
+정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
+**먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에
+옛 이미지의 `alembic upgrade head`가 붙어 head가 `0013_binary_chapter_outcome`에
+닿지 않는다.
+
+```bash
+docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
+docker compose -f compose.yaml -f compose.local.yaml down -v
+docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
+curl --fail --silent http://127.0.0.1:8010/ready
+```
+
+canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 네 변수, 명시적 확인,
+API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. production에서는
+리셋이 **자동으로 거부**되고 평소의 migrate → publish → `/ready` 추가 배포만 한다.
+자세한 것은 [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md).
 
 ## 콘텐츠
 

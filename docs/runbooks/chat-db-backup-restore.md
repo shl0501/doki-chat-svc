@@ -20,6 +20,19 @@ pg_restore --dbname "$RQC_RESTORE_DATABASE_URL" --exit-on-error --no-owner --no-
 원본 DB 위에 restore하지 않는다. 새 임시 DB/instance에 복원한 후 검증하고 application DSN을
 명시적으로 전환한다.
 
+## `0012` backup의 위치
+
+`0013_binary_chapter_outcome` 이전(`0012_prompt_frame_kind`)에 뜬 backup은 옛 3값
+`runtime.settlements` 스키마(`hold_reason`, `outcome IN ('PASS','HOLD','FAIL')`)를
+담고 있다. 이것은 **구 릴리스로 통째로 되돌아갈 때 쓰는 선택적 아티팩트**이고,
+복원하려면 그 시점 image digest와 같은 content tree가 함께 있어야 한다.
+
+`0012` backup을 `0013` 애플리케이션에 붙이지 않는다. 현재 앱은
+`runtime.settlements.failure_reason`과 `outcome IN ('PASS','FAIL')`를 전제하고,
+`0013` migration은 비어 있지 않은 `runtime.settlements`에서 즉시 실패한다.
+따라서 `0012` backup은 현재 릴리스의 복구 경로가 아니다 — 현재 릴리스의 복구는
+`0013` 이후 recovery point로 하는 PITR이다.
+
 ## 복구 검증
 
 다음을 원본 backup 시점의 manifest와 비교한다.
@@ -49,4 +62,3 @@ content pin을 해석할 수 없을 수 있으므로 image digest와 DB recovery
 4. runtime/content/migration credential을 최소 권한으로 새 DB에 발급한다.
 5. 동일 image digest로 migration compatibility, content verify, `/ready`를 확인한다.
 6. canary traffic 후 전체 전환한다. 이전 DB는 보존 정책까지 read-only로 격리한다.
-

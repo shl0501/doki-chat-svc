@@ -1,6 +1,6 @@
 # chat-svc 스키마 — 왜 이렇게 짰는가
 
-현재 head는 Alembic `0010_opening_dialogue`다. 코드 정본은
+현재 head는 Alembic `0013_binary_chapter_outcome`이다. 코드 정본은
 `src/relationship_quest_chat/adapters/storage/postgres/schema.py`(runtime)와
 `content_schema.py`(content)다. 이 문서는 DDL 복사가 아니라 **왜 두 스키마로 나눴는지, 저작 JSON을 관계형으로
 안 쪼갰는지, 테이블이 왜 있는지, 컬럼이 왜 그 모양인지**를 설명한다. 관계형
@@ -371,14 +371,14 @@ NULL을 허용하는 이유: 오프닝/구 행/내부 경로. HTTP `POST /messag
 있다. PASS 전제(`CHARACTER_PREFERENCE_DISCLOSED:…`)의 권위다.
 
 목표 장부: 정산 때 `USER/PROPOSE` / `CHARACTER/ACCEPT_WITH_CONDITION` 같은
-완료 사건. 턴 단위 PK가 아니라 run 안 `seq`다. 제안 없는 15턴 HOLD는 이
+완료 사건. 턴 단위 PK가 아니라 run 안 `seq`다. 제안 없는 15턴 FAIL은 이
 테이블이 비어 있을 수 있다.
 
 ### `chapter_run_aggregate`
 
 현재 축의 읽기 스냅샷. GET /run이 ledger 전체를 접지 않게 한다.
 `meaningful_count`는 관측용이다. 정산 readiness는 ledger에서 positive를 다시
-센다. HOLD/FAIL에서 둘 숫자가 갈라질 수 있다 — 그래서 정산 입력으로 쓰지 않는다.
+센다. FAIL에서 둘 숫자가 갈라질 수 있다 — 그래서 정산 입력으로 쓰지 않는다.
 
 `recent_turn_reasons`는 novelty decay 창이다. “최근 5턴을 ledger에서 다시 접자”로
 두지 않는다. rules가 창 크기를 바꿔도 과거 run 재수화가 안전하다(편차 D4).
@@ -390,10 +390,17 @@ NULL을 허용하는 이유: 오프닝/구 행/내부 경로. HTTP `POST /messag
 종료는 일반 턴이 아니다. 제안 발화와 정산 결정을 분리한다.
 
 - `final_proposals` — 무엇으로 닫았는가(사용자 최종 문장, 라우터 근거)
-- `settlements` — 엔진이 무엇을 확정했는가(PASS/HOLD/FAIL, act, digest, 규칙 버전)
+- `settlements` — 엔진이 무엇을 확정했는가(`PASS`/`FAIL`, act, digest, 규칙 버전)
 
-15턴 무제안 HOLD는 **settlements만 있고 final_proposals가 없다**. “닫힘”과
+15턴 무제안 FAIL은 **settlements만 있고 final_proposals가 없다**. “닫힘”과
 “사용자가 신청함”을 한 테이블에 넣으면 그 경로를 NULL 더미로 표현하게 된다.
+
+결과는 두 값뿐이다. `0013_binary_chapter_outcome`이 체크 제약
+`ck_settlements_outcome`을 `outcome IN ('PASS','FAIL')`로 좁히고, 옛
+`runtime.settlements.hold_reason` 컬럼을 `runtime.settlements.failure_reason`으로
+이름만 바꾼다. `failure_reason`은 nullable이며 PASS 정산에서는 비어 있다. 이
+리비전은 값을 변환하지 않는다 — 옛 3값 행이 남아 있으면 부분 마이그레이션 대신
+즉시 실패하므로 빈 `runtime.settlements`에서만 적용된다.
 
 `axes_snapshot` + `decision_digest` + `rules_version` + `metrics_version` +
 전체 `payload`(D3): 나중에 규칙이 바뀌어도 “그때 왜 그 판정이었는지”를 재현한다.

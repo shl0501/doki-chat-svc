@@ -107,7 +107,7 @@ image rollback은 되지만 schema rollback은 필요 없다.
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 export RQC_PLATFORM_CHAT_NETWORK=relationship-quest-chat-local
-docker build -f docker/chat-svc.Dockerfile -t "$RQC_CHAT_IMAGE" .
+docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
 docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
 curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
@@ -122,6 +122,66 @@ curl --fail http://127.0.0.1:8010/ready
 ```
 
 두 smoke는 가짜 provider key만 사용하며 메시지 생성/finalize를 호출하지 않는다.
+
+## 데이터베이스 리셋
+
+리셋 절차는 환경마다 다르다. 세 가지는 서로 대체할 수 없다.
+
+### 로컬 리셋 (강제, 확인 없음)
+
+지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한 뒤 Compose를 `down -v`로 내리고
+다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
+정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
+빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 head가
+`0013_binary_chapter_outcome`에 닿지 않는다.
+
+```bash
+export RQC_CHAT_IMAGE=relationship-quest-chat:local
+docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
+docker compose -f compose.yaml -f compose.local.yaml down -v
+docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
+curl --fail --silent http://127.0.0.1:8010/ready
+```
+
+### canary 리셋 (가드됨)
+
+로컬 명령을 canary에 쓰지 않는다. canary는 외부 관리형 PostgreSQL이라 지울 Compose
+볼륨이 없고, 대신 데이터베이스를 drop/create한 뒤 migrate → publish → verify로 다시
+부트스트랩한다. 실행 전에 Platform→chat traffic과 **두 워커를 모두 정지**한다.
+대상 데이터베이스에 client session이 남아 있으면 리셋이 거부된다.
+
+네 변수가 모두 필요하다.
+
+- `RQC_DEPLOY_ENV=canary` — 정확히 이 값. 다른 값이면 즉시 거부
+- `RQC_CANARY_ADMIN_DATABASE_URL` — 같은 서버의 별도 유지보수 DB(예 `postgres`)
+- `RQC_DATABASE_URL` — drop/create 대상 canary DB
+- `RQC_CANARY_DATABASE_OWNER` — 새 DB의 owner role
+
+```bash
+export RQC_DEPLOY_ENV=canary
+uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABASE_NAME"
+```
+
+`--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
+같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
+없다. 리셋은 alembic head가 `0013_binary_chapter_outcome`이고,
+`runtime.settlements`가 비었고, ACTIVE quest pointer가 있다는 불변식을 스스로
+검증한다. 끝난 뒤 API/워커를 다시 올리고 `/ready`를 확인한다.
+
+### production (리셋 금지)
+
+production에서 리셋 명령은 **자동으로 거부**된다 — `RQC_DEPLOY_ENV`가 `canary`가
+아니면 연결을 열기도 전에 실패한다. 이 가드를 우회하지 않는다. production은 평소의
+추가(additive) 배포만 한다.
+
+```text
+chat-migrate (alembic upgrade head)
+  -> chat-content-publish (publish && verify)
+     -> chat-api / chat-worker / chat-generation-worker (/ready)
+```
+
+production 데이터를 되돌려야 하면 리셋이 아니라
+[chat DB backup/restore](../runbooks/chat-db-backup-restore.md)의 PITR 절차다.
 
 ## 용량 계산
 
@@ -151,4 +211,3 @@ API replica × RQC_PROVIDER_MAX_CONCURRENCY
 
 이며 provider quota보다 낮게 둔다. `RQC_WORKER_BATCH_SIZE`는 assessment-only다. worker lease는
 provider timeout보다 길어야 한다.
-

@@ -128,3 +128,39 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
     assert "not a URL" in md or "not fetchable" in md
     assert "audioUrl" not in outbound
     assert "pass-through" in platform or "그대로 전달" in platform
+
+
+# The operational story — current Alembic head and the three distinct reset
+# postures — must stay identical across README, schema docs, and the runbooks.
+CURRENT_OPERATIONAL_DOCS = (
+    REPO / "README.md",
+    REPO / "docs/deployment/chat-svc-schema.md",
+    REPO / "docs/deployment/chat-svc-schema.html",
+    REPO / "docs/deployment/chat-svc-docker.md",
+    REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
+    REPO / "docs/runbooks/chat-db-backup-restore.md",
+)
+
+
+def test_operational_docs_identify_binary_outcome_migration_head() -> None:
+    for path in CURRENT_OPERATIONAL_DOCS[:3]:
+        text = path.read_text(encoding="utf-8")
+        assert "0013_binary_chapter_outcome" in text
+        assert "head 0010" not in text
+        assert "0010_opening_dialogue`다" not in text
+
+
+def test_operational_docs_separate_local_canary_and_production_reset() -> None:
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in CURRENT_OPERATIONAL_DOCS)
+    assert "docker compose -f compose.yaml -f compose.local.yaml down -v" in combined
+    assert "scripts/chat_canary_reset.py" in combined
+    assert "--confirm-destructive-reset" in combined
+    assert "RQC_DEPLOY_ENV=canary" in combined
+    assert "production" in combined.lower()
+    assert "자동" in combined and "거부" in combined
+
+
+def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    assert "scripts/gate_postgres.sh" in deploy
+    assert "relationship-quest-content verify" in deploy
