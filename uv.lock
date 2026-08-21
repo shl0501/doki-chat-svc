@@ -597,6 +597,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
+    { name = "pyyaml" },
     { name = "relationship-quest-eval" },
     { name = "ruff" },
 ]
@@ -616,6 +617,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8.4.0" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
     { name = "relationship-quest-eval", editable = "packages/relationship-quest-eval" },
     { name = "ruff", specifier = ">=0.14.0" },
 ]

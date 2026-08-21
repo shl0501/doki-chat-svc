@@ -99,6 +99,13 @@ The reset program performs these steps in order:
 7. Drop and recreate the target database with
    `RQC_CANARY_DATABASE_OWNER` as owner.
 8. Run `alembic upgrade head` against the recreated target.
+8b. Connect as the validated migration/owner endpoint and grant least-privilege
+   access derived from the validated endpoint usernames: USAGE plus DML on
+   `content` for the content role; USAGE plus DML on `runtime`, read-only
+   `content`, and SELECT on `public.alembic_version` for the runtime role; and
+   matching `ALTER DEFAULT PRIVILEGES` for future owner objects. No CREATE or
+   ownership is granted. Without this stage publish and the runtime invariants
+   fail after the destructive DROP, because migration owns every new object.
 9. Run `relationship-quest-content publish` and then `verify` against it.
 10. Verify the database revision is `0013_binary_chapter_outcome`, settlement
     count is zero, and at least one ACTIVE quest pointer exists.

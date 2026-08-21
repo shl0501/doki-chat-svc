@@ -111,7 +111,7 @@ def test_settings_require_the_migration_username_to_be_the_recreated_owner() -> 
 
 def test_settings_reject_a_migration_endpoint_without_a_username() -> None:
     env = dict(BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://db:5432/chat_canary")
-    with pytest.raises(CanaryResetError):
+    with pytest.raises(CanaryResetError, match="RQC_MIGRATION_DATABASE_URL username"):
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
 
 
@@ -152,11 +152,13 @@ def test_settings_reject_admin_connection_to_the_target_database() -> None:
 def test_settings_validate_same_server_before_any_connection(monkeypatch) -> None:
     import relationship_quest_chat.admin.canary_reset as module
 
-    calls: list[str] = []
+    calls: list[tuple[str, str | None, str, int, str]] = []
     real_require_same_server = module.require_same_server
 
     def spy(admin: Any, target: Any) -> None:
-        calls.append("require_same_server")
+        calls.append(
+            (admin.database, target.url.username, target.host, target.port, target.database)
+        )
         real_require_same_server(admin, target)
 
     monkeypatch.setattr(module, "require_same_server", spy)
@@ -167,8 +169,14 @@ def test_settings_validate_same_server_before_any_connection(monkeypatch) -> Non
     )
     CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
 
-    # Admin, runtime, migration, and content must all be proven co-located first.
-    assert set(calls) == {"require_same_server"} and len(calls) >= 3
+    # Runtime, migration, and content are each checked against the admin endpoint.
+    # Keying on the role proves three distinct endpoints were validated, not one
+    # endpoint validated three times.
+    assert calls == [
+        ("postgres", "runtime", "db", 5432, "chat_canary"),
+        ("postgres", "migrator", "db", 5432, "chat_canary"),
+        ("postgres", "publisher", "db", 5432, "chat_canary"),
+    ]
 
 
 @pytest.fixture()
@@ -186,6 +194,7 @@ class _FakeDependencies:
         self.fail_at: str | None = None
         self.closed = False
         self.invariant_urls: list[str] = []
+        self.privilege_calls: list[tuple[str, str, str, str]] = []
 
     def _record(self, operation: str) -> None:
         self.operations.append(operation)
@@ -223,6 +232,19 @@ class _FakeDependencies:
         self.invariant_urls.append(target_url)
         self._record("invariants")
 
+    def grant_privileges(
+        self, settings: Any, *, connect_target: Any = None
+    ) -> None:
+        self.privilege_calls.append(
+            (
+                settings.migration.url.render_as_string(hide_password=False),
+                settings.owner,
+                settings.target.url.username or "",
+                settings.content.url.username or "",
+            )
+        )
+        self._record("privileges")
+
     def kwargs(self) -> dict[str, Any]:
         return {
             "connect": self.connect,
@@ -231,6 +253,7 @@ class _FakeDependencies:
             "create": self.create,
             "run_command": self.run_command,
             "verify_invariants": self.verify_invariants,
+            "grant_privileges": self.grant_privileges,
         }
 
 
@@ -254,6 +277,7 @@ def test_reset_runs_destructive_and_bootstrap_steps_in_order(settings, fake_depe
         "drop",
         "create",
         "migrate",
+        "privileges",
         "publish",
         "verify",
         "invariants",
@@ -293,7 +317,9 @@ def test_reset_closes_the_admin_connection_before_running_commands(
     assert fake_dependencies.closed is True
 
 
-@pytest.mark.parametrize("failed_operation", ["migrate", "publish", "verify", "invariants"])
+@pytest.mark.parametrize(
+    "failed_operation", ["migrate", "privileges", "publish", "verify", "invariants"]
+)
 def test_reset_stops_after_the_first_failed_stage(
     settings, fake_dependencies, failed_operation: str
 ) -> None:
@@ -301,6 +327,38 @@ def test_reset_stops_after_the_first_failed_stage(
     with pytest.raises(CanaryResetError, match="traffic must remain stopped"):
         reset_canary(settings, **fake_dependencies.kwargs())
     assert fake_dependencies.operations[-1] == failed_operation
+
+
+def test_privileges_are_granted_after_migration_and_before_publish(
+    settings, fake_dependencies
+) -> None:
+    """Publish and the runtime invariants both need grants that only exist post-migrate."""
+
+    reset_canary(settings, **fake_dependencies.kwargs())
+
+    operations = fake_dependencies.operations
+    assert operations.index("migrate") < operations.index("privileges")
+    assert operations.index("privileges") < operations.index("publish")
+
+
+def test_privileges_are_granted_through_the_migration_owner_endpoint(
+    settings, fake_dependencies
+) -> None:
+    """Only the owner of the freshly created objects can grant access to them."""
+
+    reset_canary(settings, **fake_dependencies.kwargs())
+
+    assert len(fake_dependencies.privilege_calls) == 1
+    dsn, owner, runtime_role, content_role = fake_dependencies.privilege_calls[0]
+    assert "//migrator:" in dsn
+    assert (owner, runtime_role, content_role) == ("migrator", "runtime", "publisher")
+
+
+def test_privilege_failure_message_never_leaks_credentials(settings, fake_dependencies) -> None:
+    fake_dependencies.fail_at = "privileges"
+    with pytest.raises(CanaryResetError) as excinfo:
+        reset_canary(settings, **fake_dependencies.kwargs())
+    assert "secret" not in str(excinfo.value)
 
 
 def test_reset_failure_message_never_leaks_credentials(settings, fake_dependencies) -> None:

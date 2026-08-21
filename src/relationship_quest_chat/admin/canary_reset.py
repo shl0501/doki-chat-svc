@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
+from psycopg import sql
 
 from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
@@ -27,6 +28,12 @@ from relationship_quest_chat.admin.postgres_database import (
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
 EXPECTED_MIGRATION_REVISION = "0013_binary_chapter_outcome"
+
+RUNTIME_SCHEMA = "runtime"
+CONTENT_SCHEMA = "content"
+PUBLIC_SCHEMA = "public"
+ALEMBIC_VERSION_TABLE = "alembic_version"
+DML = "SELECT, INSERT, UPDATE, DELETE"
 
 CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
@@ -95,6 +102,103 @@ def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
     subprocess.run(command, check=True, env=dict(env))
 
 
+def privilege_statements(
+    *, owner: str, runtime_role: str, content_role: str
+) -> tuple[sql.Composed, ...]:
+    """Compose the least-privilege grants the recreated database needs.
+
+    `alembic upgrade head` runs as the migration owner, so every schema, table, and
+    sequence it creates is owned by that role and is unreachable by the runtime and
+    content roles until these grants run. Nothing here grants CREATE, ownership, or
+    `WITH GRANT OPTION`; every role name is quoted as an identifier.
+    """
+
+    for label, role in (
+        ("owner", owner),
+        ("runtime role", runtime_role),
+        ("content role", content_role),
+    ):
+        if not role or not role.strip():
+            raise ValueError(f"{label} must be a non-empty PostgreSQL role name")
+
+    owner_id = sql.Identifier(owner)
+    runtime_id = sql.Identifier(runtime_role)
+    content_id = sql.Identifier(content_role)
+    runtime_schema = sql.Identifier(RUNTIME_SCHEMA)
+    content_schema = sql.Identifier(CONTENT_SCHEMA)
+    public_schema = sql.Identifier(PUBLIC_SCHEMA)
+    dml = sql.SQL(DML)
+
+    def grant_schema(schema: sql.Identifier, role: sql.Identifier) -> sql.Composed:
+        return sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(schema, role)
+
+    def grant_tables(
+        privileges: sql.SQL, schema: sql.Identifier, role: sql.Identifier
+    ) -> sql.Composed:
+        return sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(
+            privileges, schema, role
+        )
+
+    def grant_sequences(schema: sql.Identifier, role: sql.Identifier) -> sql.Composed:
+        return sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}").format(
+            schema, role
+        )
+
+    def default_tables(
+        privileges: sql.SQL, schema: sql.Identifier, role: sql.Identifier
+    ) -> sql.Composed:
+        return sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT {} ON TABLES TO {}"
+        ).format(owner_id, schema, privileges, role)
+
+    def default_sequences(schema: sql.Identifier, role: sql.Identifier) -> sql.Composed:
+        return sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} "
+            "GRANT USAGE, SELECT ON SEQUENCES TO {}"
+        ).format(owner_id, schema, role)
+
+    return (
+        # Content publisher: read/write the content schema it maintains.
+        grant_schema(content_schema, content_id),
+        grant_tables(dml, content_schema, content_id),
+        grant_sequences(content_schema, content_id),
+        default_tables(dml, content_schema, content_id),
+        default_sequences(content_schema, content_id),
+        # Runtime: read/write its own schema, read-only on published content.
+        grant_schema(runtime_schema, runtime_id),
+        grant_schema(content_schema, runtime_id),
+        grant_tables(dml, runtime_schema, runtime_id),
+        grant_sequences(runtime_schema, runtime_id),
+        grant_tables(sql.SQL("SELECT"), content_schema, runtime_id),
+        default_tables(dml, runtime_schema, runtime_id),
+        default_sequences(runtime_schema, runtime_id),
+        default_tables(sql.SQL("SELECT"), content_schema, runtime_id),
+        # The runtime reset invariants read the migration revision directly.
+        grant_schema(public_schema, runtime_id),
+        sql.SQL("GRANT SELECT ON {}.{} TO {}").format(
+            public_schema, sql.Identifier(ALEMBIC_VERSION_TABLE), runtime_id
+        ),
+    )
+
+
+def _grant_privileges(
+    settings: CanaryResetSettings,
+    *,
+    connect_target: Callable[[PostgresEndpoint], AbstractContextManager[Any]] = connect_admin,
+) -> None:
+    """Grant least-privilege access as the migration owner that created the objects."""
+
+    statements = privilege_statements(
+        owner=settings.owner,
+        runtime_role=settings.target.url.username or "",
+        content_role=settings.content.url.username or "",
+    )
+    with connect_target(settings.migration) as connection:
+        with connection.cursor() as cursor:
+            for statement in statements:
+                cursor.execute(statement)
+
+
 def _verify_invariants(
     target_url: str,
     *,
@@ -138,6 +242,7 @@ def reset_canary(
     create: Callable[..., None] = create_database,
     run_command: CommandRunner = _run_command,
     verify_invariants: Callable[[str], None] = _verify_invariants,
+    grant_privileges: Callable[[CanaryResetSettings], None] = _grant_privileges,
 ) -> None:
     """Drop, recreate, and re-bootstrap the canary database, stopping at the first failure."""
 
@@ -159,6 +264,10 @@ def reset_canary(
             RQC_CONTENT_DATABASE_URL=settings.content.url.render_as_string(hide_password=False),
         )
         run_command(MIGRATE_COMMAND, env)
+        # Migration ran as the owner, so its objects are unreachable to the runtime and
+        # content roles until this stage grants access. Publish and the invariants below
+        # both depend on it.
+        grant_privileges(settings)
         run_command(PUBLISH_COMMAND, env)
         run_command(VERIFY_COMMAND, env)
         # Invariants describe what the application role can see, so they use runtime.

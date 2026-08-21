@@ -29,6 +29,7 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 dev = [
     "pytest>=8.4.0",
+    "pyyaml>=6.0,<7",
     "ruff>=0.14.0",
     "relationship-quest-eval",
 ]

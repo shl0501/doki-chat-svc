@@ -203,20 +203,41 @@ def test_deploy_docs_require_a_disposable_admin_dsn_for_the_postgres_gate() -> N
 def test_canary_reset_docs_require_all_six_inputs_and_owner_parity() -> None:
     """The reset bootstraps with least-privilege roles, so four variables are not enough."""
 
-    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
-    for variable in (
-        "RQC_DEPLOY_ENV",
-        "RQC_CANARY_ADMIN_DATABASE_URL",
-        "RQC_DATABASE_URL",
-        "RQC_MIGRATION_DATABASE_URL",
-        "RQC_CONTENT_DATABASE_URL",
-        "RQC_CANARY_DATABASE_OWNER",
-    ):
-        assert variable in deploy
-    assert "네 변수" not in deploy
-    assert "여섯 변수" in deploy
-    # The migration role must equal the recreated owner, or post-drop DDL fails.
-    assert "RQC_MIGRATION_DATABASE_URL의 username" in deploy
+    for name in ("docs/runbooks/chat-svc-deploy-rollback.md", "docs/deployment/chat-svc-docker.md"):
+        deploy = (REPO / name).read_text(encoding="utf-8")
+        for variable in (
+            "RQC_DEPLOY_ENV",
+            "RQC_CANARY_ADMIN_DATABASE_URL",
+            "RQC_DATABASE_URL",
+            "RQC_MIGRATION_DATABASE_URL",
+            "RQC_CONTENT_DATABASE_URL",
+            "RQC_CANARY_DATABASE_OWNER",
+        ):
+            assert variable in deploy, f"{name} is missing {variable}"
+        assert "네 변수" not in deploy, f"{name} still says four variables"
+        assert "여섯 변수" in deploy
+        # The migration role must equal the recreated owner, or post-drop DDL fails.
+        assert "RQC_MIGRATION_DATABASE_URL의 username" in deploy
+
+
+def test_no_operational_doc_still_claims_four_canary_inputs() -> None:
+    """Residual scan: every operational doc must have moved off the four-variable story."""
+
+    offenders = [
+        str(path.relative_to(REPO))
+        for path in CURRENT_OPERATIONAL_DOCS
+        if "네 변수" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+
+
+def test_canary_reset_docs_describe_the_privilege_bootstrap_stage() -> None:
+    """Operators must know grants happen between migrate and publish."""
+
+    for name in ("docs/runbooks/chat-svc-deploy-rollback.md", "docs/deployment/chat-svc-docker.md"):
+        text = (REPO / name).read_text(encoding="utf-8")
+        assert "권한 부트스트랩" in text, f"{name} does not describe the privilege stage"
+        assert "GRANT" in text
 
 
 def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:

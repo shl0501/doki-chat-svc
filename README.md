@@ -296,7 +296,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker 
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 
-canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 네 변수, 명시적 확인,
+canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 여섯 변수, 명시적 확인,
 API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. production에서는
 리셋이 **자동으로 거부**되고 평소의 migrate → publish → `/ready` 추가 배포만 한다.
 자세한 것은 [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md).

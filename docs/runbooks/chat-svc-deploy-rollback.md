@@ -65,10 +65,19 @@ image digest를 쓴다.
    uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABASE_NAME"
    ```
 
-   drop → create → `alembic upgrade head` → `relationship-quest-content publish` →
-   `relationship-quest-content verify` 순으로 돌고, alembic head가
-   `0013_binary_chapter_outcome`인지, `runtime.settlements`가 비었는지, ACTIVE quest
-   pointer가 있는지 검증한다. 어느 단계든 실패하면 traffic을 멈춘 채로 둔다.
+   drop → create → `alembic upgrade head` → **권한 부트스트랩** →
+   `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
+   돌고, alembic head가 `0013_binary_chapter_outcome`인지, `runtime.settlements`가
+   비었는지, ACTIVE quest pointer가 있는지 검증한다. 어느 단계든 실패하면 traffic을
+   멈춘 채로 둔다.
+
+   migrate는 owner 역할로 도므로 새 schema·table·sequence가 모두 owner 소유가 된다.
+   권한 부트스트랩 단계는 owner로 접속해 `GRANT`를 실행한다 — content 역할에는
+   `content` schema USAGE와 DML, runtime 역할에는 `runtime` DML·`content` 읽기 전용·
+   `public.alembic_version` SELECT를 주고, 향후 owner 객체를 위한
+   `ALTER DEFAULT PRIVILEGES`까지 건다. CREATE나 소유권은 주지 않는다. 이 단계가
+   없으면 publish와 runtime 불변식이 파괴적 DROP **이후에** 권한 부족으로 실패한다.
+   세 역할이 같은 role인 구성도 그대로 동작한다.
 5. API와 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래 일반 배포 절차로 간다.
 
 **production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가
