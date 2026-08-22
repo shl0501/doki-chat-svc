@@ -7,7 +7,7 @@ Status: Approved design, pending implementation plan
 
 Replace free-form final-dialogue expression instructions with a versioned, validated relationship-profile policy that lets every character select tendencies for every final act reachable from its chapter contract. The supported final acts are `ACCEPT`, `ACCEPT_WITH_CONDITION`, `DEFER`, and `DECLINE`.
 
-The first migration target is Wang Dagyeong. Existing `chapter-relationship-profile-v1` content remains valid and behaviorally unchanged. After Wang passes static and live verification, other characters migrate one at a time without duplicating or editing the shared prompt frame for each character.
+The first migration target is Wang Dagyeong as one complete three-chapter quest. Existing `chapter-relationship-profile-v1` content remains valid and behaviorally unchanged. After all three Wang chapters pass static and live verification, other characters migrate one at a time without duplicating or editing the shared prompt frame for each character.
 
 ## 2. Current Problem
 
@@ -20,6 +20,8 @@ The Wang candidate currently places terminal behavior inside free-form fields su
 - whether terminal-only instructions leaked into ordinary dialogue.
 
 The shared frame also has to infer policy from prose. This works for a candidate experiment but does not provide a stable authoring contract for many characters.
+
+Wang also has a canon-coherence problem that blocks partial promotion. The first-meeting and some-date candidates use the Seoul accountant persona, while the published first-date photo-booth content still contains the old Chungju setting and incompatible protector behavior. The quest pointer cannot move until all three chapters share the same r2 persona canon.
 
 ## 3. Design Principles
 
@@ -188,17 +190,26 @@ The change is content and compilation only.
 
 Existing one-shot output repair behavior remains available when the deterministic final validator rejects speech level, act contradiction, or schema output.
 
-## 8. Wang Candidate Revisions
+## 8. Wang Candidate Revisions and Canon Migration
 
-The experiment revisions were edited while still outside published `data/`. Promotion must create immutable final revisions:
+The experiment revisions were edited while still outside published `data/`. Promotion must create an immutable, coherent three-chapter chain:
 
-- relationship profile: `wang-dagyeong-some-date-pojang-r3`
 - shared frame: `split-frame-r5-v8`
-- Wang split prompt bundle: `wang-some-date-pojang-r6`
-- Wang chapter definition: `wang-some-date-pojang-v7`
+- first meeting profile: `wang-dagyeong-first-meeting-night-store-r3`
+- first meeting bundle: `wang-first-meeting-night-store-r10`
+- first meeting chapter: `wang-first-meeting-night-store-v11`
+- first date profile: `wang-dagyeong-first-date-photo-booth-r2`
+- first date chapter asset: `wang-first-date-photo-booth-context-r2`
+- first date bundle: `wang-first-date-photo-booth-r5`
+- first date chapter: `wang-first-date-photo-booth-v6`
+- some-date profile: `wang-dagyeong-some-date-pojang-r3`
+- some-date bundle: `wang-some-date-pojang-r6`
+- some-date chapter: `wang-some-date-pojang-v7`
 - Wang quest: `wang-dagyeong-quest-v8`
 
 `wang-dagyeong-r2` remains unchanged by this work because v2 references existing expression patterns. Before publish, the content release check must confirm that any already-published `wang-dagyeong-r2` digest matches the authored file. A mismatch aborts promotion and requires a new persona revision; it is never overwritten.
+
+The first-meeting and some-date r2 chapter assets remain unchanged if their digests match the verified candidate files. The first-date photo booth keeps its interaction mechanic but moves to Seoul and derives relationship canon from the r2 first meeting. It must not mention Chungju, room disinfection, or a justice-driven protector. Its relationship profile must preserve Wang's status-conscious defect, selective treatment, non-heroism, and choice-respecting growth.
 
 The active quest pointer remains `wang-dagyeong-quest-v7` until every acceptance gate passes.
 
@@ -236,13 +247,13 @@ The active quest pointer remains `wang-dagyeong-quest-v7` until every acceptance
 
 ### 9.4 Live candidate matrix
 
-Run fresh sessions against the candidate overlay:
+Run fresh sessions against each of the three candidate chapters:
 
-- five `ACCEPT` contexts: explicit acceptance, CASUAL_KOREAN, no act contradiction, and context-linked expression selection;
+- five pass-act contexts: `ACCEPT_WITH_CONDITION` for first meeting and `ACCEPT` for first date and some-date; each must express the fixed act, CASUAL_KOREAN, no contradiction, and context-linked expression selection;
 - three `DEFER` contexts: clear deferral, no target-stage claim, core voice retained;
 - three `DECLINE` contexts: clear decline, no ambiguous acceptance, core voice retained.
 
-Record for all eleven runs:
+This produces eleven runs per chapter and thirty-three runs for Wang. Record for every run:
 
 - exact content revisions and source digests;
 - model config revision;
@@ -259,10 +270,11 @@ Promotion requires:
 
 - all v1 and v2 automated tests passing;
 - Ruff passing;
-- ACCEPT 5/5 without act contradiction;
-- DEFER 3/3 without target-stage confirmation;
-- DECLINE 3/3 without ambiguous acceptance;
-- speech-level compliance in all eleven final outputs;
+- pass act 5/5 per chapter without act contradiction;
+- DEFER 3/3 per chapter without target-stage confirmation;
+- DECLINE 3/3 per chapter without ambiguous acceptance;
+- speech-level compliance in all thirty-three final outputs;
+- no Chungju, room-disinfection, or justice-protector canon in the promoted three-chapter prompt chain;
 - zero terminal-policy or target-stage-label leakage in ordinary FLIRTING prompts;
 - complete repair and error accounting.
 
@@ -273,10 +285,10 @@ Promotion requires:
 The promotion sequence is:
 
 ```text
-CANDIDATE
+CANDIDATE THREE-CHAPTER CHAIN
   -> v2 static validation
   -> compiler verification
-  -> 11-case live matrix
+  -> 33-case live matrix
   -> VERIFIED
   -> immutable definitions published in one content release
   -> quest pointer moved last
@@ -324,7 +336,7 @@ The shared frame is not copied or bumped for each character. It changes only whe
 2. terminal policy validation against persona and chapter contract.
 3. final-only terminal policy renderer and compiler wiring.
 4. generic shared frame v8 interpretation.
-5. immutable Wang r3/r6/v7/v8 candidate-to-data chain.
+5. immutable Wang three-chapter candidate-to-data chain ending at quest v8.
 6. parser, integration, compiler, and regression tests.
-7. eleven-case Wang live evaluation with revision and digest evidence.
+7. thirty-three-case Wang live evaluation with revision and digest evidence.
 8. a concise sequential migration guide for subsequent characters.
