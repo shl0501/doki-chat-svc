@@ -5,7 +5,7 @@ Status: Approved design, pending implementation plan
 
 ## 1. Objective
 
-Replace free-form final-dialogue expression instructions with a versioned, validated relationship-profile policy that lets every character select final `ACCEPT`, `DEFER`, and `DECLINE` expression tendencies from its own persona.
+Replace free-form final-dialogue expression instructions with a versioned, validated relationship-profile policy that lets every character select tendencies for every final act reachable from its chapter contract. The supported final acts are `ACCEPT`, `ACCEPT_WITH_CONDITION`, `DEFER`, and `DECLINE`.
 
 The first migration target is Wang Dagyeong. Existing `chapter-relationship-profile-v1` content remains valid and behaviorally unchanged. After Wang passes static and live verification, other characters migrate one at a time without duplicating or editing the shared prompt frame for each character.
 
@@ -13,7 +13,7 @@ The first migration target is Wang Dagyeong. Existing `chapter-relationship-prof
 
 The Wang candidate currently places terminal behavior inside free-form fields such as `affectionExpressionCeiling` and `expressionDelta`. The final writer can read those sentences, but the system cannot verify:
 
-- whether all three final acts have authored behavior;
+- whether every final act reachable from the chapter contract has authored behavior;
 - whether expression references exist in the persona;
 - how many expression tendencies may be selected;
 - whether a final response may name the target relationship stage;
@@ -25,7 +25,7 @@ The shared frame also has to infer policy from prose. This works for a candidate
 
 1. Persona owns stable psychology, behavior loops, and expression patterns.
 2. Relationship profile owns stage- and chapter-specific expression selection.
-3. Prompt bundle owns only the semantic meaning of `ACCEPT`, `DEFER`, and `DECLINE`.
+3. Prompt bundle owns only the semantic meaning of the final acts supported by its chapter.
 4. Prompt frame owns generic interpretation and output rules, never character wording.
 5. Validator owns deterministic output constraints such as speech level and act contradiction.
 6. Published revisions are immutable. Promotion creates new revisions and moves the quest pointer last.
@@ -33,7 +33,7 @@ The shared frame also has to infer policy from prose. This works for a candidate
 
 ## 4. Chosen Architecture
 
-Add `chapter-relationship-profile-v2` with a required `terminalExpressionPolicies` object. The object has exactly `ACCEPT`, `DEFER`, and `DECLINE` entries.
+Add `chapter-relationship-profile-v2` with a required `terminalExpressionPolicies` object. The schema accepts `ACCEPT`, `ACCEPT_WITH_CONDITION`, `DEFER`, and `DECLINE` keys. Contract validation requires exactly the current chapter's `passAct` plus `DEFER` and `DECLINE`; unreachable or missing act policies are invalid.
 
 Each entry references existing persona expression pattern IDs rather than embedding sample dialogue or a fixed response sequence.
 
@@ -99,19 +99,19 @@ Add an immutable `TerminalExpressionPolicy` containing:
 - `max_selected: int`
 - `relationship_label_policy`
 
-`ChapterRelationshipProfileSpec` gains an immutable act-to-policy collection. A lookup method returns the policy for an `ObjectiveAct`. For v1 it returns `None`; for v2, absence is invalid during parsing and therefore cannot become a runtime fallback.
+`ChapterRelationshipProfileSpec` gains an immutable act-to-policy collection. A lookup method returns the policy for an `ObjectiveAct`. For v1 it returns `None`; for v2, `validate_for` proves that every act reachable from the chapter has a policy, so final compilation never falls back at runtime.
 
 ### 5.3 Payload validation
 
 The v2 parser rejects content unless all conditions hold:
 
-- the policy map has exactly `ACCEPT`, `DEFER`, and `DECLINE`;
+- the policy map is non-empty and every key is one of `ACCEPT`, `ACCEPT_WITH_CONDITION`, `DEFER`, and `DECLINE`;
 - each policy has exactly the four documented fields;
 - `expressionRefs` is non-empty and contains unique non-empty strings;
 - `minSelected` and `maxSelected` are integers, excluding booleans;
 - `1 <= minSelected <= maxSelected <= len(expressionRefs)`;
 - `relationshipLabelPolicy` is a supported enum value;
-- only `ACCEPT` may use `TARGET_STAGE_ALLOWED`;
+- only accepting acts (`ACCEPT` and `ACCEPT_WITH_CONDITION`) may use `TARGET_STAGE_ALLOWED`;
 - `DEFER` and `DECLINE` must use `ENTRY_STAGE_ONLY`.
 
 ### 5.4 Persona and contract validation
@@ -119,6 +119,7 @@ The v2 parser rejects content unless all conditions hold:
 `ChapterRelationshipProfileSpec.validate_for` additionally checks v2 policies:
 
 - every `expressionRef` exists in the selected `PersonaSpecV5.expression.patterns` IDs;
+- the authored policy keys are exactly `{contract.gate_table.pass_act, DEFER, DECLINE}`;
 - the current chapter contract has a target stage before `TARGET_STAGE_ALLOWED` is accepted;
 - terminal policies contain no act or outcome override fields; those values remain engine-owned.
 
@@ -143,7 +144,7 @@ expression_refs=...
 description=...
 ```
 
-The block resolves every allowed ref against the persona and renders its authored description inline. The final writer therefore receives only the permitted subset and never has to infer which entries in the full persona catalog are eligible. The block includes only the policy for the current `requiredCharacterAct`, never all three policies.
+The block resolves every allowed ref against the persona and renders its authored description inline. The final writer therefore receives only the permitted subset and never has to infer which entries in the full persona catalog are eligible. The block includes only the policy for the current `requiredCharacterAct`, never unrelated policies from the map.
 
 For v1 profiles, no terminal policy block is rendered and existing final behavior remains unchanged.
 
@@ -164,11 +165,13 @@ The frame contains no Wang-specific name, venue, job, phrase, or expression ID.
 
 ### 6.3 Bundle responsibility
 
-The Wang final response contexts remain result-only:
+The Wang SOME_DATE final response contexts remain result-only:
 
 - `ACCEPT`: clearly accept and confirm the resulting relationship;
 - `DEFER`: do not confirm the target relationship and clearly defer;
 - `DECLINE`: clearly decline the target relationship.
+
+When a later chapter's pass act is `ACCEPT_WITH_CONDITION`, its bundle owns that result meaning instead of an unused `ACCEPT` context.
 
 Character voice, selected tendencies, and relationship-label permission do not live in the bundle.
 
@@ -204,8 +207,8 @@ The active quest pointer remains `wang-dagyeong-quest-v7` until every acceptance
 ### 9.1 Parser tests
 
 - v1 fixture still parses with no terminal policies;
-- valid v2 fixture parses all three policies;
-- missing or extra act fails;
+- valid v2 fixtures parse supported policy keys without requiring a contract during pure parsing;
+- an unsupported act key fails parsing;
 - missing or extra policy field fails;
 - duplicate or empty expression ref fails;
 - bool and invalid integer ranges fail;
@@ -215,6 +218,8 @@ The active quest pointer remains `wang-dagyeong-quest-v7` until every acceptance
 ### 9.2 Integration validation tests
 
 - a v2 policy ref absent from the persona fails `validate_for`;
+- a v2 profile missing the contract pass act, `DEFER`, or `DECLINE` fails `validate_for`;
+- a v2 profile containing an unreachable act fails `validate_for`;
 - valid refs compile with the expected persona and contract;
 - v1 quest content still validates unchanged;
 - candidate revisions pin the expected profile, frame, bundle, chapter, and quest chain;
@@ -288,7 +293,7 @@ For each later character:
 
 1. inventory persona expression pattern IDs;
 2. author v2 policies for each chapter profile;
-3. validate all three final acts;
+3. validate exactly the chapter pass act plus `DEFER` and `DECLINE`;
 4. run character-specific compiler and live matrices;
 5. publish new profile and dependent content revisions;
 6. move only that character's quest pointer after verification.
@@ -302,7 +307,7 @@ The shared frame is not copied or bumped for each character. It changes only whe
 - Every evaluation result records revisions and digests, avoiding ambiguity when candidate text evolves.
 - Shared frame tests reject character-specific names, places, occupations, and expression IDs.
 - Migration guidance documents how authors choose existing persona expression refs without writing final dialogue examples.
-- A character is not considered migrated until all its final acts have policies and its quest pointer targets the new profile chain.
+- A character is not considered migrated until every act reachable from each migrated chapter has a policy and its quest pointer targets the new profile chain.
 
 ## 12. Non-Goals
 
