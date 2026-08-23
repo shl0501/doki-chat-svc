@@ -150,7 +150,7 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 def test_operational_docs_identify_binary_outcome_migration_head() -> None:
     for path in CURRENT_OPERATIONAL_DOCS[:3]:
         text = path.read_text(encoding="utf-8")
-        assert "0013_binary_chapter_outcome" in text
+        assert "0014_assessment_lease_fencing" in text
         assert "head 0010" not in text
         assert "0010_opening_dialogue`다" not in text
 
@@ -246,7 +246,7 @@ def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release(
     docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
     assert "nullable additive라 구 질의가 그대로 돈다" not in docker
     assert "image rollback은 되지만 schema rollback은 필요 없다" not in docker
-    assert "0013_binary_chapter_outcome" in docker
+    assert "0014_assessment_lease_fencing" in docker
     assert "0012" in docker
     assert "downgrade" in docker
 

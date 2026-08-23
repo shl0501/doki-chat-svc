@@ -33,7 +33,7 @@ image digest를 쓴다.
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
    generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
    generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
-   이 릴리스의 목표 head는 `0013_binary_chapter_outcome`이다.
+   이 릴리스의 목표 head는 `0014_assessment_lease_fencing`이다.
 
 ## 일회성 `0013` canary 리셋
 
@@ -49,7 +49,7 @@ image digest를 쓴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0013_binary_chapter_outcome`인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0014_assessment_lease_fencing`인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 여섯 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -67,7 +67,7 @@ image digest를 쓴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
-   돌고, alembic head가 `0013_binary_chapter_outcome`인지, `runtime.settlements`가
+   돌고, alembic head가 `0014_assessment_lease_fencing`인지, `runtime.settlements`가
    비었는지, ACTIVE quest pointer가 있는지 검증한다. 어느 단계든 실패하면 traffic을
    멈춘 채로 둔다.
 
