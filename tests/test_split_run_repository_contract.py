@@ -32,6 +32,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConflictingAssessment,
     NewRun,
     OpenRunExists,
+    StaleAssessmentClaim,
     UnknownRun,
 )
 from tests.content_contracts import start_kwargs
@@ -1276,11 +1277,21 @@ def test_failed_jobs_back_off_and_are_reclaimed(repository) -> None:
 
     first, second = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
     # backoff가 끝나기 전에는 보이지 않는다.
-    repository.fail_assessment_job(first.run_id, first.turn_no, retry_delay_seconds=60.0)
+    repository.fail_assessment_job(
+        first.run_id,
+        first.turn_no,
+        retry_delay_seconds=60.0,
+        claim_version=first.claim_version,
+    )
     # 만료된 lease가 아니라 backoff 중인 PENDING이므로 회수 대상도 아니다.
     assert repository.recover_expired_leases() == 0
 
-    repository.fail_assessment_job(second.run_id, second.turn_no, retry_delay_seconds=0.0)
+    repository.fail_assessment_job(
+        second.run_id,
+        second.turn_no,
+        retry_delay_seconds=0.0,
+        claim_version=second.claim_version,
+    )
     (retried,) = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
     assert (retried.run_id, retried.turn_no) == (run_id, 2)
     assert retried.attempts == 1
@@ -1293,7 +1304,12 @@ def test_a_job_failed_without_a_delay_is_terminal(repository) -> None:
     _enqueue_turns(repository, run_id, 1)
 
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
-    repository.fail_assessment_job(job.run_id, job.turn_no, retry_delay_seconds=None)
+    repository.fail_assessment_job(
+        job.run_id,
+        job.turn_no,
+        retry_delay_seconds=None,
+        claim_version=job.claim_version,
+    )
 
     assert repository.claim_assessment_jobs(batch=5, lease_seconds=30.0) == ()
     assert repository.recover_expired_leases() == 0
@@ -1322,6 +1338,89 @@ def test_expired_leases_are_recovered_to_pending(repository) -> None:
     assert reclaimed[0].attempts == claimed[0].attempts == 0
 
 
+def _expired_and_current_claim(repository, run_id: str):
+    runtime, before, _ = _created(repository, run_id)
+    before, _ = _commit(
+        repository,
+        runtime,
+        run_id,
+        before,
+        0,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    (stale,) = repository.claim_assessment_jobs(batch=1, lease_seconds=0.0)
+    assert repository.recover_expired_leases() == 1
+    (current,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
+    after = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    return before, after, stale, current
+
+
+def test_stale_assessment_recording_changes_nothing_and_current_claim_completes(
+    repository,
+) -> None:
+    run_id = "run_jobs00010"
+    before, after, stale, current = _expired_and_current_claim(repository, run_id)
+
+    with pytest.raises(StaleAssessmentClaim):
+        repository.record_claimed_assessment(
+            stale.run_id,
+            turn_no=stale.turn_no,
+            before=before,
+            after=after,
+            claim_version=stale.claim_version,
+        )
+
+    assert repository.load_run(run_id).snapshot == before
+    assert repository.pending_assessment_stats() == (0, 0, None)
+    assert repository.claim_assessment_jobs(batch=1, lease_seconds=30.0) == ()
+
+    repository.record_claimed_assessment(
+        current.run_id,
+        turn_no=current.turn_no,
+        before=before,
+        after=after,
+        claim_version=current.claim_version,
+    )
+
+    assert repository.load_run(run_id).snapshot == after
+    assert repository.pending_assessment_stats() == (0, 0, None)
+    assert repository.claim_assessment_jobs(batch=1, lease_seconds=30.0) == ()
+
+
+@pytest.mark.parametrize("retry_delay_seconds", [0.0, None])
+def test_stale_assessment_failure_cannot_change_the_live_claim(
+    repository, retry_delay_seconds: float | None
+) -> None:
+    run_id = f"run_jobs_fail_{'retry' if retry_delay_seconds is not None else 'terminal'}"
+    before, after, stale, current = _expired_and_current_claim(repository, run_id)
+
+    with pytest.raises(StaleAssessmentClaim):
+        repository.fail_assessment_job(
+            stale.run_id,
+            stale.turn_no,
+            retry_delay_seconds=retry_delay_seconds,
+            claim_version=stale.claim_version,
+        )
+
+    assert repository.load_run(run_id).snapshot == before
+    assert repository.pending_assessment_stats() == (0, 0, None)
+    assert repository.claim_assessment_jobs(batch=1, lease_seconds=30.0) == ()
+
+    repository.record_claimed_assessment(
+        current.run_id,
+        turn_no=current.turn_no,
+        before=before,
+        after=after,
+        claim_version=current.claim_version,
+    )
+    assert repository.load_run(run_id).snapshot == after
+
+
 def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
     assert repository.pending_assessment_stats() == (0, 0, None)
 
@@ -1344,7 +1443,10 @@ def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
 
     # FAILED는 대기가 아니라 좌초다 — 별도 칸으로 세고 나이에는 섞지 않는다.
     repository.fail_assessment_job(
-        second.run_id, second.turn_no, retry_delay_seconds=None
+        second.run_id,
+        second.turn_no,
+        retry_delay_seconds=None,
+        claim_version=second.claim_version,
     )
     count, failed, oldest = repository.pending_assessment_stats()
     assert (count, failed) == (1, 1)

@@ -14,8 +14,15 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ConcurrentRunUpdate,
+    StaleAssessmentClaim,
+)
 from tests.test_split_run_repository_contract import (
+    _MUSICAL_LINE,
+    _assessment,
+    _commit,
     _created,
     _enqueue_turns,
     _play_barrier_run,
@@ -141,6 +148,89 @@ def test_lease_recovery_after_a_worker_crash(pg_clean) -> None:
     assert [(job.run_id, job.turn_no) for job in reclaimed] == [(run_id, 1)]
     # 임대 회수는 재시도이지 실패가 아니다 — attempts는 그대로다.
     assert reclaimed[0].attempts == 0
+
+
+def test_stale_assessment_claim_cannot_cross_a_reclaim_transaction(pg_clean) -> None:
+    worker_a = postgres_contract_repository(pg_clean)
+    worker_b = postgres_contract_repository(pg_clean)
+    run_id = "run_pgfence01"
+    runtime, before, version = _created(worker_a, run_id)
+    before, _ = _commit(
+        worker_a,
+        runtime,
+        run_id,
+        before,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    (stale,) = worker_a.claim_assessment_jobs(batch=1, lease_seconds=300.0)
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE assessment_jobs SET lease_expires_at = now() - interval '1 minute' "
+                "WHERE run_id = :run_id AND turn_no = 1"
+            ),
+            {"run_id": run_id},
+        )
+    assert worker_b.recover_expired_leases() == 1
+    (current,) = worker_b.claim_assessment_jobs(batch=1, lease_seconds=300.0)
+    after = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+
+    with pytest.raises(StaleAssessmentClaim):
+        worker_a.record_claimed_assessment(
+            stale.run_id,
+            turn_no=stale.turn_no,
+            before=before,
+            after=after,
+            claim_version=stale.claim_version,
+        )
+    with pytest.raises(StaleAssessmentClaim):
+        worker_a.fail_assessment_job(
+            stale.run_id,
+            stale.turn_no,
+            retry_delay_seconds=0.0,
+            claim_version=stale.claim_version,
+        )
+
+    with pg_clean.connect() as conn:
+        status = conn.execute(
+            sa.text("SELECT status FROM assessment_jobs WHERE run_id = :run_id AND turn_no = 1"),
+            {"run_id": run_id},
+        ).scalar_one()
+        stored = conn.execute(
+            sa.text("SELECT count(*) FROM turn_assessments WHERE run_id = :run_id"),
+            {"run_id": run_id},
+        ).scalar_one()
+    assert status == "RUNNING"
+    assert stored == 0
+    assert worker_b.load_run(run_id).snapshot == before
+
+    worker_b.record_claimed_assessment(
+        current.run_id,
+        turn_no=current.turn_no,
+        before=before,
+        after=after,
+        claim_version=current.claim_version,
+    )
+
+    with pg_clean.connect() as conn:
+        status = conn.execute(
+            sa.text("SELECT status FROM assessment_jobs WHERE run_id = :run_id AND turn_no = 1"),
+            {"run_id": run_id},
+        ).scalar_one()
+        stored = conn.execute(
+            sa.text("SELECT count(*) FROM turn_assessments WHERE run_id = :run_id"),
+            {"run_id": run_id},
+        ).scalar_one()
+    assert status == "DONE"
+    assert stored == 1
+    assert worker_b.load_run(run_id).snapshot == after
 
 
 def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:

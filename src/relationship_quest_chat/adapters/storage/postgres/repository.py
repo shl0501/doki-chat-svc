@@ -66,6 +66,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
+    StaleAssessmentClaim,
     StaleGenerationClaim,
     UnknownRun,
 )
@@ -697,78 +698,87 @@ class PostgresChapterRunRepository:
         건다: 제출은 run당 append-only이고 `before ⊆ 저장분`이므로 개수 일치 ⇔ 집합 일치다.
         """
 
+        with self._engine.begin() as conn:
+            self._record_assessment_transaction(
+                conn, run_id, turn_no=turn_no, before=before, after=after
+            )
+
+    def _record_assessment_transaction(
+        self,
+        conn: sa.Connection,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> None:
         after_rows = snapshot_to_rows(after)
         payload = _assessment_payload(after_rows, turn_no)
-
-        with self._engine.begin() as conn:
-            header = self._header(conn, run_id)
-            stored = conn.execute(
-                sa.select(schema.turn_assessments.c.payload).where(
-                    schema.turn_assessments.c.run_id == run_id,
-                    schema.turn_assessments.c.turn_no == turn_no,
-                    schema.turn_assessments.c.assessor_version == header.assessor_version,
-                )
-            ).scalar_one_or_none()
-            if stored is not None:
-                # jsonb는 키 순서를 정규화해 저장하므로 byte 비교가 성립하지 않는다.
-                # 로드된 파이썬 값끼리 `==`가 이 계층의 payload 등가 정의다.
-                if stored == payload:
-                    # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다 —
-                    # 그래서 이 검사가 아래 CAS보다 **먼저** 온다.
-                    return
-                raise ConflictingAssessment(
-                    f"turn {turn_no} already has a different assessment "
-                    f"for {header.assessor_version}"
-                )
-
-            updated = conn.execute(
-                sa.update(schema.chapter_run_aggregate)
-                .where(
-                    schema.chapter_run_aggregate.c.run_id == run_id,
-                    schema.chapter_run_aggregate.c.assessed_through_turn
-                    == before.assessed_through_turn,
-                )
-                .values(updated_at=sa.func.now(), **after_rows.aggregate)
+        header = self._header(conn, run_id)
+        stored = conn.execute(
+            sa.select(schema.turn_assessments.c.payload).where(
+                schema.turn_assessments.c.run_id == run_id,
+                schema.turn_assessments.c.turn_no == turn_no,
+                schema.turn_assessments.c.assessor_version == header.assessor_version,
             )
-            if updated.rowcount == 0:
-                raise ConcurrentRunUpdate(
-                    "assessed_through_turn moved while the assessment was in flight"
-                )
-            # 제출 집합 검사는 위 UPDATE **뒤에** 온다. aggregate 행 잠금이 같은 run의
-            # 기록자들을 직렬화하므로, 여기 도달한 시점에는 경합 상대가 이미 커밋됐거나
-            # 아직 자기 UPDATE 앞에 서 있다 — 어느 쪽이든 이 COUNT는 경합 없이 읽힌다.
-            # 재수화(`_rows`)와 같은 범위를 세야 하므로 assessor_version으로 좁히지 않는다
-            # (run 하나는 pin 하나라 실제 값은 같다).
-            stored_submissions = conn.execute(
-                sa.select(sa.func.count())
-                .select_from(schema.turn_assessments)
-                .where(schema.turn_assessments.c.run_id == run_id)
-            ).scalar_one()
-            if stored_submissions != len(before.assessment_submissions):
-                # 트랜잭션 안에서 던지므로 위 UPDATE는 롤백된다 — 아무것도 바뀌지 않는다.
-                raise ConcurrentRunUpdate(
-                    "another assessment was stored while this one was in flight"
-                )
+        ).scalar_one_or_none()
+        if stored is not None:
+            # jsonb는 키 순서를 정규화해 저장하므로 byte 비교가 성립하지 않는다.
+            # 로드된 파이썬 값끼리 `==`가 이 계층의 payload 등가 정의다.
+            if stored == payload:
+                # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다 —
+                # 그래서 이 검사가 아래 CAS보다 **먼저** 온다.
+                return
+            raise ConflictingAssessment(
+                f"turn {turn_no} already has a different assessment for {header.assessor_version}"
+            )
 
-            # `before`의 직렬화는 여기까지 미룬다 — 위 재시도 no-op 경로는 이 일을 아예 하지
-            # 않는다(워커 재시도가 가장 흔한 호출이다).
-            before_rows = snapshot_to_rows(before)
-            self._append(
-                conn,
-                run_id,
-                _added_rows(before_rows, after_rows),
-                assessor_version=header.assessor_version,
+        updated = conn.execute(
+            sa.update(schema.chapter_run_aggregate)
+            .where(
+                schema.chapter_run_aggregate.c.run_id == run_id,
+                schema.chapter_run_aggregate.c.assessed_through_turn
+                == before.assessed_through_turn,
             )
-            self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            # projector 경로는 state_version을 올리지 않고 status·current_turn_no도 쓰지
-            # 않는다 — 그렇지 않으면 proposal 이전 갈래로 반영한 워커가 RESOLVING을 ACTIVE로
-            # 되돌린다. 커서 하나만 따라간다(포트 docstring의 쓰기 분할).
-            conn.execute(
-                sa.update(schema.chapter_runs)
-                .where(schema.chapter_runs.c.id == run_id)
-                .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
+            .values(updated_at=sa.func.now(), **after_rows.aggregate)
+        )
+        if updated.rowcount == 0:
+            raise ConcurrentRunUpdate(
+                "assessed_through_turn moved while the assessment was in flight"
             )
-            self._touch_playthrough(conn, run_id)
+        # 제출 집합 검사는 위 UPDATE **뒤에** 온다. aggregate 행 잠금이 같은 run의
+        # 기록자들을 직렬화하므로, 여기 도달한 시점에는 경합 상대가 이미 커밋됐거나
+        # 아직 자기 UPDATE 앞에 서 있다 — 어느 쪽이든 이 COUNT는 경합 없이 읽힌다.
+        # 재수화(`_rows`)와 같은 범위를 세야 하므로 assessor_version으로 좁히지 않는다
+        # (run 하나는 pin 하나라 실제 값은 같다).
+        stored_submissions = conn.execute(
+            sa.select(sa.func.count())
+            .select_from(schema.turn_assessments)
+            .where(schema.turn_assessments.c.run_id == run_id)
+        ).scalar_one()
+        if stored_submissions != len(before.assessment_submissions):
+            # 트랜잭션 안에서 던지므로 위 UPDATE는 롤백된다 — 아무것도 바뀌지 않는다.
+            raise ConcurrentRunUpdate("another assessment was stored while this one was in flight")
+
+        # `before`의 직렬화는 여기까지 미룬다 — 위 재시도 no-op 경로는 이 일을 아예 하지
+        # 않는다(워커 재시도가 가장 흔한 호출이다).
+        before_rows = snapshot_to_rows(before)
+        self._append(
+            conn,
+            run_id,
+            _added_rows(before_rows, after_rows),
+            assessor_version=header.assessor_version,
+        )
+        self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+        # projector 경로는 state_version을 올리지 않고 status·current_turn_no도 쓰지
+        # 않는다 — 그렇지 않으면 proposal 이전 갈래로 반영한 워커가 RESOLVING을 ACTIVE로
+        # 되돌린다. 커서 하나만 따라간다(포트 docstring의 쓰기 분할).
+        conn.execute(
+            sa.update(schema.chapter_runs)
+            .where(schema.chapter_runs.c.id == run_id)
+            .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
+        )
+        self._touch_playthrough(conn, run_id)
 
     def begin_final(
         self,
@@ -1325,8 +1335,60 @@ class PostgresChapterRunRepository:
             },
         )
 
+    def record_claimed_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        claim_version: int,
+    ) -> None:
+        jobs = schema.assessment_jobs
+        with self._engine.begin() as conn:
+            job = (
+                conn.execute(
+                    sa.select(
+                        jobs.c.status,
+                        jobs.c.claim_version,
+                        (jobs.c.lease_expires_at > sa.func.now()).label("lease_is_live"),
+                    )
+                    .where(jobs.c.run_id == run_id, jobs.c.turn_no == turn_no)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if job is None:
+                raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
+            if (
+                job["status"] != JOB_RUNNING
+                or job["claim_version"] != claim_version
+                or job["lease_is_live"] is not True
+            ):
+                raise StaleAssessmentClaim(f"stale assessment claim: {run_id} turn {turn_no}")
+
+            self._record_assessment_transaction(
+                conn, run_id, turn_no=turn_no, before=before, after=after
+            )
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.run_id == run_id, jobs.c.turn_no == turn_no)
+                .values(
+                    status=JOB_DONE,
+                    lease_expires_at=None,
+                    next_retry_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+
     def fail_assessment_job(
-        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        retry_delay_seconds: float | None,
+        claim_version: int,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
@@ -1346,11 +1408,35 @@ class PostgresChapterRunRepository:
                 "next_retry_at": _db_now_plus(retry_delay_seconds),
                 "updated_at": sa.func.now(),
             }
-        self._finish_job(run_id, turn_no, values=values)
+        jobs = schema.assessment_jobs
+        with self._engine.begin() as conn:
+            updated = conn.execute(
+                sa.update(jobs)
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.turn_no == turn_no,
+                    jobs.c.status == JOB_RUNNING,
+                    jobs.c.claim_version == claim_version,
+                    jobs.c.lease_expires_at.is_not(None),
+                    jobs.c.lease_expires_at > sa.func.now(),
+                )
+                .values(**values)
+            )
+            if updated.rowcount != 0:
+                return
+            exists = conn.execute(
+                sa.select(sa.literal(True)).where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.turn_no == turn_no,
+                )
+            ).scalar_one_or_none()
+            if exists is None:
+                raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
+            raise StaleAssessmentClaim(f"stale assessment claim: {run_id} turn {turn_no}")
 
     def _finish_job(self, run_id: str, turn_no: int, *, values: Mapping) -> None:
-        # 상태 기계는 lease로 울타리를 치지 않는다 — 집힌 적 없는 PENDING 잡도 완료·실패
-        # 처리할 수 있어야 한다(인라인 모드와 재시도 경로가 그렇게 쓴다).
+        # Legacy completion remains available to inline callers. Worker-owned failure uses the
+        # fenced conditional update above, and claimed recording completes in its transaction.
         with self._engine.begin() as conn:
             updated = conn.execute(
                 sa.update(schema.assessment_jobs)
