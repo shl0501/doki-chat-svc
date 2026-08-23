@@ -1018,13 +1018,6 @@ class InMemoryChapterRunRepository:
                 for job in claimed
             )
 
-    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
-        with self._lock:
-            job = self._require_job(run_id, turn_no)
-            job.status = JOB_DONE
-            job.lease_expires_at = None
-            job.next_retry_at = None
-
     def _require_active_assessment_claim(self, job: _Job, claim_version: int) -> None:
         if (
             job.status != JOB_RUNNING

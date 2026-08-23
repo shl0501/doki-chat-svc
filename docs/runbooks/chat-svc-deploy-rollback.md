@@ -88,8 +88,12 @@ image digest를 쓴다.
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
 2. migration 성공 뒤 같은 digest의 content job에서 `publish && verify`를 실행한다.
 3. `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
-4. API가 안정된 뒤 **assessment-worker**(`chat-worker`)를 rollout한다. SIGTERM 후 현재 batch를
-   끝낼 drain 시간(`stop_grace_period` 90s)을 받는다.
+4. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
+   멈추고, 현재 batch의 in-flight 작업을 끝낼 drain 시간(`stop_grace_period` 90s)을 준다.
+   모든 기존 worker가 drain을 마치고 종료했으며 남은 기존 replica/process가 0인지 확인한 뒤에만
+   새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
+   **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
+   새 assessment-worker를 시작하지 않는다.
 5. 이어서 **generation-worker**(`chat-generation-worker`)를 rollout한다. 역시 SIGTERM drain
    시간 90s를 받아 in-flight job을 정리한다. 용량은 `replica × K`다.
 6. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
@@ -110,10 +114,15 @@ image digest를 쓴다.
 
 ## 애플리케이션 rollback
 
-이전의 검증된 image digest로 API를 먼저, assessment-worker를 다음에, generation-worker를 그
-다음에 되돌린다. 다섯 역할 모두 같은 digest로 맞춘다. migration downgrade는 기본 rollback 수단이
-아니다. expand/backfill/switch 단계의 schema는 구 image와 호환돼야 한다. destructive contract
-migration은 구 image가 완전히 제거되고 rollback window가 끝난 별도 release에서만 한다.
+이전의 검증된 image digest로 API를 먼저 되돌리고 안정화를 확인한다. 그 다음 현재
+assessment-worker 전부에 SIGTERM을 보내 새 claim을 멈추고 in-flight batch를 drain한 뒤, 모두
+종료해 현재 버전 replica/process가 0인 것을 확인하고서만 이전 digest의 assessment-worker를
+시작한다. rollback 방향도 구/신 assessment-worker를 겹쳐 실행하지 않는다. **혼합 버전은
+fencing되지 않으며**, 이전 버전으로 돌아가면 assessment 처리는 다시 unfenced 동작이다. 그 다음
+generation-worker를 기존과 같이 drain하며 되돌린다. 최종적으로 다섯 역할 모두 같은 digest로
+맞춘다. migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는
+구 image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
+window가 끝난 별도 release에서만 한다.
 
 `0013` 이전(`0012`) backup은 **그 시점 image와 content tree로만** 복원한다. 옛 3값
 `settlements` 스키마이므로 `0013` 애플리케이션에 붙이지 않는다. 즉 이 릴리스에서

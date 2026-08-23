@@ -1080,7 +1080,7 @@ def _persisted_run(
 class _SingleJobRepository:
     """AssessmentWorker가 요구하는 최소 포트 표면 — 턴 1짜리 잡 하나만 claim된다.
 
-    `record_assessment`/`complete_assessment_job`은 이 테스트에서 도달하지 않는다 —
+    `record_claimed_assessment`는 이 테스트에서 도달하지 않는다 —
     `factory.make_calls`는 `pipeline_factory.make()` 호출 시점에 이미 채워지고,
     그 뒤 `ScriptedPipelineFactory()`(스크립트 없음)가 던지는 `AssertionError`는
     `_process`의 일반 예외 처리(`_backoff_or_fail`)가 삼킨다.

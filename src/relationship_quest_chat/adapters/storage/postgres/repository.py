@@ -1323,18 +1323,6 @@ class PostgresChapterRunRepository:
             for row in ordered
         )
 
-    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
-        self._finish_job(
-            run_id,
-            turn_no,
-            values={
-                "status": JOB_DONE,
-                "lease_expires_at": None,
-                "next_retry_at": None,
-                "updated_at": sa.func.now(),
-            },
-        )
-
     def record_claimed_assessment(
         self,
         run_id: str,
@@ -1433,21 +1421,6 @@ class PostgresChapterRunRepository:
             if exists is None:
                 raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
             raise StaleAssessmentClaim(f"stale assessment claim: {run_id} turn {turn_no}")
-
-    def _finish_job(self, run_id: str, turn_no: int, *, values: Mapping) -> None:
-        # Legacy completion remains available to inline callers. Worker-owned failure uses the
-        # fenced conditional update above, and claimed recording completes in its transaction.
-        with self._engine.begin() as conn:
-            updated = conn.execute(
-                sa.update(schema.assessment_jobs)
-                .where(
-                    schema.assessment_jobs.c.run_id == run_id,
-                    schema.assessment_jobs.c.turn_no == turn_no,
-                )
-                .values(**values)
-            )
-            if updated.rowcount == 0:
-                raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
 
     def recover_expired_leases(self) -> int:
         with self._engine.begin() as conn:

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -30,6 +31,20 @@ from tests.test_split_run_repository_contract import (
 )
 
 pytestmark = pytest.mark.pg
+
+
+def _wait_for_database_condition(
+    connection,
+    statement: sa.TextClause,
+    parameters: dict[str, object] | None = None,
+    *,
+    timeout_seconds: float = 10.0,
+) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while connection.execute(statement, parameters or {}).scalar_one() is not True:
+        if time.monotonic() >= deadline:
+            raise AssertionError("database synchronization condition was not reached")
+        threading.Event().wait(0.01)
 
 
 def test_claim_skip_locked_does_not_deliver_a_job_twice(pg_clean) -> None:
@@ -231,6 +246,256 @@ def test_stale_assessment_claim_cannot_cross_a_reclaim_transaction(pg_clean) -> 
     assert status == "DONE"
     assert stored == 1
     assert worker_b.load_run(run_id).snapshot == after
+
+
+def test_claimed_assessment_and_done_roll_back_together(pg_clean) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    run_id = "run_pgatomic01"
+    runtime, before, version = _created(repository, run_id)
+    before, _ = _commit(
+        repository,
+        runtime,
+        run_id,
+        before,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
+    after = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                """
+                CREATE FUNCTION runtime.test_fail_assessment_done() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'forced failure between assessment persistence and DONE';
+                END
+                $$
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                CREATE TRIGGER test_fail_assessment_done
+                BEFORE UPDATE OF status ON runtime.assessment_jobs
+                FOR EACH ROW
+                WHEN (OLD.status = 'RUNNING' AND NEW.status = 'DONE')
+                EXECUTE FUNCTION runtime.test_fail_assessment_done()
+                """
+            )
+        )
+    try:
+        with pytest.raises(
+            sa.exc.DBAPIError,
+            match="forced failure between assessment persistence and DONE",
+        ):
+            repository.record_claimed_assessment(
+                claim.run_id,
+                turn_no=claim.turn_no,
+                before=before,
+                after=after,
+                claim_version=claim.claim_version,
+            )
+    finally:
+        with pg_clean.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "DROP TRIGGER IF EXISTS test_fail_assessment_done "
+                    "ON runtime.assessment_jobs"
+                )
+            )
+            conn.execute(sa.text("DROP FUNCTION IF EXISTS runtime.test_fail_assessment_done()"))
+
+    with pg_clean.connect() as conn:
+        status, stored = conn.execute(
+            sa.text(
+                """
+                SELECT j.status, count(a.run_id)
+                FROM runtime.assessment_jobs AS j
+                LEFT JOIN runtime.turn_assessments AS a
+                  ON a.run_id = j.run_id AND a.turn_no = j.turn_no
+                WHERE j.run_id = :run_id AND j.turn_no = 1
+                GROUP BY j.status
+                """
+            ),
+            {"run_id": run_id},
+        ).one()
+    assert status == "RUNNING"
+    assert stored == 0
+    assert repository.load_run(run_id).snapshot == before
+
+    repository.record_claimed_assessment(
+        claim.run_id,
+        turn_no=claim.turn_no,
+        before=before,
+        after=after,
+        claim_version=claim.claim_version,
+    )
+    assert repository.load_run(run_id).snapshot == after
+    with pg_clean.connect() as conn:
+        status, stored = conn.execute(
+            sa.text(
+                """
+                SELECT j.status, count(a.run_id)
+                FROM runtime.assessment_jobs AS j
+                LEFT JOIN runtime.turn_assessments AS a
+                  ON a.run_id = j.run_id AND a.turn_no = j.turn_no
+                WHERE j.run_id = :run_id AND j.turn_no = 1
+                GROUP BY j.status
+                """
+            ),
+            {"run_id": run_id},
+        ).one()
+    assert status == "DONE"
+    assert stored == 1
+
+
+def test_claimed_assessment_job_lock_serializes_expiry_recovery(pg_clean) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    run_id = "run_pglockfence01"
+    runtime, before, version = _created(repository, run_id)
+    before, _ = _commit(
+        repository,
+        runtime,
+        run_id,
+        before,
+        version,
+        user_message="저도 뮤지컬 좋아해요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=1.0)
+    after = runtime.submit_assessment(
+        before,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
+    advisory_key = 814_240_014
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                f"""
+                CREATE FUNCTION runtime.test_block_assessment_insert() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    PERFORM pg_advisory_xact_lock({advisory_key});
+                    RETURN NEW;
+                END
+                $$
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                CREATE TRIGGER test_block_assessment_insert
+                BEFORE INSERT ON runtime.turn_assessments
+                FOR EACH ROW
+                EXECUTE FUNCTION runtime.test_block_assessment_insert()
+                """
+            )
+        )
+
+    coordinator = pg_clean.connect()
+    coordinator.execute(sa.text("SELECT pg_advisory_lock(:key)"), {"key": advisory_key})
+    pool = ThreadPoolExecutor(max_workers=2)
+    record_future = None
+    recover_future = None
+    try:
+        record_future = pool.submit(
+            repository.record_claimed_assessment,
+            claim.run_id,
+            turn_no=claim.turn_no,
+            before=before,
+            after=after,
+            claim_version=claim.claim_version,
+        )
+        _wait_for_database_condition(
+            coordinator,
+            sa.text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_locks
+                    WHERE locktype = 'advisory'
+                      AND objid = :key
+                      AND NOT granted
+                )
+                """
+            ),
+            {"key": advisory_key},
+        )
+        _wait_for_database_condition(
+            coordinator,
+            sa.text(
+                """
+                SELECT runtime.assessment_jobs.lease_expires_at <= clock_timestamp()
+                FROM runtime.assessment_jobs
+                WHERE run_id = :run_id AND turn_no = 1
+                """
+            ),
+            {"run_id": run_id},
+        )
+
+        recover_future = pool.submit(repository.recover_expired_leases)
+        _wait_for_database_condition(
+            coordinator,
+            sa.text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_locks
+                    WHERE locktype = 'transactionid'
+                      AND NOT granted
+                )
+                """
+            ),
+        )
+        assert not record_future.done()
+        assert not recover_future.done()
+
+        coordinator.execute(
+            sa.text("SELECT pg_advisory_unlock(:key)"), {"key": advisory_key}
+        )
+        record_future.result(timeout=10)
+        assert recover_future.result(timeout=10) == 0
+    finally:
+        coordinator.execute(sa.text("SELECT pg_advisory_unlock(:key)"), {"key": advisory_key})
+        coordinator.close()
+        pool.shutdown(wait=True, cancel_futures=True)
+        with pg_clean.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "DROP TRIGGER IF EXISTS test_block_assessment_insert "
+                    "ON runtime.turn_assessments"
+                )
+            )
+            conn.execute(
+                sa.text("DROP FUNCTION IF EXISTS runtime.test_block_assessment_insert()")
+            )
+
+    assert repository.load_run(run_id).snapshot == after
+    assert repository.claim_assessment_jobs(batch=1, lease_seconds=30.0) == ()
+    with pg_clean.connect() as conn:
+        status = conn.execute(
+            sa.text(
+                """
+                SELECT status
+                FROM runtime.assessment_jobs
+                WHERE run_id = :run_id AND turn_no = 1
+                """
+            ),
+            {"run_id": run_id},
+        ).scalar_one()
+    assert status == "DONE"
 
 
 def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
