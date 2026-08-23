@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_contract, split_compiler
+from tests.content_contracts import chapter_content, chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -640,4 +640,6 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         for prompt in prompts
     }
     assert len(metadata) == 1
-    assert prompts[0].prompt_version.endswith("-r5-v2")
+    assert prompts[0].prompt_version == chapter_content(
+        "han-seoyun", "FIRST_DATE_MUSICAL"
+    ).prompt_bundle.dialogue.prompt_version

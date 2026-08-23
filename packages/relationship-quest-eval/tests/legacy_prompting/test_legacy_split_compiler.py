@@ -31,6 +31,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Meetin
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_persona_v5,
+    resolve_quest,
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
@@ -61,7 +62,12 @@ def _persona():
 
 
 def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
-    content = chapter_content(character_id, chapter_id)
+    source = FileContentSource(PROJECT_ROOT / "data")
+    content = resolve_quest_chapter(
+        source,
+        resolve_quest(source, "han-seoyun-quest-v6"),
+        chapter_id,
+    )
     return compiler_for_bundle_legacy(
         content.prompt_bundle,
         content.prompt_frame,

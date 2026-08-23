@@ -13,7 +13,11 @@ from relationship_quest_chat.content_cli.bump import (
     next_revision,
     plan_bump,
 )
-from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+from relationship_quest_chat.content_cli.loader import (
+    ContentLoadError,
+    load_data_tree,
+    validate_tree,
+)
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
@@ -67,6 +71,31 @@ def _author_next_frame(root: Path) -> str:
         json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return target
+
+
+def test_active_quest_packs_reject_mixed_prompt_frame_structures(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    current = resolve_quest_chapter(
+        _SOURCE, quest_for_character(_SOURCE, "han-seoyun"), "FIRST_MEETING_CAFE"
+    )
+    frame_dir = root / "prompt_frames"
+    next_frame = next_revision(current.prompt_frame.revision)
+    frame = json.loads(
+        (frame_dir / f"{current.prompt_frame.revision}.json").read_text(encoding="utf-8")
+    )
+    frame["promptFrameRevision"] = next_frame
+    (frame_dir / f"{next_frame}.json").write_text(
+        json.dumps(frame, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    bundle_path = root / "split_prompt_bundles" / f"{current.prompt_bundle.revision}.json"
+    bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    bundle["frameRevision"] = next_frame
+    bundle_path.write_text(
+        json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ContentLoadError, match="active quest packs must use one prompt frame"):
+        validate_tree(load_data_tree(root))
 
 
 def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
@@ -151,7 +180,12 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
 def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
     bundle_dir = root / "split_prompt_bundles"
-    src = json.loads((bundle_dir / "first-meeting-generic-r5-v4.json").read_text(encoding="utf-8"))
+    current = resolve_quest_chapter(
+        _SOURCE, quest_for_character(_SOURCE, "han-seoyun"), "FIRST_MEETING_CAFE"
+    )
+    src = json.loads(
+        (bundle_dir / f"{current.prompt_bundle.revision}.json").read_text(encoding="utf-8")
+    )
     src["splitPromptBundleRevision"] = "first-meeting-generic-r5-v9"
     (bundle_dir / "first-meeting-generic-r5-v9.json").write_text(
         json.dumps(src, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

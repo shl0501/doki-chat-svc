@@ -55,8 +55,8 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
 def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None:
     """Publish must not need chapter_module (Task 10 deletes it).
 
-    The binary-outcome reset removed every archived quest revision, so the
-    publishable tree now holds exactly the two ACTIVE quest-v2 revisions.
+    The binary-outcome reset removed quest-v1 payloads. Immutable quest-v2 revisions
+    may accumulate as content pointers advance.
     """
 
     import relationship_quest_chat.content_cli.loader as loader_mod
@@ -68,10 +68,15 @@ def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None
     validate_tree(tree)
 
     quest_revisions = {d.revision for d in tree.definitions if d.kind == "quest"}
-    assert quest_revisions == {
+    assert {
         quest_for_character(_SOURCE, "han-seoyun").quest_revision,
         quest_for_character(_SOURCE, "wang-dagyeong").quest_revision,
-    }
+    } <= quest_revisions
+    assert all(
+        definition.payload["schemaVersion"] == "character-quest-v2"
+        for definition in tree.definitions
+        if definition.kind == "quest"
+    )
 
 
 def test_revision_comes_from_the_kind_specific_field() -> None:

@@ -190,6 +190,7 @@ def build_repository_some_date_prompt_definitions(
         for blueprint in build_missing_local_prompt_blueprints(
             project_root,
             some_date_assessor_prompt_version=assessor_prompt_version,
+            quest_revision="han-seoyun-quest-v6",
         )
         if blueprint.key.arm == "baseline"
     )

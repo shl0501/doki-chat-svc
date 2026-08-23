@@ -571,7 +571,10 @@ def _validate_prompt_symmetry(
         ):
             _fail(f"existing r4 managed definition drift for {key}")
 
-    for blueprint in build_missing_local_prompt_blueprints(project_root):
+    for blueprint in build_missing_local_prompt_blueprints(
+        project_root,
+        quest_revision="han-seoyun-quest-v6",
+    ):
         pins = baseline_by_key if blueprint.key.arm == "baseline" else candidate_by_key
         key = (blueprint.key.chapter_id, blueprint.key.prompt_kind)
         pin = pins[key]

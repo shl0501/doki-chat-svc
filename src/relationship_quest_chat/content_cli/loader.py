@@ -227,12 +227,20 @@ def validate_tree(tree: LoadedTree) -> None:
             prompt_frames=prompt_frames,
         )
     if tree.explicit_pointer_manifest:
-        _validate_active_quest_packs(tree, definitions)
+        _validate_active_quest_packs(
+            tree,
+            definitions,
+            chapter_definitions=chapter_definitions,
+            prompt_bundles=prompt_bundles,
+        )
 
 
 def _validate_active_quest_packs(
     tree: LoadedTree,
     definitions: dict[tuple[str, str], LoadedDefinition],
+    *,
+    chapter_definitions: dict[str, ChapterDefinition],
+    prompt_bundles: dict[str, SplitPromptBundle],
 ) -> None:
     """ACTIVE quest packs must be exactly three chapters with globally unique IDs.
 
@@ -248,6 +256,7 @@ def _validate_active_quest_packs(
         active_quests.append(parse_quest(revision, definition.payload, definition.content_hash))
 
     seen: dict[str, str] = {}
+    active_frame_revisions: set[str] = set()
     for quest in active_quests:
         if len(quest.chapters) != 3:
             raise ContentLoadError(
@@ -261,6 +270,17 @@ def _validate_active_quest_packs(
                     f"{quest.quest_revision}"
                 )
             seen[binding.chapter_id] = quest.quest_revision
+            if binding.chapter_revision is None:
+                continue
+            chapter = chapter_definitions[binding.chapter_revision]
+            bundle = prompt_bundles[chapter.split_prompt_bundle_revision]
+            active_frame_revisions.add(bundle.effective_frame_revision)
+
+    if len(active_frame_revisions) > 1:
+        raise ContentLoadError(
+            "active quest packs must use one prompt frame; found="
+            f"{sorted(active_frame_revisions)}"
+        )
 
 
 

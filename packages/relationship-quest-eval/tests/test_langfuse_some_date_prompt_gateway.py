@@ -4,12 +4,14 @@ from dataclasses import replace
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
+from relationship_quest_chat.domain.content.resolvers import resolve_quest, resolve_quest_chapter
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
@@ -17,7 +19,6 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from tests.content_contracts import chapter_content
 
 from relationship_quest_eval.legacy.split_compiler import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -50,7 +51,12 @@ def _legacy_compiler(
     chapter_id: str = "SOME_DATE_YAJANG",
     **kwargs,
 ):
-    content = chapter_content(character_id, chapter_id)
+    source = FileContentSource(PROJECT_ROOT / "data")
+    content = resolve_quest_chapter(
+        source,
+        resolve_quest(source, "han-seoyun-quest-v6"),
+        chapter_id,
+    )
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )

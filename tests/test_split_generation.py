@@ -154,8 +154,10 @@ def test_compiler_builds_the_user_final_message_prompt() -> None:
         activity_display_name=None,
     )
     assert prompt.messages[0].role is ChatRole.SYSTEM
-    # 기본 활동명 폴백
-    assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in prompt.messages[1].content
+    # 캐릭터 중립 기본 활동명 폴백
+    assert "한서윤에게 다음에 둘이 시간을 보낼 만한 곳에 함께 가자고" in (
+        prompt.messages[1].content
+    )
     assert prompt.repair_message.content.startswith("직전 출력은 최종 행동 대필 계약을 위반했다")
 
 

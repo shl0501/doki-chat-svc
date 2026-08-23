@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "wang-dagyeong-quest-v8",
+  "characterId": "wang-dagyeong",
+  "display": {
+    "name": "왕다경",
+    "tagline": "겁 없고 직설적인 객실 방역원",
+    "order": 2
+  },
+  "personaRevision": "wang-dagyeong-r1",
+  "chapters": [
+    {
+      "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+      "chapterRevision": "wang-first-meeting-night-store-v6",
+      "profileRevision": "wang-dagyeong-first-meeting-night-store-r1"
+    },
+    {
+      "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
+      "chapterRevision": "wang-first-date-photo-booth-v6",
+      "profileRevision": "wang-dagyeong-first-date-photo-booth-r1"
+    },
+    {
+      "chapterId": "WANG_SOME_DATE_POJANG",
+      "chapterRevision": "wang-some-date-pojang-v6",
+      "profileRevision": "wang-dagyeong-some-date-pojang-r1"
+    }
+  ]
+}
