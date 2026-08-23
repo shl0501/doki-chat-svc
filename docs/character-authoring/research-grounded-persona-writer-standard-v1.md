@@ -60,7 +60,7 @@ act를 소유한다. 이 표준은 이 경계를 설명하는 권고 문서이�
 
 ### 넣지 않을 정보
 
-- `차갑다`, `다정하다`, `통제적이다`처럼 선택을 설명하지 못하는 형용사 목록
+- `신중하다`, `외향적이다`, `통제적이다`처럼 선택을 설명하지 못하는 형용사 목록
 - 특정 관계 stage의 mood, 공개 수준, user-specific privilege
 - scene 사실, sample dialogue, 임상 진단이나 치료 서사
 
@@ -125,9 +125,7 @@ scene이 지지할 때만 실현하며, 모든 loop를 한 응답에 강제로 �
 ### Writer 주입 원칙
 
 항상 주입하되 Character Core의 motive를 복제하지 않는다. 관계가 가까워져도
-speech level과 rhythm을 임의로 교체하지 않으며, generic gentle persona,
-counselling language, 갑작스러운 존댓말 또는 과잉 사과를 친밀도의 shortcut으로
-사용하지 않게 한다.
+저작된 voice invariant를 저작되지 않은 intimacy shortcut으로 교체하지 않게 한다.
 
 ### 검토 질문
 
@@ -160,7 +158,7 @@ Profile은 current-stage ceiling, delta, `enabledLoopRefs`와 필요한 loop mod
 
 현재 stage의 `STAYS / CHANGES / NOT YET`만 주입한다. stage progression은
 행동의 target, intensity, visibility와 cost를 바꾸지만 personality replacement나
-treatment가 아니다. `부드러워진다` 같은 요약 대신 접근, 주의, 공개, 주도권과
+treatment가 아니다. 성격이 달라진다는 요약 대신 접근, 주의, 공개, 주도권과
 자제의 관찰 가능한 대비를 쓴다.
 
 ### 검토 질문
@@ -290,19 +288,19 @@ safety and output contract
 transcript의 문체 선례는 정본을 덮어쓰지 못한다. 과거 Writer가 persona를 어긴
 문장을 만들었더라도 그 문장이 새 character invariant가 되지 않는다.
 
-아래 표에서 `owner`는 해당 section 의미를 최종 결정하는 **단 하나의 권위 있는
-artifact 또는 system**이다. `source/input (non-authority)`는 owner가 조립할 때
-참조하는 기여 artifact이며, 해당 section의 owner가 아니고 owner의 결정을 덮어쓸
-수 없다.
+아래 표에서 `owner`는 각 row의 논리적 결정을 최종 내리는 **단 하나의 권위 있는
+artifact 또는 system**이다. `contributing input (not decision owner)`는 그 결정에
+필요한 내용을 제공한다. 기여 artifact는 자신이 제공하는 정의나 사실의 권위를
+유지할 수 있지만, 해당 row의 논리적 결정을 공동 소유하거나 덮어쓰지는 않는다.
 
-| section | owner (one authority) | source/input (non-authority) | purpose | prohibited content | inclusion rule |
+| section | owner (one authority for this decision) | contributing input (not decision owner) | purpose | prohibited content | inclusion rule |
 |---|---|---|---|---|---|
-| `1. WRITER ROLE & PRIORITY` | 공유 prompt frame | safety contract, output-contract code, 뒤따르는 composed sections | Writer 역할과 위 우선순위를 한 번 선언한다. | 캐릭터 고유 motive, Wang 전용 규칙, scene별 outcome | 모든 일반·최종 Writer에 한 번 포함하고 다른 section에서 우선순위를 중복 선언하지 않는다. |
+| `1. WRITER ROLE & PRIORITY` | 공유 prompt frame | safety contract, output-contract code, 뒤따르는 composed sections | Writer 역할과 위 우선순위를 한 번 선언한다. | 캐릭터 고유 motive, character-specific shared rule, scene별 outcome | 모든 일반·최종 Writer에 한 번 포함하고 다른 section에서 우선순위를 중복 선언하지 않는다. |
 | `2. OUTPUT CONTRACT` | 응답 contract code | 공유 prompt frame의 contract wording | 허용 field, bounded action notation, user voice 금지, 내부 추론 비공개를 정한다. | persona 의미, 관계 단계, 특정 대사 문구 | 현재 코드 계약을 그대로 렌더하며 캐릭터별로 변형하지 않는다. |
 | `3. CANONICAL SCENE STATE` | deterministic engine | chapter asset, current run state | 객관적 scene, 현재 beat·affect·turn function, engine-fixed act와 label boundary를 준다. | durable psychology, 전체 history, Writer의 outcome 재판정 | 매 turn 현재 정본만 포함하고 final에는 확정 result와 boundary를 권위 있게 포함한다. |
 | `4. CHARACTER INVARIANTS` | PersonaSpecV5 | Character Core, Expression Grammar | `DRIVE / DEFAULT UNDER PRESSURE / VOICE / NEVER BECOMES`를 bounded form으로 제공한다. | 현재 stage 변화, scene 사실, sample dialogue, runtime LLM 요약 | 일반·최종 Writer에 항상 deterministic composition으로 포함한다. |
 | `5. CURRENT RELATIONSHIP DELTA` | 현재 Relationship Profile | current stage | 현재 stage의 `STAYS / CHANGES / NOT YET`과 user-specific ceiling을 제공한다. | 두 번째 persona, 미래 stage privilege, 고정 confession sequence | 현재 stage 한 개만 포함한다. |
-| `6. ENABLED BEHAVIOR LOOPS` | PersonaSpecV5 behavior loop catalog | 현재 Profile의 `enabledLoopRefs`, scene trigger | 현재 stage에서 사용할 수 있는 인과 행동 loop를 제공한다. | 비활성 loop, 모든 응답에서의 강제 실현, character-specific shared rule | 참조가 유효한 enabled loop만 포함하고 scene trigger가 실제 실현 여부를 제한한다. |
+| `6. ENABLED BEHAVIOR LOOPS` | 현재 Relationship Profile의 `enabledLoopRefs` | PersonaSpecV5 behavior loop catalog의 참조된 loop 정의·내용, scene trigger | Profile이 현재 stage에 활성화한 ref만 선택하고 Persona catalog에서 그 ref의 인과 행동 loop 정의·내용을 제공한다. | 비활성 loop, 모든 응답에서의 강제 실현, character-specific shared rule | 현재 Profile이 활성화하고 Persona catalog에 유효한 정의가 있는 ref만 포함한다. scene trigger는 포함 결정이 아니라 응답에서의 실제 실현 여부만 제한한다. |
 | `7. RELATIONSHIP HISTORY EVIDENCE` | canonical history store | current turn relevance selector | 관련 promise, disclosure, rupture, repair, unresolved state를 장기 증거로 제공한다. | 미확정 추론, 무관한 전체 기록, 모델 오류의 canon 승격 | 현재 turn에 관련 있는 확인된 event만 deterministic selection 규칙으로 포함한다. |
 | `8. RECENT TRANSCRIPT` | current run transcript store | serving retention contract | 직전 대화의 지시 대상과 국소 연속성, 문체 선례를 제공한다. | self-updating canon, 정본보다 높은 우선순위, runtime 요약 LLM 산출물 | 현재 serving 계약이 허용하는 bounded 원문만 포함한다. 정확한 보존량은 제품 실험 항목이다. |
 | `9. CURRENT TURN TASK` | 현재 turn bundle revision | bundle kind(dialogue 또는 final), canonical scene state의 engine-fixed act와 label boundary | 이번 turn에 수행할 act, boundary, 장면 기능을 실행 단위로 좁힌다. | 캐릭터 정본의 재서술, 새 의미 판정 call, 대사 정답 | 매 turn 하나의 현재 task를 포함하며 final task는 확정 act를 표현만 하게 한다. |
@@ -340,16 +338,16 @@ repair: existing bounded deterministic validation path only
 이 표준은 semantic judge, second draft, high-level fallback, runtime summarizer,
 fixed line 또는 character-specific keyword validator를 추가하지 않는다. 기존
 정규식 validator는 schema·안전·직접 act 모순처럼 코드가 소유한 bounded contract만
-검사한다. 특정 keyword가 없다는 이유로 persona 품질을 판정하거나 Wang의 무례함·
-편애가 충분히 설득력 있는지 의미 판단해서는 안 된다.
+검사한다. 특정 keyword가 없다는 이유로 persona 품질을 판정하거나 저작된
+character-specific behavior가 충분히 설득력 있는지 의미 판단해서는 안 된다.
 
 ## 6. Final Character Brief v1 실패 증거
 
 ### 가설
 
 [내부 관측] 기존 full context를 유지하면서 최종 `WRITE` 직전에 다음 compact block을
-삽입하면, call이나 model을 바꾸지 않고 Wang의 blunt voice와 scene-connected
-favoritism을 개선할 수 있다는 가설이었다.
+삽입하면, call이나 model을 바꾸지 않고 대상 캐릭터의 authored voice와
+scene-connected relationship differentiation을 개선할 수 있다는 가설이었다.
 
 ```text
 UNCHANGED_CORE
@@ -458,10 +456,10 @@ output/terminal-contract correctness
 
 [제품 권고] hard failure는 평균 점수로 숨길 수 없다. act·label·schema·safety 같은
 contract hard failure뿐 아니라 미리 선언한 voice, context 또는 boundary gate의
-실패도 해당 gate를 통과한 것으로 평균 처리하지 않는다. Wang-only success도
+실패도 해당 gate를 통과한 것으로 평균 처리하지 않는다. single-character success도
 generalization의 증거가 아니라 template candidate일 뿐이다. shared structure는
-Wang-specific shared-frame prose 없이 contrasting character가 독립 gate를 통과해야
-promotion review 대상이 된다.
+character-specific shared-frame prose 없이 contrasting character가 독립 gate를
+통과해야 promotion review 대상이 된다.
 
 ### 8.3 promotion 기준
 
@@ -469,7 +467,8 @@ promotion은 다음 조건을 모두 충족할 때 human review에서만 승인�
 
 - 승인된 scenario set의 모든 hard contract gate를 통과한다.
 - 각 평가 축의 사전 선언 threshold와 artifact가 별도로 남아 있다.
-- anonymous와 cross-character 결과가 이름 단서나 Wang 전용 문구 의존을 드러내지 않는다.
+- anonymous와 cross-character 결과가 이름 단서나 character-specific shared-frame
+  prose 의존을 드러내지 않는다.
 - long-horizon에서 canonical state와 role fidelity가 허용 범위 안에 있다.
 - failure를 한 first owner에 귀속시켜 immutable revision으로 비교했다.
 - harm, repair, ethics와 semantic disagreement를 human이 검토했다.
@@ -486,7 +485,7 @@ multi-factor test가 아니라면 여러 layer를 동시에 고쳐 어느 변화
 |---|---|
 | motive or decision is generic | Character Core |
 | adjectives repeat without action | Behavior Loop |
-| intimacy becomes honorific or generic gentleness | Expression Grammar |
+| intimacy replaces authored voice invariants with unauthored shortcuts | Expression Grammar |
 | stage-specific treatment is absent | Relationship Delta |
 | relationship labels appear too early | `NOT YET` and terminal label policy |
 | response ignores current facts | Scene State and history presentation |
@@ -540,7 +539,7 @@ NOT YET AT FLIRTING
 - [ ] 각 default와 repair는 제삼자가 행동으로 판별할 수 있는가?
 - [ ] Expression Grammar는 motive를 복제하지 않고 speech level, rhythm, directness와 emotion realization을 소유하는가?
 - [ ] `NEVER BECOMES`와 outer hard limit가 친밀도 상승 뒤에도 유지되는가?
-- [ ] Wang-specific behavior가 shared Persona rule로 일반화되지 않았는가?
+- [ ] character-specific authored behavior가 shared Persona rule로 일반화되지 않았는가?
 
 ### 11.2 Relationship Delta review
 
@@ -555,11 +554,11 @@ NOT YET AT FLIRTING
 ### 11.3 Writer composition review
 
 - [ ] 각 logical section의 `owner` cell에 권위 있는 artifact 또는 system이 정확히 하나만 있는가?
-- [ ] 기여 artifact가 `source/input (non-authority)`에 분리되어 owner로 오해되지 않는가?
+- [ ] 기여 artifact가 `contributing input (not decision owner)`에 분리되어 해당 row의 decision owner로 오해되지 않는가?
 - [ ] output contract와 canonical scene이 persona·transcript보다 우선하는가?
 - [ ] ordinary Writer와 Final Writer가 같은 character architecture를 사용하는가?
 - [ ] Final Writer는 engine-fixed act와 label boundary를 재판정하지 않는가?
-- [ ] 현재 stage delta와 enabled loop만 포함되는가?
+- [ ] 현재 Relationship Profile만 enabled loop ref의 포함을 결정하고, Persona catalog는 참조된 loop의 정의·내용만 제공하는가?
 - [ ] canonical history와 recent transcript가 분리되고 conflict priority가 명확한가?
 - [ ] runtime LLM summarizer, semantic judge, second draft 또는 high-level fallback이 추가되지 않았는가?
 - [ ] repair가 existing bounded deterministic validation path에만 머무는가?
@@ -576,7 +575,7 @@ NOT YET AT FLIRTING
 - [ ] hard failure가 평균 점수로 숨겨지지 않았는가?
 - [ ] 실패를 first owner 한 곳에 귀속해 immutable revision으로 비교했는가?
 - [ ] human이 causal plausibility, appeal, harm, repair, ethics, differentiation과 semantic disagreement를 승인했는가?
-- [ ] Wang-only 결과를 generalization proof가 아니라 template candidate로 제한했는가?
+- [ ] single-character 결과를 generalization proof가 아니라 template candidate로 제한했는가?
 - [ ] promotion decision과 supporting artifact가 human review 기록으로 남았는가?
 
 ## 12. 내부 증거와 적용 경계
