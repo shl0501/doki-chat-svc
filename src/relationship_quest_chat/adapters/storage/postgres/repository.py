@@ -201,6 +201,7 @@ _CLAIM_SQL = sa.text(
     """
     UPDATE runtime.assessment_jobs
        SET status = 'RUNNING',
+           claim_version = claim_version + 1,
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE (run_id, turn_no) IN (
@@ -213,7 +214,7 @@ _CLAIM_SQL = sa.text(
         LIMIT :batch
           FOR UPDATE OF j SKIP LOCKED
      )
-    RETURNING run_id, turn_no, attempts
+    RETURNING run_id, turn_no, attempts, claim_version
     """
 )
 
@@ -1283,7 +1284,12 @@ class PostgresChapterRunRepository:
             # `RETURNING`은 행 순서를 보장하지 않는다. 어느 잡을 집을지는 위 SQL이 정하고,
             # 어떤 순서로 돌려줄지는 같은 트랜잭션 안에서 **같은 정렬식**으로 다시 읽어 정한다.
             ordered = conn.execute(
-                sa.select(jobs.c.run_id, jobs.c.turn_no, jobs.c.attempts)
+                sa.select(
+                    jobs.c.run_id,
+                    jobs.c.turn_no,
+                    jobs.c.attempts,
+                    jobs.c.claim_version,
+                )
                 .select_from(
                     jobs.join(schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id)
                 )
@@ -1298,7 +1304,12 @@ class PostgresChapterRunRepository:
                 )
             ).all()
         return tuple(
-            AssessmentJob(run_id=row.run_id, turn_no=row.turn_no, attempts=row.attempts)
+            AssessmentJob(
+                run_id=row.run_id,
+                turn_no=row.turn_no,
+                attempts=row.attempts,
+                claim_version=row.claim_version,
+            )
             for row in ordered
         )
 

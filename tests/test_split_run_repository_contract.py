@@ -1317,7 +1317,9 @@ def test_expired_leases_are_recovered_to_pending(repository) -> None:
     reclaimed = repository.claim_assessment_jobs(batch=5, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in reclaimed] == [(run_id, 1)]
     # 임대 회수는 재시도이지 실패가 아니다 — attempts는 그대로다.
-    assert reclaimed[0].attempts == 0
+    assert claimed[0].claim_version == 1
+    assert reclaimed[0].claim_version == 2
+    assert reclaimed[0].attempts == claimed[0].attempts == 0
 
 
 def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:

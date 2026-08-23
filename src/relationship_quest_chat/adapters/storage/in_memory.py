@@ -181,6 +181,7 @@ class _Job:
     created_at: float
     status: str = JOB_PENDING
     attempts: int = 0
+    claim_version: int = 0
     next_retry_at: float | None = None
     lease_expires_at: float | None = None
 
@@ -996,9 +997,15 @@ class InMemoryChapterRunRepository:
             claimed = ready[:batch]
             for job in claimed:
                 job.status = JOB_RUNNING
+                job.claim_version += 1
                 job.lease_expires_at = now + lease_seconds
             return tuple(
-                AssessmentJob(run_id=job.run_id, turn_no=job.turn_no, attempts=job.attempts)
+                AssessmentJob(
+                    run_id=job.run_id,
+                    turn_no=job.turn_no,
+                    attempts=job.attempts,
+                    claim_version=job.claim_version,
+                )
                 for job in claimed
             )
 
