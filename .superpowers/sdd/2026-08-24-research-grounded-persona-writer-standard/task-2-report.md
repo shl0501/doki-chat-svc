@@ -123,3 +123,54 @@ committed as workspace evidence in a separate report commit.
 ## Concerns
 
 None.
+
+## Important review fix round: single Writer-section ownership
+
+The Task 2 review found that the logical Writer table claimed one owner per
+section while several owner cells combined an authoritative artifact with
+contributing source artifacts.
+
+Document fix commit:
+
+- `a361c4a docs: clarify writer section ownership`
+- The commit contains only
+  `docs/character-authoring/research-grounded-persona-writer-standard-v1.md`.
+
+Changes:
+
+- Defined `owner` as exactly one authoritative artifact or system that makes the
+  final decision for that logical section.
+- Added a separate `source/input (non-authority)` column for contributing
+  artifacts that cannot override the owner.
+- Assigned one authority to each of all eleven Writer sections.
+- Reworded `CURRENT TURN TASK` ownership as one current turn-bundle revision and
+  moved dialogue/final bundle kind plus engine-fixed input into the non-authority
+  column.
+- Tightened the Writer composition checklist to verify both one owner per row and
+  explicit separation of contributing inputs.
+- Preserved every section, purpose, prohibited-content rule, inclusion rule,
+  runtime topology, Final Character Brief metric, evaluation gate, and the
+  Wang-example-only boundary.
+
+Validation rerun before the document fix commit:
+
+```bash
+rg -n '11/11|6/11|0/11|10/11|5/11|2/11|33' docs/character-authoring/research-grounded-persona-writer-standard-v1.md
+rg -n 'Writer x1|Assessor x1|Final Writer x1|semantic judge|고정|정규식|keyword' docs/character-authoring/research-grounded-persona-writer-standard-v1.md
+rg -n 'single-turn|long-horizon|anonymous|cross-character|prompt-to-line|line-to-line|default-assistant' docs/character-authoring/research-grounded-persona-writer-standard-v1.md
+rg -n 'TBD|TODO|PLACEHOLDER|추후 결정|적절히|알아서' docs/character-authoring/research-grounded-persona-writer-standard-v1.md && exit 1 || true
+git diff --check -- docs/character-authoring/research-grounded-persona-writer-standard-v1.md
+```
+
+Results:
+
+- All required metric, topology, rejected-mechanism, evaluation-family, and
+  independent-axis terms remained present.
+- The placeholder scan found no matches.
+- Working-tree and staged `git diff --check` completed with no output.
+- A table-specific audit extracted exactly eleven owner cells and rejected owner
+  cells containing conjunction, comma, slash, or alternative-authority markers.
+- The staged path check confirmed that the document fix commit contained only the
+  standard document.
+
+Fix-round concerns: none.
