@@ -13,6 +13,9 @@
 - 심리 이론을 진단명이 아니라 근거가 추적되는 해석 렌즈로 사용한다.
 - 구조 검증과 사람의 의미 감사를 함께 통과하는 authoring candidate를 만든다.
 
+> Persona 원본에서 관계 단계별 차이와 Writer 실행 문맥·장기 평가까지 이어지는 운영 기준은
+> [연구 근거 기반 Persona/Writer 내부 권고 표준 v1](research-grounded-persona-writer-standard-v1.md)을 따른다.
+
 이 문서는 임상적 성격 분류법이나 경험적으로 검증된 캐릭터 생성 이론이 아니다. 심리 이론을 참고한 부분은 **research-informed, non-diagnostic interpretive lens**이며, 개별 캐릭터에 대한 매핑은 경험적으로 검증되지 않았다.
 
 > **사용 경고:** 이 6범주와 이론 매핑은 저작 후보의 관찰 가능한 행동 loop를 비교·검토하기 위한 비진단적 authoring 도구다. CAPS·SDT·IPC 등 연구 이론의 존재도 캐릭터나 실제 사람에 대한 측정·진단·원인 검증을 뜻하지 않는다. `confidence`는 이론 문구와 저작 근거의 적합도이지 확률, 성격 점수, 도덕 등급 또는 예후가 아니다. 어떤 이론도 무동의 공개·접촉, 강압, stalking 또는 권력 남용을 면책하지 않는다.

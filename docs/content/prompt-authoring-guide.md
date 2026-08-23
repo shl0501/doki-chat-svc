@@ -3,6 +3,10 @@
 - 작성일: 2026-08-19 · 근거: `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`
 - 대상: 코드를 고치지 않고 `data/` JSON revision과 PR만으로 서빙 프롬프트를 바꾸는 협업자.
 
+> 캐릭터 정보의 계층·Relationship Delta·Writer 섹션 소유권과 평가 기준은
+> [연구 근거 기반 Persona/Writer 내부 권고 표준 v1](../character-authoring/research-grounded-persona-writer-standard-v1.md)을 참고한다.
+> 이 가이드의 revision·publish·배포 절차와 충돌하면 이 가이드와 코드 정본이 우선한다.
+
 ## 1. 무엇이 어디에 있나
 
 | 바꾸고 싶은 것 | 파일 | kind |
