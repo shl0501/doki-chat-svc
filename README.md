@@ -35,7 +35,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0013_binary_chapter_outcome` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0014_assessment_lease_fencing` |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |

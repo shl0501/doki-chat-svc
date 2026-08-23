@@ -189,7 +189,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 alembic head가 `0013_binary_chapter_outcome`이고,
+없다. 리셋은 alembic head가 `0014_assessment_lease_fencing`이고,
 `runtime.settlements`가 비었고, ACTIVE quest pointer가 있다는 불변식을 스스로
 검증한다. 끝난 뒤 API/워커를 다시 올리고 `/ready`를 확인한다.
 

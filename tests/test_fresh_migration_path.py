@@ -93,6 +93,20 @@ def test_fresh_head_has_only_normalized_run_provenance(fresh_database) -> None:
     }.isdisjoint(columns)
 
 
+def test_fresh_head_has_non_null_assessment_claim_version(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    column = next(
+        column
+        for column in sa.inspect(fresh_database).get_columns(
+            "assessment_jobs", schema="runtime"
+        )
+        if column["name"] == "claim_version"
+    )
+    assert column["nullable"] is False
+    assert str(column["default"]).strip() in {"0", "'0'::integer"}
+
+
 def test_fresh_head_stamps_the_latest_revision(fresh_database) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
@@ -201,3 +215,61 @@ def test_binary_outcome_upgrade_rejects_existing_settlement_rows(fresh_database)
         assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == (
             "0012_prompt_frame_kind"
         )
+
+
+def test_assessment_claim_version_migration_preserves_existing_jobs(fresh_database) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0013_binary_chapter_outcome")
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash, published_by) "
+                "VALUES ('release-claim-version', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id) VALUES "
+                "('playthrough-claim-version', 'user', 'character', 'release-claim-version')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, chapter_id, content_release_id) VALUES "
+                "('run-claim-version', 'playthrough-claim-version', 'chapter', "
+                "'release-claim-version')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.assessment_jobs (run_id, turn_no) "
+                "VALUES ('run-claim-version', 1)"
+            )
+        )
+
+    command.upgrade(config, "0014_assessment_lease_fencing")
+    with fresh_database.connect() as conn:
+        assert conn.execute(
+            sa.text(
+                "SELECT claim_version FROM runtime.assessment_jobs "
+                "WHERE run_id = 'run-claim-version' AND turn_no = 1"
+            )
+        ).scalar_one() == 0
+
+    command.downgrade(config, "0013_binary_chapter_outcome")
+    with fresh_database.connect() as conn:
+        columns = {
+            column["name"]
+            for column in sa.inspect(fresh_database).get_columns(
+                "assessment_jobs", schema="runtime"
+            )
+        }
+        assert "claim_version" not in columns
+        assert conn.execute(
+            sa.text(
+                "SELECT count(*) FROM runtime.assessment_jobs "
+                "WHERE run_id = 'run-claim-version' AND turn_no = 1"
+            )
+        ).scalar_one() == 1

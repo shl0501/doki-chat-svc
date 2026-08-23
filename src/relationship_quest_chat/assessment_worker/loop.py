@@ -5,15 +5,15 @@
 ```text
 recover_expired_leases()            # 죽은 워커의 잡 회수(스윕은 별도 프로세스가 아니다)
 claim_assessment_jobs(batch, lease) # RESOLVING 우선 + created FIFO, SKIP LOCKED
-잡마다: load_run → assessor 호출 → submit_assessment → record_assessment → complete
+잡마다: load_run → assessor 호출 → submit_assessment → record_claimed_assessment
 ```
 
-**assessor 호출은 트랜잭션 밖이다.** 저장소 호출은 claim / record / complete 세 개의 짧은
+**assessor 호출은 트랜잭션 밖이다.** 저장소 호출은 claim / atomic record+complete의 짧은
 트랜잭션으로 나뉘고, 그 사이의 긴 provider 호출은 lease가 지킨다. 워커를 몇 개 띄워도 같은
-잡을 두 번 배달하지 않으며(`SKIP LOCKED`), 중복 실행이 나더라도 `(run_id, turn_no,
-assessor_version)` 멱등 키와 ordered projector가 흡수한다.
+잡을 두 번 배달하지 않으며(`SKIP LOCKED`), 중복 실행이 나더라도 claim fence와
+`(run_id, turn_no, assessor_version)` 멱등 키, ordered projector가 흡수한다.
 
-**커서는 만지지 않는다.** `assessed_through_turn`을 전진시키는 것은 `record_assessment`
+**커서는 만지지 않는다.** `assessed_through_turn`을 전진시키는 것은 저장소의 claimed record
 하나뿐이고, 워커는 런타임의 `submit_assessment`가 만든 after 스냅샷을 그대로 넘길 뿐이다.
 out-of-order 도착(6턴이 5턴보다 먼저)은 런타임이 이미 처리한다 — 제출만 저장되고 projector는
 `assessed_through_turn + 1`이 생겼을 때만 순서대로 전진한다.
@@ -71,6 +71,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     ConflictingAssessment,
     PersistedRun,
+    StaleAssessmentClaim,
     UnknownRun,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -80,7 +81,7 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger("relationship_quest_chat.assessment_worker")
 
-# `record_assessment`의 CAS가 밀렸을 때 **같은 assessment로** 다시 시도하는 횟수.
+# claimed record의 CAS가 밀렸을 때 **같은 assessment로** 다시 시도하는 횟수.
 # provider를 다시 부르지 않으므로 싸고, 커서를 옮긴 다른 워커의 결과를 읽고 그 위에
 # 얹는 것이 유일하게 옳은 동작이다. 이 횟수를 넘기는 경합은 병리적 상황이므로 backoff로
 # 넘긴다(그때는 attempts가 는다).
@@ -222,6 +223,14 @@ class AssessmentWorker:
 
         try:
             self._record(persisted, job, assessment, rules)
+        except StaleAssessmentClaim:
+            LOGGER.warning(
+                "assessment lease lost while recording %s turn %d (claim version %d)",
+                job.run_id,
+                job.turn_no,
+                job.claim_version,
+            )
+            return
         except ConflictingAssessment as exc:
             # 같은 (run, turn, assessor_version)에 다른 payload가 이미 있다. 멱등 키가
             # 충돌한 것이므로 다시 불러도 통과할 수 없다.
@@ -250,7 +259,6 @@ class AssessmentWorker:
             self._backoff_or_fail(job, exc)
             return
 
-        self._repository.complete_assessment_job(job.run_id, job.turn_no)
         LOGGER.info(
             "assessed %s turn %d in %.2fs (attempt %d)",
             job.run_id,
@@ -269,9 +277,9 @@ class AssessmentWorker:
         """제출 → projection → 영속. CAS가 밀리면 새 스냅샷 위에서 다시 얹는다.
 
         `ConcurrentRunUpdate`는 "누가 커서를 옮겼다"는 뜻이지 "내 턴이 반영됐다"는 뜻이
-        아니다(내 턴이 이미 저장돼 있었다면 `record_assessment`가 payload 동등 no-op으로
-        먼저 돌아온다). 그래서 여기서 완료 처리해 버리면 이 턴의 assessment를 영영 잃는다 —
-        새로 읽어서 다시 얹되, 이미 저장돼 있으면 그때만 완료로 본다.
+        아니다(내 턴이 이미 저장돼 있었다면 claimed record가 payload 동등 no-op으로
+        완료한다). 그래서 새로 읽어서 다시 얹고, 이미 저장돼 있어도 현재 claim을 검증한
+        같은 atomic API로 잡을 완료한다.
         """
 
         current = persisted
@@ -280,12 +288,19 @@ class AssessmentWorker:
             if any(
                 submission.turn_no == job.turn_no for submission in snapshot.assessment_submissions
             ):
-                # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 멱등 키의 승자는 먼저 쓴
-                # 쪽이고, 이 잡의 일은 끝났다.
+                # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 현재 claim을 검증한 뒤
+                # payload 동등 no-op과 DONE 전이를 한 원자 단위로 수행한다.
                 LOGGER.info(
                     "assessment for %s turn %d already stored; completing job",
                     job.run_id,
                     job.turn_no,
+                )
+                self._repository.record_claimed_assessment(
+                    job.run_id,
+                    turn_no=job.turn_no,
+                    before=snapshot,
+                    after=snapshot,
+                    claim_version=job.claim_version,
                 )
                 return
             after = self._runtime.submit_assessment(
@@ -295,8 +310,12 @@ class AssessmentWorker:
                 relationship_rules=rules,
             )
             try:
-                self._repository.record_assessment(
-                    job.run_id, turn_no=job.turn_no, before=snapshot, after=after
+                self._repository.record_claimed_assessment(
+                    job.run_id,
+                    turn_no=job.turn_no,
+                    before=snapshot,
+                    after=after,
+                    claim_version=job.claim_version,
                 )
                 return
             except ConcurrentRunUpdate:
@@ -363,9 +382,20 @@ class AssessmentWorker:
         self._fail(job, retry_delay_seconds=delay)
 
     def _fail(self, job: AssessmentJob, *, retry_delay_seconds: float | None) -> None:
-        self._repository.fail_assessment_job(
-            job.run_id, job.turn_no, retry_delay_seconds=retry_delay_seconds
-        )
+        try:
+            self._repository.fail_assessment_job(
+                job.run_id,
+                job.turn_no,
+                retry_delay_seconds=retry_delay_seconds,
+                claim_version=job.claim_version,
+            )
+        except StaleAssessmentClaim:
+            LOGGER.warning(
+                "assessment lease lost while failing %s turn %d (claim version %d)",
+                job.run_id,
+                job.turn_no,
+                job.claim_version,
+            )
 
     # -- 재수화 -----------------------------------------------------------
 

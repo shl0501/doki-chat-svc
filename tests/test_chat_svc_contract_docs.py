@@ -150,7 +150,7 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 def test_operational_docs_identify_binary_outcome_migration_head() -> None:
     for path in CURRENT_OPERATIONAL_DOCS[:3]:
         text = path.read_text(encoding="utf-8")
-        assert "0013_binary_chapter_outcome" in text
+        assert "0014_assessment_lease_fencing" in text
         assert "head 0010" not in text
         assert "0010_opening_dialogue`다" not in text
 

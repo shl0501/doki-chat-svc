@@ -28,6 +28,10 @@ class StaleGenerationClaim(ChapterRepositoryError):
     """A generation worker's lease or fencing token is no longer current."""
 
 
+class StaleAssessmentClaim(ChapterRepositoryError):
+    """An assessment worker no longer owns the current live lease."""
+
+
 class UnknownRun(ChapterRepositoryError):
     """run_id does not exist (or is not owned by the requesting user)."""
 
@@ -102,6 +106,7 @@ class AssessmentJob:
     run_id: str
     turn_no: int
     attempts: int
+    claim_version: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,9 +261,22 @@ class ChapterRunRepository(Protocol):
     def claim_assessment_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]: ...
-    def complete_assessment_job(self, run_id: str, turn_no: int) -> None: ...
+    def record_claimed_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        claim_version: int,
+    ) -> None: ...
     def fail_assessment_job(
-        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        retry_delay_seconds: float | None,
+        claim_version: int,
     ) -> None: ...
     def recover_expired_leases(self) -> int: ...
     # (PENDING 건수, FAILED 건수, 최고 대기 초 | None). FAILED를 함께 돌려주는 이유는
@@ -279,6 +297,7 @@ __all__ = [
     "OpenRunExists",
     "PersistedRun",
     "PlaythroughSummary",
+    "StaleAssessmentClaim",
     "StaleGenerationClaim",
     "UnknownRun",
 ]

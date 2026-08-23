@@ -371,6 +371,7 @@ assessment_jobs = sa.Table(
     sa.Column("turn_no", sa.Integer, primary_key=True),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
     # RUNNING claim의 임대 만료(워커 사망 회수 기준)
     sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),

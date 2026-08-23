@@ -44,6 +44,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ConflictingAssessment,
     PersistedRun,
+    StaleAssessmentClaim,
 )
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
@@ -241,8 +242,18 @@ def test_out_of_order_jobs_project_contiguously() -> None:
     # claim 순서 조작: 두 잡을 직접 집었다가 역순으로 풀어 준다(모킹 아님, 포트 호출).
     claimed = repository.claim_assessment_jobs(batch=2, lease_seconds=120.0)
     assert [job.turn_no for job in claimed] == [1, 2]
-    repository.fail_assessment_job(run_id, 1, retry_delay_seconds=60.0)  # 1은 나중에
-    repository.fail_assessment_job(run_id, 2, retry_delay_seconds=0.0)  # 2가 먼저
+    repository.fail_assessment_job(
+        run_id,
+        1,
+        retry_delay_seconds=60.0,
+        claim_version=claimed[0].claim_version,
+    )  # 1은 나중에
+    repository.fail_assessment_job(
+        run_id,
+        2,
+        retry_delay_seconds=0.0,
+        claim_version=claimed[1].claim_version,
+    )  # 2가 먼저
 
     worker = _worker(repository, pipeline)
     assert worker.run_once() == 1
@@ -262,7 +273,7 @@ def test_out_of_order_jobs_project_contiguously() -> None:
 
 
 class _RacingRepository:
-    """포트 위임 래퍼 — `record_assessment` 첫 호출에 경합을 끼워 넣는다.
+    """포트 위임 래퍼 — claimed record/fail 호출에 경합이나 lease loss를 끼운다.
 
     모킹이 아니라 **실제 저장소 두 개의 순서를 고정하는 장치**다. `on_first_record`는
     다른 워커가 먼저 쓰는 순간을, `record_error`는 그 결과로 돌아오는 거부를 재현한다.
@@ -270,31 +281,56 @@ class _RacingRepository:
     포트 호출로 보기 위해서다(CAS 재시도는 attempts를 늘리지 않아야 한다).
     """
 
-    def __init__(self, inner, *, on_first_record=None, record_error=None) -> None:
+    def __init__(
+        self,
+        inner,
+        *,
+        on_first_record=None,
+        record_error=None,
+        fail_error=None,
+    ) -> None:
         self._inner = inner
         self._on_first_record = on_first_record
         self._record_error = record_error
+        self._fail_error = fail_error
         self.record_calls = 0
-        self.failed_jobs: list[tuple[str, int, float | None]] = []
+        self.recorded_claim_versions: list[int] = []
+        self.failed_jobs: list[tuple[str, int, float | None, int]] = []
+        self.failed_claim_versions: list[int] = []
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
-    def record_assessment(self, run_id, *, turn_no, before, after):
+    def record_claimed_assessment(
+        self, run_id, *, turn_no, before, after, claim_version
+    ):
         self.record_calls += 1
+        self.recorded_claim_versions.append(claim_version)
         if self.record_calls == 1:
             if self._record_error is not None:
                 raise self._record_error
             if self._on_first_record is not None:
                 self._on_first_record()
-        return self._inner.record_assessment(
-            run_id, turn_no=turn_no, before=before, after=after
+        return self._inner.record_claimed_assessment(
+            run_id,
+            turn_no=turn_no,
+            before=before,
+            after=after,
+            claim_version=claim_version,
         )
 
-    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds):
-        self.failed_jobs.append((run_id, turn_no, retry_delay_seconds))
+    def fail_assessment_job(
+        self, run_id, turn_no, *, retry_delay_seconds, claim_version
+    ):
+        self.failed_jobs.append((run_id, turn_no, retry_delay_seconds, claim_version))
+        self.failed_claim_versions.append(claim_version)
+        if self._fail_error is not None:
+            raise self._fail_error
         return self._inner.fail_assessment_job(
-            run_id, turn_no, retry_delay_seconds=retry_delay_seconds
+            run_id,
+            turn_no,
+            retry_delay_seconds=retry_delay_seconds,
+            claim_version=claim_version,
         )
 
 
@@ -322,8 +358,9 @@ def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
     repository = _RacingRepository(inner)
     assert _worker(repository, pipeline).run_once() == 1
 
-    # 재기록도 실패 처리도 없다 — 잡은 DONE이고 커서는 먼저 쓴 쪽 그대로다.
-    assert repository.record_calls == 0
+    # 같은 payload의 claimed no-op이 현재 lease를 검증하면서 잡을 원자적으로 DONE으로 만든다.
+    assert repository.record_calls == 1
+    assert repository.recorded_claim_versions == [1]
     assert repository.failed_jobs == []
     assert inner.pending_assessment_stats() == (0, 0, None)
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 1
@@ -343,7 +380,9 @@ def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
     )
     assert _worker(repository, pipeline).run_once() == 1
 
-    assert repository.failed_jobs == [(run_id, 1, None)]
+    assert repository.recorded_claim_versions == [1]
+    assert repository.failed_jobs == [(run_id, 1, None, 1)]
+    assert repository.failed_claim_versions == [1]
     assert inner.pending_assessment_stats() == (0, 1, None)
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
 
@@ -374,6 +413,7 @@ def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
     assert store.get(run_id)["debug"]["pendingAssessmentTurns"] == []
     # 거부 1회 + 새 스냅샷 위 재기록 1회. provider는 다시 부르지 않았고 attempts도 그대로다.
     assert repository.record_calls == 2
+    assert repository.recorded_claim_versions == [1, 1]
     assert len(pipeline.assess_calls) == 1
     assert repository.failed_jobs == []
     # 턴 1의 잡만 DONE이다(턴 2의 잡은 이 워커가 집지 않았다).
@@ -384,7 +424,8 @@ def test_failed_assessment_backoff_then_failed() -> None:
     """반복 실패는 backoff 재시도 뒤 FAILED — run은 barrier에서 멈추고 조용히 지나가지 않는다."""
 
     clock = FakeClock()
-    repository = InMemoryChapterRunRepository(clock=clock)
+    inner = InMemoryChapterRunRepository(clock=clock)
+    repository = _RacingRepository(inner)
     pipeline = TurnKeyedPipeline(assess_error=assessment_stage_failure())
     store = _store(repository, pipeline)
     run_id = _open_run(store)
@@ -408,12 +449,55 @@ def test_failed_assessment_backoff_then_failed() -> None:
 
     assert worker.run_once() == 0
     assert len(pipeline.assess_calls) == 3
+    assert repository.failed_claim_versions == [1, 2, 3]
     # FAILED 잡은 더 이상 PENDING이 아니고, 그 턴은 영원히 미반영으로 남는다.
     # 대기 집계는 0이지만 FAILED 건수로 남아 운영 신호가 사라지지 않는다.
     assert repository.pending_assessment_stats() == (0, 1, None)
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 0
     assert dto["debug"]["pendingAssessmentTurns"] == [1]
+
+
+def test_stale_claim_during_record_stops_without_failure_mutation() -> None:
+    """기록 fence에서 lease를 잃으면 같은 claim으로 fail/retry하지 않는다."""
+
+    clock = FakeClock()
+    inner = InMemoryChapterRunRepository(clock=clock)
+    pipeline = TurnKeyedPipeline()
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    repository = _RacingRepository(
+        inner,
+        record_error=StaleAssessmentClaim("lease moved to another worker"),
+    )
+
+    assert _worker(repository, pipeline).run_once() == 1
+
+    assert repository.recorded_claim_versions == [1]
+    assert repository.failed_jobs == []
+    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
+    clock.advance(121.0)
+    assert inner.recover_expired_leases() == 1
+
+
+def test_stale_claim_during_failure_stops_without_retrying_mutation() -> None:
+    """실패 전이 fence에서 lease를 잃어도 예외를 흘리거나 다시 mutate하지 않는다."""
+
+    inner = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline(assess_error=assessment_stage_failure())
+    store = _store(inner, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    repository = _RacingRepository(
+        inner,
+        fail_error=StaleAssessmentClaim("lease moved to another worker"),
+    )
+
+    assert _worker(repository, pipeline).run_once() == 1
+
+    assert repository.failed_jobs == [(run_id, 1, 2.0, 1)]
+    assert repository.failed_claim_versions == [1]
 
 
 def test_final_barrier_waits_then_settles() -> None:
@@ -996,7 +1080,7 @@ def _persisted_run(
 class _SingleJobRepository:
     """AssessmentWorker가 요구하는 최소 포트 표면 — 턴 1짜리 잡 하나만 claim된다.
 
-    `record_assessment`/`complete_assessment_job`은 이 테스트에서 도달하지 않는다 —
+    `record_claimed_assessment`는 이 테스트에서 도달하지 않는다 —
     `factory.make_calls`는 `pipeline_factory.make()` 호출 시점에 이미 채워지고,
     그 뒤 `ScriptedPipelineFactory()`(스크립트 없음)가 던지는 `AssertionError`는
     `_process`의 일반 예외 처리(`_backoff_or_fail`)가 삼킨다.
@@ -1005,8 +1089,9 @@ class _SingleJobRepository:
     def __init__(self, persisted: PersistedRun) -> None:
         self._persisted = persisted
         self._job: AssessmentJob | None = AssessmentJob(
-            run_id=persisted.run_id, turn_no=1, attempts=0
+            run_id=persisted.run_id, turn_no=1, attempts=0, claim_version=1
         )
+        self.failed_claim_versions: list[int] = []
 
     def recover_expired_leases(self) -> int:
         return 0
@@ -1023,12 +1108,14 @@ class _SingleJobRepository:
         return self._persisted
 
     def fail_assessment_job(
-        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        retry_delay_seconds: float | None,
+        claim_version: int,
     ) -> None:
-        pass
-
-    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
-        pass
+        self.failed_claim_versions.append(claim_version)
 
 
 def _repository_with(persisted: PersistedRun) -> _SingleJobRepository:

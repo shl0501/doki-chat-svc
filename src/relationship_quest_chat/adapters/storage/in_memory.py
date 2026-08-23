@@ -61,6 +61,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
+    StaleAssessmentClaim,
     StaleGenerationClaim,
     UnknownRun,
 )
@@ -181,6 +182,7 @@ class _Job:
     created_at: float
     status: str = JOB_PENDING
     attempts: int = 0
+    claim_version: int = 0
     next_retry_at: float | None = None
     lease_expires_at: float | None = None
 
@@ -613,36 +615,44 @@ class InMemoryChapterRunRepository:
         """
 
         with self._lock:
-            run = self._require_run(run_id)
-            after_rows = snapshot_to_rows(after)
-            payload = _assessment_payload(after_rows, turn_no)
-            stored = self._stored_assessment(run, turn_no)
-            if stored is not None:
-                if stored["payload"] == payload:
-                    # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다.
-                    return
-                raise ConflictingAssessment(
-                    f"turn {turn_no} already has a different assessment for {run.assessor_version}"
-                )
-            if run.aggregate["assessed_through_turn"] != before.assessed_through_turn:
-                raise ConcurrentRunUpdate(
-                    "assessed_through_turn moved while the assessment was in flight"
-                )
-            if len(run.turn_assessments) != len(before.assessment_submissions):
-                raise ConcurrentRunUpdate(
-                    "another assessment was stored while this one was in flight"
-                )
+            self._record_assessment_locked(run_id, turn_no=turn_no, before=before, after=after)
 
-            before_rows = snapshot_to_rows(before)
-            plan = _plan_appends(run, before_rows, after_rows)
-            plan["turn_assessments"] = [
-                dict(row, assessor_version=run.assessor_version) for row in plan["turn_assessments"]
-            ]
-            _apply(run, plan, after_rows)
-            # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
-            # 반영한 워커가 RESOLVING을 ACTIVE로 되돌린다(포트 docstring의 쓰기 분할).
-            _write_cursor_fields(run, after_rows)
-            self._touch_playthrough(run)
+    def _record_assessment_locked(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> None:
+        run = self._require_run(run_id)
+        after_rows = snapshot_to_rows(after)
+        payload = _assessment_payload(after_rows, turn_no)
+        stored = self._stored_assessment(run, turn_no)
+        if stored is not None:
+            if stored["payload"] == payload:
+                # 워커 재시도. CAS가 이미 지나갔더라도 조용히 no-op이다.
+                return
+            raise ConflictingAssessment(
+                f"turn {turn_no} already has a different assessment for {run.assessor_version}"
+            )
+        if run.aggregate["assessed_through_turn"] != before.assessed_through_turn:
+            raise ConcurrentRunUpdate(
+                "assessed_through_turn moved while the assessment was in flight"
+            )
+        if len(run.turn_assessments) != len(before.assessment_submissions):
+            raise ConcurrentRunUpdate("another assessment was stored while this one was in flight")
+
+        before_rows = snapshot_to_rows(before)
+        plan = _plan_appends(run, before_rows, after_rows)
+        plan["turn_assessments"] = [
+            dict(row, assessor_version=run.assessor_version) for row in plan["turn_assessments"]
+        ]
+        _apply(run, plan, after_rows)
+        # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
+        # 반영한 워커가 RESOLVING을 ACTIVE로 되돌린다(포트 docstring의 쓰기 분할).
+        _write_cursor_fields(run, after_rows)
+        self._touch_playthrough(run)
 
     def begin_final(
         self,
@@ -996,26 +1006,57 @@ class InMemoryChapterRunRepository:
             claimed = ready[:batch]
             for job in claimed:
                 job.status = JOB_RUNNING
+                job.claim_version += 1
                 job.lease_expires_at = now + lease_seconds
             return tuple(
-                AssessmentJob(run_id=job.run_id, turn_no=job.turn_no, attempts=job.attempts)
+                AssessmentJob(
+                    run_id=job.run_id,
+                    turn_no=job.turn_no,
+                    attempts=job.attempts,
+                    claim_version=job.claim_version,
+                )
                 for job in claimed
             )
 
-    def complete_assessment_job(self, run_id: str, turn_no: int) -> None:
+    def _require_active_assessment_claim(self, job: _Job, claim_version: int) -> None:
+        if (
+            job.status != JOB_RUNNING
+            or job.claim_version != claim_version
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= self._clock()
+        ):
+            raise StaleAssessmentClaim(f"stale assessment claim: {job.run_id} turn {job.turn_no}")
+
+    def record_claimed_assessment(
+        self,
+        run_id: str,
+        *,
+        turn_no: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        claim_version: int,
+    ) -> None:
         with self._lock:
             job = self._require_job(run_id, turn_no)
+            self._require_active_assessment_claim(job, claim_version)
+            self._record_assessment_locked(run_id, turn_no=turn_no, before=before, after=after)
             job.status = JOB_DONE
             job.lease_expires_at = None
             job.next_retry_at = None
 
     def fail_assessment_job(
-        self, run_id: str, turn_no: int, *, retry_delay_seconds: float | None
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        retry_delay_seconds: float | None,
+        claim_version: int,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
         with self._lock:
             job = self._require_job(run_id, turn_no)
+            self._require_active_assessment_claim(job, claim_version)
             job.lease_expires_at = None
             if retry_delay_seconds is None:
                 job.status = JOB_FAILED
