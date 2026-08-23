@@ -290,19 +290,24 @@ safety and output contract
 transcript의 문체 선례는 정본을 덮어쓰지 못한다. 과거 Writer가 persona를 어긴
 문장을 만들었더라도 그 문장이 새 character invariant가 되지 않는다.
 
-| section | owner | purpose | prohibited content | inclusion rule |
-|---|---|---|---|---|
-| `1. WRITER ROLE & PRIORITY` | 공유 prompt frame | Writer 역할과 위 우선순위를 한 번 선언한다. | 캐릭터 고유 motive, Wang 전용 규칙, scene별 outcome | 모든 일반·최종 Writer에 한 번 포함하고 다른 section에서 우선순위를 중복 선언하지 않는다. |
-| `2. OUTPUT CONTRACT` | 공유 frame과 응답 schema·validator | 허용 field, bounded action notation, user voice 금지, 내부 추론 비공개를 정한다. | persona 의미, 관계 단계, 특정 대사 문구 | 현재 코드 계약을 그대로 렌더하며 캐릭터별로 변형하지 않는다. |
-| `3. CANONICAL SCENE STATE` | chapter와 deterministic engine | 객관적 scene, 현재 beat·affect·turn function, engine-fixed act와 label boundary를 준다. | durable psychology, 전체 history, Writer의 outcome 재판정 | 매 turn 현재 정본만 포함하고 final에는 확정 result와 boundary를 권위 있게 포함한다. |
-| `4. CHARACTER INVARIANTS` | PersonaSpecV5의 Character Core와 Expression Grammar | `DRIVE / DEFAULT UNDER PRESSURE / VOICE / NEVER BECOMES`를 bounded form으로 제공한다. | 현재 stage 변화, scene 사실, sample dialogue, runtime LLM 요약 | 일반·최종 Writer에 항상 deterministic composition으로 포함한다. |
-| `5. CURRENT RELATIONSHIP DELTA` | 현재 Relationship Profile | 현재 stage의 `STAYS / CHANGES / NOT YET`과 user-specific ceiling을 제공한다. | 두 번째 persona, 미래 stage privilege, 고정 confession sequence | 현재 stage 한 개만 포함한다. |
-| `6. ENABLED BEHAVIOR LOOPS` | Persona loop catalog와 Profile의 `enabledLoopRefs` | 현재 stage에서 사용할 수 있는 인과 행동 loop를 제공한다. | 비활성 loop, 모든 응답에서의 강제 실현, character-specific shared rule | 참조가 유효한 enabled loop만 포함하고 scene trigger가 실제 실현 여부를 제한한다. |
-| `7. RELATIONSHIP HISTORY EVIDENCE` | canonical history store | 관련 promise, disclosure, rupture, repair, unresolved state를 장기 증거로 제공한다. | 미확정 추론, 무관한 전체 기록, 모델 오류의 canon 승격 | 현재 turn에 관련 있는 확인된 event만 deterministic selection 규칙으로 포함한다. |
-| `8. RECENT TRANSCRIPT` | 현재 run의 bounded transcript | 직전 대화의 지시 대상과 국소 연속성, 문체 선례를 제공한다. | self-updating canon, 정본보다 높은 우선순위, runtime 요약 LLM 산출물 | 현재 serving 계약이 허용하는 bounded 원문만 포함한다. 정확한 보존량은 제품 실험 항목이다. |
-| `9. CURRENT TURN TASK` | 현재 dialogue/final bundle과 engine | 이번 turn에 수행할 act, boundary, 장면 기능을 실행 단위로 좁힌다. | 캐릭터 정본의 재서술, 새 의미 판정 call, 대사 정답 | 매 turn 하나의 현재 task를 포함하며 final task는 확정 act를 표현만 하게 한다. |
-| `10. OPTIONAL PRIVATE INTEGRATION RULE` | 실험 revision의 공유 frame | 같은 call 안에서 invariant, relationship difference, scene-feasible realization을 쓰기 전에 비공개로 정렬하게 한다. | 외부 출력 field, 추가 LLM call, runtime optimizer, 정답 대사 | `[검증 필요]` 실험에서만 포함한다. 효과를 입증하기 전에는 production 기본값이나 승격 근거가 아니다. |
-| `11. WRITE` | 공유 frame | 앞선 정본과 task에 따라 한 번 작성하도록 실행 지점을 명확히 한다. | 새 요구사항, 뒤늦은 persona override, second draft 지시 | 모든 입력 section 뒤에 한 번 둔다. |
+아래 표에서 `owner`는 해당 section 의미를 최종 결정하는 **단 하나의 권위 있는
+artifact 또는 system**이다. `source/input (non-authority)`는 owner가 조립할 때
+참조하는 기여 artifact이며, 해당 section의 owner가 아니고 owner의 결정을 덮어쓸
+수 없다.
+
+| section | owner (one authority) | source/input (non-authority) | purpose | prohibited content | inclusion rule |
+|---|---|---|---|---|---|
+| `1. WRITER ROLE & PRIORITY` | 공유 prompt frame | safety contract, output-contract code, 뒤따르는 composed sections | Writer 역할과 위 우선순위를 한 번 선언한다. | 캐릭터 고유 motive, Wang 전용 규칙, scene별 outcome | 모든 일반·최종 Writer에 한 번 포함하고 다른 section에서 우선순위를 중복 선언하지 않는다. |
+| `2. OUTPUT CONTRACT` | 응답 contract code | 공유 prompt frame의 contract wording | 허용 field, bounded action notation, user voice 금지, 내부 추론 비공개를 정한다. | persona 의미, 관계 단계, 특정 대사 문구 | 현재 코드 계약을 그대로 렌더하며 캐릭터별로 변형하지 않는다. |
+| `3. CANONICAL SCENE STATE` | deterministic engine | chapter asset, current run state | 객관적 scene, 현재 beat·affect·turn function, engine-fixed act와 label boundary를 준다. | durable psychology, 전체 history, Writer의 outcome 재판정 | 매 turn 현재 정본만 포함하고 final에는 확정 result와 boundary를 권위 있게 포함한다. |
+| `4. CHARACTER INVARIANTS` | PersonaSpecV5 | Character Core, Expression Grammar | `DRIVE / DEFAULT UNDER PRESSURE / VOICE / NEVER BECOMES`를 bounded form으로 제공한다. | 현재 stage 변화, scene 사실, sample dialogue, runtime LLM 요약 | 일반·최종 Writer에 항상 deterministic composition으로 포함한다. |
+| `5. CURRENT RELATIONSHIP DELTA` | 현재 Relationship Profile | current stage | 현재 stage의 `STAYS / CHANGES / NOT YET`과 user-specific ceiling을 제공한다. | 두 번째 persona, 미래 stage privilege, 고정 confession sequence | 현재 stage 한 개만 포함한다. |
+| `6. ENABLED BEHAVIOR LOOPS` | PersonaSpecV5 behavior loop catalog | 현재 Profile의 `enabledLoopRefs`, scene trigger | 현재 stage에서 사용할 수 있는 인과 행동 loop를 제공한다. | 비활성 loop, 모든 응답에서의 강제 실현, character-specific shared rule | 참조가 유효한 enabled loop만 포함하고 scene trigger가 실제 실현 여부를 제한한다. |
+| `7. RELATIONSHIP HISTORY EVIDENCE` | canonical history store | current turn relevance selector | 관련 promise, disclosure, rupture, repair, unresolved state를 장기 증거로 제공한다. | 미확정 추론, 무관한 전체 기록, 모델 오류의 canon 승격 | 현재 turn에 관련 있는 확인된 event만 deterministic selection 규칙으로 포함한다. |
+| `8. RECENT TRANSCRIPT` | current run transcript store | serving retention contract | 직전 대화의 지시 대상과 국소 연속성, 문체 선례를 제공한다. | self-updating canon, 정본보다 높은 우선순위, runtime 요약 LLM 산출물 | 현재 serving 계약이 허용하는 bounded 원문만 포함한다. 정확한 보존량은 제품 실험 항목이다. |
+| `9. CURRENT TURN TASK` | 현재 turn bundle revision | bundle kind(dialogue 또는 final), canonical scene state의 engine-fixed act와 label boundary | 이번 turn에 수행할 act, boundary, 장면 기능을 실행 단위로 좁힌다. | 캐릭터 정본의 재서술, 새 의미 판정 call, 대사 정답 | 매 turn 하나의 현재 task를 포함하며 final task는 확정 act를 표현만 하게 한다. |
+| `10. OPTIONAL PRIVATE INTEGRATION RULE` | 실험 prompt-frame revision | invariant, relationship difference, canonical scene state | 같은 call 안에서 invariant, relationship difference, scene-feasible realization을 쓰기 전에 비공개로 정렬하게 한다. | 외부 출력 field, 추가 LLM call, runtime optimizer, 정답 대사 | `[검증 필요]` 실험에서만 포함한다. 효과를 입증하기 전에는 production 기본값이나 승격 근거가 아니다. |
+| `11. WRITE` | 공유 prompt frame | 앞선 composed sections | 앞선 정본과 task에 따라 한 번 작성하도록 실행 지점을 명확히 한다. | 새 요구사항, 뒤늦은 persona override, second draft 지시 | 모든 입력 section 뒤에 한 번 둔다. |
 
 `OPTIONAL PRIVATE INTEGRATION RULE`은 PersonaForge의 integration-workspace 결과에서
 얻은 제한적 가설일 뿐이다. GEPA도 offline candidate generation과 저장된 trace 검토에
@@ -549,7 +554,8 @@ NOT YET AT FLIRTING
 
 ### 11.3 Writer composition review
 
-- [ ] 각 logical section에 owner가 하나뿐인가?
+- [ ] 각 logical section의 `owner` cell에 권위 있는 artifact 또는 system이 정확히 하나만 있는가?
+- [ ] 기여 artifact가 `source/input (non-authority)`에 분리되어 owner로 오해되지 않는가?
 - [ ] output contract와 canonical scene이 persona·transcript보다 우선하는가?
 - [ ] ordinary Writer와 Final Writer가 같은 character architecture를 사용하는가?
 - [ ] Final Writer는 engine-fixed act와 label boundary를 재판정하지 않는가?
