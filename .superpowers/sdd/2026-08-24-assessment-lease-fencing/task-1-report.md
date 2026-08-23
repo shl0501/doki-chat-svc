@@ -81,3 +81,36 @@ All checks passed!
 - Worker call sites and full fenced mutation behavior are downstream Task 2/Task 3
   work. Existing worker test doubles still use the pre-Task-1 method signatures until
   those tasks update them.
+
+## Fix-round evidence
+
+Review issue: `_SingleJobRepository` constructed `AssessmentJob` without the required
+claim identity. The test fixture now supplies `claim_version=1`, representing its first
+claim. No worker production behavior was changed.
+
+RED command:
+
+```text
+uv run pytest tests/test_chat_worker.py::test_worker_uses_the_pinned_revisions_not_the_current_pointer -q
+```
+
+Before the fix: failed with `TypeError: AssessmentJob.__init__() missing 1 required
+positional argument: 'claim_version'`.
+
+GREEN command:
+
+```text
+uv run pytest tests/test_chat_worker.py::test_worker_uses_the_pinned_revisions_not_the_current_pointer -q
+```
+
+After the fix: `1 passed, 1 warning` (the warning is the existing Starlette/httpx
+deprecation warning).
+
+Lint:
+
+```text
+uv run ruff check tests/test_chat_worker.py
+All checks passed!
+```
+
+Fix commit: `e47ec34d12022481e83f23d5a3d487b039e9826b`.
