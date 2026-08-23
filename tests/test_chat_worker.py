@@ -1005,7 +1005,7 @@ class _SingleJobRepository:
     def __init__(self, persisted: PersistedRun) -> None:
         self._persisted = persisted
         self._job: AssessmentJob | None = AssessmentJob(
-            run_id=persisted.run_id, turn_no=1, attempts=0
+            run_id=persisted.run_id, turn_no=1, attempts=0, claim_version=1
         )
 
     def recover_expired_leases(self) -> int:
