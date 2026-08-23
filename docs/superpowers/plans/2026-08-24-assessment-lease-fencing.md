@@ -199,3 +199,37 @@ Expected: PASS with no new warnings.
 - [ ] **Step 6: Commit**
 
 Commit: `fix: fence assessment worker writes`
+
+### Task 4: Align deployment checks with migration head
+
+**Files:**
+- Modify: `src/relationship_quest_chat/admin/canary_reset.py`
+- Modify: `tests/test_canary_reset.py`
+- Modify: `tests/test_chat_svc_contract_docs.py`
+- Modify: deployment documentation files named by the failing contract-doc tests
+
+**Interfaces:**
+- Consumes: Alembic head `0014_assessment_lease_fencing`.
+- Produces: canary and operator documentation that require the actual application head.
+
+- [ ] **Step 1: Run the head-sensitive tests and verify RED**
+
+Run: `uv run pytest tests/test_canary_reset.py::test_expected_migration_revision_tracks_the_current_alembic_head tests/test_chat_svc_contract_docs.py -q`
+
+Expected: FAIL where checked constants or docs still identify `0013_binary_chapter_outcome` as head.
+
+- [ ] **Step 2: Replace only stale head literals**
+
+Change expected migration-head literals from `0013_binary_chapter_outcome` to `0014_assessment_lease_fencing`. Do not alter canary sequencing, reset behavior, deployment topology, or frontend files.
+
+- [ ] **Step 3: Run focused tests and lint**
+
+Run: `uv run pytest tests/test_canary_reset.py tests/test_chat_svc_contract_docs.py -q`
+
+Run: `uv run ruff check src/relationship_quest_chat/admin/canary_reset.py tests/test_canary_reset.py tests/test_chat_svc_contract_docs.py`
+
+Expected: PASS with no new warnings.
+
+- [ ] **Step 4: Commit**
+
+Commit: `docs: advance deployment migration head`
