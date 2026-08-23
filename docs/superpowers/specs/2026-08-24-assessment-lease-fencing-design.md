@@ -1,7 +1,7 @@
 # Assessment Lease Fencing Design
 
 Date: 2026-08-24
-Status: Approved design, pending user review
+Status: Approved
 
 ## 1. Objective
 
@@ -140,7 +140,7 @@ class AssessmentJob:
     claim_version: int
 ```
 
-Worker-owned methods receive the version:
+Keep the existing inline method unchanged and add one worker-only atomic method:
 
 ```python
 def record_assessment(
@@ -149,11 +149,15 @@ def record_assessment(
     turn_no: int,
     before: ChapterSnapshot,
     after: ChapterSnapshot,
-    claim_version: int | None = None,
 ) -> None: ...
 
-def complete_assessment_job(
-    run_id: str, turn_no: int, *, claim_version: int
+def record_claimed_assessment(
+    run_id: str,
+    *,
+    turn_no: int,
+    before: ChapterSnapshot,
+    after: ChapterSnapshot,
+    claim_version: int,
 ) -> None: ...
 
 def fail_assessment_job(
@@ -165,14 +169,12 @@ def fail_assessment_job(
 ) -> None: ...
 ```
 
-`record_assessment(..., claim_version=None)` remains the explicit inline path used
-by synchronous application logic and repository contract tests. It is not a
-claimed-worker mutation. Assessment worker code must always pass the claimed
-version.
-
-Completion and failure are claim-owned state transitions and always require a
-version. Tests that currently finish a claimed job must pass the version returned
-by `claim_assessment_jobs`.
+`record_assessment(...)` remains the inline path used by synchronous application
+logic. It does not inspect or mutate the outbox job. Assessment workers must use
+`record_claimed_assessment(...)`; that method validates the claim, persists the
+assessment, and marks the job `DONE` in one transaction. Failure remains a
+claim-owned transition and always requires the version returned by
+`claim_assessment_jobs`.
 
 ## 7. Claim Semantics
 
@@ -212,28 +214,29 @@ lease_expires_at > authoritative current time
 
 Otherwise the adapter raises `StaleAssessmentClaim` and changes nothing.
 
-### 8.1 Recording an assessment
+### 8.1 Recording and completing a claimed assessment
 
-When `claim_version` is supplied, validation occurs inside the same transaction or
-in-memory lock as aggregate CAS, assessment append, relationship/topic event
-append, and cursor projection.
+`record_claimed_assessment` validates the supplied claim inside the same
+transaction or in-memory lock as aggregate CAS, assessment append,
+relationship/topic event append, cursor projection, and the final transition to
+`DONE`.
 
 PostgreSQL locks the assessment job row with `SELECT ... FOR UPDATE`, validates the
-claim, and only then performs the existing assessment transaction. This prevents
-recovery or another mutation from crossing the fence between validation and
-persistence.
+claim, and only then performs the existing assessment transaction and marks the
+locked job `DONE`. This prevents recovery or another mutation from crossing the
+fence between validation, persistence, and completion.
 
 The existing idempotent same-payload no-op remains valid only after the current
 claim has been validated. A stale worker may not use an already-stored payload to
 bypass the fence.
 
-The inline `claim_version=None` path preserves existing synchronous behavior and
-does not inspect the outbox job.
+The unchanged inline `record_assessment` path preserves existing synchronous
+behavior and does not inspect the outbox job.
 
-### 8.2 Completing or failing a job
+### 8.2 Failing a job
 
-PostgreSQL uses one fenced `UPDATE` whose predicate contains run, turn, status,
-claim version, and live lease. A zero row count distinguishes:
+PostgreSQL failure handling uses one fenced `UPDATE` whose predicate contains run,
+turn, status, claim version, and live lease. A zero row count distinguishes:
 
 - missing job: `ChapterRepositoryError`;
 - existing but non-current claim: `StaleAssessmentClaim`.
@@ -245,12 +248,13 @@ Retry behavior remains unchanged after a valid fence:
 - `retry_delay_seconds=None` -> `FAILED`;
 - numeric delay -> `PENDING`, `attempts += 1`, and DB/process-clock-relative
   `next_retry_at` according to adapter authority;
-- completion -> `DONE`.
+- successful claimed recording -> `DONE` in the recording transaction.
 
 ## 9. Worker Behavior
 
-The assessment worker passes `job.claim_version` to recording, completion, and all
-failure paths.
+The assessment worker passes `job.claim_version` to claimed recording and all
+failure paths. A successful `record_claimed_assessment` call finishes the job, so
+the worker does not make a separate completion call.
 
 `StaleAssessmentClaim` means another worker owns or may own the job. The stale
 worker must:
@@ -261,11 +265,10 @@ worker must:
 - not mark terminal failure;
 - not retry a repository mutation with the same claim.
 
-If recording succeeds but the lease expires before completion, completion is
-rejected. A newly claimed worker will load the run, observe the already stored
-assessment through the existing idempotent path, and complete the job using its new
-claim version. No assessment is lost and the stale worker cannot alter the new
-claim.
+Because recording and completion are atomic, there is no interval in which an
+assessment is committed but its job remains `RUNNING`. A rolled-back transaction
+leaves both the assessment and job unchanged; a committed transaction contains
+both the assessment and `DONE` state.
 
 No lease-renewal heartbeat is introduced in this scope. A legitimately slow worker
 may lose its lease and have its result rejected; the queue's recovery path then
@@ -280,19 +283,20 @@ Add tests proving for both adapters:
 
 - every reclaim returns a strictly larger `claim_version`;
 - recovery itself does not change retry `attempts`;
-- stale completion cannot mark the new claim `DONE`;
 - stale retry cannot reopen the new claim as `PENDING`;
 - stale terminal failure cannot mark the new claim `FAILED`;
-- stale claimed recording cannot persist assessment or move the aggregate cursor;
-- current claimed recording, completion, retry, and terminal failure still work;
-- inline `record_assessment(..., claim_version=None)` remains valid.
+- stale claimed recording cannot persist assessment, move the aggregate cursor,
+  or mark the job `DONE`;
+- current claimed recording atomically persists and completes the job;
+- current retry and terminal failure still work;
+- inline `record_assessment(...)` remains valid.
 
 ### 10.2 PostgreSQL concurrency tests
 
 Use two repository instances/connections to prove:
 
 - worker A's lease expires and worker B reclaims with a new version;
-- A's fenced record/complete/fail operations raise `StaleAssessmentClaim`;
+- A's fenced record/fail operations raise `StaleAssessmentClaim`;
 - B remains `RUNNING` until its own valid mutation;
 - no stale append or aggregate movement survives the rejected transaction.
 
@@ -300,9 +304,9 @@ Use two repository instances/connections to prove:
 
 Prove:
 
-- the worker forwards the same returned claim version to record and complete;
+- the worker forwards the returned claim version to claimed recording;
 - every backoff/terminal-fail path forwards it to `fail_assessment_job`;
-- `StaleAssessmentClaim` during record, complete, or fail is swallowed as lease
+- `StaleAssessmentClaim` during claimed record or fail is swallowed as lease
   loss and does not trigger another state mutation;
 - unrelated provider, validation, and conflict handling remains unchanged.
 
