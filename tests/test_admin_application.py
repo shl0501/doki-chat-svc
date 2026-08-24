@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 from threading import Event, Lock
@@ -49,6 +50,7 @@ from relationship_quest_chat.domain.admin_control_plane import (
     ReviewDecision,
     VerifyStatus,
 )
+from relationship_quest_chat.ports.admin_control_plane import AdminTransaction
 from tests.support.admin_fakes import FakeAdminRepository
 
 NOW = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
@@ -69,32 +71,50 @@ class SequenceIds:
         return f"{prefix}_{number}"
 
 
-class OverlappingIds:
-    """Holds the first transaction after snapshot until a competitor reaches the same point."""
+class TransactionEntryGate:
+    """Requires both workers to reach repository.begin() before either may continue."""
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._second_idempotency_call = Event()
-        self._idempotency_calls = 0
-        self._counts: dict[str, int] = {}
+        self._both_arrived = Event()
+        self._release = Event()
+        self._arrivals = 0
 
-    def __call__(self, prefix: str) -> str:
+    def arrive(self) -> None:
         with self._lock:
-            number = self._counts.get(prefix, 0) + 1
-            self._counts[prefix] = number
-            if prefix == "idem":
-                self._idempotency_calls += 1
-                idempotency_call = self._idempotency_calls
-            else:
-                idempotency_call = 0
-        if idempotency_call == 1:
-            self._second_idempotency_call.wait(timeout=0.25)
-        elif idempotency_call == 2:
-            self._second_idempotency_call.set()
-        return f"{prefix}_{number}"
+            self._arrivals += 1
+            if self._arrivals == 2:
+                self._both_arrived.set()
+        if not self._release.wait(timeout=2):
+            raise AssertionError("transaction entry gate was not released")
+
+    def wait_for_arrivals(self) -> int:
+        self._both_arrived.wait(timeout=2)
+        with self._lock:
+            return self._arrivals
+
+    def release(self) -> None:
+        self._release.set()
 
 
-def concurrent_results(*calls: Any) -> tuple[object, ...]:
+class GatedAdminRepository:
+    def __init__(
+        self,
+        repository: FakeAdminRepository,
+        gate: TransactionEntryGate,
+    ) -> None:
+        self._repository = repository
+        self._gate = gate
+
+    def begin(self) -> AbstractContextManager[AdminTransaction]:
+        self._gate.arrive()
+        return self._repository.begin()
+
+
+def concurrent_results(
+    gate: TransactionEntryGate,
+    *calls: Any,
+) -> tuple[object, ...]:
     def capture(call: Any) -> object:
         try:
             return call()
@@ -103,6 +123,10 @@ def concurrent_results(*calls: Any) -> tuple[object, ...]:
 
     with ThreadPoolExecutor(max_workers=len(calls)) as pool:
         futures = [pool.submit(capture, call) for call in calls]
+        try:
+            assert gate.wait_for_arrivals() == len(calls)
+        finally:
+            gate.release()
         return tuple(future.result(timeout=2) for future in futures)
 
 
@@ -293,9 +317,15 @@ def test_idempotency_key_reuse_with_different_request_is_rejected() -> None:
 
 def test_concurrent_same_scope_idempotency_claims_select_one_request_hash() -> None:
     repository = FakeAdminRepository()
-    service = DraftService(repository, clock=lambda: NOW, id_factory=OverlappingIds())
+    gate = TransactionEntryGate()
+    service = DraftService(
+        GatedAdminRepository(repository, gate),
+        clock=lambda: NOW,
+        id_factory=SequenceIds(),
+    )
 
     results = concurrent_results(
+        gate,
         lambda: service.create(actor=AUTHOR, command=create_command(notes="left")),
         lambda: service.create(actor=AUTHOR, command=create_command(notes="right")),
     )
@@ -304,6 +334,29 @@ def test_concurrent_same_scope_idempotency_claims_select_one_request_hash() -> N
     conflicts = [result for result in results if isinstance(result, AdminConflict)]
     assert len(successes) == 1
     assert [conflict.code for conflict in conflicts] == ["IDEMPOTENCY_KEY_REUSED"]
+    assert len(repository.drafts) == 1
+    assert repository.audit_count("DRAFT_CREATED") == 1
+    assert len(repository.idempotency_records) == 1
+
+
+def test_concurrent_same_request_replays_one_committed_mutation() -> None:
+    repository = FakeAdminRepository()
+    gate = TransactionEntryGate()
+    service = DraftService(
+        GatedAdminRepository(repository, gate),
+        clock=lambda: NOW,
+        id_factory=SequenceIds(),
+    )
+    command = create_command(notes="same request")
+
+    results = concurrent_results(
+        gate,
+        lambda: service.create(actor=AUTHOR, command=command),
+        lambda: service.create(actor=AUTHOR, command=command),
+    )
+
+    assert all(isinstance(result, DraftMutationResult) for result in results)
+    assert results[0] == results[1]
     assert len(repository.drafts) == 1
     assert repository.audit_count("DRAFT_CREATED") == 1
     assert len(repository.idempotency_records) == 1
@@ -423,7 +476,12 @@ def test_stale_update_conflicts_before_draft_audit_or_cas_write() -> None:
 def test_concurrent_updates_with_same_expected_version_allow_one_cas_winner() -> None:
     repository = FakeAdminRepository()
     original = seeded_draft(repository)
-    service = DraftService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+    gate = TransactionEntryGate()
+    service = DraftService(
+        GatedAdminRepository(repository, gate),
+        clock=lambda: LATER,
+        id_factory=SequenceIds(),
+    )
     left = UpdateDraft(
         draft_id=original.id,
         expected_draft_version=2,
@@ -440,6 +498,7 @@ def test_concurrent_updates_with_same_expected_version_allow_one_cas_winner() ->
     )
 
     results = concurrent_results(
+        gate,
         lambda: service.update(
             actor=actor("author-a", AdminRole.AUTHOR, key="update-left"),
             command=left,
@@ -628,7 +687,12 @@ def test_second_terminal_review_for_version_is_rejected_without_writes() -> None
 def test_concurrent_terminal_reviews_allow_one_append_only_winner() -> None:
     repository = FakeAdminRepository()
     draft = seeded_draft(repository, state=DraftState.SUBMITTED)
-    service = ReviewService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+    gate = TransactionEntryGate()
+    service = ReviewService(
+        GatedAdminRepository(repository, gate),
+        clock=lambda: LATER,
+        id_factory=SequenceIds(),
+    )
     approved = ReviewDraft(
         draft_id=draft.id,
         draft_version=draft.draft_version,
@@ -643,6 +707,7 @@ def test_concurrent_terminal_reviews_allow_one_append_only_winner() -> None:
     )
 
     results = concurrent_results(
+        gate,
         lambda: service.review(
             actor=actor("reviewer-a", AdminRole.REVIEWER, key="review-left"),
             command=approved,
@@ -880,7 +945,12 @@ def test_concurrent_owner_removal_paths_leave_one_active_owner(
     repository = FakeAdminRepository()
     seed_principal(repository, "owner-left", AdminRole.OWNER)
     seed_principal(repository, "owner-right", AdminRole.OWNER)
-    service = RbacService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+    gate = TransactionEntryGate()
+    service = RbacService(
+        GatedAdminRepository(repository, gate),
+        clock=lambda: LATER,
+        id_factory=SequenceIds(),
+    )
 
     def remove(action: str, target: str, key: str) -> object:
         owner = actor("owner-admin", AdminRole.OWNER, key=key)
@@ -903,6 +973,7 @@ def test_concurrent_owner_removal_paths_leave_one_active_owner(
         )
 
     results = concurrent_results(
+        gate,
         lambda: remove(left_action, "owner-left", "remove-left"),
         lambda: remove(right_action, "owner-right", "remove-right"),
     )
