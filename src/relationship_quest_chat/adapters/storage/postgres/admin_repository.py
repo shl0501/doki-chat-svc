@@ -147,14 +147,38 @@ def _audit(row: RowMapping) -> AuditEvent:
     )
 
 
+def _publication_engine_from(source: sa.Engine) -> sa.Engine:
+    """Build an unpooled engine without reconstructing connection security policy.
+
+    SQLAlchemy 2.x stores its URL plus fully merged ``connect_args``/dialect policy in
+    the source pool creator. There is no public API that exports those inputs again.
+    Retaining this tested callable is therefore safer than rebuilding from a URL and
+    silently dropping TLS, timeout, or session options. The dedicated NullPool owns
+    only its own connections and remains independent when either engine is disposed.
+    """
+
+    creator = getattr(source.pool, "_creator", None)
+    if not callable(creator):
+        raise RuntimeError("source engine connection policy is unavailable")
+    pool = NullPool(
+        creator=creator,
+        dialect=source.dialect,
+    )
+    return sa.Engine(
+        pool,
+        source.dialect,
+        source.url,
+        logging_name=source.logging_name,
+        echo=source.echo,
+        execution_options=source.get_execution_options(),
+        hide_parameters=source.hide_parameters,
+    )
+
+
 class PostgresAdminRepository:
     def __init__(self, engine: sa.Engine) -> None:
         self._engine = engine
-        self._publication_engine = sa.create_engine(
-            engine.url,
-            future=True,
-            poolclass=NullPool,
-        )
+        self._publication_engine = _publication_engine_from(engine)
 
     @contextmanager
     def begin(self) -> Iterator[PostgresAdminTransaction]:

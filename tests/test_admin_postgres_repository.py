@@ -7,9 +7,12 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event, Lock
 
+import psycopg
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.pool import NullPool
 
+from relationship_quest_chat.adapters.storage.postgres import admin_repository
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
     PostgresAdminRepository,
     PostgresAdminTransaction,
@@ -221,6 +224,82 @@ def standard_repository(engine: sa.Engine) -> PostgresAdminRepository:
         (principal(REVIEWER_B.actor_id), frozenset({AdminRole.REVIEWER})),
     )
     return repository
+
+
+def test_publication_engine_preserves_source_creator_policy_and_lifecycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "publication-policy-secret"
+    certificate = "/private/certs/admin-root.pem"
+    policy = {
+        "sslmode": "verify-full",
+        "sslrootcert": certificate,
+        "connect_timeout": 7,
+        "application_name": "relationship-quest-chat-admin",
+        "options": "-c statement_timeout=1200",
+    }
+    calls: list[dict[str, object]] = []
+    dbapi_connection = object()
+
+    def connect(**kwargs: object) -> object:
+        calls.append(kwargs)
+        return dbapi_connection
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    source = sa.create_engine(
+        sa.URL.create(
+            "postgresql+psycopg",
+            username="admin-user",
+            password=secret,
+            host="db.invalid",
+            port=5432,
+            database="admin-db",
+        ),
+        connect_args=policy,
+        execution_options={"postgresql_readonly": False},
+        hide_parameters=True,
+    )
+
+    repository = PostgresAdminRepository(source)
+    publication = repository._publication_engine
+
+    assert isinstance(publication.pool, NullPool)
+    assert publication.dialect is source.dialect
+    assert publication.get_execution_options() == source.get_execution_options()
+    assert publication.hide_parameters is True
+    assert secret not in str(publication.url)
+    assert secret not in repr(publication.url)
+
+    source.dispose()
+    assert publication.pool._creator() is dbapi_connection
+    assert calls == [
+        {
+            "host": "db.invalid",
+            "dbname": "admin-db",
+            "user": "admin-user",
+            "password": secret,
+            "port": 5432,
+            "context": calls[0]["context"],
+            **policy,
+        }
+    ]
+
+    publication.dispose()
+    assert publication.pool._creator() is dbapi_connection
+    assert len(calls) == 2
+
+
+def test_publication_engine_creator_lookup_fails_closed() -> None:
+    helper = getattr(admin_repository, "_publication_engine_from", None)
+    assert callable(helper)
+    source = sa.create_engine("sqlite://")
+    source.pool._creator = None  # type: ignore[assignment]
+
+    try:
+        with pytest.raises(RuntimeError, match="connection policy"):
+            helper(source)
+    finally:
+        source.dispose()
 
 
 class TransactionStartGate:
