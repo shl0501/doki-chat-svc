@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +31,9 @@ from relationship_quest_chat.application.admin.rbac import RbacService
 from relationship_quest_chat.application.admin.reviews import ReviewService
 from relationship_quest_chat.config import SettingsError
 from relationship_quest_chat.domain.admin_control_plane import (
+    ActorContext,
     AdminRole,
+    AuditFilters,
     Principal,
     PrincipalStatus,
 )
@@ -80,11 +83,34 @@ def test_empty_admin_repository_bootstraps_one_owner_and_one_audit() -> None:
         "audit_bootstrap",
         "owner-1",
         "ROLE_GRANTED",
-        "principal",
+        "PRINCIPAL",
         "owner-1",
     )
     assert dict(event.metadata) == {"actorId": "owner-1", "role": "OWNER"}
     assert repository.count_principals_for_update == [True]
+
+
+def test_bootstrap_audit_is_discoverable_by_principal_target_filter() -> None:
+    repository = FakeAdminRepository()
+    _bootstrap(repository)
+    service = AdminQueryService(repository)
+    owner = ActorContext(
+        actor_id="owner-1",
+        roles=frozenset({AdminRole.OWNER}),
+        request_id="request-bootstrap-audit",
+    )
+
+    matching = service.list_audit(
+        actor=owner,
+        filters=AuditFilters(target_type="PRINCIPAL", target_id="owner-1"),
+    )
+    legacy_case = service.list_audit(
+        actor=owner,
+        filters=AuditFilters(target_type="principal", target_id="owner-1"),
+    )
+
+    assert [event.id for event in matching.items] == ["audit_bootstrap"]
+    assert legacy_case.items == ()
 
 
 def test_admin_bootstrap_restart_is_a_no_op() -> None:
@@ -230,7 +256,11 @@ def test_admin_application_assembly_is_frozen_and_service_only() -> None:
         application.queries = AdminQueryService(repository)  # type: ignore[misc]
 
 
-def _admin_settings(deploy_environment: str = "canary") -> object:
+def _admin_settings(
+    deploy_environment: str = "canary",
+    *,
+    artifact_root: Path = Path("/srv/relationship-quest/artifacts"),
+) -> object:
     return admin_main.RuntimeSettings.from_env(
         {
             "RQC_ENV": "production",
@@ -238,7 +268,7 @@ def _admin_settings(deploy_environment: str = "canary") -> object:
             "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://content:secret@db/content",
             "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
             "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
-            "RQC_CONTENT_ARTIFACT_ROOT": "/srv/relationship-quest/artifacts",
+            "RQC_CONTENT_ARTIFACT_ROOT": str(artifact_root),
             "RQC_DEPLOY_ENV": deploy_environment,
             "RQC_ADMIN_BOOTSTRAP_OWNER_ID": "owner-1",
             "RQC_ADMIN_API_HOST": "127.0.0.1",
@@ -307,8 +337,11 @@ def test_admin_module_import_performs_no_settings_or_database_work(
 
 def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    settings = _admin_settings()
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    settings = _admin_settings(artifact_root=artifact_root)
     admin_engine = _Engine("admin")
     content_engine = _Engine("content")
     repository = _DisposableFakeAdminRepository()
@@ -339,9 +372,7 @@ def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
         admin_main,
         "FileContentArtifactStore",
         lambda root: (
-            artifact_store
-            if root == Path("/srv/relationship-quest/artifacts")
-            else pytest.fail("wrong artifact root")
+            artifact_store if root == artifact_root else pytest.fail("wrong artifact root")
         ),
     )
     monkeypatch.setattr(
@@ -410,9 +441,13 @@ def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
 
 
 def test_admin_dependency_failure_is_bounded_and_disposes_built_engines(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
-    settings = _admin_settings()
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    settings = _admin_settings(artifact_root=artifact_root)
     admin_engine = _Engine("admin")
     content_engine = _Engine("content")
     engines = iter((admin_engine, content_engine))
@@ -441,6 +476,55 @@ def test_admin_dependency_failure_is_bounded_and_disposes_built_engines(
     assert "secret" not in error
     assert admin_engine.dispose_count == 1
     assert content_engine.dispose_count == 1
+
+
+@pytest.mark.parametrize("root_state", ["missing", "file", "inaccessible"])
+def test_invalid_admin_artifact_root_fails_before_engine_or_bootstrap_side_effects(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    root_state: str,
+) -> None:
+    artifact_root = tmp_path / "artifacts"
+    access_modes: list[int] = []
+    if root_state == "file":
+        artifact_root.write_text("not a directory")
+    elif root_state == "inaccessible":
+        artifact_root.mkdir()
+
+        def inaccessible(path: os.PathLike[str], mode: int) -> bool:
+            assert Path(path) == artifact_root
+            access_modes.append(mode)
+            return False
+
+        monkeypatch.setattr(os, "access", inaccessible)
+
+    settings = _admin_settings(artifact_root=artifact_root)
+    monkeypatch.setattr(admin_main.RuntimeSettings, "from_env", lambda: settings)
+    side_effects: list[str] = []
+
+    def unexpected(name: str) -> None:
+        side_effects.append(name)
+        raise AssertionError(f"invalid artifact root reached {name}")
+
+    monkeypatch.setattr(
+        admin_main,
+        "build_postgres_engine",
+        lambda *_args, **_kwargs: unexpected("engine creation"),
+    )
+    monkeypatch.setattr(
+        admin_main,
+        "bootstrap_admin",
+        lambda *_args, **_kwargs: unexpected("bootstrap"),
+    )
+
+    assert admin_main.main([]) == admin_main.EXIT_MISCONFIGURED
+    assert side_effects == []
+    assert capsys.readouterr().err == (
+        "RQC_CONTENT_ARTIFACT_ROOT must be an existing readable, searchable directory\n"
+    )
+    if root_state == "inaccessible":
+        assert access_modes == [os.R_OK | os.X_OK]
 
 
 @pytest.mark.parametrize(

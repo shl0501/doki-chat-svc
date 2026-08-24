@@ -244,6 +244,17 @@ class RuntimeSettings:
         assert self.content_artifact_root is not None
         if not self.content_artifact_root.is_absolute():
             raise SettingsError("RQC_CONTENT_ARTIFACT_ROOT must be absolute")
+        try:
+            usable_artifact_root = self.content_artifact_root.is_dir() and os.access(
+                self.content_artifact_root,
+                os.R_OK | os.X_OK,
+            )
+        except OSError:
+            usable_artifact_root = False
+        if not usable_artifact_root:
+            raise SettingsError(
+                "RQC_CONTENT_ARTIFACT_ROOT must be an existing readable, searchable directory"
+            )
         if (
             self.internal_auth_token is not None
             and self.admin_auth_token == self.internal_auth_token

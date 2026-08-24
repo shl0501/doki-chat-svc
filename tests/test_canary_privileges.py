@@ -7,6 +7,10 @@ from typing import Any
 import pytest
 from psycopg import sql
 
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import (
+    ADMIN_SCHEMA,
+    admin_metadata,
+)
 from relationship_quest_chat.admin.canary_reset import (
     CONTENT_SCHEMA,
     GRANTED_SCHEMAS,
@@ -18,8 +22,18 @@ from relationship_quest_chat.admin.canary_reset import (
 from tests.test_canary_reset import BASE_ENV
 
 
-def _rendered(owner: str = "migrator", runtime: str = "runtime", content: str = "publisher") -> str:
-    statements = privilege_statements(owner=owner, runtime_role=runtime, content_role=content)
+def _rendered(
+    owner: str = "migrator",
+    runtime: str = "runtime",
+    content: str = "publisher",
+    admin: str = "control",
+) -> str:
+    statements = privilege_statements(
+        owner=owner,
+        runtime_role=runtime,
+        content_role=content,
+        admin_role=admin,
+    )
     return "\n".join(statement.as_string(None) for statement in statements)
 
 
@@ -84,6 +98,28 @@ def test_runtime_role_receives_default_privileges_for_future_owner_objects() -> 
     )
 
 
+def test_admin_role_receives_usage_dml_and_sequence_privileges() -> None:
+    rendered = _rendered()
+    assert 'GRANT USAGE ON SCHEMA "admin" TO "control"' in rendered
+    assert (
+        'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "admin" TO "control"'
+        in rendered
+    )
+    assert 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "admin" TO "control"' in rendered
+
+
+def test_admin_role_receives_default_privileges_for_future_owner_objects() -> None:
+    rendered = _rendered()
+    assert (
+        'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "admin" '
+        'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "control"' in rendered
+    )
+    assert (
+        'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "admin" '
+        'GRANT USAGE, SELECT ON SEQUENCES TO "control"' in rendered
+    )
+
+
 def test_no_statement_grants_create_or_ownership_to_child_roles() -> None:
     rendered = _rendered()
     assert "CREATE" not in rendered
@@ -94,7 +130,7 @@ def test_no_statement_grants_create_or_ownership_to_child_roles() -> None:
 
 
 def test_every_statement_is_composed_sql_not_a_formatted_string() -> None:
-    statements = privilege_statements(owner="o", runtime_role="r", content_role="c")
+    statements = privilege_statements(owner="o", runtime_role="r", content_role="c", admin_role="a")
     assert statements
     assert all(isinstance(statement, sql.Composed | sql.SQL) for statement in statements)
 
@@ -104,14 +140,14 @@ def test_role_identifiers_are_quoted_and_cannot_break_out() -> None:
 
     hostile = 'evil"; DROP DATABASE rqc; --'
     rendered = _rendered(runtime=hostile)
-    assert 'DROP DATABASE rqc' not in rendered.replace('"evil""; DROP DATABASE rqc; --"', "")
+    assert "DROP DATABASE rqc" not in rendered.replace('"evil""; DROP DATABASE rqc; --"', "")
     assert '"evil""; DROP DATABASE rqc; --"' in rendered
 
 
 def test_identical_roles_still_produce_valid_self_grants() -> None:
     """A single-role canary must remain supported."""
 
-    rendered = _rendered(owner="rqc", runtime="rqc", content="rqc")
+    rendered = _rendered(owner="rqc", runtime="rqc", content="rqc", admin="rqc")
     assert 'GRANT USAGE ON SCHEMA "runtime" TO "rqc"' in rendered
     assert 'GRANT USAGE ON SCHEMA "content" TO "rqc"' in rendered
 
@@ -126,6 +162,7 @@ def test_schema_names_match_the_declared_sqlalchemy_metadata() -> None:
 
     assert {table.schema for table in metadata.sorted_tables} == {RUNTIME_SCHEMA}
     assert {table.schema for table in content_metadata.sorted_tables} == {CONTENT_SCHEMA}
+    assert {table.schema for table in admin_metadata.sorted_tables} == {ADMIN_SCHEMA}
 
 
 def test_every_application_schema_has_grant_coverage() -> None:
@@ -138,7 +175,11 @@ def test_every_application_schema_has_grant_coverage() -> None:
 
     declared = {
         table.schema
-        for table in (*metadata.sorted_tables, *content_metadata.sorted_tables)
+        for table in (
+            *metadata.sorted_tables,
+            *content_metadata.sorted_tables,
+            *admin_metadata.sorted_tables,
+        )
         if table.schema is not None
     }
     uncovered = declared - set(GRANTED_SCHEMAS)
@@ -157,15 +198,22 @@ def test_statements_are_derived_from_validated_endpoint_usernames() -> None:
         owner=settings.owner,
         runtime_role=settings.target.url.username or "",
         content_role=settings.content.url.username or "",
+        admin_role=settings.control_plane.url.username or "",
     )
     rendered = "\n".join(statement.as_string(None) for statement in statements)
     assert "secret" not in rendered
-    assert '"migrator"' in rendered and '"runtime"' in rendered and '"publisher"' in rendered
+    assert all(role in rendered for role in ('"migrator"', '"runtime"', '"publisher"', '"control"'))
 
 
 def test_privilege_statements_reject_a_blank_role() -> None:
     with pytest.raises(ValueError):
-        privilege_statements(owner="migrator", runtime_role="", content_role="publisher")
+        privilege_statements(
+            owner="migrator", runtime_role="", content_role="publisher", admin_role="control"
+        )
+    with pytest.raises(ValueError):
+        privilege_statements(
+            owner="migrator", runtime_role="runtime", content_role="publisher", admin_role=""
+        )
 
 
 class _FakeCursor:
@@ -243,7 +291,12 @@ def test_grants_run_inside_a_single_transaction(settings) -> None:
     assert kinds.count("begin") == 1
     assert kinds.count("commit") == 1
     assert kinds.count("execute") == len(
-        privilege_statements(owner="migrator", runtime_role="runtime", content_role="publisher")
+        privilege_statements(
+            owner="migrator",
+            runtime_role="runtime",
+            content_role="publisher",
+            admin_role="control",
+        )
     )
 
 

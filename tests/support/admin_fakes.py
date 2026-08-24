@@ -117,6 +117,8 @@ class FakeAdminTransaction:
             raise RuntimeError(f"injected {method} failure")
 
     def principal(self, actor_id: str, *, for_update: bool = False) -> Principal | None:
+        if for_update:
+            self._lock_order.append("authorization")
         return self._principals.get(actor_id)
 
     def active_roles(self, actor_id: str) -> frozenset[AdminRole]:
@@ -148,6 +150,8 @@ class FakeAdminTransaction:
         *,
         for_update: bool = False,
     ) -> RoleBinding | None:
+        if for_update:
+            self._lock_order.append("authorization")
         return next(
             (
                 binding
@@ -185,6 +189,8 @@ class FakeAdminTransaction:
         )
 
     def draft(self, draft_id: str, *, for_update: bool = False) -> DraftRecord | None:
+        if for_update:
+            self._lock_order.append("authorization")
         return self._drafts.get(draft_id)
 
     def insert_draft(self, draft: DraftRecord) -> None:

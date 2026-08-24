@@ -15,6 +15,7 @@ from relationship_quest_chat.application.admin.errors import (
     AdminDependencyUnavailable,
     AdminForbidden,
     AdminInputInvalid,
+    CharacterPackInvalid,
 )
 from relationship_quest_chat.application.admin.idempotency import request_fingerprint
 from relationship_quest_chat.application.admin.promotions import (
@@ -809,6 +810,28 @@ def test_fence_and_finalizer_lock_idempotency_before_promotion() -> None:
     )
 
 
+def test_promotion_transactions_follow_global_authorization_idempotency_promotion_order() -> None:
+    repository = repository_with_approval()
+    service, _, _ = service_for(repository)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.PUBLISHED
+    orders_with_idempotency = [
+        order for order in repository.transaction_lock_orders if "idempotency" in order
+    ]
+    assert orders_with_idempotency
+    for order in orders_with_idempotency:
+        idempotency_index = order.index("idempotency")
+        assert all(
+            index < idempotency_index
+            for index, lock_class in enumerate(order)
+            if lock_class == "authorization"
+        )
+        if "promotion" in order:
+            assert idempotency_index < order.index("promotion")
+
+
 def test_validation_error_terminalization_locks_idempotency_before_promotion() -> None:
     repository = repository_with_approval()
 
@@ -825,6 +848,38 @@ def test_validation_error_terminalization_locks_idempotency_before_promotion() -
     assert raised.value.code == "ARTIFACT_DIGEST_CONFLICT"
     assert repository.transaction_lock_orders[-1] == ["idempotency", "promotion"]
     assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+def test_crash_seeded_pending_without_started_terminalizes_validation_failure() -> None:
+    repository = repository_with_approval()
+    pending = seed_pending(repository)
+
+    def reject_artifact() -> None:
+        raise CharacterPackInvalid(code="CHARACTER_PACK_INVALID")
+
+    validator = FakeArtifactValidator(on_enter=reject_artifact)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(CharacterPackInvalid) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "CHARACTER_PACK_INVALID"
+    terminal = only_promotion(repository)
+    assert terminal.id == pending.id
+    assert terminal.state is PromotionState.FAILED
+    assert terminal.error_code == "CHARACTER_PACK_INVALID"
+    key = (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+    completed = repository.idempotency_records[key]
+    assert completed.state == "COMPLETED"
+    assert completed.status_code == 422
+    assert completed.response_body is not None
+    assert completed.response_body["statusCode"] == 422
+    assert dict(completed.response_body["error"]) == {"code": "CHARACTER_PACK_INVALID"}
+    assert repository.audit_count("PROMOTION_PUBLICATION_STARTED") == 0
+    assert repository.audit_count("PROMOTION_FAILED") == 1
+    assert gateway.publish_calls == []
+    assert gateway.verify_calls == []
 
 
 @pytest.mark.parametrize(
@@ -994,7 +1049,7 @@ def test_terminal_success_during_validation_short_circuits_all_external_calls() 
         repository.idempotency_records[key] = replace(
             repository.idempotency_records[key],
             state="COMPLETED",
-            status_code=201,
+            status_code=200,
             response_body={"promotionId": pending.id, "state": "PUBLISHED"},
             completed_at=NOW,
         )
@@ -1335,6 +1390,8 @@ def test_recovering_caller_waits_for_fenced_primary_before_terminal_replay() -> 
     assert results["primary"].state is PromotionState.PUBLISHED
     assert results["primary"].target_release_id == RELEASE_NEW
     assert results["secondary"] == results["primary"]
+    assert secondary_validator.calls == []
+    assert gateway.publish_calls == 1
     stored = only_promotion(repository)
     assert stored.state is PromotionState.PUBLISHED
     assert stored.target_release_id == RELEASE_NEW
@@ -1357,6 +1414,12 @@ def test_terminal_replay_returns_the_persisted_result_without_external_calls() -
     replay = replay_service.promote(actor=PROMOTER, command=CANARY_COMMAND)
 
     assert replay == first
+    key = (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+    completed = repository.idempotency_records[key]
+    assert completed.status_code == 200
+    assert completed.response_body is not None
+    assert completed.response_body["promotionId"] == first.id
+    assert completed.response_body["state"] == PromotionState.PUBLISHED.value
     assert first_gateway.publish_calls != []
     assert replay_gateway.publish_calls == []
     assert validator.calls == []

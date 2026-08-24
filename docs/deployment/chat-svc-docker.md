@@ -174,26 +174,31 @@ curl --fail --silent http://127.0.0.1:8010/ready
 부트스트랩한다. 실행 전에 Platform→chat traffic과 **두 워커를 모두 정지**한다.
 대상 데이터베이스에 client session이 남아 있으면 리셋이 거부된다.
 
-여섯 변수가 모두 필요하다.
+일곱 변수가 모두 필요하다.
 
 - `RQC_DEPLOY_ENV=canary` — 정확히 이 값. 다른 값이면 즉시 거부
 - `RQC_CANARY_ADMIN_DATABASE_URL` — 같은 서버의 별도 유지보수 DB(예 `postgres`)
 - `RQC_DATABASE_URL` — drop/create 대상 canary DB(runtime 역할)
 - `RQC_MIGRATION_DATABASE_URL` — 같은 대상 DB, migration 역할
 - `RQC_CONTENT_DATABASE_URL` — 같은 대상 DB, content publish 역할
+- `RQC_ADMIN_DATABASE_URL` — 같은 대상 DB, 전용 Admin application 역할
 - `RQC_CANARY_DATABASE_OWNER` — 새 DB의 owner role
 
-runtime·migration·content DSN은 **같은 host/port의 같은 대상 DB**를 가리켜야 하고,
-admin DSN만 별도 유지보수 DB를 쓴다. `RQC_MIGRATION_DATABASE_URL의 username`은
-`RQC_CANARY_DATABASE_OWNER`와 **정확히 같아야** 하며, 다르면 연결 전에 거부된다.
+runtime·migration·content·Admin application DSN은 decoded **같은 host/port의 같은 대상
+DB**를 가리켜야 하고, 별도 유지보수 DB를 쓰는 것은 `RQC_CANARY_ADMIN_DATABASE_URL`뿐이다.
+Admin application username은 runtime·migration·content와 다른 전용 role이어야 한다.
+`RQC_MIGRATION_DATABASE_URL의 username`은 `RQC_CANARY_DATABASE_OWNER`와 **정확히
+같아야** 하며, 다르면 연결 전에 거부된다.
 
 drop/create 직후의 migrate는 owner 역할로 돌기 때문에 새 schema·table·sequence는
 모두 owner 소유다. 그래서 migrate 다음, publish **앞에** 한 번 **권한 부트스트랩**
 단계가 owner로 접속해 `GRANT`를 실행한다. content 역할은 `content` schema에 USAGE와
 DML을, runtime 역할은 `runtime`에 DML·`content`에 읽기 전용·`public.alembic_version`에
-SELECT를 받고(향후 객체를 위한 `ALTER DEFAULT PRIVILEGES` 포함), CREATE나 소유권은
-받지 않는다. 이 단계가 없으면 publish와 runtime 불변식이 파괴적 DROP **이후에**
-권한 부족으로 실패한다. 세 역할이 같은 role이어도 그대로 동작한다.
+SELECT를 받고, Admin application 역할은 `admin` schema USAGE·table DML·sequence
+USAGE/SELECT를 받는다. 향후 owner 객체를 위한 `ALTER DEFAULT PRIVILEGES`도 같은
+transaction에서 설정하며 CREATE나 소유권은 주지 않는다. 이 단계가 없으면 publish,
+runtime 불변식, Admin metadata/bootstrap이 파괴적 DROP **이후에** 권한 부족으로 실패한다.
+runtime·migration·content가 같은 role인 구성은 지원하지만 Admin application role은 별도다.
 
 ```bash
 export RQC_DEPLOY_ENV=canary

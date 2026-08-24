@@ -53,15 +53,18 @@ migrate, content)은 항상 같은 image digest를 쓴다.
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
    `0015_admin_control_plane`인지 확인한다. 불일치하면 리셋하지 않는다.
-3. 여섯 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
+3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
-   `RQC_CONTENT_DATABASE_URL`(content publish 역할), `RQC_CANARY_DATABASE_OWNER`.
-   runtime·migration·content DSN은 **같은 host/port의 같은 대상 DB**를 가리켜야 하고,
-   admin DSN만 별도 유지보수 DB를 쓴다. 또한 `RQC_MIGRATION_DATABASE_URL의 username`이
-   `RQC_CANARY_DATABASE_OWNER`와 **정확히 같아야** 한다. 재생성된 DB의 owner가 곧 DDL을
-   수행할 역할이기 때문이며, 다르면 연결 전에 거부한다(파괴적 DROP 이후 migrate가
-   권한 부족으로 실패하는 것을 구조적으로 막는다). runtime 자격증명으로의 fallback은 없다.
+   `RQC_CONTENT_DATABASE_URL`(content publish 역할), `RQC_ADMIN_DATABASE_URL`(Admin
+   application 역할), `RQC_CANARY_DATABASE_OWNER`. 네 application DSN은 decoded
+   **같은 host/port의 같은 대상 DB**를 가리켜야 하고, 별도 유지보수 DB를 쓰는 것은
+   `RQC_CANARY_ADMIN_DATABASE_URL`뿐이다. Admin application username은 runtime·migration·
+   content username과 다른 전용 role이어야 한다. 또한 `RQC_MIGRATION_DATABASE_URL의 username`이
+   `RQC_CANARY_DATABASE_OWNER`와 **정확히 같아야** 한다. 재생성된 DB의
+   owner가 곧 DDL을 수행할 역할이기 때문이며, 다르면 연결 전에 거부한다(파괴적 DROP
+   이후 migrate가 권한 부족으로 실패하는 것을 구조적으로 막는다). runtime
+   자격증명으로의 fallback은 없다.
 4. 대상 DB 이름을 확인 인자로 명시해 실행한다.
 
    ```bash
@@ -75,12 +78,14 @@ migrate, content)은 항상 같은 image digest를 쓴다.
    멈춘 채로 둔다.
 
    migrate는 owner 역할로 도므로 새 schema·table·sequence가 모두 owner 소유가 된다.
-   권한 부트스트랩 단계는 owner로 접속해 `GRANT`를 실행한다 — content 역할에는
+   권한 부트스트랩 단계는 owner로 접속해 한 transaction에서 `GRANT`를 실행한다 — content 역할에는
    `content` schema USAGE와 DML, runtime 역할에는 `runtime` DML·`content` 읽기 전용·
-   `public.alembic_version` SELECT를 주고, 향후 owner 객체를 위한
+   `public.alembic_version` SELECT, Admin application 역할에는 `admin` schema USAGE·table
+   DML·sequence USAGE/SELECT를 주고, 각 역할의 향후 owner 객체를 위한
    `ALTER DEFAULT PRIVILEGES`까지 건다. CREATE나 소유권은 주지 않는다. 이 단계가
-   없으면 publish와 runtime 불변식이 파괴적 DROP **이후에** 권한 부족으로 실패한다.
-   세 역할이 같은 role인 구성도 그대로 동작한다.
+   없으면 publish, runtime 불변식, 최초 Admin metadata/bootstrap이 파괴적 DROP
+   **이후에** 권한 부족으로 실패한다. runtime·migration·content 세 역할이 같은 role인
+   구성은 지원하지만 Admin application 역할은 반드시 별도다.
 5. API와 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래 일반 배포 절차로 간다.
 
 **production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가

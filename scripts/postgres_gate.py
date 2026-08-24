@@ -168,12 +168,19 @@ def run_gate(
     target_url = admin.url.set(drivername="postgresql+psycopg", database=database).render_as_string(
         hide_password=False
     )
-    child_env = {key: value for key, value in environ.items() if not key.startswith("PG")}
+    child_env = {
+        key: value
+        for key, value in environ.items()
+        if not key.startswith("PG") and key != "RQC_ADMIN_DATABASE_URL"
+    }
     child_env.update(
         RQC_PG_TEST_DATABASE=database,
         RQC_DATABASE_URL=target_url,
         RQC_MIGRATION_DATABASE_URL=target_url,
         RQC_CONTENT_DATABASE_URL=target_url,
+        # The default gate does not generate a separate Admin role, so the exact
+        # gate-owned target replaces any ambient Admin application credential.
+        RQC_ADMIN_DATABASE_URL=target_url,
     )
 
     primary_error: BaseException | None = None

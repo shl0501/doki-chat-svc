@@ -92,7 +92,7 @@ def bootstrap_admin(
                 id=id_factory("audit"),
                 actor_id=owner_id,
                 action="ROLE_GRANTED",
-                target_type="principal",
+                target_type="PRINCIPAL",
                 target_id=owner_id,
                 metadata=SafeJsonObject({"actorId": owner_id, "role": AdminRole.OWNER.value}),
                 created_at=now,

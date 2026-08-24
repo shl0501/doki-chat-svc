@@ -22,13 +22,17 @@ public proxy route, frontend를 만들지 않는다. Admin에는 health/metrics 
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 완전히 비어 있는 최초 기동에만 쓰는 owner actor ID. |
 | `RQC_ADMIN_API_HOST`, `RQC_ADMIN_API_PORT` | Compose에서는 `0.0.0.0:8081`. private network 안에서만 접근한다. |
 
-Admin DSN과 content DSN은 별도 최소권한 역할이어야 한다. 사용자 API와 두 worker에는
+Admin DSN은 runtime, migration, content와 다른 전용 최소권한 역할이어야 한다. 사용자 API와 두 worker에는
 Admin DSN, content publisher DSN, Admin token을 주지 않는다. Admin 프로세스에는 provider,
 LLM, TTS, VOD, assessment credential이 필요하지 않다. secret 값이나 완성된 DSN을 Compose
 파일, image, 배포 로그에 기록하지 말고 배포 플랫폼의 secret reference로 주입한다.
-Migration/DBA가 `admin` schema와 그 table/sequence의 필요한 DML 권한을 Admin 역할에 주고,
-기존 content publisher 권한은 content 역할에만 유지한다. Admin 역할에 DDL/content write를,
-content 역할에 Admin table write를 교차 부여하지 않는다.
+가드된 canary reset은 migration owner로 자동 권한 단계를 실행해 Admin 역할에 `admin`
+schema USAGE, 모든 table의 SELECT/INSERT/UPDATE/DELETE, 모든 sequence의 USAGE/SELECT와
+향후 owner 객체의 동일 default privilege를 한 transaction에서 부여한다. 일반 additive
+배포에서는 Migration/DBA provisioning이 같은 권한을 migration 직후, Admin 시작 전에
+적용해야 한다. 기존 content publisher 권한은 content 역할에만 유지한다. Admin 역할에
+DDL/content write를, content 역할에 Admin table write를 교차 부여하지 않는다. canary
+절차와 검증 명령은 [deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)에 있다.
 
 기동 순서는 다음과 같다.
 
@@ -41,6 +45,9 @@ chat-migrate 성공
 Admin은 `chat-content-publish`나 provider worker에 의존하지 않는다. Compose bind mount는
 컨테이너 생성 시점에 붙지만 archive의 완전성·host 권한·immutability까지 검증하지는 않는다.
 운영자가 세 조건을 먼저 확인하고 하나라도 충족하지 않으면 Admin을 시작하지 않는다.
+프로세스도 database engine이나 bootstrap을 만들기 전에 artifact root가 absolute이고 실제
+directory이며 read/search 가능한지 검사한다. 각 archive의 descriptor 기반 경계 검사는
+promotion 때 다시 수행한다.
 
 ```bash
 export RQC_CONTENT_ARTIFACT_HOST_PATH=/srv/rqc/content-artifacts

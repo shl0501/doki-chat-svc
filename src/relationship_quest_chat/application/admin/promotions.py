@@ -64,6 +64,14 @@ from relationship_quest_chat.ports.content_publication import (
 
 _RELEASE_ID = re.compile(r"release-[0-9a-f]{32}")
 
+# Mutable PostgreSQL row-lock order for every promotion transaction:
+#
+#   authorization (principal/role, then Draft/review) -> idempotency -> promotion
+#
+# Transactions that do not need authorization may start at the idempotency suffix. No transaction
+# may return to an earlier class after acquiring a later one; same-key retry/fence concurrency
+# depends on this order.
+
 
 @dataclass(frozen=True, slots=True)
 class PromoteDraft:
@@ -285,14 +293,19 @@ class PromotionService:
         promotion = attempt.promotion
         try:
             with self._repository.publication_session(promotion.id) as publication:
-                artifact_validated = False
+                ownership = self._reload_publication_state(
+                    publication=publication,
+                    attempt=attempt,
+                )
+                if ownership.terminal:
+                    return ownership.promotion
+                publication_started = ownership.recovering_publication
                 try:
                     with self._artifact_validator.validate(
                         reference=attempt.artifact_uri,
                         expected_sha256=promotion.artifact_sha256,
                         quest_revision=attempt.quest_revision,
                     ) as validated:
-                        artifact_validated = True
                         fence = self._publication_fence(
                             publication=publication,
                             actor=actor,
@@ -326,7 +339,7 @@ class PromotionService:
                         else:
                             terminal, error = fence.promotion, fence.error
                 except AdminError as error:
-                    if not attempt.recovering and not artifact_validated:
+                    if not publication_started:
                         self._terminalize_error(
                             publication=publication,
                             attempt=attempt,
@@ -335,7 +348,7 @@ class PromotionService:
                     raise
                 except Exception:
                     error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
-                    if not attempt.recovering and not artifact_validated:
+                    if not publication_started:
                         self._terminalize_error(
                             publication=publication,
                             attempt=attempt,
@@ -376,10 +389,12 @@ class PromotionService:
             created_at=now,
         )
         with self._repository.begin() as tx:
-            _lock_active_role(
+            draft, review = _authorize_locked_approval(
                 tx,
-                actor_id=actor.actor_id,
-                role=_required_publisher_role(self._environment),
+                actor=actor,
+                environment=self._environment,
+                draft_id=command.draft_id,
+                draft_version=command.draft_version,
             )
             existing = tx.claim_idempotency(candidate)
             if existing is not None:
@@ -402,13 +417,6 @@ class PromotionService:
                     actor=actor,
                     command=command,
                 )
-                draft, review = _authorize_locked_approval(
-                    tx,
-                    actor=actor,
-                    environment=self._environment,
-                    draft_id=promotion.draft_id,
-                    draft_version=promotion.draft_version,
-                )
                 self._check_intent(promotion=promotion, draft=draft, review=review)
                 return _PromotionAttempt(
                     idempotency=existing,
@@ -419,13 +427,6 @@ class PromotionService:
                     recovering=True,
                 )
 
-            draft, review = _authorize_locked_approval(
-                tx,
-                actor=actor,
-                environment=self._environment,
-                draft_id=command.draft_id,
-                draft_version=command.draft_version,
-            )
             promotion = PromotionRecord(
                 id=promotion_id,
                 draft_id=draft.id,
@@ -580,13 +581,11 @@ class PromotionService:
             raise replayed_error
         return promotion
 
-    def _publication_fence(
+    def _reload_publication_state(
         self,
         *,
         publication: AdminPublicationSession,
-        actor: ActorContext,
         attempt: _PromotionAttempt,
-        validated: ValidatedCharacterPackArtifact,
     ) -> _PublicationFence:
         with publication.begin() as tx:
             idempotency = self._locked_attempt_idempotency(
@@ -605,16 +604,69 @@ class PromotionService:
                     ),
                     terminal=True,
                 )
+            if idempotency.state != "IN_PROGRESS":
+                raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
+            return _PublicationFence(
+                promotion=current,
+                terminal=False,
+                recovering_publication=tx.promotion_publication_started(current.id),
+            )
+
+    def _publication_fence(
+        self,
+        *,
+        publication: AdminPublicationSession,
+        actor: ActorContext,
+        attempt: _PromotionAttempt,
+        validated: ValidatedCharacterPackArtifact,
+    ) -> _PublicationFence:
+        with publication.begin() as tx:
+            draft: DraftRecord | None = None
+            review: ReviewRecord | None = None
+            authorization_error: AdminError | None = None
             try:
-                if idempotency.state != "IN_PROGRESS":
-                    raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
                 draft, review = _authorize_locked_approval(
                     tx,
                     actor=actor,
                     environment=self._environment,
-                    draft_id=current.draft_id,
-                    draft_version=current.draft_version,
+                    draft_id=attempt.promotion.draft_id,
+                    draft_version=attempt.promotion.draft_version,
                 )
+            except AdminError as error:
+                authorization_error = error
+            idempotency = self._locked_attempt_idempotency(
+                tx,
+                attempt=attempt,
+                promotion_id=attempt.promotion.id,
+            )
+            current = tx.promotion(attempt.promotion.id, for_update=True)
+            if current is None:
+                raise AdminNotFound(code="PROMOTION_NOT_FOUND")
+            if current.state is not PromotionState.PENDING:
+                return _PublicationFence(
+                    promotion=self._replay_terminal(
+                        idempotency=idempotency,
+                        promotion=current,
+                    ),
+                    terminal=True,
+                )
+            if idempotency.state != "IN_PROGRESS":
+                raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
+            if authorization_error is not None:
+                terminal, bounded_error = self._complete_error(
+                    tx,
+                    attempt=attempt,
+                    promotion=current,
+                    error=authorization_error,
+                )
+                return _PublicationFence(
+                    promotion=terminal,
+                    terminal=True,
+                    error=bounded_error,
+                )
+            try:
+                assert draft is not None
+                assert review is not None
                 self._check_intent(
                     promotion=current,
                     draft=draft,
@@ -906,7 +958,7 @@ class PromotionService:
             tx,
             attempt=IdempotencyAttempt(record=attempt.idempotency),
             response_body=_promotion_response(terminal),
-            status_code=201,
+            status_code=200,
             resource_type="PROMOTION",
             resource_id=terminal.id,
             completed_at=terminal.completed_at or self._clock(),
@@ -991,6 +1043,8 @@ class PromotionService:
                     or current.state is not PromotionState.PENDING
                     or idempotency.state != "IN_PROGRESS"
                 ):
+                    return
+                if tx.promotion_publication_started(current.id):
                     return
                 try:
                     self._check_promotion_snapshot(

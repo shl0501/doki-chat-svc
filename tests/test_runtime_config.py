@@ -11,13 +11,15 @@ from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
 @pytest.fixture
-def admin_env() -> dict[str, str]:
+def admin_env(tmp_path: Path) -> dict[str, str]:
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
     return {
         "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:secret@db/admin",
         "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://content:secret@db/content",
         "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
         "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
-        "RQC_CONTENT_ARTIFACT_ROOT": "/srv/relationship-quest/artifacts",
+        "RQC_CONTENT_ARTIFACT_ROOT": str(artifact_root),
         "RQC_DEPLOY_ENV": "canary",
     }
 
@@ -94,7 +96,7 @@ def test_admin_parses_bootstrap_owner_host_and_port(admin_env: dict[str, str]) -
 
     assert settings.admin_database_url == admin_env["RQC_ADMIN_DATABASE_URL"]
     assert settings.admin_auth_token == "admin-secret"
-    assert settings.content_artifact_root == Path("/srv/relationship-quest/artifacts")
+    assert settings.content_artifact_root == Path(admin_env["RQC_CONTENT_ARTIFACT_ROOT"])
     assert settings.admin_bootstrap_owner_id == "owner-1"
     assert settings.admin_api_host == "127.0.0.1"
     assert settings.admin_api_port == 9091

@@ -60,6 +60,9 @@ class _FakeGate:
         self.env = {
             "RQC_PG_TEST_ADMIN_URL": "postgresql://admin:secret@db:5432/postgres",
             "RQC_DATABASE_URL": "postgresql://runtime:secret@db:5432/do_not_touch",
+            "RQC_ADMIN_DATABASE_URL": (
+                "postgresql://ambient-admin:secret@elsewhere:6432/do_not_touch_admin"
+            ),
         }
         self.connection = _FakeConnection()
         self.created: list[tuple[str, str]] = []
@@ -105,6 +108,9 @@ def test_gate_creates_unique_database_and_never_uses_caller_application_url(
     env = {
         "RQC_PG_TEST_ADMIN_URL": "postgresql://admin:secret@db:5432/postgres",
         "RQC_DATABASE_URL": "postgresql://runtime:secret@db:5432/do_not_touch",
+        "RQC_ADMIN_DATABASE_URL": (
+            "postgresql://ambient-admin:secret@elsewhere:6432/do_not_touch_admin"
+        ),
     }
     run_gate(env, run_command=fake_gate.run, random_token=lambda: "abc123")
 
@@ -120,6 +126,14 @@ def test_gate_creates_unique_database_and_never_uses_caller_application_url(
     )
     assert all(
         "do_not_touch" not in child_env["RQC_DATABASE_URL"] for _, child_env in fake_gate.commands
+    )
+    assert all(
+        "do_not_touch_admin" not in child_env["RQC_ADMIN_DATABASE_URL"]
+        for _, child_env in fake_gate.commands
+    )
+    assert all(
+        child_env["RQC_ADMIN_DATABASE_URL"] == child_env["RQC_DATABASE_URL"]
+        for _, child_env in fake_gate.commands
     )
 
 
@@ -137,6 +151,7 @@ def test_gate_child_dsns_use_the_psycopg_driver_even_for_a_bare_admin_url(
             "RQC_DATABASE_URL",
             "RQC_MIGRATION_DATABASE_URL",
             "RQC_CONTENT_DATABASE_URL",
+            "RQC_ADMIN_DATABASE_URL",
         ):
             assert child_env[variable].startswith("postgresql+psycopg://")
 
@@ -176,6 +191,7 @@ def test_gate_runs_migration_content_and_marked_pytest_commands(fake_gate: _Fake
     for _, child_env in fake_gate.commands:
         assert child_env["RQC_MIGRATION_DATABASE_URL"].endswith("/rqc_test_ordered")
         assert child_env["RQC_CONTENT_DATABASE_URL"].endswith("/rqc_test_ordered")
+        assert child_env["RQC_ADMIN_DATABASE_URL"] == child_env["RQC_DATABASE_URL"]
 
 
 def test_gate_drops_temporary_database_after_command_failure(fake_gate: _FakeGate) -> None:

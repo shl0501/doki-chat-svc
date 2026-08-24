@@ -2,14 +2,14 @@
 
 This test never touches the local application database. It uses
 RQC_PG_TEST_ADMIN_URL purely as an admin server handle, invents its own uniquely
-named target database and three genuinely distinct LOGIN roles, runs the
+named target database and four genuinely distinct LOGIN roles, runs the
 production reset path with real CREATE/DROP and real alembic/publish/verify
 subprocesses, and drops the nested database and roles again in cleanup even when
 the reset fails.
 
-Separate migration, runtime, and content roles are the whole point: owner parity
-alone lets migrations succeed while leaving the runtime and content roles without
-any grant on the migration-owned schemas.
+Separate migration, runtime, content, and Admin roles are the whole point: owner
+parity alone lets migrations succeed while leaving application roles without any
+grant on the migration-owned schemas.
 """
 
 from __future__ import annotations
@@ -22,6 +22,10 @@ import pytest
 import sqlalchemy as sa
 from psycopg import sql
 
+from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
+from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
+    PostgresAdminRepository,
+)
 from relationship_quest_chat.admin.canary_reset import (
     EXPECTED_MIGRATION_REVISION,
     CanaryResetSettings,
@@ -59,9 +63,7 @@ def drop_generated_role(connection, role: str) -> None:
 
     if not role.startswith(ROLE_PREFIX):
         raise AssertionError(f"refusing to drop a role outside the generated set: {role}")
-    exists = connection.execute(
-        "SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)
-    ).fetchone()
+    exists = connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
     if exists is None:
         return
     # The role may own leftover objects if a previous stage failed, so surrender them
@@ -72,8 +74,10 @@ def drop_generated_role(connection, role: str) -> None:
 
 
 @pytest.fixture()
-def separated_roles(admin_endpoint: PostgresEndpoint) -> Iterator[tuple[str, str, str]]:
-    """Create three distinct LOGIN roles and always drop them again.
+def separated_roles(
+    admin_endpoint: PostgresEndpoint,
+) -> Iterator[tuple[str, str, str, str]]:
+    """Create four distinct LOGIN roles and always drop them again.
 
     A gate role without CREATEROLE fails here rather than skipping: CI's postgres
     role must prove the separated-role contract, and a skip would prove nothing.
@@ -84,6 +88,7 @@ def separated_roles(admin_endpoint: PostgresEndpoint) -> Iterator[tuple[str, str
         f"{ROLE_PREFIX}mig_{suffix}",
         f"{ROLE_PREFIX}run_{suffix}",
         f"{ROLE_PREFIX}con_{suffix}",
+        f"{ROLE_PREFIX}adm_{suffix}",
     )
     created: list[str] = []
     try:
@@ -112,7 +117,7 @@ def separated_roles(admin_endpoint: PostgresEndpoint) -> Iterator[tuple[str, str
 
 @pytest.fixture()
 def nested_database(
-    admin_endpoint: PostgresEndpoint, separated_roles: tuple[str, str, str]
+    admin_endpoint: PostgresEndpoint, separated_roles: tuple[str, str, str, str]
 ) -> Iterator[str]:
     """Name a target database the reset will create, and always drop it afterwards.
 
@@ -140,14 +145,15 @@ def _role_url(admin: PostgresEndpoint, role: str, database: str) -> str:
 def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
     admin_endpoint: PostgresEndpoint,
     nested_database: str,
-    separated_roles: tuple[str, str, str],
+    separated_roles: tuple[str, str, str, str],
 ) -> None:
-    migration_role, runtime_role, content_role = separated_roles
-    assert len({migration_role, runtime_role, content_role}) == 3
+    migration_role, runtime_role, content_role, admin_role = separated_roles
+    assert len({migration_role, runtime_role, content_role, admin_role}) == 4
 
     runtime_url = _role_url(admin_endpoint, runtime_role, nested_database)
     migration_url = _role_url(admin_endpoint, migration_role, nested_database)
     content_url = _role_url(admin_endpoint, content_role, nested_database)
+    admin_url = _role_url(admin_endpoint, admin_role, nested_database)
 
     environ = {
         "RQC_DEPLOY_ENV": "canary",
@@ -155,6 +161,7 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
         "RQC_DATABASE_URL": runtime_url,
         "RQC_MIGRATION_DATABASE_URL": migration_url,
         "RQC_CONTENT_DATABASE_URL": content_url,
+        "RQC_ADMIN_DATABASE_URL": admin_url,
         "RQC_CANARY_DATABASE_OWNER": migration_role,
     }
     settings = CanaryResetSettings.from_env(environ, confirm_database=nested_database)
@@ -163,6 +170,7 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
     assert settings.migration.url.username == settings.owner
     assert settings.target.url.username != settings.migration.url.username
     assert settings.content.url.username != settings.migration.url.username
+    assert settings.control_plane.url.username == admin_role
 
     # Publish runs as the content role and the invariants run as the runtime role,
     # so this only succeeds if the privilege bootstrap actually granted access.
@@ -191,15 +199,33 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
     assert int(settlements) == 0
     assert int(active_quests) > 0
 
+    # Admin startup bootstraps mutable metadata through its dedicated credential.
+    admin_engine = sa.create_engine(admin_url)
+    repository = PostgresAdminRepository(admin_engine)
+    try:
+        bootstrap_admin(repository, owner_id="canary-owner")
+        with admin_engine.connect() as connection:
+            principals = connection.execute(
+                sa.text("SELECT count(*) FROM admin.principals")
+            ).scalar_one()
+            audits = connection.execute(
+                sa.text("SELECT count(*) FROM admin.audit_events")
+            ).scalar_one()
+    finally:
+        repository.dispose()
+        admin_engine.dispose()
+    assert int(principals) == 1
+    assert int(audits) == 1
+
 
 def test_runtime_role_cannot_write_published_content(
     admin_endpoint: PostgresEndpoint,
     nested_database: str,
-    separated_roles: tuple[str, str, str],
+    separated_roles: tuple[str, str, str, str],
 ) -> None:
     """Least privilege is a claim, so prove the runtime role is genuinely read-only."""
 
-    migration_role, runtime_role, content_role = separated_roles
+    migration_role, runtime_role, content_role, admin_role = separated_roles
     runtime_url = _role_url(admin_endpoint, runtime_role, nested_database)
     environ = {
         "RQC_DEPLOY_ENV": "canary",
@@ -207,6 +233,7 @@ def test_runtime_role_cannot_write_published_content(
         "RQC_DATABASE_URL": runtime_url,
         "RQC_MIGRATION_DATABASE_URL": _role_url(admin_endpoint, migration_role, nested_database),
         "RQC_CONTENT_DATABASE_URL": _role_url(admin_endpoint, content_role, nested_database),
+        "RQC_ADMIN_DATABASE_URL": _role_url(admin_endpoint, admin_role, nested_database),
         "RQC_CANARY_DATABASE_OWNER": migration_role,
     }
     reset_canary(CanaryResetSettings.from_env(environ, confirm_database=nested_database))

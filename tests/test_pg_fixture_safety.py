@@ -67,6 +67,7 @@ def _gate_environment(database: str) -> dict[str, str]:
         "RQC_DATABASE_URL": target,
         "RQC_MIGRATION_DATABASE_URL": target,
         "RQC_CONTENT_DATABASE_URL": target,
+        "RQC_ADMIN_DATABASE_URL": target,
     }
 
 
@@ -118,8 +119,17 @@ def test_guard_refuses_every_database_outside_the_exact_disposable_identity(
             **_gate_environment("rqc_test_actual"),
             "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://role:secret@db:5432/rqc",
         },
+        {
+            **_gate_environment("rqc_test_actual"),
+            "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://role:secret@db:5432/rqc",
+        },
     ),
-    ids=("gate-name-mismatch", "migration-target-mismatch", "content-target-mismatch"),
+    ids=(
+        "gate-name-mismatch",
+        "migration-target-mismatch",
+        "content-target-mismatch",
+        "admin-target-mismatch",
+    ),
 )
 def test_guard_refuses_gate_or_child_dsn_identity_mismatch(
     environment: Mapping[str, str],
@@ -145,6 +155,10 @@ def test_guard_refuses_gate_or_child_dsn_identity_mismatch(
             "postgresql+psycopg://content:never-show-host@other:5432/rqc_test_actual",
         ),
         (
+            "RQC_ADMIN_DATABASE_URL",
+            "postgresql+psycopg://admin:never-show-host@other:5432/rqc_test_actual",
+        ),
+        (
             "RQC_MIGRATION_DATABASE_URL",
             "postgresql+psycopg://migration:never-show-port@db:5433/rqc_test_actual",
         ),
@@ -152,8 +166,19 @@ def test_guard_refuses_gate_or_child_dsn_identity_mismatch(
             "RQC_CONTENT_DATABASE_URL",
             "postgresql+psycopg://content:never-show-port@db:5433/rqc_test_actual",
         ),
+        (
+            "RQC_ADMIN_DATABASE_URL",
+            "postgresql+psycopg://admin:never-show-port@db:5433/rqc_test_actual",
+        ),
     ),
-    ids=("migration-host", "content-host", "migration-port", "content-port"),
+    ids=(
+        "migration-host",
+        "content-host",
+        "admin-host",
+        "migration-port",
+        "content-port",
+        "admin-port",
+    ),
 )
 def test_guard_refuses_child_dsn_on_a_different_postgres_server_without_leaking_credentials(
     variable: str,
@@ -180,6 +205,7 @@ def test_guard_accepts_different_postgres_drivers_and_credentials_on_the_same_se
         RQC_CONTENT_DATABASE_URL=(
             "postgresql+psycopg://content:content-secret@db:5432/rqc_test_actual"
         ),
+        RQC_ADMIN_DATABASE_URL=("postgresql+psycopg://admin:admin-secret@db:5432/rqc_test_actual"),
     )
 
     assert pg_fixtures.verify_disposable_postgres_database(engine, environment) == "rqc_test_actual"
@@ -340,6 +366,7 @@ def test_pg_engine_passes_canonical_tcp_url_to_sqlalchemy(
         RQC_DATABASE_URL=hostless,
         RQC_MIGRATION_DATABASE_URL=hostless,
         RQC_CONTENT_DATABASE_URL=hostless,
+        RQC_ADMIN_DATABASE_URL=hostless,
     )
     received_urls: list[Any] = []
 

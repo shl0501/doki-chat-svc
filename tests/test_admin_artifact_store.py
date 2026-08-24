@@ -281,6 +281,62 @@ def test_rejects_symlink_components_in_the_artifact_key(
             raise AssertionError("symlinked artifact key must fail before yielding")
 
 
+def test_rejects_outside_root_hard_link_before_hashing_and_closes_descriptors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "artifacts"
+    outside = tmp_path / "outside"
+    digest = write_member_archive(
+        outside / "pack.tar",
+        (ArchiveMember("data/proof.json", b"{}\n"),),
+    )
+    root.mkdir()
+    os.link(outside / "pack.tar", root / "pack.tar")
+    assert (outside / "pack.tar").stat().st_nlink == 2
+
+    original_open = os.open
+    opened_descriptors: list[int] = []
+
+    def recording_open(
+        path: os.PathLike[str] | str,
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        descriptor = (
+            original_open(path, flags, mode)
+            if dir_fd is None
+            else original_open(path, flags, mode, dir_fd=dir_fd)
+        )
+        opened_descriptors.append(descriptor)
+        return descriptor
+
+    def hashing_bomb(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("a multiply linked source archive must not be hashed")
+
+    monkeypatch.setattr(artifact_store_module.os, "open", recording_open)
+    monkeypatch.setattr(
+        FileContentArtifactStore,
+        "_hash_archive",
+        staticmethod(hashing_bomb),
+    )
+
+    with pytest.raises(ValueError) as raised:
+        with FileContentArtifactStore(root).materialize(
+            "artifact://pack.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("an outside-root hard link must never be materialized")
+
+    assert str(raised.value) == "artifact reference is invalid"
+    assert opened_descriptors
+    for descriptor in opened_descriptors:
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+
+
 def test_rejects_intermediate_directory_swapped_to_outside_symlink_before_open(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -200,8 +200,8 @@ def test_deploy_docs_require_a_disposable_admin_dsn_for_the_postgres_gate() -> N
     assert "운영 DSN을 쓰지 않는다" in deploy
 
 
-def test_canary_reset_docs_require_all_six_inputs_and_owner_parity() -> None:
-    """The reset bootstraps with least-privilege roles, so four variables are not enough."""
+def test_canary_reset_docs_require_all_seven_inputs_and_role_separation() -> None:
+    """Reset wiring includes a dedicated Admin application credential and migration owner."""
 
     for name in ("docs/runbooks/chat-svc-deploy-rollback.md", "docs/deployment/chat-svc-docker.md"):
         deploy = (REPO / name).read_text(encoding="utf-8")
@@ -211,13 +211,17 @@ def test_canary_reset_docs_require_all_six_inputs_and_owner_parity() -> None:
             "RQC_DATABASE_URL",
             "RQC_MIGRATION_DATABASE_URL",
             "RQC_CONTENT_DATABASE_URL",
+            "RQC_ADMIN_DATABASE_URL",
             "RQC_CANARY_DATABASE_OWNER",
         ):
             assert variable in deploy, f"{name} is missing {variable}"
         assert "네 변수" not in deploy, f"{name} still says four variables"
-        assert "여섯 변수" in deploy
+        assert "여섯 변수" not in deploy, f"{name} still says six variables"
+        assert "일곱 변수" in deploy
         # The migration role must equal the recreated owner, or post-drop DDL fails.
         assert "RQC_MIGRATION_DATABASE_URL의 username" in deploy
+        assert "Admin application username" in deploy
+        assert "전용 role" in deploy
 
 
 def test_no_operational_doc_still_claims_four_canary_inputs() -> None:

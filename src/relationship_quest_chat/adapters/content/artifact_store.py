@@ -213,6 +213,8 @@ class FileContentArtifactStore:
             archive_status = os.fstat(archive_descriptor)
             if not stat.S_ISREG(archive_status.st_mode):
                 raise _ArtifactReferenceInvalid()
+            if archive_status.st_nlink != 1:
+                raise _ArtifactReferenceInvalid()
             result = archive_descriptor, archive_status
             archive_descriptor = None
             return result

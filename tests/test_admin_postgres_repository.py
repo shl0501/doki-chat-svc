@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier, Event, Lock
+from threading import Barrier, Event, Lock, Thread, current_thread
 
 import psycopg
 import pytest
@@ -16,6 +16,7 @@ from relationship_quest_chat.adapters.storage.postgres import admin_repository
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
     PostgresAdminRepository,
     PostgresAdminTransaction,
+    PostgresPublicationSession,
 )
 from relationship_quest_chat.application.admin.drafts import (
     CreateDraft,
@@ -24,6 +25,7 @@ from relationship_quest_chat.application.admin.drafts import (
     UpdateDraft,
 )
 from relationship_quest_chat.application.admin.errors import AdminConflict
+from relationship_quest_chat.application.admin.promotions import PromoteDraft, PromotionService
 from relationship_quest_chat.application.admin.rbac import (
     ChangePrincipalStatus,
     ChangeRole,
@@ -50,6 +52,13 @@ from relationship_quest_chat.domain.admin_control_plane import (
     VerifyStatus,
 )
 from relationship_quest_chat.ports.admin_control_plane import AdminTransaction
+from tests.test_admin_promotions import (
+    FakeArtifactValidator as PromotionArtifactValidator,
+)
+from tests.test_admin_promotions import (
+    FakePublicationGateway as PromotionGateway,
+)
+from tests.test_admin_promotions import SequentialIds as PromotionIds
 
 pytestmark = pytest.mark.pg
 
@@ -371,6 +380,144 @@ class _OwnerLockBoundaryRepository(PostgresAdminRepository):
             yield _OwnerLockBoundaryTransaction(connection, self._gate)
 
 
+class _RetryDuringFenceGate:
+    """Expose the same-key row-order cycle without timing sleeps."""
+
+    def __init__(self) -> None:
+        self.fence_holds_idempotency = Event()
+        self.retry_attempted_authorization = Event()
+        self._counter_lock = Lock()
+        self._publication_claims = 0
+        self.retry_steps: list[str] = []
+        self.retry_steps_at_timeout: tuple[str, ...] = ()
+        self.transaction_errors: list[tuple[str, str, str]] = []
+
+    def record_retry_step(self, step: str) -> None:
+        with self._counter_lock:
+            self.retry_steps.append(step)
+
+    def record_transaction_error(self, error: BaseException) -> None:
+        with self._counter_lock:
+            self.transaction_errors.append(
+                (current_thread().name, type(error).__name__, str(error))
+            )
+
+    def publication_claim(self) -> None:
+        with self._counter_lock:
+            self._publication_claims += 1
+            is_fence = self._publication_claims == 2
+        if not is_fence:
+            return
+        self.fence_holds_idempotency.set()
+        if not self.retry_attempted_authorization.wait(timeout=2):
+            with self._counter_lock:
+                self.retry_steps_at_timeout = tuple(self.retry_steps)
+            raise RuntimeError("retry did not attempt authorization before idempotency")
+
+
+class _RetryDuringFenceTransaction(PostgresAdminTransaction):
+    def __init__(
+        self,
+        connection: sa.Connection,
+        gate: _RetryDuringFenceGate,
+        *,
+        publication: bool,
+    ) -> None:
+        super().__init__(connection)
+        self._gate = gate
+        self._publication = publication
+
+    def principal(self, actor_id: str, *, for_update: bool = False) -> Principal | None:
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("principal-before")
+            self._gate.retry_attempted_authorization.set()
+        result = super().principal(actor_id, for_update=for_update)
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("principal-after")
+        return result
+
+    def active_role_binding(
+        self,
+        actor_id: str,
+        role: AdminRole,
+        *,
+        for_update: bool = False,
+    ) -> RoleBinding | None:
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("role-before")
+        result = super().active_role_binding(actor_id, role, for_update=for_update)
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("role-after")
+        return result
+
+    def draft(self, draft_id: str, *, for_update: bool = False) -> DraftRecord | None:
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("draft-before")
+        result = super().draft(draft_id, for_update=for_update)
+        if not self._publication and for_update and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("draft-after")
+        return result
+
+    def claim_idempotency(self, record: IdempotencyRecord) -> IdempotencyRecord | None:
+        if not self._publication and current_thread().name == "promotion-retry":
+            self._gate.record_retry_step("idempotency")
+        result = super().claim_idempotency(record)
+        if self._publication and current_thread().name == "promotion-primary":
+            self._gate.publication_claim()
+        return result
+
+
+class _RetryDuringFencePublicationSession(PostgresPublicationSession):
+    def __init__(
+        self,
+        connection: sa.Connection,
+        gate: _RetryDuringFenceGate,
+    ) -> None:
+        super().__init__(connection)
+        self._gate = gate
+
+    @contextmanager
+    def begin(self) -> Iterator[AdminTransaction]:
+        with self._connection.begin():
+            try:
+                yield _RetryDuringFenceTransaction(
+                    self._connection,
+                    self._gate,
+                    publication=True,
+                )
+            except BaseException as error:
+                self._gate.record_transaction_error(error)
+                raise
+
+
+class _RetryDuringFenceRepository(PostgresAdminRepository):
+    def __init__(self, engine: sa.Engine, gate: _RetryDuringFenceGate) -> None:
+        super().__init__(engine)
+        self._gate = gate
+
+    @contextmanager
+    def begin(self) -> Iterator[AdminTransaction]:
+        with self._engine.begin() as connection:
+            try:
+                yield _RetryDuringFenceTransaction(
+                    connection,
+                    self._gate,
+                    publication=False,
+                )
+            except BaseException as error:
+                self._gate.record_transaction_error(error)
+                raise
+
+    @contextmanager
+    def publication_session(self, promotion_id: str) -> Iterator[PostgresPublicationSession]:
+        try:
+            with super().publication_session(promotion_id) as publication:
+                yield _RetryDuringFencePublicationSession(publication._connection, self._gate)
+        except BaseException as error:
+            self._gate.record_transaction_error(error)
+            raise
+
+
 def concurrent_results(*calls: Callable[[], object]) -> tuple[object, ...]:
     def capture(call: Callable[[], object]) -> object:
         try:
@@ -381,6 +528,109 @@ def concurrent_results(*calls: Callable[[], object]) -> tuple[object, ...]:
     with ThreadPoolExecutor(max_workers=len(calls)) as pool:
         futures = [pool.submit(capture, call) for call in calls]
         return tuple(future.result(timeout=10) for future in futures)
+
+
+def test_same_key_retry_during_publication_fence_converges_without_deadlock(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    gate = _RetryDuringFenceGate()
+    repository = _RetryDuringFenceRepository(pg_admin_clean, gate)
+    promoter = actor("promotion-promoter", AdminRole.PROMOTER, key="same-promotion-key")
+    approved = draft(state=DraftState.APPROVED, version=3)
+    approval = review(approved)
+    try:
+        with repository.begin() as tx:
+            for record in (
+                principal(AUTHOR.actor_id),
+                principal(REVIEWER_A.actor_id),
+                principal(promoter.actor_id),
+            ):
+                tx.insert_principal(record)
+            tx.insert_role_binding(
+                binding(AUTHOR.actor_id, AdminRole.AUTHOR, granted_by=AUTHOR.actor_id)
+            )
+            tx.insert_role_binding(
+                binding(
+                    REVIEWER_A.actor_id,
+                    AdminRole.REVIEWER,
+                    granted_by=REVIEWER_A.actor_id,
+                )
+            )
+            tx.insert_role_binding(
+                binding(
+                    promoter.actor_id,
+                    AdminRole.PROMOTER,
+                    granted_by=promoter.actor_id,
+                )
+            )
+            tx.insert_draft(approved)
+            tx.insert_review(approval)
+
+        command = PromoteDraft(
+            draft_id=approved.id,
+            draft_version=approved.draft_version,
+            expected_release_id=RELEASE_A,
+            source_environment=None,
+            source_release_id=None,
+        )
+        primary_validator = PromotionArtifactValidator()
+        retry_validator = PromotionArtifactValidator()
+        gateway = PromotionGateway(primary_validator)
+        primary = PromotionService(
+            repository,
+            primary_validator,
+            gateway,
+            environment="canary",
+            clock=lambda: NOW,
+            id_factory=PromotionIds(),
+        )
+        retry = PromotionService(
+            repository,
+            retry_validator,
+            gateway,
+            environment="canary",
+            clock=lambda: NOW,
+            id_factory=PromotionIds(),
+        )
+        results: dict[str, PromotionRecord] = {}
+        errors: dict[str, BaseException] = {}
+
+        def run(name: str, service: PromotionService) -> None:
+            try:
+                results[name] = service.promote(actor=promoter, command=command)
+            except BaseException as error:
+                errors[name] = error
+
+        primary_thread = Thread(
+            target=run,
+            args=("primary", primary),
+            name="promotion-primary",
+        )
+        retry_thread = Thread(
+            target=run,
+            args=("retry", retry),
+            name="promotion-retry",
+        )
+        primary_thread.start()
+        assert gate.fence_holds_idempotency.wait(timeout=5)
+        retry_thread.start()
+        primary_thread.join(timeout=10)
+        retry_thread.join(timeout=10)
+
+        assert not primary_thread.is_alive()
+        assert not retry_thread.is_alive()
+        assert gate.retry_attempted_authorization.is_set(), gate.retry_steps
+        assert errors == {}, (
+            gate.retry_steps_at_timeout,
+            gate.retry_steps,
+            gate.transaction_errors,
+        )
+        assert results["primary"] == results["retry"]
+        assert results["primary"].state is PromotionState.PUBLISHED
+        assert len(gateway.publish_calls) == 1
+        assert retry_validator.calls == []
+    finally:
+        repository.dispose()
 
 
 def test_repository_round_trips_principal_roles_and_status(pg_admin_clean: sa.Engine) -> None:
