@@ -72,14 +72,29 @@ test -s "$RQC_RESTORE_BACKUP"
 
 snapshot() {
   local database="$1"
-  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -U rqc -d "$database" -At <<'SQL'
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL'
 SELECT 'alembic=' || version_num FROM alembic_version;
 SELECT 'release=' || release_id FROM content.content_release_head WHERE singleton = 1;
 SELECT 'playthroughs=' || count(*) FROM runtime.quest_playthroughs;
 SELECT 'runs=' || count(*) FROM runtime.chapter_runs;
+SELECT 'open_run_pins=' || count(*)
+FROM runtime.run_content_pins p
+JOIN runtime.chapter_runs r ON r.id = p.run_id
+WHERE r.status IN ('ACTIVE','RESOLVING');
 SELECT 'turns=' || count(*) FROM runtime.dialogue_turns;
 SELECT 'jobs=' || count(*) FROM runtime.assessment_jobs;
 SELECT 'settlements=' || count(*) FROM runtime.settlements;
+SQL
+}
+
+pin_fingerprint() {
+  local database="$1"
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL' \
+    | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
+SELECT json_build_array(p.run_id, p.slot, p.kind, p.revision)::text
+FROM runtime.run_content_pins p
+ORDER BY p.run_id, p.slot, p.kind, p.revision;
 SQL
 }
 
@@ -91,6 +106,60 @@ if [[ "$RQC_RESTORE_SOURCE_SNAPSHOT" != "$RQC_RESTORE_TARGET_SNAPSHOT" ]]; then
   exit 1
 fi
 
+RQC_RESTORE_EXPECTED_ALEMBIC_HEAD="$(
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T chat-api alembic heads | awk 'NF { print $1 }'
+)"
+RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
+  sed -n 's/^alembic=//p' <<<"$RQC_RESTORE_TARGET_SNAPSHOT"
+)"
+if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
+  || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
+  echo "restored DB is not at the image Alembic head" >&2
+  exit 1
+fi
+
+RQC_RESTORE_TARGET_RELEASE="$(sed -n 's/^release=//p' <<<"$RQC_RESTORE_TARGET_SNAPSHOT")"
+if [[ -z "$RQC_RESTORE_TARGET_RELEASE" ]]; then
+  echo "restored DB has no content release head" >&2
+  exit 1
+fi
+
+RQC_RESTORE_OPEN_RUN_PINS="$(sed -n 's/^open_run_pins=//p' <<<"$RQC_RESTORE_TARGET_SNAPSHOT")"
+if [[ ! "$RQC_RESTORE_OPEN_RUN_PINS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "restored DB has no pins for the smoke test's open run" >&2
+  exit 1
+fi
+
+RQC_RESTORE_UNRESOLVED_PINS="$(
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U rqc -d rqc_restore -At <<'SQL'
+SELECT count(*)
+FROM runtime.run_content_pins p
+LEFT JOIN content.content_release_definitions d
+  ON d.release_id = p.release_id
+ AND d.kind = p.kind
+ AND d.revision = p.revision
+WHERE d.release_id IS NULL;
+SQL
+)"
+if [[ "$RQC_RESTORE_UNRESOLVED_PINS" != "0" ]]; then
+  echo "restored DB has unresolved content pins: $RQC_RESTORE_UNRESOLVED_PINS" >&2
+  exit 1
+fi
+
+"${RQC_RESTORE_COMPOSE[@]}" exec -T \
+  -e RQC_CONTENT_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc_restore \
+  chat-api relationship-quest-content verify
+
+RQC_RESTORE_SOURCE_PIN_FINGERPRINT="$(pin_fingerprint rqc)"
+RQC_RESTORE_TARGET_PIN_FINGERPRINT="$(pin_fingerprint rqc_restore)"
+if [[ "$RQC_RESTORE_SOURCE_PIN_FINGERPRINT" != "$RQC_RESTORE_TARGET_PIN_FINGERPRINT" ]]; then
+  echo "restored DB run-pin fingerprint does not match source" >&2
+  exit 1
+fi
+
 echo "chat DB restore smoke passed"
 printf '%s\n' "$RQC_RESTORE_TARGET_SNAPSHOT"
-
+printf 'source_pin_fingerprint=%s\n' "$RQC_RESTORE_SOURCE_PIN_FINGERPRINT"
+printf 'restore_pin_fingerprint=%s\n' "$RQC_RESTORE_TARGET_PIN_FINGERPRINT"
