@@ -32,6 +32,10 @@ _SAFE_QUERY_PARAMETERS = frozenset(
 )
 
 
+def _contains_control(value: str) -> bool:
+    return any(ord(character) < 32 or ord(character) == 127 for character in value)
+
+
 class PostgresAdminError(RuntimeError):
     """A destructive PostgreSQL administration precondition failed."""
 
@@ -77,14 +81,29 @@ class PostgresEndpoint:
                 *canonical.query.values(),
             )
             if any(
-                any(ord(character) < 32 or ord(character) == 127 for character in component)
-                for component in components
-                if component is not None
+                _contains_control(component) for component in components if component is not None
             ):
                 raise ValueError
-            conninfo_to_dict(
+            effective = conninfo_to_dict(
                 canonical.set(drivername="postgresql").render_as_string(hide_password=False)
             )
+            effective_host = effective.get("host")
+            if (
+                not effective_host
+                or effective_host != canonical_host
+                or effective_host.startswith("/")
+                or "," in effective_host
+                or effective.get("port") != str(canonical_port)
+                or effective.get("dbname") != canonical.database
+            ):
+                raise ValueError
+            decoded_values = (
+                effective.get("user"),
+                effective.get("password"),
+                *(effective.get(key) for key in canonical.query),
+            )
+            if any(_contains_control(value) for value in decoded_values if value is not None):
+                raise ValueError
         except Exception:  # noqa: BLE001 - bounded validation error must redact raw input
             raise PostgresAdminError("invalid PostgreSQL database URL") from None
         return cls(canonical)

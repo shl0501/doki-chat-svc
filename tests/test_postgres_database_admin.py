@@ -200,6 +200,39 @@ def test_endpoint_rejects_control_characters_without_leaking_full_traceback(
     assert fragment not in rendered
 
 
+def test_endpoint_rejects_percent_encoded_unix_socket_authority_without_leaking_it() -> None:
+    encoded_socket = "%2F" + "%2F".join(("var", "run", "postgresql"))
+    decoded_socket = "/" + "/".join(("var", "run", "postgresql"))
+    raw = f"postgresql://runtime:secret@{encoded_socket}:5432/rqc_test_actual"
+
+    with pytest.raises(PostgresAdminError, match="invalid PostgreSQL database URL") as failure:
+        PostgresEndpoint.parse(raw)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert failure.value.__cause__ is None
+    assert encoded_socket not in rendered
+    assert decoded_socket not in rendered
+
+
+@pytest.mark.parametrize("component", ("host", "database"))
+@pytest.mark.parametrize("encoded_control", ("%00", "%0A", "%1F", "%7F"))
+def test_endpoint_rejects_controls_in_decoded_connection_identity_without_leaking_traceback(
+    component: str,
+    encoded_control: str,
+) -> None:
+    fragment = _secret_fragment(f"decoded-{component}")
+    host = f"{fragment}{encoded_control}" if component == "host" else "db"
+    database = f"{fragment}{encoded_control}" if component == "database" else "rqc_test_actual"
+    raw = f"postgresql://runtime:secret@{host}:5432/{database}"
+
+    with pytest.raises(PostgresAdminError, match="invalid PostgreSQL database URL") as failure:
+        PostgresEndpoint.parse(raw)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert failure.value.__cause__ is None
+    assert fragment not in rendered
+
+
 def test_endpoint_malformed_url_full_traceback_never_contains_raw_secret_fragments() -> None:
     fragments = (
         _secret_fragment("username"),
