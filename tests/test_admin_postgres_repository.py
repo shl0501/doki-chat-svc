@@ -1,0 +1,738 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+
+import pytest
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
+    PostgresAdminRepository,
+)
+from relationship_quest_chat.application.admin.drafts import (
+    CreateDraft,
+    DraftMutationResult,
+    DraftService,
+    UpdateDraft,
+)
+from relationship_quest_chat.application.admin.errors import AdminConflict
+from relationship_quest_chat.application.admin.rbac import (
+    ChangePrincipalStatus,
+    ChangeRole,
+    PrincipalStatusResult,
+    RbacService,
+    RoleChangeResult,
+)
+from relationship_quest_chat.application.admin.reviews import ReviewDraft, ReviewService
+from relationship_quest_chat.domain.admin_control_plane import (
+    ActorContext,
+    AdminRole,
+    AuditEvent,
+    AuditFilters,
+    DraftRecord,
+    DraftState,
+    IdempotencyRecord,
+    Principal,
+    PrincipalStatus,
+    PromotionRecord,
+    PromotionState,
+    ReviewDecision,
+    ReviewRecord,
+    RoleBinding,
+    VerifyStatus,
+)
+from relationship_quest_chat.ports.admin_control_plane import AdminTransaction
+
+pytestmark = pytest.mark.pg
+
+NOW = datetime(2026, 8, 24, 11, 0, tzinfo=UTC)
+LATER = NOW + timedelta(minutes=5)
+ARTIFACT_A = "a" * 64
+ARTIFACT_B = "b" * 64
+CLOSURE_A = "c" * 64
+REQUEST_HASH_A = "d" * 64
+RELEASE_A = f"release-{'a' * 32}"
+RELEASE_B = f"release-{'b' * 32}"
+
+
+def actor(
+    actor_id: str,
+    *roles: AdminRole,
+    key: str = "request-key",
+) -> ActorContext:
+    return ActorContext(
+        actor_id=actor_id,
+        roles=frozenset(roles),
+        request_id=f"request-{actor_id}",
+        idempotency_key=key,
+    )
+
+
+OWNER = actor("owner-admin", AdminRole.OWNER)
+AUTHOR = actor("author-a", AdminRole.AUTHOR)
+REVIEWER_A = actor("reviewer-a", AdminRole.REVIEWER)
+REVIEWER_B = actor("reviewer-b", AdminRole.REVIEWER)
+
+
+def principal(
+    actor_id: str,
+    *,
+    status: PrincipalStatus = PrincipalStatus.ACTIVE,
+    created_at: datetime = NOW,
+) -> Principal:
+    return Principal(
+        actor_id=actor_id,
+        status=status,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+
+
+def binding(
+    actor_id: str,
+    role: AdminRole,
+    *,
+    suffix: str | None = None,
+    granted_by: str = OWNER.actor_id,
+) -> RoleBinding:
+    return RoleBinding(
+        id=f"role-{suffix or actor_id}-{role.value.lower()}",
+        actor_id=actor_id,
+        role=role,
+        granted_by=granted_by,
+        granted_at=NOW,
+    )
+
+
+def draft(
+    draft_id: str = "draft-a",
+    *,
+    state: DraftState = DraftState.VALIDATED,
+    version: int = 2,
+    artifact_sha256: str = ARTIFACT_A,
+    created_at: datetime = NOW,
+) -> DraftRecord:
+    validated = state is not DraftState.DRAFT
+    submitted = state in {DraftState.SUBMITTED, DraftState.APPROVED, DraftState.REJECTED}
+    return DraftRecord(
+        id=draft_id,
+        state=state,
+        draft_version=version,
+        artifact_uri="artifact://pack-a.tar",
+        artifact_sha256=artifact_sha256,
+        quest_revision="character-a-quest-r1",
+        closure_digest=CLOSURE_A if validated else None,
+        release_notes="repository fixture",
+        created_by=AUTHOR.actor_id,
+        submitted_by=AUTHOR.actor_id if submitted else None,
+        created_at=created_at,
+        updated_at=created_at,
+        validated_at=created_at if validated else None,
+        submitted_at=created_at if submitted else None,
+    )
+
+
+def review(
+    source: DraftRecord,
+    *,
+    review_id: str = "review-a",
+    actor_id: str = REVIEWER_A.actor_id,
+    decision: ReviewDecision = ReviewDecision.APPROVED,
+) -> ReviewRecord:
+    assert source.closure_digest is not None
+    return ReviewRecord(
+        id=review_id,
+        draft_id=source.id,
+        draft_version=source.draft_version,
+        decision=decision,
+        actor_id=actor_id,
+        artifact_sha256=source.artifact_sha256,
+        closure_digest=source.closure_digest,
+        reason="terminal repository review",
+        created_at=LATER,
+    )
+
+
+def audit(
+    *,
+    audit_id: str = "audit-a",
+    actor_id: str = AUTHOR.actor_id,
+    target_id: str = "draft-a",
+    created_at: datetime = NOW,
+) -> AuditEvent:
+    return AuditEvent(
+        id=audit_id,
+        actor_id=actor_id,
+        action="DRAFT_CREATED",
+        target_type="DRAFT",
+        target_id=target_id,
+        request_id="request-a",
+        idempotency_key="request-key",
+        metadata={
+            "draftId": target_id,
+            "draftVersion": 1,
+            "artifactSha256": ARTIFACT_A,
+            "closureDigest": None,
+        },
+        created_at=created_at,
+    )
+
+
+def idempotency(
+    *,
+    record_id: str = "idem-a",
+    key: str = "request-key",
+    request_hash: str = REQUEST_HASH_A,
+) -> IdempotencyRecord:
+    return IdempotencyRecord(
+        id=record_id,
+        actor_id=AUTHOR.actor_id,
+        operation="CREATE_DRAFT",
+        idempotency_key=key,
+        request_hash=request_hash,
+        state="IN_PROGRESS",
+        created_at=NOW,
+    )
+
+
+def seed_principals(
+    repository: PostgresAdminRepository,
+    *entries: tuple[Principal, frozenset[AdminRole]],
+) -> None:
+    with repository.begin() as tx:
+        for record, roles in entries:
+            tx.insert_principal(record)
+            for role in sorted(roles):
+                tx.insert_role_binding(binding(record.actor_id, role, granted_by=record.actor_id))
+
+
+def standard_repository(engine: sa.Engine) -> PostgresAdminRepository:
+    repository = PostgresAdminRepository(engine)
+    seed_principals(
+        repository,
+        (principal(OWNER.actor_id), frozenset({AdminRole.OWNER})),
+        (principal(AUTHOR.actor_id), frozenset({AdminRole.AUTHOR})),
+        (principal(REVIEWER_A.actor_id), frozenset({AdminRole.REVIEWER})),
+        (principal(REVIEWER_B.actor_id), frozenset({AdminRole.REVIEWER})),
+    )
+    return repository
+
+
+class TransactionStartGate:
+    """Releases workers only after independent DB transactions are open."""
+
+    def __init__(self, parties: int = 2) -> None:
+        self._barrier = Barrier(parties)
+
+    def wait(self) -> None:
+        self._barrier.wait(timeout=5)
+
+
+class GatedRepository:
+    def __init__(
+        self,
+        repository: PostgresAdminRepository,
+        gate: TransactionStartGate,
+    ) -> None:
+        self._repository = repository
+        self._gate = gate
+
+    @contextmanager
+    def begin(self) -> Iterator[AdminTransaction]:
+        with self._repository.begin() as tx:
+            self._gate.wait()
+            yield tx
+
+
+def concurrent_results(*calls: Callable[[], object]) -> tuple[object, ...]:
+    def capture(call: Callable[[], object]) -> object:
+        try:
+            return call()
+        except Exception as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        futures = [pool.submit(capture, call) for call in calls]
+        return tuple(future.result(timeout=10) for future in futures)
+
+
+def test_repository_round_trips_principal_roles_and_status(pg_admin_clean: sa.Engine) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    owner = principal(OWNER.actor_id)
+    owner_binding = binding(owner.actor_id, AdminRole.OWNER)
+
+    with repository.begin() as tx:
+        tx.insert_principal(owner)
+        tx.insert_role_binding(owner_binding)
+
+    with repository.begin() as tx:
+        assert tx.principal(owner.actor_id) == owner
+        assert tx.active_roles(owner.actor_id) == frozenset({AdminRole.OWNER})
+        assert tx.active_role_binding(owner.actor_id, AdminRole.OWNER) == owner_binding
+        assert tx.count_principals() == 1
+        assert tx.count_active_owners() == 1
+
+    with repository.begin() as tx:
+        tx.update_principal(replace(owner, status=PrincipalStatus.INACTIVE, updated_at=LATER))
+        tx.revoke_role_binding(replace(owner_binding, revoked_by=OWNER.actor_id, revoked_at=LATER))
+
+    with repository.begin() as tx:
+        assert tx.active_roles(owner.actor_id) == frozenset()
+        assert tx.active_role_binding(owner.actor_id, AdminRole.OWNER) is None
+        assert tx.count_active_owners() == 0
+
+
+def test_repository_round_trips_draft_review_promotion_idempotency_and_audit(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    submitted = draft(state=DraftState.SUBMITTED)
+    terminal_review = review(submitted)
+    pending = PromotionRecord(
+        id="promotion-a",
+        draft_id=submitted.id,
+        draft_version=submitted.draft_version,
+        environment="canary",
+        state=PromotionState.PENDING,
+        actor_id=OWNER.actor_id,
+        review_id=terminal_review.id,
+        artifact_sha256=submitted.artifact_sha256,
+        closure_digest=terminal_review.closure_digest,
+        expected_release_id=RELEASE_A,
+        created_at=LATER,
+    )
+    claim = idempotency()
+    event = audit()
+
+    with repository.begin() as tx:
+        tx.insert_draft(submitted)
+        tx.insert_review(terminal_review)
+        tx.insert_promotion(pending)
+        assert tx.claim_idempotency(claim) is None
+        tx.append_audit(event)
+
+    with repository.begin() as tx:
+        assert tx.draft(submitted.id) == submitted
+        assert tx.review(submitted.id, submitted.draft_version) == terminal_review
+        assert tx.promotion(pending.id) == pending
+        assert tx.claim_idempotency(replace(claim, id="idem-loser")) == claim
+        assert tx.list_audit(AuditFilters(), limit=10, before=None) == (event,)
+
+    completed_promotion = replace(
+        pending,
+        state=PromotionState.PUBLISHED,
+        target_release_id=RELEASE_B,
+        verify_status=VerifyStatus.PASSED,
+        completed_at=LATER,
+    )
+    completed_claim = replace(
+        claim,
+        state="COMPLETED",
+        status_code=201,
+        response_body={
+            "draftId": submitted.id,
+            "draftVersion": submitted.draft_version,
+            "state": submitted.state.value,
+            "artifactSha256": submitted.artifact_sha256,
+            "closureDigest": submitted.closure_digest,
+        },
+        resource_type="DRAFT",
+        resource_id=submitted.id,
+        completed_at=LATER,
+    )
+    with repository.begin() as tx:
+        tx.complete_promotion(completed_promotion)
+        tx.complete_idempotency(completed_claim)
+
+    with repository.begin() as tx:
+        assert tx.promotion(pending.id) == completed_promotion
+        assert tx.claim_idempotency(replace(claim, id="idem-third")) == completed_claim
+
+
+def test_repository_transaction_rolls_back_draft_and_audit_together(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    new_draft = draft(state=DraftState.DRAFT, version=1)
+
+    with pytest.raises(RuntimeError, match="rollback probe"):
+        with repository.begin() as tx:
+            tx.insert_draft(new_draft)
+            tx.append_audit(audit())
+            raise RuntimeError("rollback probe")
+
+    with repository.begin() as tx:
+        assert tx.draft(new_draft.id) is None
+        assert tx.list_audit(AuditFilters(), limit=10, before=None) == ()
+
+
+def test_repository_database_enforces_draft_compare_and_swap(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    original = draft()
+    with repository.begin() as tx:
+        tx.insert_draft(original)
+
+    with pytest.raises(RuntimeError, match="compare-and-swap"):
+        with repository.begin() as tx:
+            tx.update_draft(
+                replace(original, draft_version=3, updated_at=LATER),
+                expected_version=1,
+            )
+
+    with repository.begin() as tx:
+        assert tx.draft(original.id) == original
+
+
+def test_repository_database_enforces_one_terminal_review_per_version(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    submitted = draft(state=DraftState.SUBMITTED)
+    with repository.begin() as tx:
+        tx.insert_draft(submitted)
+        tx.insert_review(review(submitted))
+
+    with pytest.raises(sa.exc.IntegrityError):
+        with repository.begin() as tx:
+            tx.insert_review(
+                review(
+                    submitted,
+                    review_id="review-b",
+                    actor_id=REVIEWER_B.actor_id,
+                    decision=ReviewDecision.REJECTED,
+                )
+            )
+
+    with repository.begin() as tx:
+        stored = tx.review(submitted.id, submitted.draft_version)
+    assert stored is not None
+    assert stored.id == "review-a"
+
+
+def test_repository_claim_mutation_audit_and_completion_share_outer_transaction(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    candidate = idempotency()
+    created = draft(state=DraftState.DRAFT, version=1)
+    completed = replace(
+        candidate,
+        state="COMPLETED",
+        status_code=201,
+        response_body={
+            "draftId": created.id,
+            "draftVersion": created.draft_version,
+            "state": created.state.value,
+            "artifactSha256": created.artifact_sha256,
+            "closureDigest": created.closure_digest,
+        },
+        resource_type="DRAFT",
+        resource_id=created.id,
+        completed_at=LATER,
+    )
+
+    with repository.begin() as tx:
+        assert tx.claim_idempotency(candidate) is None
+        tx.insert_draft(created)
+        tx.append_audit(audit())
+        tx.complete_idempotency(completed)
+
+    with repository.begin() as tx:
+        assert tx.draft(created.id) == created
+        assert tx.claim_idempotency(replace(candidate, id="idem-retry")) == completed
+        assert len(tx.list_audit(AuditFilters(), limit=10, before=None)) == 1
+
+
+def test_repository_idempotency_outer_transaction_rolls_back_as_one_unit(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    candidate = idempotency()
+    created = draft(state=DraftState.DRAFT, version=1)
+
+    with pytest.raises(RuntimeError, match="rollback claim"):
+        with repository.begin() as tx:
+            assert tx.claim_idempotency(candidate) is None
+            tx.insert_draft(created)
+            tx.append_audit(audit())
+            raise RuntimeError("rollback claim")
+
+    with pytest.raises(RuntimeError, match="force rollback"):
+        with repository.begin() as tx:
+            assert tx.claim_idempotency(replace(candidate, id="idem-after-rollback")) is None
+            raise RuntimeError("force rollback of probe claim")
+
+
+def test_repository_lists_use_descending_created_at_and_id_keysets(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    records = (draft("draft-a"), draft("draft-b"), draft("draft-c"))
+    with repository.begin() as tx:
+        for record in records:
+            tx.insert_draft(record)
+
+    with repository.begin() as tx:
+        first = tx.list_drafts(limit=2, before=None)
+    assert [record.id for record in first] == ["draft-c", "draft-b"]
+
+    with repository.begin() as tx:
+        tx.insert_draft(draft("draft-bb"))
+        second = tx.list_drafts(limit=2, before="draft-b")
+    assert [record.id for record in second] == ["draft-a"]
+
+
+def test_repository_principal_cursor_uses_actor_id_and_audit_filters(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    with repository.begin() as tx:
+        for actor_id in ("principal-a", "principal-b", "principal-c"):
+            tx.insert_principal(principal(actor_id))
+    with repository.begin() as tx:
+        assert [row.actor_id for row in tx.list_principals(limit=2, before=None)] == [
+            "principal-c",
+            "principal-b",
+        ]
+        assert [row.actor_id for row in tx.list_principals(limit=2, before="principal-b")] == [
+            "principal-a"
+        ]
+
+    repository = standard_repository(pg_admin_clean)
+    with repository.begin() as tx:
+        tx.append_audit(audit(audit_id="audit-a", actor_id=AUTHOR.actor_id))
+        tx.append_audit(
+            audit(
+                audit_id="audit-b",
+                actor_id=OWNER.actor_id,
+                target_id="draft-b",
+                created_at=LATER,
+            )
+        )
+    with repository.begin() as tx:
+        filtered = tx.list_audit(
+            AuditFilters(actor_id=OWNER.actor_id, target_id="draft-b"),
+            limit=10,
+            before=None,
+        )
+    assert [event.id for event in filtered] == ["audit-b"]
+
+
+def test_concurrent_same_request_replays_one_committed_mutation(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    service = DraftService(GatedRepository(repository, TransactionStartGate()), clock=lambda: NOW)
+    command = CreateDraft(
+        artifact_uri="artifact://same.tar",
+        artifact_sha256=ARTIFACT_A,
+        quest_revision="character-a-quest-r1",
+        release_notes="same request",
+    )
+
+    results = concurrent_results(
+        lambda: service.create(actor=AUTHOR, command=command),
+        lambda: service.create(actor=AUTHOR, command=command),
+    )
+
+    assert all(isinstance(result, DraftMutationResult) for result in results)
+    assert results[0] == results[1]
+    with repository.begin() as tx:
+        assert len(tx.list_drafts(limit=10, before=None)) == 1
+        assert len(tx.list_audit(AuditFilters(), limit=10, before=None)) == 1
+
+
+def test_concurrent_different_request_hashes_select_one_idempotency_winner(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    service = DraftService(GatedRepository(repository, TransactionStartGate()), clock=lambda: NOW)
+
+    def create(notes: str) -> object:
+        return service.create(
+            actor=AUTHOR,
+            command=CreateDraft(
+                artifact_uri="artifact://pack.tar",
+                artifact_sha256=ARTIFACT_A,
+                quest_revision="character-a-quest-r1",
+                release_notes=notes,
+            ),
+        )
+
+    results = concurrent_results(lambda: create("left"), lambda: create("right"))
+
+    assert sum(isinstance(result, DraftMutationResult) for result in results) == 1
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert [conflict.code for conflict in conflicts] == ["IDEMPOTENCY_KEY_REUSED"]
+    with repository.begin() as tx:
+        assert len(tx.list_drafts(limit=10, before=None)) == 1
+        assert len(tx.list_audit(AuditFilters(), limit=10, before=None)) == 1
+
+
+def test_concurrent_draft_updates_allow_one_database_serialized_cas_winner(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    original = draft()
+    with repository.begin() as tx:
+        tx.insert_draft(original)
+    service = DraftService(GatedRepository(repository, TransactionStartGate()), clock=lambda: LATER)
+
+    def update(side: str, digest: str) -> object:
+        return service.update(
+            actor=actor(AUTHOR.actor_id, AdminRole.AUTHOR, key=f"update-{side}"),
+            command=UpdateDraft(
+                draft_id=original.id,
+                expected_draft_version=original.draft_version,
+                artifact_uri=f"artifact://{side}.tar",
+                artifact_sha256=digest,
+                quest_revision=f"character-{side}-quest-r1",
+            ),
+        )
+
+    results = concurrent_results(
+        lambda: update("left", ARTIFACT_A),
+        lambda: update("right", ARTIFACT_B),
+    )
+
+    assert sum(isinstance(result, DraftMutationResult) for result in results) == 1
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert [conflict.code for conflict in conflicts] == ["DRAFT_VERSION_CONFLICT"]
+    with repository.begin() as tx:
+        assert tx.draft(original.id).draft_version == 3  # type: ignore[union-attr]
+        assert len(tx.list_audit(AuditFilters(action="DRAFT_UPDATED"), limit=10, before=None)) == 1
+
+
+def test_concurrent_terminal_reviews_allow_one_database_serialized_winner(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    submitted = draft(state=DraftState.SUBMITTED)
+    with repository.begin() as tx:
+        tx.insert_draft(submitted)
+    service = ReviewService(
+        GatedRepository(repository, TransactionStartGate()),
+        clock=lambda: LATER,
+    )
+
+    def decide(
+        reviewer: ActorContext,
+        decision: ReviewDecision,
+        key: str,
+    ) -> object:
+        return service.review(
+            actor=replace(reviewer, idempotency_key=key),
+            command=ReviewDraft(
+                draft_id=submitted.id,
+                draft_version=submitted.draft_version,
+                decision=decision,
+                reason="concurrent terminal review",
+            ),
+        )
+
+    results = concurrent_results(
+        lambda: decide(REVIEWER_A, ReviewDecision.APPROVED, "review-left"),
+        lambda: decide(REVIEWER_B, ReviewDecision.REJECTED, "review-right"),
+    )
+
+    assert sum(isinstance(result, DraftMutationResult) for result in results) == 1
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert [conflict.code for conflict in conflicts] == ["DRAFT_STATE_CONFLICT"]
+    with repository.begin() as tx:
+        stored = tx.review(submitted.id, submitted.draft_version)
+        assert stored is not None
+        assert len(tx.list_audit(AuditFilters(), limit=10, before=None)) == 1
+
+
+@pytest.mark.parametrize(
+    ("left_action", "right_action"),
+    (
+        ("revoke", "revoke"),
+        ("deactivate", "deactivate"),
+        ("revoke", "deactivate"),
+        ("deactivate", "revoke"),
+    ),
+)
+def test_concurrent_owner_removals_lock_shared_owner_set_and_leave_one_active(
+    pg_admin_clean: sa.Engine,
+    left_action: str,
+    right_action: str,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    seed_principals(
+        repository,
+        (principal(OWNER.actor_id), frozenset({AdminRole.OWNER})),
+        (principal("owner-left"), frozenset({AdminRole.OWNER})),
+        (principal("owner-right"), frozenset({AdminRole.OWNER})),
+    )
+    service = RbacService(GatedRepository(repository, TransactionStartGate()), clock=lambda: LATER)
+
+    def remove(action: str, target: str, key: str) -> object:
+        admin_actor = replace(OWNER, idempotency_key=key)
+        if action == "revoke":
+            return service.revoke(
+                actor=admin_actor,
+                command=ChangeRole(
+                    actor_id=target,
+                    role=AdminRole.OWNER,
+                    reason="owner rotation",
+                ),
+            )
+        return service.deactivate(
+            actor=admin_actor,
+            command=ChangePrincipalStatus(
+                actor_id=target,
+                status=PrincipalStatus.INACTIVE,
+                reason="owner rotation",
+            ),
+        )
+
+    results = concurrent_results(
+        lambda: remove(left_action, "owner-left", "remove-left"),
+        lambda: remove(right_action, "owner-right", "remove-right"),
+    )
+
+    assert all(
+        isinstance(result, (RoleChangeResult, PrincipalStatusResult)) for result in results
+    ), results
+    with repository.begin() as tx:
+        assert tx.count_active_owners() == 1
+
+
+def test_concurrent_removal_of_the_only_two_owners_has_one_bounded_conflict(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    seed_principals(
+        repository,
+        (principal("owner-left"), frozenset({AdminRole.OWNER})),
+        (principal("owner-right"), frozenset({AdminRole.OWNER})),
+    )
+    service = RbacService(GatedRepository(repository, TransactionStartGate()), clock=lambda: LATER)
+
+    def revoke(target: str, key: str) -> object:
+        return service.revoke(
+            actor=actor("owner-left", AdminRole.OWNER, key=key),
+            command=ChangeRole(
+                actor_id=target,
+                role=AdminRole.OWNER,
+                reason="owner rotation",
+            ),
+        )
+
+    results = concurrent_results(
+        lambda: revoke("owner-left", "remove-left"),
+        lambda: revoke("owner-right", "remove-right"),
+    )
+
+    assert sum(isinstance(result, RoleChangeResult) for result in results) == 1
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert [conflict.code for conflict in conflicts] == ["LAST_ACTIVE_OWNER_CONFLICT"], results
+    with repository.begin() as tx:
+        assert tx.count_active_owners() == 1

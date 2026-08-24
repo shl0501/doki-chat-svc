@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from alembic import context
 
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin_metadata
 from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
@@ -17,7 +18,7 @@ from relationship_quest_chat.config import RuntimeSettings
 # `alembic revision --autogenerate`를 돌릴 때 콘텐츠 테이블 DROP이 리비전에 찍힌다.
 # 0001의 `create_all`은 여전히 chat metadata만 물질화한다 — 이 목록은 autogenerate 비교
 # 대상일 뿐 마이그레이션 실행에 관여하지 않는다.
-target_metadata = [metadata, content_metadata]
+target_metadata = [metadata, content_metadata, admin_metadata]
 
 
 def run_migrations_online() -> None:

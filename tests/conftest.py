@@ -32,6 +32,7 @@ def pg_engine():
         # and objects still land in public until 0005 moves them.
         with dbapi_connection.cursor() as cursor:
             cursor.execute("SET search_path TO runtime, content, public")
+
     try:
         with engine.connect():
             pass
@@ -77,6 +78,18 @@ def truncate_content_tables(engine) -> None:
         conn.execute(sa.text("DELETE FROM content.content_definitions"))
 
 
+def truncate_admin_tables(engine) -> None:
+    """Mutable Admin test state only; runtime and published content are untouched."""
+
+    import sqlalchemy as sa
+
+    from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin_metadata
+
+    tables = ", ".join(f'"{table.schema}"."{table.name}"' for table in admin_metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+
+
 @pytest.fixture()
 def pg_content_clean(pg_engine):
     """`pg_engine` with the content store emptied before *and after* the test body runs.
@@ -89,3 +102,12 @@ def pg_content_clean(pg_engine):
     truncate_content_tables(pg_engine)
     yield pg_engine
     truncate_content_tables(pg_engine)
+
+
+@pytest.fixture()
+def pg_admin_clean(pg_engine):
+    """`pg_engine` with only Admin control-plane rows cleared around the test."""
+
+    truncate_admin_tables(pg_engine)
+    yield pg_engine
+    truncate_admin_tables(pg_engine)
