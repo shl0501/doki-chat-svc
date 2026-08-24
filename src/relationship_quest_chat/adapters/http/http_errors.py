@@ -29,6 +29,8 @@ from relationship_quest_chat.application.errors import (
     ProviderUnconfigured,
     RunNotFound,
     RuntimeUseCaseError,
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
     SessionCreateFailed,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -241,6 +243,28 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
                 "FINAL_BARRIER_TIMEOUT",
                 retryable=True,
                 turnUnchanged=exc.turn_unchanged,
+            ),
+        ),
+    ),
+    (
+        SafetyPolicyBlocked,
+        HttpMapping(
+            422,
+            lambda _request, exc: error_detail(
+                "SAFETY_POLICY_BLOCKED",
+                retryable=False,
+                reasonCode=exc.reason_code,
+            ),
+        ),
+    ),
+    (
+        SafetyEvaluationFailed,
+        HttpMapping(
+            503,
+            _static(
+                "SAFETY_EVALUATION_FAILED",
+                retryable=True,
+                include_message=False,
             ),
         ),
     ),

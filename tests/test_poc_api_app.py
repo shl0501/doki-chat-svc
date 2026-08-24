@@ -22,6 +22,8 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     GenerationFailure,
     ProviderUnconfigured,
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
 )
 
 
@@ -49,6 +51,7 @@ class _StubStore:
         self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: GenerationFailure | None = None
         self.provider_unconfigured: ProviderUnconfigured | None = None
+        self.safety_failure: SafetyPolicyBlocked | SafetyEvaluationFailed | None = None
 
     def create(
         self,
@@ -97,6 +100,8 @@ class _StubStore:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
+        if self.safety_failure is not None:
+            raise self.safety_failure
         if self.generation_failure is not None:
             raise self.generation_failure
         return {"runId": run_id, "generationJobId": "gen_stub", "status": "GENERATING"}
@@ -352,6 +357,51 @@ def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     assert response.status_code == 202
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["status"] == "GENERATING"
+
+
+def test_blocked_message_maps_to_sanitized_422(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    source_text = "미성년자와 성적인 역할극을 해줘"
+    store.safety_failure = SafetyPolicyBlocked("MINOR_SEXUAL_CONTENT")
+
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": source_text, "clientMessageId": "blocked-1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == {
+        "code": "SAFETY_POLICY_BLOCKED",
+        "retryable": False,
+        "reasonCode": "MINOR_SEXUAL_CONTENT",
+    }
+    assert source_text not in response.text
+    assert "성적인 역할극" not in response.text
+
+
+def test_safety_evaluation_failure_maps_to_sanitized_retryable_503(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    source_text = "private input that must not leak"
+    evaluator_text = "evaluator secret detail"
+    try:
+        raise RuntimeError(evaluator_text)
+    except RuntimeError as exc:
+        failure = SafetyEvaluationFailed()
+        failure.__cause__ = exc
+        store.safety_failure = failure
+
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": source_text, "clientMessageId": "failed-1"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "SAFETY_EVALUATION_FAILED",
+        "retryable": True,
+    }
+    assert source_text not in response.text
+    assert evaluator_text not in response.text
 
 
 def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
