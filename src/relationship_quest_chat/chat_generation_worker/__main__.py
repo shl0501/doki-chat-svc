@@ -16,6 +16,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.config import RuntimeSettings
@@ -62,6 +63,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
         ),
         tts_dispatch_mode=settings.tts_dispatch_mode,
         text_only_beta=settings.text_only_beta,
+        safety_policy=DEFAULT_SAFETY_POLICY,
         media=vod_client_for(
             base_url=settings.vod_base_url,
             internal_token=settings.vod_internal_token or settings.internal_auth_token,

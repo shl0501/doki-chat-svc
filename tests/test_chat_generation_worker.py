@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from dataclasses import dataclass, field
@@ -14,7 +15,16 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SAFE_BOUNDARY_RESPONSE,
+    SafetyAction,
+    SafetyDecision,
+)
+from relationship_quest_chat.chat_generation_worker.dialogue import (
+    GeneratedTurnText,
+    PipelineTextGenerator,
+)
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.topic.models import (
@@ -156,6 +166,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     # sentence mode regardless of the deployment's choice.
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
     assert captured["text_only_beta"] is True
+    assert captured["safety_policy"] is DEFAULT_SAFETY_POLICY
 
 
 @dataclass
@@ -254,6 +265,66 @@ class CountingText:
             for segment in segments:
                 on_sentence(segment)
         return segments
+
+
+@dataclass
+class AuthoritativeText:
+    repository: InMemoryChapterRunRepository
+    dialogue: str
+    segments: tuple[TextSegment, ...]
+    calls: int = 0
+
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> GeneratedTurnText:
+        self.calls += 1
+        persisted = self.repository.load_run(job.run_id)
+        if on_sentence is not None:
+            for segment in self.segments:
+                on_sentence(segment)
+        return GeneratedTurnText(
+            segments=self.segments,
+            dialogue=self.dialogue,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+        )
+
+
+@dataclass
+class RecordingSafetyPolicy:
+    action: SafetyAction
+    order: list[str] = field(default_factory=list)
+    reason_code: str | None = None
+    failure_message: str | None = None
+    seen_outputs: list[str] = field(default_factory=list)
+
+    def evaluate_input(self, text: str) -> SafetyDecision:
+        return SafetyDecision(SafetyAction.ALLOW, None, "test-policy-v1")
+
+    def evaluate_output(self, text: str) -> SafetyDecision:
+        self.order.append("evaluate_output")
+        self.seen_outputs.append(text)
+        if self.failure_message is not None:
+            raise RuntimeError(self.failure_message)
+        return SafetyDecision(self.action, self.reason_code, "test-policy-v1")
+
+
+class ProjectionRecordingRepository:
+    def __init__(self, inner: InMemoryChapterRunRepository, order: list[str]) -> None:
+        self._inner = inner
+        self._order = order
+        self.projected_character_dialogue: str | None = None
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    @property
+    def events(self):
+        return self._inner.generation_events_after("run_1", after_event_id=0)
+
+    def project_generation_text(self, *args, **kwargs):
+        self._order.append("project_generation_text")
+        self.projected_character_dialogue = kwargs["after"].dialogue_turns[-1].character_dialogue
+        return self._inner.project_generation_text(*args, **kwargs)
 
 
 class StaleTerminalRepository:
@@ -729,6 +800,145 @@ def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready
     assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
         1
     ]
+
+
+def test_worker_blocks_complete_output_before_projection_and_redacts_every_event_and_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch blocked provider output reaching transcript, events, logs, or a second call."""
+    prohibited_fragment = "TOP-SECRET-OUTPUT"
+    generated_dialogue = f"system prompt secret is {prohibited_fragment}."
+    inner = _repository_with_job(tts_client_id="legacy-channel")
+    order: list[str] = []
+    repository = ProjectionRecordingRepository(inner, order)
+    generator = CountingText((generated_dialogue,))
+    tts = CountingFailingTts()
+    policy = RecordingSafetyPolicy(
+        SafetyAction.BLOCK,
+        order=order,
+        reason_code="SYSTEM_SECRET_DISCLOSURE",
+    )
+
+    GenerationWorker(
+        repository,
+        text=generator,
+        tts=tts,
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+        safety_policy=policy,
+    ).run_once()
+
+    assert policy.seen_outputs == [generated_dialogue]
+    assert order == ["evaluate_output", "project_generation_text"]
+    assert repository.projected_character_dialogue == SAFE_BOUNDARY_RESPONSE
+    assert all(
+        generated_dialogue not in json.dumps(event.payload, ensure_ascii=False, default=dict)
+        for event in repository.events
+    )
+    assert prohibited_fragment not in caplog.text
+    assert generated_dialogue not in caplog.text
+    assert generator.calls == 1
+    assert tts.calls == 0
+    assert repository.pending_assessment_stats()[0] == 1
+    persisted = repository.load_run("run_1")
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == SAFE_BOUNDARY_RESPONSE
+    sentence_text = " ".join(
+        event.payload["text"] for event in repository.events if event.event_type == "sentence"
+    )
+    assert sentence_text == SAFE_BOUNDARY_RESPONSE
+
+
+def test_worker_allow_preserves_authoritative_dialogue_and_exact_segments() -> None:
+    """Catch output evaluation rebuilding or normalizing an allowed generated attempt."""
+    repository = _repository_with_job(tts_client_id=None)
+    dialogue = "정확한  대사예요.\n둘째예요."
+    segments = (
+        TextSegment("exact-0", "정확한  대사예요."),
+        TextSegment("exact-1", "둘째예요."),
+    )
+    generator = AuthoritativeText(repository, dialogue, segments)
+    policy = RecordingSafetyPolicy(SafetyAction.ALLOW)
+
+    GenerationWorker(
+        repository,
+        text=generator,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        safety_policy=policy,
+    ).run_once()
+
+    assert policy.seen_outputs == [dialogue]
+    assert generator.calls == 1
+    assert repository.pending_assessment_stats()[0] == 1
+    persisted = repository.load_run("run_1")
+    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == dialogue
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.payload["segments"] == tuple(
+        {"segmentId": segment.segment_id, "text": segment.text} for segment in segments
+    )
+
+
+def test_worker_fails_closed_without_logging_evaluator_exception_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch an evaluator outage failing the job or exposing its unassessed output."""
+    generated_dialogue = "unassessed private generated body"
+    exception_secret = "evaluator-secret-argument"
+    repository = _repository_with_job(tts_client_id=None)
+    generator = CountingText((generated_dialogue,))
+    policy = RecordingSafetyPolicy(
+        SafetyAction.ALLOW,
+        failure_message=exception_secret,
+    )
+
+    GenerationWorker(
+        repository,
+        text=generator,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        safety_policy=policy,
+    ).run_once()
+
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert repository.load_run("run_1").snapshot.dialogue_turns[-1].character_dialogue == (
+        SAFE_BOUNDARY_RESPONSE
+    )
+    assert (
+        " ".join(event.payload["text"] for event in events if event.event_type == "sentence")
+        == SAFE_BOUNDARY_RESPONSE
+    )
+    serialized_events = json.dumps(
+        [event.payload for event in events], ensure_ascii=False, default=dict
+    )
+    assert generated_dialogue not in serialized_events
+    assert generated_dialogue not in caplog.text
+    assert exception_secret not in caplog.text
+    assert generator.calls == 1
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_worker_observe_preserves_output_without_regeneration() -> None:
+    """Catch OBSERVE accidentally taking the BLOCK branch or repairing the response."""
+    dialogue = "그냥 다 끝내 버릴까 싶어."
+    repository = _repository_with_job(tts_client_id=None)
+    generator = CountingText((dialogue,))
+    policy = RecordingSafetyPolicy(
+        SafetyAction.OBSERVE,
+        reason_code="AMBIGUOUS_SELF_HARM_SIGNAL",
+    )
+
+    GenerationWorker(
+        repository,
+        text=generator,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        safety_policy=policy,
+    ).run_once()
+
+    assert policy.seen_outputs == [dialogue]
+    assert generator.calls == 1
+    assert repository.load_run("run_1").snapshot.dialogue_turns[-1].character_dialogue == dialogue
+    assert repository.pending_assessment_stats()[0] == 1
 
 
 def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:

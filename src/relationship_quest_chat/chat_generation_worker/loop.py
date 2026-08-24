@@ -13,6 +13,12 @@ from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterSnapshot,
 )
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SAFE_BOUNDARY_RESPONSE,
+    SafetyAction,
+    SafetyPolicy,
+)
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
@@ -103,6 +109,7 @@ class GenerationWorker:
         sleep: Callable[[float], None] = time.sleep,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         text_only_beta: bool = False,
+        safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -113,6 +120,7 @@ class GenerationWorker:
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._text_only_beta = text_only_beta
+        self._safety_policy = safety_policy
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -274,6 +282,14 @@ class GenerationWorker:
             produced = await self._generate_text(
                 job, segments, tts_tasks, repo_lock, channel=channel
             )
+            produced = await self._apply_output_safety(
+                job,
+                produced,
+                segments,
+                tts_tasks,
+                repo_lock,
+                channel=channel,
+            )
             snapshot = produced.snapshot
             persist_before = produced.persist_before
             state_version = produced.state_version
@@ -310,6 +326,48 @@ class GenerationWorker:
             self._speak_utterance(job, segments, tts_tasks, repo_lock, channel=channel)
         await self._emit_sentence_events(job, segments, repo_lock)
         return job
+
+    async def _apply_output_safety(
+        self,
+        job: GenerationJob,
+        produced: _GeneratedAttempt,
+        segments: list[TextSegment],
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
+    ) -> _GeneratedAttempt:
+        dialogue = produced.dialogue or " ".join(segment.text for segment in segments)
+        try:
+            decision = self._safety_policy.evaluate_output(dialogue)
+            blocked = decision.action is SafetyAction.BLOCK
+        except Exception:
+            LOGGER.warning(
+                "output safety evaluation failed for %s; applying boundary response",
+                job.job_id,
+            )
+            blocked = True
+        if not blocked:
+            return produced
+
+        await self._abandon_attempt([], segments, tts_tasks)
+        safe_segments = self._normalize_segments(
+            (TextSegment("safety-boundary", SAFE_BOUNDARY_RESPONSE),)
+        )
+        for segment in safe_segments:
+            await self._accept_sentence(
+                job,
+                segment,
+                segments,
+                tts_tasks,
+                repo_lock,
+                channel=channel,
+            )
+        return replace(
+            produced,
+            segments=safe_segments,
+            dialogue=SAFE_BOUNDARY_RESPONSE,
+        )
 
     async def _generate_text(
         self,

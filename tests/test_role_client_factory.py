@@ -48,10 +48,10 @@ def test_clients_for_loads_dotenv_from_repo_root(monkeypatch) -> None:
 def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> None:
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    seen: list[tuple[str, str]] = []
+    seen: list[tuple[str, str, bool]] = []
 
-    def _fake_build(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
-        seen.append((config.config_version, api_key))
+    def _fake_build(*, config, api_key, langfuse_tracing, langfuse_prompt=None):
+        seen.append((config.config_version, api_key, langfuse_tracing))
         return _NeverCalledClient()
 
     monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
@@ -60,9 +60,9 @@ def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> Non
 
     assert isinstance(clients, RoleClients)
     assert seen == [
-        (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
-        (role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
-        (role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
+        (role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION, "test-key", False),
+        (role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
     ]
 
 
@@ -124,4 +124,3 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
         "assessor-gemini-3-6-flash-medium-v1",
         "final-dialogue-gemini-3-6-flash-low-v1",
     ]
-
