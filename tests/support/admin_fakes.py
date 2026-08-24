@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from datetime import datetime
+from threading import RLock
 
 from relationship_quest_chat.domain.admin_control_plane import (
     AdminRole,
@@ -31,9 +32,9 @@ class FakeAdminRepository:
         self.audit_events: list[AuditEvent] = []
         self.begin_count = 0
         self.fail_on: str | None = None
+        self._transaction_lock = RLock()
 
     def begin(self) -> AbstractContextManager[FakeAdminTransaction]:
-        self.begin_count += 1
         return FakeAdminTransaction(self)
 
     def audit_count(self, action: str) -> int:
@@ -62,26 +63,35 @@ class FakeAdminRepository:
 class FakeAdminTransaction:
     def __init__(self, repository: FakeAdminRepository) -> None:
         self._repository = repository
-        self._principals = dict(repository.principals)
-        self._role_bindings = list(repository.role_bindings)
-        self._drafts = dict(repository.drafts)
-        self._reviews = dict(repository.reviews)
-        self._promotions = dict(repository.promotions)
-        self._idempotency_records = dict(repository.idempotency_records)
-        self._audit_events = list(repository.audit_events)
 
     def __enter__(self) -> FakeAdminTransaction:
-        return self
+        self._repository._transaction_lock.acquire()
+        try:
+            self._repository.begin_count += 1
+            self._principals = dict(self._repository.principals)
+            self._role_bindings = list(self._repository.role_bindings)
+            self._drafts = dict(self._repository.drafts)
+            self._reviews = dict(self._repository.reviews)
+            self._promotions = dict(self._repository.promotions)
+            self._idempotency_records = dict(self._repository.idempotency_records)
+            self._audit_events = list(self._repository.audit_events)
+            return self
+        except BaseException:
+            self._repository._transaction_lock.release()
+            raise
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
-        if exc_type is None:
-            self._repository.principals = self._principals
-            self._repository.role_bindings = self._role_bindings
-            self._repository.drafts = self._drafts
-            self._repository.reviews = self._reviews
-            self._repository.promotions = self._promotions
-            self._repository.idempotency_records = self._idempotency_records
-            self._repository.audit_events = self._audit_events
+        try:
+            if exc_type is None:
+                self._repository.principals = self._principals
+                self._repository.role_bindings = self._role_bindings
+                self._repository.drafts = self._drafts
+                self._repository.reviews = self._reviews
+                self._repository.promotions = self._promotions
+                self._repository.idempotency_records = self._idempotency_records
+                self._repository.audit_events = self._audit_events
+        finally:
+            self._repository._transaction_lock.release()
         return False
 
     def _maybe_fail(self, method: str) -> None:

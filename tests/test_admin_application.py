@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
+from threading import Event, Lock
+from typing import Any
 
 import pytest
 
@@ -64,6 +67,43 @@ class SequenceIds:
         number = self.counts.get(prefix, 0) + 1
         self.counts[prefix] = number
         return f"{prefix}_{number}"
+
+
+class OverlappingIds:
+    """Holds the first transaction after snapshot until a competitor reaches the same point."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._second_idempotency_call = Event()
+        self._idempotency_calls = 0
+        self._counts: dict[str, int] = {}
+
+    def __call__(self, prefix: str) -> str:
+        with self._lock:
+            number = self._counts.get(prefix, 0) + 1
+            self._counts[prefix] = number
+            if prefix == "idem":
+                self._idempotency_calls += 1
+                idempotency_call = self._idempotency_calls
+            else:
+                idempotency_call = 0
+        if idempotency_call == 1:
+            self._second_idempotency_call.wait(timeout=0.25)
+        elif idempotency_call == 2:
+            self._second_idempotency_call.set()
+        return f"{prefix}_{number}"
+
+
+def concurrent_results(*calls: Any) -> tuple[object, ...]:
+    def capture(call: Any) -> object:
+        try:
+            return call()
+        except Exception as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        futures = [pool.submit(capture, call) for call in calls]
+        return tuple(future.result(timeout=2) for future in futures)
 
 
 def actor(
@@ -251,6 +291,24 @@ def test_idempotency_key_reuse_with_different_request_is_rejected() -> None:
     assert len(repository.drafts) == 1
 
 
+def test_concurrent_same_scope_idempotency_claims_select_one_request_hash() -> None:
+    repository = FakeAdminRepository()
+    service = DraftService(repository, clock=lambda: NOW, id_factory=OverlappingIds())
+
+    results = concurrent_results(
+        lambda: service.create(actor=AUTHOR, command=create_command(notes="left")),
+        lambda: service.create(actor=AUTHOR, command=create_command(notes="right")),
+    )
+
+    successes = [result for result in results if isinstance(result, DraftMutationResult)]
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert len(successes) == 1
+    assert [conflict.code for conflict in conflicts] == ["IDEMPOTENCY_KEY_REUSED"]
+    assert len(repository.drafts) == 1
+    assert repository.audit_count("DRAFT_CREATED") == 1
+    assert len(repository.idempotency_records) == 1
+
+
 def test_in_progress_idempotency_record_fails_closed() -> None:
     repository = FakeAdminRepository()
     service = draft_service(repository)
@@ -357,6 +415,67 @@ def test_stale_update_conflicts_before_draft_audit_or_cas_write() -> None:
         "expectedDraftVersion": 1,
         "currentDraftVersion": 2,
     }
+    assert repository.drafts[original.id] == original
+    assert repository.audit_events == []
+    assert repository.idempotency_records == {}
+
+
+def test_concurrent_updates_with_same_expected_version_allow_one_cas_winner() -> None:
+    repository = FakeAdminRepository()
+    original = seeded_draft(repository)
+    service = DraftService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+    left = UpdateDraft(
+        draft_id=original.id,
+        expected_draft_version=2,
+        artifact_uri="artifact://pack-left.tar",
+        artifact_sha256=ARTIFACT_A,
+        quest_revision="character-left-quest-r1",
+    )
+    right = UpdateDraft(
+        draft_id=original.id,
+        expected_draft_version=2,
+        artifact_uri="artifact://pack-right.tar",
+        artifact_sha256=ARTIFACT_B,
+        quest_revision="character-right-quest-r1",
+    )
+
+    results = concurrent_results(
+        lambda: service.update(
+            actor=actor("author-a", AdminRole.AUTHOR, key="update-left"),
+            command=left,
+        ),
+        lambda: service.update(
+            actor=actor("author-a", AdminRole.AUTHOR, key="update-right"),
+            command=right,
+        ),
+    )
+
+    successes = [result for result in results if isinstance(result, DraftMutationResult)]
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert len(successes) == 1
+    assert [conflict.code for conflict in conflicts] == ["DRAFT_VERSION_CONFLICT"]
+    assert repository.drafts[original.id].draft_version == 3
+    assert repository.audit_count("DRAFT_UPDATED") == 1
+
+
+def test_update_at_maximum_draft_version_returns_bounded_conflict() -> None:
+    repository = FakeAdminRepository()
+    original = seeded_draft(repository, version=2_147_483_647)
+
+    with pytest.raises(AdminConflict) as raised:
+        draft_service(repository).update(
+            actor=AUTHOR,
+            command=UpdateDraft(
+                draft_id=original.id,
+                expected_draft_version=2_147_483_647,
+                artifact_uri="artifact://pack-b.tar",
+                artifact_sha256=ARTIFACT_B,
+                quest_revision="character-b-quest-r1",
+            ),
+        )
+
+    assert raised.value.code == "DRAFT_VERSION_EXHAUSTED"
+    assert dict(raised.value.metadata) == {}
     assert repository.drafts[original.id] == original
     assert repository.audit_events == []
     assert repository.idempotency_records == {}
@@ -506,6 +625,44 @@ def test_second_terminal_review_for_version_is_rejected_without_writes() -> None
     assert repository.audit_events == before_audits
 
 
+def test_concurrent_terminal_reviews_allow_one_append_only_winner() -> None:
+    repository = FakeAdminRepository()
+    draft = seeded_draft(repository, state=DraftState.SUBMITTED)
+    service = ReviewService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+    approved = ReviewDraft(
+        draft_id=draft.id,
+        draft_version=draft.draft_version,
+        decision=ReviewDecision.APPROVED,
+        reason="approved",
+    )
+    rejected = ReviewDraft(
+        draft_id=draft.id,
+        draft_version=draft.draft_version,
+        decision=ReviewDecision.REJECTED,
+        reason="rejected",
+    )
+
+    results = concurrent_results(
+        lambda: service.review(
+            actor=actor("reviewer-a", AdminRole.REVIEWER, key="review-left"),
+            command=approved,
+        ),
+        lambda: service.review(
+            actor=actor("reviewer-b", AdminRole.REVIEWER, key="review-right"),
+            command=rejected,
+        ),
+    )
+
+    successes = [result for result in results if isinstance(result, DraftMutationResult)]
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert len(successes) == 1
+    assert [conflict.code for conflict in conflicts] == ["DRAFT_STATE_CONFLICT"]
+    assert len(repository.reviews) == 1
+    assert sum(
+        repository.audit_count(action) for action in ("DRAFT_APPROVED", "DRAFT_REJECTED")
+    ) == 1
+
+
 def test_review_requires_submitted_state_current_version_role_and_bounded_reason() -> None:
     repository = FakeAdminRepository()
     draft = seeded_draft(repository)
@@ -562,6 +719,36 @@ def test_review_replay_uses_snapshot_after_draft_has_been_edited() -> None:
     assert replay.draft_version == 2
     assert replay.state is DraftState.APPROVED
     assert repository.audit_count("DRAFT_APPROVED") == 1
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "decision", "expected_state"),
+    (
+        ("approve", ReviewDecision.APPROVED, DraftState.APPROVED),
+        ("reject", ReviewDecision.REJECTED, DraftState.REJECTED),
+    ),
+)
+def test_review_decision_wrappers_delegate_to_terminal_review(
+    wrapper: str,
+    decision: ReviewDecision,
+    expected_state: DraftState,
+) -> None:
+    repository = FakeAdminRepository()
+    draft = seeded_draft(repository, state=DraftState.SUBMITTED)
+    service = review_service(repository)
+
+    result = getattr(service, wrapper)(
+        actor=REVIEWER,
+        command=ReviewDraft(
+            draft_id=draft.id,
+            draft_version=draft.draft_version,
+            decision=decision,
+            reason="wrapper decision",
+        ),
+    )
+
+    assert result.state is expected_state
+    assert repository.reviews[(draft.id, draft.draft_version)].decision is decision
 
 
 def test_mutation_audit_failure_rolls_back_state_idempotency_and_audit() -> None:
@@ -677,6 +864,61 @@ def test_one_of_two_active_owner_bindings_can_be_revoked() -> None:
     assert repository.role_bindings[1].revoked_at == NOW
 
 
+@pytest.mark.parametrize(
+    ("left_action", "right_action"),
+    (
+        ("revoke", "revoke"),
+        ("deactivate", "deactivate"),
+        ("revoke", "deactivate"),
+        ("deactivate", "revoke"),
+    ),
+)
+def test_concurrent_owner_removal_paths_leave_one_active_owner(
+    left_action: str,
+    right_action: str,
+) -> None:
+    repository = FakeAdminRepository()
+    seed_principal(repository, "owner-left", AdminRole.OWNER)
+    seed_principal(repository, "owner-right", AdminRole.OWNER)
+    service = RbacService(repository, clock=lambda: LATER, id_factory=OverlappingIds())
+
+    def remove(action: str, target: str, key: str) -> object:
+        owner = actor("owner-admin", AdminRole.OWNER, key=key)
+        if action == "revoke":
+            return service.revoke(
+                actor=owner,
+                command=ChangeRole(
+                    actor_id=target,
+                    role=AdminRole.OWNER,
+                    reason="owner rotation",
+                ),
+            )
+        return service.deactivate(
+            actor=owner,
+            command=ChangePrincipalStatus(
+                actor_id=target,
+                status=PrincipalStatus.INACTIVE,
+                reason="owner rotation",
+            ),
+        )
+
+    results = concurrent_results(
+        lambda: remove(left_action, "owner-left", "remove-left"),
+        lambda: remove(right_action, "owner-right", "remove-right"),
+    )
+
+    successes = [
+        result
+        for result in results
+        if isinstance(result, (RoleChangeResult, PrincipalStatusResult))
+    ]
+    conflicts = [result for result in results if isinstance(result, AdminConflict)]
+    assert len(successes) == 1
+    assert [conflict.code for conflict in conflicts] == ["LAST_ACTIVE_OWNER_CONFLICT"]
+    with repository.begin() as tx:
+        assert tx.count_active_owners() == 1
+
+
 def test_last_active_owner_principal_cannot_be_deactivated() -> None:
     repository = FakeAdminRepository()
     seed_principal(repository, OWNER.actor_id, AdminRole.OWNER)
@@ -744,6 +986,35 @@ def test_duplicate_principal_status_change_conflicts_and_replay_is_stable() -> N
     assert raised.value.code == "PRINCIPAL_STATUS_CONFLICT"
 
 
+@pytest.mark.parametrize(
+    ("wrapper", "initial_status", "target_status"),
+    (
+        ("activate", PrincipalStatus.INACTIVE, PrincipalStatus.ACTIVE),
+        ("deactivate", PrincipalStatus.ACTIVE, PrincipalStatus.INACTIVE),
+    ),
+)
+def test_principal_status_wrappers_delegate_to_status_change(
+    wrapper: str,
+    initial_status: PrincipalStatus,
+    target_status: PrincipalStatus,
+) -> None:
+    repository = FakeAdminRepository()
+    seed_principal(repository, "author-a", AdminRole.AUTHOR, status=initial_status)
+    service = rbac_service(repository)
+
+    result = getattr(service, wrapper)(
+        actor=OWNER,
+        command=ChangePrincipalStatus(
+            actor_id="author-a",
+            status=target_status,
+            reason="status wrapper",
+        ),
+    )
+
+    assert result.status is target_status
+    assert repository.principals["author-a"].status is target_status
+
+
 def test_rbac_reason_is_required_bounded_and_part_of_request_fingerprint() -> None:
     repository = FakeAdminRepository()
     service = rbac_service(repository)
@@ -792,6 +1063,17 @@ def test_query_limit_is_bounded(limit: int) -> None:
             actor=ACTIVE_READER,
             limit=limit,
         )
+
+
+@pytest.mark.parametrize("limit", [1, 100])
+def test_query_limit_accepts_inclusive_boundaries(limit: int) -> None:
+    page = AdminQueryService(FakeAdminRepository()).list_drafts(
+        actor=ACTIVE_READER,
+        limit=limit,
+    )
+
+    assert page.items == ()
+    assert page.next_cursor is None
 
 
 def test_query_rejects_malformed_and_cross_resource_cursors() -> None:

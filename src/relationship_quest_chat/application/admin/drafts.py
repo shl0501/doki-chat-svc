@@ -39,6 +39,7 @@ REVIEW_FROM = frozenset({DraftState.SUBMITTED})
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_MAX_DRAFT_VERSION = 2_147_483_647
 
 
 def _clock() -> datetime:
@@ -140,7 +141,7 @@ def _validate_identifier(value: object) -> str:
 
 
 def _validate_version(value: object) -> int:
-    if type(value) is not int or not 1 <= value <= 2_147_483_647:
+    if type(value) is not int or not 1 <= value <= _MAX_DRAFT_VERSION:
         raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
     return value
 
@@ -311,6 +312,8 @@ class DraftService:
             if current is None:
                 raise AdminNotFound(code="DRAFT_NOT_FOUND")
             _check_version(current, command.expected_draft_version)
+            if current.draft_version == _MAX_DRAFT_VERSION:
+                raise AdminConflict(code="DRAFT_VERSION_EXHAUSTED")
             updated = replace(
                 current,
                 state=DraftState.DRAFT,
