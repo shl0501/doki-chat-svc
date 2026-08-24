@@ -7,16 +7,14 @@ from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.content.resolvers import (
+    ContentDefinitionSource,
+    ContentSourceError,
     resolve_persona_v5,
     resolve_quest,
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.ports.content_registry import (
-    ContentDefinitionSource,
-    ContentSourceError,
-)
 
 
 @dataclass(frozen=True, slots=True, order=True)
