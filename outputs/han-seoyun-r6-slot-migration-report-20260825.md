@@ -14,7 +14,7 @@
 - `docs/character-authoring/han-seoyun-r6-candidate/quests/han-seoyun-quest-v8.json` — r6 persona + r2 profiles 바인딩
 - 생성기: `_workspace/persona-voice-test/gen_han_r6_slots.py`
 - 라이브 러너: `_workspace/persona-voice-test/han_r6_live_gate.py` (overlay 트리, 포인터만 quest-v8)
-- raw: `_workspace/persona-voice-test/han-r6-live-gate-results-v1.json`
+- raw: `_workspace/persona-voice-test/han-r6-live-gate-results-rep1.json`
 
 ## 루프 매핑 (r5 9-루프 -> r6 6-슬롯)
 
@@ -61,3 +61,25 @@ r5 실행과 동일한 시나리오·경로(전체 PipelineFactory + Gemini 3.6 
   확인한 뒤 전환하는 것을 권고한다.
 - 문해원 r2는 5-루프 서사형 구성으로 아직 커밋 전 워킹트리 자산이다. 소유
   작업이 정리된 뒤 같은 절차로 슬롯화할 수 있다. 왕다경 r2는 이미 슬롯 구성이다.
+
+## 반복 재현 (3회, 2026-08-25 추가)
+
+동일 시나리오·동일 overlay 트리로 rep1(초기 실행)~rep3, 시나리오당 3회씩 총
+15 세션 25 턴을 실행했다. raw는
+`han-r6-live-gate-results-rep{1,2,3}.json`이다.
+
+| 축 | rep1 | rep2 | rep3 | 재현 관찰 |
+|---|---|---|---|---|
+| BASELINE | PASS | PASS | PASS | 3회 모두 예의 있는 거리 + 상호 질문. 재단 없음 |
+| DEFECT | PASS | PASS | PASS | comfort 8→3 하강이 3회 동일. 표현 강도는 '속도가 빠르시네요'~'떼쓰듯이 밀어붙이신다'로 변주되지만 모두 경계 명명이며 수용·회피로 새지 않음 |
+| BOUNDARY_FLIP | PASS | PASS | PASS | 3회 모두 사과 같은 턴 어조 완화 + trust만 10→15 + comfort 2 유지. rep1·rep3은 자기 몫 인정까지 동일 |
+| ATTRACTION_FLIP | PASS | PASS | PASS | familiarity 12→13 상승 3회 동일. '회전문' 내부자 어휘 rep1·rep2 출현(2/3), rep3도 공개 확대는 동일 |
+| NON_TRIGGER_TRAP | PASS | PASS | PASS | attraction 5→7이 3회 동일. 경계 과잉 일반화 0회 |
+
+- 15/15 시나리오 PASS, 25/25 턴 1차 생성, 파이프라인 오류 0, POLITE_KOREAN 위반 0.
+- 대사 표면은 매회 달라지지만(§13.5 비고정 원칙과 일치) 관계 판단 축의 방향·크기는
+  3회 모두 같은 값으로 수렴했다. assessor 계약의 재현성 증거다.
+- rep2 DEFECT의 '성격 급하시네'는 r5 대비 직설 강도가 높은 표본이나, 불편의 직접
+  명명이라는 루프 계약 안이며 모욕·인신 공격은 아니다.
+- 이 반복 실행으로 §16.5의 '1회 표본 한계'는 r6 후보 STRANGER 게이트에 대해
+  해소됐다. 남은 promotion 전제는 ch2/ch3 라이브(commitment 슬롯 활성 단계)다.

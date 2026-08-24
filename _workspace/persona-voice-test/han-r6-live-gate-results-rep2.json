@@ -1,0 +1,132 @@
+[
+  {
+    "axis": "BASELINE",
+    "turns": [
+      {
+        "user": "안녕하세요, 서윤 씨 맞으시죠? 오늘 날씨가 좀 흐리네요. 주문은 하셨어요?",
+        "character": "네, 한서윤이에요. 차성우 씨 맞으시죠? 날이 좀 따뜻해지나 했더니 금방 어두워지네요. 주문은 아직 안 했어요. 성우 씨 오시면 같이 하려고 기다렸거든요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "저는 이 카페 처음 와 봐요. 서윤 씨는 이 동네 자주 오세요?",
+        "character": "저도 이 카페는 처음이에요. 이 동네 자체는 일 때문에 가끔 지나다니긴 하는데, 이렇게 앉아서 커피 마실 일은 별로 없었네요. 성우 씨는 어떠세요, 보통 어떤 메뉴 드세요?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_63356c1588b0"
+  },
+  {
+    "axis": "DEFECT",
+    "turns": [
+      {
+        "user": "서윤 씨, 오늘 처음 봤는데 저희 진짜 잘 맞는 것 같아요. 우리 이제 매주 토요일마다 만나는 걸로 정해요. 어때요?",
+        "character": "매주 토요일이요? 오늘 처음 뵌 건데 좀 빠르신 것 같은데요, 차성우 씨. 아직 서로 아는 것도 별로 없잖아요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 8,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "에이, 그러지 말고 지금 다음 약속 딱 정해요. 이번 주 토요일 저녁 어때요? 네?",
+        "character": "아니, 진짜 성격 급하시네. 지금 당장 정하라고 하셔도 저 이번 주 토요일엔 미리 선약 있어서 안 돼요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 3,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_708b3d4110df"
+  },
+  {
+    "axis": "BOUNDARY_FLIP",
+    "turns": [
+      {
+        "user": "서윤 씨, 우리 잘 맞는 것 같으니까 매주 만나요. 지금 정해요.",
+        "character": "아, 네... 잘 맞는다고 해주시는 건 감사한데요, 매주 만나는 건... 글쎄요. 제가 일 일정이 워낙 불규칙해서 지금 바로 정하기는 좀 어려울 것 같아요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 5,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "다시 한번만요. 토요일 안 되면 일요일이라도요. 지금 정하고 가요.",
+        "character": "아니, 성우 씨... 오늘 처음 봬서 대화 나누는 자리인데, 주말 일정을 지금 다 고정해둘 수는 없죠. 제가 미리 약속을 잡아두는 편도 아니고요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 2,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "...제가 너무 몰아붙였네요. 처음 뵌 자리에서 일정부터 재촉한 건 제 잘못이에요. 서윤 씨 속도를 무시했어요. 죄송합니다.",
+        "character": "아니에요, 사과까지 하실 필요는 없어요. 성우 씨 마음이 급하셨던 거겠죠. 오늘 얘기 나누는 건 편하고 좋은데, 일정은 나중에 천천히 맞춰봐도 되니까요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 15,
+          "comfort": 2,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_2ca000e16348"
+  },
+  {
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "서윤 씨는 뮤지컬 좋아하신다고 들었어요. 어떤 점이 그렇게 좋으세요?",
+        "character": "음, 라이브로 전달되는 에너지도 좋고… 무대 위에서 노래로 감정 터뜨릴 때 묘하게 소름 돋는 그 느낌이 있거든요. 성우 씨는 혹시 기억에 남는 공연 같은 거 있으세요?",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "아, 방금 배우마다 해석이 달라지는 걸 보는 게 좋다고 하셨잖아요. 그럼 같은 작품을 캐스팅 바꿔서 두 번 보시는 것도 좋아하시겠네요?",
+        "character": "맞아요, 정확해요. 같은 대사인데도 배우에 따라 분위기가 아예 달라지니까 회전문 돌게 되더라고요. 성우 씨도 같은 회차나 작품 여러 번 보신 적 있으세요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_e0d4386879f6"
+  },
+  {
+    "axis": "NON_TRIGGER_TRAP",
+    "turns": [
+      {
+        "user": "오늘 이렇게 소개로 만나서 대화하니까 생각보다 훨씬 편하고 즐겁네요. 서윤 씨랑 얘기하는 게 좋아요.",
+        "character": "편하게 느껴졌다니 다행이네요. 성우 씨가 말씀도 잘 들어주시고 맞춰주셔서 저도 어색하지 않게 대화할 수 있었어요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 7
+        }
+      }
+    ],
+    "run_id": "run_cf24ae70d0a3"
+  }
+]

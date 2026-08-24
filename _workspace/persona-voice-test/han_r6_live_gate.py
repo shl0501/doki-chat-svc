@@ -39,7 +39,9 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.application.pipeline import PipelineFactory
 
-OUT = Path(__file__).parent / "han-r6-live-gate-results-v1.json"
+import os
+REP = os.environ.get("GATE_REP", "1")
+OUT = Path(__file__).parent / f"han-r6-live-gate-results-rep{REP}.json"
 
 SCENARIOS = [
     {
@@ -91,7 +93,7 @@ def main() -> None:
     results = []
     for sc in SCENARIOS:
         entry = {"axis": sc["axis"], "turns": []}
-        uid = "r6-gate-" + sc["axis"].lower()
+        uid = f"r6-gate-rep{REP}-" + sc["axis"].lower()
         try:
             run = store.create(
                 character_id="han-seoyun",
