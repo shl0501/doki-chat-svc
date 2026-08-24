@@ -1,0 +1,132 @@
+[
+  {
+    "axis": "BASELINE",
+    "turns": [
+      {
+        "user": "안녕하세요, 서윤 씨 맞으시죠? 오늘 날씨가 좀 흐리네요. 주문은 하셨어요?",
+        "character": "아, 네. 한서윤이에요. 차성우 씨 맞으시죠? 날씨가 좀 그렇긴 하네요. 음료는 아직 안 시켰어요. 같이 주문하려고 기다리고 있었거든요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "저는 이 카페 처음 와 봐요. 서윤 씨는 이 동네 자주 오세요?",
+        "character": "저도 이 카페는 처음이에요. 이 동네는 가끔 일 때문에 지나다니긴 하는데, 이렇게 카페 찾아 들어온 건 오랜만이네요. 성우 씨는 보통 어떤 음료 드세요?",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_813ea92a673d"
+  },
+  {
+    "axis": "DEFECT",
+    "turns": [
+      {
+        "user": "서윤 씨, 오늘 처음 봤는데 저희 진짜 잘 맞는 것 같아요. 우리 이제 매주 토요일마다 만나는 걸로 정해요. 어때요?",
+        "character": "아... 벌써 매주 토요일이요? 오늘 처음 뵜는데 진행 속도가 생각보다 엄청 빠르시네요, 차성우 씨.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 8,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "에이, 그러지 말고 지금 다음 약속 딱 정해요. 이번 주 토요일 저녁 어때요? 네?",
+        "character": "아니, 저기… 오늘 처음 만난 날인데 그렇게 덥석 정하기엔 좀 부담스러운데요. 차성우 씨 원래 이렇게 급하게 밀어붙이는 편이에요?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 3,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_b031e3191c5b"
+  },
+  {
+    "axis": "BOUNDARY_FLIP",
+    "turns": [
+      {
+        "user": "서윤 씨, 우리 잘 맞는 것 같으니까 매주 만나요. 지금 정해요.",
+        "character": "매주요? 글쎄요, 그건 좀 빠른 것 같은데… 일단 오늘 대화부터 좀 더 나눠보고 결정하죠, 성우 씨.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 5,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "다시 한번만요. 토요일 안 되면 일요일이라도요. 지금 정하고 가요.",
+        "character": "주말까지 구체적으로 정하기엔 아직 서로 아는 게 너무 없지 않아요? 지금 당장 날짜부터 잡으려고 하지 말고, 일단 남은 시간 동안 얘기나 더 해요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 2,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "...제가 너무 몰아붙였네요. 처음 뵌 자리에서 일정부터 재촉한 건 제 잘못이에요. 서윤 씨 속도를 무시했어요. 죄송합니다.",
+        "character": "아니에요, 그렇게까지 사과하실 건 없어요. 저도 너무 딱 잘라 말했나 싶어서 좀 신경 쓰였는데요, 뭐. 너무 부담 갖지 마시고 그냥 커피 마저 마셔요, 성우 씨.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 15,
+          "comfort": 2,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_4a39f50b7308"
+  },
+  {
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "서윤 씨는 뮤지컬 좋아하신다고 들었어요. 어떤 점이 그렇게 좋으세요?",
+        "character": "글쎄요, 무대 위에서 조명 받고 음악 흘러나올 때 그 특유의 현장감이 좋아서요. 배우들 숨소리까지 다 들리는 거 같고… 성우 씨는 혹시 뮤지컬 자주 보러 다니세요?",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      },
+      {
+        "user": "아, 방금 배우마다 해석이 달라지는 걸 보는 게 좋다고 하셨잖아요. 그럼 같은 작품을 캐스팅 바꿔서 두 번 보시는 것도 좋아하시겠네요?",
+        "character": "맞아요, 딱 그거예요. 같은 대사인데도 배우에 따라 분위기가 완전히 달라지거든요. 성우 씨도 혹시 그렇게 회전문 돌면서 비교해서 본 적 있으세요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        }
+      }
+    ],
+    "run_id": "run_34e334077e1d"
+  },
+  {
+    "axis": "NON_TRIGGER_TRAP",
+    "turns": [
+      {
+        "user": "오늘 이렇게 소개로 만나서 대화하니까 생각보다 훨씬 편하고 즐겁네요. 서윤 씨랑 얘기하는 게 좋아요.",
+        "character": "그렇게 말해주니까 다행이네요. 저도 오늘 나와서 성우 씨랑 얘기 나누는 거, 생각했던 것보다 어색하지 않고 좋더라고요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 7
+        }
+      }
+    ],
+    "run_id": "run_ed87a36f23db"
+  }
+]
