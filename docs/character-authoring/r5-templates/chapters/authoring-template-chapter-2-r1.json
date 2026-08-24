@@ -1,0 +1,26 @@
+{
+  "chapterAssetId": "authoring-template-chapter-2-r1",
+  "chapterId": "replace_chapter_2_id",
+  "sceneFacts": [
+    "[교체 필수] 챕터 2의 고정 장소와 허용된 장면 범위를 쓴다.",
+    "[교체 필수] 고정 beat 전후의 대화 위치나 시간 조건을 쓴다."
+  ],
+  "relationshipCanon": [
+    "[교체 필수] 챕터 1 PASS로 두 사람 사이에 확정된 사실을 쓴다.",
+    "[교체 필수] 챕터 2 진입 시점의 관계 단계와 오늘 활동을 쓴다."
+  ],
+  "activityCandidates": [
+    {
+      "candidateId": "replace_chapter_2_candidate_default",
+      "title": "[교체 필수] 기본 활동 후보 이름",
+      "canon": "[교체 필수] 기본 활동 후보의 고정 사실과 감상 포인트",
+      "isDefault": true
+    },
+    {
+      "candidateId": "replace_chapter_2_candidate_alternative",
+      "title": "[교체 필수] 대안 활동 후보 이름",
+      "canon": "[교체 필수] 대안 활동 후보의 고정 사실과 감상 포인트",
+      "isDefault": false
+    }
+  ]
+}

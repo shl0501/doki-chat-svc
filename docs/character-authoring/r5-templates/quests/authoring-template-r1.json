@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "authoring-template-r1",
+  "characterId": "authoring-template",
+  "display": {
+    "name": "[교체 필수] 캐릭터 표시 이름",
+    "tagline": "[교체 필수] 캐릭터를 설명하는 한 줄",
+    "order": 1
+  },
+  "personaRevision": "authoring-template-r1",
+  "chapters": [
+    {
+      "chapterId": "replace_chapter_1_id",
+      "chapterRevision": "authoring-template-chapter-1-r1",
+      "profileRevision": "authoring-template-chapter-1-r1"
+    },
+    {
+      "chapterId": "replace_chapter_2_id",
+      "chapterRevision": "authoring-template-chapter-2-r1",
+      "profileRevision": "authoring-template-chapter-2-r1"
+    },
+    {
+      "chapterId": "replace_chapter_3_id",
+      "chapterRevision": "authoring-template-chapter-3-r1",
+      "profileRevision": "authoring-template-chapter-3-r1"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "authoring-template-chapter-1-r1",
+  "chapterId": "replace_chapter_1_id",
+  "display": {
+    "title": "[교체 필수] 챕터 1 제목",
+    "goalSummary": "[교체 필수] 챕터 1의 사용자 목표 요약",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "replace_chapter_1_scene_key",
+    "chapterAssetRevision": "authoring-template-chapter-1-r1",
+    "activityRevision": "musical-v1",
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "[교체 필수] 소개로 처음 만난 두 사람에게 이미 확정된 정보와 만들면 안 되는 정보를 쓴다.",
+      "CHANCE_ENCOUNTER": "[교체 필수] 우연히 처음 만난 두 사람에게 이미 확정된 정보와 만들면 안 되는 정보를 쓴다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 10,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 5
+    },
+    "dialoguePolicyId": "first-meeting-v1",
+    "beats": [],
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "activity-invitation-router-v2",
+      "activityRevision": "musical-v1"
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": "PREFERENCE_DISCLOSED",
+      "prerequisiteActivityRevision": "musical-v1",
+      "failPrerequisiteCode": "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_PROPOSAL",
+        "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION"
+    },
+    "completionEvents": [
+      "USER/PROPOSE:MUSICAL",
+      "CHARACTER/ACCEPT_WITH_CONDITION:MUSICAL",
+      "NEXT_DATE_CONFIRMED:MUSICAL"
+    ],
+    "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+    "metricCatalogVersion": "first-meeting-success-metrics-v5"
+  },
+  "splitPromptBundleRevision": "first-meeting-generic-r5-v7"
+}

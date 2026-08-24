@@ -4,10 +4,10 @@
 
 이 디렉터리의 JSON은 현재 R5 정본의 exact-field 구조와 일치한다.
 
-- persona template은 `LocalPersonaRegistry`로 직접 로드된다.
-- profile template 3개는 `LocalRelationshipProfileRegistry`로 직접 로드된다.
-- 세 profile은 현재 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과한다.
-- 모든 profile loop ref는 template persona의 실제 loop ID로 해소된다.
+- persona·profile·chapter asset·chapter definition·quest의 11개 파일이 한 캐릭터 팩이다.
+- 완성본은 production `load_data_tree`와 `validate_tree`로 exact-field·교차 참조를 검증한다.
+- 세 profile은 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과해야 한다.
+- 모든 profile loop ref는 같은 팩 persona의 실제 loop ID로 해소되어야 한다.
 
 다만 내용에 `[교체 필수]`와 `replace_` marker가 남아 있으므로 완성된 캐릭터 asset은 아니다. 이 파일들은 **정확한 wire shape를 복사하는 골격**이다.
 
@@ -16,10 +16,11 @@
 | 단계 | 의미 | 이 디렉터리의 상태 |
 |---|---|---|
 | authoring worksheet | 인과를 설계하는 비JSON 카드 | 방법론 가이드 §19가 소유 |
-| schema-loadable | exact fields·types·ID/ref가 정본 registry에 맞음 | persona와 profile 모두 충족 |
-| runtime-contract-valid | profile의 persona·chapter·stage·loop refs가 실제 contract와 맞음 | 현재 세 profile 모두 충족 |
+| schema-loadable | exact fields·types·ID/ref가 runtime parser에 맞음 | marker를 치환한 11개 파일로 검증 |
+| runtime-contract-valid | quest에서 시작한 3챕터 closure가 전부 해소됨 | `pack-validate`로 검증 |
 
-앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. data asset 배치, prompt bundle 또는 candidate manifest의 revision pin 갱신, 통합 평가가 추가로 필요하다.
+앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. 검증·승인 뒤 production
+pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
 
 ## 파일
 
@@ -27,6 +28,35 @@
 - [FIRST_MEETING_CAFE / STRANGER profile](relationship-profiles/authoring-template-chapter-1-r1.json)
 - [FIRST_DATE_MUSICAL / ACQUAINTANCE profile](relationship-profiles/authoring-template-chapter-2-r1.json)
 - [SOME_DATE_YAJANG / FLIRTING profile](relationship-profiles/authoring-template-chapter-3-r1.json)
+- [Chapter 1 asset](chapters/authoring-template-chapter-1-r1.json)
+- [Chapter 2 asset](chapters/authoring-template-chapter-2-r1.json)
+- [Chapter 3 asset](chapters/authoring-template-chapter-3-r1.json)
+- [Chapter 1 definition](chapter-definitions/authoring-template-chapter-1-r1.json)
+- [Chapter 2 definition](chapter-definitions/authoring-template-chapter-2-r1.json)
+- [Chapter 3 definition](chapter-definitions/authoring-template-chapter-3-r1.json)
+- [Quest](quests/authoring-template-r1.json)
+
+## 파일별 소유권
+
+| 파일 종류 | 이 팩이 소유하는 필드 | 다른 정본을 참조하는 필드 |
+|---|---|---|
+| persona | `personaId`, `revision`, 이름·identity·canon·psyche·loop·expression·life material | 없음 |
+| relationship profile | `profileId`, `revision`, `personaId`, `chapterId`, 단계별 posture·상한·loop 선택·modifier·expression delta | persona의 loop ID |
+| chapter asset | `chapterAssetId`, `chapterId`, `sceneFacts`, `relationshipCanon`, `activityCandidates` | 없음 |
+| chapter definition | `chapterRevision`, `chapterId`, display, scene/asset pin, runtime stage·state·beat·terminal·gate·completion | 공유 activity와 `splitPromptBundleRevision` |
+| quest | `questRevision`, `characterId`, display, `personaRevision`, 순서가 있는 세 chapter/profile binding | 같은 팩의 persona·profile·definition revision |
+
+split prompt bundle, prompt frame, model config는 캐릭터 팩이 복사하거나 소유하지 않는 **공유
+참조**다. 현행 세 definition이 고른 bundle은 모두 `split-frame-r5-v7`과 다음 role model pin을
+해소한다.
+
+```text
+dialogue-gemini-3-6-flash-minimal-v1
+assessor-gemini-3-6-flash-low-v1
+final-dialogue-gemini-3-6-flash-minimal-v1
+```
+
+이 디렉터리에 `split_prompt_bundles`, `prompt_frames`, `models`를 복사하지 않는다.
 
 ## 저작 슬롯과 runtime contract
 
@@ -141,7 +171,25 @@ sidecar가 소유한다.
    (`STRANGER` / `ACQUAINTANCE` / `FLIRTING`)다.
 6. 세 장은 항상 친해지기 → 썸타기 → 고백하기 순서다. 장면만 캐릭터 것이다.
 
-### 3. placeholder 제거
+### 3. chapter asset 3개 복사
+
+1. `chapterAssetId`와 `chapterId`를 캐릭터 전용 값으로 바꾼다.
+2. `sceneFacts`, `relationshipCanon`, `activityCandidates`를 그 장면의 고정 사실로 바꾼다.
+3. root 또는 candidate에 authoring 설명용 field를 추가하지 않는다.
+
+### 4. chapter definition 3개 복사
+
+1. `chapterRevision`, `chapterId`, display와 `sceneKey`를 캐릭터 전용 값으로 바꾼다.
+2. `scene.chapterAssetRevision`을 같은 슬롯의 새 asset revision에 맞춘다.
+3. stage·terminal·gate field set은 structural source와 같게 유지한다.
+4. `splitPromptBundleRevision`은 현행 공유 bundle pin을 유지한다. bundle/frame/model JSON은 복사하지 않는다.
+
+### 5. quest 복사
+
+1. `questRevision`, `characterId`, display, `personaRevision`을 새 팩에 맞춘다.
+2. `chapters`를 친해지기 → 썸타기 → 고백하기 순서로 두고 각 전용 `chapterId`, definition revision, profile revision을 pin한다.
+
+### 6. placeholder 제거
 
 최종 candidate에는 다음 marker가 0개여야 한다.
 
@@ -151,31 +199,67 @@ replace_
 authoring-template
 ```
 
-### 4. 새 revision 원칙
+### 7. 새 revision 원칙
 
 registry가 한 번 pin한 같은 revision의 raw bytes가 바뀌면 `ImmutableAssetChanged`가 발생한다. 이미 사용한 `-r1`을 덮어쓰지 말고 `-r2` 같은 새 revision과 새 파일을 만든다.
 
 `sourceDigest`는 JSON field가 아니다. registry가 파일 bytes의 SHA-256으로 계산하므로 JSON에 추가하지 않는다.
 
+## 검증과 승격 순서
+
+저작 순서는 다음 하나다.
+
+```text
+persona -> profiles -> assets -> definitions -> quest -> pointer
+```
+
+첫 deterministic gate는 DB에 쓰지 않는 `pack-validate`다.
+
+```text
+uv run relationship-quest-content pack-validate --data-dir data --quest <quest-revision>
+```
+
+승인 전에는 publish하지 않는다. 승인 뒤 순서는 `publish -> verify`다.
+
+```text
+uv run relationship-quest-content publish --data-dir data
+uv run relationship-quest-content verify --data-dir data
+```
+
+새 quest pointer는 별도 manifest를 만들지 않고 production
+`data/pointers/content-pointers-v1.json`의 기존 `pointers` 배열에 다음 **entry 하나**를
+추가한다.
+
+```json
+{
+  "kind": "quest",
+  "key": "replace_character_id",
+  "state": "ACTIVE",
+  "revision": "replace_character_quest_r1"
+}
+```
+
 ## 정본 소유권
 
 | 정본 | 소유하는 계약 |
 |---|---|
-| `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/registry.py` | Persona JSON exact keys, nested shape와 decoding |
-| `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/modular_models.py` | PersonaSpecV5 의미, ID uniqueness와 loop refs |
-| `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/relationship_profiles.py` | profile exact keys, enum, modifier와 `validate_for(...)` |
-| `src/relationship_quest_chat/domain/chapter/contract.py` | 현재 runtime chapter ID와 entry stage |
+| `src/relationship_quest_chat/domain/prompting/registry.py` | Persona JSON exact keys, nested shape와 decoding |
+| `src/relationship_quest_chat/domain/prompting/modular_models.py` | PersonaSpecV5 의미, ID uniqueness와 loop refs |
+| `src/relationship_quest_chat/domain/prompting/relationship_profiles.py` | profile exact keys, enum, modifier와 `validate_for(...)` |
+| `src/relationship_quest_chat/content_cli/loader.py` | 모든 content kind의 exact root/nested fields와 cross-reference validation |
+| `src/relationship_quest_chat/domain/chapter/definitions.py` | chapter definition decoding과 runtime contract 변환 |
 
 이 README와 템플릿은 정본을 대체하지 않는다. 정본이 바뀌면 템플릿도 다시 load·contract 검증해야 한다.
 
 ## 승격 Definition of Done
 
 - [ ] 모든 placeholder marker가 제거됐다.
-- [ ] persona와 profile 파일명이 각각 내부 `revision`과 같다.
-- [ ] persona root 11개와 profile root 14개가 exact하다.
+- [ ] persona·profile·definition·quest 파일명이 각각 내부 revision과 같다.
+- [ ] 11개 파일의 root와 nested field set이 structural source와 exact하다.
 - [ ] need·fear·expression·loop ID가 persona 전체에서 유일하다.
 - [ ] 모든 need/fear/expression ref와 profile loop ref가 해소된다.
-- [ ] `LocalPersonaRegistry`와 `LocalRelationshipProfileRegistry` load가 통과한다.
-- [ ] 각 profile의 `validate_for(persona, actual_contract)`가 통과한다.
-- [ ] 새 revision과 digest가 runtime selection manifest 또는 prompt bundle에 pin됐다.
+- [ ] `load_data_tree`, `validate_tree`, `pack-validate`가 통과한다.
+- [ ] 각 profile의 `validate_for(persona, actual_contract)`가 closure 안에서 통과한다.
+- [ ] 새 quest entry가 기존 pointer manifest에 추가됐다.
+- [ ] 승인 뒤 `publish`, `verify`가 순서대로 통과했다.
 - [ ] human semantic red-team과 출력 안전 평가를 통과했다.

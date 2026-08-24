@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "authoring-template-chapter-3-r1",
+  "chapterId": "replace_chapter_3_id",
+  "display": {
+    "title": "[교체 필수] 챕터 3 제목",
+    "goalSummary": "[교체 필수] 챕터 3의 사용자 목표 요약",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "replace_chapter_3_scene_key",
+    "chapterAssetRevision": "authoring-template-chapter-3-r1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 55,
+      "trust": 50,
+      "comfort": 55,
+      "attraction": 50
+    },
+    "dialoguePolicyId": "some-date-v1",
+    "beats": [],
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": "VULNERABILITY_DISCLOSED",
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_VULNERABILITY_NOT_DISCLOSED",
+      "minPositiveMeaningful": 5,
+      "minDistinctReasons": 3,
+      "requiredReasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_CONFESSION",
+        "PASS_VULNERABILITY_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "USER/CONFESS",
+      "CHARACTER/ACCEPT",
+      "RELATIONSHIP_CONFIRMED"
+    ],
+    "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+    "metricCatalogVersion": "some-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "some-date-yajang-r5-v6"
+}

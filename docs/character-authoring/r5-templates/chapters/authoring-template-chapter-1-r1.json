@@ -1,0 +1,10 @@
+{
+  "chapterAssetId": "authoring-template-chapter-1-r1",
+  "chapterId": "replace_chapter_1_id",
+  "sceneFacts": [
+    "[교체 필수] 챕터 1의 고정 장소와 허용된 장면 범위를 쓴다.",
+    "[교체 필수] 사용자가 터미널 행동을 하기 전 캐릭터가 선점하면 안 되는 제안을 쓴다."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

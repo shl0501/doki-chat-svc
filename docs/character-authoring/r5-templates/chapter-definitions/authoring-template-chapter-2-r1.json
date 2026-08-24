@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "authoring-template-chapter-2-r1",
+  "chapterId": "replace_chapter_2_id",
+  "display": {
+    "title": "[교체 필수] 챕터 2 제목",
+    "goalSummary": "[교체 필수] 챕터 2의 사용자 목표 요약",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "replace_chapter_2_scene_key",
+    "chapterAssetRevision": "authoring-template-chapter-2-r1",
+    "activityRevision": "musical-v1",
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 35,
+      "trust": 30,
+      "comfort": 35,
+      "attraction": 30
+    },
+    "dialoguePolicyId": "first-date-v1",
+    "beats": [
+      {
+        "beatId": "SHOW_BEGINS",
+        "triggerResponseNo": 5,
+        "selectionWindowLastTurn": 4
+      }
+    ],
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": {
+        "maxProposalTurn": 5,
+        "failureReasonCode": "FAIL_BEFORE_SHOW"
+      },
+      "prerequisiteKind": "AFFECTION_DISCLOSED",
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_AFFECTION_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_CONFIRMATION",
+        "PASS_AFFECTION_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "USER/CONFIRM_MUTUAL_INTEREST",
+      "CHARACTER/ACCEPT",
+      "MUTUAL_INTEREST_CONFIRMED"
+    ],
+    "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+    "metricCatalogVersion": "first-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "first-date-musical-r5-v6"
+}
