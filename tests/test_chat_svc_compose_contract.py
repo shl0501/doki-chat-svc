@@ -26,3 +26,15 @@ def test_local_runtime_services_keep_non_beta_text_only_default() -> None:
     for service_name in RUNTIME_SERVICES:
         environment = local["services"][service_name]["environment"]
         assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-false}"
+
+
+def test_generation_healthcheck_runs_the_non_mutating_worker_dependency_check() -> None:
+    compose = _compose("compose.yaml")
+
+    healthcheck = compose["services"]["chat-generation-worker"]["healthcheck"]
+
+    assert healthcheck["test"] == [
+        "CMD",
+        "relationship-quest-generation-worker",
+        "--check",
+    ]

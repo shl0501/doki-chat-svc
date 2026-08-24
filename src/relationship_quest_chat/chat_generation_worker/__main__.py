@@ -10,6 +10,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import sqlalchemy as sa
+from alembic.util.exc import CommandError
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
@@ -72,7 +73,7 @@ def _check(settings: RuntimeSettings) -> int:
         _check_worker_dependencies(engine, content_source=content_source)
         LOGGER.info("worker dependency check passed")
         return 0
-    except (RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
+    except (CommandError, RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_MISCONFIGURED
     finally:

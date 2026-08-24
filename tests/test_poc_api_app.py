@@ -364,13 +364,20 @@ def test_http_completion_event_uses_templated_route_and_contains_no_response_tex
     assert "runId" not in completed
 
 
+@pytest.mark.parametrize(
+    "invalid_request_id",
+    [
+        "private-invalid-request-id-" * 8,
+        "private request text",
+    ],
+)
 def test_http_completion_event_does_not_echo_an_invalid_request_id(
     monkeypatch,
     caplog: pytest.LogCaptureFixture,
+    invalid_request_id: str,
 ) -> None:
     caplog.set_level("INFO")
     client, _store = _client_with_stub_store(monkeypatch)
-    invalid_request_id = "private-invalid-request-id-" * 8
 
     response = client.get("/live", headers={"X-Request-Id": invalid_request_id})
 
@@ -720,6 +727,25 @@ def test_text_only_beta_rejects_finalize_tts_client(monkeypatch) -> None:
     assert response.status_code == 422
     assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
     assert store.finalize_calls == []
+
+
+def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
+    schema = app_module.app.openapi()
+    components = schema["components"]["schemas"]
+    paths = schema["paths"]
+
+    descriptions = [
+        components["SendMessageBody"]["properties"]["ttsClientId"]["description"],
+        components["FinalizeRunBody"]["properties"]["ttsClientId"]["description"],
+        paths["/v1/runs/{run_id}/messages"]["post"]["description"],
+        paths["/v1/runs/{run_id}/finalize"]["post"]["description"],
+    ]
+    for description in descriptions:
+        normalized = description.lower()
+        assert "legacy" in normalized
+        assert "non-beta" in normalized
+        assert "production text-only" in normalized
+        assert "reject" in normalized
 
 
 def test_text_only_beta_passes_missing_finalize_tts_client_to_store(monkeypatch) -> None:

@@ -66,7 +66,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     public_generation_status,
 )
-from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
     QueueSnapshot,
@@ -224,10 +224,21 @@ class CreateRunBody(BaseModel):
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
 
 
+_LEGACY_TTS_OPENAPI_DESCRIPTION = (
+    "Legacy non-beta field. Production text-only beta rejects any supplied "
+    "ttsClientId with TTS_DISABLED; omit it."
+)
+
+
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
-    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+    ttsClientId: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+    )
 
     @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
     @classmethod
@@ -239,7 +250,12 @@ class SendMessageBody(BaseModel):
 
 class FinalizeRunBody(BaseModel):
     clientActionId: str = Field(min_length=1, max_length=128)
-    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+    ttsClientId: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+    )
 
     @field_validator("clientActionId", "ttsClientId", mode="before")
     @classmethod
@@ -276,11 +292,11 @@ async def _platform_identity_and_request_id(request: Request, call_next):
     """
     started = time.monotonic()
     request_id = request.headers.get("X-Request-Id", "").strip() or str(uuid.uuid4())
-    if len(request_id) > 128:
+    if not is_operational_token(request_id):
         response = _error(
             400,
             "REQUEST_ID_INVALID",
-            "X-Request-Id must be at most 128 characters",
+            "X-Request-Id must be a bounded token of at most 128 characters",
         )
         _emit_http_completion(request, response.status_code, None, started)
         return response
@@ -641,8 +657,8 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     summary="일반 대화 발화 전송",
     description=(
         "챕터 실행에 일반 대화 발화를 비동기로 접수한다. clientMessageId를 재시도에도 같은 "
-        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. ttsClientId를 "
-        "주면 캐릭터 대사가 그 음성 채널로 문장 단위로 발송된다(없으면 자막만)."
+        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. "
+        + _LEGACY_TTS_OPENAPI_DESCRIPTION
     ),
     status_code=202,
 )
@@ -754,8 +770,8 @@ async def generation_events(
     summary="챕터 종료 및 결과 정산",
     description=(
         "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
-        "재시도에도 같은 값을 사용한다. ttsClientId를 주면 최종 대사가 그 음성 채널로 "
-        "발송된다(best-effort)."
+        "재시도에도 같은 값을 사용한다. "
+        + _LEGACY_TTS_OPENAPI_DESCRIPTION
     ),
 )
 def finalize_run(

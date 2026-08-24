@@ -36,6 +36,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
+from relationship_quest_chat.assessment_worker import loop as assessment_loop
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
@@ -286,6 +287,57 @@ def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
         "inFlight": 0,
     }
     assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_blocked_assessor_emits_heartbeat_with_claimed_unfinished_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(assessment_loop, "STATS_LOG_INTERVAL_SECONDS", 0.01)
+    entered = threading.Event()
+    release = threading.Event()
+    heartbeat_seen = threading.Event()
+
+    class BlockingPipeline(TurnKeyedPipeline):
+        def assess_turn(self, *, persona, prompt_input, **kwargs):
+            entered.set()
+            assert release.wait(timeout=2.0)
+            return super().assess_turn(persona=persona, prompt_input=prompt_input, **kwargs)
+
+    class HeartbeatCapture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            try:
+                payload = json.loads(record.getMessage())
+            except (json.JSONDecodeError, TypeError):
+                return
+            if payload.get("event") == "worker.heartbeat" and payload.get("inFlight") == 1:
+                heartbeat_seen.set()
+
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = BlockingPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    logger = logging.getLogger("relationship_quest_chat.assessment_worker")
+    capture = HeartbeatCapture()
+    prior_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(capture)
+    thread = threading.Thread(
+        target=_worker(repository, pipeline).run_once,
+        name="blocked-assessment-test",
+    )
+    thread.start()
+    try:
+        assert entered.wait(timeout=1.0)
+        assert heartbeat_seen.wait(timeout=1.0)
+    finally:
+        release.set()
+        thread.join(timeout=2.0)
+        logger.removeHandler(capture)
+        logger.setLevel(prior_level)
+
+    assert not thread.is_alive()
+    assert not any(item.name == "assessment-heartbeat" for item in threading.enumerate())
 
 
 def test_out_of_order_jobs_project_contiguously() -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import sqlalchemy as sa
+from alembic.util.exc import CommandError
 
 from relationship_quest_chat.assessment_worker import __main__ as worker_main
 from relationship_quest_chat.assessment_worker.loop import WorkerConfig
@@ -83,3 +84,22 @@ def test_check_mode_returns_misconfigured_for_dependency_failure(monkeypatch, ca
 
     assert worker_main.main(["--check"]) == worker_main.EXIT_MISCONFIGURED
     assert "database unavailable" in capsys.readouterr().err
+
+
+def test_check_mode_normalizes_alembic_command_error_and_disposes(monkeypatch, capsys) -> None:
+    settings = _settings()
+    disposed: list[bool] = []
+    engine = SimpleNamespace(dispose=lambda: disposed.append(True))
+
+    monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
+    monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
+    monkeypatch.setattr(worker_main, "PostgresContentSource", lambda _engine: object())
+    monkeypatch.setattr(
+        worker_main,
+        "_check_worker_dependencies",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(CommandError("alembic invalid")),
+    )
+
+    assert worker_main.main(["--check"]) == worker_main.EXIT_MISCONFIGURED
+    assert "alembic invalid" in capsys.readouterr().err
+    assert disposed == [True]

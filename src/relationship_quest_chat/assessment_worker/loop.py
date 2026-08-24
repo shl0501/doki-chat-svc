@@ -150,6 +150,8 @@ class AssessmentWorker:
         self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
         self._last_stats_log = 0.0
         self._last_heartbeat = 0.0
+        self._heartbeat_state_lock = threading.Lock()
+        self._in_flight = 0
 
     # -- 루프 --------------------------------------------------------------
 
@@ -180,9 +182,33 @@ class AssessmentWorker:
                 count=len(jobs),
                 inFlight=len(jobs),
             )
-        for job in jobs:
-            self._process(job)
+        heartbeat_stop = threading.Event()
+        heartbeat: threading.Thread | None = None
+        if jobs:
+            with self._heartbeat_state_lock:
+                self._in_flight = len(jobs)
+            heartbeat = threading.Thread(
+                target=self._heartbeat_during_work,
+                args=(heartbeat_stop,),
+                name="assessment-heartbeat",
+            )
+            heartbeat.start()
+        try:
+            for job in jobs:
+                try:
+                    self._process(job)
+                finally:
+                    with self._heartbeat_state_lock:
+                        self._in_flight -= 1
+        finally:
+            if heartbeat is not None:
+                heartbeat_stop.set()
+                heartbeat.join()
         return len(jobs)
+
+    def _heartbeat_during_work(self, stop: threading.Event) -> None:
+        while not stop.wait(STATS_LOG_INTERVAL_SECONDS):
+            self._emit_worker_heartbeat(force=True)
 
     def run_forever(self, *, stop: threading.Event) -> None:
         """`stop`이 설정될 때까지 폴링한다.
@@ -595,14 +621,16 @@ class AssessmentWorker:
 
     def _emit_worker_heartbeat(self, *, force: bool = False) -> None:
         now = self._clock()
-        if not force and now - self._last_heartbeat < STATS_LOG_INTERVAL_SECONDS:
-            return
-        self._last_heartbeat = now
+        with self._heartbeat_state_lock:
+            if not force and now - self._last_heartbeat < STATS_LOG_INTERVAL_SECONDS:
+                return
+            self._last_heartbeat = now
+            in_flight = self._in_flight
         emit_operational_event(
             LOGGER,
             "worker.heartbeat",
             role="assessment",
-            inFlight=0,
+            inFlight=in_flight,
         )
 
 

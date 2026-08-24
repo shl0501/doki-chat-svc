@@ -324,10 +324,11 @@ class _BoundedHttpClient:
         self._clock = clock
         self._deadline = clock() + budget.max_seconds
         self._stop = stop
+        self._stop_code: str | None = None
         self._requests = 0
         self._active = 0
         self._max_active = 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     @property
     def deadline(self) -> float:
@@ -373,14 +374,27 @@ class _BoundedHttpClient:
             self._fail("RESPONSE_SHAPE_INVALID")
         return payload
 
-    def terminal_event(self, path: str, *, user_id: str) -> str:
-        response = self._open(self._request("GET", path, user_id=user_id))
+    def terminal_event(
+        self,
+        path: str,
+        *,
+        user_id: str,
+        deadline: float | None = None,
+        timeout_code: str = "WALL_TIME_BUDGET_EXCEEDED",
+    ) -> str:
+        response = self._open(
+            self._request("GET", path, user_id=user_id),
+            deadline=deadline,
+            timeout_code=timeout_code,
+        )
         event: str | None = None
         try:
             if response.status != 200:
                 self._fail("HTTP_STATUS_UNEXPECTED")
             while True:
+                self._check_deadline(deadline, timeout_code)
                 raw = response.readline(MAX_SSE_LINE_BYTES + 1)
+                self._check_deadline(deadline, timeout_code)
                 if len(raw) > MAX_SSE_LINE_BYTES:
                     self._fail("SSE_LINE_TOO_LARGE")
                 if not raw:
@@ -395,6 +409,8 @@ class _BoundedHttpClient:
                     if event == "failed":
                         self._fail("TERMINAL_GENERATION_FAILED")
                     return event
+        except (TimeoutError, OSError):
+            self._fail(timeout_code)
         finally:
             response.close()
             self._leave()
@@ -419,8 +435,14 @@ class _BoundedHttpClient:
             request.add_header(name, value)
         return request
 
-    def _open(self, request: Request):
-        timeout = self._enter()
+    def _open(
+        self,
+        request: Request,
+        *,
+        deadline: float | None = None,
+        timeout_code: str = "WALL_TIME_BUDGET_EXCEEDED",
+    ):
+        timeout = self._enter(deadline=deadline, timeout_code=timeout_code)
         try:
             return urlopen(request, timeout=timeout)  # noqa: S310 - operator-supplied URL
         except HTTPError as exc:
@@ -431,13 +453,17 @@ class _BoundedHttpClient:
             self._leave()
             self._fail("HTTP_UNREACHABLE")
 
-    def _enter(self) -> float:
-        if self._stop is not None and self._stop.is_set():
-            raise CanaryError("STOPPED_AFTER_FAILURE")
+    def _enter(
+        self,
+        *,
+        deadline: float | None = None,
+        timeout_code: str = "WALL_TIME_BUDGET_EXCEEDED",
+    ) -> float:
         now = self._clock()
-        if now >= self._deadline:
-            self._fail("WALL_TIME_BUDGET_EXCEEDED")
         with self._lock:
+            if self._stop is not None and self._stop.is_set():
+                raise CanaryError(self._stop_code or "STOPPED_AFTER_FAILURE")
+            self._check_deadline(deadline, timeout_code, now=now)
             if self._requests >= self._budget.max_requests:
                 raise CanaryError("REQUEST_BUDGET_EXCEEDED")
             if self._active >= self._budget.concurrency:
@@ -445,7 +471,21 @@ class _BoundedHttpClient:
             self._requests += 1
             self._active += 1
             self._max_active = max(self._max_active, self._active)
-        return max(0.001, self._deadline - now)
+        effective_deadline = self._deadline if deadline is None else min(self._deadline, deadline)
+        return max(0.001, effective_deadline - now)
+
+    def _check_deadline(
+        self,
+        deadline: float | None,
+        timeout_code: str,
+        *,
+        now: float | None = None,
+    ) -> None:
+        observed = self._clock() if now is None else now
+        if deadline is not None and observed >= deadline:
+            self._fail(timeout_code)
+        if observed >= self._deadline:
+            self._fail("WALL_TIME_BUDGET_EXCEEDED")
 
     def _leave(self) -> None:
         with self._lock:
@@ -453,7 +493,10 @@ class _BoundedHttpClient:
 
     def _fail(self, code: str) -> None:
         if self._stop is not None:
-            self._stop.set()
+            with self._lock:
+                if not self._stop.is_set():
+                    self._stop_code = code
+                    self._stop.set()
         raise CanaryError(code)
 
 
@@ -500,8 +543,9 @@ def _wait_for_queue(
     timeout_code: str,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    elapsed_from: float | None = None,
 ) -> tuple[_OperationsState, float]:
-    started = clock()
+    started = clock() if elapsed_from is None else elapsed_from
     baseline_queue = getattr(baseline, queue_name)
     while True:
         if clock() >= deadline:
@@ -656,7 +700,10 @@ class _ScenarioResult:
 
 
 def _load_scenario(
-    client: _BoundedHttpClient, index: int, nonce: str
+    client: _BoundedHttpClient,
+    index: int,
+    nonce: str,
+    generation_deadline: float,
 ) -> _ScenarioResult:
     user_id = f"load-canary-{nonce}-user-{index:02d}"
     session_key = f"load-canary-{nonce}-session-{index:02d}"
@@ -682,7 +729,10 @@ def _load_scenario(
     if not isinstance(job_id, str) or not job_id:
         raise CanaryError("MESSAGE_RESPONSE_INVALID")
     terminal = client.terminal_event(
-        f"/v1/runs/{quote(run_id, safe='')}/events", user_id=user_id
+        f"/v1/runs/{quote(run_id, safe='')}/events",
+        user_id=user_id,
+        deadline=generation_deadline,
+        timeout_code="GENERATION_DRAIN_TIMEOUT",
     )
     if terminal != "output_ready":
         raise CanaryError("TERMINAL_GENERATION_FAILED")
@@ -731,11 +781,22 @@ def run_load_smoke(
         stop=stop,
     )
     baseline = _operations(client)
+    generation_started = clock()
+    generation_deadline = min(
+        client.deadline,
+        generation_started + GENERATION_DRAIN_SECONDS,
+    )
     results: list[_ScenarioResult] = []
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="chat-load-smoke") as pool:
         for batch_start in range(1, 21, 4):
             futures = [
-                pool.submit(_load_scenario, client, index, nonce)
+                pool.submit(
+                    _load_scenario,
+                    client,
+                    index,
+                    nonce,
+                    generation_deadline,
+                )
                 for index in range(batch_start, batch_start + 4)
             ]
             done, pending = wait(futures, return_when=FIRST_EXCEPTION)
@@ -750,7 +811,6 @@ def run_load_smoke(
             batch = [future.result() for future in futures]
             results.extend(batch)
             _resend(client, batch[0])
-    generation_deadline = min(client.deadline, clock() + GENERATION_DRAIN_SECONDS)
     _, generation_drain = _wait_for_queue(
         client,
         queue_name="generation",
@@ -759,6 +819,7 @@ def run_load_smoke(
         timeout_code="GENERATION_DRAIN_TIMEOUT",
         clock=clock,
         sleep=sleep,
+        elapsed_from=generation_started,
     )
     _, assessment_drain = _wait_for_queue(
         client,

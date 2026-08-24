@@ -20,6 +20,7 @@ import sys
 import threading
 
 import sqlalchemy as sa
+from alembic.util.exc import CommandError
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
@@ -81,13 +82,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             finally:
                 engine.dispose()
+                engine = None
         repository = PostgresChapterRunRepository(engine, content_source=content_source)
         # `EnvRoleClientFactory`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PipelineFactory(
             EnvRoleClientFactory(content_source), content_source=content_source
         )
-    except (RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
+    except (CommandError, RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
         if engine is not None:
             engine.dispose()
         print(str(exc), file=sys.stderr)

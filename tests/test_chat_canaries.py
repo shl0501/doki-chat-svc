@@ -6,7 +6,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +62,9 @@ class _StubState:
     max_active: int = 0
     failed_once: bool = False
     operations_calls: int = 0
+    terminal_clock_advance: Callable[[float], None] | None = None
+    terminal_advance_seconds: float = 0.0
+    terminal_clock_advanced: bool = False
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def enter(self) -> None:
@@ -146,6 +149,15 @@ class _StubHandler(BaseHTTPRequestHandler):
                 )
                 return
             if request.path.endswith("/events"):
+                with state.lock:
+                    advance = (
+                        state.terminal_clock_advance
+                        if not state.terminal_clock_advanced
+                        else None
+                    )
+                    state.terminal_clock_advanced = True
+                if advance is not None:
+                    advance(state.terminal_advance_seconds)
                 if state.failure == "terminal-failed" and not state.failed_once:
                     state.failed_once = True
                     self._sse("failed")
@@ -233,6 +245,8 @@ def _server(
     chapter: str = CHAPTER,
     omit_debug: bool = False,
     duplicate_resends: bool = False,
+    terminal_clock_advance: Callable[[float], None] | None = None,
+    terminal_advance_seconds: float = 0.0,
 ) -> Iterator[tuple[str, _StubState]]:
     state = _StubState(
         failure=failure,
@@ -241,6 +255,8 @@ def _server(
         chapter=chapter,
         omit_debug=omit_debug,
         duplicate_resends=duplicate_resends,
+        terminal_clock_advance=terminal_clock_advance,
+        terminal_advance_seconds=terminal_advance_seconds,
     )
     server = _StubServer(("127.0.0.1", 0), _StubHandler)
     server.state = state
@@ -368,6 +384,92 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
     assert all(
         item.headers["x-rqc-internal-token"] == INTERNAL_TOKEN for item in operations
     )
+
+
+def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:
+    from relationship_quest_chat.adapters.content import pg_source as pg_source_module
+    from relationship_quest_chat.adapters.content.file_source import FileContentSource
+    from relationship_quest_chat.adapters.llm import role_clients as role_clients_module
+    from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+    from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
+    from relationship_quest_chat.adapters.storage.postgres import engine as engine_module
+    from relationship_quest_chat.adapters.storage.postgres import repository as repository_module
+    from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
+    from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+    from tests.test_split_run_repository_contract import _created
+
+    constructed: list[type[object]] = []
+    original_generation_init = GenerationWorker.__init__
+    original_assessment_init = AssessmentWorker.__init__
+
+    def generation_init(self, *args, **kwargs):
+        constructed.append(GenerationWorker)
+        original_generation_init(self, *args, **kwargs)
+
+    def assessment_init(self, *args, **kwargs):
+        constructed.append(AssessmentWorker)
+        original_assessment_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(GenerationWorker, "__init__", generation_init)
+    monkeypatch.setattr(AssessmentWorker, "__init__", assessment_init)
+
+    source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+    repository = InMemoryChapterRunRepository(content_source=source)
+    _created(
+        repository,
+        "run_1",
+        user_id="user_run_1",
+        meeting_context="ARRANGED_INTRODUCTION",
+    )
+    repository.enqueue_generation("run_1", "message-run-1", "안녕", tts_client_id=None)
+    disposed: list[bool] = []
+    engine = SimpleNamespace(dispose=lambda: disposed.append(True))
+    client = StubStructuredAuthorClient(
+        [
+            {"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요."},
+            {
+                "schemaVersion": "turn-assessment-v1",
+                "impacts": [],
+                "flagCandidates": [],
+                "blockerCandidates": [],
+                "topicEventCandidates": [],
+                "meaningful": False,
+            },
+        ],
+        streamed=True,
+    )
+    client._config = SimpleNamespace(timeout_seconds=1.0, max_retries=0)
+    factory = _CountingFactory(client)
+
+    monkeypatch.setattr(engine_module, "build_postgres_engine", lambda *_args, **_kwargs: engine)
+    monkeypatch.setattr(pg_source_module, "PostgresContentSource", lambda _engine: source)
+    monkeypatch.setattr(
+        repository_module,
+        "PostgresChapterRunRepository",
+        lambda _engine, *, content_source: repository,
+    )
+    monkeypatch.setattr(role_clients_module, "EnvRoleClientFactory", lambda _source: factory)
+
+    result = canary_module._drain_provider_workers(
+        {
+            "RQC_ENV": "development",
+            "RQC_DATABASE_URL": "postgresql+psycopg://offline/not-opened",
+            "RQC_ASSESSMENT_MODE": "enqueue",
+            "RQC_TEXT_ONLY_BETA": "true",
+            "GEMINI_API_KEY": "offline-test-key",
+        },
+        4,
+        deadline=10.0,
+        clock=lambda: 0.0,
+        user_id="user_run_1",
+        character_id="han-seoyun",
+    )
+
+    assert constructed == [GenerationWorker, AssessmentWorker]
+    assert result.provider_calls == 2
+    assert result.output_blocked is False
+    assert repository.load_run("run_1").snapshot.assessed_through_turn == 1
+    assert disposed == [True]
 
 
 def test_provider_canary_enforces_request_ceiling_before_next_request() -> None:
@@ -1022,6 +1124,96 @@ def test_load_smoke_enforces_120_second_generation_drain_budget() -> None:
         )
 
     assert clock.now == 120
+
+
+def test_load_smoke_generation_deadline_includes_terminal_sse_consumption() -> None:
+    clock = _ManualClock()
+    with _server(
+        terminal_clock_advance=clock.sleep,
+        terminal_advance_seconds=121,
+    ) as (base_url, _state), pytest.raises(
+        CanaryError, match="GENERATION_DRAIN_TIMEOUT"
+    ):
+        run_load_smoke(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+
+    assert clock.now == 121
+
+
+def test_load_smoke_generation_drain_seconds_uses_the_generation_boundary() -> None:
+    clock = _ManualClock()
+    with _server(
+        terminal_clock_advance=clock.sleep,
+        terminal_advance_seconds=37,
+    ) as (base_url, _state):
+        result = run_load_smoke(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+
+    assert result.generation_drain_seconds == 37
+
+
+def test_load_stop_check_and_request_admission_share_one_lock() -> None:
+    stop = threading.Event()
+    client = canary_module._BoundedHttpClient(
+        "http://127.0.0.1:1",
+        INTERNAL_TOKEN,
+        LOAD_BUDGET,
+        clock=lambda: 0.0,
+        stop=stop,
+    )
+
+    class _StopOnLockEntry:
+        def __enter__(self):
+            stop.set()
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    client._lock = _StopOnLockEntry()  # type: ignore[assignment]
+
+    with pytest.raises(CanaryError, match="STOPPED_AFTER_FAILURE"):
+        client._enter()
+
+    assert client._requests == 0
+
+
+def test_load_failure_stop_is_set_under_the_admission_lock() -> None:
+    stop = threading.Event()
+    client = canary_module._BoundedHttpClient(
+        "http://127.0.0.1:1",
+        INTERNAL_TOKEN,
+        LOAD_BUDGET,
+        clock=lambda: 0.0,
+        stop=stop,
+    )
+    attempted = threading.Event()
+
+    def fail() -> None:
+        attempted.set()
+        with pytest.raises(CanaryError, match="HTTP_5XX"):
+            client._fail("HTTP_5XX")
+
+    client._lock.acquire()
+    thread = threading.Thread(target=fail)
+    thread.start()
+    try:
+        assert attempted.wait(timeout=1.0)
+        assert not stop.is_set()
+    finally:
+        client._lock.release()
+        thread.join(timeout=1.0)
+
+    assert not thread.is_alive()
+    assert stop.is_set()
 
 
 def test_load_smoke_enforces_300_second_assessment_drain_budget() -> None:
