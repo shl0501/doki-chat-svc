@@ -446,12 +446,10 @@ class _BoundedHttpClient:
         try:
             return urlopen(request, timeout=timeout)  # noqa: S310 - operator-supplied URL
         except HTTPError as exc:
-            self._leave()
             exc.close()
-            self._fail("HTTP_5XX" if exc.code >= 500 else "HTTP_ERROR")
+            self._fail_transport("HTTP_5XX" if exc.code >= 500 else "HTTP_ERROR")
         except (URLError, TimeoutError, OSError):
-            self._leave()
-            self._fail("HTTP_UNREACHABLE")
+            self._fail_transport("HTTP_UNREACHABLE")
 
     def _enter(
         self,
@@ -492,12 +490,20 @@ class _BoundedHttpClient:
             self._active -= 1
 
     def _fail(self, code: str) -> None:
-        if self._stop is not None:
-            with self._lock:
-                if not self._stop.is_set():
-                    self._stop_code = code
-                    self._stop.set()
+        with self._lock:
+            self._record_failure_locked(code)
         raise CanaryError(code)
+
+    def _fail_transport(self, code: str) -> None:
+        with self._lock:
+            self._active -= 1
+            self._record_failure_locked(code)
+        raise CanaryError(code)
+
+    def _record_failure_locked(self, code: str) -> None:
+        if self._stop is not None and not self._stop.is_set():
+            self._stop_code = code
+            self._stop.set()
 
 
 def _operations(client: _BoundedHttpClient) -> _OperationsState:

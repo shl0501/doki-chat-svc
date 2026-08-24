@@ -42,6 +42,27 @@ def test_operational_event_emits_only_the_bounded_json_contract(
     }
 
 
+@pytest.mark.parametrize("method", ["CONNECT", "OTHER"])
+def test_operational_event_accepts_bounded_http_method_categories(
+    method: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("tests.operational-events")
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(
+            logger,
+            "http.request.completed",
+            role="api",
+            route="<unmatched>",
+            method=method,
+            statusClass="4xx",
+            latencyMs=0,
+        )
+
+    assert json.loads(caplog.records[-1].message)["method"] == method
+
+
 @pytest.mark.parametrize(
     "field",
     [

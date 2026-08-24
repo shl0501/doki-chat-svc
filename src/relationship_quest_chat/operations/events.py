@@ -61,7 +61,20 @@ _ENUM_FIELDS = {
     "failureKind": frozenset(
         {"client_4xx", "provider_5xx", "rate_limited", "timeout", "unknown"}
     ),
-    "method": frozenset({"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}),
+    "method": frozenset(
+        {
+            "CONNECT",
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "OTHER",
+            "PATCH",
+            "POST",
+            "PUT",
+            "TRACE",
+        }
+    ),
     "role": frozenset({"api", "assessment", "generation"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }

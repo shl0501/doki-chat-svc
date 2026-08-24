@@ -226,7 +226,10 @@ class GenerationWorker:
                     job, segments, tts_tasks, repo_lock, channel=channel
                 )
             except ChapterRepositoryError:
-                LOGGER.warning("stale generation claim ignored for %s", job.job_id, exc_info=True)
+                LOGGER.warning(
+                    "generation repository operation ignored: "
+                    "role=generation failure_kind=stale_claim"
+                )
                 return
             except Exception as exc:
                 LOGGER.error(
@@ -245,15 +248,14 @@ class GenerationWorker:
                     )
                 except ChapterRepositoryError:
                     LOGGER.warning(
-                        "stale generation failure ignored for %s", job.job_id, exc_info=True
+                        "generation failure persistence ignored: "
+                        "role=generation failure_kind=stale_claim"
                     )
                 else:
                     emit_operational_event(
                         LOGGER,
                         "generation.failed",
                         role="generation",
-                        runId=job.run_id,
-                        jobId=job.job_id,
                         failureKind=provider_failure_kind(exc),
                         latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                     )
@@ -263,15 +265,14 @@ class GenerationWorker:
                 await self._finish_presentation(job, segments, tts_tasks, repo_lock)
             except ChapterRepositoryError:
                 LOGGER.warning(
-                    "stale generation completion ignored for %s", job.job_id, exc_info=True
+                    "generation completion persistence ignored: "
+                    "role=generation failure_kind=stale_claim"
                 )
             else:
                 emit_operational_event(
                     LOGGER,
                     "generation.completed",
                     role="generation",
-                    runId=job.run_id,
-                    jobId=job.job_id,
                     latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                 )
         finally:
@@ -295,14 +296,15 @@ class GenerationWorker:
                     self._emit_worker_heartbeat()
                 except StaleGenerationClaim:
                     LOGGER.warning(
-                        "generation lease heartbeat lost for %s", job.job_id, exc_info=True
+                        "generation lease heartbeat stopped: "
+                        "role=generation failure_kind=stale_claim"
                     )
                     return
-                except Exception:
+                except Exception as exc:
                     LOGGER.warning(
-                        "generation lease heartbeat renewal failed for %s",
-                        job.job_id,
-                        exc_info=True,
+                        "generation lease heartbeat renewal failed: "
+                        "role=generation failure_kind=%s",
+                        provider_failure_kind(exc),
                     )
         except asyncio.CancelledError:
             raise
@@ -411,8 +413,8 @@ class GenerationWorker:
             blocked = decision.action is SafetyAction.BLOCK
         except Exception:
             LOGGER.warning(
-                "output safety evaluation failed for %s; applying boundary response",
-                job.job_id,
+                "generation output safety failed: "
+                "role=generation failure_kind=safety_evaluation_failed"
             )
             blocked = True
             emit_operational_event(
@@ -422,8 +424,6 @@ class GenerationWorker:
                 action="BLOCK",
                 reasonCode="SAFETY_EVALUATION_FAILED",
                 policyRevision=POLICY_REVISION,
-                runId=job.run_id,
-                jobId=job.job_id,
             )
         else:
             if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
@@ -434,8 +434,6 @@ class GenerationWorker:
                     action=decision.action.value,
                     reasonCode=decision.reason_code or "UNSPECIFIED",
                     policyRevision=decision.policy_revision,
-                    runId=job.run_id,
-                    jobId=job.job_id,
                 )
         if not blocked:
             return produced
@@ -509,8 +507,6 @@ class GenerationWorker:
                         LOGGER,
                         "provider.failed",
                         role="generation",
-                        runId=job.run_id,
-                        jobId=job.job_id,
                         failureKind=provider_failure_kind(exc),
                         latencyMs=max(
                             0,
@@ -522,8 +518,6 @@ class GenerationWorker:
                     LOGGER,
                     "provider.completed",
                     role="generation",
-                    runId=job.run_id,
-                    jobId=job.job_id,
                     latencyMs=max(0, round((time.monotonic() - provider_started) * 1000)),
                 )
                 if pending_accepts:
@@ -558,8 +552,6 @@ class GenerationWorker:
                     LOGGER,
                     "generation.retry",
                     role="generation",
-                    runId=job.run_id,
-                    jobId=job.job_id,
                     failureKind=provider_failure_kind(exc),
                     latencyMs=max(0, round((time.monotonic() - attempt_started) * 1000)),
                 )

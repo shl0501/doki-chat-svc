@@ -365,6 +365,31 @@ def test_http_completion_event_uses_templated_route_and_contains_no_response_tex
 
 
 @pytest.mark.parametrize(
+    ("method", "expected_method"),
+    [("CONNECT", "CONNECT"), ("PRIVATE-METHOD-TEXT", "OTHER")],
+)
+def test_http_completion_event_bounds_standard_and_unknown_methods(
+    method: str,
+    expected_method: str,
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.request(method, "/live")
+
+    assert response.status_code == 405
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["method"] == expected_method
+    assert method == expected_method or method not in json.dumps(completed)
+
+
+@pytest.mark.parametrize(
     "invalid_request_id",
     [
         "private-invalid-request-id-" * 8,

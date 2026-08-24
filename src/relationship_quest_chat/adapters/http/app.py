@@ -76,6 +76,10 @@ from relationship_quest_chat.ports.content_registry import ContentDefinitionSour
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
 
+_BOUNDED_HTTP_METHODS = frozenset(
+    {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
+)
+
 
 def _cors_origins() -> list[str]:
     raw = os.getenv("RQC_CORS_ORIGINS")
@@ -377,7 +381,7 @@ def _emit_http_completion(
     fields: dict[str, object] = {
         "role": "api",
         "route": template if isinstance(template, str) else "<unmatched>",
-        "method": request.method,
+        "method": request.method if request.method in _BOUNDED_HTTP_METHODS else "OTHER",
         "statusClass": f"{status_code // 100}xx",
         "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
     }

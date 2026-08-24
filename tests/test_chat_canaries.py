@@ -1216,6 +1216,75 @@ def test_load_failure_stop_is_set_under_the_admission_lock() -> None:
     assert stop.is_set()
 
 
+def test_transport_failure_decrement_and_stop_are_atomic_against_admission(
+    monkeypatch,
+) -> None:
+    """Catch a second request entering after failed transport cleanup but before stop."""
+    stop = threading.Event()
+    client = canary_module._BoundedHttpClient(
+        "http://127.0.0.1:1",
+        INTERNAL_TOKEN,
+        LOAD_BUDGET,
+        clock=lambda: 0.0,
+        stop=stop,
+    )
+    failure_cleanup_released = threading.Event()
+    continue_failure = threading.Event()
+
+    class _InterleavingLock:
+        def __init__(self) -> None:
+            self._inner = threading.RLock()
+            self._state = threading.Lock()
+            self._exits = 0
+
+        def __enter__(self):
+            self._inner.acquire()
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            with self._state:
+                self._exits += 1
+                exit_number = self._exits
+            self._inner.release()
+            if exit_number == 2:
+                failure_cleanup_released.set()
+                assert continue_failure.wait(timeout=1.0)
+
+    client._lock = _InterleavingLock()  # type: ignore[assignment]
+    monkeypatch.setattr(
+        canary_module,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("transport-secret")),
+    )
+    first_error: list[str] = []
+
+    def first_request() -> None:
+        try:
+            client._open(client._request("GET", "/live"))
+        except CanaryError as exc:
+            first_error.append(str(exc))
+
+    thread = threading.Thread(target=first_request)
+    thread.start()
+    assert failure_cleanup_released.wait(timeout=1.0)
+    second_error: str | None = None
+    try:
+        client._enter()
+    except CanaryError as exc:
+        second_error = str(exc)
+    else:
+        client._leave()
+    finally:
+        continue_failure.set()
+        thread.join(timeout=1.0)
+
+    assert not thread.is_alive()
+    assert first_error == ["HTTP_UNREACHABLE"]
+    assert second_error == "HTTP_UNREACHABLE"
+    assert client._active == 0
+    assert stop.is_set()
+
+
 def test_load_smoke_enforces_300_second_assessment_drain_budget() -> None:
     clock = _ManualClock()
     with _server(operations_pending="assessment") as (base_url, _state), pytest.raises(

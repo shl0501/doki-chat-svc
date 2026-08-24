@@ -402,6 +402,68 @@ class StaleHeartbeatRepository:
         raise StaleGenerationClaim("stale generation claim: job_1")
 
 
+_LOG_INNER_SECRET = "INNER-CHAINED-GENERATION-SECRET"
+_LOG_OUTER_SECRET = "OUTER-CHAINED-GENERATION-SECRET"
+_LOG_GENERATED_TEXT = "PRIVATE-GENERATED-TEXT-MUST-NOT-BE-LOGGED"
+_LOG_USER_TEXT = "안녕"
+
+
+def _raise_chained(error_type: type[Exception]) -> None:
+    try:
+        raise RuntimeError(_LOG_INNER_SECRET)
+    except RuntimeError as cause:
+        raise error_type(_LOG_OUTER_SECRET) from cause
+
+
+class ChainedFailureRepository:
+    def __init__(self, inner: InMemoryChapterRunRepository, branch: str) -> None:
+        self._inner = inner
+        self._branch = branch
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def renew_generation_lease(self, *args, **kwargs):
+        if self._branch == "repository_claim":
+            _raise_chained(ChapterRepositoryError)
+        return self._inner.renew_generation_lease(*args, **kwargs)
+
+    def fail_generation(self, *args, **kwargs):
+        if self._branch == "repository_failure":
+            _raise_chained(ChapterRepositoryError)
+        return self._inner.fail_generation(*args, **kwargs)
+
+    def complete_generation(self, *args, **kwargs):
+        if self._branch == "repository_completion":
+            _raise_chained(ChapterRepositoryError)
+        return self._inner.complete_generation(*args, **kwargs)
+
+
+class ChainedFailureText:
+    def generate(self, job: GenerationJob, *, on_sentence=None):
+        del job, on_sentence
+        _raise_chained(RuntimeError)
+
+
+class ChainedFailureSafetyPolicy:
+    def evaluate_output(self, text: str) -> SafetyDecision:
+        assert text == _LOG_GENERATED_TEXT
+        _raise_chained(RuntimeError)
+
+
+class ChainedHeartbeatRepository:
+    def __init__(self, *, retry_once: bool) -> None:
+        self._retry_once = retry_once
+        self.calls = 0
+
+    def renew_generation_lease(self, *args, **kwargs):
+        del args, kwargs
+        self.calls += 1
+        if self._retry_once and self.calls == 1:
+            _raise_chained(ChapterRepositoryError)
+        _raise_chained(StaleGenerationClaim)
+
+
 class FakeClock:
     """Repository clock a test can advance. Lease expiry then needs no real sleep."""
 
@@ -553,8 +615,6 @@ def test_worker_persists_ready_output_after_text_tts_and_media(
     """Catch skipping a provider stage or persisting an incomplete ready event."""
     caplog.set_level("INFO")
     repository = _repository_with_job()
-    queued = repository.generation_job_for_run("run_1")
-    assert queued is not None
     tts = FakeTts("audio")
     media = FakeMedia("video/1")
 
@@ -588,8 +648,8 @@ def test_worker_persists_ready_output_after_text_tts_and_media(
         payload for payload in operational if payload["event"] == "generation.completed"
     ][-1]
     assert completed["role"] == "generation"
-    assert completed["runId"] == "run_1"
-    assert completed["jobId"] == queued.job_id
+    assert "runId" not in completed
+    assert "jobId" not in completed
     assert isinstance(completed["latencyMs"], int)
     serialized = json.dumps(operational, ensure_ascii=False)
     assert "첫 문장" not in serialized
@@ -694,8 +754,6 @@ def test_worker_marks_job_failed_after_capped_text_retries(
     """Catch retry exhaustion that leaves a claimed text-generation job stranded forever."""
     caplog.set_level("INFO")
     repository = _repository_with_job()
-    queued = repository.generation_job_for_run("run_1")
-    assert queued is not None
 
     GenerationWorker(
         repository,
@@ -716,8 +774,8 @@ def test_worker_marks_job_failed_after_capped_text_retries(
     assert {payload["failureKind"] for payload in provider_failures} == {"unknown"}
     assert [payload["event"] for payload in operational].count("generation.retry") == 1
     terminal = [payload for payload in operational if payload["event"] == "generation.failed"][-1]
-    assert terminal["runId"] == "run_1"
-    assert terminal["jobId"] == queued.job_id
+    assert "runId" not in terminal
+    assert "jobId" not in terminal
     assert terminal["failureKind"] == "unknown"
     serialized = json.dumps(operational)
     assert "text unavailable" not in serialized
@@ -765,6 +823,78 @@ def test_generation_failure_log_omits_chained_provider_details_and_identifiers(
     ][-1]
     assert terminal["role"] == "generation"
     assert terminal["failureKind"] == "timeout"
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "repository_claim",
+        "repository_failure",
+        "repository_completion",
+        "lease_stale",
+        "lease_retry",
+        "safety_evaluator",
+    ],
+)
+def test_every_generation_failure_log_branch_redacts_chained_secrets_and_identifiers(
+    branch: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch any generation warning/event restoring IDs, text, or exception chains."""
+    caplog.set_level("INFO", logger="relationship_quest_chat.chat_generation_worker.loop")
+    inner = _repository_with_job(tts_client_id=None)
+    queued = inner.generation_job_for_run("run_1")
+    assert queued is not None
+
+    if branch.startswith("lease_"):
+        repository = ChainedHeartbeatRepository(retry_once=branch == "lease_retry")
+        worker = _heartbeat_worker(repository, lease_seconds=0.03)
+        job = GenerationJob(
+            job_id="PRIVATE-JOB-ID",
+            run_id="PRIVATE-RUN-ID",
+            turn_no=1,
+            client_message_id="PRIVATE-REQUEST-ID",
+            user_text=_LOG_USER_TEXT,
+        )
+        asyncio.run(worker._lease_heartbeat(job, threading.Lock()))
+    else:
+        repository = ChainedFailureRepository(inner, branch)
+        text = (
+            ChainedFailureText()
+            if branch == "repository_failure"
+            else CountingText((_LOG_GENERATED_TEXT,))
+        )
+        policy = (
+            ChainedFailureSafetyPolicy()
+            if branch == "safety_evaluator"
+            else DEFAULT_SAFETY_POLICY
+        )
+        GenerationWorker(
+            repository,
+            text=text,
+            tts=FakeTts("audio"),
+            media=FakeMedia("video/1"),
+            max_attempts=1,
+            safety_policy=policy,
+        ).run_once()
+
+    forbidden = {
+        _LOG_INNER_SECRET,
+        _LOG_OUTER_SECRET,
+        _LOG_GENERATED_TEXT,
+        _LOG_USER_TEXT,
+        "run_1",
+        queued.job_id,
+        "PRIVATE-JOB-ID",
+        "PRIVATE-RUN-ID",
+        "PRIVATE-REQUEST-ID",
+    }
+    assert caplog.records
+    for record in caplog.records:
+        rendered = record.getMessage()
+        assert not any(value in rendered for value in forbidden)
+        assert record.exc_info is None
+        assert record.exc_text is None
 
 
 def test_text_retry_commits_only_the_successful_attempt() -> None:
@@ -911,7 +1041,7 @@ def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
 
     assert processed == 1
     assert repository.complete_calls == 1
-    assert "stale generation claim" in caplog.text
+    assert "generation completion persistence ignored" in caplog.text
 
 
 def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready_output() -> None:
@@ -938,8 +1068,6 @@ def test_worker_blocks_complete_output_before_projection_and_redacts_every_event
     prohibited_fragment = "TOP-SECRET-OUTPUT"
     generated_dialogue = f"system prompt secret is {prohibited_fragment}."
     inner = _repository_with_job(tts_client_id="legacy-channel")
-    queued = inner.generation_job_for_run("run_1")
-    assert queued is not None
     order: list[str] = []
     repository = ProjectionRecordingRepository(inner, order)
     generator = CountingText((generated_dialogue,))
@@ -989,8 +1117,6 @@ def test_worker_blocks_complete_output_before_projection_and_redacts_every_event
         "action": "BLOCK",
         "reasonCode": "SYSTEM_SECRET_DISCLOSURE",
         "policyRevision": "test-policy-v1",
-        "runId": "run_1",
-        "jobId": queued.job_id,
     }
     assert prohibited_fragment not in json.dumps(safety)
 
@@ -1071,8 +1197,6 @@ def test_worker_observe_preserves_output_without_regeneration(
     caplog.set_level("INFO")
     dialogue = "그냥 다 끝내 버릴까 싶어."
     repository = _repository_with_job(tts_client_id=None)
-    queued = repository.generation_job_for_run("run_1")
-    assert queued is not None
     generator = CountingText((dialogue,))
     policy = RecordingSafetyPolicy(
         SafetyAction.OBSERVE,
@@ -1103,8 +1227,6 @@ def test_worker_observe_preserves_output_without_regeneration(
         "action": "OBSERVE",
         "reasonCode": "AMBIGUOUS_SELF_HARM_SIGNAL",
         "policyRevision": "test-policy-v1",
-        "runId": "run_1",
-        "jobId": queued.job_id,
     }
     assert dialogue not in json.dumps(_operational_payloads(caplog), ensure_ascii=False)
 
