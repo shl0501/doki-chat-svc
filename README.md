@@ -369,11 +369,20 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    `chapter_asset` pointer는 넣지 않는다. 자산 revision은 definition이 직접 pin한다.
 6. **검증**
    ```bash
-   uv run relationship-quest-content publish --data-dir data
-   uv run relationship-quest-content verify
-   uv run pytest tests/test_content_runtime_definitions.py tests/test_wang_pack_runtime.py -q
+   uv run relationship-quest-content pack-validate \
+     --data-dir data \
+     --quest <new-character-quest-revision>
+
+   RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
+     uv run relationship-quest-content publish --data-dir data
+
+   RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
+     uv run relationship-quest-content verify --data-dir data
    ```
-   DB 없이 돌리면 publish는 스킵하고 `FileContentSource`가 `data/`를 읽는다.
+   새 quest pointer는 이후 새 세션에 적용된다. 이미 열린 run은 기존 release와
+   definition revision의 exact pin을 그대로 유지한다. 현재 publisher가 지원하는
+   스키마·관계 단계·terminal action 범위 안의 팩은 이 순서로 승격하지만, 그 범위를
+   확장하려면 먼저 코드를 배포해야 한다.
 
 `module_registry.py`나 `first_meeting_contract()`에 항목을 추가하지 않는다.
 새 `TerminalActionType` / 라우터 전략 / 관계 단계가 필요하면 그건 코드 배포다.
