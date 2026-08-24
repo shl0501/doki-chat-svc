@@ -883,6 +883,7 @@ def _production_env(monkeypatch) -> None:
     monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
     monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
 

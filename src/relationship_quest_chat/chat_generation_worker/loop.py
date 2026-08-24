@@ -102,6 +102,7 @@ class GenerationWorker:
         poll_seconds: float = 0.5,
         sleep: Callable[[float], None] = time.sleep,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        text_only_beta: bool = False,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -111,6 +112,7 @@ class GenerationWorker:
         self._text = text
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
+        self._text_only_beta = text_only_beta
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -250,7 +252,7 @@ class GenerationWorker:
         the run's character (+ user override), so the run identity is read once here
         and handed down the sentence chain rather than re-read per sentence.
         """
-        if job.tts_client_id is None:
+        if self._text_only_beta or job.tts_client_id is None:
             return None
         persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
         return VoiceChannel(

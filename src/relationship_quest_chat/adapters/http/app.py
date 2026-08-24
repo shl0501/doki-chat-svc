@@ -237,6 +237,13 @@ class FinalizeRunBody(BaseModel):
         return value
 
 
+def _reject_tts_when_text_only(tts_client_id: str | None) -> None:
+    if tts_client_id is None:
+        return
+    if RuntimeSettings.from_env().text_only_beta:
+        raise http_exception(422, "TTS_DISABLED", "TTS is disabled during the text-only beta")
+
+
 class OpenChapterSessionBody(BaseModel):
     meetingContext: str | None = Field(default=None, max_length=128)
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
@@ -544,6 +551,7 @@ def send_message(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ):
+    _reject_tts_when_text_only(body.ttsClientId)
     return _store.accept_message(
         run_id,
         body.userMessage,
@@ -632,6 +640,7 @@ def finalize_run(
     body: FinalizeRunBody,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    _reject_tts_when_text_only(body.ttsClientId)
     return _store.finalize(
         run_id,
         user_id=_resolve_user(x_user_id),

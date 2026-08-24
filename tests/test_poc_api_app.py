@@ -45,8 +45,10 @@ class _StubStore:
         self.send_message_calls: list[tuple[str, str]] = []
         self.user_ids: list[str] = []
         self.client_message_ids: list[str | None] = []
+        self.message_tts_client_ids: list[str | None] = []
         self.allow_terminal_routes: list[bool] = []
         self.finalize_calls: list[tuple[str, str]] = []
+        self.finalize_tts_client_ids: list[str | None] = []
         self.journey_calls: list[tuple[str, str]] = []
         self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: GenerationFailure | None = None
@@ -100,6 +102,7 @@ class _StubStore:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
+        self.message_tts_client_ids.append(tts_client_id)
         if self.safety_failure is not None:
             raise self.safety_failure
         if self.generation_failure is not None:
@@ -115,6 +118,7 @@ class _StubStore:
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         self.finalize_calls.append((run_id, client_action_id))
+        self.finalize_tts_client_ids.append(tts_client_id)
         self.user_ids.append(user_id)
         if self.generation_failure is not None:
             raise self.generation_failure
@@ -345,6 +349,37 @@ def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> 
     assert store.send_message_calls == [("run_x", "다음에 같이 뮤지컬 보러 가실래요?")]
 
 
+def test_text_only_beta_rejects_message_tts_client(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={
+            "userMessage": "안녕",
+            "clientMessageId": "message-1",
+            "ttsClientId": "voice-1",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
+    assert store.send_message_calls == []
+
+
+def test_text_only_beta_passes_missing_message_tts_client_to_store(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "message-1"},
+    )
+
+    assert response.status_code == 202
+    assert store.message_tts_client_ids == [None]
+
+
 def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
@@ -417,3 +452,30 @@ def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
     assert response.json()["userFinalMessage"] == "다음에 같이 만날래요?"
     assert store.finalize_calls == [("run_x", "action-1")]
     assert store.user_ids[-1] == "user-7"
+
+
+def test_text_only_beta_rejects_finalize_tts_client(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/finalize",
+        json={"clientActionId": "action-1", "ttsClientId": "voice-1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
+    assert store.finalize_calls == []
+
+
+def test_text_only_beta_passes_missing_finalize_tts_client_to_store(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/finalize",
+        json={"clientActionId": "action-1"},
+    )
+
+    assert response.status_code == 200
+    assert store.finalize_tts_client_ids == [None]

@@ -92,6 +92,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
         tts_internal_token = None
         tts_timeout_seconds = 10.0
         tts_dispatch_mode = TtsDispatchMode.UTTERANCE
+        text_only_beta = True
         vod_base_url = None
         vod_internal_token = None
         vod_timeout_seconds = 30.0
@@ -154,6 +155,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     # RQC_TTS_DISPATCH_MODE reaches the worker; a default here would silently pin
     # sentence mode regardless of the deployment's choice.
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
+    assert captured["text_only_beta"] is True
 
 
 @dataclass
@@ -471,6 +473,22 @@ def test_worker_speaks_on_the_channel_as_the_run_character_for_the_run_user() ->
         VoiceChannel(client_id="client-test", character_id="han-seoyun", user_id="user_run_1")
     }
     assert [utterance.run_id for utterance in tts.utterances] == ["run_1", "run_1"]
+
+
+def test_text_only_beta_suppresses_legacy_voice_dispatch() -> None:
+    repository = _repository_with_job(tts_client_id="legacy-channel")
+
+    GenerationWorker(
+        repository,
+        text=FakeText(("첫 문장.", "둘째 문장.")),
+        tts=FailingTts(),
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+    ).run_once()
+
+    ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["audioRefs"] == (None, None)
 
 
 def test_worker_uses_static_preset_when_media_fails() -> None:
