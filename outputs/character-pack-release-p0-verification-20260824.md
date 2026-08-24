@@ -7,9 +7,9 @@
   Character Pack P0 foundation, the resolver-boundary fix, and the integrated final-review wave.
   Both full gates, the selected PostgreSQL contract set, `git diff --check`, and the read-only CLI
   passed on this tree.
-- Evidence-head identity: this artifact is committed after the runtime baseline. A follow-up
-  traceability-only commit records that evidence commit after it is reverified, avoiding a commit
-  claiming its own not-yet-known identity.
+- Evidence-only head reverified after commit: `56da5b1c2433408d0db37e50a745bad99692ba0a`
+  — updates this verification artifact only; both full gates, the exact CLI, and the whitespace
+  check passed on that committed tree. This follow-up names its parent rather than itself.
 - Status: **VERIFIED** — serving, evaluation, PostgreSQL, read-only CLI, and whitespace gates pass.
 
 ## Character Pack v1 closure report
