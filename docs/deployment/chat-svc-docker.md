@@ -1,9 +1,9 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-API, assessment worker, generation worker, migration job, content publish job 다섯 역할로
-실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며 `compose.yaml`은
-PostgreSQL을 생성하지 않는다.
+public API, private Admin API, assessment worker, generation worker, migration job, content
+publish job 여섯 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
+`compose.yaml`은 PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
 
@@ -18,13 +18,15 @@ docker build \
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
 `/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-API / assessment-worker / generation-worker / migrate / content 다섯 역할은 반드시 같은 image
-digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry digest를 기록한다.
+public API / private Admin API / assessment-worker / generation-worker / migrate / content 여섯
+역할은 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry
+digest를 기록한다.
 
 지원 command는 다음과 같다.
 
 ```text
 relationship-quest-poc-api
+relationship-quest-admin-api
 relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker
 alembic upgrade head
@@ -51,6 +53,15 @@ relationship-quest-content verify
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
 - `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
+
+private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
+`RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`,
+`RQC_DEPLOY_ENV`, 최초 1회의 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`, host artifact root
+`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. Compose는 host root를 컨테이너
+`/srv/relationship-quest/artifacts`에 read-only로 mount하고 `8081`을 private network에만
+`expose`한다. host port나 Platform public proxy route는 없다. credential 분리, artifact
+packaging, bootstrap, headers/routes, promotion/rollback 절차는
+[private Admin content API guide](chat-svc-admin-content-api.md)를 따른다.
 
 선택 config — 음성 채널(tts-svc). **`chat-api`와 `chat-generation-worker` 양쪽**에 필요하다.
 일반 턴은 generation-worker가, finalize 최종 대사는 API 프로세스가 직접 발송하기 때문이다
@@ -79,6 +90,7 @@ job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비�
 ```bash
 docker network inspect platform-chat >/dev/null
 docker compose config --quiet
+docker compose up -d chat-admin-api
 docker compose up -d chat-api chat-worker chat-generation-worker
 ```
 
@@ -86,8 +98,9 @@ docker compose up -d chat-api chat-worker chat-generation-worker
 
 ```text
 chat-migrate(success)
-  -> chat-content-publish(publish && verify success)
-     -> chat-api / chat-worker / chat-generation-worker
+  +-> read-only artifact mount -> chat-admin-api
+  +-> chat-content-publish(publish && verify success)
+      -> chat-api / chat-worker / chat-generation-worker
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
@@ -189,7 +202,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 alembic head가 `0014_assessment_lease_fencing`이고,
+없다. 리셋은 alembic head가 `0015_admin_control_plane`이고,
 `runtime.settlements`가 비었고, ACTIVE quest pointer가 있다는 불변식을 스스로
 검증한다. 끝난 뒤 API/워커를 다시 올리고 `/ready`를 확인한다.
 
