@@ -315,6 +315,7 @@ def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
     artifact_store = object()
     publication_gateway = object()
     application = object()
+    private_app = object()
     events: list[object] = []
 
     monkeypatch.setattr(admin_main.RuntimeSettings, "from_env", lambda: settings)
@@ -357,6 +358,24 @@ def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
 
     monkeypatch.setattr(admin_main, "assemble_admin_application", assemble)
 
+    def create_app(
+        assembled_application: object,
+        auth_token: str,
+        *,
+        actor_repository: object,
+    ) -> object:
+        events.append(
+            (
+                "create-app",
+                assembled_application,
+                auth_token,
+                actor_repository,
+            )
+        )
+        return private_app
+
+    monkeypatch.setattr(admin_main, "create_admin_app", create_app)
+
     def run_server(app: object, **kwargs: object) -> None:
         events.append(("serve", app, kwargs))
 
@@ -380,10 +399,10 @@ def test_admin_startup_wires_private_dependencies_and_disposes_every_engine(
         "source_factory": admin_main.FileContentSource,
         "environment": "canary",
     }
-    served = events[5]
+    assert events[5] == ("create-app", application, "admin-secret", repository)
+    served = events[6]
     assert served[0] == "serve"
-    assert served[1].state.admin_application is application
-    assert served[1].routes == []
+    assert served[1] is private_app
     assert served[2] == {"host": "127.0.0.1", "port": 9091, "reload": False}
     assert repository.dispose_count == 1
     assert admin_engine.dispose_count == 1

@@ -11,13 +11,13 @@ from datetime import UTC, datetime
 
 import sqlalchemy as sa
 import uvicorn
-from fastapi import FastAPI
 
 from relationship_quest_chat.adapters.content.admin_publication import (
     PostgresContentPublicationGateway,
 )
 from relationship_quest_chat.adapters.content.artifact_store import FileContentArtifactStore
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.admin_app import create_admin_app
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
     PostgresAdminRepository,
 )
@@ -25,10 +25,7 @@ from relationship_quest_chat.adapters.storage.postgres.engine import (
     build_postgres_engine,
     check_database,
 )
-from relationship_quest_chat.application.admin.assembly import (
-    AdminApplication,
-    assemble_admin_application,
-)
+from relationship_quest_chat.application.admin.assembly import assemble_admin_application
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 from relationship_quest_chat.domain.admin_control_plane import (
     AdminRole,
@@ -111,12 +108,6 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _create_private_app(application: AdminApplication) -> FastAPI:
-    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
-    app.state.admin_application = application
-    return app
-
-
 def main(argv: list[str] | None = None) -> int:
     _parse_args(argv)
     admin_engine: sa.Engine | None = None
@@ -136,8 +127,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         artifact_root = settings.content_artifact_root
         environment = settings.deploy_environment
+        auth_token = settings.admin_auth_token
         assert artifact_root is not None
         assert environment is not None
+        assert auth_token is not None
         application = assemble_admin_application(
             repository=repository,
             artifact_store=FileContentArtifactStore(artifact_root),
@@ -146,7 +139,11 @@ def main(argv: list[str] | None = None) -> int:
             environment=environment,
         )
         uvicorn.run(
-            _create_private_app(application),
+            create_admin_app(
+                application,
+                auth_token,
+                actor_repository=repository,
+            ),
             host=settings.admin_api_host,
             port=settings.admin_api_port,
             reload=False,
