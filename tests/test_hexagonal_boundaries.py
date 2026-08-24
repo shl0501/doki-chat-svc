@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
@@ -120,6 +121,30 @@ def test_ports_do_not_import_application() -> None:
         if name.startswith("relationship_quest_chat.application")
         or name.startswith("relationship_quest_chat.adapters")
         or name.startswith("relationship_quest_eval")
+    }
+    assert leaked == set()
+
+
+def test_ports_import_only_domain_or_standard_library() -> None:
+    imported = _imported_modules(SRC / "ports")
+    leaked = {
+        name
+        for name in imported
+        if name.split(".", 1)[0] not in sys.stdlib_module_names
+        and not name.startswith("relationship_quest_chat.domain")
+    }
+    assert leaked == set()
+
+
+def test_public_app_does_not_import_admin_control_plane() -> None:
+    imported = _imported_modules(SRC / "adapters" / "http" / "app.py")
+    forbidden_prefixes = (
+        "relationship_quest_chat.application.admin",
+        "relationship_quest_chat.ports.admin_control_plane",
+        "relationship_quest_chat.adapters.http.admin",
+    )
+    leaked = {
+        name for name in imported if any(name.startswith(prefix) for prefix in forbidden_prefixes)
     }
     assert leaked == set()
 
