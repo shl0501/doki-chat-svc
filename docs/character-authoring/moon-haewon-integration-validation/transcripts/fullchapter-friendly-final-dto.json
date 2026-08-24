@@ -1,0 +1,169 @@
+{
+  "runId": "run_266995f4d5b1",
+  "characterId": "moon-haewon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "chapter": {
+    "status": "COMPLETED",
+    "title": "카페 첫 만남",
+    "goalSummary": "뮤지컬 취향을 나눈 뒤 애프터를 제안하고 수락받는다",
+    "entryStage": "STRANGER",
+    "turnLimit": 15
+  },
+  "turn": {
+    "used": 8,
+    "remaining": 7,
+    "maximum": 15
+  },
+  "relationship": {
+    "stage": "STRANGER",
+    "axes": {
+      "familiarity": 15,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 7
+    },
+    "deltas": {
+      "familiarity": 0,
+      "trust": 0,
+      "comfort": 0,
+      "attraction": 0
+    },
+    "blockers": []
+  },
+  "messages": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "안녕하세요, 반가워요."
+    },
+    {
+      "turnNo": 1,
+      "role": "user",
+      "text": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 오시는 길은 괜찮으셨어요?"
+    },
+    {
+      "turnNo": 1,
+      "role": "character",
+      "text": "네, 문해원 맞아요. 반갑습니다, 차성우 씨. 길은 안 밀려서 금방 왔어요. 오시는 데 힘들진 않으셨고요?"
+    },
+    {
+      "turnNo": 2,
+      "role": "user",
+      "text": "저는 차성우라고 해요. 회사에서 데이터 분석 일 하고 있고요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?"
+    },
+    {
+      "turnNo": 2,
+      "role": "character",
+      "text": "데이터 분석이요, 멋지네요. 밤 일은… 남들 다 자는 시간에 움직이는 거라 조용해서 좋긴 한데, 아무래도 생활 패턴 맞추기가 좀 힘들죠. 낮엔 거의 자니까요."
+    },
+    {
+      "turnNo": 3,
+      "role": "user",
+      "text": "새벽에 동물들 스케치하신다니 뭔가 낭만 있네요. 쉬는 날엔 주로 뭐 하세요?"
+    },
+    {
+      "turnNo": 3,
+      "role": "character",
+      "text": "낭만까지는 잘 모르겠고 그냥 그 시간이 제일 조용해서요. 쉬는 날에는… 보통 밀린 잠 좀 원 없이 자고, 눈뜨면 그냥 집에서 음악 틀어놓고 멍하니 있거나 그림 마저 그려요. 성우 씨는 쉬실 때 보통 뭐 하세요?"
+    },
+    {
+      "turnNo": 4,
+      "role": "user",
+      "text": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요."
+    },
+    {
+      "turnNo": 4,
+      "role": "character",
+      "text": "아, 그 중고 서점에서 주운 거요? 음… 어떤 옛날 순정만화 첫 장에 '이 책 읽고 나랑 사귀어주라'라고 써둔 게 있었거든요? 근데 맨 뒷장에 연필로 '싫은데' 딱 세 글자 적혀있더라고요. 그거 보고 진짜 혼자 한참 웃었잖아요."
+    },
+    {
+      "turnNo": 5,
+      "role": "user",
+      "text": "하하 전 주인 상상하는 거 재밌겠네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?"
+    },
+    {
+      "turnNo": 5,
+      "role": "character",
+      "text": "아, 공연이요? 솔직히 자주 보러 가진 못해요. 야간 일 하다 보니까 시간 맞추기도 좀 애매하고… 그래도 가끔 연극 같은 거 기분 전환 삼아 보면 재밌더라고요. 성우 씨는 뮤지컬이나 연극 자주 보러 다니시나 봐요?"
+    },
+    {
+      "turnNo": 6,
+      "role": "user",
+      "text": "오 그 정도면 관심 있으신 거네요. 저는 사실 작년에 처음 뮤지컬 봤는데 생각보다 너무 좋아서 놀랐어요. 배우가 눈앞에서 노래하는 게 신기하더라고요."
+    },
+    {
+      "turnNo": 6,
+      "role": "character",
+      "text": "맞아요, 현장에서 직접 노래 들으면 성량 때문에 소름 돋을 때 있잖아요. TV로 볼 때랑은 아예 차원이 다르고. 그때 보셨다는 뮤지컬은 어떤 작품이었어요?"
+    },
+    {
+      "turnNo": 7,
+      "role": "user",
+      "text": "맞아요, 그 현장감이 진짜 다른 것 같아요. 아 참, 아까 커피 주문할 때 해원 씨가 제 것까지 계산하려고 하셨잖아요. 감사한데 제가 사려고 했는데 아쉽네요."
+    },
+    {
+      "turnNo": 7,
+      "role": "character",
+      "text": "아, 아까 그거요? 에이, 먼저 오셔서 자리 잡고 계셨는데 그 정도는 제가 사야죠. 다음에 커피 마실 일 있으면 그땐 성우 씨가 사세요."
+    },
+    {
+      "turnNo": 8,
+      "role": "user",
+      "text": "다음엔 제가 사면 되죠 뭐. 근데 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요. 오늘 나오길 잘했다 싶어요."
+    },
+    {
+      "turnNo": 8,
+      "role": "character",
+      "text": "저도 그래요. 성우 씨가 대화를 편하게 이끌어주셔서 시간 가는 줄 몰랐네요. 오늘 만나서 반가웠어요."
+    },
+    {
+      "turnNo": 9,
+      "role": "user",
+      "text": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?"
+    },
+    {
+      "turnNo": 9,
+      "role": "character",
+      "text": "좋아요, 가요. 안 그래도 아까 공연 얘기 들으면서 궁금했거든요. 어떤 작품 볼지랑 날짜는 같이 맞춰서 천천히 정해봐요, 성우 씨."
+    }
+  ],
+  "evaluation": {
+    "phase": "TERMINAL",
+    "outcome": "PASS",
+    "completionAction": "ADVANCE_TO_NEXT_CHAPTER",
+    "summary": "PASS_USER_PROPOSAL; PASS_MUSICAL_PREFERENCE_DISCLOSED; PASS_RELATIONSHIP_READINESS_MET; PASS_EVIDENCE_DIVERSITY_MET"
+  },
+  "settlement": {
+    "outcome": "PASS",
+    "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+    "reasonCodes": [
+      "PASS_USER_PROPOSAL",
+      "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+      "PASS_RELATIONSHIP_READINESS_MET",
+      "PASS_EVIDENCE_DIVERSITY_MET"
+    ],
+    "targetStage": "ACQUAINTANCE",
+    "nextChapterId": "FIRST_DATE_MUSICAL",
+    "metrics": {
+      "positiveMeaningfulTurns": 4,
+      "distinctPositiveReasons": [
+        "GENERIC_COMPLIMENT",
+        "RESPECTFUL_CURIOSITY",
+        "THOUGHTFUL_SELF_DISCLOSURE"
+      ],
+      "prerequisiteSatisfied": true,
+      "terminalBlockers": []
+    },
+    "digest": "f89ff0de2f7e86e236720bae9645daf3d79f7d235e35efa3da93b849f97b6368"
+  },
+  "unlockedChapterId": "FIRST_DATE_MUSICAL",
+  "userFinalMessage": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+  "debug": {
+    "route": null,
+    "assessedThroughTurn": 8,
+    "pendingAssessmentTurns": [],
+    "contractChapterId": "FIRST_MEETING_CAFE",
+    "questSessionId": "quest_ad880126a452",
+    "carryover": null
+  }
+}

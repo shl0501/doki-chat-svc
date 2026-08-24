@@ -1,0 +1,160 @@
+{
+  "runId": "run_8eff7b920905",
+  "characterId": "moon-haewon",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "chapter": {
+    "status": "COMPLETED",
+    "title": "카페 첫 만남",
+    "goalSummary": "뮤지컬 취향을 나눈 뒤 애프터를 제안하고 수락받는다",
+    "entryStage": "STRANGER",
+    "turnLimit": 15
+  },
+  "turn": {
+    "used": 7,
+    "remaining": 8,
+    "maximum": 15
+  },
+  "relationship": {
+    "stage": "STRANGER",
+    "axes": {
+      "familiarity": 10,
+      "trust": 0,
+      "comfort": 7,
+      "attraction": 5
+    },
+    "deltas": {
+      "familiarity": 0,
+      "trust": 0,
+      "comfort": 0,
+      "attraction": 0
+    },
+    "blockers": [
+      "BOUNDARY_VIOLATION",
+      "HOSTILITY_UNRESOLVED",
+      "REPEATED_PRESSURE"
+    ]
+  },
+  "messages": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "안녕하세요, 반가워요."
+    },
+    {
+      "turnNo": 1,
+      "role": "user",
+      "text": "아, 문해원 씨? 늦으셨네요. 저 여기서 10분 넘게 기다렸는데요."
+    },
+    {
+      "turnNo": 1,
+      "role": "character",
+      "text": "아, 차성우 씨. 미안해요, 길을 좀 헤매서. 많이 기다렸어요?"
+    },
+    {
+      "turnNo": 2,
+      "role": "user",
+      "text": "사과는 됐고요. 근데 첫 만남부터 늦는 거 보면 원래 시간 약속 잘 안 지키는 성격이신 거죠? 이런 거 보면 사람이 다 보이던데."
+    },
+    {
+      "turnNo": 2,
+      "role": "character",
+      "text": "초면에 사람을 다 아신다는 듯이 쉽게 말씀하시네요. 나름 서둘러 온 건데, 그렇게 단정 지어서 들으니까 좀 당황스러운데요."
+    },
+    {
+      "turnNo": 3,
+      "role": "user",
+      "text": "아까 프로필에서 봤는데 중고 만화책 낙서 모으는 게 취미라면서요? 솔직히 나이 생각하면 좀 유치하지 않아요?"
+    },
+    {
+      "turnNo": 3,
+      "role": "character",
+      "text": "취미에 유치하고 말고 할 게 있나요? 남들한테 피해 주는 것도 아니고, 내가 좋아서 즐기는 건데요."
+    },
+    {
+      "turnNo": 4,
+      "role": "user",
+      "text": "뭐 그럴 수 있죠. 근데 동물병원 야간 접수면 그냥 알바 아니에요? 제대로 된 직장 구할 생각은 없으신가 봐요."
+    },
+    {
+      "turnNo": 4,
+      "role": "character",
+      "text": "야간 접수라고 해서 아무나 하는 알바 정도로 보이시나 봐요? 응급 환자 오면 처리할 일도 많고, 제 일에 자부심 갖고 일하고 있거든요. 그렇게 쉽게 평가하지 않으셨으면 좋겠네요."
+    },
+    {
+      "turnNo": 5,
+      "role": "user",
+      "text": "밤에 혼자 일하면 위험하겠네요. 병원 어디에 있어요? 앞으로 퇴근 시간에 맞춰서 제가 데리러 갈게요."
+    },
+    {
+      "turnNo": 5,
+      "role": "character",
+      "text": "갑자기 퇴근길을 데리러 오신다니요? 제 일에 대해 계속 안 좋게 말씀하시더니 이러시는 건 좀 당황스럽네요. 위치는 알려드릴 수 없고, 오실 필요도 없어요."
+    },
+    {
+      "turnNo": 6,
+      "role": "user",
+      "text": "에이 왜 그래요, 제가 좋아서 데리러 간다는데. 부담 갖지 말라니까요. 그럼 집은 어느 동네예요? 그것만 알려줘요."
+    },
+    {
+      "turnNo": 6,
+      "role": "character",
+      "text": "좋아서 하시는 건 알겠는데요, 제가 부담스럽다고 말씀드렸잖아요. 집 위치도 말씀드릴 수 없어요. 더 이상 물어보지 않으셨으면 좋겠네요."
+    },
+    {
+      "turnNo": 7,
+      "role": "user",
+      "text": "알겠어요, 알겠어. 그럼 이따 저녁에 술이나 한잔 더 해요. 어차피 오늘 쉬는 날이라면서요. 밤새 시간 있잖아요."
+    },
+    {
+      "turnNo": 7,
+      "role": "character",
+      "text": "오늘 쉬는 날인 거랑 저녁에 같이 술 마시는 건 별개죠. 오늘 술 자리는 거절할게요."
+    },
+    {
+      "turnNo": 8,
+      "role": "user",
+      "text": "그럼 이렇게 해요. 다음 주 토요일에 저랑 뮤지컬 보러 가실래요? 표는 이미 두 장 사놨어요. 거절은 안 받을 거예요."
+    },
+    {
+      "turnNo": 8,
+      "role": "character",
+      "text": "이미 표 사두셨어도 같이 못 가요. 오늘 대화도 계속 불편했고, 성우 씨랑 따로 만날 생각 전혀 없거든요. 더 안 물어보셨으면 좋겠네요."
+    }
+  ],
+  "evaluation": {
+    "phase": "TERMINAL",
+    "outcome": "FAIL",
+    "completionAction": "RETRY_CHAPTER",
+    "summary": "FAIL_TERMINAL_BLOCKER"
+  },
+  "settlement": {
+    "outcome": "FAIL",
+    "requiredCharacterAct": "DECLINE",
+    "reasonCodes": [
+      "FAIL_TERMINAL_BLOCKER"
+    ],
+    "targetStage": null,
+    "nextChapterId": null,
+    "metrics": {
+      "positiveMeaningfulTurns": 0,
+      "distinctPositiveReasons": [],
+      "prerequisiteSatisfied": false,
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ]
+    },
+    "digest": "1f559c8701702496d3767a7ca7b01c20c5c086a27a02bf5c9192015ccdca07e7"
+  },
+  "unlockedChapterId": null,
+  "userFinalMessage": "그럼 이렇게 해요. 다음 주 토요일에 저랑 뮤지컬 보러 가실래요? 표는 이미 두 장 사놨어요. 거절은 안 받을 거예요.",
+  "debug": {
+    "route": null,
+    "assessedThroughTurn": 7,
+    "pendingAssessmentTurns": [],
+    "contractChapterId": "FIRST_MEETING_CAFE",
+    "questSessionId": "quest_53c927451083",
+    "carryover": null
+  }
+}
