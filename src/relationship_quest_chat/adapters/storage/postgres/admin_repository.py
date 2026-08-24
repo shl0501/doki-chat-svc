@@ -180,6 +180,11 @@ class PostgresAdminRepository:
         self._engine = engine
         self._publication_engine = _publication_engine_from(engine)
 
+    def dispose(self) -> None:
+        """Dispose the repository-owned publication-session engine."""
+
+        self._publication_engine.dispose()
+
     @contextmanager
     def begin(self) -> Iterator[PostgresAdminTransaction]:
         with self._engine.begin() as connection:
@@ -358,7 +363,11 @@ class PostgresAdminTransaction:
         if result.rowcount != 1:
             raise RuntimeError("active role binding does not exist")
 
-    def count_principals(self) -> int:
+    def count_principals(self, *, for_update: bool = False) -> int:
+        if for_update:
+            self._connection.execute(
+                sa.text("LOCK TABLE admin.principals IN SHARE ROW EXCLUSIVE MODE")
+            )
         return int(
             self._connection.execute(
                 sa.select(sa.func.count()).select_from(schema.principals)

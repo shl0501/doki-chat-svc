@@ -34,6 +34,7 @@ class FakeAdminRepository:
         self.begin_count = 0
         self.transaction_depth = 0
         self.transaction_lock_orders: list[list[str]] = []
+        self.count_principals_for_update: list[bool] = []
         self.fail_on: str | None = None
         self._transaction_lock = RLock()
         self._publication_locks_guard = Lock()
@@ -172,7 +173,8 @@ class FakeAdminTransaction:
                 return
         raise RuntimeError("active role binding does not exist")
 
-    def count_principals(self) -> int:
+    def count_principals(self, *, for_update: bool = False) -> int:
+        self._repository.count_principals_for_update.append(for_update)
         return len(self._principals)
 
     def count_active_owners(self, *, for_update: bool = False) -> int:

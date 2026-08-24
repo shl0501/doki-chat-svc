@@ -1,8 +1,137 @@
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
+
+
+@pytest.fixture
+def admin_env() -> dict[str, str]:
+    return {
+        "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:secret@db/admin",
+        "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://content:secret@db/content",
+        "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
+        "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
+        "RQC_CONTENT_ARTIFACT_ROOT": "/srv/relationship-quest/artifacts",
+        "RQC_DEPLOY_ENV": "canary",
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "RQC_ADMIN_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
+        "RQC_ADMIN_AUTH_TOKEN",
+        "RQC_CONTENT_ARTIFACT_ROOT",
+        "RQC_DEPLOY_ENV",
+    ],
+)
+def test_admin_validation_requires_private_control_plane_settings(
+    admin_env: dict[str, str], name: str
+) -> None:
+    admin_env[name] = "   "
+
+    with pytest.raises(SettingsError, match=name):
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+
+def test_admin_validation_rejects_a_relative_artifact_root(
+    admin_env: dict[str, str],
+) -> None:
+    admin_env["RQC_CONTENT_ARTIFACT_ROOT"] = "artifacts"
+
+    with pytest.raises(SettingsError, match="RQC_CONTENT_ARTIFACT_ROOT.*absolute"):
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+
+def test_admin_and_internal_tokens_must_differ(admin_env: dict[str, str]) -> None:
+    admin_env["RQC_INTERNAL_AUTH_TOKEN"] = admin_env["RQC_ADMIN_AUTH_TOKEN"]
+
+    with pytest.raises(SettingsError, match="must differ"):
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+
+def test_admin_config_is_independent_of_runtime_provider_and_media_settings(
+    admin_env: dict[str, str],
+) -> None:
+    settings = RuntimeSettings.from_env(admin_env)
+
+    settings.validate_admin()
+    assert settings.provider_api_key is None
+    assert settings.assessment_mode is None
+    assert settings.tts_base_url is None
+    assert settings.vod_base_url is None
+
+
+@pytest.mark.parametrize("deploy_environment", ["production", "canary", "staging"])
+def test_admin_preserves_the_exact_nonblank_deployment_label(
+    admin_env: dict[str, str], deploy_environment: str
+) -> None:
+    admin_env["RQC_DEPLOY_ENV"] = deploy_environment
+
+    settings = RuntimeSettings.from_env(admin_env)
+
+    settings.validate_admin()
+    assert settings.deploy_environment == deploy_environment
+
+
+def test_admin_parses_bootstrap_owner_host_and_port(admin_env: dict[str, str]) -> None:
+    admin_env.update(
+        {
+            "RQC_ADMIN_BOOTSTRAP_OWNER_ID": "  owner-1  ",
+            "RQC_ADMIN_API_HOST": "127.0.0.1",
+            "RQC_ADMIN_API_PORT": "9091",
+        }
+    )
+
+    settings = RuntimeSettings.from_env(admin_env)
+
+    assert settings.admin_database_url == admin_env["RQC_ADMIN_DATABASE_URL"]
+    assert settings.admin_auth_token == "admin-secret"
+    assert settings.content_artifact_root == Path("/srv/relationship-quest/artifacts")
+    assert settings.admin_bootstrap_owner_id == "owner-1"
+    assert settings.admin_api_host == "127.0.0.1"
+    assert settings.admin_api_port == 9091
+
+
+def test_admin_engine_uses_its_dedicated_dsn_and_connection_policy(
+    monkeypatch: pytest.MonkeyPatch, admin_env: dict[str, str]
+) -> None:
+    admin_env.update(
+        {
+            "RQC_DB_POOL_SIZE": "7",
+            "RQC_DB_MAX_OVERFLOW": "3",
+            "RQC_DB_POOL_TIMEOUT_SECONDS": "11",
+            "RQC_DB_POOL_RECYCLE_SECONDS": "222",
+            "RQC_DB_CONNECT_TIMEOUT_SECONDS": "9",
+            "RQC_DB_STATEMENT_TIMEOUT_MS": "4567",
+        }
+    )
+    create_engine = Mock(return_value=Mock(spec=sa.Engine))
+    monkeypatch.setattr(sa, "create_engine", create_engine)
+
+    build_postgres_engine(RuntimeSettings.from_env(admin_env), role="admin")
+
+    assert create_engine.call_args.args == (admin_env["RQC_ADMIN_DATABASE_URL"],)
+    assert create_engine.call_args.kwargs == {
+        "future": True,
+        "pool_pre_ping": True,
+        "pool_size": 7,
+        "max_overflow": 3,
+        "pool_timeout": 11.0,
+        "pool_recycle": 222,
+        "connect_args": {
+            "connect_timeout": 9,
+            "application_name": "relationship-quest-chat-admin",
+            "options": "-c statement_timeout=4567",
+        },
+    }
 
 
 def test_generation_worker_requires_enqueue_database_runtime(

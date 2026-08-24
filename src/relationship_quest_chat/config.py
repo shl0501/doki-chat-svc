@@ -10,12 +10,13 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
-DatabaseRole = Literal["runtime", "migration", "content"]
+DatabaseRole = Literal["runtime", "migration", "content", "admin"]
 
 
 class SettingsError(RuntimeError):
@@ -77,6 +78,13 @@ class RuntimeSettings:
     database_url: str | None
     migration_database_url: str | None
     content_database_url: str | None
+    admin_database_url: str | None
+    admin_auth_token: str | None
+    content_artifact_root: Path | None
+    deploy_environment: str | None
+    admin_bootstrap_owner_id: str | None
+    admin_api_host: str
+    admin_api_port: int
     auth_mode: str | None
     internal_auth_token: str | None
     provider_api_key: str | None
@@ -118,6 +126,15 @@ class RuntimeSettings:
             database_url=_optional(env, "RQC_DATABASE_URL"),
             migration_database_url=_optional(env, "RQC_MIGRATION_DATABASE_URL"),
             content_database_url=_optional(env, "RQC_CONTENT_DATABASE_URL"),
+            admin_database_url=_optional(env, "RQC_ADMIN_DATABASE_URL"),
+            admin_auth_token=_optional(env, "RQC_ADMIN_AUTH_TOKEN"),
+            content_artifact_root=Path(root)
+            if (root := _optional(env, "RQC_CONTENT_ARTIFACT_ROOT")) is not None
+            else None,
+            deploy_environment=_optional(env, "RQC_DEPLOY_ENV"),
+            admin_bootstrap_owner_id=_optional(env, "RQC_ADMIN_BOOTSTRAP_OWNER_ID"),
+            admin_api_host=_string(env, "RQC_ADMIN_API_HOST", "0.0.0.0") or "0.0.0.0",
+            admin_api_port=_positive_int(env, "RQC_ADMIN_API_PORT", 8081),
             auth_mode=_optional(env, "RQC_AUTH_MODE"),
             internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
             # Content currently selects Gemini by default but OpenAI remains a supported
@@ -200,6 +217,26 @@ class RuntimeSettings:
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
 
+    def validate_admin(self) -> None:
+        required = (
+            ("RQC_ADMIN_DATABASE_URL", self.admin_database_url),
+            ("RQC_CONTENT_DATABASE_URL", self.content_database_url),
+            ("RQC_ADMIN_AUTH_TOKEN", self.admin_auth_token),
+            ("RQC_CONTENT_ARTIFACT_ROOT", self.content_artifact_root),
+            ("RQC_DEPLOY_ENV", self.deploy_environment),
+        )
+        for name, value in required:
+            if value is None:
+                raise SettingsError(f"{name} is required for Admin")
+        assert self.content_artifact_root is not None
+        if not self.content_artifact_root.is_absolute():
+            raise SettingsError("RQC_CONTENT_ARTIFACT_ROOT must be absolute")
+        if (
+            self.internal_auth_token is not None
+            and self.admin_auth_token == self.internal_auth_token
+        ):
+            raise SettingsError("RQC_ADMIN_AUTH_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ")
+
     def validate_job(self, role: DatabaseRole) -> None:
         if role not in {"migration", "content"}:
             raise SettingsError("job role must be migration or content")
@@ -211,6 +248,8 @@ class RuntimeSettings:
     def database_url_for(self, role: DatabaseRole) -> str | None:
         if role == "runtime":
             return self.database_url
+        if role == "admin":
+            return self.admin_database_url
         dedicated = (
             self.migration_database_url if role == "migration" else self.content_database_url
         )
