@@ -150,6 +150,81 @@ def test_rejects_symlink_components_in_the_artifact_key(
             raise AssertionError("symlinked artifact key must fail before yielding")
 
 
+def test_rejects_intermediate_directory_swapped_to_outside_symlink_before_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "artifacts"
+    inside = root / "nested"
+    outside = tmp_path / "outside"
+    write_member_archive(
+        inside / "pack.tar",
+        (ArchiveMember("data/proof.txt", b"inside"),),
+    )
+    outside_digest = write_member_archive(
+        outside / "pack.tar",
+        (ArchiveMember("data/proof.txt", b"outside-root"),),
+    )
+    parked = root / "nested-before-swap"
+    original_open = os.open
+    swapped = False
+    opened_descriptors: list[int] = []
+
+    def swap_then_open(
+        path: os.PathLike[str] | str,
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        nonlocal swapped
+        opens_final_path = dir_fd is None and Path(path) == inside / "pack.tar"
+        walks_intermediate = dir_fd is not None and os.fspath(path) == "nested"
+        if not swapped and (opens_final_path or walks_intermediate):
+            inside.rename(parked)
+            inside.symlink_to(outside, target_is_directory=True)
+            swapped = True
+        if dir_fd is None:
+            descriptor = original_open(path, flags, mode)
+        else:
+            descriptor = original_open(path, flags, mode, dir_fd=dir_fd)
+        opened_descriptors.append(descriptor)
+        return descriptor
+
+    monkeypatch.setattr(artifact_store_module.os, "open", swap_then_open)
+
+    with pytest.raises(ValueError, match="artifact reference"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://nested/pack.tar",
+            expected_sha256=outside_digest,
+        ):
+            raise AssertionError("an outside-root archive must never be materialized")
+
+    assert swapped
+    for descriptor in opened_descriptors:
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+
+
+def test_fails_closed_without_required_descriptor_open_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "artifacts"
+    digest = write_member_archive(
+        root / "pack.tar",
+        (ArchiveMember("data/proof.json", b"{}\n"),),
+    )
+    monkeypatch.delattr(artifact_store_module.os, "O_NOFOLLOW")
+
+    with pytest.raises(OSError, match="artifact dependency"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://pack.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("missing secure-open support must fail closed")
+
+
 @pytest.mark.parametrize(
     ("member_type", "linkname"),
     (
@@ -181,6 +256,53 @@ def test_rejects_links_devices_fifo_and_sparse_members_before_extraction(
             expected_sha256=digest,
         ):
             raise AssertionError("unsafe member must fail before yielding")
+
+
+def test_rejects_real_pax_sparse_metadata_before_extraction(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    digest = write_member_archive(
+        root / "pax-sparse.tar",
+        (
+            ArchiveMember("data/proof.json", b"{}\n"),
+            ArchiveMember(
+                "data/sparse.bin",
+                b"x",
+                pax_headers=(
+                    ("GNU.sparse.map", "0,1"),
+                    ("GNU.sparse.size", "1"),
+                ),
+            ),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://pax-sparse.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("PAX sparse metadata must fail before yielding")
+
+
+def test_rejects_any_gnu_sparse_pax_header_before_extraction(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    digest = write_member_archive(
+        root / "pax-sparse-marker.tar",
+        (
+            ArchiveMember("data/proof.json", b"{}\n"),
+            ArchiveMember(
+                "data/sparse-marker.bin",
+                b"not-sparse-data",
+                pax_headers=(("GNU.sparse.unrecognized", "marker"),),
+            ),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://pax-sparse-marker.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("every GNU sparse PAX marker must be rejected")
 
 
 @pytest.mark.parametrize(
@@ -293,6 +415,83 @@ def test_rejects_archive_member_count_over_the_explicit_bound(
             "artifact://many.tar", expected_sha256=digest
         ):
             raise AssertionError("member count must be bounded")
+
+
+def test_member_scan_stops_at_limit_plus_one_before_extraction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(artifact_store_module, "_MAX_ARCHIVE_MEMBERS", 2)
+    root = tmp_path / "artifacts"
+    digest = write_member_archive(
+        root / "observed.tar",
+        (ArchiveMember("data/proof.json", b"{}\n"),),
+    )
+    members = [
+        tarfile.TarInfo("data"),
+        tarfile.TarInfo("data/a"),
+        tarfile.TarInfo("data/b"),
+        tarfile.TarInfo("data/uninspected-one"),
+        tarfile.TarInfo("data/uninspected-two"),
+    ]
+    members[0].type = tarfile.DIRTYPE
+
+    class ObservedArchive:
+        def __init__(self) -> None:
+            self.inspected = 0
+
+        def __enter__(self) -> ObservedArchive:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def getmembers(self) -> list[tarfile.TarInfo]:
+            self.inspected = len(members)
+            return members
+
+        def next(self) -> tarfile.TarInfo | None:
+            if self.inspected == len(members):
+                return None
+            member = members[self.inspected]
+            self.inspected += 1
+            return member
+
+    observed = ObservedArchive()
+
+    def extraction_bomb(*_args: object) -> None:
+        raise AssertionError("extraction must not start before the scan is accepted")
+
+    monkeypatch.setattr(artifact_store_module.tarfile, "open", lambda **_kwargs: observed)
+    monkeypatch.setattr(artifact_store_module, "_extract_members", extraction_bomb)
+
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://observed.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("over-limit archive must fail before yielding")
+
+    assert observed.inspected == 3
+
+
+def test_rejects_raw_archive_bytes_over_the_explicit_bound(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(artifact_store_module, "_MAX_RAW_ARCHIVE_SIZE", 1, raising=False)
+    root = tmp_path / "artifacts"
+    digest = write_member_archive(
+        root / "raw-too-large.tar",
+        (ArchiveMember("data/proof.json", b"{}\n"),),
+    )
+
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://raw-too-large.tar",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("raw archive bytes must be bounded")
 
 
 def test_rejects_a_file_over_the_explicit_extracted_size_bound(

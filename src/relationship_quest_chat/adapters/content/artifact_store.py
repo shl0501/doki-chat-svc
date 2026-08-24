@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -16,10 +17,12 @@ from relationship_quest_chat.ports.content_artifact import MaterializedArtifact
 
 _DIGEST_CHUNK_SIZE = 1024 * 1024
 _EXTRACTION_CHUNK_SIZE = 1024 * 1024
+_MAX_RAW_ARCHIVE_SIZE = 256 * 1024 * 1024
 _MAX_ARCHIVE_MEMBERS = 10_000
 _MAX_EXTRACTED_FILE_SIZE = 16 * 1024 * 1024
 _MAX_TOTAL_EXTRACTED_SIZE = 128 * 1024 * 1024
 _REGULAR_MEMBER_TYPES = frozenset({tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.CONTTYPE})
+_OPEN_SUPPORTS_DIR_FD = os.open in getattr(os, "supports_dir_fd", ())
 
 
 class _ArtifactReferenceInvalid(ValueError):
@@ -59,15 +62,17 @@ class FileContentArtifactStore:
         *,
         expected_sha256: str,
     ) -> Iterator[MaterializedArtifact]:
-        archive_path = self._resolve_reference(reference)
-        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        parts = _reference_parts(reference)
+        descriptor, archive_status = self._open_archive_descriptor(parts)
+        if archive_status.st_size < 0 or archive_status.st_size > _MAX_RAW_ARCHIVE_SIZE:
+            _close_descriptor(descriptor)
+            raise _ArtifactArchiveInvalid()
         try:
-            descriptor = os.open(archive_path, flags)
-        except OSError as exc:
-            raise _ArtifactDependencyUnavailable() from exc
-        with os.fdopen(descriptor, "rb") as archive_stream:
-            if not stat.S_ISREG(os.fstat(archive_stream.fileno()).st_mode):
-                raise _ArtifactReferenceInvalid()
+            archive_stream = os.fdopen(descriptor, "rb")
+        except BaseException:
+            _close_descriptor(descriptor)
+            raise
+        with archive_stream:
             current_sha256 = self._hash_archive(archive_stream)
             if current_sha256 != expected_sha256:
                 raise _ArtifactDigestMismatch(
@@ -80,8 +85,7 @@ class FileContentArtifactStore:
                 try:
                     archive_stream.seek(0)
                     with tarfile.open(fileobj=archive_stream, mode="r:*") as archive:
-                        members = archive.getmembers()
-                        _validate_members(members)
+                        members = _scan_members(archive)
                         _extract_members(archive, members, staging_root)
                 except _ArtifactArchiveInvalid:
                     raise
@@ -94,60 +98,64 @@ class FileContentArtifactStore:
                     artifact_sha256=current_sha256,
                 )
 
-    def _resolve_reference(self, reference: str) -> Path:
-        if not isinstance(reference, str) or not reference.startswith("artifact://"):
-            raise _ArtifactReferenceInvalid()
-        key = reference.removeprefix("artifact://")
-        if (
-            not key
-            or key.startswith("/")
-            or "\\" in key
-            or "?" in key
-            or "#" in key
-            or "\x00" in key
-            or ":" in key
-        ):
-            raise _ArtifactReferenceInvalid()
-        parts = key.split("/")
-        if any(part in {"", ".", ".."} for part in parts):
-            raise _ArtifactReferenceInvalid()
-
+    def _open_archive_descriptor(
+        self,
+        parts: tuple[str, ...],
+    ) -> tuple[int, os.stat_result]:
+        directory_flags, archive_flags = _secure_open_flags()
         try:
             root = self._root.resolve(strict=True)
-            root_status = root.stat()
         except OSError as exc:
             raise _ArtifactDependencyUnavailable() from exc
-        if not stat.S_ISDIR(root_status.st_mode):
-            raise _ArtifactDependencyUnavailable()
-
-        candidate = root
+        parent_descriptors: list[int] = []
+        archive_descriptor: int | None = None
         try:
-            for index, part in enumerate(parts):
-                candidate = candidate / part
-                status = candidate.lstat()
-                if stat.S_ISLNK(status.st_mode):
+            root_descriptor = os.open(root, directory_flags)
+            parent_descriptors.append(root_descriptor)
+            if not stat.S_ISDIR(os.fstat(root_descriptor).st_mode):
+                raise _ArtifactDependencyUnavailable()
+
+            for part in parts[:-1]:
+                parent_descriptor = _open_below_directory(
+                    part,
+                    flags=directory_flags,
+                    parent_descriptor=parent_descriptors[-1],
+                )
+                parent_descriptors.append(parent_descriptor)
+                if not stat.S_ISDIR(os.fstat(parent_descriptor).st_mode):
                     raise _ArtifactReferenceInvalid()
-                if index < len(parts) - 1 and not stat.S_ISDIR(status.st_mode):
-                    raise _ArtifactReferenceInvalid()
-            if not stat.S_ISREG(status.st_mode):
+
+            archive_descriptor = _open_below_directory(
+                parts[-1],
+                flags=archive_flags,
+                parent_descriptor=parent_descriptors[-1],
+            )
+            archive_status = os.fstat(archive_descriptor)
+            if not stat.S_ISREG(archive_status.st_mode):
                 raise _ArtifactReferenceInvalid()
-        except _ArtifactReferenceInvalid:
+            result = archive_descriptor, archive_status
+            archive_descriptor = None
+            return result
+        except (_ArtifactReferenceInvalid, _ArtifactDependencyUnavailable):
             raise
         except OSError as exc:
             raise _ArtifactDependencyUnavailable() from exc
-
-        try:
-            candidate.relative_to(root)
-        except ValueError as exc:
-            raise _ArtifactReferenceInvalid() from exc
-        return candidate
+        finally:
+            if archive_descriptor is not None:
+                _close_descriptor(archive_descriptor)
+            for parent_descriptor in reversed(parent_descriptors):
+                _close_descriptor(parent_descriptor)
 
     @staticmethod
     def _hash_archive(stream: BinaryIO) -> str:
         digest = hashlib.sha256()
+        total_size = 0
         try:
             stream.seek(0)
             while chunk := stream.read(_DIGEST_CHUNK_SIZE):
+                total_size += len(chunk)
+                if total_size > _MAX_RAW_ARCHIVE_SIZE:
+                    raise _ArtifactArchiveInvalid()
                 digest.update(chunk)
             stream.seek(0)
         except OSError as exc:
@@ -155,13 +163,69 @@ class FileContentArtifactStore:
         return digest.hexdigest()
 
 
-def _validate_members(members: list[tarfile.TarInfo]) -> None:
-    if not members or len(members) > _MAX_ARCHIVE_MEMBERS:
-        raise _ArtifactArchiveInvalid()
+def _reference_parts(reference: str) -> tuple[str, ...]:
+    if not isinstance(reference, str) or not reference.startswith("artifact://"):
+        raise _ArtifactReferenceInvalid()
+    key = reference.removeprefix("artifact://")
+    if (
+        not key
+        or key.startswith("/")
+        or "\\" in key
+        or "?" in key
+        or "#" in key
+        or "\x00" in key
+        or ":" in key
+    ):
+        raise _ArtifactReferenceInvalid()
+    parts = tuple(key.split("/"))
+    if any(part in {"", ".", ".."} for part in parts):
+        raise _ArtifactReferenceInvalid()
+    return parts
 
+
+def _secure_open_flags() -> tuple[int, int]:
+    try:
+        directory_flag = os.O_DIRECTORY
+        nofollow_flag = os.O_NOFOLLOW
+        cloexec_flag = os.O_CLOEXEC
+    except AttributeError as exc:
+        raise _ArtifactDependencyUnavailable() from exc
+    if not _OPEN_SUPPORTS_DIR_FD or not directory_flag or not nofollow_flag or not cloexec_flag:
+        raise _ArtifactDependencyUnavailable()
+    shared = os.O_RDONLY | nofollow_flag | cloexec_flag
+    return shared | directory_flag, shared
+
+
+def _open_below_directory(
+    name: str,
+    *,
+    flags: int,
+    parent_descriptor: int,
+) -> int:
+    try:
+        return os.open(name, flags, dir_fd=parent_descriptor)
+    except OSError as exc:
+        if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+            raise _ArtifactReferenceInvalid() from exc
+        raise _ArtifactDependencyUnavailable() from exc
+
+
+def _close_descriptor(descriptor: int) -> None:
+    try:
+        os.close(descriptor)
+    except OSError:
+        pass
+
+
+def _scan_members(archive: tarfile.TarFile) -> list[tarfile.TarInfo]:
+    members: list[tarfile.TarInfo] = []
     paths: dict[PurePosixPath, bool] = {}
     total_size = 0
-    for member in members:
+    while (member := archive.next()) is not None:
+        if len(members) >= _MAX_ARCHIVE_MEMBERS:
+            raise _ArtifactArchiveInvalid()
+        if _is_sparse(member):
+            raise _ArtifactArchiveInvalid()
         path = _safe_member_path(member)
         if path in paths:
             raise _ArtifactArchiveInvalid()
@@ -179,6 +243,10 @@ def _validate_members(members: list[tarfile.TarInfo]) -> None:
         else:
             raise _ArtifactArchiveInvalid()
         paths[path] = is_file
+        members.append(member)
+
+    if not members:
+        raise _ArtifactArchiveInvalid()
 
     for path in paths:
         for ancestor in path.parents:
@@ -192,6 +260,16 @@ def _validate_members(members: list[tarfile.TarInfo]) -> None:
         raise _ArtifactArchiveInvalid()
     if any(path.parts[0] != "data" for path in paths):
         raise _ArtifactArchiveInvalid()
+    return members
+
+
+def _is_sparse(member: tarfile.TarInfo) -> bool:
+    return (
+        member.type == tarfile.GNUTYPE_SPARSE
+        or member.issparse()
+        or member.sparse is not None
+        or any(key.startswith("GNU.sparse") for key in member.pax_headers)
+    )
 
 
 def _safe_member_path(member: tarfile.TarInfo) -> PurePosixPath:

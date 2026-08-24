@@ -18,6 +18,7 @@ class ArchiveMember:
     data: bytes = b""
     type: bytes = tarfile.REGTYPE
     linkname: str = ""
+    pax_headers: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,11 +75,17 @@ def write_member_archive(
     mode: str = "w",
 ) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(path, mode=mode) as archive:
+    archive_format = (
+        tarfile.PAX_FORMAT
+        if any(member.pax_headers for member in members)
+        else tarfile.DEFAULT_FORMAT
+    )
+    with tarfile.open(path, mode=mode, format=archive_format) as archive:
         for member in members:
             info = tarfile.TarInfo(member.name)
             info.type = member.type
             info.linkname = member.linkname
+            info.pax_headers = dict(member.pax_headers)
             if member.type in {tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.CONTTYPE}:
                 info.size = len(member.data)
                 archive.addfile(info, io.BytesIO(member.data))
