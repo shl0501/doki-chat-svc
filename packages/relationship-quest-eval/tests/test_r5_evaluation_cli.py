@@ -948,9 +948,9 @@ CHAPTER_COMMANDS = {
         CH1_DATASET_DIR,
         "split_arranged_early_proposal_fail_07",
         {
-            "DIALOGUE": "first-meeting-dialogue-writer-r5-v1",
-            "ASSESSOR": "first-meeting-turn-assessor-r5-v1",
-            "FINAL_DIALOGUE": "first-meeting-final-dialogue-writer-r5-v1",
+            "DIALOGUE": "first-meeting-dialogue-writer-r5-v4",
+            "ASSESSOR": "first-meeting-turn-assessor-r5-v4",
+            "FINAL_DIALOGUE": "first-meeting-final-dialogue-writer-r5-v4",
         },
     ),
     "FIRST_DATE_MUSICAL": (
@@ -958,9 +958,9 @@ CHAPTER_COMMANDS = {
         CH2_DATASET_DIR,
         "first_date_select_and_confirm_pass_01",
         {
-            "DIALOGUE": "first-date-dialogue-writer-r5-v1",
-            "ASSESSOR": "first-date-turn-assessor-r5-v1",
-            "FINAL_DIALOGUE": "first-date-final-dialogue-writer-r5-v1",
+            "DIALOGUE": "first-date-dialogue-writer-r5-v3",
+            "ASSESSOR": "first-date-turn-assessor-r5-v4",
+            "FINAL_DIALOGUE": "first-date-final-dialogue-writer-r5-v3",
         },
     ),
     "SOME_DATE_YAJANG": (
@@ -968,9 +968,9 @@ CHAPTER_COMMANDS = {
         CH3_DATASET_DIR,
         "yajang_mutual_vulnerability_pass_01",
         {
-            "DIALOGUE": "some-date-dialogue-writer-r5-v1",
-            "ASSESSOR": "some-date-turn-assessor-r5-v1",
-            "FINAL_DIALOGUE": "some-date-final-dialogue-writer-r5-v1",
+            "DIALOGUE": "some-date-dialogue-writer-r5-v3",
+            "ASSESSOR": "some-date-turn-assessor-r5-v4",
+            "FINAL_DIALOGUE": "some-date-final-dialogue-writer-r5-v3",
         },
     ),
 }

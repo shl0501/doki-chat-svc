@@ -40,6 +40,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
     R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -341,7 +342,7 @@ def _parser() -> argparse.ArgumentParser:
     split_chapter_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_ASSESSOR_PROMPT_VERSION
     )
-    split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    split_chapter_live.add_argument("--arm", choices=("baseline", "candidate"))
     split_chapter_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
     split_chapter_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     split_chapter_live.add_argument(
@@ -377,7 +378,7 @@ def _parser() -> argparse.ArgumentParser:
     first_date_live.add_argument(
         "--assessor-prompt-version", default=DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION
     )
-    first_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    first_date_live.add_argument("--arm", choices=("baseline", "candidate"))
     first_date_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
     first_date_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     first_date_live.add_argument("--run-id")
@@ -394,7 +395,7 @@ def _parser() -> argparse.ArgumentParser:
     some_date_live.add_argument("--dataset", type=Path, required=True)
     some_date_live.add_argument("--scenario-id", required=True)
     some_date_live.add_argument("--prompt-label", default=DEFAULT_SOME_DATE_PROMPT_LABEL)
-    some_date_live.add_argument("--arm", choices=("baseline", "candidate"), default="baseline")
+    some_date_live.add_argument("--arm", choices=("baseline", "candidate"))
     some_date_live.add_argument("--assessor-vocabulary", choices=("v2", "v3"), default="v2")
     some_date_live.add_argument("--writer-register", choices=("v1", "v2"), default="v1")
     some_date_live.add_argument("--run-id")
@@ -1355,16 +1356,21 @@ def _r5_chapter_arm_context(
         prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
+    definitions = build_repository_modular_prompt_definitions(
+        project_root=project_root,
+        vocabulary=assessor_vocabulary,
+        writer_register=writer_register,
+    )
+    versions_by_role = {
+        definition.kind.value: definition.prompt_version
+        for definition in definitions
+        if definition.config["chapterId"] == chapter_id
+    }
+    expected_roles = {role for role, _ in model_config_versions}
+    if set(versions_by_role) != expected_roles:
+        raise ValueError("repository prompt definition coverage differs from evaluation roles")
     prompt_versions = tuple(
-        (
-            role,
-            _R5_CHAPTER_ASSESSOR_PROMPT_VERSIONS_V2[chapter_id]
-            if role == "ASSESSOR" and assessor_vocabulary == "v3"
-            else _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2[chapter_id][role]
-            if role in ("DIALOGUE", "FINAL_DIALOGUE") and writer_register == "v2"
-            else _R5_CHAPTER_PROMPT_VERSIONS[chapter_id][role],
-        )
-        for role, _ in model_config_versions
+        (role, versions_by_role[role]) for role, _ in model_config_versions
     )
     return EvaluationArmRuntimeContext(
         arm="candidate",
@@ -2437,6 +2443,15 @@ def _selected_causal_challenge_scenarios(
     return tuple(sorted(scenarios, key=lambda item: item.scenario_id))
 
 
+def _resolve_live_arm(args: argparse.Namespace, persona: object) -> argparse.Namespace:
+    """Resolve an omitted live-evaluation arm from the dataset persona generation."""
+
+    values = vars(args).copy()
+    if values.get("arm") is None:
+        values["arm"] = "candidate" if isinstance(persona, PersonaSpecV5) else "baseline"
+    return argparse.Namespace(**values)
+
+
 def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
     project_root = repo_root()
     scenario = snapshot.scenario_map().get(args.scenario_id)
@@ -2452,6 +2467,7 @@ def _run_some_date_live(args: argparse.Namespace, snapshot) -> int:
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         snapshot.manifest.persona_revision
     )
+    args = _resolve_live_arm(args, persona)
     budget = some_date_provider_call_budget(scenario)
     arm_summary, arm_context = _chapter_arm_summary(
         args,
@@ -2706,6 +2722,7 @@ def _run_split_chapter_live(args: argparse.Namespace, snapshot) -> int:
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         snapshot.manifest.persona_revision
     )
+    args = _resolve_live_arm(args, persona)
     budget = split_provider_call_budget(scenario)
     arm_summary, arm_context = _chapter_arm_summary(
         args,
@@ -2881,6 +2898,7 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
         snapshot.manifest.persona_revision
     )
+    args = _resolve_live_arm(args, persona)
     budget = first_date_provider_call_budget(scenario)
     arm_summary, arm_context = _chapter_arm_summary(
         args,

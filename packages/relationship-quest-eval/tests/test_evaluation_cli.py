@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
-from relationship_quest_eval.cli import main
+from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
+
+from relationship_quest_eval.cli import _resolve_live_arm, main
 from relationship_quest_eval.paths import repo_root
 
 PROJECT_ROOT = repo_root()
@@ -11,6 +14,9 @@ DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-seed-product-candidat
 CHAPTER_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-chapter-golden-v1.7.0"
 SPLIT_CHAPTER_DATASET_DIR = (
     PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.3.1"
+)
+CURRENT_R5_SPLIT_CHAPTER_DATASET_DIR = (
+    PROJECT_ROOT / "data" / "evaluation" / "core-split-chapter-golden-v5.6.0"
 )
 FIRST_DATE_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 CAUSAL_CHALLENGE_DIR = (
@@ -221,6 +227,77 @@ def test_run_split_chapter_live_reports_three_role_call_budget_without_execution
     assert output["models"]["ASSESSOR"]["reasoningEffort"] == "low"
     assert output["models"]["FINAL_DIALOGUE"]["reasoningEffort"] == "minimal"
     assert output["tracePlan"] == "ONE_TRACE_PER_USER_TURN_SHARED_SESSION"
+    assert not output_dir.exists()
+
+
+def test_run_split_chapter_live_defaults_r5_persona_to_candidate_arm(
+    tmp_path: Path, capsys
+) -> None:
+    """Removing persona-aware arm resolution must make this dry-run report baseline,
+    which is invalid for the r5 persona and fails only later during execute."""
+
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-split-chapter-live",
+            "--dataset",
+            str(CURRENT_R5_SPLIT_CHAPTER_DATASET_DIR),
+            "--scenario-id",
+            "r5_ch1_behavior_probe_01a",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["experimentArm"] == "candidate"
+    assert output["relationshipProfileRevision"] == "han-seoyun-first-meeting-r1"
+    assert output["promptLabel"] == "persona-r5-evaluation-candidate"
+    assert not output_dir.exists()
+
+
+def test_resolve_live_arm_does_not_mutate_a_reusable_argument_namespace() -> None:
+    args = argparse.Namespace(arm=None)
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r5"
+    )
+
+    resolved = _resolve_live_arm(args, persona)
+
+    assert args.arm is None
+    assert resolved.arm == "candidate"
+
+
+def test_run_split_chapter_live_candidate_reports_current_repository_prompt_versions(
+    tmp_path: Path, capsys
+) -> None:
+    """Hard-coded r5-v1 constants must not survive after the served bundle moves to v3."""
+
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-split-chapter-live",
+            "--dataset",
+            str(CURRENT_R5_SPLIT_CHAPTER_DATASET_DIR),
+            "--scenario-id",
+            "r5_ch1_behavior_probe_01a",
+            "--arm",
+            "candidate",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["promptVersions"] == {
+        "DIALOGUE": "first-meeting-dialogue-writer-r5-v4",
+        "ASSESSOR": "first-meeting-turn-assessor-r5-v4",
+        "FINAL_DIALOGUE": "first-meeting-final-dialogue-writer-r5-v4",
+    }
     assert not output_dir.exists()
 
 
