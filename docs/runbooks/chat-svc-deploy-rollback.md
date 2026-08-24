@@ -83,6 +83,36 @@ image digest를 쓴다.
 **production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가
 아니면 실패). 가드를 우회하지 않는다. production은 아래 추가 배포만 한다.
 
+## generated-output safety 첫 rollout fence
+
+generated-output safety가 처음 포함된 image를 배포할 때만 일반 배포 절차 1~4를 마친 뒤 5번을
+아래 순서로 대체하고, 성공하면 6번부터 계속한다. 구 generation-worker가 이미 저장한
+`TEXT_COMMITTED` 행은 새 worker의 fresh-generation safety gate를 거치지 않았으므로, 구/신
+worker를 겹쳐 실행하거나 traffic을 연 채 전환하지 않는다.
+
+1. Platform→chat traffic을 완전히 멈추고 새 generation 요청이 들어오지 않음을 확인한다.
+2. **모든 구 generation-worker를 drain한 뒤 정지**한다. 새 claim을 멈추고 in-flight 작업이
+   끝날 시간을 준 다음, 구 digest의 generation-worker replica/process가 정확히 0인지 확인한다.
+3. 새 image와 같은 revision의 체크아웃/컨테이너에서 runtime DB 자격증명
+   (`RQC_DATABASE_URL`)으로 아래 read-only fence를 실행한다.
+
+   ```bash
+   uv run python scripts/check_generation_rollout_fence.py
+   ```
+
+   이 명령은 `runtime.generation_jobs`의 `PENDING`, `GENERATING_TEXT`, `TEXT_COMMITTED`,
+   `PREPARING_TURN_OUTPUT` 건수만 확인한다. 메시지, segment, ID, DSN, 콘텐츠를 조회하거나
+   출력하지 않으며 DB에 쓰지 않는다.
+4. exit 0으로 **비종결 generation job이 0건임을 증명한 뒤에만** 새 generation-worker를
+   시작한다. non-zero면 새 worker를 시작하거나 traffic을 재개하지 않는다. traffic을 멈춘 채
+   구 digest worker로 잔여 작업을 drain하고 다시 모든 구 worker를 0으로 만든 뒤 fence를
+   재실행한다. 행을 수정·재작성해서 통과시키지 않는다.
+5. 새 generation-worker의 readiness와 replica 수를 확인한 뒤에만 Platform→chat traffic을
+   재개한다.
+
+이 절차는 일회성 rollout fence다. marker column, migration, committed output rewrite, 별도
+persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable 비종결 행이 없음을 증명한다.
+
 ## 순서 (일반 추가 배포)
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
