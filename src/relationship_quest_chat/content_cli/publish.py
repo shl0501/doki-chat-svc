@@ -54,7 +54,22 @@ class ImmutableContentChanged(ContentPublishError):
     """이미 발행된 revision의 내용이 달라졌다 — 전체를 롤백한다."""
 
 
-def publish(*, data_dir: Path, engine: sa.Engine) -> PublishReport:
+class ContentReleaseHeadConflict(ContentPublishError):
+    def __init__(self, *, expected_release_id: str, current_release_id: str | None) -> None:
+        self.expected_release_id = expected_release_id
+        self.current_release_id = current_release_id
+        super().__init__(
+            "content release head conflict: "
+            f"expected={expected_release_id!r}, current={current_release_id!r}"
+        )
+
+
+def publish(
+    *,
+    data_dir: Path,
+    engine: sa.Engine,
+    expected_release_id: str | None = None,
+) -> PublishReport:
     tree = load_data_tree(data_dir)
     validate_tree(tree)
     created = 0
@@ -82,6 +97,12 @@ def publish(*, data_dir: Path, engine: sa.Engine) -> PublishReport:
             .where(content_release_head.c.singleton == 1)
             .with_for_update()
         ).one_or_none()
+        current_release_id = head.release_id if head is not None else None
+        if expected_release_id is not None and current_release_id != expected_release_id:
+            raise ContentReleaseHeadConflict(
+                expected_release_id=expected_release_id,
+                current_release_id=current_release_id,
+            )
         for definition in tree.definitions:
             existing = conn.execute(
                 sa.select(
@@ -382,6 +403,7 @@ def verify(*, data_dir: Path, engine: sa.Engine) -> tuple[DriftFinding, ...]:
 
 __all__ = [
     "ContentPublishError",
+    "ContentReleaseHeadConflict",
     "DriftFinding",
     "ImmutableContentChanged",
     "PublishReport",
