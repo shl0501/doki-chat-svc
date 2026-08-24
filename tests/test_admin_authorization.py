@@ -260,7 +260,6 @@ def test_publication_records_reject_non_p0_release_ids(release_id: str) -> None:
         ("unknown_kind", "character-a", "missing_in_db"),
         ("quest", "authorization:Bearer_secret", "missing_in_db"),
         ("quest", "a" * 129, "missing_in_db"),
-        ("quest", "character-a", "undeclared_active_pointer"),
         ("quest", "character-a", "missing"),
     ),
 )
@@ -275,7 +274,12 @@ def test_verification_finding_rejects_values_outside_p0_vocabulary(
 
 @pytest.mark.parametrize(
     "reason",
-    ("hash_mismatch", "missing_in_db", "pointer_mismatch"),
+    (
+        "hash_mismatch",
+        "missing_in_db",
+        "pointer_mismatch",
+        "undeclared_active_pointer",
+    ),
 )
 def test_verification_finding_accepts_p0_reason_vocabulary(reason: str) -> None:
     finding = VerificationFinding(kind="chapter_asset", key="CHAPTER_A", reason=reason)
@@ -644,20 +648,34 @@ def test_idempotency_response_rejects_authorization_outside_operation_schema() -
         )
 
 
-def test_idempotency_response_accepts_approved_promotion_result_shape() -> None:
-    record = IdempotencyRecord(
+def _completed_idempotency(
+    operation: str,
+    response_body: dict[str, object],
+    *,
+    status_code: int = 200,
+) -> IdempotencyRecord:
+    return IdempotencyRecord(
         id="idem_a",
         actor_id="actor-a",
-        operation="PROMOTE_DRAFT",
+        operation=operation,
         idempotency_key="idem-a",
         request_hash="a" * 64,
         state="COMPLETED",
         created_at=datetime(2026, 8, 24, tzinfo=UTC),
-        status_code=200,
-        response_body={  # type: ignore[arg-type]
+        status_code=status_code,
+        response_body=response_body,  # type: ignore[arg-type]
+    )
+
+
+def test_idempotency_response_accepts_approved_promotion_result_shape() -> None:
+    record = _completed_idempotency(
+        "PROMOTE_DRAFT",
+        {
             "promotionId": "promotion_a",
             "state": "PUBLISHED",
             "environment": "production",
+            "sourceEnvironment": "staging",
+            "sourceReleaseId": f"release-{'a' * 32}",
             "artifactSha256": "b" * 64,
             "closureDigest": "c" * 64,
             "targetReleaseId": f"release-{'d' * 32}",
@@ -667,6 +685,100 @@ def test_idempotency_response_accepts_approved_promotion_result_shape() -> None:
 
     assert record.response_body is not None
     assert record.response_body["state"] == "PUBLISHED"
+
+
+@pytest.mark.parametrize(
+    ("operation", "response_body"),
+    (
+        (
+            "SUBMIT_DRAFT",
+            {
+                "draftId": "draft_a",
+                "draftVersion": 2,
+                "state": "SUBMITTED",
+                "artifactSha256": "a" * 64,
+                "closureDigest": "b" * 64,
+                "auditId": "audit_submit_a",
+            },
+        ),
+        (
+            "REVIEW_DRAFT",
+            {
+                "draftId": "draft_a",
+                "draftVersion": 2,
+                "state": "APPROVED",
+                "artifactSha256": "a" * 64,
+                "closureDigest": "b" * 64,
+                "reviewId": "review_a",
+                "decision": "APPROVED",
+                "auditId": "audit_review_a",
+            },
+        ),
+    ),
+)
+def test_idempotency_submit_and_review_results_accept_bounded_audit_id(
+    operation: str,
+    response_body: dict[str, object],
+) -> None:
+    record = _completed_idempotency(operation, response_body)
+
+    assert record.response_body is not None
+    assert record.response_body["auditId"] == response_body["auditId"]
+
+
+def test_idempotency_validate_result_accepts_actual_p0_closure_report() -> None:
+    closure = _p0_character_pack_closure()
+    record = _completed_idempotency(
+        "VALIDATE_DRAFT",
+        {
+            "draftId": "draft_a",
+            "draftVersion": 2,
+            "state": "VALIDATED",
+            "artifactSha256": "c" * 64,
+            "closureDigest": closure.closure_digest,
+            "closureReport": closure.as_dict(),
+        },
+    )
+
+    assert record.response_body is not None
+    assert record.response_body["closureReport"]["splitPromptBundleRevisions"] == (
+        "character-a-split-r1",
+    )
+
+
+def test_idempotency_validate_result_delegates_closure_shape_validation() -> None:
+    closure_report = _p0_character_pack_closure().as_dict()
+    closure_report["authorization"] = "Bearer_admin-secret"
+
+    with pytest.raises(ValueError, match="closure_report"):
+        _completed_idempotency(
+            "VALIDATE_DRAFT",
+            {
+                "draftId": "draft_a",
+                "draftVersion": 2,
+                "state": "VALIDATED",
+                "artifactSha256": "c" * 64,
+                "closureDigest": "b" * 64,
+                "closureReport": closure_report,
+            },
+        )
+
+
+def test_idempotency_create_result_does_not_accept_audit_id() -> None:
+    with pytest.raises(ValueError, match="CREATE_DRAFT"):
+        _completed_idempotency(
+            "CREATE_DRAFT",
+            {"draftId": "draft_a", "auditId": "audit_a"},
+            status_code=201,
+        )
+
+
+def test_idempotency_submit_result_rejects_unbounded_audit_id() -> None:
+    with pytest.raises(ValueError, match="bounded identifier"):
+        _completed_idempotency(
+            "SUBMIT_DRAFT",
+            {"draftId": "draft_a", "auditId": "a" * 129},
+        )
 
 
 def test_idempotency_error_accepts_code_specific_version_snapshot() -> None:

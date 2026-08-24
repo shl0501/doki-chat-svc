@@ -22,7 +22,14 @@ _VERIFICATION_KINDS = frozenset(
         "split_prompt_bundle",
     }
 )
-_VERIFICATION_REASONS = frozenset({"hash_mismatch", "missing_in_db", "pointer_mismatch"})
+_VERIFICATION_REASONS = frozenset(
+    {
+        "hash_mismatch",
+        "missing_in_db",
+        "pointer_mismatch",
+        "undeclared_active_pointer",
+    }
+)
 
 
 def _validate_release_id(release_id: str) -> None:

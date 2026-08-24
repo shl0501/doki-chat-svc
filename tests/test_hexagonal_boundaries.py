@@ -141,6 +141,8 @@ def test_public_app_does_not_import_admin_control_plane() -> None:
     forbidden_prefixes = (
         "relationship_quest_chat.application.admin",
         "relationship_quest_chat.ports.admin_control_plane",
+        "relationship_quest_chat.ports.content_artifact",
+        "relationship_quest_chat.ports.content_publication",
         "relationship_quest_chat.adapters.http.admin",
     )
     leaked = {

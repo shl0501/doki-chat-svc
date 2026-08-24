@@ -80,9 +80,9 @@ _DRAFT_RESULT_FIELDS = _DRAFT_FIELDS | {"state"}
 _IDEMPOTENCY_SCHEMAS: dict[str, frozenset[str]] = {
     "CREATE_DRAFT": _DRAFT_RESULT_FIELDS,
     "UPDATE_DRAFT": _DRAFT_RESULT_FIELDS,
-    "VALIDATE_DRAFT": _DRAFT_RESULT_FIELDS,
-    "SUBMIT_DRAFT": _DRAFT_RESULT_FIELDS,
-    "REVIEW_DRAFT": _DRAFT_RESULT_FIELDS | {"reviewId", "decision"},
+    "VALIDATE_DRAFT": _DRAFT_RESULT_FIELDS | {"closureReport"},
+    "SUBMIT_DRAFT": _DRAFT_RESULT_FIELDS | {"auditId"},
+    "REVIEW_DRAFT": _DRAFT_RESULT_FIELDS | {"reviewId", "decision", "auditId"},
     "CHANGE_ROLE": frozenset({"actorId", "role"}),
     "CHANGE_PRINCIPAL_STATUS": frozenset({"actorId", "status"}),
     "PROMOTE_DRAFT": frozenset(
@@ -90,6 +90,7 @@ _IDEMPOTENCY_SCHEMAS: dict[str, frozenset[str]] = {
             "promotionId",
             "state",
             "environment",
+            "sourceEnvironment",
             "sourceReleaseId",
             "targetReleaseId",
             "artifactSha256",
@@ -109,6 +110,7 @@ _ERROR_METADATA_SCHEMAS: dict[str, frozenset[str]] = {
 _IDENTIFIER_FIELDS = frozenset(
     {
         "actorId",
+        "auditId",
         "characterId",
         "contract",
         "draftId",
@@ -405,11 +407,13 @@ def _validate_idempotency_response(operation: str, values: Mapping[str, object])
     if "error" in values:
         _validate_error_response(values, operation=operation)
         return
-    _validate_flat_fields(
-        values,
-        allowed=allowed,
-        context=f"idempotency response for {operation}",
-    )
+    context = f"idempotency response for {operation}"
+    _exact_fields(values, allowed=allowed, context=context)
+    for field, value in values.items():
+        if operation == "VALIDATE_DRAFT" and field == "closureReport":
+            _validate_closure_report(_mapping(value, context="closure_report"))
+        else:
+            _validate_named_value(field, value)
 
 
 def freeze_safe_json_object(
