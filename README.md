@@ -131,7 +131,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 다섯 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0013`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0014`. 손 DDL 없음 |
 | 그다음 `publish && verify` | git `data/` → pointer. 왕다경 v3 포함 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
@@ -303,7 +303,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에
-옛 이미지의 `alembic upgrade head`가 붙어 head가 `0013_binary_chapter_outcome`에
+옛 이미지의 `alembic upgrade head`가 붙어 head가 `0014_assessment_lease_fencing`에
 닿지 않는다.
 
 ```bash

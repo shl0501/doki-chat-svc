@@ -204,14 +204,34 @@ persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable
 
 ## 애플리케이션 rollback
 
-이전의 검증된 image digest로 API를 먼저 되돌리고 안정화를 확인한다. 그 다음 현재
-assessment-worker 전부에 SIGTERM을 보내 새 claim을 멈추고 in-flight batch를 drain한 뒤, 모두
-종료해 현재 버전 replica/process가 0인 것을 확인하고서만 이전 digest의 assessment-worker를
-시작한다. rollback 방향도 구/신 assessment-worker를 겹쳐 실행하지 않는다. **혼합 버전은
-fencing되지 않으며**, 이전 버전으로 돌아가면 assessment 처리는 다시 unfenced 동작이다. 그 다음
-generation-worker를 기존과 같이 drain하며 되돌린다. 최종적으로 다섯 역할 모두 같은 digest로
-맞춘다. migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는
-구 image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
+rollback을 시작하기 전에 Platform→chat traffic을 완전히 멈추고, 절차가 끝날 때까지 새 message와
+finalize 요청이 들어오지 않음을 확인한다. **generated-output safety 첫 릴리스부터는 pre-safety
+API 또는 generation-worker digest로 traffic을 절대 재개하지 않는다.** 목표 digest가 generation
+worker의 full-output gate와 API finalization의 user-final/character-final gate를 모두 포함한
+`safety-capable` digest라는 빌드·테스트 증거를 배포 기록에서 확인한다. 그런 이전 digest가 없으면
+rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 roll-forward하거나 traffic을
+멈춘 채 incident 대응을 계속한다.
+
+traffic이 멈춘 상태에서 다음 순서를 지킨다.
+
+1. 현재 digest의 assessment-worker와 generation-worker 모두에 새 claim 중지를 요청하고 in-flight
+   작업을 drain한다. 두 worker 종류 모두 현재 digest replica/process가 0인지 확인하고, 아직
+   시작하지 않은 목표 digest의 두 worker 종류도 0인지 확인한다. 구/신 worker를 겹쳐 실행하지
+   않는다.
+2. 두 digest의 generation-worker가 모두 0인 상태에서
+   `scripts/check_generation_rollout_fence.py`를 목표 safety-capable image와 같은 revision으로
+   실행한다. 비종결 generation job이 0이라는 exit 0 증거가 없으면 어떤 worker도 전환하거나
+   traffic을 재개하지 않는다. 행을 수정·재작성해서 fence를 통과시키지 않는다.
+3. 목표 digest의 API를 traffic이 차단된 상태로 올리고 `--check`/`/ready`를 확인한다. 이어서 목표
+   digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
+   generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
+   수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
+4. migrate/content/API/assessment/generation 다섯 역할이 같은 검증된 safety-capable digest이고,
+   구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
+   재개한다.
+
+migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는 구
+image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
 window가 끝난 별도 release에서만 한다.
 
 `0013` 이전(`0012`) backup은 **그 시점 image와 content tree로만** 복원한다. 옛 3값
