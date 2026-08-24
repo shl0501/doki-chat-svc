@@ -23,10 +23,6 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
-    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
@@ -53,6 +49,11 @@ _SPOKEN_REGISTER_TERMS = (
 )
 
 _POC_NAME = "차성우"
+
+
+def _served_writer_versions(chapter_id: str) -> tuple[str, str]:
+    bundle = chapter_content("han-seoyun", chapter_id).prompt_bundle
+    return bundle.dialogue.prompt_version, bundle.final_dialogue.prompt_version
 
 
 def _r5() -> PersonaSpecV5:
@@ -153,7 +154,7 @@ def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change(
     assert compiled.messages[0].content == render_field(
         compiler.frame.writer.author_frame, character_name=_r5().display_name
     )
-    assert compiled.prompt_version == "first-date-dialogue-writer-r5-v2"
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[0]
 
 
 def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -> None:
@@ -163,7 +164,7 @@ def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -
     assert compiled.messages[0].content == render_field(
         compiler.frame.writer.author_frame, character_name=_r5().display_name
     )
-    assert compiled.prompt_version == "first-date-final-dialogue-writer-r5-v2"
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[1]
 
 
 def test_explicit_v1_register_matches_default() -> None:
@@ -192,7 +193,7 @@ def test_v2_register_dialogue_renders_spoken_register_norm_and_mints_v2_version(
 
     for term in _SPOKEN_REGISTER_TERMS:
         assert term in wire, term
-    assert compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[0]
     assert "PARTNER_NAME" not in wire
 
 
@@ -204,7 +205,7 @@ def test_v2_register_final_renders_spoken_register_norm_and_mints_v2_version() -
 
     for term in _SPOKEN_REGISTER_TERMS:
         assert term in wire, term
-    assert compiled.prompt_version == R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[1]
     assert "PARTNER_NAME" not in wire
 
 
@@ -224,7 +225,7 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_dialogue(
     assert _POC_NAME in wire
     assert "호명" in wire
     assert "강제" in wire
-    assert compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[0]
 
 
 def test_v2_register_with_user_display_name_renders_partner_name_block_final() -> None:
@@ -237,7 +238,7 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_final() -
     assert _POC_NAME in wire
     assert "호명" in wire
     assert "강제" in wire
-    assert compiled.prompt_version == R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2
+    assert compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[1]
 
 
 def test_v2_register_without_name_renders_no_partner_name_block() -> None:
@@ -280,10 +281,10 @@ def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -
     default_wire = _wire(default_compiled.messages)
     v2_wire = _wire(v2_compiled.messages)
 
-    assert default_compiled.prompt_version == "first-date-dialogue-writer-r5-v2"
+    assert default_compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[0]
     assert "SPOKEN_REGISTER_NORM" not in default_wire
 
-    assert v2_compiled.prompt_version == R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2
+    assert v2_compiled.prompt_version == _served_writer_versions("FIRST_DATE_MUSICAL")[0]
     assert "SPOKEN_REGISTER_NORM" in v2_wire
     assert default_compiled.prompt_hash != v2_compiled.prompt_hash
 
@@ -298,35 +299,27 @@ def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -
         "contract_factory",
         "profile_revision",
         "meeting_context",
-        "expected_dialogue_v2",
-        "expected_final_v2",
     ),
     (
         (
             first_meeting_contract,
             "han-seoyun-first-meeting-r1",
             MeetingContext.ARRANGED_INTRODUCTION,
-            "first-meeting-dialogue-writer-r5-v3",
-            "first-meeting-final-dialogue-writer-r5-v3",
         ),
         (
             first_date_contract,
             "han-seoyun-first-date-r1",
             None,
-            R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-            R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
         ),
         (
             some_date_contract,
             "han-seoyun-some-date-r1",
             None,
-            R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
-            R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
         ),
     ),
 )
 def test_each_chapter_mints_its_own_v2_writer_versions(
-    contract_factory, profile_revision, meeting_context, expected_dialogue_v2, expected_final_v2
+    contract_factory, profile_revision, meeting_context
 ) -> None:
     chapter_id = {
         first_meeting_contract: "FIRST_MEETING_CAFE",
@@ -370,8 +363,9 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
         **common,
     )
 
-    assert dialogue.prompt_version == expected_dialogue_v2
-    assert final.prompt_version == expected_final_v2
+    expected_dialogue, expected_final = _served_writer_versions(chapter_id)
+    assert dialogue.prompt_version == expected_dialogue
+    assert final.prompt_version == expected_final
     for term in _SPOKEN_REGISTER_TERMS:
         assert term in _wire(dialogue.messages)
         assert term in _wire(final.messages)

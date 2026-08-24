@@ -34,6 +34,10 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
 
@@ -570,10 +574,20 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     dialogue_wire = "\n".join(_message_texts(dialogue_request))
     assert "차성우" in dialogue_wire
     assert "호명" in dialogue_wire
-    assert dict(dialogue_request.metadata)["promptVersion"].endswith("-r5-v3")
+    source = FileContentSource(REPO / "data")
+    content = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+    )
+    assert (
+        dict(dialogue_request.metadata)["promptVersion"]
+        == content.prompt_bundle.dialogue.prompt_version
+    )
 
     final_request = clients.final.requests[0]
     final_wire = "\n".join(_message_texts(final_request))
     assert "차성우" in final_wire
     assert "호명" in final_wire
-    assert dict(final_request.metadata)["promptVersion"].endswith("-r5-v3")
+    assert (
+        dict(final_request.metadata)["promptVersion"]
+        == content.prompt_bundle.final_dialogue.prompt_version
+    )

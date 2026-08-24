@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
@@ -22,6 +23,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -73,6 +78,20 @@ PROFILE_REVISIONS = {
     "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r1",
     "SOME_DATE_YAJANG": "han-seoyun-some-date-r1",
 }
+
+
+def _published_prompt_version(chapter_id: str, kind: SplitPromptKind) -> str:
+    source = FileContentSource(PROJECT_ROOT / "data")
+    content = resolve_quest_chapter(
+        source,
+        quest_for_character(source, "han-seoyun"),
+        chapter_id,
+    )
+    return {
+        SplitPromptKind.DIALOGUE: content.prompt_bundle.dialogue.prompt_version,
+        SplitPromptKind.ASSESSOR: content.prompt_bundle.assessment.prompt_version,
+        SplitPromptKind.FINAL_DIALOGUE: content.prompt_bundle.final_dialogue.prompt_version,
+    }[kind]
 
 
 class _ProfileDriftCompiler(SplitPromptCompiler):
@@ -339,11 +358,9 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         "- FLIRTATIOUS_TENSION: UP, 축은 ATTRACTION만 허용, 최대 MEDIUM. "
         "금지 축: FAMILIARITY|TRUST|COMFORT."
     ) in assessor_text
-    assert assessor_definition.prompt_version == {
-        "FIRST_MEETING_CAFE": "first-meeting-turn-assessor-r5-v3",
-        "FIRST_DATE_MUSICAL": "first-date-turn-assessor-r5-v3",
-        "SOME_DATE_YAJANG": "some-date-turn-assessor-r5-v3",
-    }[chapter_id]
+    assert assessor_definition.prompt_version == _published_prompt_version(
+        chapter_id, SplitPromptKind.ASSESSOR
+    )
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)
@@ -417,8 +434,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
     for kind, definition in writer_definitions.items():
         text = "\n".join(part.get("content", "") for part in definition.prompt)
         assert "SPOKEN_REGISTER_NORM" in text, kind
-        # Published first-meeting writer is r5-v3; ch2/ch3 stay r5-v2.
-        assert definition.prompt_version.endswith(("-r5-v2", "-r5-v3")), kind
+        assert definition.prompt_version == _published_prompt_version(chapter_id, kind), kind
 
     client = FakeLangfusePromptClient()
     gateway = LangfuseModularPromptGateway(client)

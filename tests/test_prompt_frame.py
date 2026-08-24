@@ -31,6 +31,14 @@ def test_parses_the_authored_v1_frame() -> None:
     assert frame.user_final_message.default_activity_display_name == "뮤지컬"
 
 
+def test_v7_frame_uses_a_character_neutral_activity_fallback() -> None:
+    revision = "split-frame-r5-v7"
+    payload = json.loads((DATA / f"{revision}.json").read_text(encoding="utf-8"))
+    frame = parse_prompt_frame(revision, payload, "digest")
+
+    assert frame.user_final_message.default_activity_display_name == "둘이 시간을 보낼 만한 곳"
+
+
 def test_file_name_must_match_revision() -> None:
     with pytest.raises(PromptFrameError, match="promptFrameRevision"):
         parse_prompt_frame("other", _payload(), "digest")

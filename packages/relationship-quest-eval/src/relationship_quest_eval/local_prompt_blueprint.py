@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
+    resolve_quest,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -226,6 +227,7 @@ def build_missing_local_prompt_blueprints(
     some_date_assessor_prompt_version: str = SOME_DATE_ASSESSOR_PROMPT_VERSION,
     vocabulary: str = "v2",
     writer_register: str = "v2",
+    quest_revision: str | None = None,
 ) -> tuple[LocalChatPromptBlueprint, ...]:
     """Build Task-1 template preimages without importing a Langfuse SDK client.
 
@@ -240,7 +242,11 @@ def build_missing_local_prompt_blueprints(
         project_root / "data" / "relationship_profiles"
     )
     source = FileContentSource(project_root / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = (
+        resolve_quest(source, quest_revision)
+        if quest_revision is not None
+        else quest_for_character(source, "han-seoyun")
+    )
 
     def _compiler_for(chapter_id: str) -> LegacySplitPromptCompiler:
         content = resolve_quest_chapter(source, quest, chapter_id)
@@ -275,6 +281,7 @@ def build_missing_local_prompt_blueprints(
             persona=baseline_persona,
             relationship_profile=None,
             prior_archives=(),
+            required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
         )
     )
 
@@ -289,6 +296,7 @@ def build_missing_local_prompt_blueprints(
                 persona=candidate_persona,
                 relationship_profile=profiles.resolve(_PROFILE_REVISIONS[chapter_id]),
                 prior_archives=_synthetic_prior_archives(chapter_id),
+                required_predecessors=quest.predecessors(chapter_id),
             )
         )
     return tuple(blueprints)
@@ -303,6 +311,7 @@ def _build_chapter_blueprints(
     persona: object,
     relationship_profile: object | None,
     prior_archives: tuple[ChapterDialogueArchive, ...],
+    required_predecessors: tuple[str, ...],
 ) -> tuple[LocalChatPromptBlueprint, ...]:
     assets = load_chapter_assets(
         chapter_id,
@@ -337,9 +346,6 @@ def _build_chapter_blueprints(
         response_context=_RESPONSE_CONTEXT,
         **common,
     )
-    required_predecessors = quest_for_character(
-        FileContentSource(project_root / "data"), "han-seoyun"
-    ).predecessors(chapter_id)
     compiled_by_kind = {
         SplitPromptKind.DIALOGUE: compiler.compile_dialogue(
             persona=persona,  # type: ignore[arg-type]
