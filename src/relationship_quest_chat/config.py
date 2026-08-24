@@ -48,6 +48,19 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
+def _socket_port(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = _optional(env, name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be an integer") from error
+    if not 1 <= value <= 65_535:
+        raise SettingsError(f"{name} must be between 1 and 65535")
+    return value
+
+
 def _tts_dispatch_mode(env: Mapping[str, str]) -> TtsDispatchMode:
     raw = _optional(env, "RQC_TTS_DISPATCH_MODE")
     if raw is None:
@@ -134,7 +147,7 @@ class RuntimeSettings:
             deploy_environment=_optional(env, "RQC_DEPLOY_ENV"),
             admin_bootstrap_owner_id=_optional(env, "RQC_ADMIN_BOOTSTRAP_OWNER_ID"),
             admin_api_host=_string(env, "RQC_ADMIN_API_HOST", "0.0.0.0") or "0.0.0.0",
-            admin_api_port=_positive_int(env, "RQC_ADMIN_API_PORT", 8081),
+            admin_api_port=_socket_port(env, "RQC_ADMIN_API_PORT", 8081),
             auth_mode=_optional(env, "RQC_AUTH_MODE"),
             internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
             # Content currently selects Gemini by default but OpenAI remains a supported

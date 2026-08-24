@@ -100,6 +100,33 @@ def test_admin_parses_bootstrap_owner_host_and_port(admin_env: dict[str, str]) -
     assert settings.admin_api_port == 9091
 
 
+@pytest.mark.parametrize(
+    ("raw_port", "message"),
+    [
+        ("0", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("65536", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("-1", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("not-a-port", "RQC_ADMIN_API_PORT must be an integer"),
+    ],
+)
+def test_admin_api_port_rejects_invalid_socket_values(
+    admin_env: dict[str, str], raw_port: str, message: str
+) -> None:
+    admin_env["RQC_ADMIN_API_PORT"] = raw_port
+
+    with pytest.raises(SettingsError, match=f"^{message}$"):
+        RuntimeSettings.from_env(admin_env)
+
+
+@pytest.mark.parametrize("raw_port", ["1", "65535"])
+def test_admin_api_port_accepts_inclusive_socket_bounds(
+    admin_env: dict[str, str], raw_port: str
+) -> None:
+    admin_env["RQC_ADMIN_API_PORT"] = raw_port
+
+    assert RuntimeSettings.from_env(admin_env).admin_api_port == int(raw_port)
+
+
 def test_admin_engine_uses_its_dedicated_dsn_and_connection_policy(
     monkeypatch: pytest.MonkeyPatch, admin_env: dict[str, str]
 ) -> None:

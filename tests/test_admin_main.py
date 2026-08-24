@@ -424,6 +424,61 @@ def test_admin_dependency_failure_is_bounded_and_disposes_built_engines(
     assert content_engine.dispose_count == 1
 
 
+@pytest.mark.parametrize(
+    ("raw_port", "message"),
+    [
+        ("0", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("65536", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("-1", "RQC_ADMIN_API_PORT must be between 1 and 65535"),
+        ("not-a-port", "RQC_ADMIN_API_PORT must be an integer"),
+    ],
+)
+def test_invalid_admin_api_port_fails_before_startup_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw_port: str,
+    message: str,
+) -> None:
+    environment = {
+        "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:secret@db/admin",
+        "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://content:secret@db/content",
+        "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
+        "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
+        "RQC_CONTENT_ARTIFACT_ROOT": "/srv/relationship-quest/artifacts",
+        "RQC_DEPLOY_ENV": "canary",
+        "RQC_ADMIN_BOOTSTRAP_OWNER_ID": "owner-1",
+        "RQC_ADMIN_API_PORT": raw_port,
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    mutations: list[str] = []
+
+    def unexpected_mutation(name: str) -> None:
+        mutations.append(name)
+        raise AssertionError(f"invalid config reached {name}")
+
+    monkeypatch.setattr(
+        admin_main,
+        "build_postgres_engine",
+        lambda *_args, **_kwargs: unexpected_mutation("engine creation"),
+    )
+    monkeypatch.setattr(
+        admin_main,
+        "bootstrap_admin",
+        lambda *_args, **_kwargs: unexpected_mutation("bootstrap"),
+    )
+    monkeypatch.setattr(
+        admin_main.uvicorn,
+        "run",
+        lambda *_args, **_kwargs: unexpected_mutation("uvicorn"),
+    )
+
+    assert admin_main.main([]) == admin_main.EXIT_MISCONFIGURED
+    assert mutations == []
+    assert capsys.readouterr().err == f"{message}\n"
+
+
 def test_console_script_targets_lazy_admin_main() -> None:
     project = tomllib.loads(Path("pyproject.toml").read_text())
 
