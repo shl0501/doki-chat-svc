@@ -43,11 +43,11 @@ class FakeAdminRepository:
         return FakeAdminTransaction(self)
 
     @contextmanager
-    def publication_lock(self, promotion_id: str) -> Iterator[None]:
+    def publication_session(self, promotion_id: str) -> Iterator[FakePublicationSession]:
         with self._publication_locks_guard:
             lock = self._publication_locks.setdefault(promotion_id, Lock())
         with lock:
-            yield
+            yield FakePublicationSession(self)
 
     def audit_count(self, action: str) -> int:
         return sum(event.action == action for event in self.audit_events)
@@ -311,6 +311,22 @@ class FakeAdminTransaction:
     def append_audit(self, event: AuditEvent) -> None:
         self._maybe_fail("append_audit")
         self._audit_events.append(event)
+
+    def promotion_publication_started(self, promotion_id: str) -> bool:
+        return any(
+            event.action == "PROMOTION_PUBLICATION_STARTED"
+            and event.target_type == "PROMOTION"
+            and event.target_id == promotion_id
+            for event in self._audit_events
+        )
+
+
+class FakePublicationSession:
+    def __init__(self, repository: FakeAdminRepository) -> None:
+        self._repository = repository
+
+    def begin(self) -> AbstractContextManager[FakeAdminTransaction]:
+        return FakeAdminTransaction(self._repository)
 
 
 def completed_role_binding(

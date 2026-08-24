@@ -5,13 +5,14 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
 import pytest
 
 from relationship_quest_chat.application.admin.errors import (
     AdminConflict,
+    AdminDependencyUnavailable,
     AdminForbidden,
     AdminInputInvalid,
 )
@@ -23,6 +24,7 @@ from relationship_quest_chat.application.admin.promotions import (
 from relationship_quest_chat.domain.admin_control_plane import (
     ActorContext,
     AdminRole,
+    AuditEvent,
     DraftRecord,
     DraftState,
     IdempotencyRecord,
@@ -204,6 +206,16 @@ class FakePublicationGateway:
         self._assert_no_admin_transaction()
         self.reconcile_calls.append((loaded_tree, expected_release_id))
         return self.reconciled
+
+
+class CommitThenRaisePublicationGateway(FakePublicationGateway):
+    def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult:
+        assert self.validator.active
+        self._assert_no_admin_transaction()
+        self.publish_calls.append((data_dir, expected_release_id))
+        self.current_head_value = self.release_id
+        self.reconciled = ReconciledRelease(release_id=self.release_id, is_current=True)
+        raise RuntimeError("publisher response lost after commit")
 
 
 class BlockingSuccessGateway:
@@ -424,6 +436,28 @@ def seed_pending(
         )
     )
     return pending
+
+
+def seed_publication_started(
+    repository: FakeAdminRepository,
+    promotion: PromotionRecord,
+) -> None:
+    repository.audit_events.append(
+        AuditEvent(
+            id="audit-publication-started-a",
+            actor_id=promotion.actor_id,
+            action="PROMOTION_PUBLICATION_STARTED",
+            target_type="PROMOTION",
+            target_id=promotion.id,
+            request_id=PROMOTER.request_id,
+            idempotency_key=PROMOTER.idempotency_key,
+            metadata={
+                "promotionId": promotion.id,
+                "expectedReleaseId": promotion.expected_release_id,
+            },
+            created_at=NOW,
+        )
+    )
 
 
 def test_missing_environment_role_is_rejected_before_intent() -> None:
@@ -713,7 +747,8 @@ def test_recovery_gateway_material_calls_have_no_admin_transaction(
     expected_publish_calls: int,
 ) -> None:
     repository = repository_with_approval()
-    seed_pending(repository)
+    pending = seed_pending(repository)
+    seed_publication_started(repository, pending)
     validator = FakeArtifactValidator()
     gateway = FakePublicationGateway(
         validator,
@@ -828,6 +863,7 @@ def test_pending_reconciliation_never_blindly_republishes(
 ) -> None:
     repository = repository_with_approval()
     pending = seed_pending(repository)
+    seed_publication_started(repository, pending)
     validator = FakeArtifactValidator()
     gateway = FakePublicationGateway(
         validator,
@@ -877,7 +913,8 @@ def test_exact_current_recovery_that_advances_during_verify_is_superseded(
     findings: tuple[VerificationFinding, ...],
 ) -> None:
     repository = repository_with_approval()
-    seed_pending(repository)
+    pending = seed_pending(repository)
+    seed_publication_started(repository, pending)
     validator = FakeArtifactValidator()
     gateway = FakePublicationGateway(
         validator,
@@ -998,6 +1035,140 @@ def test_fresh_head_conflict_never_claims_an_unrelated_exact_successor() -> None
     assert repository.audit_count("PROMOTION_PUBLISHED") == 0
 
 
+def test_bare_pending_publishes_and_conflicts_instead_of_claiming_exact_successor() -> None:
+    repository = repository_with_approval()
+    seed_pending(repository)
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        current_head=RELEASE_NEW,
+        reconciled=ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+        publish_error=PublicationHeadConflict(
+            expected_release_id=RELEASE_OLD,
+            current_release_id=RELEASE_NEW,
+        ),
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert gateway.publish_calls == [(Path("/tmp/task6/materialized/data"), RELEASE_OLD)]
+    assert gateway.reconcile_calls == []
+    assert repository.audit_count("PROMOTION_PUBLICATION_STARTED") == 1
+    assert repository.audit_count("PROMOTION_PUBLISHED") == 0
+
+
+def test_waiting_creator_cannot_make_bare_pending_look_like_started_recovery() -> None:
+    repository = repository_with_approval()
+    creator_waiting = Event()
+    allow_creator = Event()
+    calls_lock = Lock()
+    session_calls = 0
+    publication_session = repository.publication_session
+
+    @contextmanager
+    def pause_first_session(promotion_id: str) -> Iterator[object]:
+        nonlocal session_calls
+        with calls_lock:
+            session_calls += 1
+            is_creator = session_calls == 1
+        if is_creator:
+            creator_waiting.set()
+            assert allow_creator.wait(timeout=5)
+        with publication_session(promotion_id) as session:
+            yield session
+
+    repository.publication_session = pause_first_session  # type: ignore[method-assign]
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        current_head=RELEASE_NEW,
+        reconciled=ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+        publish_error=PublicationHeadConflict(
+            expected_release_id=RELEASE_OLD,
+            current_release_id=RELEASE_NEW,
+        ),
+    )
+    primary = PromotionService(
+        repository,
+        validator,
+        gateway,
+        environment="canary",
+        clock=lambda: NOW,
+        id_factory=SequentialIds(),
+    )
+    secondary = PromotionService(
+        repository,
+        validator,
+        gateway,
+        environment="canary",
+        clock=lambda: NOW,
+        id_factory=SequentialIds(),
+    )
+    results: dict[str, PromotionRecord] = {}
+    errors: dict[str, BaseException] = {}
+    completed = {"primary": Event(), "secondary": Event()}
+    primary_thread = threaded_promotion(
+        name="primary",
+        service=primary,
+        results=results,
+        errors=errors,
+        completed=completed,
+    )
+    secondary_thread = threaded_promotion(
+        name="secondary",
+        service=secondary,
+        results=results,
+        errors=errors,
+        completed=completed,
+    )
+
+    try:
+        primary_thread.start()
+        assert creator_waiting.wait(timeout=5)
+        secondary_thread.start()
+        assert completed["secondary"].wait(timeout=5)
+        allow_creator.set()
+    finally:
+        allow_creator.set()
+        primary_thread.join(timeout=5)
+        secondary_thread.join(timeout=5)
+
+    assert results == {}
+    assert set(errors) == {"primary", "secondary"}
+    assert all(isinstance(error, AdminConflict) for error in errors.values())
+    assert gateway.publish_calls == [(Path("/tmp/task6/materialized/data"), RELEASE_OLD)]
+    assert gateway.reconcile_calls == []
+    assert repository.audit_count("PROMOTION_PUBLICATION_STARTED") == 1
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+def test_commit_then_raise_stays_pending_and_reconciles_without_republish() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator()
+    gateway = CommitThenRaisePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminDependencyUnavailable):
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert only_promotion(repository).state is PromotionState.PENDING
+    key = (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+    assert repository.idempotency_records[key].state == "IN_PROGRESS"
+    assert repository.audit_count("PROMOTION_PUBLICATION_STARTED") == 1
+    assert repository.audit_count("PROMOTION_FAILED") == 0
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.PUBLISHED
+    assert result.target_release_id == RELEASE_NEW
+    assert gateway.publish_calls == [(Path("/tmp/task6/materialized/data"), RELEASE_OLD)]
+    assert gateway.reconcile_calls == [(validator.loaded_tree, RELEASE_OLD)]
+    assert repository.audit_count("PROMOTION_PUBLICATION_STARTED") == 1
+
+
 def test_matching_publish_workers_serialize_to_one_external_publish() -> None:
     repository = repository_with_approval()
     gateway = BlockingSuccessGateway(repository)
@@ -1043,7 +1214,7 @@ def test_matching_publish_workers_serialize_to_one_external_publish() -> None:
         primary_thread.start()
         assert gateway.publish_entered.wait(timeout=5)
         secondary_thread.start()
-        assert secondary_ready.wait(timeout=5)
+        assert not secondary_ready.wait(timeout=0.1)
         assert not gateway.second_publish_entered.wait(timeout=0.1)
         assert not completed["secondary"].is_set()
         gateway.allow_publish.set()
@@ -1066,17 +1237,20 @@ def test_matching_publish_workers_serialize_to_one_external_publish() -> None:
     assert repository.transaction_depth == 0
 
 
-def test_fake_publication_lock_releases_after_exception() -> None:
+def test_fake_publication_session_reuses_short_transactions_and_releases_after_exception() -> None:
     repository = FakeAdminRepository()
 
     with pytest.raises(RuntimeError, match="boom"):
-        with repository.publication_lock("promotion-a"):
+        with repository.publication_session("promotion-a") as publication:
+            with publication.begin():
+                assert repository.transaction_depth == 1
+            assert repository.transaction_depth == 0
             raise RuntimeError("boom")
 
     acquired = Event()
 
     def acquire_again() -> None:
-        with repository.publication_lock("promotion-a"):
+        with repository.publication_session("promotion-a"):
             acquired.set()
 
     worker = Thread(target=acquire_again)
@@ -1090,15 +1264,21 @@ def test_fake_publication_lock_releases_after_exception() -> None:
 def test_recovering_caller_waits_for_fenced_primary_before_terminal_replay() -> None:
     repository = repository_with_approval()
     gateway = BlockingSuccessGateway(repository)
+    session_attempted = Event()
     secondary_ready = Event()
-    allow_secondary_fence = Event()
 
-    def pause_secondary_after_claim() -> None:
-        secondary_ready.set()
-        assert allow_secondary_fence.wait(timeout=5)
+    publication_session = repository.publication_session
+
+    @contextmanager
+    def signaling_publication_session(promotion_id: str) -> Iterator[object]:
+        session_attempted.set()
+        with publication_session(promotion_id) as session:
+            yield session
+
+    repository.publication_session = signaling_publication_session  # type: ignore[method-assign]
 
     primary_validator = FakeArtifactValidator()
-    secondary_validator = FakeArtifactValidator(on_enter=pause_secondary_after_claim)
+    secondary_validator = FakeArtifactValidator(on_enter=secondary_ready.set)
     primary = PromotionService(
         repository,
         primary_validator,
@@ -1136,15 +1316,15 @@ def test_recovering_caller_waits_for_fenced_primary_before_terminal_replay() -> 
     try:
         primary_thread.start()
         assert gateway.publish_entered.wait(timeout=5)
+        session_attempted.clear()
         secondary_thread.start()
-        assert secondary_ready.wait(timeout=5)
+        assert session_attempted.wait(timeout=5)
+        assert not secondary_ready.wait(timeout=0.1)
         revoke(repository, PROMOTER.actor_id, AdminRole.PROMOTER)
-        allow_secondary_fence.set()
         assert not completed["secondary"].wait(timeout=0.1)
         assert only_promotion(repository).state is PromotionState.PENDING
         gateway.allow_publish.set()
     finally:
-        allow_secondary_fence.set()
         gateway.allow_publish.set()
         primary_thread.join(timeout=5)
         secondary_thread.join(timeout=5)

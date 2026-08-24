@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection, RowMapping
+from sqlalchemy.pool import NullPool
 
 from relationship_quest_chat.adapters.storage.postgres import admin_schema as schema
 from relationship_quest_chat.domain.admin_control_plane import (
@@ -149,6 +150,11 @@ def _audit(row: RowMapping) -> AuditEvent:
 class PostgresAdminRepository:
     def __init__(self, engine: sa.Engine) -> None:
         self._engine = engine
+        self._publication_engine = sa.create_engine(
+            engine.url,
+            future=True,
+            poolclass=NullPool,
+        )
 
     @contextmanager
     def begin(self) -> Iterator[PostgresAdminTransaction]:
@@ -156,34 +162,61 @@ class PostgresAdminRepository:
             yield PostgresAdminTransaction(connection)
 
     @contextmanager
-    def publication_lock(self, promotion_id: str) -> Iterator[None]:
+    def publication_session(self, promotion_id: str) -> Iterator[PostgresPublicationSession]:
         lock_key = int.from_bytes(
             hashlib.sha256(f"admin-promotion:{promotion_id}".encode()).digest()[:8],
             byteorder="big",
             signed=True,
         )
-        connection = self._engine.connect()
-        locked = False
+        connection = self._publication_engine.connect()
+        acquired = False
+        cleanup_failed = False
         try:
             connection.execute(
                 sa.text("SELECT pg_advisory_lock(:lock_key)"),
                 {"lock_key": lock_key},
             ).scalar_one()
-            connection.commit()
-            locked = True
-            yield
+            acquired = True
+            try:
+                connection.commit()
+            except BaseException:
+                cleanup_failed = True
+                raise
+            yield PostgresPublicationSession(connection)
         finally:
             try:
-                if connection.in_transaction():
-                    connection.rollback()
-                if locked:
-                    connection.execute(
-                        sa.text("SELECT pg_advisory_unlock(:lock_key)"),
-                        {"lock_key": lock_key},
-                    ).scalar_one()
-                    connection.commit()
+                try:
+                    if connection.in_transaction():
+                        connection.rollback()
+                except BaseException:
+                    cleanup_failed = True
+                if acquired:
+                    try:
+                        unlocked = connection.execute(
+                            sa.text("SELECT pg_advisory_unlock(:lock_key)"),
+                            {"lock_key": lock_key},
+                        ).scalar_one()
+                        if unlocked is not True:
+                            cleanup_failed = True
+                        connection.commit()
+                    except BaseException:
+                        cleanup_failed = True
             finally:
-                connection.close()
+                try:
+                    if cleanup_failed:
+                        connection.invalidate()
+                finally:
+                    connection.close()
+
+
+class PostgresPublicationSession:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    @contextmanager
+    def begin(self) -> Iterator[PostgresAdminTransaction]:
+        with self._connection.begin():
+            yield PostgresAdminTransaction(self._connection)
 
 
 class PostgresAdminTransaction:
@@ -640,6 +673,21 @@ class PostgresAdminTransaction:
                 metadata=_json_value(event.metadata),
                 created_at=event.created_at,
             )
+        )
+
+    def promotion_publication_started(self, promotion_id: str) -> bool:
+        return (
+            self._connection.execute(
+                sa.select(sa.literal(True))
+                .select_from(schema.audit_events)
+                .where(
+                    schema.audit_events.c.action == "PROMOTION_PUBLICATION_STARTED",
+                    schema.audit_events.c.target_type == "PROMOTION",
+                    schema.audit_events.c.target_id == promotion_id,
+                )
+                .limit(1)
+            ).scalar_one_or_none()
+            is True
         )
 
 

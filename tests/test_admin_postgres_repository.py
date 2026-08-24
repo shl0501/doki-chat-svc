@@ -330,7 +330,7 @@ def test_repository_round_trips_principal_roles_and_status(pg_admin_clean: sa.En
         assert tx.count_active_owners() == 0
 
 
-def test_publication_lock_serializes_connections_and_releases_on_exit_and_exception(
+def test_publication_session_serializes_connections_and_releases_on_exit_and_exception(
     pg_admin_clean: sa.Engine,
 ) -> None:
     repository = PostgresAdminRepository(pg_admin_clean)
@@ -339,12 +339,14 @@ def test_publication_lock_serializes_connections_and_releases_on_exit_and_except
     second_acquired = Event()
 
     def hold_first() -> None:
-        with repository.publication_lock("promotion-lock-a"):
+        with repository.publication_session("promotion-lock-a") as publication:
+            with publication.begin() as tx:
+                assert tx.count_principals() == 0
             first_acquired.set()
             assert release_first.wait(timeout=5)
 
     def acquire_second() -> None:
-        with repository.publication_lock("promotion-lock-a"):
+        with repository.publication_session("promotion-lock-a"):
             second_acquired.set()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -359,9 +361,173 @@ def test_publication_lock_serializes_connections_and_releases_on_exit_and_except
     assert second_acquired.is_set()
 
     with pytest.raises(RuntimeError, match="boom"):
-        with repository.publication_lock("promotion-lock-a"):
+        with repository.publication_session("promotion-lock-a"):
             raise RuntimeError("boom")
-    with repository.publication_lock("promotion-lock-a"):
+    with repository.publication_session("promotion-lock-a"):
+        pass
+
+
+def test_publication_session_does_not_exhaust_a_single_connection_general_pool(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    engine = sa.create_engine(
+        pg_admin_clean.url,
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=0.2,
+    )
+    repository = PostgresAdminRepository(engine)
+    owner_acquired = Event()
+    release_owner = Event()
+    contender_acquired = Event()
+
+    def owner() -> None:
+        with repository.publication_session("promotion-pool-a") as publication:
+            with publication.begin() as tx:
+                assert tx.count_principals() == 0
+            owner_acquired.set()
+            assert release_owner.wait(timeout=5)
+
+    def contender() -> None:
+        with repository.publication_session("promotion-pool-a"):
+            contender_acquired.set()
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            owner_future = pool.submit(owner)
+            assert owner_acquired.wait(timeout=5)
+            contender_future = pool.submit(contender)
+            assert not contender_acquired.wait(timeout=0.1)
+            release_owner.set()
+            owner_future.result(timeout=5)
+            contender_future.result(timeout=5)
+        assert contender_acquired.is_set()
+    finally:
+        release_owner.set()
+        engine.dispose()
+
+
+class _PublicationResultStub:
+    def __init__(self, value: bool = True) -> None:
+        self._value = value
+
+    def scalar_one(self) -> bool:
+        return self._value
+
+
+class _PublicationConnectionStub:
+    def __init__(
+        self,
+        *,
+        fail_first_commit: bool = False,
+        fail_unlock: bool = False,
+        fail_invalidate: bool = False,
+    ) -> None:
+        self.fail_first_commit = fail_first_commit
+        self.fail_unlock = fail_unlock
+        self.fail_invalidate = fail_invalidate
+        self.executed: list[str] = []
+        self.commit_calls = 0
+        self.rollback_calls = 0
+        self.invalidated = False
+        self.closed = False
+
+    def execute(self, statement: object, _parameters: object) -> _PublicationResultStub:
+        sql = str(statement)
+        self.executed.append(sql)
+        if "pg_advisory_unlock" in sql and self.fail_unlock:
+            raise RuntimeError("unlock failed")
+        return _PublicationResultStub()
+
+    def commit(self) -> None:
+        self.commit_calls += 1
+        if self.fail_first_commit and self.commit_calls == 1:
+            raise RuntimeError("commit failed")
+
+    def in_transaction(self) -> bool:
+        return True
+
+    def rollback(self) -> None:
+        self.rollback_calls += 1
+
+    def invalidate(self) -> None:
+        self.invalidated = True
+        if self.fail_invalidate:
+            raise RuntimeError("invalidate failed")
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _PublicationEngineStub:
+    def __init__(self, connection: _PublicationConnectionStub) -> None:
+        self.connection = connection
+
+    def connect(self) -> _PublicationConnectionStub:
+        return self.connection
+
+
+@pytest.mark.parametrize(
+    ("connection", "expected_error"),
+    (
+        (_PublicationConnectionStub(fail_first_commit=True), "commit failed"),
+        (_PublicationConnectionStub(fail_unlock=True), None),
+    ),
+)
+def test_publication_session_invalidates_connection_when_cleanup_is_uncertain(
+    pg_admin_clean: sa.Engine,
+    connection: _PublicationConnectionStub,
+    expected_error: str | None,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    repository._publication_engine = _PublicationEngineStub(connection)  # type: ignore[assignment]
+
+    if expected_error is None:
+        with repository.publication_session("promotion-cleanup-a"):
+            pass
+    else:
+        with pytest.raises(RuntimeError, match=expected_error):
+            with repository.publication_session("promotion-cleanup-a"):
+                pass
+
+    assert any("pg_advisory_lock" in sql for sql in connection.executed)
+    assert any("pg_advisory_unlock" in sql for sql in connection.executed)
+    assert connection.invalidated
+    assert connection.closed
+
+
+def test_publication_session_closes_even_when_invalidation_fails(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    connection = _PublicationConnectionStub(fail_unlock=True, fail_invalidate=True)
+    repository = PostgresAdminRepository(pg_admin_clean)
+    repository._publication_engine = _PublicationEngineStub(connection)  # type: ignore[assignment]
+
+    with pytest.raises(RuntimeError, match="invalidate failed"):
+        with repository.publication_session("promotion-cleanup-b"):
+            pass
+
+    assert connection.invalidated
+    assert connection.closed
+
+
+def test_publication_session_disconnect_releases_ownership_for_next_session(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+
+    with repository.publication_session("promotion-disconnect-a") as publication:
+        connection = publication._connection  # type: ignore[attr-defined]
+        backend_pid = connection.execute(sa.text("SELECT pg_backend_pid()")).scalar_one()
+        with pg_admin_clean.begin() as killer:
+            assert killer.execute(
+                sa.text("SELECT pg_terminate_backend(:backend_pid)"),
+                {"backend_pid": backend_pid},
+            ).scalar_one()
+        with pytest.raises(sa.exc.DBAPIError):
+            connection.execute(sa.text("SELECT 1"))
+
+    with repository.publication_session("promotion-disconnect-a"):
         pass
 
 

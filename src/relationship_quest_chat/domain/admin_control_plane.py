@@ -69,6 +69,7 @@ _AUDIT_SCHEMAS: dict[str, frozenset[str]] = {
             "sourceReleaseId",
         }
     ),
+    "PROMOTION_PUBLICATION_STARTED": frozenset({"promotionId", "expectedReleaseId"}),
     "PROMOTION_PUBLISHED": frozenset({"promotionId", "targetReleaseId", "verifyStatus"}),
     "PROMOTION_FAILED": frozenset({"promotionId", "targetReleaseId", "errorCode"}),
     "PROMOTION_CONFLICTED": frozenset(

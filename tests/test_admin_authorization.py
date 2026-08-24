@@ -507,6 +507,41 @@ def test_audit_metadata_is_deeply_immutable_and_detached_from_caller() -> None:
         event.metadata["promotionId"] = "promotion_mutated"  # type: ignore[index]
 
 
+def test_publication_started_audit_accepts_only_bounded_ownership_metadata() -> None:
+    now = datetime(2026, 8, 24, tzinfo=UTC)
+    event = AuditEvent(
+        id="audit_started_a",
+        actor_id="actor-a",
+        action="PROMOTION_PUBLICATION_STARTED",
+        target_type="PROMOTION",
+        target_id="promotion_a",
+        metadata={
+            "promotionId": "promotion_a",
+            "expectedReleaseId": f"release-{'a' * 32}",
+        },
+        created_at=now,
+    )
+
+    assert dict(event.metadata) == {
+        "promotionId": "promotion_a",
+        "expectedReleaseId": f"release-{'a' * 32}",
+    }
+    with pytest.raises(ValueError, match="fields are invalid"):
+        AuditEvent(
+            id="audit_started_b",
+            actor_id="actor-a",
+            action="PROMOTION_PUBLICATION_STARTED",
+            target_type="PROMOTION",
+            target_id="promotion_a",
+            metadata={
+                "promotionId": "promotion_a",
+                "expectedReleaseId": f"release-{'a' * 32}",
+                "artifactUri": "secret://must-not-leak",
+            },
+            created_at=now,
+        )
+
+
 def test_idempotency_response_is_deeply_immutable_and_detached_from_caller() -> None:
     now = datetime(2026, 8, 24, tzinfo=UTC)
     source = {
