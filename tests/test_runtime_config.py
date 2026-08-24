@@ -30,6 +30,7 @@ def admin_env(tmp_path: Path) -> dict[str, str]:
         "RQC_ADMIN_DATABASE_URL",
         "RQC_CONTENT_DATABASE_URL",
         "RQC_ADMIN_AUTH_TOKEN",
+        "RQC_INTERNAL_AUTH_TOKEN",
         "RQC_CONTENT_ARTIFACT_ROOT",
         "RQC_DEPLOY_ENV",
     ],
@@ -57,6 +58,18 @@ def test_admin_and_internal_tokens_must_differ(admin_env: dict[str, str]) -> Non
 
     with pytest.raises(SettingsError, match="must differ"):
         RuntimeSettings.from_env(admin_env).validate_admin()
+
+
+def test_non_admin_development_validation_still_allows_no_internal_token() -> None:
+    settings = RuntimeSettings.from_env(
+        {
+            "RQC_ENV": "development",
+            "RQC_AUTH_MODE": "local",
+            "RQC_ASSESSMENT_MODE": "inline",
+        }
+    )
+
+    settings.validate_api()
 
 
 def test_admin_config_is_independent_of_runtime_provider_and_media_settings(

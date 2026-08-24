@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection, RowMapping
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
 
 from relationship_quest_chat.adapters.storage.postgres import admin_schema as schema
 from relationship_quest_chat.domain.admin_control_plane import (
@@ -28,6 +28,8 @@ from relationship_quest_chat.domain.admin_control_plane import (
     RoleBinding,
     VerifyStatus,
 )
+
+_PUBLICATION_POOL_TIMEOUT_SECONDS = 30.0
 
 
 def _json_value(value: object) -> object:
@@ -148,20 +150,25 @@ def _audit(row: RowMapping) -> AuditEvent:
 
 
 def _publication_engine_from(source: sa.Engine) -> sa.Engine:
-    """Build an unpooled engine without reconstructing connection security policy.
+    """Build a single-connection engine without reconstructing connection policy.
 
     SQLAlchemy 2.x stores its URL plus fully merged ``connect_args``/dialect policy in
     the source pool creator. There is no public API that exports those inputs again.
     Retaining this tested callable is therefore safer than rebuilding from a URL and
-    silently dropping TLS, timeout, or session options. The dedicated NullPool owns
-    only its own connections and remains independent when either engine is disposed.
+    silently dropping TLS, timeout, or session options. The isolated QueuePool owns
+    one reusable connection, permits no overflow, and remains independent when either
+    engine is disposed. Its bounded checkout wait serializes one promotion session per
+    Admin process without creating a connection for each waiter.
     """
 
     creator = getattr(source.pool, "_creator", None)
     if not callable(creator):
         raise RuntimeError("source engine connection policy is unavailable")
-    pool = NullPool(
+    pool = QueuePool(
         creator=creator,
+        pool_size=1,
+        max_overflow=0,
+        timeout=_PUBLICATION_POOL_TIMEOUT_SECONDS,
         dialect=source.dialect,
     )
     return sa.Engine(

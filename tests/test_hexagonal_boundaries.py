@@ -95,9 +95,7 @@ def test_driven_adapters_do_not_import_http_adapter() -> None:
 
 
 def test_application_service_tests_do_not_import_http_adapter() -> None:
-    imported = _imported_modules(
-        Path(__file__).resolve().parent / "test_application_services.py"
-    )
+    imported = _imported_modules(Path(__file__).resolve().parent / "test_application_services.py")
     leaked = {
         name
         for name in imported
@@ -190,11 +188,7 @@ def test_driven_adapters_do_not_import_application() -> None:
     imported = set()
     for name in DRIVEN_ADAPTERS:
         imported |= _imported_modules(SRC / "adapters" / name)
-    leaked = {
-        name
-        for name in imported
-        if name.startswith("relationship_quest_chat.application")
-    }
+    leaked = {name for name in imported if name.startswith("relationship_quest_chat.application")}
     assert leaked == set()
 
 
@@ -207,9 +201,7 @@ def test_domain_does_not_define_load_chapter_assets() -> None:
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if getattr(target, "id", None) == "_DEFAULT_CHAPTER_ASSET_DIRECTORY":
-                        raise AssertionError(
-                            f"{path} keeps a chapter-asset directory constant"
-                        )
+                        raise AssertionError(f"{path} keeps a chapter-asset directory constant")
 
 
 SERVING = ("application", "adapters/http", "assessment_worker", "chat_generation_worker")
@@ -450,9 +442,7 @@ def test_src_uses_canonical_names_only() -> None:
                 for alias in node.names:
                     if alias.name in ALIAS_MODULES:
                         offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(
-                node, (ast.ClassDef, ast.FunctionDef)
-            ) and node.name in ALIAS_NAMES:
+            elif isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in ALIAS_NAMES:
                 offenders.append(f"{path}:{node.lineno}: def {node.name}")
             elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
                 offenders.append(f"{path}:{node.lineno}: {node.id}")
@@ -462,9 +452,7 @@ def test_src_uses_canonical_names_only() -> None:
 def test_alias_modules_and_packages_are_gone() -> None:
     import importlib.util
 
-    gone_modules = ALIAS_MODULES | {
-        "relationship_quest_chat.adapters.storage.split_in_memory"
-    }
+    gone_modules = ALIAS_MODULES | {"relationship_quest_chat.adapters.storage.split_in_memory"}
     for module_name in sorted(gone_modules):
         assert importlib.util.find_spec(module_name) is None, (
             f"{module_name} still resolves — stale __pycache__ after the eval split? A "

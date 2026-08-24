@@ -235,6 +235,7 @@ class RuntimeSettings:
             ("RQC_ADMIN_DATABASE_URL", self.admin_database_url),
             ("RQC_CONTENT_DATABASE_URL", self.content_database_url),
             ("RQC_ADMIN_AUTH_TOKEN", self.admin_auth_token),
+            ("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token),
             ("RQC_CONTENT_ARTIFACT_ROOT", self.content_artifact_root),
             ("RQC_DEPLOY_ENV", self.deploy_environment),
         )
@@ -255,10 +256,7 @@ class RuntimeSettings:
             raise SettingsError(
                 "RQC_CONTENT_ARTIFACT_ROOT must be an existing readable, searchable directory"
             )
-        if (
-            self.internal_auth_token is not None
-            and self.admin_auth_token == self.internal_auth_token
-        ):
+        if self.admin_auth_token == self.internal_auth_token:
             raise SettingsError("RQC_ADMIN_AUTH_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ")
 
     def validate_job(self, role: DatabaseRole) -> None:

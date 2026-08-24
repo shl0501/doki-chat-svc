@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.application.admin.errors import (
+    AdminAuthenticationFailed,
     AdminConflict,
     AdminDependencyUnavailable,
     AdminForbidden,
@@ -470,6 +471,7 @@ def test_missing_environment_role_is_rejected_before_intent() -> None:
         service.promote(actor=PROMOTER, command=CANARY_COMMAND)
 
     assert repository.promotions == {}
+    assert repository.idempotency_records == {}
     assert repository.audit_events == []
     assert gateway.publish_calls == []
 
@@ -507,6 +509,7 @@ def test_revoked_reviewer_role_is_rejected_before_intent() -> None:
         service.promote(actor=PROMOTER, command=CANARY_COMMAND)
 
     assert repository.promotions == {}
+    assert repository.idempotency_records == {}
     assert gateway.publish_calls == []
 
 
@@ -1425,6 +1428,120 @@ def test_terminal_replay_returns_the_persisted_result_without_external_calls() -
     assert validator.calls == []
     assert repository.audit_count("PROMOTION_INTENT") == 1
     assert repository.audit_count("PROMOTION_PUBLISHED") == 1
+
+
+@pytest.mark.parametrize(
+    ("revoked_actor_id", "revoked_role"),
+    (
+        (PRODUCTION_PUBLISHER.actor_id, AdminRole.PRODUCTION_PUBLISHER),
+        (REVIEWER_ID, AdminRole.REVIEWER),
+    ),
+)
+def test_completed_success_replays_after_mutable_promotion_role_revocation(
+    revoked_actor_id: str,
+    revoked_role: AdminRole,
+) -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+    )
+    first_service, _, _ = service_for(repository, environment="production")
+    first = first_service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+    revoke(repository, revoked_actor_id, revoked_role)
+    replay_validator = FakeArtifactValidator()
+    replay_gateway = FakePublicationGateway(replay_validator, release_id=RELEASE_OTHER)
+    replay_service, _, _ = service_for(
+        repository,
+        environment="production",
+        validator=replay_validator,
+        gateway=replay_gateway,
+    )
+
+    replay = replay_service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+
+    assert replay == first
+    assert replay_validator.calls == []
+    assert replay_gateway.current_head_calls == 0
+    assert replay_gateway.reconcile_calls == []
+    assert replay_gateway.publish_calls == []
+    assert replay_gateway.verify_calls == []
+
+
+def test_inactive_principal_cannot_probe_a_completed_promotion_replay() -> None:
+    repository = repository_with_approval()
+    first_service, _, _ = service_for(repository)
+    first_service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+    repository.principals[PROMOTER.actor_id] = replace(
+        repository.principals[PROMOTER.actor_id],
+        status=PrincipalStatus.INACTIVE,
+    )
+    replay_validator = FakeArtifactValidator()
+    replay_gateway = FakePublicationGateway(replay_validator, release_id=RELEASE_OTHER)
+    replay_service, _, _ = service_for(
+        repository,
+        validator=replay_validator,
+        gateway=replay_gateway,
+    )
+
+    with pytest.raises(AdminAuthenticationFailed) as raised:
+        replay_service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "ADMIN_AUTHENTICATION_FAILED"
+    assert replay_validator.calls == []
+    assert replay_gateway.publish_calls == []
+
+
+@pytest.mark.parametrize(
+    ("revoked_actor_id", "revoked_role"),
+    (
+        (PRODUCTION_PUBLISHER.actor_id, AdminRole.PRODUCTION_PUBLISHER),
+        (REVIEWER_ID, AdminRole.REVIEWER),
+    ),
+)
+def test_completed_error_replays_after_mutable_promotion_role_revocation(
+    revoked_actor_id: str,
+    revoked_role: AdminRole,
+) -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+    )
+    first_validator = FakeArtifactValidator()
+    first_gateway = FakePublicationGateway(
+        first_validator,
+        publish_error=PublicationHeadConflict(
+            expected_release_id=RELEASE_OLD,
+            current_release_id=RELEASE_OTHER,
+        ),
+    )
+    first_service, _, _ = service_for(
+        repository,
+        environment="production",
+        validator=first_validator,
+        gateway=first_gateway,
+    )
+    with pytest.raises(AdminConflict) as first_error:
+        first_service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+    revoke(repository, revoked_actor_id, revoked_role)
+    replay_validator = FakeArtifactValidator()
+    replay_gateway = FakePublicationGateway(replay_validator, release_id=RELEASE_NEW)
+    replay_service, _, _ = service_for(
+        repository,
+        environment="production",
+        validator=replay_validator,
+        gateway=replay_gateway,
+    )
+
+    with pytest.raises(AdminConflict) as replay_error:
+        replay_service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+
+    assert replay_error.value.code == first_error.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert dict(replay_error.value.metadata) == dict(first_error.value.metadata)
+    assert replay_validator.calls == []
+    assert replay_gateway.current_head_calls == 0
+    assert replay_gateway.reconcile_calls == []
+    assert replay_gateway.publish_calls == []
+    assert replay_gateway.verify_calls == []
 
 
 def test_same_idempotency_key_with_a_different_payload_conflicts() -> None:

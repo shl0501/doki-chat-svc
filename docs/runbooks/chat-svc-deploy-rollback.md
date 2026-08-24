@@ -2,8 +2,8 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-여섯 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
-migrate, content)은 항상 같은 image digest를 쓴다.
+일곱 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
+migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 ## 배포 전
 
@@ -25,13 +25,13 @@ migrate, content)은 항상 같은 image digest를 쓴다.
      scripts/gate_postgres.sh
    ```
 2. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
-   Admin API / assessment-worker / generation-worker / migrate / content job 모두 같은 digest다.
+   Admin API / assessment-worker / generation-worker / migrate / Admin grant / content job 모두 같은 digest다.
 3. managed PostgreSQL PITR 상태와 최근 복구 성공 시각을 확인하고 migration 직전 manual recovery
    point 또는 custom-format backup을 만든다.
 4. runtime, migration, content, Admin credential이 서로 분리됐는지 확인한다. Admin
    프로세스만 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
-   `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token은
-   `RQC_INTERNAL_AUTH_TOKEN`과 달라야 한다.
+   `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
+   `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
 5. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
    generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
@@ -94,31 +94,43 @@ migrate, content)은 항상 같은 image digest를 쓴다.
 ## 순서 (일반 추가 배포)
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
-2. migration 성공 뒤 immutable Character Pack archive host root와 container UID `10001`의
-   read 권한을 확인하고 `RQC_CONTENT_ARTIFACT_HOST_PATH`를 read-only mount로 준비한다.
-3. 같은 digest의 `chat-admin-api`를 private `platform-chat` network에 시작한다. host port와
+2. migration 성공 뒤 같은 digest의 one-shot `chat-admin-grant`에서
+   `relationship-quest-admin-grant`를 실행한다. migration/Admin DSN이 decoded 같은
+   host/port/database와 서로 다른 role인지, migration caller가 실제 database owner인지 확인한
+   뒤 `admin` schema/table/sequence/default privilege를 한 transaction으로 적용한다. bounded JSON
+   audit를 배포 기록에 남기고 non-zero이면 즉시 중단한다. 일반 순서는
+   **migration → grant → Admin**이다.
+3. immutable Character Pack archive host root와 container UID `10001`의 read 권한을 확인하고
+   `RQC_CONTENT_ARTIFACT_HOST_PATH`를 read-only mount로 준비한다. 변수는 비공백이어야 하며 경로가
+   실제 존재해야 한다. Compose bind의 `create_host_path: false`를 바꾸거나 빈 디렉터리를 대신
+   만들지 않는다.
+4. 같은 digest의 `chat-admin-api`를 private `platform-chat` network에 시작한다. host port와
    Platform public proxy route를 만들지 않는다. 최초 빈 Admin DB에서만 bootstrap owner를
    설정하고, 이후 제거한다. Admin은 health endpoint가 없으므로 private operator runner에서
    인증된 `GET /admin/v1/drafts?limit=1`로 process/DB/auth 경계를 확인한다. 상세는
    [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
-4. 같은 digest의 content job에서 `publish && verify`를 실행한다.
-5. `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
-6. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
+   Admin container는 `/tmp` 768 MiB/container 1 GiB다. 계산은
+   **256 + 192 + 128 + 192 = 768 MiB**이며 publication
+   `QueuePool(pool_size=1, max_overflow=0, timeout=30s)`이
+   **프로세스당 promotion session은 최대 1개**로 직렬화한다.
+5. 같은 digest의 content job에서 `publish && verify`를 실행한다.
+6. `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
+7. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
    멈추고, 현재 batch의 in-flight 작업을 끝낼 drain 시간(`stop_grace_period` 90s)을 준다.
    모든 기존 worker가 drain을 마치고 종료했으며 남은 기존 replica/process가 0인지 확인한 뒤에만
    새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
    **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
    새 assessment-worker를 시작하지 않는다.
-7. 이어서 **generation-worker**(`chat-generation-worker`)를 rollout한다. 역시 SIGTERM drain
+8. 이어서 **generation-worker**(`chat-generation-worker`)를 rollout한다. 역시 SIGTERM drain
    시간 90s를 받아 in-flight job을 정리한다. 용량은 `replica × K`다.
-8. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
+9. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
    별도 승인된 canary에서만 한다.
-9. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
+10. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
    종료한다.
 
 ## 중단 기준
 
-- migration/content job non-zero
+- migration/Admin grant/content job non-zero
 - 새 API `/ready` 실패
 - error ratio 또는 DB pool timeout 급증
 - assessment 또는 generation oldest pending가 허용 시간을 초과
@@ -134,7 +146,7 @@ assessment-worker 전부에 SIGTERM을 보내 새 claim을 멈추고 in-flight b
 종료해 현재 버전 replica/process가 0인 것을 확인하고서만 이전 digest의 assessment-worker를
 시작한다. rollback 방향도 구/신 assessment-worker를 겹쳐 실행하지 않는다. **혼합 버전은
 fencing되지 않으며**, 이전 버전으로 돌아가면 assessment 처리는 다시 unfenced 동작이다. 그 다음
-generation-worker를 기존과 같이 drain하며 되돌린다. 최종적으로 여섯 역할 모두 같은 digest로
+generation-worker를 기존과 같이 drain하며 되돌린다. 최종적으로 일곱 역할 모두 같은 digest로
 맞춘다. migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는
 구 image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
 window가 끝난 별도 release에서만 한다.

@@ -1,11 +1,22 @@
 """Executable Compose contract for the private Admin control plane."""
 
+import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
+
+from relationship_quest_chat.adapters.content import artifact_store
 
 REPO = Path(__file__).resolve().parents[1]
 COMPOSE = REPO / "compose.yaml"
+COMPOSE_SCRIPTS = (
+    REPO / "scripts/chat_compose_smoke.sh",
+    REPO / "scripts/chat_restore_smoke.sh",
+)
 
 
 def _services() -> dict[str, dict[str, object]]:
@@ -21,17 +32,26 @@ def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
     for key in (
         "image",
         "read_only",
-        "tmpfs",
         "init",
         "cap_drop",
         "security_opt",
         "logging",
         "pids_limit",
-        "mem_limit",
         "cpus",
-        "deploy",
     ):
         assert admin[key] == runtime[key]
+
+    assert admin["tmpfs"] == ["/tmp:size=768m,mode=1777"]
+    assert admin["mem_limit"] == "1g"
+    assert admin["deploy"]["resources"]["limits"] == {
+        "cpus": "1.0",
+        "memory": "1G",
+        "pids": 128,
+    }
+    assert (
+        admin["deploy"]["resources"]["reservations"]
+        == runtime["deploy"]["resources"]["reservations"]
+    )
 
     assert admin["command"] == ["relationship-quest-admin-api"]
     assert admin["expose"] == ["8081"]
@@ -40,6 +60,20 @@ def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
     assert "ports" not in admin
     assert "healthcheck" not in admin
     assert "labels" not in admin
+
+
+def test_admin_tmpfs_covers_every_artifact_limit_plus_fixed_overhead() -> None:
+    admin = _services()["chat-admin-api"]
+    tmpfs_mebibytes = int(admin["tmpfs"][0].split("size=", 1)[1].split("m", 1)[0])
+    bounded_artifact_bytes = (
+        artifact_store._MAX_RAW_ARCHIVE_SIZE
+        + artifact_store._MAX_DECOMPRESSED_TAR_SIZE
+        + artifact_store._MAX_TOTAL_EXTRACTED_SIZE
+    )
+    overhead_bytes = tmpfs_mebibytes * 1024 * 1024 - bounded_artifact_bytes
+
+    assert bounded_artifact_bytes == 576 * 1024 * 1024
+    assert overhead_bytes >= 192 * 1024 * 1024
 
 
 def test_admin_api_receives_private_control_plane_configuration_without_provider_inputs() -> None:
@@ -51,7 +85,9 @@ def test_admin_api_receives_private_control_plane_configuration_without_provider
         "RQC_ADMIN_DATABASE_URL": "${RQC_ADMIN_DATABASE_URL:-}",
         "RQC_CONTENT_DATABASE_URL": "${RQC_CONTENT_DATABASE_URL:-}",
         "RQC_ADMIN_AUTH_TOKEN": "${RQC_ADMIN_AUTH_TOKEN:-}",
-        "RQC_INTERNAL_AUTH_TOKEN": "${RQC_INTERNAL_AUTH_TOKEN:-}",
+        "RQC_INTERNAL_AUTH_TOKEN": (
+            "${RQC_INTERNAL_AUTH_TOKEN:?RQC_INTERNAL_AUTH_TOKEN is required for chat-admin-api}"
+        ),
         "RQC_CONTENT_ARTIFACT_ROOT": "/srv/relationship-quest/artifacts",
         "RQC_DEPLOY_ENV": "${RQC_DEPLOY_ENV:-}",
         "RQC_ADMIN_BOOTSTRAP_OWNER_ID": "${RQC_ADMIN_BOOTSTRAP_OWNER_ID:-}",
@@ -75,11 +111,125 @@ def test_admin_api_receives_private_control_plane_configuration_without_provider
     assert admin["volumes"] == [
         {
             "type": "bind",
-            "source": "${RQC_CONTENT_ARTIFACT_HOST_PATH:-./artifacts}",
+            "source": (
+                "${RQC_CONTENT_ARTIFACT_HOST_PATH:?RQC_CONTENT_ARTIFACT_HOST_PATH is required "
+                "for chat-admin-api}"
+            ),
             "target": "/srv/relationship-quest/artifacts",
             "read_only": True,
+            "bind": {"create_host_path": False},
         }
     ]
+
+
+def _docker_compose_config(
+    *arguments: str,
+    environment: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI is unavailable")
+    return subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE), "config", *arguments],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _compose_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
+            "RQC_MIGRATION_DATABASE_URL": ("postgresql+psycopg://migration:test-only@db:5432/chat"),
+            "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:test-only@db:5432/chat",
+        }
+    )
+    return environment
+
+
+def test_compose_rejects_an_unset_artifact_host_path() -> None:
+    environment = _compose_environment()
+    environment.pop("RQC_CONTENT_ARTIFACT_HOST_PATH", None)
+
+    rendered = _docker_compose_config("--quiet", environment=environment)
+
+    assert rendered.returncode != 0
+    assert "RQC_CONTENT_ARTIFACT_HOST_PATH" in rendered.stderr
+
+
+def test_compose_renders_a_noncreating_read_only_artifact_bind(tmp_path: Path) -> None:
+    missing_host_path = tmp_path / "does-not-exist"
+    environment = _compose_environment()
+    environment["RQC_CONTENT_ARTIFACT_HOST_PATH"] = str(missing_host_path)
+
+    rendered = _docker_compose_config("--format", "json", environment=environment)
+
+    assert rendered.returncode == 0, rendered.stderr
+    document = json.loads(rendered.stdout)
+    volume = document["services"]["chat-admin-api"]["volumes"][0]
+    assert volume == {
+        "type": "bind",
+        "source": str(missing_host_path),
+        "target": "/srv/relationship-quest/artifacts",
+        "read_only": True,
+        "bind": {"create_host_path": False},
+    }
+
+
+def test_admin_grant_is_a_hardened_one_shot_migration_successor() -> None:
+    services = _services()
+    grant = services["chat-admin-grant"]
+    migration = services["chat-migrate"]
+
+    for key in (
+        "image",
+        "read_only",
+        "tmpfs",
+        "init",
+        "cap_drop",
+        "security_opt",
+        "logging",
+        "pids_limit",
+        "mem_limit",
+        "cpus",
+        "deploy",
+    ):
+        assert grant[key] == migration[key]
+    assert grant["command"] == ["relationship-quest-admin-grant"]
+    assert grant["restart"] == "no"
+    assert grant["networks"] == ["platform-chat"]
+    assert grant["depends_on"] == {"chat-migrate": {"condition": "service_completed_successfully"}}
+    assert grant["environment"] == {
+        "RQC_MIGRATION_DATABASE_URL": (
+            "${RQC_MIGRATION_DATABASE_URL:?RQC_MIGRATION_DATABASE_URL is required "
+            "for chat-admin-grant}"
+        ),
+        "RQC_ADMIN_DATABASE_URL": (
+            "${RQC_ADMIN_DATABASE_URL:?RQC_ADMIN_DATABASE_URL is required for chat-admin-grant}"
+        ),
+    }
+
+
+def test_rendered_admin_startup_is_gated_on_the_grant_service(tmp_path: Path) -> None:
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    environment = _compose_environment()
+    environment["RQC_CONTENT_ARTIFACT_HOST_PATH"] = str(artifact_root)
+
+    rendered = _docker_compose_config("--format", "json", environment=environment)
+
+    assert rendered.returncode == 0, rendered.stderr
+    services = json.loads(rendered.stdout)["services"]
+    assert services["chat-admin-grant"]["command"] == ["relationship-quest-admin-grant"]
+    assert services["chat-admin-api"]["depends_on"] == {
+        "chat-admin-grant": {
+            "condition": "service_completed_successfully",
+            "required": True,
+        }
+    }
 
 
 def test_admin_api_starts_after_migration_without_public_or_provider_dependencies() -> None:
@@ -88,10 +238,26 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
 
     assert set(services) == {
         "chat-migrate",
+        "chat-admin-grant",
         "chat-content-publish",
         "chat-api",
         "chat-admin-api",
         "chat-worker",
         "chat-generation-worker",
     }
-    assert admin["depends_on"] == {"chat-migrate": {"condition": "service_completed_successfully"}}
+    assert admin["depends_on"] == {
+        "chat-admin-grant": {"condition": "service_completed_successfully"}
+    }
+
+
+@pytest.mark.parametrize("script", COMPOSE_SCRIPTS)
+def test_compose_smoke_scripts_supply_required_admin_render_inputs(script: Path) -> None:
+    text = script.read_text(encoding="utf-8")
+
+    for variable in (
+        "RQC_INTERNAL_AUTH_TOKEN",
+        "RQC_CONTENT_ARTIFACT_HOST_PATH",
+        "RQC_MIGRATION_DATABASE_URL",
+        "RQC_ADMIN_DATABASE_URL",
+    ):
+        assert f"export {variable}=" in text

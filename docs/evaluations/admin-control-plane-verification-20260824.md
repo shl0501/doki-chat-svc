@@ -5,8 +5,9 @@
 - Character Pack P0 baseline: `8a5f71f1892ec1ffa6b8ac1f949067966b80703d`
 - Shared expected-head publication seam: `c072c57aa2ef5eb3b8c160b96c6bb518c025d619`
 - Pre-wave Track B HEAD: `731e6d2` (`docs(admin): record control plane verification`)
+- Final re-review baseline: `ce9bbe581f5e25b8d86bd1ce14c4d0a21fade101`
 - Verified consolidated fix HEAD: the commit containing this report,
-  `fix(admin): close final control plane review gaps` (the final handoff records its object ID)
+  `fix(admin): close deployment and replay review gaps` (the final task report records its object ID)
 - PostgreSQL server: `17.6`
 - Worktree state during verification: detached HEAD in the supplied linked worktree.
 
@@ -47,6 +48,36 @@ The whole-branch wave closes all eight findings:
    discovery. This branch has not been deployed, so no lowercase historical rows exist and no
    backfill migration is needed.
 
+## Final re-review closure wave
+
+The last deployment/replay review closes seven additional findings:
+
+1. An ACTIVE principal receives an exact completed promotion replay before mutable publisher,
+   reviewer, Draft, or review authorization. Persisted success and terminal error both replay after
+   publisher or reviewer role revocation with no artifact or gateway work. Missing/INACTIVE
+   principals cannot probe a key, and rollback-only preflight claims cannot poison a new key.
+2. Compose requires `RQC_CONTENT_ARTIFACT_HOST_PATH` with `:?` interpolation. The long read-only
+   bind sets `create_host_path: false`, so an unset path fails render and a nonexistent path cannot
+   be silently created.
+3. `validate_admin()` requires a nonblank `RQC_INTERNAL_AUTH_TOKEN` distinct from the Admin token
+   before engine/bootstrap/server side effects. Non-Admin development validation is unchanged.
+4. Admin staging uses `/tmp:size=768m` and a 1 GiB container: 256 MiB raw/pinned + 192 MiB bounded
+   decompressed span + 128 MiB extracted + 192 MiB overhead. One promotion session per Admin
+   process makes every accepted artifact fit that bounded budget.
+5. Publication ownership uses an isolated `QueuePool(pool_size=1, max_overflow=0, timeout=30s)`
+   built from the exact source creator/dialect policy. An eight-worker burst proves one creator and
+   one active checkout, complete convergence, cleanup, source-engine independence, and no general
+   pool deadlock.
+6. The non-destructive `relationship-quest-admin-grant` command validates decoded endpoints,
+   database equality, distinct roles, and migration-user database ownership. It applies the five
+   safely quoted Admin current/default grants atomically and idempotently, emits bounded JSON audit,
+   and leaks no credential. Compose runs `chat-admin-grant` after migration and starts Admin only
+   after its success. Disposable PostgreSQL proves existing and future table/sequence access.
+7. Ruff formatting was applied to all 61 Python files changed from baseline, including the six
+   whole-branch drift files identified by review; the final format check reports all 61 formatted,
+   and an AST comparison against `ce9bbe5` proves those six formatting-only diffs have no semantic
+   drift.
+
 ## Strict TDD evidence
 
 | Finding | RED | GREEN |
@@ -59,6 +90,11 @@ The whole-branch wave closes all eight findings:
 | Artifact-root startup preflight | 3 failed / 2 passed because engine construction was reached | focused 5 passed; config/startup 56 passed / 1 skipped |
 | Promotion HTTP status | persisted replay status was 201 | focused replay/status test passed with 200 |
 | Bootstrap target taxonomy | 2 focused failures for lowercase target/filter miss | full Admin startup module 21 passed / 1 skipped |
+| Completed replay before mutable authorization | 4 focused failures at publisher/reviewer role checks | promotion suite 47 passed; success/error replay performs zero external work |
+| Required token and artifact mount | 6 focused failures; startup reached engine and Compose rendered fail-open | config/startup/deployment 67 passed / 1 unrelated skip; unset render rejected |
+| Bounded publication pool | NullPool contract and eight-worker burst both failed | QueuePool contract and burst 3 passed; creator/max checkout stayed 1 |
+| Production Admin grant | module-import RED, then 3 missing Compose-service failures | 100 grant/canary unit tests and 8 Compose tests passed; exact PostgreSQL proof passed |
+| Documentation closure | Admin grant/mount/capacity contract failed, then stale `0014` and README `0001`…`0013` assertions failed | 18 operational contract tests passed with head/range through `0015_admin_control_plane` |
 
 The serving gate additionally caught one stale six-input documentation contract; after updating it
 to require the seventh dedicated Admin DSN and role separation, the focused contract and full
@@ -99,16 +135,15 @@ generated LOGIN roles; no application database was used.
 
 | Gate | Exact command shape | Exit | Result |
 |---|---|---:|---|
-| Focused changed suites | `.venv/bin/pytest -q <nine changed test modules>` | 0 | 279 passed, 39 skipped |
-| Four-role reset integration | `RQC_PG_TEST_ADMIN_URL=<approved-local-admin-url> .venv/bin/pytest -q tests/test_canary_reset_integration.py` | 0 | 2 passed |
-| PostgreSQL | `RQC_PG_TEST_ADMIN_URL=<approved-local-admin-url> scripts/gate_postgres.sh` | 0 | 259 passed, 1661 deselected, 0 skipped, 1 approved warning; database removed |
-| Serving | `scripts/gate_serving.sh` | 0 | Ruff passed; 1666 passed, 254 skipped, 1 approved warning |
+| Focused changed suites | `uv run pytest -q <nine changed test modules>` | 0 | 239 passed, 39 skipped |
+| PostgreSQL | `RQC_PG_TEST_ADMIN_URL=<approved-local-admin-url> scripts/gate_postgres.sh` | 0 | 261 passed, 1695 deselected, 0 skipped, 1 approved warning; database removed |
+| Serving | `scripts/gate_serving.sh` | 0 | Ruff passed; 1701 passed, 255 skipped, 1 approved warning |
 | Evaluation | `scripts/gate_evaluation.sh` | 0 | 904 passed; both network-free dataset validations passed |
-| All | `scripts/gate_all.sh` | 0 | serving 1666 passed / 254 skipped; evaluation 904 passed |
+| All | `scripts/gate_all.sh` | 0 | serving 1701 passed / 255 skipped; evaluation 904 passed |
 | Static | `uv run ruff check .` | 0 | all checks passed |
-| Format | `uv run ruff format --check <19 changed Python files>` | 0 | all changed files already formatted |
+| Format | `uv run ruff format --check <61 branch-changed Python files>` | 0 | all 61 files formatted |
 | Diff | `git diff --check` | 0 | no output |
-| Compose | `docker compose -f compose.yaml config --quiet` and local override equivalent | 0 | no output |
+| Compose | required vars plus base `config --quiet` and local override equivalent | 0 | both rendered with no output |
 | Branch/status | `git log -1 --oneline --decorate`; `git status --short --branch` | 0 | containing consolidated commit; detached linked worktree, clean after commit |
 
 The sole warning in serving and PostgreSQL lanes is the pre-existing FastAPI TestClient

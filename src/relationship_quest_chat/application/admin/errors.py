@@ -15,15 +15,9 @@ _BOUNDED_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _MAX_DRAFT_VERSION = 2_147_483_647
 
 _METADATA_KEYS_BY_CODE: dict[str, frozenset[str]] = {
-    "CONTENT_RELEASE_HEAD_CONFLICT": frozenset(
-        {"expectedReleaseId", "currentReleaseId"}
-    ),
-    "DRAFT_VERSION_CONFLICT": frozenset(
-        {"expectedDraftVersion", "currentDraftVersion"}
-    ),
-    "ARTIFACT_DIGEST_CONFLICT": frozenset(
-        {"expectedArtifactSha256", "currentArtifactSha256"}
-    ),
+    "CONTENT_RELEASE_HEAD_CONFLICT": frozenset({"expectedReleaseId", "currentReleaseId"}),
+    "DRAFT_VERSION_CONFLICT": frozenset({"expectedDraftVersion", "currentDraftVersion"}),
+    "ARTIFACT_DIGEST_CONFLICT": frozenset({"expectedArtifactSha256", "currentArtifactSha256"}),
     "CHARACTER_PACK_INVALID": frozenset({"contract", "revision"}),
 }
 _DETAILS_BY_CODE: dict[str, frozenset[str]] = {

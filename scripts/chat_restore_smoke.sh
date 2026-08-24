@@ -22,6 +22,9 @@ export RQC_PLATFORM_CHAT_NETWORK="${RQC_RESTORE_PROJECT}-network"
 export RQC_LOCAL_API_PORT="${RQC_LOCAL_API_PORT:-18011}"
 export RQC_LOCAL_DB_PORT="${RQC_LOCAL_DB_PORT:-55430}"
 export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
+export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
+export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc}"
+export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 export RQC_ENV=development
 
 RQC_RESTORE_COMPOSE=(docker compose --project-name "$RQC_RESTORE_PROJECT" -f compose.yaml -f compose.local.yaml)
@@ -93,4 +96,3 @@ fi
 
 echo "chat DB restore smoke passed"
 printf '%s\n' "$RQC_RESTORE_TARGET_SNAPSHOT"
-

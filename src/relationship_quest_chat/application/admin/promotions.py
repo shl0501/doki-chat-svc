@@ -100,6 +100,10 @@ class _PublicationFence:
     error: AdminError | None = None
 
 
+class _RollbackPromotionReplayPreflight(Exception):
+    """Rollback a read/claim preflight that found no replayable terminal result."""
+
+
 def _release_id(value: object) -> str:
     if not isinstance(value, str) or _RELEASE_ID.fullmatch(value) is None:
         raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
@@ -388,6 +392,31 @@ class PromotionService:
             resource_id=promotion_id,
             created_at=now,
         )
+        try:
+            with self._repository.begin() as tx:
+                principal = tx.principal(actor.actor_id, for_update=True)
+                if principal is None or principal.status is not PrincipalStatus.ACTIVE:
+                    raise AdminAuthenticationFailed(code="ADMIN_AUTHENTICATION_FAILED")
+                completed = tx.claim_idempotency(candidate)
+                if (
+                    completed is None
+                    or completed.request_hash != candidate.request_hash
+                    or completed.state != "COMPLETED"
+                    or completed.response_body is None
+                    or completed.resource_type != "PROMOTION"
+                    or completed.resource_id is None
+                ):
+                    raise _RollbackPromotionReplayPreflight
+                promotion = tx.promotion(completed.resource_id, for_update=True)
+                if promotion is None:
+                    raise _RollbackPromotionReplayPreflight
+                replayed_error = _replayed_error(completed.response_body)
+                if replayed_error is not None:
+                    raise replayed_error
+                return promotion
+        except _RollbackPromotionReplayPreflight:
+            pass
+
         with self._repository.begin() as tx:
             draft, review = _authorize_locked_approval(
                 tx,

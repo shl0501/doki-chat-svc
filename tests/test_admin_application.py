@@ -723,9 +723,9 @@ def test_concurrent_terminal_reviews_allow_one_append_only_winner() -> None:
     assert len(successes) == 1
     assert [conflict.code for conflict in conflicts] == ["DRAFT_STATE_CONFLICT"]
     assert len(repository.reviews) == 1
-    assert sum(
-        repository.audit_count(action) for action in ("DRAFT_APPROVED", "DRAFT_REJECTED")
-    ) == 1
+    assert (
+        sum(repository.audit_count(action) for action in ("DRAFT_APPROVED", "DRAFT_REJECTED")) == 1
+    )
 
 
 def test_review_requires_submitted_state_current_version_role_and_bounded_reason() -> None:

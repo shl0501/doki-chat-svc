@@ -153,9 +153,7 @@ def current_head(engine: sa.Engine) -> str:
 
 def release_count(engine: sa.Engine) -> int:
     with engine.connect() as conn:
-        return conn.execute(
-            sa.select(sa.func.count()).select_from(content_releases)
-        ).scalar_one()
+        return conn.execute(sa.select(sa.func.count()).select_from(content_releases)).scalar_one()
 
 
 def test_matching_expected_head_publishes(pg_content_clean, tmp_path: Path) -> None:
@@ -189,9 +187,7 @@ def test_stale_expected_head_changes_nothing(pg_content_clean, tmp_path: Path) -
     assert content_state(pg_content_clean) == before
 
 
-def test_same_manifest_does_not_clean_stale_expected_head(
-    pg_content_clean, tmp_path: Path
-) -> None:
+def test_same_manifest_does_not_clean_stale_expected_head(pg_content_clean, tmp_path: Path) -> None:
     first = publish(data_dir=DATA, engine=pg_content_clean)
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
     second = publish(
@@ -227,12 +223,8 @@ def test_advisory_lock_allows_only_one_matching_expected_head_publish(
     pg_content_clean, tmp_path: Path
 ) -> None:
     first = publish(data_dir=DATA, engine=pg_content_clean)
-    tree_a = materialize_character_pack_template(
-        tmp_path / "a", ids=THIRD_CHARACTER_IDS
-    )
-    tree_b = materialize_character_pack_template(
-        tmp_path / "b", ids=FOURTH_CHARACTER_IDS
-    )
+    tree_a = materialize_character_pack_template(tmp_path / "a", ids=THIRD_CHARACTER_IDS)
+    tree_b = materialize_character_pack_template(tmp_path / "b", ids=FOURTH_CHARACTER_IDS)
     before_release_count = release_count(pg_content_clean)
     barrier = Barrier(2)
 
@@ -251,9 +243,7 @@ def test_advisory_lock_allows_only_one_matching_expected_head_publish(
         results = list(pool.map(run_publish, (tree_a, tree_b)))
 
     reports = [result for result in results if isinstance(result, PublishReport)]
-    conflicts = [
-        result for result in results if isinstance(result, ContentReleaseHeadConflict)
-    ]
+    conflicts = [result for result in results if isinstance(result, ContentReleaseHeadConflict)]
     assert len(reports) == 1
     assert len(conflicts) == 1
     assert current_head(pg_content_clean) == reports[0].release_id

@@ -527,6 +527,57 @@ def test_invalid_admin_artifact_root_fails_before_engine_or_bootstrap_side_effec
         assert access_modes == [os.R_OK | os.X_OK]
 
 
+@pytest.mark.parametrize("internal_token", [None, "   "])
+def test_missing_internal_token_fails_before_admin_startup_side_effects(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    internal_token: str | None,
+) -> None:
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    environment = {
+        "RQC_ENV": "production",
+        "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:secret@db/admin",
+        "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://content:secret@db/content",
+        "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
+        "RQC_CONTENT_ARTIFACT_ROOT": str(artifact_root),
+        "RQC_DEPLOY_ENV": "canary",
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    if internal_token is None:
+        monkeypatch.delenv("RQC_INTERNAL_AUTH_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", internal_token)
+
+    mutations: list[str] = []
+
+    def unexpected_mutation(name: str) -> None:
+        mutations.append(name)
+        raise AssertionError(f"missing token reached {name}")
+
+    monkeypatch.setattr(
+        admin_main,
+        "build_postgres_engine",
+        lambda *_args, **_kwargs: unexpected_mutation("engine creation"),
+    )
+    monkeypatch.setattr(
+        admin_main,
+        "bootstrap_admin",
+        lambda *_args, **_kwargs: unexpected_mutation("bootstrap"),
+    )
+    monkeypatch.setattr(
+        admin_main.uvicorn,
+        "run",
+        lambda *_args, **_kwargs: unexpected_mutation("uvicorn"),
+    )
+
+    assert admin_main.main([]) == admin_main.EXIT_MISCONFIGURED
+    assert mutations == []
+    assert capsys.readouterr().err == "RQC_INTERNAL_AUTH_TOKEN is required for Admin\n"
+
+
 @pytest.mark.parametrize(
     ("raw_port", "message"),
     [

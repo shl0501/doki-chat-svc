@@ -18,11 +18,7 @@ def authorize_promotion(
     actor_id: str,
     review_actor_id: str,
 ) -> None:
-    required = (
-        AdminRole.PRODUCTION_PUBLISHER
-        if environment == "production"
-        else AdminRole.PROMOTER
-    )
+    required = AdminRole.PRODUCTION_PUBLISHER if environment == "production" else AdminRole.PROMOTER
     require_role(roles, required)
     if environment == "production" and actor_id == review_actor_id:
         raise AdminForbidden(

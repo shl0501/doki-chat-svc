@@ -1,8 +1,8 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-public API, private Admin API, assessment worker, generation worker, migration job, content
-publish job 여섯 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
+public API, private Admin API, assessment worker, generation worker, migration job, Admin grant
+job, content publish job 일곱 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
 `compose.yaml`은 PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
@@ -18,7 +18,7 @@ docker build \
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
 `/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-public API / private Admin API / assessment-worker / generation-worker / migrate / content 여섯
+public API / private Admin API / assessment-worker / generation-worker / migrate / Admin grant / content 일곱
 역할은 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry
 digest를 기록한다.
 
@@ -27,6 +27,7 @@ digest를 기록한다.
 ```text
 relationship-quest-poc-api
 relationship-quest-admin-api
+relationship-quest-admin-grant
 relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker
 alembic upgrade head
@@ -55,11 +56,14 @@ relationship-quest-content verify
 - `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
 
 private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
-`RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`,
+`RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며
+Admin token과 다른 `RQC_INTERNAL_AUTH_TOKEN`,
 `RQC_DEPLOY_ENV`, 최초 1회의 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`, host artifact root
-`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. Compose는 host root를 컨테이너
+`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. `RQC_MIGRATION_DATABASE_URL`과 Admin DSN은
+`chat-admin-grant`에도 전달된다. Compose는 host root를 컨테이너
 `/srv/relationship-quest/artifacts`에 read-only로 mount하고 `8081`을 private network에만
-`expose`한다. host port나 Platform public proxy route는 없다. credential 분리, artifact
+`expose`한다. `:?` interpolation과 `create_host_path: false` 때문에 누락되거나 존재하지 않는
+host path를 빈 디렉터리로 대체하지 않는다. host port나 Platform public proxy route는 없다. credential 분리, artifact
 packaging, bootstrap, headers/routes, promotion/rollback 절차는
 [private Admin content API guide](chat-svc-admin-content-api.md)를 따른다.
 
@@ -84,8 +88,9 @@ anchor에 둔다.
   같은 모드를 따르므로 둘이 다르면 일반 턴과 최종 대사가 다르게 발송된다. 다른 값은 기동 실패
 - `RQC_VOD_*`는 generation-worker 전용이다
 
-Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와
-job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
+Admin grant의 migration/Admin DSN, Admin API의 runtime token과 artifact host path는 Compose
+render 단계에서 비공백을 강제한다. 나머지 production process/job 값은 typed config에서 누락을
+거부하므로 빈 값으로 서비스가 시작되지는 않는다.
 
 ```bash
 docker network inspect platform-chat >/dev/null
@@ -98,13 +103,19 @@ docker compose up -d chat-api chat-worker chat-generation-worker
 
 ```text
 chat-migrate(success)
-  +-> read-only artifact mount -> chat-admin-api
+  +-> chat-admin-grant(success) -> read-only artifact mount -> chat-admin-api
   +-> chat-content-publish(publish && verify success)
       -> chat-api / chat-worker / chat-generation-worker
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
 pointer 전환을 시도할 수 있기 때문이다.
+
+Admin의 일반 production 순서는 **migration → grant → Admin**이다. `chat-admin-grant`는
+`relationship-quest-admin-grant`를 migration owner DSN으로 실행하고 decoded endpoint/database,
+database ownership, 별도 Admin role을 확인한 뒤 `admin` schema/table/sequence/default privilege
+다섯 문장을 한 transaction으로 적용한다. 멱등 실행이며 non-zero 또는 owner 불일치이면 Admin
+API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** generation-worker의
 claim 질의가 `generation_jobs.tts_client_id`를 RETURNING 한다
@@ -219,8 +230,9 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 ```text
 chat-migrate (alembic upgrade head)
-  -> chat-content-publish (publish && verify)
-     -> chat-api / chat-worker / chat-generation-worker (/ready)
+  +-> chat-admin-grant -> chat-admin-api
+  +-> chat-content-publish (publish && verify)
+      -> chat-api / chat-worker / chat-generation-worker (/ready)
 ```
 
 production 데이터를 되돌려야 하면 리셋이 아니라
@@ -234,6 +246,7 @@ production 데이터를 되돌려야 하면 리셋이 아니라
 API replica × (API pool + overflow)
 + assessment replica × (assessment pool + overflow)
 + generation replica × (generation pool + overflow)
++ Admin replica × ((Admin general pool + overflow) + 1 publication + 1 content promotion)
 + one-shot job 여유
 ≤ Postgres max_connections − 운영 여유
 ```
@@ -243,6 +256,13 @@ generation-worker 한 프로세스의 풀 하한은 `RQC_DB_POOL_SIZE + RQC_DB_M
 `replica × K = 16`이다. 큐 없이 서버 줄에 안 세우고 받을 동접 턴 수는 이 값 이하다.
 더 받으려면 replica를 먼저 늘린다. K는 프로세스 상자(기본 2 CPU / 1G)에 맞춘 값이며,
 측정 없이 32·200으로 올리지 않는다.
+
+Admin의 `+1 publication`은 일반 pool과 분리된 `QueuePool(pool_size=1, max_overflow=0,
+timeout=30s)`이다. waiter가 별도 session을 만들지 않아 **프로세스당 promotion session은 최대
+1개**이고 content promotion 연결도 그 직렬 구간에서 최대 1개다. artifact 임시공간은
+**256 + 192 + 128 + 192 = 768 MiB**(raw/pinned + decompressed span + extracted + overhead)로
+계산하며 Admin `/tmp` 768 MiB/container 1 GiB가 이를 담는다. Admin replica를 늘리면 DB의
+publication/content session 예산과 768 MiB staging 예산을 replica마다 더한다.
 
 provider 동시 호출 상한은 대략
 

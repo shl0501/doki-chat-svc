@@ -81,10 +81,7 @@ def publish(
         # A row lock cannot serialize the very first publish because no head row exists
         # yet. One transaction-scoped advisory lock covers both empty and populated DBs.
         conn.execute(
-            sa.text(
-                "SELECT pg_advisory_xact_lock("
-                "hashtext('relationship-quest-content-publish'))"
-            )
+            sa.text("SELECT pg_advisory_xact_lock(hashtext('relationship-quest-content-publish'))")
         )
         head = conn.execute(
             sa.select(content_release_head.c.release_id, content_releases.c.manifest_hash)
@@ -202,17 +199,18 @@ def publish(
         if release_pointer_rows:
             conn.execute(sa.insert(content_release_pointers), release_pointer_rows)
 
-        declared = {(kind, key) for kind, key, _ in tree.pointers} | set(
-            tree.retired_pointers
-        )
+        declared = {(kind, key) for kind, key, _ in tree.pointers} | set(tree.retired_pointers)
         if tree.explicit_pointer_manifest:
-            undeclared = set(
-                conn.execute(
-                    sa.select(content_pointers.c.kind, content_pointers.c["key"]).where(
-                        content_pointers.c.state == "ACTIVE"
+            undeclared = (
+                set(
+                    conn.execute(
+                        sa.select(content_pointers.c.kind, content_pointers.c["key"]).where(
+                            content_pointers.c.state == "ACTIVE"
+                        )
                     )
                 )
-            ) - declared
+                - declared
+            )
             if undeclared:
                 names = ", ".join(f"{kind}/{key}" for kind, key in sorted(undeclared))
                 raise ContentPublishError(
@@ -277,9 +275,7 @@ def publish(
         conn.execute(
             pg_insert(content_release_head)
             .values(singleton=1, release_id=release_id)
-            .on_conflict_do_update(
-                index_elements=["singleton"], set_={"release_id": release_id}
-            )
+            .on_conflict_do_update(index_elements=["singleton"], set_={"release_id": release_id})
         )
     return PublishReport(
         created=created,
@@ -307,9 +303,9 @@ def _manifest_hash(tree) -> str:
 
 
 def _current_pointers_match(conn: sa.Connection, tree) -> bool:
-    expected = {
-        (kind, key): ("ACTIVE", revision) for kind, key, revision in tree.pointers
-    } | {(kind, key): ("RETIRED", None) for kind, key in tree.retired_pointers}
+    expected = {(kind, key): ("ACTIVE", revision) for kind, key, revision in tree.pointers} | {
+        (kind, key): ("RETIRED", None) for kind, key in tree.retired_pointers
+    }
     actual = {
         (row.kind, row.key): (row.state, row.revision)
         for row in conn.execute(
@@ -351,9 +347,7 @@ def verify(*, data_dir: Path, engine: sa.Engine) -> tuple[DriftFinding, ...]:
                 )
             ).one_or_none()
             if existing is None:
-                findings.append(
-                    DriftFinding(definition.kind, definition.revision, "missing_in_db")
-                )
+                findings.append(DriftFinding(definition.kind, definition.revision, "missing_in_db"))
                 continue
             present.add((definition.kind, definition.revision))
             stored_hash, stored_content = existing
@@ -362,9 +356,7 @@ def verify(*, data_dir: Path, engine: sa.Engine) -> tuple[DriftFinding, ...]:
                 or hashlib.sha256(stored_content.encode("utf-8")).hexdigest()
                 != definition.content_hash
             ):
-                findings.append(
-                    DriftFinding(definition.kind, definition.revision, "hash_mismatch")
-                )
+                findings.append(DriftFinding(definition.kind, definition.revision, "hash_mismatch"))
         for kind, key, revision in tree.pointers:
             if (kind, revision) not in present:
                 continue
@@ -386,9 +378,7 @@ def verify(*, data_dir: Path, engine: sa.Engine) -> tuple[DriftFinding, ...]:
             if current is None or tuple(current) != ("RETIRED", None):
                 findings.append(DriftFinding(kind, key, "pointer_mismatch"))
         if tree.explicit_pointer_manifest:
-            declared = {(kind, key) for kind, key, _ in tree.pointers} | set(
-                tree.retired_pointers
-            )
+            declared = {(kind, key) for kind, key, _ in tree.pointers} | set(tree.retired_pointers)
             active = set(
                 conn.execute(
                     sa.select(content_pointers.c.kind, content_pointers.c["key"]).where(

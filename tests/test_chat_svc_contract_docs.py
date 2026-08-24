@@ -147,12 +147,13 @@ CURRENT_OPERATIONAL_DOCS = (
 PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 
-def test_operational_docs_identify_binary_outcome_migration_head() -> None:
+def test_operational_docs_identify_current_migration_head() -> None:
     for path in CURRENT_OPERATIONAL_DOCS[:3]:
         text = path.read_text(encoding="utf-8")
-        assert "0014_assessment_lease_fencing" in text
+        assert "0015_admin_control_plane" in text
         assert "head 0010" not in text
         assert "0010_opening_dialogue`다" not in text
+    assert "`0001`…`0015`" in CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
@@ -242,6 +243,26 @@ def test_canary_reset_docs_describe_the_privilege_bootstrap_stage() -> None:
         text = (REPO / name).read_text(encoding="utf-8")
         assert "권한 부트스트랩" in text, f"{name} does not describe the privilege stage"
         assert "GRANT" in text
+
+
+def test_admin_docs_describe_fail_closed_grant_mount_token_and_capacity_contracts() -> None:
+    admin = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(encoding="utf-8")
+    docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    combined = "\n".join((admin, docker, deploy))
+
+    for text in (admin, docker, deploy):
+        assert "chat-admin-grant" in text
+        assert "relationship-quest-admin-grant" in text
+        assert "RQC_INTERNAL_AUTH_TOKEN" in text
+        assert "RQC_CONTENT_ARTIFACT_HOST_PATH" in text
+    assert "create_host_path: false" in admin
+    assert "256 + 192 + 128 + 192 = 768 MiB" in combined
+    assert "QueuePool" in combined
+    assert "pool_size=1" in combined
+    assert "max_overflow=0" in combined
+    assert "프로세스당 promotion session은 최대 1개" in combined
+    assert "migration → grant → Admin" in combined
 
 
 def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:

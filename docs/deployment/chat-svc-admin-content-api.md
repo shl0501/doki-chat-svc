@@ -12,11 +12,12 @@ public proxy route, frontend를 만들지 않는다. Admin에는 health/metrics 
 
 | 변수 | 소유권과 용도 |
 |---|---|
+| `RQC_MIGRATION_DATABASE_URL` | migration owner credential. `chat-admin-grant`만 사용하며 Admin API에는 전달하지 않는다. |
 | `RQC_ADMIN_DATABASE_URL` | Admin schema 전용 credential. Draft, RBAC, promotion, idempotency, audit를 읽고 쓴다. |
 | `RQC_CONTENT_DATABASE_URL` | 기존 content publisher credential. Admin promotion만 이 credential로 발행한다. |
 | `RQC_ADMIN_AUTH_TOKEN` | trusted platform caller와 공유하는 Admin 전용 service token. |
-| `RQC_INTERNAL_AUTH_TOKEN` | public runtime token. Admin token과 같은 값이면 기동을 거부한다. |
-| `RQC_CONTENT_ARTIFACT_HOST_PATH` | 배포 호스트의 immutable archive 디렉터리. Compose 전용이며 컨테이너에 read-only bind한다. |
+| `RQC_INTERNAL_AUTH_TOKEN` | 필수 비공백 public runtime token. Admin token과 같거나 누락되면 engine 생성 전에 기동을 거부한다. |
+| `RQC_CONTENT_ARTIFACT_HOST_PATH` | 필수인 기존 host immutable archive 디렉터리. Compose 전용 read-only bind이며 자동 생성하지 않는다. |
 | `RQC_CONTENT_ARTIFACT_ROOT` | 컨테이너 내부 `/srv/relationship-quest/artifacts`로 고정된다. |
 | `RQC_DEPLOY_ENV` | 이 프로세스가 발행할 단일 target 환경. 정확히 `production`일 때만 production 정책을 적용한다. |
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 완전히 비어 있는 최초 기동에만 쓰는 owner actor ID. |
@@ -26,25 +27,44 @@ Admin DSN은 runtime, migration, content와 다른 전용 최소권한 역할이
 Admin DSN, content publisher DSN, Admin token을 주지 않는다. Admin 프로세스에는 provider,
 LLM, TTS, VOD, assessment credential이 필요하지 않다. secret 값이나 완성된 DSN을 Compose
 파일, image, 배포 로그에 기록하지 말고 배포 플랫폼의 secret reference로 주입한다.
-가드된 canary reset은 migration owner로 자동 권한 단계를 실행해 Admin 역할에 `admin`
-schema USAGE, 모든 table의 SELECT/INSERT/UPDATE/DELETE, 모든 sequence의 USAGE/SELECT와
-향후 owner 객체의 동일 default privilege를 한 transaction에서 부여한다. 일반 additive
-배포에서는 Migration/DBA provisioning이 같은 권한을 migration 직후, Admin 시작 전에
-적용해야 한다. 기존 content publisher 권한은 content 역할에만 유지한다. Admin 역할에
-DDL/content write를, content 역할에 Admin table write를 교차 부여하지 않는다. canary
-절차와 검증 명령은 [deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)에 있다.
+가드된 canary reset과 일반 additive 배포는 같은 safe identifier/grant builder를 쓴다. 일반
+배포에서는 migration 성공 뒤 one-shot `chat-admin-grant`가
+`relationship-quest-admin-grant`를 실행한다. 이 비파괴 단계는 두 DSN의 decoded host/port와
+database가 같고 역할은 다른지 확인하고, migration 연결의 `current_user`가 실제 database
+owner인지 확인한다. 그 뒤 Admin 역할에 `admin` schema USAGE, 모든 table의
+SELECT/INSERT/UPDATE/DELETE, 모든 sequence의 USAGE/SELECT와 향후 owner 객체의 동일 default
+privilege를 한 transaction에서 부여한다. 명령은 멱등이며 성공 시 database/role/statement count만
+담은 JSON audit 한 줄을 출력한다. 실패하면 credential을 출력하지 않고 non-zero로 끝나
+`chat-admin-api`를 시작하지 않는다. 기존 content publisher 권한은 content 역할에만 유지한다.
+Admin 역할에 DDL/content write를, content 역할에 Admin table write를 교차 부여하지 않는다.
+canary 절차와 검증 명령은
+[deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)에 있다.
 
 기동 순서는 다음과 같다.
 
 ```text
 chat-migrate 성공
-  -> immutable artifact 디렉터리와 권한 확인
-     -> read-only mount를 붙여 chat-admin-api 시작
+  -> chat-admin-grant 성공
+     -> immutable artifact 디렉터리와 권한 확인
+        -> read-only mount를 붙여 chat-admin-api 시작
 ```
 
-Admin은 `chat-content-publish`나 provider worker에 의존하지 않는다. Compose bind mount는
-컨테이너 생성 시점에 붙지만 archive의 완전성·host 권한·immutability까지 검증하지는 않는다.
-운영자가 세 조건을 먼저 확인하고 하나라도 충족하지 않으면 Admin을 시작하지 않는다.
+즉 production 순서는 **migration → grant → Admin**이다. API의 Compose dependency는 grant의
+`service_completed_successfully`를 요구하므로 grant 실패를 우회해 API만 시작하지 않는다.
+
+Admin은 `chat-content-publish`나 provider worker에 의존하지 않는다.
+`RQC_CONTENT_ARTIFACT_HOST_PATH`는 `:?` interpolation이라 unset/blank이면 Compose render부터
+실패한다. long bind syntax의 `read_only: true`와 `bind.create_host_path: false` 때문에 경로가
+없어도 Docker가 빈 디렉터리를 대신 만들지 않는다.
+
+```yaml
+read_only: true
+bind:
+  create_host_path: false
+```
+
+Compose는 archive의 완전성·host 권한·immutability까지 검증하지는 않는다. 운영자가 세 조건을
+먼저 확인하고 하나라도 충족하지 않으면 Admin을 시작하지 않는다.
 프로세스도 database engine이나 bootstrap을 만들기 전에 artifact root가 absolute이고 실제
 directory이며 read/search 가능한지 검사한다. 각 archive의 descriptor 기반 경계 검사는
 promotion 때 다시 수행한다.
@@ -52,8 +72,12 @@ promotion 때 다시 수행한다.
 ```bash
 export RQC_CONTENT_ARTIFACT_HOST_PATH=/srv/rqc/content-artifacts
 docker compose config --quiet
+docker compose up --abort-on-container-exit --exit-code-from chat-admin-grant chat-admin-grant
 docker compose up -d chat-admin-api
 ```
+
+첫 명령은 host path와 `RQC_INTERNAL_AUTH_TOKEN`, migration/Admin DSN이 모두 비공백이어야
+render된다. grant 로그의 JSON audit를 배포 기록에 남기되 환경변수나 완성 DSN은 복사하지 않는다.
 
 ## Immutable artifact 만들기와 적재
 
@@ -73,6 +97,22 @@ docker compose up -d chat-admin-api
 API에는 host path가 아니라 `artifact://packs/<sha256>.tar`처럼 mount root 기준의 논리
 URI만 보낸다. Admin은 archive를 다시 hash하고 private digest-pinned copy만 materialize한다.
 Draft, audit, idempotency table에는 raw persona/prompt/scenario 본문을 저장하지 않는다.
+
+## Promotion staging과 DB capacity
+
+한 Admin 프로세스의 artifact staging 상한은 보수적으로 raw/pinned archive 256 MiB,
+decompressed tar span 192 MiB, extracted files 128 MiB, filesystem/library overhead 192 MiB를
+모두 동시에 계산한 **256 + 192 + 128 + 192 = 768 MiB**다. 그래서 `chat-admin-api`만
+`/tmp:size=768m`와 container memory 1 GiB를 사용한다. 다른 runtime 역할의 64 MiB tmpfs를
+Admin에 상속시키지 않는다. 이 상한보다 큰 archive/member/total extraction은 materialization
+전에 또는 bounded streaming 중 거부된다.
+
+Admin repository는 일반 request pool과 공유하지 않는 publication `QueuePool`을 쓴다.
+`pool_size=1`, `max_overflow=0`, checkout timeout 30초이므로 waiter마다 새 DB session을 만들지
+않고 **프로세스당 promotion session은 최대 1개**다. 같은 session connection에서 짧은
+transaction만 열고 artifact validation/content gateway 호출 중 Admin transaction은 열지 않는다.
+여러 Admin replica는 각각 한 session을 가질 수 있으므로 전체 promotion concurrency와 staging
+tmpfs 예산은 replica 수에 선형으로 늘어난다.
 
 ## 최초 owner bootstrap
 
@@ -187,6 +227,12 @@ curl -sS -X POST "$ADMIN_ORIGIN/admin/v1/drafts" \
 
 Mutation을 재시도할 때 actor, route, validated body가 같으면 같은 `Idempotency-Key`를 사용한다.
 같은 key에 다른 body를 보내면 `409 IDEMPOTENCY_KEY_REUSED`다.
+
+완료된 promotion의 동일 key/body replay는 caller가 지금도 ACTIVE principal인지 인증한 직후,
+현재 publisher/reviewer role이나 Draft state를 다시 요구하기 전에 저장된 성공 또는 terminal
+error를 반환한다. 따라서 완료 뒤 role이 revoke돼도 이미 승인된 응답은 외부 artifact/content
+작업 없이 동일하게 replay된다. INACTIVE/없는 principal은 key 존재 여부를 확인할 수 없고, 새
+key preflight는 rollback되므로 authorization 실패가 idempotency row를 남기지 않는다.
 
 ## Promotion, lineage, conflict 처리
 

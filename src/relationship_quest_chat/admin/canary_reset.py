@@ -133,6 +133,38 @@ def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
     subprocess.run(command, check=True, env=dict(env))
 
 
+def admin_privilege_statements(*, owner: str, admin_role: str) -> tuple[sql.Composed, ...]:
+    """Compose the non-destructive Admin grants shared by reset and production startup."""
+
+    for label, role in (("owner", owner), ("Admin role", admin_role)):
+        if not role or not role.strip():
+            raise ValueError(f"{label} must be a non-empty PostgreSQL role name")
+
+    owner_id = sql.Identifier(owner)
+    admin_id = sql.Identifier(admin_role)
+    admin_schema = sql.Identifier(ADMIN_SCHEMA)
+    dml = sql.SQL(DML)
+    return (
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(admin_schema, admin_id),
+        sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(
+            dml,
+            admin_schema,
+            admin_id,
+        ),
+        sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}").format(
+            admin_schema,
+            admin_id,
+        ),
+        sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT {} ON TABLES TO {}"
+        ).format(owner_id, admin_schema, dml, admin_id),
+        sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} "
+            "GRANT USAGE, SELECT ON SEQUENCES TO {}"
+        ).format(owner_id, admin_schema, admin_id),
+    )
+
+
 def privilege_statements(
     *, owner: str, runtime_role: str, content_role: str, admin_role: str
 ) -> tuple[sql.Composed, ...]:
@@ -156,10 +188,8 @@ def privilege_statements(
     owner_id = sql.Identifier(owner)
     runtime_id = sql.Identifier(runtime_role)
     content_id = sql.Identifier(content_role)
-    admin_id = sql.Identifier(admin_role)
     runtime_schema = sql.Identifier(RUNTIME_SCHEMA)
     content_schema = sql.Identifier(CONTENT_SCHEMA)
-    admin_schema = sql.Identifier(ADMIN_SCHEMA)
     public_schema = sql.Identifier(PUBLIC_SCHEMA)
     dml = sql.SQL(DML)
 
@@ -206,11 +236,7 @@ def privilege_statements(
         default_sequences(runtime_schema, runtime_id),
         default_tables(sql.SQL("SELECT"), content_schema, runtime_id),
         # Admin API: mutable control-plane metadata through a dedicated role.
-        grant_schema(admin_schema, admin_id),
-        grant_tables(dml, admin_schema, admin_id),
-        grant_sequences(admin_schema, admin_id),
-        default_tables(dml, admin_schema, admin_id),
-        default_sequences(admin_schema, admin_id),
+        *admin_privilege_statements(owner=owner, admin_role=admin_role),
         # The runtime reset invariants read the migration revision directly.
         grant_schema(public_schema, runtime_id),
         sql.SQL("GRANT SELECT ON {}.{} TO {}").format(

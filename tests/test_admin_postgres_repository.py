@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -10,7 +11,7 @@ from threading import Barrier, Event, Lock, Thread, current_thread
 import psycopg
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
 
 from relationship_quest_chat.adapters.storage.postgres import admin_repository
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
@@ -272,7 +273,11 @@ def test_publication_engine_preserves_source_creator_policy_and_lifecycle(
     repository = PostgresAdminRepository(source)
     publication = repository._publication_engine
 
-    assert isinstance(publication.pool, NullPool)
+    assert isinstance(publication.pool, QueuePool)
+    assert publication.pool.size() == 1
+    assert publication.pool._max_overflow == 0
+    assert publication.pool.overflow() == -1
+    assert publication.pool.timeout() == 30.0
     assert publication.dialect is source.dialect
     assert publication.get_execution_options() == source.get_execution_options()
     assert publication.hide_parameters is True
@@ -296,6 +301,79 @@ def test_publication_engine_preserves_source_creator_policy_and_lifecycle(
     publication.dispose()
     assert publication.pool._creator() is dbapi_connection
     assert len(calls) == 2
+
+
+def test_publication_engine_burst_uses_one_physical_connection_and_converges() -> None:
+    workers = 8
+    creator_calls = 0
+    active_checkouts = 0
+    max_active_checkouts = 0
+    state_lock = Lock()
+    start = Barrier(workers)
+    first_acquired = Event()
+    release_first = Event()
+    concurrent_checkout = Event()
+
+    def creator() -> sqlite3.Connection:
+        nonlocal creator_calls
+        with state_lock:
+            creator_calls += 1
+        return sqlite3.connect(":memory:", check_same_thread=False)
+
+    source = sa.create_engine("sqlite://", creator=creator, poolclass=QueuePool)
+    publication = admin_repository._publication_engine_from(source)
+
+    @sa.event.listens_for(publication, "checkout")
+    def observe_checkout(*_args: object) -> None:
+        nonlocal active_checkouts, max_active_checkouts
+        with state_lock:
+            active_checkouts += 1
+            max_active_checkouts = max(max_active_checkouts, active_checkouts)
+            if active_checkouts > 1:
+                concurrent_checkout.set()
+
+    @sa.event.listens_for(publication, "checkin")
+    def observe_checkin(*_args: object) -> None:
+        nonlocal active_checkouts
+        with state_lock:
+            active_checkouts -= 1
+
+    first_guard = Lock()
+    first_claimed = False
+
+    def use_publication(index: int) -> int:
+        nonlocal first_claimed
+        start.wait(timeout=5)
+        with publication.connect() as connection:
+            with first_guard:
+                is_first = not first_claimed
+                first_claimed = True
+            if is_first:
+                first_acquired.set()
+                assert release_first.wait(timeout=5)
+            assert connection.execute(sa.text("SELECT 1")).scalar_one() == 1
+        return index
+
+    bounded = False
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(use_publication, index) for index in range(workers)]
+            assert first_acquired.wait(timeout=5)
+            try:
+                bounded = not concurrent_checkout.wait(timeout=0.25)
+            finally:
+                release_first.set()
+            assert sorted(future.result(timeout=5) for future in futures) == list(range(workers))
+
+        assert bounded
+        assert creator_calls == 1
+        assert max_active_checkouts == 1
+        assert active_checkouts == 0
+        assert publication.pool.checkedout() == 0
+    finally:
+        release_first.set()
+        publication.dispose()
+        source.dispose()
 
 
 def test_publication_engine_creator_lookup_fails_closed() -> None:
