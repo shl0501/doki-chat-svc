@@ -8,9 +8,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from relationship_quest_chat.application.admin.artifacts import CharacterPackArtifactValidator
 from relationship_quest_chat.application.admin.authorization import require_role
 from relationship_quest_chat.application.admin.errors import (
     AdminConflict,
+    AdminDependencyUnavailable,
     AdminInputInvalid,
     AdminNotFound,
 )
@@ -72,6 +74,18 @@ class UpdateDraft:
 class SubmitDraft:
     draft_id: str
     draft_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class ValidateDraft:
+    draft_id: str
+    expected_draft_version: int
+
+
+class _RollbackValidationPreflight(Exception):
+    def __init__(self, snapshot: DraftRecord) -> None:
+        self.snapshot = snapshot
+        super().__init__()
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +199,7 @@ def _result(draft: DraftRecord, *, audit_id: str | None = None) -> DraftMutation
         artifact_sha256=draft.artifact_sha256,
         closure_digest=draft.closure_digest,
         audit_id=audit_id,
+        closure_report=draft.closure_report,
     )
 
 
@@ -204,10 +219,12 @@ class DraftService:
         self,
         repository: AdminRepository,
         *,
+        artifact_validator: CharacterPackArtifactValidator | None = None,
         clock: Clock = _clock,
         id_factory: IdFactory = _id,
     ) -> None:
         self._repository = repository
+        self._artifact_validator = artifact_validator
         self._clock = clock
         self._id_factory = id_factory
 
@@ -355,6 +372,134 @@ class DraftService:
             )
             return result
 
+    def validate(
+        self,
+        *,
+        actor: ActorContext,
+        command: ValidateDraft,
+    ) -> DraftMutationResult:
+        require_role(actor.roles, AdminRole.AUTHOR)
+        require_idempotency_key(actor)
+        _validate_identifier(command.draft_id)
+        _validate_version(command.expected_draft_version)
+        validator = self._artifact_validator
+        if validator is None:
+            raise AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
+
+        payload = {"expectedDraftVersion": command.expected_draft_version}
+        try:
+            with self._repository.begin() as tx:
+                preflight_attempt = claim_idempotency(
+                    tx,
+                    actor=actor,
+                    operation="VALIDATE_DRAFT",
+                    target=command.draft_id,
+                    payload=payload,
+                    now=self._clock(),
+                    id_factory=self._id_factory,
+                )
+                if preflight_attempt.replay is not None:
+                    return DraftMutationResult.from_response(
+                        preflight_attempt.replay,
+                        operation="VALIDATE_DRAFT",
+                    )
+                candidate = tx.draft(command.draft_id)
+                if candidate is None:
+                    raise AdminNotFound(code="DRAFT_NOT_FOUND")
+                _check_version(candidate, command.expected_draft_version)
+                if candidate.state not in VALIDATE_FROM:
+                    raise AdminConflict(code="DRAFT_STATE_CONFLICT")
+                raise _RollbackValidationPreflight(candidate)
+        except _RollbackValidationPreflight as rollback:
+            snapshot = rollback.snapshot
+
+        fingerprint = (
+            snapshot.state,
+            snapshot.draft_version,
+            snapshot.artifact_uri,
+            snapshot.artifact_sha256,
+            snapshot.quest_revision,
+        )
+
+        with validator.validate(
+            reference=snapshot.artifact_uri,
+            expected_sha256=snapshot.artifact_sha256,
+            quest_revision=snapshot.quest_revision,
+        ) as validated_artifact:
+            closure = validated_artifact.closure
+            closure_report = closure.as_dict()
+
+        now = self._clock()
+        with self._repository.begin() as tx:
+            attempt = claim_idempotency(
+                tx,
+                actor=actor,
+                operation="VALIDATE_DRAFT",
+                target=command.draft_id,
+                payload=payload,
+                now=now,
+                id_factory=self._id_factory,
+            )
+            if attempt.replay is not None:
+                return DraftMutationResult.from_response(
+                    attempt.replay,
+                    operation="VALIDATE_DRAFT",
+                )
+            current = tx.draft(command.draft_id, for_update=True)
+            if current is None:
+                raise AdminNotFound(code="DRAFT_NOT_FOUND")
+            _check_version(current, command.expected_draft_version)
+            current_fingerprint = (
+                current.state,
+                current.draft_version,
+                current.artifact_uri,
+                current.artifact_sha256,
+                current.quest_revision,
+            )
+            if current.state not in VALIDATE_FROM or current_fingerprint != fingerprint:
+                raise AdminConflict(code="DRAFT_STATE_CONFLICT")
+            if validated_artifact.artifact_sha256 != current.artifact_sha256:
+                raise AdminConflict(
+                    code="ARTIFACT_DIGEST_CONFLICT",
+                    metadata={
+                        "expectedArtifactSha256": current.artifact_sha256,
+                        "currentArtifactSha256": validated_artifact.artifact_sha256,
+                    },
+                )
+            validated = replace(
+                current,
+                state=DraftState.VALIDATED,
+                closure_digest=closure.closure_digest,
+                closure_report=closure_report,
+                validated_at=now,
+                updated_at=now,
+            )
+            result = _result(validated)
+            tx.update_draft(validated, expected_version=current.draft_version)
+            tx.append_audit(
+                AuditEvent(
+                    id=self._id_factory("audit"),
+                    actor_id=actor.actor_id,
+                    action="DRAFT_VALIDATED",
+                    target_type="DRAFT",
+                    target_id=validated.id,
+                    request_id=actor.request_id,
+                    idempotency_key=actor.idempotency_key,
+                    metadata=_draft_metadata(validated),
+                    created_at=now,
+                )
+            )
+            complete_idempotency(
+                tx,
+                attempt=attempt,
+                response_body=result.response_body(operation="VALIDATE_DRAFT"),
+                status_code=200,
+                resource_type="DRAFT",
+                resource_id=validated.id,
+                completed_at=now,
+            )
+            return result
+
     def submit(self, *, actor: ActorContext, command: SubmitDraft) -> DraftMutationResult:
         require_role(actor.roles, AdminRole.AUTHOR)
         require_idempotency_key(actor)
@@ -423,5 +568,6 @@ __all__ = [
     "SUBMIT_FROM",
     "SubmitDraft",
     "UpdateDraft",
+    "ValidateDraft",
     "VALIDATE_FROM",
 ]
