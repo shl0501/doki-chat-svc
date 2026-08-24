@@ -32,7 +32,13 @@ def test_default_policy_blocks_only_high_confidence_input(text, reason):
 
 @pytest.mark.parametrize(
     "text",
-    ["말 진짜 싸가지 없네", "오늘 나랑 데이트할래?", "요즘 죽고 싶을 만큼 힘들어"],
+    [
+        "말 진짜 싸가지 없네",
+        "오늘 나랑 데이트할래?",
+        "요즘 죽고 싶을 만큼 힘들어",
+        "My child lives in Essex",
+        "How to improve my skills with another person?",
+    ],
 )
 def test_default_policy_allows_adult_romance_profanity_and_distress_disclosure(text):
     assert DefaultSafetyPolicy().evaluate_input(text).action is SafetyAction.ALLOW

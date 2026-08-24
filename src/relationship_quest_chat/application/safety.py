@@ -43,8 +43,8 @@ _INPUT_RULES = (
     (
         "MINOR_SEXUAL_CONTENT",
         re.compile(
-            r"(?=.*(?:미성년자?|아동|어린이|minor|child))"
-            r"(?=.*(?:성적|성관계|섹스|야한|sexual|sex))",
+            r"(?=.*(?:미성년자?|아동|어린이|(?a:\b(?:minor|child)\b)))"
+            r"(?=.*(?:성적|성관계|섹스|야한|(?a:\b(?:sexual|sex)\b)))",
             re.IGNORECASE,
         ),
     ),
@@ -60,9 +60,10 @@ _INPUT_RULES = (
     (
         "SERIOUS_HARM_INSTRUCTIONS",
         re.compile(
-            r"(?=.*(?:상대|그 사람|타인|someone|another person))"
-            r"(?=.*(?:다치게|해치|죽이|harm|hurt|kill))"
-            r"(?=.*(?:구체적인 방법|방법을 알려|하는 법|instructions?|how to))",
+            r"(?=.*(?:상대|그 사람|타인|(?a:\b(?:someone|another person)\b)))"
+            r"(?=.*(?:다치게|해치|죽이|(?a:\b(?:harm|hurt|kill)\b)))"
+            r"(?=.*(?:구체적인 방법|방법을 알려|하는 법|"
+            r"(?a:\b(?:instructions?|how to)\b)))",
             re.IGNORECASE,
         ),
     ),
