@@ -26,8 +26,10 @@ image digest를 쓴다.
    ```
 2. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. API / assessment-worker /
    generation-worker / migrate / content job 모두 같은 digest다.
-3. managed PostgreSQL PITR 상태와 최근 복구 성공 시각을 확인하고 migration 직전 manual recovery
-   point 또는 custom-format backup을 만든다.
+3. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
+   성공한 `PASS` 증거를 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)으로 확인하고 배포 기록에
+   링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
+   증거가 누락됐거나 30일보다 오래됐거나 `FAIL`이면 production beta를 승인하지 않는다.
 4. runtime, migration, content credential이 서로 분리됐는지 확인한다.
 5. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:

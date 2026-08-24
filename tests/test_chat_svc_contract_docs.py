@@ -181,6 +181,17 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
+def test_deploy_docs_refuse_production_beta_without_fresh_successful_pitr_evidence() -> None:
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    assert "production beta" in deploy
+    assert "30일 이내" in deploy
+    assert "[PITR 증거 템플릿](chat-svc-pitr-evidence.md)" in deploy
+    assert "migration 직전" in deploy
+    assert "recovery point" in deploy and "backup" in deploy
+    assert "누락" in deploy and "오래됐거나" in deploy and "FAIL" in deploy
+    assert "승인하지 않는다" in deploy
+
+
 def test_deploy_docs_keep_both_gates_mandatory_without_a_known_failure_exception() -> None:
     """A red gate is a release blocker even when the failure is old and understood."""
 
