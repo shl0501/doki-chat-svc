@@ -60,6 +60,61 @@ def test_admin_and_internal_tokens_must_differ(admin_env: dict[str, str]) -> Non
         RuntimeSettings.from_env(admin_env).validate_admin()
 
 
+def test_admin_validation_rejects_decoded_admin_content_role_alias_without_leak(
+    admin_env: dict[str, str],
+) -> None:
+    admin_env["RQC_ADMIN_DATABASE_URL"] = (
+        "postgresql+psycopg://content%2Drole:admin-secret@db/admin"
+    )
+    admin_env["RQC_CONTENT_DATABASE_URL"] = (
+        "postgresql+psycopg://content-role:content-secret@db/content"
+    )
+
+    with pytest.raises(SettingsError) as raised:
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+    message = str(raised.value)
+    assert message == "Admin database role must differ from content database role"
+    assert "content-role" not in message
+    assert "secret" not in message
+
+
+def test_admin_validation_rejects_admin_runtime_role_alias_when_runtime_dsn_is_available(
+    admin_env: dict[str, str],
+) -> None:
+    admin_env["RQC_ADMIN_DATABASE_URL"] = "postgresql+psycopg://runtime-role:admin-secret@db/admin"
+    admin_env["RQC_DATABASE_URL"] = "postgresql+psycopg://runtime-role:runtime-secret@db/runtime"
+
+    with pytest.raises(SettingsError) as raised:
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+    message = str(raised.value)
+    assert message == "Admin database role must differ from runtime database role"
+    assert "runtime-role" not in message
+    assert "secret" not in message
+
+
+@pytest.mark.parametrize(
+    "variable",
+    ("RQC_ADMIN_DATABASE_URL", "RQC_CONTENT_DATABASE_URL", "RQC_DATABASE_URL"),
+)
+def test_admin_validation_rejects_a_database_dsn_without_a_role(
+    admin_env: dict[str, str],
+    variable: str,
+) -> None:
+    if variable == "RQC_DATABASE_URL":
+        admin_env[variable] = "postgresql+psycopg://db/runtime"
+    else:
+        database = "admin" if variable == "RQC_ADMIN_DATABASE_URL" else "content"
+        admin_env[variable] = f"postgresql+psycopg://db/{database}"
+
+    with pytest.raises(
+        SettingsError,
+        match="Admin database credential configuration is invalid",
+    ):
+        RuntimeSettings.from_env(admin_env).validate_admin()
+
+
 def test_non_admin_development_validation_still_allows_no_internal_token() -> None:
     settings = RuntimeSettings.from_env(
         {

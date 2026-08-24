@@ -13,6 +13,7 @@ from relationship_quest_chat.adapters.content import artifact_store
 
 REPO = Path(__file__).resolve().parents[1]
 COMPOSE = REPO / "compose.yaml"
+README = REPO / "README.md"
 COMPOSE_SCRIPTS = (
     REPO / "scripts/chat_compose_smoke.sh",
     REPO / "scripts/chat_restore_smoke.sh",
@@ -143,7 +144,9 @@ def _compose_environment() -> dict[str, str]:
     environment.update(
         {
             "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
+            "RQC_DATABASE_URL": "postgresql+psycopg://runtime:test-only@db:5432/chat",
             "RQC_MIGRATION_DATABASE_URL": ("postgresql+psycopg://migration:test-only@db:5432/chat"),
+            "RQC_CONTENT_DATABASE_URL": ("postgresql+psycopg://content:test-only@db:5432/chat"),
             "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin:test-only@db:5432/chat",
         }
     )
@@ -179,6 +182,34 @@ def test_compose_renders_a_noncreating_read_only_artifact_bind(tmp_path: Path) -
     }
 
 
+def test_readme_local_postgres_command_renders_only_postgres_without_ambient_secrets() -> None:
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI is unavailable")
+    section = README.read_text(encoding="utf-8").split(
+        "### DB처럼 (로컬 Postgres)",
+        1,
+    )[1]
+    shell_block = section.split("```bash", 1)[1].split("```", 1)[0].strip()
+    compose_command = shell_block.split("\nexport RQC_DATABASE_URL", 1)[0]
+    render_command = compose_command.replace(
+        "up -d postgres",
+        "config postgres --format json",
+    )
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("RQC_")}
+
+    rendered = subprocess.run(
+        ["bash", "-Eeuo", "pipefail", "-c", render_command],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert rendered.returncode == 0, rendered.stderr
+    assert set(json.loads(rendered.stdout)["services"]) == {"postgres"}
+
+
 def test_admin_grant_is_a_hardened_one_shot_migration_successor() -> None:
     services = _services()
     grant = services["chat-admin-grant"]
@@ -203,14 +234,40 @@ def test_admin_grant_is_a_hardened_one_shot_migration_successor() -> None:
     assert grant["networks"] == ["platform-chat"]
     assert grant["depends_on"] == {"chat-migrate": {"condition": "service_completed_successfully"}}
     assert grant["environment"] == {
+        "RQC_DATABASE_URL": (
+            "${RQC_DATABASE_URL:?RQC_DATABASE_URL is required for chat-admin-grant}"
+        ),
         "RQC_MIGRATION_DATABASE_URL": (
             "${RQC_MIGRATION_DATABASE_URL:?RQC_MIGRATION_DATABASE_URL is required "
             "for chat-admin-grant}"
+        ),
+        "RQC_CONTENT_DATABASE_URL": (
+            "${RQC_CONTENT_DATABASE_URL:?RQC_CONTENT_DATABASE_URL is required for chat-admin-grant}"
         ),
         "RQC_ADMIN_DATABASE_URL": (
             "${RQC_ADMIN_DATABASE_URL:?RQC_ADMIN_DATABASE_URL is required for chat-admin-grant}"
         ),
     }
+
+
+@pytest.mark.parametrize(
+    "variable",
+    (
+        "RQC_DATABASE_URL",
+        "RQC_MIGRATION_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
+        "RQC_ADMIN_DATABASE_URL",
+    ),
+)
+def test_compose_rejects_an_unset_admin_grant_database_role(variable: str) -> None:
+    environment = _compose_environment()
+    environment["RQC_CONTENT_ARTIFACT_HOST_PATH"] = "/tmp"
+    environment.pop(variable)
+
+    rendered = _docker_compose_config("--quiet", environment=environment)
+
+    assert rendered.returncode != 0
+    assert variable in rendered.stderr
 
 
 def test_rendered_admin_startup_is_gated_on_the_grant_service(tmp_path: Path) -> None:
@@ -257,7 +314,9 @@ def test_compose_smoke_scripts_supply_required_admin_render_inputs(script: Path)
     for variable in (
         "RQC_INTERNAL_AUTH_TOKEN",
         "RQC_CONTENT_ARTIFACT_HOST_PATH",
+        "RQC_DATABASE_URL",
         "RQC_MIGRATION_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
         "RQC_ADMIN_DATABASE_URL",
     ):
         assert f"export {variable}=" in text

@@ -19,9 +19,11 @@ from relationship_quest_chat.admin.admin_grant import (
 from relationship_quest_chat.admin.canary_reset import admin_privilege_statements
 
 BASE_ENV = {
+    "RQC_DATABASE_URL": "postgresql+psycopg://runtime-role:runtime-secret@db:5432/chat",
     "RQC_MIGRATION_DATABASE_URL": (
         "postgresql+psycopg://migration-owner:migration-secret@db:5432/chat"
     ),
+    "RQC_CONTENT_DATABASE_URL": ("postgresql+psycopg://content-role:content-secret@db:5432/chat"),
     "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://admin-role:admin-secret@db:5432/chat",
 }
 
@@ -31,17 +33,31 @@ def test_settings_require_same_endpoint_database_and_distinct_decoded_roles() ->
 
     assert settings.database == "chat"
     assert settings.owner_role == "migration-owner"
+    assert settings.runtime_role == "runtime-role"
+    assert settings.content_role == "content-role"
     assert settings.admin_role == "admin-role"
+    assert settings.runtime.url.username == "runtime-role"
     assert settings.migration.url.username == "migration-owner"
+    assert settings.content.url.username == "content-role"
     assert settings.admin.url.username == "admin-role"
 
 
 @pytest.mark.parametrize(
     ("variable", "value"),
     (
+        ("RQC_DATABASE_URL", None),
         ("RQC_MIGRATION_DATABASE_URL", None),
+        ("RQC_CONTENT_DATABASE_URL", None),
         ("RQC_ADMIN_DATABASE_URL", "   "),
         ("RQC_ADMIN_DATABASE_URL", "not-a-postgres-url"),
+        (
+            "RQC_DATABASE_URL",
+            "postgresql+psycopg://runtime-role:runtime-secret@other:5432/chat",
+        ),
+        (
+            "RQC_CONTENT_DATABASE_URL",
+            "postgresql+psycopg://content-role:content-secret@db:5432/other",
+        ),
         (
             "RQC_ADMIN_DATABASE_URL",
             "postgresql+psycopg://admin-role:admin-secret@other:5432/chat",
@@ -69,6 +85,31 @@ def test_settings_fail_closed_without_leaking_database_credentials(
     with pytest.raises(AdminGrantError) as raised:
         AdminGrantSettings.from_env(environment)
 
+    assert "secret" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("variable", "aliased_role"),
+    (
+        ("RQC_MIGRATION_DATABASE_URL", "runtime-role"),
+        ("RQC_CONTENT_DATABASE_URL", "runtime-role"),
+        ("RQC_ADMIN_DATABASE_URL", "runtime-role"),
+        ("RQC_CONTENT_DATABASE_URL", "migration-owner"),
+        ("RQC_ADMIN_DATABASE_URL", "migration-owner"),
+        ("RQC_ADMIN_DATABASE_URL", "content%2Drole"),
+    ),
+)
+def test_settings_reject_every_documented_database_role_alias_before_sql(
+    variable: str,
+    aliased_role: str,
+) -> None:
+    environment = dict(BASE_ENV)
+    environment[variable] = f"postgresql+psycopg://{aliased_role}:alias-secret@db:5432/chat"
+
+    with pytest.raises(AdminGrantError) as raised:
+        AdminGrantSettings.from_env(environment)
+
+    assert "distinct PostgreSQL roles" in str(raised.value)
     assert "secret" not in str(raised.value)
 
 
@@ -265,6 +306,31 @@ def test_cli_misconfiguration_has_no_connection_side_effect(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "configuration is invalid" in captured.err
+    assert "secret" not in captured.err
+
+
+def test_cli_role_alias_issues_no_grant_or_connection_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    environment = dict(BASE_ENV)
+    environment["RQC_ADMIN_DATABASE_URL"] = (
+        "postgresql+psycopg://content-role:alias-secret@db:5432/chat"
+    )
+    monkeypatch.setattr(
+        "relationship_quest_chat.admin.admin_grant.os.environ",
+        environment,
+    )
+    monkeypatch.setattr(
+        "relationship_quest_chat.admin.admin_grant.grant_admin_privileges",
+        lambda _settings: pytest.fail("role validation must precede grant SQL"),
+    )
+
+    assert main([]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "distinct PostgreSQL roles" in captured.err
     assert "secret" not in captured.err
 
 

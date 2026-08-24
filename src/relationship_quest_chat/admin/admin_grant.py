@@ -34,35 +34,53 @@ class AdminGrantError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class AdminGrantSettings:
+    runtime: PostgresEndpoint
     migration: PostgresEndpoint
+    content: PostgresEndpoint
     admin: PostgresEndpoint
     database: str
+    runtime_role: str
     owner_role: str
+    content_role: str
     admin_role: str
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> AdminGrantSettings:
         try:
+            runtime = PostgresEndpoint.parse(environ["RQC_DATABASE_URL"].strip())
             migration = PostgresEndpoint.parse(environ["RQC_MIGRATION_DATABASE_URL"].strip())
+            content = PostgresEndpoint.parse(environ["RQC_CONTENT_DATABASE_URL"].strip())
             admin = PostgresEndpoint.parse(environ["RQC_ADMIN_DATABASE_URL"].strip())
-            require_same_server(migration, admin)
+            for endpoint in (runtime, content, admin):
+                require_same_server(migration, endpoint)
         except (KeyError, AttributeError, PostgresAdminError):
             raise AdminGrantError("Admin grant database configuration is invalid") from None
-        if migration.database != admin.database:
-            raise AdminGrantError("migration and Admin DSNs must name the same database")
-        owner_role = migration.url.username
-        admin_role = admin.url.username
-        if not owner_role or not owner_role.strip():
-            raise AdminGrantError("RQC_MIGRATION_DATABASE_URL must include a PostgreSQL role")
-        if not admin_role or not admin_role.strip():
-            raise AdminGrantError("RQC_ADMIN_DATABASE_URL must include a PostgreSQL role")
-        if owner_role == admin_role:
-            raise AdminGrantError("RQC_ADMIN_DATABASE_URL must use a distinct PostgreSQL role")
+        if len({runtime.database, migration.database, content.database, admin.database}) != 1:
+            raise AdminGrantError("Admin grant DSNs must name the same database")
+        role_entries = (
+            ("RQC_DATABASE_URL", runtime.url.username),
+            ("RQC_MIGRATION_DATABASE_URL", migration.url.username),
+            ("RQC_CONTENT_DATABASE_URL", content.url.username),
+            ("RQC_ADMIN_DATABASE_URL", admin.url.username),
+        )
+        for variable, role in role_entries:
+            if not role or not role.strip():
+                raise AdminGrantError(f"{variable} must include a PostgreSQL role")
+        roles = tuple(role for _variable, role in role_entries)
+        if len(set(roles)) != len(roles):
+            raise AdminGrantError(
+                "runtime, migration, content, and Admin DSNs must use distinct PostgreSQL roles"
+            )
+        runtime_role, owner_role, content_role, admin_role = roles
         return cls(
+            runtime=runtime,
             migration=migration,
+            content=content,
             admin=admin,
             database=migration.database,
+            runtime_role=runtime_role,
             owner_role=owner_role,
+            content_role=content_role,
             admin_role=admin_role,
         )
 

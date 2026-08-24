@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Lock, Thread
 from typing import Any
 
 import pytest
@@ -119,6 +120,34 @@ class ArtifactStoreBomb:
     ) -> Any:
         raise AssertionError("illegal Draft state must not materialize an artifact")
         yield
+
+
+class TrackingArtifactStore:
+    def __init__(self, inner: FileContentArtifactStore) -> None:
+        self._inner = inner
+        self._lock = Lock()
+        self.active = 0
+        self.max_active = 0
+
+    @contextmanager
+    def materialize(
+        self,
+        reference: str,
+        *,
+        expected_sha256: str,
+    ) -> Any:
+        with self._lock:
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        try:
+            with self._inner.materialize(
+                reference,
+                expected_sha256=expected_sha256,
+            ) as artifact:
+                yield artifact
+        finally:
+            with self._lock:
+                self.active -= 1
 
 
 def actor(*, key: str = "validate-key") -> ActorContext:
@@ -297,6 +326,78 @@ def test_validation_runs_only_the_exact_p0_sequence_and_stores_its_closure(
     assert idempotency.response_body is not None
     assert idempotency.response_body["closureReport"] == stored.closure_report
     assert repository.begin_count == 2
+
+
+def test_validator_serializes_two_full_materialization_contexts(
+    complete_artifact: CompleteCharacterArtifact,
+) -> None:
+    store = TrackingArtifactStore(
+        FileContentArtifactStore(complete_artifact.archive_path.parent),
+    )
+    validator = CharacterPackArtifactValidator(store, source_factory=FileContentSource)
+    first_inside = Event()
+    second_inside = Event()
+    release_first = Event()
+    errors: list[BaseException] = []
+
+    def validate(*, first: bool) -> None:
+        try:
+            with validator.validate(
+                reference=f"artifact://{complete_artifact.archive_path.name}",
+                expected_sha256=complete_artifact.artifact_sha256,
+                quest_revision=complete_artifact.ids.quest_revision,
+            ):
+                if first:
+                    first_inside.set()
+                    assert release_first.wait(timeout=5)
+                else:
+                    second_inside.set()
+        except BaseException as error:
+            errors.append(error)
+
+    first = Thread(target=validate, kwargs={"first": True})
+    second = Thread(target=validate, kwargs={"first": False})
+    try:
+        first.start()
+        assert first_inside.wait(timeout=5)
+        second.start()
+        assert not second_inside.wait(timeout=0.1)
+        assert store.max_active == 1
+    finally:
+        release_first.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert second_inside.is_set()
+    assert errors == []
+    assert store.active == 0
+    assert store.max_active == 1
+
+
+def test_validator_releases_materialization_slot_after_caller_exception(
+    complete_artifact: CompleteCharacterArtifact,
+) -> None:
+    store = TrackingArtifactStore(
+        FileContentArtifactStore(complete_artifact.archive_path.parent),
+    )
+    validator = CharacterPackArtifactValidator(store, source_factory=FileContentSource)
+    validate = {
+        "reference": f"artifact://{complete_artifact.archive_path.name}",
+        "expected_sha256": complete_artifact.artifact_sha256,
+        "quest_revision": complete_artifact.ids.quest_revision,
+    }
+
+    with pytest.raises(RuntimeError, match="caller failed"):
+        with validator.validate(**validate):
+            raise RuntimeError("caller failed")
+
+    with validator.validate(**validate):
+        pass
+
+    assert store.active == 0
+    assert store.max_active == 1
 
 
 def test_validation_replay_returns_the_original_snapshot_without_duplicate_writes(

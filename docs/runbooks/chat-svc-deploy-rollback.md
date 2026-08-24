@@ -95,9 +95,10 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
 2. migration 성공 뒤 같은 digest의 one-shot `chat-admin-grant`에서
-   `relationship-quest-admin-grant`를 실행한다. migration/Admin DSN이 decoded 같은
-   host/port/database와 서로 다른 role인지, migration caller가 실제 database owner인지 확인한
-   뒤 `admin` schema/table/sequence/default privilege를 한 transaction으로 적용한다. bounded JSON
+   `relationship-quest-admin-grant`를 실행한다. runtime/migration/content/Admin 네 DSN이 decoded
+   같은 host/port/database와 pairwise distinct role인지, migration caller가 실제 database
+   owner인지 확인한 뒤 `admin` schema/table/sequence/default privilege를 한 transaction으로
+   적용한다. alias/endpoint 검증 실패는 연결과 SQL 전에 끝나야 한다. bounded JSON
    audit를 배포 기록에 남기고 non-zero이면 즉시 중단한다. 일반 순서는
    **migration → grant → Admin**이다.
 3. immutable Character Pack archive host root와 container UID `10001`의 read 권한을 확인하고
@@ -112,7 +113,11 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    Admin container는 `/tmp` 768 MiB/container 1 GiB다. 계산은
    **256 + 192 + 128 + 192 = 768 MiB**이며 publication
    `QueuePool(pool_size=1, max_overflow=0, timeout=30s)`이
-   **프로세스당 promotion session은 최대 1개**로 직렬화한다.
+   **프로세스당 promotion session은 최대 1개**로 직렬화한다. Draft validation과 Promotion은
+   process-local `BoundedSemaphore(1)`을 validator context 전체에서 공유해 두 경로를 합친 동시
+   materialization도 프로세스당 1개다. Promotion은 publication session → materialization slot
+   순서만 사용하며 terminal replay는 둘 다 획득하지 않는다. replica/container마다 별도 slot과
+   768 MiB tmpfs가 필요하다.
 5. 같은 digest의 content job에서 `publish && verify`를 실행한다.
 6. `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
 7. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을

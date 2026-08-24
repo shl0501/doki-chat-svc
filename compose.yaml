@@ -111,7 +111,9 @@ services:
     <<: [*chat-image, *chat-hardening, *job-box]
     command: ["relationship-quest-admin-grant"]
     environment:
+      RQC_DATABASE_URL: ${RQC_DATABASE_URL:?RQC_DATABASE_URL is required for chat-admin-grant}
       RQC_MIGRATION_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:?RQC_MIGRATION_DATABASE_URL is required for chat-admin-grant}
+      RQC_CONTENT_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:?RQC_CONTENT_DATABASE_URL is required for chat-admin-grant}
       RQC_ADMIN_DATABASE_URL: ${RQC_ADMIN_DATABASE_URL:?RQC_ADMIN_DATABASE_URL is required for chat-admin-grant}
     restart: "no"
     depends_on:

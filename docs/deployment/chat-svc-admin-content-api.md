@@ -12,9 +12,10 @@ public proxy route, frontend를 만들지 않는다. Admin에는 health/metrics 
 
 | 변수 | 소유권과 용도 |
 |---|---|
+| `RQC_DATABASE_URL` | runtime DML credential. `chat-admin-grant`의 endpoint/role 분리 검증에만 전달하며 Admin API에는 전달하지 않는다. |
 | `RQC_MIGRATION_DATABASE_URL` | migration owner credential. `chat-admin-grant`만 사용하며 Admin API에는 전달하지 않는다. |
 | `RQC_ADMIN_DATABASE_URL` | Admin schema 전용 credential. Draft, RBAC, promotion, idempotency, audit를 읽고 쓴다. |
-| `RQC_CONTENT_DATABASE_URL` | 기존 content publisher credential. Admin promotion만 이 credential로 발행한다. |
+| `RQC_CONTENT_DATABASE_URL` | content publisher credential. `chat-admin-grant`가 분리를 검증하고 Admin promotion이 이 credential로 발행한다. |
 | `RQC_ADMIN_AUTH_TOKEN` | trusted platform caller와 공유하는 Admin 전용 service token. |
 | `RQC_INTERNAL_AUTH_TOKEN` | 필수 비공백 public runtime token. Admin token과 같거나 누락되면 engine 생성 전에 기동을 거부한다. |
 | `RQC_CONTENT_ARTIFACT_HOST_PATH` | 필수인 기존 host immutable archive 디렉터리. Compose 전용 read-only bind이며 자동 생성하지 않는다. |
@@ -29,9 +30,10 @@ LLM, TTS, VOD, assessment credential이 필요하지 않다. secret 값이나 �
 파일, image, 배포 로그에 기록하지 말고 배포 플랫폼의 secret reference로 주입한다.
 가드된 canary reset과 일반 additive 배포는 같은 safe identifier/grant builder를 쓴다. 일반
 배포에서는 migration 성공 뒤 one-shot `chat-admin-grant`가
-`relationship-quest-admin-grant`를 실행한다. 이 비파괴 단계는 두 DSN의 decoded host/port와
-database가 같고 역할은 다른지 확인하고, migration 연결의 `current_user`가 실제 database
-owner인지 확인한다. 그 뒤 Admin 역할에 `admin` schema USAGE, 모든 table의
+`relationship-quest-admin-grant`를 실행한다. 이 비파괴 단계는 runtime, migration, content,
+Admin 네 DSN의 decoded host/port/database가 모두 같고 네 role name이 모두 다른지 SQL 전에
+확인하고, migration 연결의 `current_user`가 실제 database owner인지 확인한다. 그 뒤 Admin
+역할에 `admin` schema USAGE, 모든 table의
 SELECT/INSERT/UPDATE/DELETE, 모든 sequence의 USAGE/SELECT와 향후 owner 객체의 동일 default
 privilege를 한 transaction에서 부여한다. 명령은 멱등이며 성공 시 database/role/statement count만
 담은 JSON audit 한 줄을 출력한다. 실패하면 credential을 출력하지 않고 non-zero로 끝나
@@ -76,8 +78,9 @@ docker compose up --abort-on-container-exit --exit-code-from chat-admin-grant ch
 docker compose up -d chat-admin-api
 ```
 
-첫 명령은 host path와 `RQC_INTERNAL_AUTH_TOKEN`, migration/Admin DSN이 모두 비공백이어야
-render된다. grant 로그의 JSON audit를 배포 기록에 남기되 환경변수나 완성 DSN은 복사하지 않는다.
+첫 명령은 host path와 `RQC_INTERNAL_AUTH_TOKEN`, runtime/migration/content/Admin DSN이 모두
+비공백이어야 render된다. grant 로그의 JSON audit를 배포 기록에 남기되 환경변수나 완성 DSN은
+복사하지 않는다.
 
 ## Immutable artifact 만들기와 적재
 
@@ -107,12 +110,22 @@ decompressed tar span 192 MiB, extracted files 128 MiB, filesystem/library overh
 Admin에 상속시키지 않는다. 이 상한보다 큰 archive/member/total extraction은 materialization
 전에 또는 bounded streaming 중 거부된다.
 
+`CharacterPackArtifactValidator` 한 인스턴스가 `BoundedSemaphore(1)`을 소유하고 assembly가 그
+인스턴스를 Draft validation과 Promotion에 함께 주입한다. semaphore는 materialize 진입부터
+validator context를 caller가 닫을 때까지 유지되므로 **Admin 프로세스당 Draft/Promotion을 합쳐
+동시 artifact materialization은 1개**다. 예외도 context unwind에서 slot을 반환한다. Promotion은
+publication session을 먼저 얻고 그 안에서 materialization slot을 얻는 단일 순서를 사용한다.
+Draft validation은 slot을 반환한 뒤 Admin write transaction을 열므로 역순 획득이 없고,
+완료된 promotion replay는 publication session과 materialization slot 모두에 들어가기 전에
+반환된다.
+
 Admin repository는 일반 request pool과 공유하지 않는 publication `QueuePool`을 쓴다.
 `pool_size=1`, `max_overflow=0`, checkout timeout 30초이므로 waiter마다 새 DB session을 만들지
 않고 **프로세스당 promotion session은 최대 1개**다. 같은 session connection에서 짧은
 transaction만 열고 artifact validation/content gateway 호출 중 Admin transaction은 열지 않는다.
-여러 Admin replica는 각각 한 session을 가질 수 있으므로 전체 promotion concurrency와 staging
-tmpfs 예산은 replica 수에 선형으로 늘어난다.
+semaphore는 process-local이므로 여러 Admin replica/container는 각각 materialization slot 하나,
+publication session 하나, 768 MiB tmpfs를 가진다. 전체 promotion concurrency와 staging 예산은
+replica 수에 선형으로 늘어나며 container 사이에 tmpfs나 semaphore를 공유하지 않는다.
 
 ## 최초 owner bootstrap
 

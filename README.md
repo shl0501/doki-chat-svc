@@ -249,7 +249,14 @@ marker `pg`이고 URL이 없으면 skip한다.
 ### DB처럼 (로컬 Postgres)
 
 ```bash
-docker compose -f compose.yaml -f compose.local.yaml up -d postgres
+env \
+  RQC_INTERNAL_AUTH_TOKEN=local-compose-render-only \
+  RQC_CONTENT_ARTIFACT_HOST_PATH="${TMPDIR:-/tmp}" \
+  RQC_DATABASE_URL=postgresql+psycopg://runtime:runtime-local-only@postgres:5432/rqc \
+  RQC_MIGRATION_DATABASE_URL=postgresql+psycopg://migration:migration-local-only@postgres:5432/rqc \
+  RQC_CONTENT_DATABASE_URL=postgresql+psycopg://content:content-local-only@postgres:5432/rqc \
+  RQC_ADMIN_DATABASE_URL=postgresql+psycopg://admin:admin-local-only@postgres:5432/rqc \
+  docker compose -f compose.yaml -f compose.local.yaml up -d postgres
 export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run alembic upgrade head
 uv run relationship-quest-content publish --data-dir data
@@ -277,7 +284,9 @@ URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 
 ```bash
 export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
 export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
-export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc}"
+export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/rqc}"
+export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/rqc}"
+export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
 export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
 docker compose -f compose.yaml -f compose.local.yaml up -d \

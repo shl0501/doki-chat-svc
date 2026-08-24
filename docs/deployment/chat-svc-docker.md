@@ -59,8 +59,9 @@ private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 
 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며
 Admin token과 다른 `RQC_INTERNAL_AUTH_TOKEN`,
 `RQC_DEPLOY_ENV`, 최초 1회의 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`, host artifact root
-`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. `RQC_MIGRATION_DATABASE_URL`과 Admin DSN은
-`chat-admin-grant`에도 전달된다. Compose는 host root를 컨테이너
+`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. runtime, migration, content, Admin 네 DSN은
+`chat-admin-grant`에 전달되어 decoded endpoint/database 일치와 네 role의 pairwise 분리를
+검증한다. Compose는 host root를 컨테이너
 `/srv/relationship-quest/artifacts`에 read-only로 mount하고 `8081`을 private network에만
 `expose`한다. `:?` interpolation과 `create_host_path: false` 때문에 누락되거나 존재하지 않는
 host path를 빈 디렉터리로 대체하지 않는다. host port나 Platform public proxy route는 없다. credential 분리, artifact
@@ -88,9 +89,9 @@ anchor에 둔다.
   같은 모드를 따르므로 둘이 다르면 일반 턴과 최종 대사가 다르게 발송된다. 다른 값은 기동 실패
 - `RQC_VOD_*`는 generation-worker 전용이다
 
-Admin grant의 migration/Admin DSN, Admin API의 runtime token과 artifact host path는 Compose
-render 단계에서 비공백을 강제한다. 나머지 production process/job 값은 typed config에서 누락을
-거부하므로 빈 값으로 서비스가 시작되지는 않는다.
+Admin grant의 runtime/migration/content/Admin DSN, Admin API의 runtime token과 artifact host
+path는 Compose render 단계에서 비공백을 강제한다. 나머지 production process/job 값은 typed
+config에서 누락을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
 
 ```bash
 docker network inspect platform-chat >/dev/null
@@ -113,8 +114,9 @@ pointer 전환을 시도할 수 있기 때문이다.
 
 Admin의 일반 production 순서는 **migration → grant → Admin**이다. `chat-admin-grant`는
 `relationship-quest-admin-grant`를 migration owner DSN으로 실행하고 decoded endpoint/database,
-database ownership, 별도 Admin role을 확인한 뒤 `admin` schema/table/sequence/default privilege
-다섯 문장을 한 transaction으로 적용한다. 멱등 실행이며 non-zero 또는 owner 불일치이면 Admin
+database ownership, runtime/migration/content/Admin 네 role의 pairwise 분리를 확인한 뒤 `admin`
+schema/table/sequence/default privilege 다섯 문장을 한 transaction으로 적용한다. 멱등 실행이며
+non-zero 또는 owner 불일치이면 Admin
 API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** generation-worker의
@@ -261,8 +263,12 @@ Admin의 `+1 publication`은 일반 pool과 분리된 `QueuePool(pool_size=1, ma
 timeout=30s)`이다. waiter가 별도 session을 만들지 않아 **프로세스당 promotion session은 최대
 1개**이고 content promotion 연결도 그 직렬 구간에서 최대 1개다. artifact 임시공간은
 **256 + 192 + 128 + 192 = 768 MiB**(raw/pinned + decompressed span + extracted + overhead)로
-계산하며 Admin `/tmp` 768 MiB/container 1 GiB가 이를 담는다. Admin replica를 늘리면 DB의
-publication/content session 예산과 768 MiB staging 예산을 replica마다 더한다.
+계산하며 Admin `/tmp` 768 MiB/container 1 GiB가 이를 담는다. Draft validation과 Promotion은
+같은 process-local `BoundedSemaphore(1)`을 validator context 전체에서 공유하므로 두 경로를 합쳐
+동시 materialization은 프로세스당 1개다. Promotion의 획득 순서는 publication session →
+materialization slot이고 terminal replay는 둘 다 건너뛴다. Admin replica를 늘리면 DB의
+publication/content session 예산, materialization slot, 768 MiB tmpfs 예산을 container마다
+더한다. semaphore와 tmpfs는 container 사이에서 공유되지 않는다.
 
 provider 동시 호출 상한은 대략
 

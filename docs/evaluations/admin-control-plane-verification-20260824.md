@@ -6,8 +6,9 @@
 - Shared expected-head publication seam: `c072c57aa2ef5eb3b8c160b96c6bb518c025d619`
 - Pre-wave Track B HEAD: `731e6d2` (`docs(admin): record control plane verification`)
 - Final re-review baseline: `ce9bbe581f5e25b8d86bd1ce14c4d0a21fade101`
-- Verified consolidated fix HEAD: the commit containing this report,
-  `fix(admin): close deployment and replay review gaps` (the final task report records its object ID)
+- Deployment/replay closure baseline: `8df996cca9b46fe9cfc27ea51a32fccc3ba6db91`
+- Verified branch-specific fix HEAD: the commit containing this report,
+  `fix(admin): bound artifact staging and grant roles` (the final task report records its object ID)
 - PostgreSQL server: `17.6`
 - Worktree state during verification: detached HEAD in the supplied linked worktree.
 
@@ -62,14 +63,15 @@ The last deployment/replay review closes seven additional findings:
 3. `validate_admin()` requires a nonblank `RQC_INTERNAL_AUTH_TOKEN` distinct from the Admin token
    before engine/bootstrap/server side effects. Non-Admin development validation is unchanged.
 4. Admin staging uses `/tmp:size=768m` and a 1 GiB container: 256 MiB raw/pinned + 192 MiB bounded
-   decompressed span + 128 MiB extracted + 192 MiB overhead. One promotion session per Admin
-   process makes every accepted artifact fit that bounded budget.
+   decompressed span + 128 MiB extracted + 192 MiB overhead. One process-wide validator gate shared
+   by Draft validation and Promotion makes every accepted artifact fit that bounded budget.
 5. Publication ownership uses an isolated `QueuePool(pool_size=1, max_overflow=0, timeout=30s)`
    built from the exact source creator/dialect policy. An eight-worker burst proves one creator and
    one active checkout, complete convergence, cleanup, source-engine independence, and no general
    pool deadlock.
-6. The non-destructive `relationship-quest-admin-grant` command validates decoded endpoints,
-   database equality, distinct roles, and migration-user database ownership. It applies the five
+6. The non-destructive `relationship-quest-admin-grant` command validates four decoded endpoints,
+   database equality, pairwise-distinct runtime/migration/content/Admin roles, and migration-user
+   database ownership. It applies the five
    safely quoted Admin current/default grants atomically and idempotently, emits bounded JSON audit,
    and leaks no credential. Compose runs `chat-admin-grant` after migration and starts Admin only
    after its success. Disposable PostgreSQL proves existing and future table/sequence access.
@@ -77,6 +79,28 @@ The last deployment/replay review closes seven additional findings:
    whole-branch drift files identified by review; the final format check reports all 61 formatted,
    and an AST comparison against `ce9bbe5` proves those six formatting-only diffs have no semantic
    drift.
+
+## Branch-specific Important closure
+
+The final two Important findings and README minor are closed without changing the existing
+publication pool or canary-reset policy:
+
+1. `CharacterPackArtifactValidator` owns an injectable `BoundedSemaphore(1)` and holds it across
+   the complete validation context. Admin assembly shares that validator between `DraftService`
+   and `PromotionService`; direct validators default to a bounded slot. Deterministic
+   validate/validate and real Draft-validate/Promotion concurrency tests observe maximum active
+   materializations of one, caller exceptions release the slot, and completed replay acquires no
+   slot. Promotion retains the single publication-session → materialization-slot order. The gate
+   and 768 MiB tmpfs are process/container local, so replica capacity remains linear.
+2. Production Admin grant now requires runtime, migration, content, and Admin DSNs, validates their
+   decoded endpoint/database equality and all six role-pair distinctions before connection/SQL,
+   and still executes grants only through the migration owner. `validate_admin()` independently
+   rejects decoded Admin/content aliasing and Admin/runtime aliasing when a runtime DSN is present,
+   with bounded errors before engine creation. Disposable PostgreSQL proves alias refusal leaves
+   Admin privileges absent and the valid four-role grant remains repeatable.
+3. The README local PostgreSQL command supplies synthetic local-only Compose substitutions. Its
+   executable test clears ambient `RQC_*`, renders the documented command as a `postgres`-selected
+   config, and observes exactly the `postgres` service.
 
 ## Strict TDD evidence
 
@@ -95,6 +119,9 @@ The last deployment/replay review closes seven additional findings:
 | Bounded publication pool | NullPool contract and eight-worker burst both failed | QueuePool contract and burst 3 passed; creator/max checkout stayed 1 |
 | Production Admin grant | module-import RED, then 3 missing Compose-service failures | 100 grant/canary unit tests and 8 Compose tests passed; exact PostgreSQL proof passed |
 | Documentation closure | Admin grant/mount/capacity contract failed, then stale `0014` and README `0001`…`0013` assertions failed | 18 operational contract tests passed with head/range through `0015_admin_control_plane` |
+| Process-wide materialization gate | second validator context entered while the first caller still held its context | validate/validate and Draft-validate/Promotion serialized at max active 1; exception/replay regressions passed |
+| Four-role production grant | 14 focused failures exposed missing runtime/content inputs and alias checks; three role-less Admin validation cases also passed incorrectly | focused grant/config/startup/Compose tests passed; disposable PostgreSQL alias had zero privilege side effect |
+| README postgres-only command | executable render failed on missing required `RQC_DATABASE_URL` interpolation | ambient-secret-free render selected exactly `postgres` |
 
 The serving gate additionally caught one stale six-input documentation contract; after updating it
 to require the seventh dedicated Admin DSN and role separation, the focused contract and full
@@ -135,11 +162,11 @@ generated LOGIN roles; no application database was used.
 
 | Gate | Exact command shape | Exit | Result |
 |---|---|---:|---|
-| Focused changed suites | `uv run pytest -q <nine changed test modules>` | 0 | 239 passed, 39 skipped |
-| PostgreSQL | `RQC_PG_TEST_ADMIN_URL=<approved-local-admin-url> scripts/gate_postgres.sh` | 0 | 261 passed, 1695 deselected, 0 skipped, 1 approved warning; database removed |
-| Serving | `scripts/gate_serving.sh` | 0 | Ruff passed; 1701 passed, 255 skipped, 1 approved warning |
+| Focused changed suites | `uv run pytest -q <ten changed test modules>` | 0 | 278 passed, 2 skipped |
+| PostgreSQL | `RQC_PG_TEST_ADMIN_URL=<approved-local-admin-url> scripts/gate_postgres.sh` | 0 | 261 passed, 1721 deselected, 0 skipped, 1 approved warning; database removed |
+| Serving | `scripts/gate_serving.sh` | 0 | Ruff passed; 1727 passed, 255 skipped, 1 approved warning; passed first run |
 | Evaluation | `scripts/gate_evaluation.sh` | 0 | 904 passed; both network-free dataset validations passed |
-| All | `scripts/gate_all.sh` | 0 | serving 1701 passed / 255 skipped; evaluation 904 passed |
+| All | `scripts/gate_all.sh` | 0 | serving 1727 passed / 255 skipped; evaluation 904 passed |
 | Static | `uv run ruff check .` | 0 | all checks passed |
 | Format | `uv run ruff format --check <61 branch-changed Python files>` | 0 | all 61 files formatted |
 | Diff | `git diff --check` | 0 | no output |
@@ -148,6 +175,12 @@ generated LOGIN roles; no application database was used.
 
 The sole warning in serving and PostgreSQL lanes is the pre-existing FastAPI TestClient
 `StarletteDeprecationWarning` recorded by Ruling 1. No warning category or count was added.
+
+The pre-existing timing-sensitive 1 ms generation-lease expiry test in
+`tests/test_chat_generation_worker.py` is baseline-known and outside this Admin branch scope. It was
+not edited. The final serving gate passed on its first run, so no retry was used. If it is the sole
+serving failure in a later rerun, the permitted response is one recorded retry; no product or test
+mutation is authorized.
 
 ## Boundedness and external-call statement
 

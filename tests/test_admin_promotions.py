@@ -5,11 +5,14 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import BoundedSemaphore, Event, Lock, Thread
 from types import SimpleNamespace
 
 import pytest
 
+import relationship_quest_chat.application.admin.artifacts as artifacts_module
+from relationship_quest_chat.application.admin.artifacts import CharacterPackArtifactValidator
+from relationship_quest_chat.application.admin.drafts import DraftService, ValidateDraft
 from relationship_quest_chat.application.admin.errors import (
     AdminAuthenticationFailed,
     AdminConflict,
@@ -38,6 +41,7 @@ from relationship_quest_chat.domain.admin_control_plane import (
     ReviewRecord,
     VerifyStatus,
 )
+from relationship_quest_chat.domain.content.character_pack import CharacterPackClosure
 from relationship_quest_chat.ports.content_publication import (
     PublicationHeadConflict,
     PublicationResult,
@@ -139,6 +143,123 @@ class FakeArtifactValidator:
             )
         finally:
             self.active = False
+
+
+class CountingBoundedSemaphore(BoundedSemaphore):
+    def __init__(self) -> None:
+        super().__init__(1)
+        self.acquire_count = 0
+
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        self.acquire_count += 1
+        return super().acquire(blocking, timeout)
+
+    def __enter__(self) -> CountingBoundedSemaphore:
+        self.acquire()
+        return self
+
+
+class TrackingMaterializationStore:
+    def __init__(
+        self,
+        *,
+        first_entered: Event | None = None,
+        release_first: Event | None = None,
+    ) -> None:
+        self._lock = Lock()
+        self._first_entered = first_entered
+        self._release_first = release_first
+        self.calls = 0
+        self.active = 0
+        self.max_active = 0
+
+    @contextmanager
+    def materialize(
+        self,
+        reference: str,
+        *,
+        expected_sha256: str,
+    ) -> Iterator[SimpleNamespace]:
+        del reference
+        with self._lock:
+            self.calls += 1
+            is_first = self.calls == 1
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        try:
+            if is_first and self._first_entered is not None:
+                self._first_entered.set()
+                assert self._release_first is not None
+                assert self._release_first.wait(timeout=5)
+            yield SimpleNamespace(
+                data_dir=Path("/tmp/task6/materialized/data"),
+                artifact_sha256=expected_sha256,
+            )
+        finally:
+            with self._lock:
+                self.active -= 1
+
+
+class SimplePublicationGateway:
+    def __init__(self) -> None:
+        self.head = RELEASE_OLD
+        self.publish_calls = 0
+
+    def current_head(self) -> str:
+        return self.head
+
+    def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult:
+        assert data_dir == Path("/tmp/task6/materialized/data")
+        assert expected_release_id == RELEASE_OLD
+        self.publish_calls += 1
+        self.head = RELEASE_NEW
+        return PublicationResult(release_id=RELEASE_NEW)
+
+    def verify(self, *, data_dir: Path) -> tuple[VerificationFinding, ...]:
+        assert data_dir == Path("/tmp/task6/materialized/data")
+        return ()
+
+    def reconcile_successor(
+        self,
+        *,
+        loaded_tree: object,
+        expected_release_id: str,
+    ) -> ReconciledRelease | None:
+        del loaded_tree, expected_release_id
+        return None
+
+
+@pytest.fixture
+def lightweight_artifact_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded_tree = SimpleNamespace(definitions=(), pointers=(), retired_pointers=())
+    closure = CharacterPackClosure(
+        schema_version="character-pack-closure-v1",
+        character_id="fixture-character",
+        quest_revision="fixture-approved-quest-r1",
+        persona_revision="fixture-persona-r1",
+        chapter_ids=(),
+        relationship_profile_revisions=(),
+        chapter_definition_revisions=(),
+        chapter_asset_revisions=(),
+        split_prompt_bundle_revisions=(),
+        prompt_frame_revision="frame-r1",
+        model_config_revisions=(),
+        activity_revisions=(),
+        definition_pins=(),
+        closure_digest=CLOSURE_DIGEST,
+    )
+    monkeypatch.setattr(artifacts_module, "load_data_tree", lambda _path: loaded_tree)
+    monkeypatch.setattr(artifacts_module, "validate_tree", lambda _tree: None)
+    monkeypatch.setattr(
+        artifacts_module,
+        "active_shared_prompt_frame_revision",
+        lambda _source: "frame-r1",
+    )
+    monkeypatch.setattr(
+        artifacts_module,
+        "resolve_character_pack",
+        lambda _source, _quest, _frame: closure,
+    )
 
 
 class FakePublicationGateway:
@@ -1428,6 +1549,146 @@ def test_terminal_replay_returns_the_persisted_result_without_external_calls() -
     assert validator.calls == []
     assert repository.audit_count("PROMOTION_INTENT") == 1
     assert repository.audit_count("PROMOTION_PUBLISHED") == 1
+
+
+def test_draft_validation_and_promotion_share_one_process_materialization_slot(
+    lightweight_artifact_validation: None,
+) -> None:
+    del lightweight_artifact_validation
+    repository = repository_with_approval()
+    publication_entered = Event()
+    publication_session = repository.publication_session
+
+    @contextmanager
+    def signaling_publication_session(promotion_id: str) -> Iterator[object]:
+        publication_entered.set()
+        with publication_session(promotion_id) as session:
+            yield session
+
+    repository.publication_session = signaling_publication_session  # type: ignore[method-assign]
+    validation_inside = Event()
+    release_validation = Event()
+    store = TrackingMaterializationStore(
+        first_entered=validation_inside,
+        release_first=release_validation,
+    )
+    validator = CharacterPackArtifactValidator(
+        store,
+        source_factory=lambda _path: object(),  # type: ignore[return-value]
+    )
+    promotion_service = PromotionService(
+        repository,
+        validator,
+        SimplePublicationGateway(),
+        environment="canary",
+        clock=lambda: NOW,
+        id_factory=SequentialIds(),
+    )
+    draft = DraftRecord(
+        id="draft-validation",
+        state=DraftState.DRAFT,
+        draft_version=1,
+        artifact_uri="artifact://draft-validation.tar",
+        artifact_sha256=ARTIFACT_DIGEST,
+        quest_revision="fixture-approved-quest-r1",
+        created_by="author-a",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    repository.drafts[draft.id] = draft
+    draft_service = DraftService(
+        repository,
+        artifact_validator=validator,
+        clock=lambda: NOW,
+        id_factory=SequentialIds(),
+    )
+    validation_errors: list[BaseException] = []
+    validation_results: list[object] = []
+
+    def validate_draft() -> None:
+        try:
+            validation_results.append(
+                draft_service.validate(
+                    actor=ActorContext(
+                        actor_id="author-a",
+                        roles=frozenset({AdminRole.AUTHOR}),
+                        request_id="request-validation",
+                        idempotency_key="validation-key",
+                    ),
+                    command=ValidateDraft(
+                        draft_id=draft.id,
+                        expected_draft_version=draft.draft_version,
+                    ),
+                )
+            )
+        except BaseException as error:
+            validation_errors.append(error)
+
+    draft_thread = Thread(target=validate_draft)
+    results: dict[str, PromotionRecord] = {}
+    promotion_errors: dict[str, BaseException] = {}
+    completed = {"promotion": Event()}
+    promotion_thread = threaded_promotion(
+        name="promotion",
+        service=promotion_service,
+        results=results,
+        errors=promotion_errors,
+        completed=completed,
+    )
+    try:
+        draft_thread.start()
+        assert validation_inside.wait(timeout=5)
+        promotion_thread.start()
+        assert publication_entered.wait(timeout=5)
+        assert not completed["promotion"].wait(timeout=0.1)
+        assert store.active == 1
+        assert store.max_active == 1
+    finally:
+        release_validation.set()
+        draft_thread.join(timeout=5)
+        promotion_thread.join(timeout=5)
+
+    assert not draft_thread.is_alive()
+    assert not promotion_thread.is_alive()
+    assert validation_errors == []
+    assert len(validation_results) == 1
+    assert repository.drafts[draft.id].state is DraftState.VALIDATED
+    assert promotion_errors == {}
+    assert results["promotion"].state is PromotionState.PUBLISHED
+    assert store.calls == 2
+    assert store.active == 0
+    assert store.max_active == 1
+
+
+def test_completed_promotion_replay_does_not_acquire_materialization_gate(
+    lightweight_artifact_validation: None,
+) -> None:
+    del lightweight_artifact_validation
+    repository = repository_with_approval()
+    gate = CountingBoundedSemaphore()
+    store = TrackingMaterializationStore()
+    validator = CharacterPackArtifactValidator(
+        store,
+        source_factory=lambda _path: object(),  # type: ignore[return-value]
+        materialization_gate=gate,
+    )
+    gateway = SimplePublicationGateway()
+    service = PromotionService(
+        repository,
+        validator,
+        gateway,
+        environment="canary",
+        clock=lambda: NOW,
+        id_factory=SequentialIds(),
+    )
+
+    first = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+    replay = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert replay == first
+    assert gate.acquire_count == 1
+    assert store.calls == 1
+    assert gateway.publish_calls == 1
 
 
 @pytest.mark.parametrize(

@@ -252,6 +252,7 @@ def test_admin_application_assembly_is_frozen_and_service_only() -> None:
     assert isinstance(application.rbac, RbacService)
     assert isinstance(application.queries, AdminQueryService)
     assert isinstance(application.promotions, PromotionService)
+    assert application.drafts._artifact_validator is application.promotions._artifact_validator
     with pytest.raises(FrozenInstanceError):
         application.queries = AdminQueryService(repository)  # type: ignore[misc]
 
@@ -576,6 +577,55 @@ def test_missing_internal_token_fails_before_admin_startup_side_effects(
     assert admin_main.main([]) == admin_main.EXIT_MISCONFIGURED
     assert mutations == []
     assert capsys.readouterr().err == "RQC_INTERNAL_AUTH_TOKEN is required for Admin\n"
+
+
+def test_admin_content_role_alias_fails_before_admin_startup_side_effects(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    environment = {
+        "RQC_ENV": "production",
+        "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://shared:admin-secret@db/admin",
+        "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://shared:content-secret@db/content",
+        "RQC_ADMIN_AUTH_TOKEN": "admin-secret",
+        "RQC_INTERNAL_AUTH_TOKEN": "runtime-secret",
+        "RQC_CONTENT_ARTIFACT_ROOT": str(artifact_root),
+        "RQC_DEPLOY_ENV": "canary",
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    mutations: list[str] = []
+
+    def unexpected_mutation(name: str) -> None:
+        mutations.append(name)
+        raise AssertionError(f"role alias reached {name}")
+
+    monkeypatch.setattr(
+        admin_main,
+        "build_postgres_engine",
+        lambda *_args, **_kwargs: unexpected_mutation("engine creation"),
+    )
+    monkeypatch.setattr(
+        admin_main,
+        "bootstrap_admin",
+        lambda *_args, **_kwargs: unexpected_mutation("bootstrap"),
+    )
+    monkeypatch.setattr(
+        admin_main.uvicorn,
+        "run",
+        lambda *_args, **_kwargs: unexpected_mutation("uvicorn"),
+    )
+
+    assert admin_main.main([]) == admin_main.EXIT_MISCONFIGURED
+    assert mutations == []
+    error = capsys.readouterr().err
+    assert error == "Admin database role must differ from content database role\n"
+    assert "shared" not in error
+    assert "secret" not in error
 
 
 @pytest.mark.parametrize(

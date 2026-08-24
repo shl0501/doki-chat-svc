@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import BoundedSemaphore
 
 from relationship_quest_chat.application.admin.errors import (
     AdminConflict,
@@ -51,9 +52,11 @@ class CharacterPackArtifactValidator:
         artifact_store: ContentArtifactStore,
         *,
         source_factory: ContentSourceFactory,
+        materialization_gate: BoundedSemaphore | None = None,
     ) -> None:
         self._artifact_store = artifact_store
         self._source_factory = source_factory
+        self._materialization_gate = materialization_gate or BoundedSemaphore(1)
 
     @contextmanager
     def validate(
@@ -63,7 +66,7 @@ class CharacterPackArtifactValidator:
         expected_sha256: str,
         quest_revision: str,
     ) -> Iterator[ValidatedCharacterPackArtifact]:
-        with ExitStack() as stack:
+        with self._materialization_gate, ExitStack() as stack:
             try:
                 artifact = stack.enter_context(
                     self._artifact_store.materialize(

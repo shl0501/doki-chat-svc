@@ -13,6 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from relationship_quest_chat.admin.postgres_database import (
+    PostgresAdminError,
+    PostgresEndpoint,
+)
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
@@ -242,6 +246,28 @@ class RuntimeSettings:
         for name, value in required:
             if value is None:
                 raise SettingsError(f"{name} is required for Admin")
+        assert self.admin_database_url is not None
+        assert self.content_database_url is not None
+        try:
+            admin_endpoint = PostgresEndpoint.parse(self.admin_database_url)
+            content_endpoint = PostgresEndpoint.parse(self.content_database_url)
+            runtime_endpoint = (
+                PostgresEndpoint.parse(self.database_url) if self.database_url is not None else None
+            )
+        except PostgresAdminError:
+            raise SettingsError("Admin database credential configuration is invalid") from None
+        endpoints = (admin_endpoint, content_endpoint)
+        if runtime_endpoint is not None:
+            endpoints += (runtime_endpoint,)
+        if any(not endpoint.url.username for endpoint in endpoints):
+            raise SettingsError("Admin database credential configuration is invalid")
+        if admin_endpoint.url.username == content_endpoint.url.username:
+            raise SettingsError("Admin database role must differ from content database role")
+        if (
+            runtime_endpoint is not None
+            and admin_endpoint.url.username == runtime_endpoint.url.username
+        ):
+            raise SettingsError("Admin database role must differ from runtime database role")
         assert self.content_artifact_root is not None
         if not self.content_artifact_root.is_absolute():
             raise SettingsError("RQC_CONTENT_ARTIFACT_ROOT must be absolute")
