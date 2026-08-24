@@ -12,6 +12,7 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
+from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.publish import (
     ImmutableContentChanged,
     publish,
@@ -88,18 +89,33 @@ def _write_json(path: Path, payload: dict) -> None:
     )
 
 
+@pytest.fixture()
+def pg_character_pack_clean(pg_content_clean):
+    """Nest runtime cleanup inside content cleanup to preserve release-pin FKs."""
+
+    tables = ", ".join(
+        f'"{table.schema}"."{table.name}"' for table in metadata.sorted_tables
+    )
+    with pg_content_clean.begin() as conn:
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+    yield pg_content_clean
+    with pg_content_clean.begin() as conn:
+        conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+
+
 def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
-    pg_content_clean, pg_clean, tmp_path: Path
+    pg_character_pack_clean, tmp_path: Path
 ) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
-    old_source = PostgresContentSource(pg_content_clean)
+    engine = pg_character_pack_clean
+    first = publish(data_dir=DATA, engine=engine)
+    old_source = PostgresContentSource(engine)
     old_quest_revision, old_pointer_release = old_source.pointer_with_release(
         "quest", "han-seoyun"
     )
     assert old_quest_revision == OLD_RUN_PINS["quest"]
     assert old_pointer_release == first.release_id
 
-    repository = PostgresChapterRunRepository(pg_content_clean)
+    repository = PostgresChapterRunRepository(engine)
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
@@ -122,11 +138,11 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     )
     assert closure.character_id == THIRD_CHARACTER_IDS.character_id
 
-    second = publish(data_dir=expanded, engine=pg_content_clean)
+    second = publish(data_dir=expanded, engine=engine)
 
     assert second.release_id != first.release_id
-    assert verify(data_dir=expanded, engine=pg_content_clean) == ()
-    new_source = PostgresContentSource(pg_content_clean)
+    assert verify(data_dir=expanded, engine=engine) == ()
+    new_source = PostgresContentSource(engine)
     assert new_source.pointer("quest", THIRD_CHARACTER_IDS.character_id) == (
         THIRD_CHARACTER_IDS.quest_revision
     )
@@ -135,17 +151,17 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     )[1] == second.release_id
 
     reloaded = PostgresChapterRunRepository(
-        pg_content_clean, content_source=new_source
+        engine, content_source=new_source
     ).load_run(created["runId"])
     assert reloaded.content_release_id == old_pointer_release
     assert reloaded.content_release_id != second.release_id
     assert dict(reloaded.content_revisions) == OLD_RUN_PINS
 
-    repeat = publish(data_dir=expanded, engine=pg_content_clean)
+    repeat = publish(data_dir=expanded, engine=engine)
     assert repeat.release_id == second.release_id
     assert repeat.pointers_updated == 0
 
-    before_failed_publish = _release_head_and_definition_count(pg_content_clean)
+    before_failed_publish = _release_head_and_definition_count(engine)
     earlier_persona_revision = "fixture-a-rollback-probe-r1"
     synthetic_persona_path = (
         expanded / "personas" / f"{THIRD_CHARACTER_IDS.persona_revision}.json"
@@ -164,10 +180,10 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     with pytest.raises(
         ImmutableContentChanged, match=THIRD_CHARACTER_IDS.persona_revision
     ):
-        publish(data_dir=expanded, engine=pg_content_clean)
+        publish(data_dir=expanded, engine=engine)
 
-    assert _release_head_and_definition_count(pg_content_clean) == before_failed_publish
-    with pg_content_clean.connect() as conn:
+    assert _release_head_and_definition_count(engine) == before_failed_publish
+    with engine.connect() as conn:
         assert conn.execute(
             sa.text(
                 "SELECT count(*) FROM content.content_definitions "
