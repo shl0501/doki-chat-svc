@@ -19,10 +19,21 @@ import os
 import sys
 from pathlib import Path
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
-from relationship_quest_chat.content_cli.loader import ContentLoadError
+from relationship_quest_chat.content_cli.loader import (
+    ContentLoadError,
+    load_data_tree,
+    validate_tree,
+)
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
+from relationship_quest_chat.domain.content.character_pack import (
+    CharacterPackValidationError,
+    active_shared_prompt_frame_revision,
+    resolve_character_pack,
+)
+from relationship_quest_chat.ports.content_registry import ContentSourceError
 
 EXIT_MISCONFIGURED = 2
 
@@ -73,6 +84,12 @@ def _parser() -> argparse.ArgumentParser:
     bump.add_argument(
         "--write", action="store_true", help="apply the plan (default: dry-run, plan only)"
     )
+    pack_validate = subparsers.add_parser(
+        "pack-validate",
+        help="validate one quest-v2 character pack closure (writes nothing)",
+    )
+    pack_validate.add_argument("--data-dir", default="data")
+    pack_validate.add_argument("--quest", required=True)
     return parser
 
 
@@ -139,10 +156,27 @@ def _bump(args: argparse.Namespace) -> int:
         return 1
 
 
+def _pack_validate(args: argparse.Namespace) -> int:
+    data_dir = Path(args.data_dir)
+    try:
+        tree = load_data_tree(data_dir)
+        validate_tree(tree)
+        source = FileContentSource(data_dir)
+        frame = active_shared_prompt_frame_revision(source)
+        closure = resolve_character_pack(source, args.quest, frame)
+        print(json.dumps(closure.as_dict(), ensure_ascii=False))
+        return 0
+    except (ContentLoadError, ContentSourceError, CharacterPackValidationError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "bump":
         return _bump(args)
+    if args.command == "pack-validate":
+        return _pack_validate(args)
     env = dict(os.environ)
     if args.database_url:
         env["RQC_CONTENT_DATABASE_URL"] = args.database_url

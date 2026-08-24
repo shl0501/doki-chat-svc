@@ -30,6 +30,28 @@ def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path:
     assert "RQC_DATABASE_URL" in capsys.readouterr().err
 
 
+def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch, capsys) -> None:
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+
+    assert main([
+        "pack-validate",
+        "--data-dir", str(DATA),
+        "--quest", "han-seoyun-quest-v7",
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schemaVersion"] == "character-pack-closure-v1"
+    assert payload["characterId"] == "han-seoyun"
+    assert payload["promptFrameRevision"] == "split-frame-r5-v7"
+    assert "personaId" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_pack_validate_rejects_unknown_quest_without_traceback(capsys) -> None:
+    assert main([
+        "pack-validate", "--data-dir", str(DATA), "--quest", "missing-v1"
+    ]) == 1
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_bump_with_nothing_to_bump_does_not_need_a_database(
     monkeypatch, capsys, tmp_path: Path
 ) -> None:
