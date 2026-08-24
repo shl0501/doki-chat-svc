@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Barrier, Event, Lock, Thread, current_thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -206,91 +206,14 @@ class FakePublicationGateway:
         return self.reconciled
 
 
-class RacingPublicationGateway:
-    def __init__(
-        self,
-        repository: FakeAdminRepository,
-        *,
-        completion_order: str,
-    ) -> None:
-        self.repository = repository
-        self.completion_order = completion_order
-        self.publish_barrier = Barrier(2)
-        self.state_lock = Lock()
-        self.head = RELEASE_OLD
-        self.winner_name: str | None = None
-        self.loser_name: str | None = None
-        self.winner_waiting = Event()
-        self.loser_waiting = Event()
-        self.conflict_observed = Event()
-        self.allow_winner = Event()
-        self.allow_loser = Event()
-        self.reconcile_calls = 0
-
-    def _assert_external_scope(self) -> None:
-        assert self.repository.transaction_depth == 0
-
-    def current_head(self) -> str | None:
-        self._assert_external_scope()
-        with self.state_lock:
-            return self.head
-
-    def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult:
-        self._assert_external_scope()
-        assert data_dir == Path("/tmp/task6/materialized/data")
-        assert expected_release_id == RELEASE_OLD
-        self.publish_barrier.wait(timeout=5)
-        worker_name = current_thread().name
-        with self.state_lock:
-            if self.head == RELEASE_OLD:
-                self.head = RELEASE_NEW
-                self.winner_name = worker_name
-                won = True
-            else:
-                self.loser_name = worker_name
-                won = False
-        if won:
-            if self.completion_order == "loser_first":
-                self.winner_waiting.set()
-                assert self.allow_winner.wait(timeout=5)
-            return PublicationResult(release_id=RELEASE_NEW)
-        self.conflict_observed.set()
-        if self.completion_order == "winner_first":
-            self.loser_waiting.set()
-            assert self.allow_loser.wait(timeout=5)
-        raise PublicationHeadConflict(
-            expected_release_id=RELEASE_OLD,
-            current_release_id=RELEASE_NEW,
-        )
-
-    def verify(self, *, data_dir: Path) -> tuple[VerificationFinding, ...]:
-        self._assert_external_scope()
-        assert data_dir == Path("/tmp/task6/materialized/data")
-        return ()
-
-    def reconcile_successor(
-        self,
-        *,
-        loaded_tree: object,
-        expected_release_id: str,
-    ) -> ReconciledRelease | None:
-        self._assert_external_scope()
-        assert expected_release_id == RELEASE_OLD
-        assert loaded_tree is not None
-        with self.state_lock:
-            self.reconcile_calls += 1
-            return ReconciledRelease(
-                release_id=RELEASE_NEW,
-                is_current=self.head == RELEASE_NEW,
-            )
-
-
 class BlockingSuccessGateway:
     def __init__(self, repository: FakeAdminRepository) -> None:
         self.repository = repository
         self.publish_entered = Event()
+        self.second_publish_entered = Event()
         self.allow_publish = Event()
         self.head = RELEASE_OLD
+        self.publish_calls = 0
 
     def _assert_external_scope(self) -> None:
         assert self.repository.transaction_depth == 0
@@ -303,8 +226,12 @@ class BlockingSuccessGateway:
         self._assert_external_scope()
         assert data_dir == Path("/tmp/task6/materialized/data")
         assert expected_release_id == RELEASE_OLD
-        self.publish_entered.set()
-        assert self.allow_publish.wait(timeout=5)
+        self.publish_calls += 1
+        if self.publish_calls == 1:
+            self.publish_entered.set()
+            assert self.allow_publish.wait(timeout=5)
+        else:
+            self.second_publish_entered.set()
         self.head = RELEASE_NEW
         return PublicationResult(release_id=RELEASE_NEW)
 
@@ -1013,22 +940,71 @@ def test_matching_waiter_replays_error_terminalized_during_validation() -> None:
     assert gateway.publish_calls == []
 
 
-@pytest.mark.parametrize("completion_order", ("loser_first", "winner_first"))
-def test_matching_publish_workers_converge_through_the_exact_successor(
-    completion_order: str,
-) -> None:
+def test_terminal_success_during_validation_short_circuits_all_external_calls() -> None:
     repository = repository_with_approval()
-    gateway = RacingPublicationGateway(repository, completion_order=completion_order)
-    release_fences = Event()
-    primary_ready = Event()
+    pending = seed_pending(repository)
+    key = (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+    terminal = replace(
+        pending,
+        state=PromotionState.PUBLISHED,
+        target_release_id=RELEASE_NEW,
+        verify_status=VerifyStatus.PASSED,
+        completed_at=NOW,
+    )
+
+    def terminalize_matching_request() -> None:
+        repository.promotions[pending.id] = terminal
+        repository.idempotency_records[key] = replace(
+            repository.idempotency_records[key],
+            state="COMPLETED",
+            status_code=201,
+            response_body={"promotionId": pending.id, "state": "PUBLISHED"},
+            completed_at=NOW,
+        )
+
+    validator = FakeArtifactValidator(on_enter=terminalize_matching_request)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result == terminal
+    assert gateway.current_head_calls == 0
+    assert gateway.reconcile_calls == []
+    assert gateway.verify_calls == []
+    assert gateway.publish_calls == []
+
+
+def test_fresh_head_conflict_never_claims_an_unrelated_exact_successor() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        reconciled=ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+        publish_error=PublicationHeadConflict(
+            expected_release_id=RELEASE_OLD,
+            current_release_id=RELEASE_NEW,
+        ),
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+    assert gateway.reconcile_calls == []
+    assert gateway.verify_calls == []
+    assert repository.audit_count("PROMOTION_PUBLISHED") == 0
+
+
+def test_matching_publish_workers_serialize_to_one_external_publish() -> None:
+    repository = repository_with_approval()
+    gateway = BlockingSuccessGateway(repository)
     secondary_ready = Event()
 
-    def ready(event: Event) -> None:
-        event.set()
-        assert release_fences.wait(timeout=5)
-
-    primary_validator = FakeArtifactValidator(on_enter=lambda: ready(primary_ready))
-    secondary_validator = FakeArtifactValidator(on_enter=lambda: ready(secondary_ready))
+    primary_validator = FakeArtifactValidator()
+    secondary_validator = FakeArtifactValidator(on_enter=secondary_ready.set)
     primary = PromotionService(
         repository,
         primary_validator,
@@ -1065,25 +1041,14 @@ def test_matching_publish_workers_converge_through_the_exact_successor(
 
     try:
         primary_thread.start()
-        assert primary_ready.wait(timeout=5)
+        assert gateway.publish_entered.wait(timeout=5)
         secondary_thread.start()
         assert secondary_ready.wait(timeout=5)
-        release_fences.set()
-        assert gateway.conflict_observed.wait(timeout=5)
-        if completion_order == "loser_first":
-            assert gateway.winner_waiting.wait(timeout=5)
-            assert gateway.loser_name is not None
-            assert completed[gateway.loser_name].wait(timeout=5)
-            gateway.allow_winner.set()
-        else:
-            assert gateway.loser_waiting.wait(timeout=5)
-            assert gateway.winner_name is not None
-            assert completed[gateway.winner_name].wait(timeout=5)
-            gateway.allow_loser.set()
+        assert not gateway.second_publish_entered.wait(timeout=0.1)
+        assert not completed["secondary"].is_set()
+        gateway.allow_publish.set()
     finally:
-        release_fences.set()
-        gateway.allow_winner.set()
-        gateway.allow_loser.set()
+        gateway.allow_publish.set()
         primary_thread.join(timeout=5)
         secondary_thread.join(timeout=5)
 
@@ -1097,11 +1062,32 @@ def test_matching_publish_workers_converge_through_the_exact_successor(
     assert stored.state is PromotionState.PUBLISHED
     assert stored.target_release_id == RELEASE_NEW
     assert stored.error_code is None
-    assert gateway.reconcile_calls == 1
+    assert gateway.publish_calls == 1
     assert repository.transaction_depth == 0
 
 
-def test_recovering_authorization_failure_cannot_override_fenced_primary() -> None:
+def test_fake_publication_lock_releases_after_exception() -> None:
+    repository = FakeAdminRepository()
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with repository.publication_lock("promotion-a"):
+            raise RuntimeError("boom")
+
+    acquired = Event()
+
+    def acquire_again() -> None:
+        with repository.publication_lock("promotion-a"):
+            acquired.set()
+
+    worker = Thread(target=acquire_again)
+    worker.start()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert acquired.is_set()
+
+
+def test_recovering_caller_waits_for_fenced_primary_before_terminal_replay() -> None:
     repository = repository_with_approval()
     gateway = BlockingSuccessGateway(repository)
     secondary_ready = Event()
@@ -1154,8 +1140,7 @@ def test_recovering_authorization_failure_cannot_override_fenced_primary() -> No
         assert secondary_ready.wait(timeout=5)
         revoke(repository, PROMOTER.actor_id, AdminRole.PROMOTER)
         allow_secondary_fence.set()
-        assert completed["secondary"].wait(timeout=5)
-        assert isinstance(errors.get("secondary"), AdminForbidden)
+        assert not completed["secondary"].wait(timeout=0.1)
         assert only_promotion(repository).state is PromotionState.PENDING
         gateway.allow_publish.set()
     finally:
@@ -1166,9 +1151,10 @@ def test_recovering_authorization_failure_cannot_override_fenced_primary() -> No
 
     assert not primary_thread.is_alive()
     assert not secondary_thread.is_alive()
-    assert "primary" not in errors
+    assert errors == {}
     assert results["primary"].state is PromotionState.PUBLISHED
     assert results["primary"].target_release_id == RELEASE_NEW
+    assert results["secondary"] == results["primary"]
     stored = only_promotion(repository)
     assert stored.state is PromotionState.PUBLISHED
     assert stored.target_release_id == RELEASE_NEW

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
@@ -153,6 +154,36 @@ class PostgresAdminRepository:
     def begin(self) -> Iterator[PostgresAdminTransaction]:
         with self._engine.begin() as connection:
             yield PostgresAdminTransaction(connection)
+
+    @contextmanager
+    def publication_lock(self, promotion_id: str) -> Iterator[None]:
+        lock_key = int.from_bytes(
+            hashlib.sha256(f"admin-promotion:{promotion_id}".encode()).digest()[:8],
+            byteorder="big",
+            signed=True,
+        )
+        connection = self._engine.connect()
+        locked = False
+        try:
+            connection.execute(
+                sa.text("SELECT pg_advisory_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            ).scalar_one()
+            connection.commit()
+            locked = True
+            yield
+        finally:
+            try:
+                if connection.in_transaction():
+                    connection.rollback()
+                if locked:
+                    connection.execute(
+                        sa.text("SELECT pg_advisory_unlock(:lock_key)"),
+                        {"lock_key": lock_key},
+                    ).scalar_one()
+                    connection.commit()
+            finally:
+                connection.close()
 
 
 class PostgresAdminTransaction:

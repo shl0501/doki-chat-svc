@@ -83,6 +83,13 @@ class _PromotionAttempt:
     recovering: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _PublicationFence:
+    promotion: PromotionRecord
+    terminal: bool
+    error: AdminError | None = None
+
+
 def _release_id(value: object) -> str:
     if not isinstance(value, str) or _RELEASE_ID.fullmatch(value) is None:
         raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
@@ -274,47 +281,52 @@ class PromotionService:
         if isinstance(attempt, PromotionRecord):
             return attempt
         promotion = attempt.promotion
+        artifact_validated = False
         try:
             with self._artifact_validator.validate(
                 reference=attempt.artifact_uri,
                 expected_sha256=promotion.artifact_sha256,
                 quest_revision=attempt.quest_revision,
             ) as validated:
-                fenced, error = self._publication_fence(
-                    actor=actor,
-                    attempt=attempt,
-                    validated=validated,
-                )
-                if error is None:
-                    (
-                        target_release_id,
-                        findings,
-                        superseded,
-                        external_error,
-                        may_finalize_error,
-                    ) = self._publish_or_reconcile(
+                artifact_validated = True
+                with self._repository.publication_lock(promotion.id):
+                    fence = self._publication_fence(
+                        actor=actor,
                         attempt=attempt,
-                        promotion=fenced,
                         validated=validated,
                     )
-                    terminal, error = self._finalize_external_result(
-                        attempt=attempt,
-                        fenced=fenced,
-                        target_release_id=target_release_id,
-                        findings=findings,
-                        superseded=superseded,
-                        error=external_error,
-                        may_finalize_error=may_finalize_error,
-                    )
-                else:
-                    terminal = fenced
+                    if fence.terminal:
+                        terminal, error = fence.promotion, fence.error
+                    elif fence.error is None:
+                        (
+                            target_release_id,
+                            findings,
+                            superseded,
+                            external_error,
+                            may_finalize_error,
+                        ) = self._publish_or_reconcile(
+                            attempt=attempt,
+                            promotion=fence.promotion,
+                            validated=validated,
+                        )
+                        terminal, error = self._finalize_external_result(
+                            attempt=attempt,
+                            fenced=fence.promotion,
+                            target_release_id=target_release_id,
+                            findings=findings,
+                            superseded=superseded,
+                            error=external_error,
+                            may_finalize_error=may_finalize_error,
+                        )
+                    else:
+                        terminal, error = fence.promotion, fence.error
         except AdminError as error:
-            if not attempt.recovering:
+            if not attempt.recovering and not artifact_validated:
                 self._terminalize_error(attempt=attempt, error=error)
             raise
         except Exception:
             error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
-            if not attempt.recovering:
+            if not attempt.recovering and not artifact_validated:
                 self._terminalize_error(attempt=attempt, error=error)
             raise error from None
         if error is not None:
@@ -557,13 +569,8 @@ class PromotionService:
         actor: ActorContext,
         attempt: _PromotionAttempt,
         validated: ValidatedCharacterPackArtifact,
-    ) -> tuple[PromotionRecord, AdminError | None]:
+    ) -> _PublicationFence:
         with self._repository.begin() as tx:
-            _lock_active_role(
-                tx,
-                actor_id=actor.actor_id,
-                role=_required_publisher_role(self._environment),
-            )
             idempotency = self._locked_attempt_idempotency(
                 tx,
                 attempt=attempt,
@@ -573,10 +580,13 @@ class PromotionService:
             if current is None:
                 raise AdminNotFound(code="PROMOTION_NOT_FOUND")
             if current.state is not PromotionState.PENDING:
-                return self._replay_terminal(
-                    idempotency=idempotency,
-                    promotion=current,
-                ), None
+                return _PublicationFence(
+                    promotion=self._replay_terminal(
+                        idempotency=idempotency,
+                        promotion=current,
+                    ),
+                    terminal=True,
+                )
             try:
                 if idempotency.state != "IN_PROGRESS":
                     raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
@@ -604,10 +614,18 @@ class PromotionService:
                 if validated.closure.closure_digest != current.closure_digest:
                     raise AdminConflict(code="APPROVED_FINGERPRINT_CONFLICT")
             except AdminError as error:
-                if attempt.recovering:
-                    return current, error
-                return self._complete_error(tx, attempt=attempt, promotion=current, error=error)
-            return current, None
+                terminal, bounded_error = self._complete_error(
+                    tx,
+                    attempt=attempt,
+                    promotion=current,
+                    error=error,
+                )
+                return _PublicationFence(
+                    promotion=terminal,
+                    terminal=True,
+                    error=bounded_error,
+                )
+            return _PublicationFence(promotion=current, terminal=False)
 
     def _publish_or_reconcile(
         self,
@@ -673,6 +691,20 @@ class PromotionService:
                 return target_release_id, findings, True, None, True
             return target_release_id, findings, False, None, True
         except PublicationHeadConflict as conflict:
+            if not attempt.recovering:
+                return (
+                    None,
+                    (),
+                    False,
+                    AdminConflict(
+                        code="CONTENT_RELEASE_HEAD_CONFLICT",
+                        metadata={
+                            "expectedReleaseId": conflict.expected_release_id,
+                            "currentReleaseId": conflict.current_release_id,
+                        },
+                    ),
+                    True,
+                )
             try:
                 reconciled = self._publication_gateway.reconcile_successor(
                     loaded_tree=validated.loaded_tree,

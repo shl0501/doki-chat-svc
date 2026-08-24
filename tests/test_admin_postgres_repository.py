@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 
 import pytest
 import sqlalchemy as sa
@@ -328,6 +328,41 @@ def test_repository_round_trips_principal_roles_and_status(pg_admin_clean: sa.En
         assert tx.active_roles(owner.actor_id) == frozenset()
         assert tx.active_role_binding(owner.actor_id, AdminRole.OWNER) is None
         assert tx.count_active_owners() == 0
+
+
+def test_publication_lock_serializes_connections_and_releases_on_exit_and_exception(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    repository = PostgresAdminRepository(pg_admin_clean)
+    first_acquired = Event()
+    release_first = Event()
+    second_acquired = Event()
+
+    def hold_first() -> None:
+        with repository.publication_lock("promotion-lock-a"):
+            first_acquired.set()
+            assert release_first.wait(timeout=5)
+
+    def acquire_second() -> None:
+        with repository.publication_lock("promotion-lock-a"):
+            second_acquired.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(hold_first)
+        assert first_acquired.wait(timeout=5)
+        second = pool.submit(acquire_second)
+        assert not second_acquired.wait(timeout=0.1)
+        release_first.set()
+        first.result(timeout=5)
+        second.result(timeout=5)
+
+    assert second_acquired.is_set()
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with repository.publication_lock("promotion-lock-a"):
+            raise RuntimeError("boom")
+    with repository.publication_lock("promotion-lock-a"):
+        pass
 
 
 def test_repository_round_trips_draft_review_promotion_idempotency_and_audit(

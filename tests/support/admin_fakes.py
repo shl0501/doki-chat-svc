@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from datetime import datetime
-from threading import RLock
+from threading import Lock, RLock
 
 from relationship_quest_chat.domain.admin_control_plane import (
     AdminRole,
@@ -35,9 +36,18 @@ class FakeAdminRepository:
         self.transaction_lock_orders: list[list[str]] = []
         self.fail_on: str | None = None
         self._transaction_lock = RLock()
+        self._publication_locks_guard = Lock()
+        self._publication_locks: dict[str, Lock] = {}
 
     def begin(self) -> AbstractContextManager[FakeAdminTransaction]:
         return FakeAdminTransaction(self)
+
+    @contextmanager
+    def publication_lock(self, promotion_id: str) -> Iterator[None]:
+        with self._publication_locks_guard:
+            lock = self._publication_locks.setdefault(promotion_id, Lock())
+        with lock:
+            yield
 
     def audit_count(self, action: str) -> int:
         return sum(event.action == action for event in self.audit_events)

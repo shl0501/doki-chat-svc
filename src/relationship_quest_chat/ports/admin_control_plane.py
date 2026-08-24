@@ -69,6 +69,7 @@ class AdminTransaction(Protocol):
 
 class AdminRepository(Protocol):
     def begin(self) -> AbstractContextManager[AdminTransaction]: ...
+    def publication_lock(self, promotion_id: str) -> AbstractContextManager[None]: ...
 
 
 __all__ = ["AdminRepository", "AdminTransaction"]
