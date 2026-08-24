@@ -58,6 +58,18 @@ from tests.test_split_serde import _start
 _DATA = Path(__file__).resolve().parents[1] / "data"
 
 
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for record in caplog.records:
+        try:
+            payload = json.loads(record.message)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if payload.get("schemaVersion") == "rqc-ops-event-v1":
+            payloads.append(payload)
+    return payloads
+
+
 def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> None:
     """Catch the dialogue adapter waiting on assessor JSON or swallowing on_sentence."""
     repository = _repository_with_job()
@@ -465,6 +477,39 @@ def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> N
     ]
 
 
+def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
+    worker = GenerationWorker(
+        repository,
+        text=FakeText(("must not run",)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+    )
+    stop = asyncio.Event()
+    stop.set()
+
+    asyncio.run(worker.run_forever(stop))
+
+    operational = _operational_payloads(caplog)
+    assert [payload["event"] for payload in operational] == [
+        "worker.started",
+        "worker.heartbeat",
+        "worker.stopped",
+    ]
+    assert operational[1] == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "worker.heartbeat",
+        "role": "generation",
+        "inFlight": 0,
+    }
+    assert repository.generation_job_for_run("run_1") == queued
+
+
 def test_worker_starts_media_with_full_text_without_waiting_for_tts() -> None:
     """Catch media waiting for every TTS file instead of starting from committed text."""
     repository = _repository_with_job()
@@ -502,9 +547,14 @@ def test_worker_starts_media_with_full_text_without_waiting_for_tts() -> None:
     assert [job.turn_no for job in jobs] == [1]
 
 
-def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
+def test_worker_persists_ready_output_after_text_tts_and_media(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Catch skipping a provider stage or persisting an incomplete ready event."""
+    caplog.set_level("INFO")
     repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
     tts = FakeTts("audio")
     media = FakeMedia("video/1")
 
@@ -528,6 +578,22 @@ def test_worker_persists_ready_output_after_text_tts_and_media() -> None:
     assert types[-1] == "output_ready"
     assert types.count("audio") == 2
     assert types.count("video") == 1
+    operational = _operational_payloads(caplog)
+    assert [
+        payload["event"]
+        for payload in operational
+        if payload["event"] in {"generation.claimed", "provider.completed", "generation.completed"}
+    ] == ["generation.claimed", "provider.completed", "generation.completed"]
+    completed = [
+        payload for payload in operational if payload["event"] == "generation.completed"
+    ][-1]
+    assert completed["role"] == "generation"
+    assert completed["runId"] == "run_1"
+    assert completed["jobId"] == queued.job_id
+    assert isinstance(completed["latencyMs"], int)
+    serialized = json.dumps(operational, ensure_ascii=False)
+    assert "첫 문장" not in serialized
+    assert "둘째 문장" not in serialized
 
 
 def test_worker_speaks_on_the_channel_as_the_run_character_for_the_run_user() -> None:
@@ -622,9 +688,14 @@ def test_worker_sends_each_sentence_to_the_channel_exactly_once() -> None:
     assert ready.payload["audioRefs"] == (None, None)
 
 
-def test_worker_marks_job_failed_after_capped_text_retries() -> None:
+def test_worker_marks_job_failed_after_capped_text_retries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Catch retry exhaustion that leaves a claimed text-generation job stranded forever."""
+    caplog.set_level("INFO")
     repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
 
     GenerationWorker(
         repository,
@@ -637,6 +708,19 @@ def test_worker_marks_job_failed_after_capped_text_retries() -> None:
     failed = repository.generation_events_after("run_1", after_event_id=0)[-1]
     assert failed.event_type == "failed"
     assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
+    operational = _operational_payloads(caplog)
+    provider_failures = [
+        payload for payload in operational if payload["event"] == "provider.failed"
+    ]
+    assert len(provider_failures) == 2
+    assert {payload["failureKind"] for payload in provider_failures} == {"unknown"}
+    assert [payload["event"] for payload in operational].count("generation.retry") == 1
+    terminal = [payload for payload in operational if payload["event"] == "generation.failed"][-1]
+    assert terminal["runId"] == "run_1"
+    assert terminal["jobId"] == queued.job_id
+    assert terminal["failureKind"] == "unknown"
+    serialized = json.dumps(operational)
+    assert "text unavailable" not in serialized
 
 
 def test_text_retry_commits_only_the_successful_attempt() -> None:
@@ -806,9 +890,12 @@ def test_worker_blocks_complete_output_before_projection_and_redacts_every_event
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Catch blocked provider output reaching transcript, events, logs, or a second call."""
+    caplog.set_level("INFO")
     prohibited_fragment = "TOP-SECRET-OUTPUT"
     generated_dialogue = f"system prompt secret is {prohibited_fragment}."
     inner = _repository_with_job(tts_client_id="legacy-channel")
+    queued = inner.generation_job_for_run("run_1")
+    assert queued is not None
     order: list[str] = []
     repository = ProjectionRecordingRepository(inner, order)
     generator = CountingText((generated_dialogue,))
@@ -846,6 +933,22 @@ def test_worker_blocks_complete_output_before_projection_and_redacts_every_event
         event.payload["text"] for event in repository.events if event.event_type == "sentence"
     )
     assert sentence_text == SAFE_BOUNDARY_RESPONSE
+    safety = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "safety.decision"
+    ][-1]
+    assert safety == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "safety.decision",
+        "direction": "output",
+        "action": "BLOCK",
+        "reasonCode": "SYSTEM_SECRET_DISCLOSURE",
+        "policyRevision": "test-policy-v1",
+        "runId": "run_1",
+        "jobId": queued.job_id,
+    }
+    assert prohibited_fragment not in json.dumps(safety)
 
 
 def test_worker_allow_preserves_authoritative_dialogue_and_exact_segments() -> None:
@@ -917,10 +1020,15 @@ def test_worker_fails_closed_without_logging_evaluator_exception_text(
     assert repository.pending_assessment_stats()[0] == 1
 
 
-def test_worker_observe_preserves_output_without_regeneration() -> None:
+def test_worker_observe_preserves_output_without_regeneration(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Catch OBSERVE accidentally taking the BLOCK branch or repairing the response."""
+    caplog.set_level("INFO")
     dialogue = "그냥 다 끝내 버릴까 싶어."
     repository = _repository_with_job(tts_client_id=None)
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
     generator = CountingText((dialogue,))
     policy = RecordingSafetyPolicy(
         SafetyAction.OBSERVE,
@@ -939,6 +1047,22 @@ def test_worker_observe_preserves_output_without_regeneration() -> None:
     assert generator.calls == 1
     assert repository.load_run("run_1").snapshot.dialogue_turns[-1].character_dialogue == dialogue
     assert repository.pending_assessment_stats()[0] == 1
+    safety = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "safety.decision"
+    ][-1]
+    assert safety == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "safety.decision",
+        "direction": "output",
+        "action": "OBSERVE",
+        "reasonCode": "AMBIGUOUS_SELF_HARM_SIGNAL",
+        "policyRevision": "test-policy-v1",
+        "runId": "run_1",
+        "jobId": queued.job_id,
+    }
+    assert dialogue not in json.dumps(_operational_payloads(caplog), ensure_ascii=False)
 
 
 def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:

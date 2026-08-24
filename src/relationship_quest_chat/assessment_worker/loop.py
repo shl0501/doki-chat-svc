@@ -64,6 +64,10 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.operations.events import (
+    emit_operational_event,
+    provider_failure_kind,
+)
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
@@ -145,6 +149,7 @@ class AssessmentWorker:
         self._runtime = ChapterRuntime()
         self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
         self._last_stats_log = 0.0
+        self._last_heartbeat = 0.0
 
     # -- 루프 --------------------------------------------------------------
 
@@ -158,9 +163,23 @@ class AssessmentWorker:
         recovered = self._repository.recover_expired_leases()
         if recovered:
             LOGGER.warning("recovered %d expired assessment lease(s)", recovered)
+            emit_operational_event(
+                LOGGER,
+                "assessment.lease_recovered",
+                role="assessment",
+                count=recovered,
+            )
         jobs = self._repository.claim_assessment_jobs(
             batch=self._config.batch_size, lease_seconds=self._config.lease_seconds
         )
+        if jobs:
+            emit_operational_event(
+                LOGGER,
+                "assessment.claimed",
+                role="assessment",
+                count=len(jobs),
+                inFlight=len(jobs),
+            )
         for job in jobs:
             self._process(job)
         return len(jobs)
@@ -181,18 +200,24 @@ class AssessmentWorker:
             self._config.lease_seconds,
             self._config.max_attempts,
         )
-        while not stop.is_set():
-            try:
-                processed = self.run_once()
-            except Exception:  # noqa: BLE001 - 감독 루프는 어떤 이유로도 죽지 않는다
-                LOGGER.exception("assessment sweep failed; retrying after the poll interval")
+        emit_operational_event(LOGGER, "worker.started", role="assessment", inFlight=0)
+        self._emit_worker_heartbeat(force=True)
+        try:
+            while not stop.is_set():
+                self._emit_worker_heartbeat()
+                try:
+                    processed = self.run_once()
+                except Exception:  # noqa: BLE001 - 감독 루프는 어떤 이유로도 죽지 않는다
+                    LOGGER.exception("assessment sweep failed; retrying after the poll interval")
+                    stop.wait(self._config.poll_interval_seconds)
+                    continue
+                if processed:
+                    continue
+                self._log_backlog()
                 stop.wait(self._config.poll_interval_seconds)
-                continue
-            if processed:
-                continue
-            self._log_backlog()
-            stop.wait(self._config.poll_interval_seconds)
-        LOGGER.info("assessment-worker stopped")
+        finally:
+            LOGGER.info("assessment-worker stopped")
+            emit_operational_event(LOGGER, "worker.stopped", role="assessment", inFlight=0)
 
     # -- 잡 처리 -----------------------------------------------------------
 
@@ -208,18 +233,28 @@ class AssessmentWorker:
             return
 
         try:
+            provider_started = self._clock()
             assessment, rules = self._assess(persisted, job.turn_no)
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
             # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
+            self._emit_provider_failure(job, exc, provider_started)
             self._backoff_or_fail(job, exc)
             return
         except Exception as exc:  # noqa: BLE001 - 잡 하나의 사고가 루프를 멈추지 않는다
             # 예기치 못한 실패는 같은 정책으로 다루되 traceback을 남긴다 — 알려진 클래스가
             # 아니라는 사실 자체가 조사 대상이다.
             LOGGER.exception("unexpected failure assessing %s turn %d", job.run_id, job.turn_no)
+            self._emit_provider_failure(job, exc, provider_started)
             self._backoff_or_fail(job, exc)
             return
+        emit_operational_event(
+            LOGGER,
+            "provider.completed",
+            role="assessment",
+            runId=job.run_id,
+            latencyMs=max(0, round((self._clock() - provider_started) * 1000)),
+        )
 
         try:
             self._record(persisted, job, assessment, rules)
@@ -265,6 +300,13 @@ class AssessmentWorker:
             job.turn_no,
             self._clock() - started,
             job.attempts + 1,
+        )
+        emit_operational_event(
+            LOGGER,
+            "assessment.completed",
+            role="assessment",
+            runId=job.run_id,
+            latencyMs=max(0, round((self._clock() - started) * 1000)),
         )
 
     def _record(
@@ -367,7 +409,11 @@ class AssessmentWorker:
                 self._config.max_attempts,
                 exc,
             )
-            self._fail(job, retry_delay_seconds=None)
+            self._fail(
+                job,
+                retry_delay_seconds=None,
+                failure_kind=provider_failure_kind(exc),
+            )
             return
         delay = self._config.backoff_base_seconds * (2 ** (attempts - 1))
         LOGGER.warning(
@@ -379,9 +425,19 @@ class AssessmentWorker:
             delay,
             exc,
         )
-        self._fail(job, retry_delay_seconds=delay)
+        self._fail(
+            job,
+            retry_delay_seconds=delay,
+            failure_kind=provider_failure_kind(exc),
+        )
 
-    def _fail(self, job: AssessmentJob, *, retry_delay_seconds: float | None) -> None:
+    def _fail(
+        self,
+        job: AssessmentJob,
+        *,
+        retry_delay_seconds: float | None,
+        failure_kind: str = "unknown",
+    ) -> None:
         try:
             self._repository.fail_assessment_job(
                 job.run_id,
@@ -396,6 +452,29 @@ class AssessmentWorker:
                 job.turn_no,
                 job.claim_version,
             )
+        else:
+            emit_operational_event(
+                LOGGER,
+                "assessment.failed" if retry_delay_seconds is None else "assessment.retry",
+                role="assessment",
+                runId=job.run_id,
+                failureKind=failure_kind,
+            )
+
+    def _emit_provider_failure(
+        self,
+        job: AssessmentJob,
+        exc: BaseException,
+        started: float,
+    ) -> None:
+        emit_operational_event(
+            LOGGER,
+            "provider.failed",
+            role="assessment",
+            runId=job.run_id,
+            failureKind=provider_failure_kind(exc),
+            latencyMs=max(0, round((self._clock() - started) * 1000)),
+        )
 
     # -- 재수화 -----------------------------------------------------------
 
@@ -492,6 +571,7 @@ class AssessmentWorker:
             return
         self._last_stats_log = now
         pending, failed, oldest_wait = self._repository.pending_assessment_stats()
+        self._emit_worker_heartbeat()
         # FAILED도 남긴다 — 그 잡은 자기 run의 커서를 영원히 세워 두므로 적체 0인 조용한
         # 워커와 좌초한 run이 로그에서 구분되지 않으면 아무도 알아채지 못한다.
         if pending or failed:
@@ -501,6 +581,26 @@ class AssessmentWorker:
                 failed,
                 oldest_wait or 0.0,
             )
+            emit_operational_event(
+                LOGGER,
+                "worker.backlog",
+                role="assessment",
+                pending=pending,
+                failed=failed,
+                oldestPendingSeconds=oldest_wait or 0.0,
+            )
+
+    def _emit_worker_heartbeat(self, *, force: bool = False) -> None:
+        now = self._clock()
+        if not force and now - self._last_heartbeat < STATS_LOG_INTERVAL_SECONDS:
+            return
+        self._last_heartbeat = now
+        emit_operational_event(
+            LOGGER,
+            "worker.heartbeat",
+            role="assessment",
+            inFlight=0,
+        )
 
 
 __all__ = ["AssessmentWorker", "WorkerConfig"]

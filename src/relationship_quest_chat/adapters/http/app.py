@@ -22,6 +22,7 @@ import hmac
 import json
 import logging
 import os
+import time
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -53,13 +54,19 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
+from relationship_quest_chat.application.errors import (
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
+)
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.safety import POLICY_REVISION
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
     public_generation_status,
 )
+from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
@@ -262,10 +269,18 @@ async def _platform_identity_and_request_id(request: Request, call_next):
     Probes intentionally stay unauthenticated: they are bound to loopback/internal
     networking by deployment, and must not require a secret in their command line.
     """
+    started = time.monotonic()
     request_id = request.headers.get("X-Request-Id", "").strip() or str(uuid.uuid4())
     if len(request_id) > 128:
-        return _error(400, "REQUEST_ID_INVALID", "X-Request-Id must be at most 128 characters")
+        response = _error(
+            400,
+            "REQUEST_ID_INVALID",
+            "X-Request-Id must be at most 128 characters",
+        )
+        _emit_http_completion(request, response.status_code, None, started)
+        return response
     request.state.request_id = request_id
+    response = None
     if request.url.path not in {
         "/live",
         "/ready",
@@ -280,7 +295,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         if mode == "trusted-header":
             user_id = request.headers.get("X-User-Id", "").strip()
             if not 1 <= len(user_id) <= 128:
-                return _error(
+                response = _error(
                     401,
                     "AUTHENTICATION_REQUIRED",
                     "authenticated user identity is required",
@@ -288,14 +303,17 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 )
             expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
             supplied = request.headers.get("X-RQC-Internal-Token")
-            if not expected or not supplied or not hmac.compare_digest(supplied, expected):
-                return _error(
+            if response is None and (
+                not expected or not supplied or not hmac.compare_digest(supplied, expected)
+            ):
+                response = _error(
                     401,
                     "INTERNAL_AUTHENTICATION_REQUIRED",
                     "valid internal authentication is required",
                     request_id=request_id,
                 )
-            request.state.user_id = user_id
+            if response is None:
+                request.state.user_id = user_id
         elif mode == "local":
             request.state.user_id = (
                 request.headers.get("X-User-Id")
@@ -303,12 +321,38 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 or DEFAULT_LOCAL_USER_ID
             ).strip()
         else:
-            return _error(
+            response = _error(
                 500, "AUTH_MODE_INVALID", "unsupported RQC_AUTH_MODE", request_id=request_id
             )
-    response = await call_next(request)
+    if response is None:
+        response = await call_next(request)
     response.headers["X-Request-Id"] = request_id
+    _emit_http_completion(request, response.status_code, request_id, started)
     return response
+
+
+def _emit_http_completion(
+    request: Request,
+    status_code: int,
+    request_id: str | None,
+    started: float,
+) -> None:
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    fields: dict[str, object] = {
+        "role": "api",
+        "route": template if isinstance(template, str) else "<unmatched>",
+        "method": request.method,
+        "statusClass": f"{status_code // 100}xx",
+        "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
+    }
+    if request_id is not None:
+        fields["requestId"] = request_id
+    emit_operational_event(
+        LOGGER,
+        "http.request.completed",
+        **fields,
+    )
 
 
 def _resolve_user(x_user_id: str | None) -> str:
@@ -552,13 +596,36 @@ def send_message(
     x_user_id: str | None = Header(default=None),
 ):
     _reject_tts_when_text_only(body.ttsClientId)
-    return _store.accept_message(
-        run_id,
-        body.userMessage,
-        user_id=_resolve_user(x_user_id),
-        client_message_id=body.clientMessageId,
-        tts_client_id=body.ttsClientId,
-    )
+    try:
+        return _store.accept_message(
+            run_id,
+            body.userMessage,
+            user_id=_resolve_user(x_user_id),
+            client_message_id=body.clientMessageId,
+            tts_client_id=body.ttsClientId,
+        )
+    except SafetyPolicyBlocked as exc:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode=exc.reason_code,
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
+    except SafetyEvaluationFailed:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode="SAFETY_EVALUATION_FAILED",
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
 
 
 @app.get(

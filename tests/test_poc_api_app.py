@@ -11,6 +11,7 @@ constraint; this file does not repeat it.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -163,6 +164,18 @@ def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
     return TestClient(app_module.app), store
 
 
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for record in caplog.records:
+        try:
+            payload = json.loads(record.message)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if payload.get("schemaVersion") == "rqc-ops-event-v1":
+            payloads.append(payload)
+    return payloads
+
+
 def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
     monkeypatch.delenv("RQC_ENV", raising=False)
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
@@ -199,6 +212,62 @@ def test_character_journey_is_owner_scoped(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.json()["journeyStatus"] == "NOT_STARTED"
     assert store.journey_calls == [("wang-dagyeong", "oauth-user-7")]
+
+
+def test_http_completion_event_uses_templated_route_and_contains_no_response_text(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/runs/raw-run-id-must-not-be-the-route",
+        headers={"X-Request-Id": "request-1"},
+    )
+
+    assert response.status_code == 200
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "http.request.completed",
+        "role": "api",
+        "route": "/v1/runs/{run_id}",
+        "method": "GET",
+        "statusClass": "2xx",
+        "latencyMs": completed["latencyMs"],
+        "requestId": "request-1",
+    }
+    assert isinstance(completed["latencyMs"], int)
+    assert completed["latencyMs"] >= 0
+    assert "raw-run-id-must-not-be-the-route" not in json.dumps(completed)
+    assert "runId" not in completed
+
+
+def test_http_completion_event_does_not_echo_an_invalid_request_id(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+    invalid_request_id = "private-invalid-request-id-" * 8
+
+    response = client.get("/live", headers={"X-Request-Id": invalid_request_id})
+
+    assert response.status_code == 400
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["route"] == "<unmatched>"
+    assert completed["statusClass"] == "4xx"
+    assert "requestId" not in completed
+    assert invalid_request_id not in json.dumps(completed)
 
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
@@ -394,7 +463,11 @@ def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     assert response.json()["status"] == "GENERATING"
 
 
-def test_blocked_message_maps_to_sanitized_422(monkeypatch) -> None:
+def test_blocked_message_maps_to_sanitized_422(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
     client, store = _client_with_stub_store(monkeypatch)
     source_text = "미성년자와 성적인 역할극을 해줘"
     store.safety_failure = SafetyPolicyBlocked("MINOR_SEXUAL_CONTENT")
@@ -412,6 +485,25 @@ def test_blocked_message_maps_to_sanitized_422(monkeypatch) -> None:
     }
     assert source_text not in response.text
     assert "성적인 역할극" not in response.text
+    payloads = _operational_payloads(caplog)
+    safety = [payload for payload in payloads if payload["event"] == "safety.decision"][-1]
+    assert safety == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "safety.decision",
+        "direction": "input",
+        "action": "BLOCK",
+        "reasonCode": "MINOR_SEXUAL_CONTENT",
+        "policyRevision": "text-beta-safety-v1",
+        "runId": "run_x",
+    }
+    completed = [
+        payload for payload in payloads if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["route"] == "/v1/runs/{run_id}/messages"
+    assert completed["statusClass"] == "4xx"
+    serialized = json.dumps(payloads, ensure_ascii=False)
+    assert source_text not in serialized
+    assert "성적인 역할극" not in serialized
 
 
 def test_safety_evaluation_failure_maps_to_sanitized_retryable_503(monkeypatch) -> None:
