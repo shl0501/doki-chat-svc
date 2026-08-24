@@ -1285,6 +1285,54 @@ def test_transport_failure_decrement_and_stop_are_atomic_against_admission(
     assert stop.is_set()
 
 
+def test_http_error_failure_state_precedes_best_effort_close(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catch a fallible HTTPError.close bypassing fail-stop cleanup and classification."""
+    stop = threading.Event()
+    client = canary_module._BoundedHttpClient(
+        "http://127.0.0.1:1",
+        INTERNAL_TOKEN,
+        LOAD_BUDGET,
+        clock=lambda: 0.0,
+        stop=stop,
+    )
+    close_secret = "PRIVATE-HTTP-ERROR-CLOSE-SECRET"
+    observed_at_close: list[tuple[int, bool, str | None]] = []
+
+    class _CloseRaisingHTTPError(canary_module.HTTPError):
+        def close(self) -> None:
+            observed_at_close.append((client._active, stop.is_set(), client._stop_code))
+            raise RuntimeError(close_secret)
+
+    failure = _CloseRaisingHTTPError(
+        "http://127.0.0.1:1/live",
+        503,
+        "private-provider-body",
+        None,
+        None,
+    )
+    monkeypatch.setattr(
+        canary_module,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(failure),
+    )
+
+    with pytest.raises(CanaryError, match="^HTTP_5XX$"):
+        client._open(client._request("GET", "/live"))
+
+    assert observed_at_close == [(0, True, "HTTP_5XX")]
+    assert client._active == 0
+    assert client.request_count == 1
+    assert stop.is_set()
+    assert client._stop_code == "HTTP_5XX"
+    with pytest.raises(CanaryError, match="^HTTP_5XX$"):
+        client._enter()
+    assert client.request_count == 1
+    assert close_secret not in caplog.text
+
+
 def test_load_smoke_enforces_300_second_assessment_drain_budget() -> None:
     clock = _ManualClock()
     with _server(operations_pending="assessment") as (base_url, _state), pytest.raises(
