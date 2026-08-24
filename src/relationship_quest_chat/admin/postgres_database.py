@@ -11,35 +11,22 @@ from dataclasses import dataclass
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy.engine import URL, make_url
 
 _SAFE_QUERY_PARAMETERS = frozenset(
     {
         "application_name",
-        "channel_binding",
         "client_encoding",
         "connect_timeout",
-        "fallback_application_name",
-        "gssencmode",
-        "gsslib",
         "keepalives",
         "keepalives_count",
         "keepalives_idle",
         "keepalives_interval",
-        "krbsrvname",
-        "requirepeer",
-        "requiressl",
-        "sslcert",
-        "sslcompression",
-        "sslcrl",
-        "sslcrldir",
-        "sslkey",
         "ssl_max_protocol_version",
         "ssl_min_protocol_version",
         "sslmode",
-        "sslnegotiation",
         "sslrootcert",
-        "sslsni",
         "tcp_user_timeout",
     }
 )
@@ -62,7 +49,7 @@ class PostgresEndpoint:
             backend = url.get_backend_name()
             database = url.database
             host = url.host
-            _ = url.port
+            port = url.port
         except Exception:  # noqa: BLE001 - any parse failure is a caller error
             raise PostgresAdminError("invalid PostgreSQL database URL") from None
         if backend != "postgresql" or not database:
@@ -71,7 +58,36 @@ class PostgresEndpoint:
             raise PostgresAdminError("a single PostgreSQL server is required")
         if any(key not in _SAFE_QUERY_PARAMETERS for key in url.query):
             raise PostgresAdminError("PostgreSQL URL query parameters may not override identity")
-        return cls(url)
+        if any(not isinstance(value, str) for value in url.query.values()):
+            raise PostgresAdminError("PostgreSQL URL query parameters must have single values")
+
+        canonical_host = host or "localhost"
+        canonical_port = 5432 if port is None else port
+        if not 1 <= canonical_port <= 65535:
+            raise PostgresAdminError("invalid PostgreSQL database URL")
+        canonical = url.set(host=canonical_host, port=canonical_port)
+
+        try:
+            components = (
+                canonical.username,
+                canonical.password,
+                canonical.database,
+                canonical.host,
+                *canonical.query.keys(),
+                *canonical.query.values(),
+            )
+            if any(
+                any(ord(character) < 32 or ord(character) == 127 for character in component)
+                for component in components
+                if component is not None
+            ):
+                raise ValueError
+            conninfo_to_dict(
+                canonical.set(drivername="postgresql").render_as_string(hide_password=False)
+            )
+        except Exception:  # noqa: BLE001 - bounded validation error must redact raw input
+            raise PostgresAdminError("invalid PostgreSQL database URL") from None
+        return cls(canonical)
 
     @property
     def host(self) -> str:
@@ -105,7 +121,10 @@ def require_same_server(admin: PostgresEndpoint, target: PostgresEndpoint) -> No
 def connect_admin(endpoint: PostgresEndpoint) -> psycopg.Connection:
     """Open an autocommit admin connection; DROP/CREATE cannot run in a transaction."""
 
-    return psycopg.connect(endpoint.psycopg_dsn, autocommit=True)
+    try:
+        return psycopg.connect(endpoint.psycopg_dsn, autocommit=True)
+    except Exception:  # noqa: BLE001 - libpq errors may include credential-bearing conninfo
+        raise PostgresAdminError("could not connect to PostgreSQL admin server") from None
 
 
 def active_client_sessions(connection: psycopg.Connection, database: str) -> int:

@@ -112,10 +112,13 @@ def pg_engine():
     runtime = _validated_postgres_endpoint(url, variable="RQC_DATABASE_URL")
     engine = sa.create_engine(runtime.url, future=True)
 
+    unreachable = False
     try:
         database = _read_current_database_read_only(engine)
     except Exception:  # noqa: BLE001 - unreachable DB must skip, not error
         engine.dispose()
+        unreachable = True
+    if unreachable:
         pytest.skip("RQC_DATABASE_URL is set but unreachable")
     try:
         _require_disposable_postgres_identity(database, os.environ, runtime=runtime)

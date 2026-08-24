@@ -39,14 +39,21 @@ class _FakeConnection:
 
 
 class _FakeEngine:
-    def __init__(self, database: str, *, unreachable: bool = False) -> None:
+    def __init__(
+        self,
+        database: str,
+        *,
+        unreachable: bool = False,
+        connection_error: str = "unreachable test server",
+    ) -> None:
         self.connection = _FakeConnection(database)
         self.unreachable = unreachable
+        self.connection_error = connection_error
         self.disposed = False
 
     def connect(self) -> _FakeConnection:
         if self.unreachable:
-            raise OSError("unreachable test server")
+            raise OSError(self.connection_error)
         return self.connection
 
     def dispose(self) -> None:
@@ -298,6 +305,62 @@ def test_pg_engine_still_skips_an_unreachable_database_before_identity_is_known(
 
     assert upgraded is False
     assert engine.disposed is True
+
+
+def test_pg_engine_unreachable_skip_suppresses_connection_cause_and_traceback_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fragment = _secret_fragment("connection")
+    engine = _FakeEngine(
+        "not-observed",
+        unreachable=True,
+        connection_error=f"could not connect with {fragment}",
+    )
+    for variable, value in _gate_environment("rqc_test_unreachable").items():
+        monkeypatch.setenv(variable, value)
+    monkeypatch.setattr("sqlalchemy.create_engine", lambda *_args, **_kwargs: engine)
+
+    fixture = pg_fixtures.pg_engine.__wrapped__()
+    with pytest.raises(pytest.skip.Exception, match="unreachable") as failure:
+        next(fixture)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert failure.value.__cause__ is None
+    assert failure.value.__context__ is None
+    assert fragment not in rendered
+
+
+def test_pg_engine_passes_canonical_tcp_url_to_sqlalchemy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _FakeEngine("rqc_test_canonical")
+    environment = _gate_environment("rqc_test_canonical")
+    hostless = "postgresql+psycopg://role:secret@/rqc_test_canonical"
+    environment.update(
+        RQC_DATABASE_URL=hostless,
+        RQC_MIGRATION_DATABASE_URL=hostless,
+        RQC_CONTENT_DATABASE_URL=hostless,
+    )
+    received_urls: list[Any] = []
+
+    def create_engine(url: Any, **_kwargs: Any) -> _FakeEngine:
+        received_urls.append(url)
+        return engine
+
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    monkeypatch.setattr("sqlalchemy.create_engine", create_engine)
+    monkeypatch.setattr("sqlalchemy.event.listens_for", lambda *_args, **_kwargs: lambda fn: fn)
+    monkeypatch.setattr("alembic.command.upgrade", lambda *_args, **_kwargs: None)
+
+    fixture = pg_fixtures.pg_engine.__wrapped__()
+    assert next(fixture) is engine
+    with pytest.raises(StopIteration):
+        next(fixture)
+
+    assert len(received_urls) == 1
+    assert received_urls[0].host == "localhost"
+    assert received_urls[0].port == 5432
 
 
 def test_pg_engine_still_skips_when_the_runtime_database_url_is_unset(

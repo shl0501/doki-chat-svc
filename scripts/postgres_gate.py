@@ -168,7 +168,7 @@ def run_gate(
     target_url = admin.url.set(drivername="postgresql+psycopg", database=database).render_as_string(
         hide_password=False
     )
-    child_env = dict(environ)
+    child_env = {key: value for key, value in environ.items() if not key.startswith("PG")}
     child_env.update(
         RQC_PG_TEST_DATABASE=database,
         RQC_DATABASE_URL=target_url,
