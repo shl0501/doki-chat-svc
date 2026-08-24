@@ -34,8 +34,12 @@ image digest를 쓴다.
    링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
    증거가 누락됐거나 30일보다 오래됐거나 `FAIL`이면 production beta를 승인하지 않는다.
 5. canary에서 두 deployed worker를 먼저 0으로 만든 뒤 명시 승인된
-   `scripts/chat_provider_canary.py --confirm-live-provider`가 one run/turn, provider call 2~4,
-   safety block 0, TTS/media 0으로 PASS한 redacted JSON을 링크한다. live provider 실행 권한이나
+   `scripts/chat_provider_canary.py --confirm-live-provider`의 PASS와 redacted JSON을 링크한다.
+   PASS 실행은 production text-only가 TTS input을 거절하고, configured external
+   `RQC_TTS_BASE_URL`/`RQC_VOD_BASE_URL`이 있으면 canary가 거부하며, 따라서 external TTS/VOD
+   egress가 configured/attempted되지 않은 상태에서 safety block 없이 완료됐음을 뜻한다. JSON은
+   one run/turn과 provider call 2~4, drain timing을 기록하지만 local media-reference count를
+   측정하지 않으므로 `media-reference count zero`의 증거로 쓰지 않는다. live provider 실행 권한이나
    canary credential이 없으면 실행하지 않고 **release blocker**로 남긴다. 이어서 disposable
    deterministic environment의 `scripts/chat_load_smoke.py`가 20 runs/turns, concurrency 4,
    provider call 0, 5xx/failed/duplicate 0, generation drain 120초 미만, assessment drain 300초
@@ -188,7 +192,9 @@ persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable
 - generation oldest pending가 120초를 5분 동안 초과: urgent
 - assessment oldest pending가 300초를 5분 동안 초과: warning
 - worker heartbeat가 2분 동안 없음: urgent
-- provider timeout/429/5xx가 5분 동안 10% 초과(provider call 10건 이상): urgent
+- provider operation timeout/429/5xx가 5분 동안 10% 초과(operation 10건 이상): urgent.
+  분모는 `provider.completed + provider.failed` operation이며, 이는 raw transport-call metric이
+  아니다. bounded repair attempt는 별도 operation으로 세지 않는다.
 - terminal-failed job이 새로 1건 발생: warning
 - 15분 동안 output safety block 3건 또는 output의 2% 초과: human review와 rollout 확대 중단
 - migration/content job non-zero 또는 기존 run/content pin resolve 실패: 즉시 rollout 중단

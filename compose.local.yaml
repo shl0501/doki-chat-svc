@@ -38,6 +38,7 @@ services:
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_ASSESSMENT_MODE: enqueue
+      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
     ports:
       - "${RQC_LOCAL_API_PORT:-8010}:8010"
@@ -49,6 +50,7 @@ services:
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_ASSESSMENT_MODE: enqueue
+      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
   chat-generation-worker:
@@ -58,6 +60,7 @@ services:
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_ASSESSMENT_MODE: enqueue
+      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
 networks:

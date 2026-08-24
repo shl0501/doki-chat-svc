@@ -269,3 +269,35 @@ def test_canary_reset_docs_pin_the_host_checkout_to_the_deploy_image() -> None:
     assert "체크아웃" in deploy
     assert "digest" in deploy
     assert "data/" in deploy
+
+
+def test_canary_evidence_does_not_claim_an_unmeasured_media_reference_count() -> None:
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    evidence = (REPO / "outputs/track-a-limited-beta-readiness-20260824.md").read_text(
+        encoding="utf-8"
+    )
+
+    for text in (deploy, evidence):
+        assert "TTS/media 0" not in text
+    assert "RQC_TTS_BASE_URL" in deploy
+    assert "RQC_VOD_BASE_URL" in deploy
+    assert "external TTS/VOD" in deploy
+    assert "media-reference" in deploy
+
+
+def test_provider_alert_docs_use_top_level_operation_denominator() -> None:
+    paths = (
+        REPO / "docs/superpowers/specs/2026-08-24-limited-beta-readiness-track-a-design.md",
+        REPO / "docs/runbooks/chat-svc-alerts.md",
+        REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
+    )
+
+    for path in paths:
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "provider operation" in text, path
+        assert "provider.completed + provider.failed" in text, path
+        assert "raw transport" in text, path
+        assert "bounded repair" in text, path
+        assert "10%" in text, path
+        assert "five minutes" in text or "5분" in text, path
+        assert "ten operations" in text or "operation 10건" in text, path

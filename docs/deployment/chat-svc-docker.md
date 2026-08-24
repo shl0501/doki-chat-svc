@@ -46,7 +46,8 @@ relationship-quest-content verify
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - 현재 release가 pin한 provider credential (`GEMINI_API_KEY` 등)
 - `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
-- `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. API가 `ttsClientId`를 거절하고
+- `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
+  기본 전달하고 local override는 non-beta 동작을 유지하도록 `false`를 기본 전달한다. API가 `ttsClientId`를 거절하고
   generation-worker의 외부 TTS dispatch를 막는다. 외부 media는 아래처럼 별도로 제외한다
 - generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8). 프로세스당 동시 generation job
 - generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`

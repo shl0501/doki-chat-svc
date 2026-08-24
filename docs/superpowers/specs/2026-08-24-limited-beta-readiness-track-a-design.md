@@ -196,7 +196,9 @@ syntax is deferred until the deployment platform is selected.
 - oldest generation pending exceeds 120 seconds for five minutes: urgent;
 - oldest assessment pending exceeds 300 seconds for five minutes: warning;
 - worker heartbeat absent for two minutes: urgent;
-- provider timeout/429/5xx exceeds 10% over five minutes with at least ten calls: urgent;
+- provider operation timeout/429/5xx exceeds 10% over five minutes with at least ten operations:
+  urgent. The denominator is `provider.completed + provider.failed` operations. This is not a raw
+  transport-call metric, and bounded repair attempts are not separately counted;
 - a new terminal-failed job appears: warning;
 - three output safety blocks in 15 minutes, or more than 2% of outputs: human review.
 
@@ -240,9 +242,11 @@ It runs only against the dedicated canary environment/database and accepts chara
 arguments. The default scenario is Wang Dagyeong chapter 1.
 
 The canary creates one synthetic run and one ordinary turn, then verifies generation completion,
-assessment drain, durable turn projection, safety outcome, and content-pin stability. TTS/media
-are absent. Concurrency is one, wall time is capped at three minutes, and the wrapper permits at
-most four provider calls so an existing one-repair path cannot become an unbounded cost loop.
+assessment drain, durable turn projection, safety outcome, and content-pin stability. Production
+text-only mode rejects TTS input, and the canary refuses configured external TTS/VOD endpoints so
+no external TTS/VOD egress is configured or attempted. It does not measure local media-reference
+counts. Concurrency is one, wall time is capped at three minutes, and the wrapper permits at most
+four provider calls so an existing one-repair path cannot become an unbounded cost loop.
 
 The expected normal budget is one dialogue call and one assessment call. A repair call is visible
 in the result and remains exceptional evidence rather than silently becoming the baseline.

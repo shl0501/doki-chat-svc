@@ -18,6 +18,9 @@ behavior, provider tracing retention policy, or an immutable release image.
 - Runtime source files, provider adapters, prompts/personas, and call topology changed by Task 8:
   none. Normal serving remains one dialogue generation plus one assessment, with no new LLM or
   moderation call.
+- The initial provider alert uses top-level operations: its denominator is
+  `provider.completed + provider.failed`. It is not a raw transport-call metric, and bounded repair
+  attempts are not separately counted.
 
 ## Repository-verified evidence
 
@@ -65,7 +68,7 @@ PostgreSQL WAL/PITR, branch restore, RPO, or RTO evidence.
 | Adults-only invite/auth/rate-limit/header-stripping gateway policy | ABSENT — release blocker | deployment policy/config proof: absent |
 | `/internal/operations` private-network exposure policy | ABSENT — release blocker | network/auth policy proof: absent |
 | Provider tracing configured not to retain raw production response | ABSENT — release blocker | provider/operator policy evidence: absent |
-| Bounded real-provider canary | NOT RUN — no authorization or canary credentials | provider-call count: **0**; elapsed/generation-drain/assessment-drain timings: unavailable; no PASS claimed |
+| Bounded real-provider canary | NOT RUN — no authorization or canary credentials | provider-call count: **0**; elapsed/generation-drain/assessment-drain timings: unavailable; media-reference count is not a canary result metric and no zero count is claimed; no PASS claimed |
 | Deterministic 20-run deployed load smoke | NOT RUN — no disposable deployed base URL/internal token supplied | runs/turns: 0/0; provider-call count: 0; generation/assessment timings: unavailable; in-process load contract is covered by the 31-test deterministic canary suite but is not deployed load evidence |
 | Immutable clean-commit release image used by all five roles | NOT BUILT | image digest: `not built`; role digest parity: not observed |
 | Vendor alert collection/paging wiring | ABSENT, deployment-platform work | Slack/PagerDuty/Prometheus/Datadog wiring: not observed; repository threshold/response runbook exists |
