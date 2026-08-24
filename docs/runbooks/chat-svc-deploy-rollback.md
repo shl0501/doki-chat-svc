@@ -24,18 +24,62 @@ image digest를 쓴다.
    RQC_PG_TEST_ADMIN_URL='postgresql+psycopg://<user>:<password>@<disposable-host>:<port>/postgres' \
      scripts/gate_postgres.sh
    ```
-2. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. API / assessment-worker /
+2. `scripts/chat_restore_smoke.sh`의 source/restore pin fingerprint 일치와 content `verify` PASS를
+   배포 기록에 남긴다. 이것은 local custom-format restore 증거일 뿐 managed PITR 증거를
+   대신하지 않는다.
+3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. API / assessment-worker /
    generation-worker / migrate / content job 모두 같은 digest다.
-3. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
+4. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
    성공한 `PASS` 증거를 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)으로 확인하고 배포 기록에
    링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
    증거가 누락됐거나 30일보다 오래됐거나 `FAIL`이면 production beta를 승인하지 않는다.
-4. runtime, migration, content credential이 서로 분리됐는지 확인한다.
-5. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
+5. canary에서 두 deployed worker를 먼저 0으로 만든 뒤 명시 승인된
+   `scripts/chat_provider_canary.py --confirm-live-provider`가 one run/turn, provider call 2~4,
+   safety block 0, TTS/media 0으로 PASS한 redacted JSON을 링크한다. live provider 실행 권한이나
+   canary credential이 없으면 실행하지 않고 **release blocker**로 남긴다. 이어서 disposable
+   deterministic environment의 `scripts/chat_load_smoke.py`가 20 runs/turns, concurrency 4,
+   provider call 0, 5xx/failed/duplicate 0, generation drain 120초 미만, assessment drain 300초
+   미만으로 PASS한 JSON을 링크한다.
+6. Platform gateway가 invite된 18세 이상 사용자만 인증하고 user-level rate limit을 적용하며,
+   client가 보낸 `X-User-Id`/`X-RQC-Internal-Token`을 제거한 뒤 trusted 값을 주입한다는
+   배포 설정 증거를 링크한다. 이 증거가 없으면 chat-svc unit test가 green이어도 production
+   beta를 승인하지 않는다.
+7. production의 API와 두 worker 모두 `RQC_TEXT_ONLY_BETA=true`인지 확인한다. 이 beta는
+   `ttsClientId`를 거절해 외부 TTS dispatch를 막는다. `RQC_TTS_BASE_URL`과
+   `RQC_VOD_BASE_URL`을 설정하지 않아 외부 TTS/media provider를 제외하고, TTS/media를
+   검증 범위나 완료 항목으로 기록하지 않는다.
+8. `/internal/operations`는 public Platform route에서 제거하고 private operations network에서만
+   `X-RQC-Internal-Token`으로 호출한다. 이 route에는 synthetic `X-User-Id`를 주입하지 않는다.
+   아래 non-mutating check를 배포 image와 production 설정으로 실행한다. 두 명령 모두 job을
+   claim하거나 provider를 호출하지 않는다.
+
+   ```bash
+   relationship-quest-assessment-worker --check
+   relationship-quest-generation-worker --check
+   ```
+9. runtime, migration, content credential이 서로 분리됐는지 확인한다.
+10. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
    generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
    generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
    이 릴리스의 목표 head는 `0014_assessment_lease_fencing`이다.
+
+## Platform gateway와 content 운영 계약
+
+chat-svc는 login session, 생년월일, invite 상태, rate-limit 상태를 저장하지 않는다. production
+beta의 adults-only/invite/rate-limit enforcement와 그 증거는 Platform gateway 소유다. public
+client는 chat-svc hostname, internal token, `/internal/operations`에 접근할 수 없어야 한다.
+
+Track B Admin은 limited-beta runtime 선행 조건이 아니다. Track B가 별도로 승인될 때까지 content
+운영은 같은 image의 기존 authenticated CLI/runbook 경로만 쓴다.
+
+```bash
+relationship-quest-content publish
+relationship-quest-content verify
+```
+
+Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safety/runtime semantics를 바꾸지
+않는다.
 
 ## 일회성 `0013` canary 리셋
 
@@ -133,13 +177,21 @@ persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable
 7. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
    종료한다.
 
-## 중단 기준
+## 정확한 rollout 중단 기준
 
-- migration/content job non-zero
-- 새 API `/ready` 실패
-- error ratio 또는 DB pool timeout 급증
-- assessment 또는 generation oldest pending가 허용 시간을 초과
-- 기존 run/content pin을 resolve하지 못함
+[alert response runbook](chat-svc-alerts.md)의 초기 threshold를 그대로 쓴다. vendor alert가 아직
+배선되지 않았으면 배포자가 structured event와 `/internal/operations` snapshot으로 같은 window를
+직접 확인한다.
+
+- readiness가 2분 동안 실패: rollout 중단
+- API 5xx가 5분 동안 5% 초과(요청 20건 이상): urgent
+- generation oldest pending가 120초를 5분 동안 초과: urgent
+- assessment oldest pending가 300초를 5분 동안 초과: warning
+- worker heartbeat가 2분 동안 없음: urgent
+- provider timeout/429/5xx가 5분 동안 10% 초과(provider call 10건 이상): urgent
+- terminal-failed job이 새로 1건 발생: warning
+- 15분 동안 output safety block 3건 또는 output의 2% 초과: human review와 rollout 확대 중단
+- migration/content job non-zero 또는 기존 run/content pin resolve 실패: 즉시 rollout 중단
 
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
