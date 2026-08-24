@@ -55,6 +55,7 @@ class _StubStore:
         self.generation_failure: GenerationFailure | None = None
         self.provider_unconfigured: ProviderUnconfigured | None = None
         self.safety_failure: SafetyPolicyBlocked | SafetyEvaluationFailed | None = None
+        self.unhandled_failure: Exception | None = None
 
     def create(
         self,
@@ -104,6 +105,8 @@ class _StubStore:
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
         self.message_tts_client_ids.append(tts_client_id)
+        if self.unhandled_failure is not None:
+            raise self.unhandled_failure
         if self.safety_failure is not None:
             raise self.safety_failure
         if self.generation_failure is not None:
@@ -268,6 +271,52 @@ def test_http_completion_event_does_not_echo_an_invalid_request_id(
     assert completed["statusClass"] == "4xx"
     assert "requestId" not in completed
     assert invalid_request_id not in json.dumps(completed)
+
+
+def test_unhandled_endpoint_exception_emits_one_sanitized_500_completion(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    store = _StubStore()
+    private_exception = "private exception detail"
+    private_run_id = "private-raw-run-id"
+    private_body = "private request body"
+    store.unhandled_failure = RuntimeError(private_exception)
+    monkeypatch.setattr(app_module, "_store", store)
+    client = TestClient(app_module.app, raise_server_exceptions=False)
+
+    response = client.post(
+        f"/v1/runs/{private_run_id}/messages",
+        headers={"X-Request-Id": "request-500"},
+        json={"userMessage": private_body, "clientMessageId": "private-message-id"},
+    )
+
+    assert response.status_code == 500
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ]
+    assert completed == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "http.request.completed",
+            "role": "api",
+            "route": "/v1/runs/{run_id}/messages",
+            "method": "POST",
+            "statusClass": "5xx",
+            "latencyMs": completed[0]["latencyMs"],
+            "requestId": "request-500",
+        }
+    ]
+    serialized = json.dumps(completed, ensure_ascii=False)
+    assert private_exception not in serialized
+    assert private_body not in serialized
+    assert private_run_id not in serialized
+    assert private_exception not in response.text
+    assert private_body not in response.text
+    assert private_run_id not in response.text
 
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:

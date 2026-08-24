@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import sqlalchemy as sa
@@ -62,6 +63,40 @@ def test_check_mode_validates_dependencies_and_has_no_runtime_side_effects(monke
     assert worker_main.main(["--check"]) == 0
     assert checked == [engine, source]
     assert disposed == [True]
+
+
+def test_check_mode_uses_existing_logger_without_configuring_process_logging(
+    monkeypatch,
+    caplog,
+) -> None:
+    settings = _settings()
+    engine = SimpleNamespace(dispose=lambda: None)
+    basic_config_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
+    monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
+    monkeypatch.setattr(worker_main, "PostgresContentSource", lambda _engine: object())
+    monkeypatch.setattr(
+        worker_main,
+        "_check_worker_dependencies",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        worker_main.logging,
+        "basicConfig",
+        lambda **kwargs: basic_config_calls.append(kwargs),
+    )
+
+    with caplog.at_level(logging.INFO, logger=worker_main.LOGGER.name):
+        result = worker_main.main(["--check"])
+
+    assert result == 0
+    assert basic_config_calls == []
+    assert [
+        record.message
+        for record in caplog.records
+        if record.name == worker_main.LOGGER.name
+    ] == ["worker dependency check passed"]
 
 
 def test_check_mode_returns_misconfigured_and_disposes_on_dependency_failure(

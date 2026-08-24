@@ -325,7 +325,11 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 500, "AUTH_MODE_INVALID", "unsupported RQC_AUTH_MODE", request_id=request_id
             )
     if response is None:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            _emit_http_completion(request, 500, request_id, started)
+            raise
     response.headers["X-Request-Id"] = request_id
     _emit_http_completion(request, response.status_code, request_id, started)
     return response

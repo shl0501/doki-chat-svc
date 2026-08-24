@@ -233,28 +233,18 @@ class AssessmentWorker:
             return
 
         try:
-            provider_started = self._clock()
             assessment, rules = self._assess(persisted, job.turn_no)
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
             # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
-            self._emit_provider_failure(job, exc, provider_started)
             self._backoff_or_fail(job, exc)
             return
         except Exception as exc:  # noqa: BLE001 - 잡 하나의 사고가 루프를 멈추지 않는다
             # 예기치 못한 실패는 같은 정책으로 다루되 traceback을 남긴다 — 알려진 클래스가
             # 아니라는 사실 자체가 조사 대상이다.
             LOGGER.exception("unexpected failure assessing %s turn %d", job.run_id, job.turn_no)
-            self._emit_provider_failure(job, exc, provider_started)
             self._backoff_or_fail(job, exc)
             return
-        emit_operational_event(
-            LOGGER,
-            "provider.completed",
-            role="assessment",
-            runId=job.run_id,
-            latencyMs=max(0, round((self._clock() - provider_started) * 1000)),
-        )
 
         try:
             self._record(persisted, job, assessment, rules)
@@ -387,9 +377,22 @@ class AssessmentWorker:
             prior_archives=prior_archives,
         )
         pipeline = self._pipeline_for(persisted, prior_archives)
-        generated = pipeline.assess_turn(
-            persona=self._pipeline_factory.persona_for(self._persona_revision(persisted)),
-            prompt_input=prompt_input,
+        persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
+        provider_started = self._clock()
+        try:
+            generated = pipeline.assess_turn(
+                persona=persona,
+                prompt_input=prompt_input,
+            )
+        except Exception as exc:
+            self._emit_provider_failure(persisted.run_id, exc, provider_started)
+            raise
+        emit_operational_event(
+            LOGGER,
+            "provider.completed",
+            role="assessment",
+            runId=persisted.run_id,
+            latencyMs=max(0, round((self._clock() - provider_started) * 1000)),
         )
         # 이 run이 pin한 번들의 규칙표. validator가 방금 이 규칙표로 통과시킨 assessment를
         # 같은 규칙표로 project해야 장부 버전이 섞이지 않는다.
@@ -463,7 +466,7 @@ class AssessmentWorker:
 
     def _emit_provider_failure(
         self,
-        job: AssessmentJob,
+        run_id: str,
         exc: BaseException,
         started: float,
     ) -> None:
@@ -471,7 +474,7 @@ class AssessmentWorker:
             LOGGER,
             "provider.failed",
             role="assessment",
-            runId=job.run_id,
+            runId=run_id,
             failureKind=provider_failure_kind(exc),
             latencyMs=max(0, round((self._clock() - started) * 1000)),
         )

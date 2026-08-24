@@ -41,6 +41,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ConflictingAssessment,
@@ -523,6 +524,52 @@ def test_failed_assessment_backoff_then_failed(caplog: pytest.LogCaptureFixture)
     assert terminal["failureKind"] == "unknown"
     assert [payload["event"] for payload in operational].count("provider.failed") == 3
     assert "invalid after repair" not in json.dumps(operational)
+
+
+def test_local_pre_provider_failure_does_not_emit_provider_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    repository = _repository_with(_persisted_run())
+    pipeline = TurnKeyedPipeline()
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=_DATA_CONTENT_SOURCE,
+    )
+
+    assert worker.run_once() == 1
+
+    operational = _operational_payloads(caplog)
+    assert [payload for payload in operational if payload["event"] == "provider.failed"] == []
+    assert pipeline.assess_calls == []
+    assert repository.failed_claim_versions == [1]
+
+
+def test_author_client_error_from_assess_turn_emits_sanitized_provider_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    private_exception = "private provider exception"
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline(assess_error=AuthorClientError(private_exception))
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    assert _worker(repository, pipeline).run_once() == 1
+
+    provider_failed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "provider.failed"
+    ]
+    assert len(provider_failed) == 1
+    assert provider_failed[0]["role"] == "assessment"
+    assert provider_failed[0]["runId"] == run_id
+    assert provider_failed[0]["failureKind"] == "unknown"
+    assert isinstance(provider_failed[0]["latencyMs"], int)
+    assert private_exception not in json.dumps(provider_failed)
 
 
 def test_stale_claim_during_record_stops_without_failure_mutation() -> None:
