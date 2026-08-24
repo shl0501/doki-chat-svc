@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -614,8 +618,8 @@ def test_recording_safety_policy_retains_original_output_block() -> None:
     assert policy.output_blocked is True
 
 
-def test_provider_main_prints_only_redacted_result(monkeypatch, capsys) -> None:
-    result = CanaryResult(
+def _provider_result() -> CanaryResult:
+    return CanaryResult(
         mode="provider",
         runs=1,
         turns=1,
@@ -628,16 +632,53 @@ def test_provider_main_prints_only_redacted_result(monkeypatch, capsys) -> None:
         generation_drain_seconds=0.5,
         assessment_drain_seconds=0.25,
     )
-    monkeypatch.setattr(chat_provider_canary, "run_provider_canary", lambda **_kwargs: result)
+
+
+def test_provider_parent_passes_request_over_stdin_and_validates_success(
+    monkeypatch, capsys
+) -> None:
+    seen: dict[str, object] = {}
+
+    def supervise(**kwargs):
+        seen.update(kwargs)
+        return chat_provider_canary._ChildProcessResult(
+            returncode=0,
+            stdout=json.dumps(_provider_result().as_dict()).encode(),
+            timed_out=False,
+        )
+
+    monkeypatch.setattr(chat_provider_canary, "_supervise_child", supervise)
 
     status = chat_provider_canary.main(
-        ["--confirm-live-provider"],
+        [
+            "--confirm-live-provider",
+            "--character",
+            "selected-character",
+            "--chapter",
+            "SELECTED_CHAPTER",
+            "--message",
+            MESSAGE,
+        ],
         environ=_provider_env("http://127.0.0.1:1"),
     )
     output = capsys.readouterr()
 
+    command = tuple(seen["command"])
+    assert command == (sys.executable, str(Path(chat_provider_canary.__file__).resolve()))
+    assert all(
+        value not in " ".join(command)
+        for value in (MESSAGE, INTERNAL_TOKEN, "postgresql", "selected-character")
+    )
+    request = json.loads(seen["request"])
+    assert request == {
+        "confirmLiveProvider": True,
+        "character": "selected-character",
+        "chapter": "SELECTED_CHAPTER",
+        "message": MESSAGE,
+    }
     assert status == 0
     assert json.loads(output.out)["providerCalls"] == 2
+    assert output.err == ""
     forbidden = (
         MESSAGE,
         "private generated response",
@@ -647,6 +688,201 @@ def test_provider_main_prints_only_redacted_result(monkeypatch, capsys) -> None:
         "text",
     )
     assert all(value not in output.out + output.err for value in forbidden)
+
+
+def test_provider_parent_validates_bounded_child_error(monkeypatch, capsys) -> None:
+    child_error = {
+        "schemaVersion": "rqc-canary-result-v1",
+        "status": "failed",
+        "errorCode": "DURABLE_RUN_INVALID",
+    }
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_supervise_child",
+        lambda **_kwargs: chat_provider_canary._ChildProcessResult(
+            returncode=1,
+            stdout=json.dumps(child_error).encode(),
+            timed_out=False,
+        ),
+    )
+
+    status = chat_provider_canary.main(
+        ["--confirm-live-provider"],
+        environ=_provider_env("http://127.0.0.1:1"),
+    )
+    output = capsys.readouterr()
+
+    assert status == chat_provider_canary.EXIT_FAILED
+    assert output.out == ""
+    assert json.loads(output.err) == child_error
+
+
+def test_provider_parent_discards_unvalidated_child_output(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_supervise_child",
+        lambda **_kwargs: chat_provider_canary._ChildProcessResult(
+            returncode=1,
+            stdout=b'raw-run-id raw-provider-body {"status":"failed"}',
+            timed_out=False,
+        ),
+    )
+
+    status = chat_provider_canary.main(
+        ["--confirm-live-provider"],
+        environ=_provider_env("http://127.0.0.1:1"),
+    )
+    output = capsys.readouterr()
+
+    assert status == chat_provider_canary.EXIT_FAILED
+    assert output.out == ""
+    assert json.loads(output.err)["errorCode"] == "CANARY_CHILD_RESULT_INVALID"
+    assert "raw-run-id" not in output.err
+    assert "raw-provider-body" not in output.err
+
+
+def test_provider_parent_rejects_unrecognized_bounded_error_code(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_supervise_child",
+        lambda **_kwargs: chat_provider_canary._ChildProcessResult(
+            returncode=1,
+            stdout=json.dumps(
+                {
+                    "schemaVersion": "rqc-canary-result-v1",
+                    "status": "failed",
+                    "errorCode": "PRIVATE_TOKEN_SECRET",
+                }
+            ).encode(),
+            timed_out=False,
+        ),
+    )
+
+    status = chat_provider_canary.main(
+        ["--confirm-live-provider"],
+        environ=_provider_env("http://127.0.0.1:1"),
+    )
+    output = capsys.readouterr()
+
+    assert status == chat_provider_canary.EXIT_FAILED
+    assert json.loads(output.err)["errorCode"] == "CANARY_CHILD_RESULT_INVALID"
+    assert "PRIVATE_TOKEN_SECRET" not in output.err
+
+
+def test_provider_supervisor_counts_process_startup_inside_absolute_wall(
+    monkeypatch,
+) -> None:
+    seen: dict[str, float] = {}
+
+    class Process:
+        returncode = 0
+
+        def communicate(self, *, input=None, timeout=None):
+            del input
+            seen["timeout"] = timeout
+            return b"", b""
+
+    def popen(*_args, **_kwargs):
+        time.sleep(0.02)
+        return Process()
+
+    monkeypatch.setattr(chat_provider_canary.subprocess, "Popen", popen)
+
+    chat_provider_canary._supervise_child(
+        command=(sys.executable, "child.py"),
+        request="{}",
+        environ={},
+        timeout_seconds=180.0,
+        terminate_grace_seconds=1.0,
+    )
+
+    assert 179.0 < seen["timeout"] < 180.0
+
+
+def test_provider_parent_terminates_kills_and_reaps_hung_child_without_leaks(
+    monkeypatch,
+    capsys,
+    tmp_path: Path,
+) -> None:
+    pid_path = tmp_path / "pid"
+    term_path = tmp_path / "term"
+    child = "\n".join(
+        (
+            "import signal, sys, time",
+            "from pathlib import Path",
+            "pid_path, term_path = map(Path, sys.argv[1:])",
+            "def on_term(_signum, _frame): term_path.write_text('terminated')",
+            "signal.signal(signal.SIGTERM, on_term)",
+            "pid_path.write_text(str(__import__('os').getpid()))",
+            "print('raw-run-id raw-provider-body', flush=True)",
+            "print('raw-exception private-token', file=sys.stderr, flush=True)",
+            "while True: time.sleep(0.01)",
+        )
+    )
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_child_command",
+        lambda: (sys.executable, "-c", child, str(pid_path), str(term_path)),
+    )
+    monkeypatch.setattr(chat_provider_canary, "HARD_WALL_SECONDS", 0.3)
+    monkeypatch.setattr(chat_provider_canary, "TERMINATE_GRACE_SECONDS", 0.3)
+
+    status = chat_provider_canary.main(
+        ["--confirm-live-provider"],
+        environ=_provider_env("http://127.0.0.1:1"),
+    )
+    output = capsys.readouterr()
+
+    assert status == chat_provider_canary.EXIT_FAILED
+    assert output.out == ""
+    assert json.loads(output.err)["errorCode"] == "WALL_TIME_BUDGET_EXCEEDED"
+    assert all(
+        value not in output.err
+        for value in ("raw-run-id", "raw-provider-body", "raw-exception", "private-token")
+    )
+    assert term_path.read_text() == "terminated"
+    pid = int(pid_path.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def test_provider_child_marker_executes_once_without_recursive_spawn(
+    monkeypatch, capsys
+) -> None:
+    request = {
+        "confirmLiveProvider": True,
+        "character": CHARACTER,
+        "chapter": CHAPTER,
+        "message": MESSAGE,
+    }
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(request)))
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_supervise_child",
+        lambda **_kwargs: pytest.fail("child recursively spawned another process"),
+    )
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "run_provider_canary",
+        lambda **_kwargs: _provider_result(),
+    )
+
+    status = chat_provider_canary.main(
+        [],
+        environ={
+            **_provider_env("http://127.0.0.1:1"),
+            chat_provider_canary._CHILD_MARKER: "1",
+        },
+    )
+    output = capsys.readouterr()
+
+    assert status == 0
+    assert json.loads(output.out)["providerCalls"] == 2
+    assert output.err == ""
 
 
 def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
