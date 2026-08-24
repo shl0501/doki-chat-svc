@@ -16,6 +16,8 @@ behavior, provider tracing retention policy, or an immutable release image.
 - Final whole-branch operations fix: `297bca1` (`fix(ops): harden beta readiness checks`)
 - Final fix round 2 code/test fix: `7657bca`
   (`fix(ops): close residual logging and admission gaps`)
+- Final fix round 3 code/test fix: `d451b64`
+  (`fix(canary): fail stop before HTTP error close`)
 - Immutable release image digest: `not built`
 - The restore smoke built a disposable local image tag. It was not pushed or recorded as one
   immutable release digest for the five deployment roles, so it is not release-image evidence.
@@ -33,12 +35,12 @@ All commands ran from the requested worktree. No known failure was filtered or a
 | Command | Result | Exact observed count/evidence |
 |---|---|---|
 | `uv run ruff check src tests` | PASS | `All checks passed!` |
-| `uv run pytest -q tests/test_chat_generation_worker.py tests/test_operational_events.py tests/test_poc_api_app.py tests/test_chat_canaries.py` | PASS | 148 passed, one pre-existing `StarletteDeprecationWarning`, in 15.36s; no live-provider invocation |
-| `scripts/gate_serving.sh` | PASS | deterministic canary suite 37 passed in 12.80s; remaining serving suite 1,313 passed, 180 expected non-PG skips, one pre-existing warning, in 8.21s; no live-provider invocation |
+| `uv run pytest -q tests/test_chat_canaries.py` | PASS | 38 passed in 11.95s; no live-provider invocation |
+| `scripts/gate_serving.sh` | PASS | deterministic canary suite 38 passed in 13.21s; remaining serving suite 1,313 passed, 180 expected non-PG skips, one pre-existing warning, in 8.14s; no live-provider invocation |
 | `scripts/gate_evaluation.sh` | PASS | 904 passed in 6.29s; both network-free dataset validations completed; `evaluation lane: OK` |
 | `RQC_PG_TEST_ADMIN_URL="$DISPOSABLE_PG_ADMIN_URL" scripts/gate_postgres.sh` | PASS | disposable DB `rqc_test_57c722314d3f` created and removed; publish created 86 definitions and updated 5 pointers; verify `driftCount=0`; 183 passed, 1,347 deselected, **0 PostgreSQL skips**, one pre-existing warning, in 15.32s |
 | `scripts/chat_restore_smoke.sh` | PASS | final-fix-round-2 tree exited 0; local custom-format backup/restore; content verify `driftCount=0`; source and restore pin fingerprints match |
-| `scripts/gate_all.sh` | PASS | serving: 37 deterministic canary + 1,313 other tests passed, 180 expected non-PG skips; evaluation: 904 passed; total 2,254 passed; no filtered known failures and no live-provider invocation |
+| `scripts/gate_all.sh` | PASS | serving: 38 deterministic canary + 1,313 other tests passed, 180 expected non-PG skips; evaluation: 904 passed; total 2,255 passed; no filtered known failures and no live-provider invocation |
 
 The first `scripts/gate_serving.sh` attempt found one Task 8 documentation regression: the Docker
 document no longer named the existing `RQC_TTS_DISPATCH_MODE` setting. The existing focused contract
@@ -73,7 +75,7 @@ PostgreSQL WAL/PITR, branch restore, RPO, or RTO evidence.
 | `/internal/operations` private-network exposure policy | ABSENT — release blocker | network/auth policy proof: absent |
 | Provider tracing configured not to retain raw production response | ABSENT — release blocker | provider/operator policy evidence: absent |
 | Bounded real-provider canary | NOT RUN — no authorization or canary credentials | provider-call count: **0**; elapsed/generation-drain/assessment-drain timings: unavailable; media-reference count is not a canary result metric and no zero count is claimed; no PASS claimed |
-| Deterministic 20-run deployed load smoke | NOT RUN — no disposable deployed base URL/internal token supplied | runs/turns: 0/0; provider-call count: 0; generation/assessment timings: unavailable; in-process load contract is covered by the 37-test deterministic canary suite but is not deployed load evidence |
+| Deterministic 20-run deployed load smoke | NOT RUN — no disposable deployed base URL/internal token supplied | runs/turns: 0/0; provider-call count: 0; generation/assessment timings: unavailable; in-process load contract is covered by the 38-test deterministic canary suite but is not deployed load evidence |
 | Immutable clean-commit release image used by all five roles | NOT BUILT | image digest: `not built`; role digest parity: not observed |
 | Vendor alert collection/paging wiring | ABSENT, deployment-platform work | Slack/PagerDuty/Prometheus/Datadog wiring: not observed; repository threshold/response runbook exists |
 
@@ -85,10 +87,13 @@ generated text, provider body, credential, token, DSN, or backup URI is included
 The six initial Important findings and fix-now Minors A–F were resolved in final fix round 1. Final
 fix round 2 then closed the residual generation-worker log paths, bounded CONNECT/unknown HTTP
 methods, and made transport-failure active decrement plus first stop-code recording atomic. Those
-round-2 changes are committed in `7657bca` and the exact repository gates above pass. The accepted
-Minor remains unchanged: the restore-script static gate does not directly pin the source and
-restored fingerprint variable comparison. The runtime restore smoke performs that comparison and
-passed again on the final-fix-round-2 tree.
+round-2 changes are committed in `7657bca`. Final fix round 3 closed the remaining fallible
+`HTTPError.close()` ordering defect: active decrement and first bounded failure/stop state now occur
+atomically before best-effort close, whose exception cannot escape or replace the original code.
+That change is committed in `d451b64`, and the exact repository gates above pass. The accepted Minor
+remains unchanged: the restore-script static gate does not directly pin the source and restored
+fingerprint variable comparison. The runtime restore smoke performs that comparison and passed on
+the final-fix-round-2 tree; no migration/content/restore code changed in round 3.
 
 ## Release handoff
 
