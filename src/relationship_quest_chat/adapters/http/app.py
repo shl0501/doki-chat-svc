@@ -67,6 +67,11 @@ from relationship_quest_chat.domain.turn_output import (
     public_generation_status,
 )
 from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.operations.snapshot import (
+    OperationsSnapshotUnavailable,
+    QueueSnapshot,
+    read_operational_snapshot,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
@@ -281,7 +286,17 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         return response
     request.state.request_id = request_id
     response = None
-    if request.url.path not in {
+    if request.url.path == "/internal/operations":
+        expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
+        supplied = request.headers.get("X-RQC-Internal-Token")
+        if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+            response = _error(
+                401,
+                "INTERNAL_AUTHENTICATION_REQUIRED",
+                "valid internal authentication is required",
+                request_id=request_id,
+            )
+    elif request.url.path not in {
         "/live",
         "/ready",
         "/health",
@@ -435,6 +450,43 @@ def ready() -> dict[str, str]:
             retryable=True,
         ) from exc
     return {"status": "ok"}
+
+
+def _serialize_queue_snapshot(queue: QueueSnapshot) -> dict[str, int | float | None]:
+    return {
+        "pending": queue.pending,
+        "failed": queue.failed,
+        "oldestPendingSeconds": queue.oldest_pending_seconds,
+    }
+
+
+@app.get("/internal/operations", include_in_schema=False)
+def internal_operations() -> dict[str, object]:
+    engine = _database_engine()
+    if engine is None:
+        raise http_exception(
+            503,
+            "OPERATIONS_UNAVAILABLE",
+            "operations snapshot is unavailable",
+            retryable=True,
+        )
+    try:
+        snapshot = read_operational_snapshot(engine)
+    except OperationsSnapshotUnavailable:
+        raise http_exception(
+            503,
+            "OPERATIONS_UNAVAILABLE",
+            "operations snapshot is unavailable",
+            retryable=True,
+        ) from None
+    return {
+        "schemaVersion": "rqc-operations-v1",
+        "observedAt": snapshot.observed_at.isoformat(),
+        "migrationHead": snapshot.migration_head,
+        "contentReleaseId": snapshot.content_release_id,
+        "generation": _serialize_queue_snapshot(snapshot.generation),
+        "assessment": _serialize_queue_snapshot(snapshot.assessment),
+    }
 
 
 @app.get(

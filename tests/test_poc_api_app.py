@@ -12,6 +12,7 @@ constraint; this file does not repeat it.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -25,6 +26,11 @@ from relationship_quest_chat.application.errors import (
     ProviderUnconfigured,
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
+)
+from relationship_quest_chat.operations.snapshot import (
+    OperationalSnapshot,
+    OperationsSnapshotUnavailable,
+    QueueSnapshot,
 )
 
 
@@ -177,6 +183,113 @@ def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, ob
         if payload.get("schemaVersion") == "rqc-ops-event-v1":
             payloads.append(payload)
     return payloads
+
+
+def _internal_operations_client(monkeypatch) -> TestClient:
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
+    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "operations-secret")
+    monkeypatch.setattr(app_module, "_database_engine", lambda: object())
+    monkeypatch.setattr(
+        app_module,
+        "read_operational_snapshot",
+        lambda _engine: OperationalSnapshot(
+            observed_at=datetime(2026, 8, 24, 12, 0, tzinfo=UTC),
+            migration_head="0012_prompt_frame_kind",
+            content_release_id="release-20260824",
+            generation=QueueSnapshot(2, 1, 125.5),
+            assessment=QueueSnapshot(3, 2, None),
+        ),
+        raising=False,
+    )
+    return TestClient(app_module.app)
+
+
+def test_internal_operations_uses_only_internal_token_authentication(monkeypatch) -> None:
+    client = _internal_operations_client(monkeypatch)
+
+    missing = client.get("/internal/operations")
+    wrong = client.get(
+        "/internal/operations",
+        headers={"X-RQC-Internal-Token": "wrong"},
+    )
+    user_credentials_only = client.get(
+        "/internal/operations",
+        headers={
+            "X-User-Id": "end-user-1",
+            "Authorization": "Bearer operations-secret",
+        },
+    )
+    accepted = client.get(
+        "/internal/operations",
+        headers={
+            "X-RQC-Internal-Token": "operations-secret",
+            "X-Request-Id": "operations-request-1",
+        },
+    )
+
+    for rejected in (missing, wrong, user_credentials_only):
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]["error"]["code"] == (
+            "INTERNAL_AUTHENTICATION_REQUIRED"
+        )
+    assert accepted.status_code == 200
+    assert accepted.headers["X-Request-Id"] == "operations-request-1"
+    assert accepted.json() == {
+        "schemaVersion": "rqc-operations-v1",
+        "observedAt": "2026-08-24T12:00:00+00:00",
+        "migrationHead": "0012_prompt_frame_kind",
+        "contentReleaseId": "release-20260824",
+        "generation": {
+            "pending": 2,
+            "failed": 1,
+            "oldestPendingSeconds": 125.5,
+        },
+        "assessment": {
+            "pending": 3,
+            "failed": 2,
+            "oldestPendingSeconds": None,
+        },
+    }
+
+
+@pytest.mark.parametrize("failure", ["missing-engine", "snapshot-failure"])
+def test_internal_operations_failure_is_bounded_and_non_secret(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    client = _internal_operations_client(monkeypatch)
+    private_detail = (
+        "postgresql+psycopg://private:password@database.internal/rqc "
+        "SELECT user_text FROM runtime.generation_jobs"
+    )
+    if failure == "missing-engine":
+        monkeypatch.setattr(app_module, "_database_engine", lambda: None)
+    else:
+        monkeypatch.setattr(
+            app_module,
+            "read_operational_snapshot",
+            lambda _engine: (_ for _ in ()).throw(
+                OperationsSnapshotUnavailable(private_detail)
+            ),
+            raising=False,
+        )
+    caplog.set_level("INFO")
+
+    response = client.get(
+        "/internal/operations",
+        headers={"X-RQC-Internal-Token": "operations-secret"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "OPERATIONS_UNAVAILABLE",
+        "message": "operations snapshot is unavailable",
+        "retryable": True,
+    }
+    assert private_detail not in response.text
+    assert private_detail not in caplog.text
 
 
 def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
