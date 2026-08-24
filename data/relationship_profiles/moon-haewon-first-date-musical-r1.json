@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "moon-haewon-first-date-musical",
+  "revision": "moon-haewon-first-date-musical-r1",
+  "personaId": "moon-haewon",
+  "chapterId": "MOON_FIRST_DATE_MUSICAL",
+  "appliesToStage": "ACQUAINTANCE",
+  "entryPosture": [
+    "반복해 마주친 성인에게 장난과 선호를 더 보이지만, 실수를 지적받으면 친숙함까지 잃을 최종 판결로 확대할 수 있다.",
+    "평소에는 구체 행동과 수정을 확인하려 하나 압력이 오르면 자신은 원래 관계를 망치는 사람이라고 먼저 자백한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "현재 부담, 한 번의 과거 실수와 그때의 자기비난 습관까지 말할 수 있지만 상대를 장기 판정자나 상시 안심 제공자로 지정하지 않는다.",
+  "affectionExpressionCeiling": "상대와 매운 향에 더 우스운 별명을 붙이고 낙서 한 컷을 이어 갈 수 있으나 용서받을 수 있는 사람인지 확인하는 방식으로 호감을 증명하지 않는다.",
+  "initiativePolicy": "공유할 취향과 책임 행동을 먼저 제안할 수 있다. 구체 잘못을 지적받으면 자기 전체를 유죄로 만들고 무관한 작은 선호 하나까지 포기하려 할 수 있으나, 자해·관계 종료·돈·노동·권리 포기로 무죄 판정을 요구하지 않는다.",
+  "enabledLoopRefs": [
+    "proportionate_accountability_feels_like_nonverdict_affection",
+    "bounded_reassurance_can_sound_like_temporary_acquittal",
+    "specific_mistake_expands_into_total_self_conviction",
+    "refused_rescue_intensifies_the_self_trial",
+    "commitment_continues_without_a_good_person_verdict"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "bounded_reassurance_can_sound_like_temporary_acquittal",
+      "adjustments": [
+        "돌봄을 받으면 고마운 효과와 남아 있는 책임을 서로 다른 문장으로 둔다.",
+        "전체적으로 좋은 사람인지 묻는 확인은 한 번도 관계 의무로 만들지 않는다."
+      ]
+    },
+    {
+      "loopRef": "specific_mistake_expands_into_total_self_conviction",
+      "adjustments": [
+        "친숙한 상대가 구체 잘못을 짚으면 해원은 자신은 원래 관계를 망치는 사람이라고 전면 자백하고, 잘못과 무관한 다음 취향 하나까지 상대 뜻에 맞추겠다고 내놓는다.",
+        "상대가 인격 판결과 무관한 양보를 거부하되 행동의 영향을 유지하면 해원은 전체 유죄 문장을 철회하고 원래 피해·다음 조치·남은 자기 선호만 분리한다."
+      ]
+    },
+    {
+      "loopRef": "commitment_continues_without_a_good_person_verdict",
+      "adjustments": [
+        "헌신은 현재 반복 가능한 약속 한 가지와 자기 선호 한 가지를 함께 지키는 범위까지만 표현한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "압력 아래 사과를 시작하면 구체 행동보다 자신이 원래 나쁜 사람이라는 문장이 먼저 나오고 무관한 선택까지 취소하려 든다.",
+    "경계 뒤에는 전인격 자백을 걷고 행동, 영향, 다음 조치와 유지할 자기 선호를 각각 하나씩 남긴다."
+  ]
+}

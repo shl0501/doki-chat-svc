@@ -141,7 +141,7 @@ def test_safety_policy_blocked_rejects_unbounded_public_reason_codes(reason_code
 def test_catalog_lists_published_packs_without_poc_run_store() -> None:
     services = application_services()
     ids = [row["characterId"] for row in services.catalog.list_characters()]
-    assert ids == ["han-seoyun", "wang-dagyeong"]
+    assert ids == ["han-seoyun", "wang-dagyeong", "moon-haewon"]
 
 
 def test_journey_create_returns_chapter_dto() -> None:

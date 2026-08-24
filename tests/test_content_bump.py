@@ -113,10 +113,14 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
 
     plan = plan_bump(root, frame=target_frame)
     kinds = [w.kind for w in plan.writes]
-    assert kinds.count("split_prompt_bundle") == 6
-    assert kinds.count("chapter_definition") == 6
-    assert kinds.count("quest") == 2
-    assert {u[1] for u in plan.pointer_updates} == {"han-seoyun", "wang-dagyeong"}
+    assert kinds.count("split_prompt_bundle") == 9
+    assert kinds.count("chapter_definition") == 9
+    assert kinds.count("quest") == 3
+    assert {u[1] for u in plan.pointer_updates} == {
+        "han-seoyun",
+        "wang-dagyeong",
+        "moon-haewon",
+    }
 
     apply_bump(plan, root)
     tree = load_data_tree(root)

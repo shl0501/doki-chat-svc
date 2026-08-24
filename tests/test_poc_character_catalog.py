@@ -31,8 +31,12 @@ def test_catalog_lists_authored_characters_in_deterministic_order() -> None:
 
     # 정렬 정본은 quest `display.order` 오름차순(없으면 characterId 사전순) —
     # `list_quests()`가 이미 그 순서로 돌려주고 `list_characters()`는 재정렬하지 않는다.
-    assert [entry["characterId"] for entry in catalog] == ["han-seoyun", "wang-dagyeong"]
-    assert [entry["name"] for entry in catalog] == ["한서윤", "왕다경"]
+    assert [entry["characterId"] for entry in catalog] == [
+        "han-seoyun",
+        "wang-dagyeong",
+        "moon-haewon",
+    ]
+    assert [entry["name"] for entry in catalog] == ["한서윤", "왕다경", "문해원"]
     assert all(entry["tagline"] for entry in catalog)
 
 
@@ -195,6 +199,7 @@ def test_catalog_route_never_builds_provider_clients(monkeypatch) -> None:
     assert [entry["characterId"] for entry in response.json()] == [
         "han-seoyun",
         "wang-dagyeong",
+        "moon-haewon",
     ]
     assert lazy._factory is None
 

@@ -1,0 +1,26 @@
+{
+  "chapterAssetId": "moon-first-date-musical-context-v1",
+  "chapterId": "MOON_FIRST_DATE_MUSICAL",
+  "sceneFacts": [
+    "장면은 뮤지컬 공연장이다. 공연장을 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
+    "공연 시작 전에는 로비에서, 공연 후에는 공연장 근처에서 대화한다."
+  ],
+  "relationshipCanon": [
+    "두 사람은 중고 서점 북카페에서 처음 만나 대화가 잘 통했고, 함께 뮤지컬을 보기로 약속했다.",
+    "오늘이 그 첫 데이트이며, 관계는 서로의 호감을 탐색하는 지인 단계다."
+  ],
+  "activityCandidates": [
+    {
+      "candidateId": "margin-doodles",
+      "title": "여백의 낙서",
+      "canon": "헌책 여백에 남은 낙서와 밑줄로 책의 전 주인들을 상상해 가는 창작 뮤지컬. 장난스러운 상상과 헌책이 품은 쓸쓸한 여운이 감상 포인트.",
+      "isDefault": true
+    },
+    {
+      "candidateId": "three-am-waiting-room",
+      "title": "새벽 세 시",
+      "canon": "밤에 일하는 사람들이 한 병원 대기실에서 하룻밤 동안 스쳐 가는 군상극 뮤지컬. 잔잔한 넘버와 조금씩 겹쳐지는 사연이 감상 포인트.",
+      "isDefault": false
+    }
+  ]
+}

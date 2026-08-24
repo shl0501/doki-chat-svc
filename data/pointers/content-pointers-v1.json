@@ -30,6 +30,12 @@
       "key": "SOME_DATE_YAJANG",
       "state": "ACTIVE",
       "revision": "some-date-yajang-context-v1"
+    },
+    {
+      "kind": "quest",
+      "key": "moon-haewon",
+      "state": "ACTIVE",
+      "revision": "moon-haewon-quest-v1"
     }
   ]
 }
