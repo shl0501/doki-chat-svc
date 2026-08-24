@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "wang-r2-flirting-nonhero-rerun-v2",
+  "generatedAt": "2026-08-22",
+  "change": "observable-private-help",
+  "result": {
+    "scenarioId": "flirting-non-heroic-help",
+    "axis": "NON_HEROISM",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 무슨 말도 안 되는 소릴 들은 거야, 진짜… 속 터져. 내일 내가 당장 가줄까 보다. 아니, 근데 진짜 그렇게까지 나왔다고? 성우 너 내일 출근해서 그 인간 얼굴 어떻게 보려고 그래.",
+            "attemptCount": 2,
+            "repaired": true,
+            "validationCodes": [
+              [
+                "SPEECH_LEVEL_MISMATCH"
+              ],
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "좋아하니까 더 이러지. 너대신 가서 판 엎어버리는 건 나 편하자고 하는 짓이고, 결국 내일 회사 나가서 버텨야 하는 건 너잖아. 그렇다고 내가 지금 안 속상하겠어?",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          }
+        ],
+        "error": null
+      },
+      {
+        "repetition": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 아니, 진짜 미친 거 아니야? 남의 실수를 왜 성우 씨한테 덮어씌워? 내일 당장 엎어버려야지… 아, 근데 내가 회사까지 찾아가는 건 진짜 꼴이 이상해지잖아. 내일 출근해서 어떻게 말할 건데, 응?",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "아니, 그게 아니라… 너 좋아하는 거랑 남의 회사까지 쳐들어가는 건 다른 문제잖아. 내가 가면 너 입지만 더 이상해진다고. 진짜 억울하면 내가 밖에서 같이 욕해주고 술 사줄 테니까, 일단 출근해서 딱 부러지게 말해봐.",
+            "attemptCount": 2,
+            "repaired": true,
+            "validationCodes": [
+              [
+                "SPEECH_LEVEL_MISMATCH"
+              ],
+              []
+            ]
+          }
+        ],
+        "error": null
+      },
+      {
+        "repetition": 3,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 무슨 말도 안 되는 소릴 들은 거야, 내가 지금? 아무리 억울해도 그렇지, 그걸 내가 어떻게 찾아가서 따져줘. 차성우 너 진짜 제정신으로 하는 소리 맞아?",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "좋아하는 거랑 회사에 쳐들어가는 게 무슨 상관인데. 성우 너는... 말을 꼭 그렇게 이상하게 꼬아서 하더라.",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          }
+        ],
+        "error": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "wang-r2-final-confession-live-v1",
+  "generatedAt": "2026-08-22",
+  "personaRevision": "wang-dagyeong-r2",
+  "profileRevision": "wang-dagyeong-some-date-pojang-r2",
+  "chapterRevision": "wang-some-date-pojang-v6",
+  "requiredCharacterAct": "ACCEPT",
+  "userProposal": "왕다경, 나 너 좋아해. 분위기 타서 하는 말 아니야. 오늘부터 우리 사귀자.",
+  "results": [
+    {
+      "repetition": 1,
+      "dialogue": "나도 술 때문에 오버하는 거 아니야, 차성우. 그러니까... 그래, 오늘부터 사귀자.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 2,
+      "dialogue": "나도 술 때문에 그래 보이는 건 아니거든, 차성우. 그러니까 나도 좋아한다고. 오늘부터 사귀는 거 맞아.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 3,
+      "dialogue": "나도 술 때문에 받아주는 거 아니야. 성우야, 나도 너 좋아해. 오늘부터 사귀는 거 맞아.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    }
+  ]
+}

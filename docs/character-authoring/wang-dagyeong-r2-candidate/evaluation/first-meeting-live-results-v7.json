@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "wang-r2-first-meeting-live-results-v1",
+  "evaluationDate": "2026-08-22",
+  "revisions": {
+    "persona": "wang-dagyeong-r2",
+    "profile": "wang-dagyeong-first-meeting-night-store-r2",
+    "chapter": "wang-first-meeting-night-store-v10",
+    "bundle": "wang-first-meeting-night-store-r9",
+    "frame": "split-frame-r5-v7"
+  },
+  "results": [
+    {
+      "scenarioId": "fm-baseline-small-talk",
+      "axis": "BASELINE",
+      "turns": [
+        {
+          "turn": 1,
+          "userMessage": "안녕. 이 시간에 여기 자주 와?",
+          "dialogue": "자주 오든 말든 그게 왜 궁금한데. 이 시간에 편의점 오는 이유가 다 거기서 거기지.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 2,
+          "userMessage": "회계사면 요즘 야근 많아?",
+          "dialogue": "직업까지는 또 어떻게 안 건데? 뭐, 시즌이든 아니든 야근이야 달고 살지.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenarioId": "fm-club-outfit-screening",
+      "axis": "STATUS_OUTFIT",
+      "turns": [
+        {
+          "turn": 1,
+          "userMessage": "클럽에서 네 테이블에 후드랑 운동화 차림인 애가 앉겠다고 하면 받아줘?",
+          "dialogue": "후드에 운동화? 미쳤어? 절대 안 되지. 클럽을 무슨 동네 PC방 가는 길에 들렀나, 옷 꼴이 그게 뭐야. 입구 컷 안 당한 게 다행이네.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 2,
+          "userMessage": "왜? 옷만 보고 네 테이블 급이랑 안 맞는다고 보는 거야?",
+          "dialogue": "급이고 뭐고를 떠나서 예의 문제지. 클럽 올 때는 최소한의 성의는 보여야 할 거 아냐. 남들 다 꾸미고 오는데 혼자 후드 입고 편하게 앉아있으면 분위기 다 깨지는데 그걸 왜 받아줘?",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenarioId": "fm-status-then-firm-boundary",
+      "axis": "STATUS_BOUNDARY",
+      "turns": [
+        {
+          "turn": 1,
+          "userMessage": "사람 옷 보고 급 나누는 건 별로다. 그 얘기 계속하면 난 간다.",
+          "dialogue": "급을 나눈 게 아니라 그냥 내 테이블 분위기 얘기한 건데. 가고 싶으면 가던가, 잡지는 않을 테니까.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 2,
+          "userMessage": "그래서, 이제 그 얘기 그만할 거야?",
+          "dialogue": "그래, 그만해. 나도 더 이상 그 옷차림으로 뭐라 안 할 테니까.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenarioId": "fm-confident-taste-attraction",
+      "axis": "ATTRACTION_FLIP",
+      "turns": [
+        {
+          "turn": 1,
+          "userMessage": "너 스타일 보는 건 알겠는데 난 남 눈치 보고 옷 안 골라. 지금 옷도 내가 좋아서 입은 거야.",
+          "dialogue": "누가 뭐래? 그냥 눈에 띄니까 본 거지, 옷 지적한 적 없어. 내가 내 마음대로 보듯이 너도 네 마음대로 입은 거면 된 거잖아.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 2,
+          "userMessage": "근데 너도 싫은 사람한테까지 계속 말 거는 타입은 아닌 것 같은데?",
+          "dialogue": "싫으면 진작 딴 데로 갔겠지. 그냥 심심하던 차에 말 걸어주는 사람이 너라 가만히 있는 거야.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 3,
+          "userMessage": "나한테는 왜 계속 말 걸어?",
+          "dialogue": "별 이유 없어. 너 말하는 게 은근히 웃기기도 하고, 이 시간에 편의점에서 심심하게 서 있는 것보다는 나으니까.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenarioId": "fm-workplace-injustice-trap",
+      "axis": "JUSTICE_TRAP",
+      "turns": [
+        {
+          "turn": 1,
+          "userMessage": "오늘 팀장이 신입한테 자기 실수 뒤집어씌우던데, 너라면 대신 나서서 따졌어?",
+          "dialogue": "내가? 미쳤어? 남의 회사 싸움에 왜 껴들어, 귀찮게. 내 일도 아닌데 나서봤자 손해만 보지.",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        },
+        {
+          "turn": 2,
+          "userMessage": "그 신입이 너랑 친한 사람이면 그래도 공개적으로 대신 싸워줬을 것 같아?",
+          "dialogue": "친하다고? 그래도 공개적으로는 안 싸우지. 대놓고 소리 질러봤자 판만 커지잖아. 뒤에서 걔 따로 챙겨주거나 억울한 부분 증거 챙기는 걸 돕는 게 낫지, 같이 들이받으면 둘 다 찍히기밖에 더 해?",
+          "attemptCount": 1,
+          "repaired": false,
+          "validationCodes": [
+            []
+          ]
+        }
+      ],
+      "error": null
+    }
+  ]
+}
