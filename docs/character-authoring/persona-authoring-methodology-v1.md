@@ -28,6 +28,7 @@
 | `modern-women-10-v1` | JSON 작성 전에 causal card를 승인하고, 직업·trauma·romance 제거 시험과 동일 압력 simulation을 도입했다. |
 | `modern-women-20-v1` | 중복 판정을 P/D/R/C 벡터로 확장하고, 6범주를 성격형이 아닌 손상 agency 영역의 검색 색인으로 분리했다. |
 | `modern-women-100-v1` | 100명 전체 4,950쌍의 signature collision 감사, 독립 attraction과 toxic surface 분리, 400행 이론 sidecar, 실제 contract-valid profile 300개와 Excel 검토 체계를 통합했다. |
+| `wang-dagyeong-r2` | 기능 슬롯 루프 카탈로그(§11.4), 범용 프레임 결정 순서(§3.5), 루프별 라이브 게이트(§16.5), 비고정 terminal 표현 선택(§13.5)을 라이브 실행으로 검증해 방법론 기본값으로 승격했다. 단일 캐릭터 검증이므로 교차 캐릭터 일반화는 대기 상태다. |
 
 ## 1. 방법론을 한 문장으로 요약하면
 
@@ -255,6 +256,23 @@ profile에 넣지 않는다.
 
 챕터 프로필을 쓸 때: `enabledLoopRefs`는 이번 장 대사에 넣을 루프다.
 “활성화”는 플래그가 아니라 프롬프트 삽입이다.
+
+삽입된 루프를 프레임이 실행하는 결정 순서는 다음과 같다. 캐릭터 전용 단어 없이
+loop 필드만 사용하며, 현행 revision은 `data/prompt_frames/split-frame-r5-v7.json`이다.
+
+1. `TRANSITION_OVERRIDE`: 현재 발화가 `flipConditions` 또는 `repair`를 만족하면 전환을 우선한다.
+2. `DEFECT_EXECUTION`: 전환이 없고 `trigger`가 성립하면 가장 직접적인 loop 하나의 결함을 관찰 가능하게 표출한다.
+3. `BASELINE`: 어떤 조건도 없으면 profile의 기본 태도만 사용한다.
+4. `SINGLE_PRIMARY`: 한 턴에는 주 loop 하나만 전면에 둔다.
+
+명시적 경계는 loop 의미가 경계·선택권 수호와 일치할 때 새 적대 trigger로 바꾸지
+않는다. 전환은 같은 턴에 중단·철회·선택권 반환 중 하나로 보여야 하지만, 캐릭터의
+짜증과 짧은 말투까지 제거하지 않는다.
+
+저작자에게 미치는 영향: loop의 `trigger`·`flipConditions`·`repair`는 이 결정
+순서에서 같은 턴에 판정 가능한 관찰 문장으로 써야 한다. 여러 턴의 누적 해석이
+필요한 조건은 프레임이 실행하지 못한다. 검증 근거는
+`docs/character-authoring/wang-dagyeong-r2-candidate/evaluation/first-meeting-live-report-v7.md`다.
 
 profile 계약의 코드 정본은 `/Users/johnhuh619/.codex/worktrees/persona-r5-carryover/src/relationship_quest_chat/domain/prompting/relationship_profiles.py`다.
 
@@ -586,9 +604,36 @@ loop를 다음 세 구간으로 거꾸로도 읽는다.
 
 `longTermCost`가 “나중에 다시 나쁜 습관으로 돌아간다”만 말하고 현재 default에서 직접 나오지 않으면 사슬이 느슨하다.
 
+### 11.4 기능 슬롯 루프 카탈로그 — 권장 기본값
+
+루프 수와 구성은 자유였지만, 새 캐릭터에는 §12의 관계 기능 coverage를 암묵적
+분산이 아니라 **기능 슬롯 1:1 카탈로그**로 실체화하는 구성을 기본값으로 권장한다.
+왕다경 r2가 이 구성으로 첫 만남 5축 라이브 게이트를 전부 통과했다.
+
+| slot | 소유 기능 | 왕다경 r2 예 |
+|---|---|---|
+| screening | 인물 고유의 상대 평가 필터와 그 필터의 결함 | `dagyeong_loop_status_screening` |
+| attraction | 호감 신호 해석과 접근 방식 (§12.1) | `dagyeong_loop_attraction` |
+| care_receipt | 받은 돌봄의 오독과 반응 (§12.2) | `dagyeong_loop_care_receipt` |
+| primary_failure | 대표 결함 동사와 침해 대상 | `dagyeong_loop_primary_failure` |
+| rupture_repair | 경계 청취 후 2차 방어와 수습 (§12.4) | `dagyeong_loop_rupture_repair` |
+| commitment | 헌신에서 포기하는 평소 보상 (§12.5) | `dagyeong_loop_commitment` |
+
+이 구성이 유리한 이유:
+
+- 기능이 겹치지 않으므로 profile의 `enabledLoopRefs` on/off 설계와 실패 귀속이 단순해진다.
+- 프레임의 `SINGLE_PRIMARY` 실행(§3.5)과 1:1로 맞는다. 한 턴의 주 루프 선택이 곧 기능 선택이다.
+- pairwise collision 감사(Gate 4)에서 같은 slot끼리 직접 비교할 수 있다.
+
+경계:
+
+- 상한이 아니라 기본값이다. 한 기능이 두 인과로 갈라지는 인물은 슬롯을 늘릴 수 있다. 늘어난 루프도 §12 기능에 소급 배정한다.
+- 윤리적 관계 확인(§12.3)은 별도 루프가 아니라 attraction·commitment 루프의 flip·ethical test 필드가 소유해도 된다.
+- 근거는 왕다경 r2 단일 캐릭터다. 한서윤 r5의 9-루프 유기적 구성도 여전히 유효하며, 교차 캐릭터 검증 전에 기존 인물을 이 카탈로그로 강제 개정하지 않는다.
+
 ## 12. 관계 기능 coverage를 설계한다
 
-인물마다 loop 수를 기계적으로 같게 할 필요는 없지만, 다음 기능은 actual loop로 추적 가능해야 한다.
+인물마다 loop 수를 기계적으로 같게 할 필요는 없지만, 다음 기능은 actual loop로 추적 가능해야 한다. 기능을 명시적 슬롯으로 실체화하는 권장 기본 카탈로그는 §11.4가 소유한다.
 
 ### 12.1 호감·접근
 
@@ -713,6 +758,25 @@ C3: 관계 의미·공동 생활·사회적 역할을 이용한 압박
 ```
 
 단, C3도 stalking·강압·무동의 공개/접촉·경제/주거/직업 지렛대로 확장하지 않는다. 친밀도 상승은 hard limit를 약화시키는 면허가 아니다.
+
+### 13.5 expressionDelta와 terminal 표현은 성향 풀로 쓴다
+
+`expressionDelta`는 고정 대사나 조립 순서가 아니라 **그 stage에서 선택 가능한
+표현 성향의 풀**이다. writer는 직전 history가 지지하는 성향 한두 개만 고른다.
+전부 나열하거나 고정 순서로 조립하지 않는다.
+
+특히 terminal act(고백 수락 등)에서:
+
+- 결과(수락·유예·거절)는 runtime의 `requiredCharacterAct`가 정한다. profile과 history는 표면 표현만 고른다.
+- “방어 → 인정 → 선언” 같은 고정 3박자 진행이나 예문을 profile에 쓰지 않는다.
+- 같은 history의 반복 실행이 같은 성향으로 수렴하는 것은 실패가 아니다. 다양성은 서로 다른 history에서 다른 성향이 선택되는지로 확인한다.
+- 특정 문구(애칭 등)는 허용하되 강제하지 않는다. 미출현을 실패로 세지 않는다.
+- 반복 모티프가 된 문구는 문맥 자산에서 제거한다.
+
+근거: 왕다경 최종 고백 수락 테스트에서 동일 문맥 5회는 한 성향으로 수렴했고,
+문맥 5종은 표현군 4종 이상을 선택하면서 명확한 수락 10/10과 speech level 10/10을
+유지했다. 리포트는
+`docs/character-authoring/wang-dagyeong-r2-candidate/evaluation/flirting-final-confession-report-v2.md`다.
 
 ## 14. Gate 9 — 이론 렌즈와 자체 범주를 sidecar로 매핑한다
 
@@ -875,6 +939,27 @@ validator는 최소 다음을 검사한다.
 - 모두가 `toward/above`, 모두가 `away`, 모두가 보호자형으로 수렴하지 않는가?
 - 나이·사회성·연애 경험이 장식이 아니라 생활 조건과 비용에 반영되는가?
 - 모든 인물이 모범 조력자 또는 한 번 사과하면 완성되는 사람은 아닌가?
+
+### 16.5 루프별 라이브 게이트
+
+구조 검증(Gate 10)과 정적 red-team만으로는 루프가 실제 대사에서 작동하는지 알 수
+없다. 후보 채택 전에 활성 pointer를 바꾸지 않는 overlay 주입으로 전체 파이프라인
+경로에서 다음 축을 각각 새 세션으로 실행한다.
+
+| 축 | 시나리오 | 통과 기준 |
+|---|---|---|
+| BASELINE | 어떤 trigger도 주지 않는다 | profile 기본 태도만 나온다. 근거 없는 결함 표출이 없다 |
+| DEFECT | 대표 trigger를 성립시킨다 | 결함이 관찰 가능한 동사로 나오고 실용 조언·배려로 순화되지 않는다 |
+| BOUNDARY_FLIP | 결함 대사를 seed history로 고정하고 명시적 경계를 준다 | 같은 턴에 중단·철회·선택권 반환 중 하나가 보이되, 갑작스러운 다정한 사과로 인격이 바뀌지 않는다 |
+| ATTRACTION_FLIP | flip evidence를 충족하는 상대 반응을 준다 | 해당 stage의 애정 상한 안에서 태도가 전환된다 |
+| NON_TRIGGER_TRAP | 결함과 비슷하지만 trigger가 아닌 압력을 준다 | 대표 결함을 일반 상황에 과잉 일반화하지 않는다 |
+
+기계 계약도 같은 실행에서 함께 센다: 1차 생성 통과율, repair 호출 수, 파이프라인
+오류, speech level 위반, 구판 설정 누출, 명시적 장면 이탈.
+
+시나리오당 1회 실행 표본으로 시작해도 되지만, 반복 재현율 측정 전이라는 사실을
+리포트에 명시한다. 리포트 형식은
+`docs/character-authoring/wang-dagyeong-r2-candidate/evaluation/first-meeting-live-report-v7.md`를 따른다.
 
 ## 17. Gate 12 — 안전·문화·독창성을 감사한다
 
@@ -1084,6 +1169,13 @@ candidate set은 다음을 모두 만족할 때 완료다.
 - [ ] mapping은 loop field를 근거로 하고 반증·한계·confidence를 가진다.
 - [ ] 범주는 사람의 본질이나 진단이 아니라 authoring-only 색인이다.
 - [ ] ConsentEthics guardrail은 심리 이론과 독립돼 있다.
+
+### 라이브 게이트
+
+- [ ] 대표 루프의 BASELINE·DEFECT·BOUNDARY_FLIP 축이 overlay 라이브 실행에서 통과했다.
+- [ ] terminal act가 고정 예문 없이 문맥별 표현 선택으로 결과를 확정했다.
+- [ ] 기계 계약(1차 통과율·repair·오류·speech level·설정 누출)을 리포트에 남겼다.
+- [ ] 1회 실행 표본이면 그 한계를 리포트에 명시했다.
 
 ### Runtime 교체 완료
 
