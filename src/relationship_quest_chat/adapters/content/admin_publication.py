@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    content_definitions,
     content_release_definitions,
     content_release_head,
     content_release_pointers,
@@ -81,7 +82,10 @@ class PostgresContentPublicationGateway:
         expected_release_id: str,
     ) -> ReconciledRelease | None:
         expected_definitions = tuple(
-            sorted((definition.kind, definition.revision) for definition in loaded_tree.definitions)
+            sorted(
+                (definition.kind, definition.revision, definition.content_hash)
+                for definition in loaded_tree.definitions
+            )
         )
         expected_pointers = tuple(
             sorted(
@@ -108,6 +112,15 @@ class PostgresContentPublicationGateway:
                     sa.select(
                         content_release_definitions.c.kind,
                         content_release_definitions.c.revision,
+                        content_definitions.c.content_hash,
+                    )
+                    .join(
+                        content_definitions,
+                        sa.and_(
+                            content_definitions.c.kind == content_release_definitions.c.kind,
+                            content_definitions.c.revision
+                            == content_release_definitions.c.revision,
+                        ),
                     )
                     .where(content_release_definitions.c.release_id == release_id)
                     .order_by(

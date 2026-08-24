@@ -146,6 +146,9 @@ class FakePublicationGateway:
         findings: tuple[VerificationFinding, ...] = (),
         reconciled: ReconciledRelease | None = None,
         publish_error: Exception | None = None,
+        repository: FakeAdminRepository | None = None,
+        head_observations: tuple[str | None, ...] | None = None,
+        on_verify: Callable[[], None] | None = None,
     ) -> None:
         self.validator = validator
         self.current_head_value = current_head
@@ -153,26 +156,41 @@ class FakePublicationGateway:
         self.findings = findings
         self.reconciled = reconciled
         self.publish_error = publish_error
+        self.repository = repository
+        self.head_observations = list(head_observations or ())
+        self.on_verify = on_verify
         self.publish_calls: list[tuple[Path, str]] = []
         self.verify_calls: list[Path] = []
         self.reconcile_calls: list[tuple[object, str]] = []
         self.current_head_calls = 0
 
+    def _assert_no_admin_transaction(self) -> None:
+        if self.repository is not None:
+            assert self.repository.transaction_depth == 0
+
     def current_head(self) -> str | None:
         assert self.validator.active
+        self._assert_no_admin_transaction()
         self.current_head_calls += 1
+        if self.head_observations:
+            return self.head_observations.pop(0)
         return self.current_head_value
 
     def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult:
         assert self.validator.active
+        self._assert_no_admin_transaction()
         self.publish_calls.append((data_dir, expected_release_id))
         if self.publish_error is not None:
             raise self.publish_error
+        self.current_head_value = self.release_id
         return PublicationResult(release_id=self.release_id)
 
     def verify(self, *, data_dir: Path) -> tuple[VerificationFinding, ...]:
         assert self.validator.active
+        self._assert_no_admin_transaction()
         self.verify_calls.append(data_dir)
+        if self.on_verify is not None:
+            self.on_verify()
         return self.findings
 
     def reconcile_successor(
@@ -182,6 +200,7 @@ class FakePublicationGateway:
         expected_release_id: str,
     ) -> ReconciledRelease | None:
         assert self.validator.active
+        self._assert_no_admin_transaction()
         self.reconcile_calls.append((loaded_tree, expected_release_id))
         return self.reconciled
 
@@ -615,6 +634,102 @@ def test_verify_findings_store_the_published_target_as_failed() -> None:
 
 
 @pytest.mark.parametrize(
+    ("head", "reconciled", "expected_publish_calls"),
+    (
+        (RELEASE_OLD, None, 1),
+        (
+            RELEASE_NEW,
+            ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+            0,
+        ),
+    ),
+)
+def test_recovery_gateway_material_calls_have_no_admin_transaction(
+    head: str,
+    reconciled: ReconciledRelease | None,
+    expected_publish_calls: int,
+) -> None:
+    repository = repository_with_approval()
+    seed_pending(repository)
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        current_head=head,
+        reconciled=reconciled,
+        repository=repository,
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.PUBLISHED
+    assert len(gateway.publish_calls) == expected_publish_calls
+    assert gateway.verify_calls == [Path("/tmp/task6/materialized/data")]
+    assert repository.transaction_depth == 0
+
+
+def test_terminal_recheck_rejects_intent_changed_during_external_work() -> None:
+    repository = repository_with_approval()
+
+    def mutate_pending_intent() -> None:
+        pending = only_promotion(repository)
+        repository.promotions[pending.id] = replace(
+            pending,
+            expected_release_id=RELEASE_OTHER,
+        )
+
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        repository=repository,
+        on_verify=mutate_pending_intent,
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "PROMOTION_INTENT_CONFLICT"
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+def test_fence_and_finalizer_lock_idempotency_before_promotion() -> None:
+    repository = repository_with_approval()
+    service, _, _ = service_for(repository)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.PUBLISHED
+    orders_with_both_locks = [
+        order
+        for order in repository.transaction_lock_orders
+        if "idempotency" in order and "promotion" in order
+    ]
+    assert orders_with_both_locks
+    assert all(
+        order.index("idempotency") < order.index("promotion") for order in orders_with_both_locks
+    )
+
+
+def test_validation_error_terminalization_locks_idempotency_before_promotion() -> None:
+    repository = repository_with_approval()
+
+    def reject_artifact() -> None:
+        raise AdminConflict(code="ARTIFACT_DIGEST_CONFLICT")
+
+    validator = FakeArtifactValidator(on_enter=reject_artifact)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "ARTIFACT_DIGEST_CONFLICT"
+    assert repository.transaction_lock_orders[-1] == ["idempotency", "promotion"]
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+@pytest.mark.parametrize(
     ("head", "reconciled", "expected_state", "publish_calls", "expected_error"),
     (
         (RELEASE_OLD, None, PromotionState.PUBLISHED, 1, None),
@@ -680,6 +795,86 @@ def test_pending_reconciliation_never_blindly_republishes(
         assert result.target_release_id == RELEASE_NEW
         assert result.verify_status is VerifyStatus.FAILED
         assert gateway.verify_calls == []
+
+
+@pytest.mark.parametrize(
+    "findings",
+    (
+        (),
+        (
+            VerificationFinding(
+                kind="quest",
+                key="fixture-character",
+                reason="hash_mismatch",
+            ),
+        ),
+    ),
+)
+def test_exact_current_recovery_that_advances_during_verify_is_superseded(
+    findings: tuple[VerificationFinding, ...],
+) -> None:
+    repository = repository_with_approval()
+    seed_pending(repository)
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        findings=findings,
+        reconciled=ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+        head_observations=(RELEASE_NEW, RELEASE_LATER),
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.FAILED
+    assert result.target_release_id == RELEASE_NEW
+    assert result.verify_status is VerifyStatus.FAILED
+    assert result.error_code == "VERIFY_SUPERSEDED_BEFORE_RECOVERY"
+    assert gateway.current_head_calls == 2
+    assert gateway.verify_calls == [Path("/tmp/task6/materialized/data")]
+
+
+def test_matching_waiter_replays_error_terminalized_during_validation() -> None:
+    repository = repository_with_approval()
+    pending = seed_pending(repository)
+    key = (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+    metadata = {
+        "expectedReleaseId": RELEASE_OLD,
+        "currentReleaseId": RELEASE_OTHER,
+    }
+
+    def terminalize_matching_request() -> None:
+        repository.promotions[pending.id] = replace(
+            pending,
+            state=PromotionState.CONFLICT,
+            error_code="CONTENT_RELEASE_HEAD_CONFLICT",
+            completed_at=NOW,
+        )
+        repository.idempotency_records[key] = replace(
+            repository.idempotency_records[key],
+            state="COMPLETED",
+            status_code=409,
+            response_body={
+                "error": {
+                    "code": "CONTENT_RELEASE_HEAD_CONFLICT",
+                    "metadata": metadata,
+                },
+                "statusCode": 409,
+            },
+            completed_at=NOW,
+        )
+
+    validator = FakeArtifactValidator(on_enter=terminalize_matching_request)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    for _ in range(2):
+        with pytest.raises(AdminConflict) as raised:
+            service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+        assert raised.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+        assert dict(raised.value.metadata) == metadata
+
+    assert gateway.publish_calls == []
 
 
 def test_terminal_replay_returns_the_persisted_result_without_external_calls() -> None:

@@ -84,6 +84,7 @@ class PublicationHeadConflict(RuntimeError):
 class LoadedDefinitionSnapshot(Protocol):
     kind: str
     revision: str
+    content_hash: str
 
 
 class LoadedContentTree(Protocol):

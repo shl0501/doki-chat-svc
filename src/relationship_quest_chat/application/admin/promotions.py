@@ -58,6 +58,7 @@ from relationship_quest_chat.ports.admin_control_plane import (
 from relationship_quest_chat.ports.content_publication import (
     ContentPublicationGateway,
     PublicationHeadConflict,
+    VerificationFinding,
 )
 
 _RELEASE_ID = re.compile(r"release-[0-9a-f]{32}")
@@ -279,11 +280,29 @@ class PromotionService:
                 expected_sha256=promotion.artifact_sha256,
                 quest_revision=attempt.quest_revision,
             ) as validated:
-                terminal, error = self._publish_or_reconcile(
+                fenced, error = self._publication_fence(
                     actor=actor,
                     attempt=attempt,
                     validated=validated,
                 )
+                if error is None:
+                    target_release_id, findings, superseded, external_error = (
+                        self._publish_or_reconcile(
+                            attempt=attempt,
+                            promotion=fenced,
+                            validated=validated,
+                        )
+                    )
+                    terminal, error = self._finalize_external_result(
+                        attempt=attempt,
+                        fenced=fenced,
+                        target_release_id=target_release_id,
+                        findings=findings,
+                        superseded=superseded,
+                        error=external_error,
+                    )
+                else:
+                    terminal = fenced
         except AdminError as error:
             self._terminalize_error(attempt=attempt, error=error)
             raise
@@ -428,7 +447,27 @@ class PromotionService:
         review: ReviewRecord,
         expected_promotion: PromotionRecord | None = None,
     ) -> None:
-        if expected_promotion is not None and (
+        if expected_promotion is not None:
+            PromotionService._check_promotion_snapshot(
+                promotion=promotion,
+                expected_promotion=expected_promotion,
+            )
+        if (
+            promotion.draft_id != draft.id
+            or promotion.draft_version != draft.draft_version
+            or promotion.review_id != review.id
+            or promotion.artifact_sha256 != draft.artifact_sha256
+            or promotion.closure_digest != draft.closure_digest
+        ):
+            raise AdminConflict(code="APPROVED_FINGERPRINT_CONFLICT")
+
+    @staticmethod
+    def _check_promotion_snapshot(
+        *,
+        promotion: PromotionRecord,
+        expected_promotion: PromotionRecord,
+    ) -> None:
+        if (
             promotion.id,
             promotion.draft_id,
             promotion.draft_version,
@@ -454,14 +493,6 @@ class PromotionService:
             expected_promotion.source_release_id,
         ):
             raise AdminConflict(code="PROMOTION_INTENT_CONFLICT")
-        if (
-            promotion.draft_id != draft.id
-            or promotion.draft_version != draft.draft_version
-            or promotion.review_id != review.id
-            or promotion.artifact_sha256 != draft.artifact_sha256
-            or promotion.closure_digest != draft.closure_digest
-        ):
-            raise AdminConflict(code="APPROVED_FINGERPRINT_CONFLICT")
 
     def _check_request_intent(
         self,
@@ -481,7 +512,39 @@ class PromotionService:
         ):
             raise AdminConflict(code="PROMOTION_INTENT_CONFLICT")
 
-    def _publish_or_reconcile(
+    def _locked_attempt_idempotency(
+        self,
+        tx: AdminTransaction,
+        *,
+        attempt: _PromotionAttempt,
+        promotion_id: str,
+    ) -> IdempotencyRecord:
+        existing = tx.claim_idempotency(attempt.idempotency)
+        if existing is None:
+            raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
+        if (
+            existing.id != attempt.idempotency.id
+            or existing.request_hash != attempt.idempotency.request_hash
+            or existing.resource_type != "PROMOTION"
+            or existing.resource_id != promotion_id
+        ):
+            raise AdminConflict(code="PROMOTION_INTENT_CONFLICT")
+        return existing
+
+    @staticmethod
+    def _replay_terminal(
+        *,
+        idempotency: IdempotencyRecord,
+        promotion: PromotionRecord,
+    ) -> PromotionRecord:
+        if idempotency.state != "COMPLETED" or idempotency.response_body is None:
+            raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
+        replayed_error = _replayed_error(idempotency.response_body)
+        if replayed_error is not None:
+            raise replayed_error
+        return promotion
+
+    def _publication_fence(
         self,
         *,
         actor: ActorContext,
@@ -489,12 +552,27 @@ class PromotionService:
         validated: ValidatedCharacterPackArtifact,
     ) -> tuple[PromotionRecord, AdminError | None]:
         with self._repository.begin() as tx:
+            _lock_active_role(
+                tx,
+                actor_id=actor.actor_id,
+                role=_required_publisher_role(self._environment),
+            )
+            idempotency = self._locked_attempt_idempotency(
+                tx,
+                attempt=attempt,
+                promotion_id=attempt.promotion.id,
+            )
             current = tx.promotion(attempt.promotion.id, for_update=True)
             if current is None:
                 raise AdminNotFound(code="PROMOTION_NOT_FOUND")
             if current.state is not PromotionState.PENDING:
-                return current, None
+                return self._replay_terminal(
+                    idempotency=idempotency,
+                    promotion=current,
+                ), None
             try:
+                if idempotency.state != "IN_PROGRESS":
+                    raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
                 draft, review = _authorize_locked_approval(
                     tx,
                     actor=actor,
@@ -520,101 +598,128 @@ class PromotionService:
                     raise AdminConflict(code="APPROVED_FINGERPRINT_CONFLICT")
             except AdminError as error:
                 return self._complete_error(tx, attempt=attempt, promotion=current, error=error)
+            return current, None
 
+    def _publish_or_reconcile(
+        self,
+        *,
+        attempt: _PromotionAttempt,
+        promotion: PromotionRecord,
+        validated: ValidatedCharacterPackArtifact,
+    ) -> tuple[
+        str | None,
+        tuple[VerificationFinding, ...],
+        bool,
+        AdminError | None,
+    ]:
+        target_release_id: str | None = None
+        try:
             if attempt.recovering:
-                try:
-                    head = self._publication_gateway.current_head()
-                    if head != current.expected_release_id:
-                        reconciled = self._publication_gateway.reconcile_successor(
-                            loaded_tree=validated.loaded_tree,
-                            expected_release_id=current.expected_release_id,
-                        )
-                        if reconciled is None:
-                            error = AdminConflict(
+                head = self._publication_gateway.current_head()
+                if head != promotion.expected_release_id:
+                    reconciled = self._publication_gateway.reconcile_successor(
+                        loaded_tree=validated.loaded_tree,
+                        expected_release_id=promotion.expected_release_id,
+                    )
+                    if reconciled is None:
+                        return (
+                            None,
+                            (),
+                            False,
+                            AdminConflict(
                                 code="CONTENT_RELEASE_HEAD_CONFLICT",
                                 metadata={
-                                    "expectedReleaseId": current.expected_release_id,
+                                    "expectedReleaseId": promotion.expected_release_id,
                                     "currentReleaseId": head,
                                 },
-                            )
-                            return self._complete_error(
-                                tx,
-                                attempt=attempt,
-                                promotion=current,
-                                error=error,
-                            )
-                        if not reconciled.is_current:
-                            terminal = replace(
-                                current,
-                                state=PromotionState.FAILED,
-                                target_release_id=reconciled.release_id,
-                                verify_status=VerifyStatus.FAILED,
-                                error_code="VERIFY_SUPERSEDED_BEFORE_RECOVERY",
-                                completed_at=self._clock(),
-                            )
-                            self._complete_success(tx, attempt=attempt, terminal=terminal)
-                            return terminal, None
-                        target_release_id = reconciled.release_id
-                    else:
-                        target_release_id = self._publication_gateway.publish(
-                            data_dir=validated.data_dir,
-                            expected_release_id=current.expected_release_id,
-                        ).release_id
-                except PublicationHeadConflict as conflict:
-                    error = AdminConflict(
-                        code="CONTENT_RELEASE_HEAD_CONFLICT",
-                        metadata={
-                            "expectedReleaseId": conflict.expected_release_id,
-                            "currentReleaseId": conflict.current_release_id,
-                        },
-                    )
-                    return self._complete_error(
-                        tx,
-                        attempt=attempt,
-                        promotion=current,
-                        error=error,
-                    )
-                except Exception:
-                    error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
-                    return self._complete_error(
-                        tx,
-                        attempt=attempt,
-                        promotion=current,
-                        error=error,
-                    )
-            else:
-                try:
+                            ),
+                        )
+                    if not reconciled.is_current:
+                        return reconciled.release_id, (), True, None
+                    target_release_id = reconciled.release_id
+                else:
                     target_release_id = self._publication_gateway.publish(
                         data_dir=validated.data_dir,
-                        expected_release_id=current.expected_release_id,
+                        expected_release_id=promotion.expected_release_id,
                     ).release_id
-                except PublicationHeadConflict as conflict:
-                    error = AdminConflict(
-                        code="CONTENT_RELEASE_HEAD_CONFLICT",
-                        metadata={
-                            "expectedReleaseId": conflict.expected_release_id,
-                            "currentReleaseId": conflict.current_release_id,
-                        },
-                    )
-                    return self._complete_error(
-                        tx,
-                        attempt=attempt,
-                        promotion=current,
-                        error=error,
-                    )
-                except Exception:
-                    error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
-                    return self._complete_error(
-                        tx,
-                        attempt=attempt,
-                        promotion=current,
-                        error=error,
-                    )
+            else:
+                target_release_id = self._publication_gateway.publish(
+                    data_dir=validated.data_dir,
+                    expected_release_id=promotion.expected_release_id,
+                ).release_id
 
             try:
                 findings = self._publication_gateway.verify(data_dir=validated.data_dir)
             except Exception:
-                error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
+                return (
+                    target_release_id,
+                    (),
+                    False,
+                    AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE"),
+                )
+            if attempt.recovering and self._publication_gateway.current_head() != target_release_id:
+                return target_release_id, findings, True, None
+            return target_release_id, findings, False, None
+        except PublicationHeadConflict as conflict:
+            return (
+                target_release_id,
+                (),
+                False,
+                AdminConflict(
+                    code="CONTENT_RELEASE_HEAD_CONFLICT",
+                    metadata={
+                        "expectedReleaseId": conflict.expected_release_id,
+                        "currentReleaseId": conflict.current_release_id,
+                    },
+                ),
+            )
+        except Exception:
+            return (
+                target_release_id,
+                (),
+                False,
+                AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE"),
+            )
+
+    def _finalize_external_result(
+        self,
+        *,
+        attempt: _PromotionAttempt,
+        fenced: PromotionRecord,
+        target_release_id: str | None,
+        findings: tuple[VerificationFinding, ...],
+        superseded: bool,
+        error: AdminError | None,
+    ) -> tuple[PromotionRecord, AdminError | None]:
+        with self._repository.begin() as tx:
+            idempotency = self._locked_attempt_idempotency(
+                tx,
+                attempt=attempt,
+                promotion_id=fenced.id,
+            )
+            current = tx.promotion(fenced.id, for_update=True)
+            if current is None:
+                raise AdminNotFound(code="PROMOTION_NOT_FOUND")
+            if current.state is not PromotionState.PENDING:
+                return self._replay_terminal(
+                    idempotency=idempotency,
+                    promotion=current,
+                ), None
+            try:
+                if idempotency.state != "IN_PROGRESS":
+                    raise AdminConflict(code="IDEMPOTENCY_IN_PROGRESS")
+                self._check_promotion_snapshot(
+                    promotion=current,
+                    expected_promotion=fenced,
+                )
+            except AdminError as fencing_error:
+                return self._complete_error(
+                    tx,
+                    attempt=attempt,
+                    promotion=current,
+                    error=fencing_error,
+                )
+            if error is not None:
                 return self._complete_error(
                     tx,
                     attempt=attempt,
@@ -622,6 +727,17 @@ class PromotionService:
                     error=error,
                     target_release_id=target_release_id,
                 )
+            if superseded:
+                terminal = replace(
+                    current,
+                    state=PromotionState.FAILED,
+                    target_release_id=target_release_id,
+                    verify_status=VerifyStatus.FAILED,
+                    error_code="VERIFY_SUPERSEDED_BEFORE_RECOVERY",
+                    completed_at=self._clock(),
+                )
+                self._complete_success(tx, attempt=attempt, terminal=terminal)
+                return terminal, None
             terminal = replace(
                 current,
                 state=(PromotionState.FAILED if findings else PromotionState.PUBLISHED),
@@ -747,16 +863,35 @@ class PromotionService:
         attempt: _PromotionAttempt,
         error: AdminError,
     ) -> None:
-        with self._repository.begin() as tx:
-            current = tx.promotion(attempt.promotion.id, for_update=True)
-            if current is None or current.state is not PromotionState.PENDING:
-                return
-            self._complete_error(
-                tx,
-                attempt=attempt,
-                promotion=current,
-                error=error,
-            )
+        try:
+            with self._repository.begin() as tx:
+                idempotency = self._locked_attempt_idempotency(
+                    tx,
+                    attempt=attempt,
+                    promotion_id=attempt.promotion.id,
+                )
+                current = tx.promotion(attempt.promotion.id, for_update=True)
+                if (
+                    current is None
+                    or current.state is not PromotionState.PENDING
+                    or idempotency.state != "IN_PROGRESS"
+                ):
+                    return
+                try:
+                    self._check_promotion_snapshot(
+                        promotion=current,
+                        expected_promotion=attempt.promotion,
+                    )
+                except AdminError:
+                    return
+                self._complete_error(
+                    tx,
+                    attempt=attempt,
+                    promotion=current,
+                    error=error,
+                )
+        except AdminError:
+            return
 
 
 __all__ = ["PromoteDraft", "PromotionService"]

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content import admin_publication
 from relationship_quest_chat.adapters.content.admin_publication import (
     PostgresContentPublicationGateway,
 )
+from relationship_quest_chat.adapters.storage.postgres.content_schema import content_definitions
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import (
     ContentReleaseHeadConflict,
@@ -174,6 +178,79 @@ def test_verify_preserves_every_p0_reason_exactly(
     ]
 
 
+class FakeReadResult:
+    def __init__(self, rows: tuple[object, ...]) -> None:
+        self.rows = rows
+
+    def scalars(self):
+        return iter(self.rows)
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def scalar_one_or_none(self):
+        if not self.rows:
+            return None
+        assert len(self.rows) == 1
+        return self.rows[0]
+
+
+class FakeReadConnection:
+    def __init__(self) -> None:
+        self.execute_count = 0
+
+    def exec_driver_sql(self, statement: str) -> None:
+        assert statement == "SET TRANSACTION READ ONLY"
+
+    def execute(self, statement: object) -> FakeReadResult:
+        self.execute_count += 1
+        if self.execute_count == 1:
+            return FakeReadResult((RELEASE_NEW,))
+        if self.execute_count == 2:
+            selected_columns = len(statement.selected_columns)  # type: ignore[attr-defined]
+            row = (
+                ("quest", "fixture-quest-r1", "b" * 64)
+                if selected_columns == 3
+                else ("quest", "fixture-quest-r1")
+            )
+            return FakeReadResult((row,))
+        if self.execute_count == 3:
+            return FakeReadResult((("quest", "fixture-character", "ACTIVE", "fixture-quest-r1"),))
+        if self.execute_count == 4:
+            return FakeReadResult((RELEASE_NEW,))
+        raise AssertionError("unexpected reconciliation query")
+
+
+class FakeReadEngine:
+    def __init__(self) -> None:
+        self.connection = FakeReadConnection()
+
+    def connect(self):
+        return nullcontext(self.connection)
+
+
+def test_reconcile_successor_rejects_same_revisions_with_a_different_content_hash() -> None:
+    loaded_tree = SimpleNamespace(
+        definitions=(
+            SimpleNamespace(
+                kind="quest",
+                revision="fixture-quest-r1",
+                content_hash="a" * 64,
+            ),
+        ),
+        pointers=(("quest", "fixture-character", "fixture-quest-r1"),),
+        retired_pointers=(),
+    )
+    gateway = PostgresContentPublicationGateway(FakeReadEngine())  # type: ignore[arg-type]
+
+    result = gateway.reconcile_successor(
+        loaded_tree=loaded_tree,
+        expected_release_id=RELEASE_OLD,
+    )
+
+    assert result is None
+
+
 @pytest.mark.pg
 def test_reconcile_successor_matches_the_validated_tree_without_writes(
     pg_content_clean,
@@ -245,6 +322,37 @@ def test_reconcile_successor_rejects_a_different_snapshot(
 
     result = PostgresContentPublicationGateway(pg_content_clean).reconcile_successor(
         loaded_tree=load_data_tree(different),
+        expected_release_id=first.release_id,
+    )
+
+    assert result is None
+
+
+@pytest.mark.pg
+def test_reconcile_successor_rejects_a_tampered_declared_content_hash(
+    pg_content_clean,
+    tmp_path: Path,
+) -> None:
+    first = publish(data_dir=DATA, engine=pg_content_clean)
+    expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER)
+    publish(
+        data_dir=expanded,
+        engine=pg_content_clean,
+        expected_release_id=first.release_id,
+    )
+    definition = load_data_tree(expanded).definitions[0]
+    with pg_content_clean.begin() as connection:
+        connection.execute(
+            sa.update(content_definitions)
+            .where(
+                content_definitions.c.kind == definition.kind,
+                content_definitions.c.revision == definition.revision,
+            )
+            .values(content_hash="f" * 64)
+        )
+
+    result = PostgresContentPublicationGateway(pg_content_clean).reconcile_successor(
+        loaded_tree=load_data_tree(expanded),
         expected_release_id=first.release_id,
     )
 

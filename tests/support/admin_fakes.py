@@ -31,6 +31,8 @@ class FakeAdminRepository:
         self.idempotency_records: dict[tuple[str, str, str], IdempotencyRecord] = {}
         self.audit_events: list[AuditEvent] = []
         self.begin_count = 0
+        self.transaction_depth = 0
+        self.transaction_lock_orders: list[list[str]] = []
         self.fail_on: str | None = None
         self._transaction_lock = RLock()
 
@@ -68,6 +70,9 @@ class FakeAdminTransaction:
         self._repository._transaction_lock.acquire()
         try:
             self._repository.begin_count += 1
+            self._repository.transaction_depth += 1
+            self._lock_order: list[str] = []
+            self._repository.transaction_lock_orders.append(self._lock_order)
             self._principals = dict(self._repository.principals)
             self._role_bindings = list(self._repository.role_bindings)
             self._drafts = dict(self._repository.drafts)
@@ -77,6 +82,7 @@ class FakeAdminTransaction:
             self._audit_events = list(self._repository.audit_events)
             return self
         except BaseException:
+            self._repository.transaction_depth -= 1
             self._repository._transaction_lock.release()
             raise
 
@@ -91,6 +97,7 @@ class FakeAdminTransaction:
                 self._repository.idempotency_records = self._idempotency_records
                 self._repository.audit_events = self._audit_events
         finally:
+            self._repository.transaction_depth -= 1
             self._repository._transaction_lock.release()
         return False
 
@@ -197,6 +204,8 @@ class FakeAdminTransaction:
         *,
         for_update: bool = False,
     ) -> PromotionRecord | None:
+        if for_update:
+            self._lock_order.append("promotion")
         return self._promotions.get(promotion_id)
 
     def insert_promotion(self, promotion: PromotionRecord) -> None:
@@ -272,6 +281,7 @@ class FakeAdminTransaction:
         return record.id  # type: ignore[attr-defined]
 
     def claim_idempotency(self, record: IdempotencyRecord) -> IdempotencyRecord | None:
+        self._lock_order.append("idempotency")
         self._maybe_fail("claim_idempotency")
         key = (record.actor_id, record.operation, record.idempotency_key)
         existing = self._idempotency_records.get(key)
