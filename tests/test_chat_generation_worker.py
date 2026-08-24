@@ -723,6 +723,50 @@ def test_worker_marks_job_failed_after_capped_text_retries(
     assert "text unavailable" not in serialized
 
 
+def test_generation_failure_log_omits_chained_provider_details_and_identifiers(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    inner_secret = "INNER-PROVIDER-TOKEN-SECRET"
+    outer_secret = "OUTER-PROVIDER-PAYLOAD-SECRET"
+
+    class ChainedSecretText:
+        def generate(self, job: GenerationJob, *, on_sentence=None):
+            del job, on_sentence
+            inner = TimeoutError(inner_secret)
+            raise RuntimeError(outer_secret) from inner
+
+    repository = _repository_with_job()
+    with caplog.at_level("INFO"):
+        GenerationWorker(
+            repository,
+            text=ChainedSecretText(),
+            tts=FakeTts("audio"),
+            media=FakeMedia("video/1"),
+            max_attempts=1,
+        ).run_once()
+
+    bounded = [
+        record
+        for record in caplog.records
+        if record.message.startswith("generation operation failed:")
+    ]
+    assert [record.message for record in bounded] == [
+        "generation operation failed: role=generation failure_kind=timeout"
+    ]
+    assert bounded[0].exc_info is None
+    assert "run_1" not in bounded[0].message
+    assert "gen_" not in bounded[0].message
+    assert inner_secret not in caplog.text
+    assert outer_secret not in caplog.text
+    terminal = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "generation.failed"
+    ][-1]
+    assert terminal["role"] == "generation"
+    assert terminal["failureKind"] == "timeout"
+
+
 def test_text_retry_commits_only_the_successful_attempt() -> None:
     """Catch a failed streamed attempt leaking sentences into the committed transcript."""
     repository = _repository_with_job()

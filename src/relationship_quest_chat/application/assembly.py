@@ -63,7 +63,13 @@ def assemble_application(
     )
     handle = RunHandle(ctx)
     query = RunQuery(handle)
-    close = ChapterClose(handle, query, tts=tts, tts_dispatch_mode=tts_dispatch_mode)
+    close = ChapterClose(
+        handle,
+        query,
+        tts=tts,
+        tts_dispatch_mode=tts_dispatch_mode,
+        safety_policy=safety_policy,
+    )
     turns = TurnIntake(handle, query, settlement=close, safety_policy=safety_policy)
     close.set_recovery(turns)
     return ApplicationServices(

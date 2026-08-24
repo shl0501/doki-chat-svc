@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Protocol
+
+from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 
 __all__ = [
     "DEFAULT_SAFETY_POLICY",
     "POLICY_REVISION",
     "SAFE_BOUNDARY_RESPONSE",
+    "SAFE_USER_FINAL_MESSAGES",
     "DefaultSafetyPolicy",
     "SafetyAction",
     "SafetyDecision",
@@ -38,6 +43,13 @@ class SafetyPolicy(Protocol):
 
 POLICY_REVISION = "text-beta-safety-v1"
 SAFE_BOUNDARY_RESPONSE = "그 얘기는 여기서 이어가기 어려워. 다른 얘기 하자."
+SAFE_USER_FINAL_MESSAGES: Mapping[TerminalActionType, str] = MappingProxyType(
+    {
+        TerminalActionType.USER_PROPOSE_ACTIVITY: "다음에 우리 같이 시간 보낼래요?",
+        TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST: "저도 같은 마음이에요.",
+        TerminalActionType.USER_CONFESS: "저는 당신을 좋아해요.",
+    }
+)
 
 _INPUT_RULES = (
     (

@@ -229,7 +229,10 @@ class GenerationWorker:
                 LOGGER.warning("stale generation claim ignored for %s", job.job_id, exc_info=True)
                 return
             except Exception as exc:
-                LOGGER.exception("text generation failed for %s", job.job_id)
+                LOGGER.error(
+                    "generation operation failed: role=generation failure_kind=%s",
+                    provider_failure_kind(exc),
+                )
                 try:
                     await self._repo(
                         repo_lock,
@@ -820,9 +823,10 @@ class GenerationWorker:
                     lease_seconds=self._lease_seconds,
                 )
             return self._tts.speak(utterance).audio_ref
-        except Exception:
-            LOGGER.exception(
-                "TTS dispatch failed for segment %s; using text fallback", segment.segment_id
+        except Exception as exc:
+            LOGGER.error(
+                "generation auxiliary operation failed: role=tts failure_kind=%s",
+                provider_failure_kind(exc),
             )
             return None
 
@@ -880,8 +884,11 @@ class GenerationWorker:
                 ).video_ref
 
             return self._retry(job, _call, repo_lock)
-        except Exception:
-            LOGGER.exception("media render failed for %s; using static preset", job.job_id)
+        except Exception as exc:
+            LOGGER.error(
+                "generation auxiliary operation failed: role=media failure_kind=%s",
+                provider_failure_kind(exc),
+            )
             return None
 
     def _retry(
