@@ -3,9 +3,8 @@
 ## Scope and status
 
 - Branch: `codex/character-pack-release-p0`
-- Commit under test: `e790f5fe3af8a5a40de76e7edadaee4ba945e9ed`
-- Working tree under test: that commit plus Task 5 documentation only
-- Status: **BLOCKED** — the PostgreSQL and evaluation lanes pass, but the serving lane fails one hexagonal-boundary test. This report does not claim a green P0 handoff.
+- Final commit under test: `a3233e9b907b415d0554b71e1dd2ec265cf7ff88`
+- Status: **VERIFIED** — serving, evaluation, PostgreSQL, read-only CLI, and whitespace gates pass.
 
 ## Character Pack v1 closure report
 
@@ -38,16 +37,13 @@ Exit status: `0`.
 
 | Gate | Result | Actual count |
 |---|---|---|
-| serving lane through `scripts/gate_all.sh` | FAIL | 1160 passed, 1 failed, 178 skipped |
-| evaluation lane, run directly because `gate_all.sh` stopped after serving | PASS | 904 passed |
+| serving lane through `scripts/gate_all.sh` | PASS | 1161 passed, 178 skipped |
+| evaluation lane through `scripts/gate_all.sh` | PASS | 904 passed |
 | `scripts/gate_postgres.sh` | PASS | 181 passed, 0 skipped; 1158 deselected |
 | `git diff --check` | PASS | no output |
 
-The serving failure is
-`tests/test_hexagonal_boundaries.py::test_domain_imports_ports_only_from_content_resolvers`:
-`domain/content/character_pack.py` imports `ports.content_registry`, but the boundary contract
-allows only `domain/content/resolvers.py` to import from `ports`. It is not the known 1 ms lease
-flake, so no flake rerun was used and no generation-worker code was changed.
+No 1 ms lease flake occurred, so no flake rerun was used and no generation-worker code was
+changed.
 
 The PostgreSQL gate migrated a disposable database, published and verified the repository tree,
 ran every PostgreSQL-marked test without skips, and removed the database. Its synthetic character
@@ -66,5 +62,5 @@ design.
   publishing authorization, environment promotion, request idempotency, expected-head concurrency,
   and all new database migrations. It consumes the P0 closure and validation APIs.
 
-Do not create Track A or Track B worktrees until this boundary failure is resolved, the P0 branch
-is merged to `main`, and the merged tree is green.
+Do not create Track A or Track B worktrees until the P0 branch is merged to `main` and the merged
+tree is green.
