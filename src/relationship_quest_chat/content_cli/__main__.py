@@ -169,6 +169,9 @@ def _pack_validate(args: argparse.Namespace) -> int:
     except (ContentLoadError, ContentSourceError, CharacterPackValidationError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except ValueError:
+        print("pack validation failed: malformed content definition", file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:

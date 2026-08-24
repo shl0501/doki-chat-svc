@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, main
-from tests.content_fixtures import FIXTURE_DEFINITION_COUNT, build_fixture_data_tree
+from tests.content_fixtures import (
+    FIXTURE_DEFINITION_COUNT,
+    build_fixture_data_tree,
+    write_json,
+)
 
 REPO_ROOT = Path(__file__).parents[1]
 DATA = REPO_ROOT / "data"
@@ -50,6 +54,111 @@ def test_pack_validate_rejects_unknown_quest_without_traceback(capsys) -> None:
         "pack-validate", "--data-dir", str(DATA), "--quest", "missing-v1"
     ]) == 1
     assert "Traceback" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("definition_kind", "relative_path"),
+    [
+        (
+            "chapter",
+            "chapter_definitions/first-meeting-cafe-han-musical-v6.json",
+        ),
+        ("persona", "personas/han-seoyun-musical-r5.json"),
+        (
+            "bundle",
+            "split_prompt_bundles/first-meeting-generic-r5-v7.json",
+        ),
+    ],
+)
+def test_pack_validate_bounds_malformed_definition_value_errors(
+    capsys,
+    tmp_path: Path,
+    definition_kind: str,
+    relative_path: str,
+) -> None:
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+    path = root / relative_path
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    candidate_body = f"candidate-{definition_kind}-body-must-not-escape"
+    if definition_kind == "chapter":
+        payload["display"]["title"] = candidate_body
+        payload["runtime"]["turnLimit"] = 0
+    elif definition_kind == "persona":
+        payload["displayName"] = candidate_body
+        payload["qualityScenarioIds"] = None
+    else:
+        payload["dialogue"]["contract"] = candidate_body
+        payload["dialogue"]["responseSchemaVersion"] = None
+    write_json(path, payload)
+
+    assert main([
+        "pack-validate",
+        "--data-dir", str(root),
+        "--quest", "han-seoyun-quest-v7",
+    ]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "pack validation failed: malformed content definition\n"
+    assert "Traceback" not in captured.err
+    assert candidate_body not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("candidate_revision", "donor_revision"),
+    [
+        ("first-meeting-cafe-han-musical-v6", "first-date-musical-v6"),
+        ("first-date-musical-v6", "some-date-yajang-v6"),
+        ("some-date-yajang-v6", "first-meeting-cafe-han-musical-v6"),
+    ],
+)
+def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
+    capsys,
+    tmp_path: Path,
+    candidate_revision: str,
+    donor_revision: str,
+) -> None:
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+    candidate_path = root / "chapter_definitions" / f"{candidate_revision}.json"
+    donor_path = root / "chapter_definitions" / f"{donor_revision}.json"
+    candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
+    donor = json.loads(donor_path.read_text(encoding="utf-8"))
+    candidate_body = f"candidate-{candidate_revision}-body-must-not-escape"
+    candidate["display"]["title"] = candidate_body
+    candidate["runtime"]["terminalAction"] = donor["runtime"]["terminalAction"]
+    write_json(candidate_path, candidate)
+
+    assert main([
+        "pack-validate",
+        "--data-dir", str(root),
+        "--quest", "han-seoyun-quest-v7",
+    ]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "terminal action" in captured.err
+    assert "Traceback" not in captured.err
+    assert candidate_body not in captured.err
+
+
+def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> None:
+    from relationship_quest_chat.adapters.llm import role_clients
+
+    def fail_on_provider_access(*args: object, **kwargs: object) -> None:
+        raise AssertionError("pack validation reached the provider-client seam")
+
+    # This is the real runtime seam immediately before all three author clients are
+    # constructed. A provider access would reach the sentinel because the configured
+    # API-key lookup is made satisfiable here.
+    monkeypatch.setenv("GEMINI_API_KEY", "provider-access-sentinel")
+    monkeypatch.setattr(role_clients, "build_author_client", fail_on_provider_access)
+
+    assert main([
+        "pack-validate",
+        "--data-dir", str(DATA),
+        "--quest", "han-seoyun-quest-v7",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["characterId"] == "han-seoyun"
 
 
 def test_bump_with_nothing_to_bump_does_not_need_a_database(

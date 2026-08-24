@@ -26,9 +26,19 @@ def test_complete_pack_template_inventory_is_fixed() -> None:
         "chapter-definitions/authoring-template-chapter-3-r1.json",
         "quests/authoring-template-r1.json",
     }
-    assert expected <= {
+    assert expected == {
         str(path.relative_to(TEMPLATE_ROOT)) for path in TEMPLATE_ROOT.rglob("*.json")
     }
+
+
+def test_pack_template_contains_no_copied_shared_definitions() -> None:
+    copied_shared_definitions = {
+        str(path.relative_to(TEMPLATE_ROOT))
+        for directory in ("split_prompt_bundles", "prompt_frames", "models")
+        for path in (TEMPLATE_ROOT / directory).rglob("*.json")
+    }
+
+    assert copied_shared_definitions == set()
 
 
 def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Path) -> None:

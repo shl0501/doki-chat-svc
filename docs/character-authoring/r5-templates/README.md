@@ -68,6 +68,17 @@ final-dialogue-gemini-3-6-flash-minimal-v1
 | 2 | 썸타기 | `ACQUAINTANCE` | 상호 호감 확인 (`USER_CONFIRM_MUTUAL_INTEREST`) |
 | 3 | 고백하기 | `FLIRTING` | 사용자 고백 (`USER_CONFESS`) |
 
+이 세 쌍은 예시가 아니라 P0의 **고정 값**이다. `pack-validate`는 배열 위치별로
+`entryStage`와 `terminalAction.type`을 함께 비교하므로, 각 값이 유효한 enum이어도 다른
+슬롯의 완전한 `terminalAction` 블록을 옮겨 붙이면 실패한다. 장면·활동을 바꾸더라도 다음
+ordered pair는 바꾸지 않는다.
+
+```text
+CHAPTER_1 = STRANGER     + USER_PROPOSE_ACTIVITY
+CHAPTER_2 = ACQUAINTANCE + USER_CONFIRM_MUTUAL_INTEREST
+CHAPTER_3 = FLIRTING     + USER_CONFESS
+```
+
 `CHAPTER_1/2/3`는 저작 과정에서만 쓰는 slot 이름이다. exact runtime profile의
 `chapterId`에는 **그 캐릭터의** chapter ID를 쓴다. 전 카탈로그에서 유일해야 한다.
 
@@ -181,7 +192,11 @@ sidecar가 소유한다.
 
 1. `chapterRevision`, `chapterId`, display와 `sceneKey`를 캐릭터 전용 값으로 바꾼다.
 2. `scene.chapterAssetRevision`을 같은 슬롯의 새 asset revision에 맞춘다.
-3. stage·terminal·gate field set은 structural source와 같게 유지한다.
+3. 슬롯별 `entryStage` / `terminalAction.type`은 각각
+   `STRANGER` / `USER_PROPOSE_ACTIVITY`,
+   `ACQUAINTANCE` / `USER_CONFIRM_MUTUAL_INTEREST`,
+   `FLIRTING` / `USER_CONFESS`로 고정한다. 다른 슬롯의 schema-valid terminal 블록도
+   허용되지 않는다.
 4. `splitPromptBundleRevision`은 현행 공유 bundle pin을 유지한다. bundle/frame/model JSON은 복사하지 않는다.
 
 ### 5. quest 복사
@@ -214,6 +229,11 @@ persona -> profiles -> assets -> definitions -> quest -> pointer
 ```
 
 첫 deterministic gate는 DB에 쓰지 않는 `pack-validate`다.
+
+이 gate는 candidate의 chapter ID를 현재 ACTIVE quest들과 storage-neutral source API로
+비교한다. 같은 캐릭터의 기존 active quest revision은 교체 후보 비교에서 제외하지만, 다른
+캐릭터가 쓰는 chapter ID와 하나라도 겹치면 실패한다. 별도 pack manifest나 저장소 전용
+목록을 만들지 않는다.
 
 ```text
 uv run relationship-quest-content pack-validate --data-dir data --quest <quest-revision>

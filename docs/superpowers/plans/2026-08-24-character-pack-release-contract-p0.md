@@ -12,7 +12,10 @@
 
 ## Global Constraints
 
-- P0 keeps the fixed three-slot kernel: `STRANGER`, `ACQUAINTANCE`, `FLIRTING` in order.
+- P0 keeps the fixed three-slot kernel and validates each ordered stage/action pair:
+  `STRANGER` / `USER_PROPOSE_ACTIVITY`,
+  `ACQUAINTANCE` / `USER_CONFIRM_MUTUAL_INTEREST`, and
+  `FLIRTING` / `USER_CONFESS`.
 - `PersonaSpecV5`, quest v2, profiles, chapter assets/definitions, bundles, frames, models, activities, and pointer manifest remain the only runtime sources of truth.
 - Do not add a content kind, database migration, Admin endpoint, mutable Draft state, RBAC, audit log, safety behavior, or LLM call.
 - Prompt frames and model configurations are shared references, never copied into a character pack.
@@ -66,12 +69,15 @@ def test_han_pack_closure_has_one_persona_and_three_ordered_chapters() -> None:
     assert closure.prompt_frame_revision == "split-frame-r5-v7"
     assert len(closure.relationship_profile_revisions) == 3
     assert len(closure.chapter_definition_revisions) == 3
+    reordered_source = ReorderedSource(source)
     assert closure.closure_digest == resolve_character_pack(
-        source, "han-seoyun-quest-v7", frame
+        reordered_source, "han-seoyun-quest-v7", frame
     ).closure_digest
 ```
 
-Add a second test resolving `wang-dagyeong-quest-v8` and asserting its distinct chapter IDs but the same shared frame.
+`ReorderedSource` must reverse active-pointer iteration and decoded mapping insertion order while
+preserving authoritative digests. Add a second test resolving `wang-dagyeong-quest-v8` and
+asserting its distinct chapter IDs but the same shared frame.
 
 - [ ] **Step 2: Run the focused tests and verify RED**
 
@@ -147,15 +153,24 @@ def resolve_character_pack(
 Required algorithm:
 
 1. `resolve_quest(source, quest_revision)` and require schema `character-quest-v2` and exactly three chapters.
-2. `resolve_persona_v5(source, quest.persona_revision)`.
-3. For each ordered binding, require `chapter_revision`, resolve profile and `ResolvedChapterContent`, and call `profile.validate_for(persona=persona, contract=content.contract)`.
-4. Require entry stages exactly `(STRANGER, ACQUAINTANCE, FLIRTING)`.
-5. Require every resolved frame to equal `approved_prompt_frame_revision`.
-6. Collect all three role model revisions, all scene/terminal/prerequisite activity revisions, and every directly reached definition.
-7. Call `source.raw(kind, revision)` for every reached definition to obtain its authoritative digest.
-8. Recursively inspect string values in those payloads and reject `[교체 필수]`, `replace_`, or `authoring-template`.
-9. Sort and deduplicate pins before digesting.
-10. Convert parser/source `ValueError` or `ContentSourceError` into `CharacterPackValidationError` containing only revision/field identities.
+2. Using only `source.list_pointers("quest")` plus `resolve_quest`, compare the candidate chapter
+   IDs with every other ACTIVE quest. Exclude the candidate character's own active quest revision
+   so a replacement revision can retain its IDs, and reject every cross-character collision.
+   This storage-neutral candidate-versus-active comparison is the authoritative pack-validation
+   step; do not add a second manifest or a storage-specific query.
+3. `resolve_persona_v5(source, quest.persona_revision)`.
+4. For each ordered binding, require `chapter_revision`, resolve profile and `ResolvedChapterContent`, and call `profile.validate_for(persona=persona, contract=content.contract)`.
+5. Require the three ordered `(entry stage, terminal action)` pairs to be exactly
+   `(STRANGER, USER_PROPOSE_ACTIVITY)`,
+   `(ACQUAINTANCE, USER_CONFIRM_MUTUAL_INTEREST)`, and
+   `(FLIRTING, USER_CONFESS)`; valid enum values in the wrong slot are failures.
+6. Require every resolved frame to equal `approved_prompt_frame_revision`.
+7. Collect all three role model revisions, all scene/terminal/prerequisite activity revisions, and every directly reached definition.
+8. Call `source.raw(kind, revision)` for every reached definition to obtain its authoritative digest.
+9. Recursively inspect string dictionary keys and string values in those payloads and reject
+   `[교체 필수]`, `replace_`, or `authoring-template`.
+10. Sort and deduplicate pins before digesting.
+11. Convert parser/source `ValueError` or `ContentSourceError` into `CharacterPackValidationError` containing only revision/field identities.
 
 Implement:
 
@@ -173,8 +188,12 @@ Use a small `OverlaySource` test double that delegates to `FileContentSource` an
 def test_pack_rejects_a_different_prompt_frame(): ...
 def test_pack_rejects_non_v5_persona(): ...
 def test_pack_rejects_wrong_chapter_count(): ...
+def test_pack_rejects_a_valid_terminal_block_in_the_wrong_fixed_slot(): ...
+def test_pack_rejects_a_chapter_id_owned_by_another_active_quest(): ...
+def test_pack_excludes_the_candidates_own_active_quest_from_chapter_id_comparison(): ...
 def test_pack_rejects_profile_stage_or_persona_drift(): ...
 def test_pack_rejects_authoring_placeholder_markers(): ...
+def test_pack_rejects_authoring_placeholder_markers_in_dictionary_keys(): ...
 def test_pack_report_contains_no_definition_bodies(): ...
 ```
 
@@ -240,12 +259,14 @@ def test_complete_pack_template_inventory_is_fixed() -> None:
         "chapter-definitions/authoring-template-chapter-3-r1.json",
         "quests/authoring-template-r1.json",
     }
-    assert expected <= {
+    assert expected == {
         str(path.relative_to(TEMPLATE_ROOT)) for path in TEMPLATE_ROOT.rglob("*.json")
     }
 ```
 
-Add a test that materializes the template with no markers, runs `load_data_tree`, `validate_tree`, and `resolve_character_pack`, and asserts the closure uses `split-frame-r5-v7`.
+Add an explicit test that `split_prompt_bundles/`, `prompt_frames/`, and `models/` contain no JSON
+definitions. Add a test that materializes the template with no markers, runs `load_data_tree`,
+`validate_tree`, and `resolve_character_pack`, and asserts the closure uses `split-frame-r5-v7`.
 
 - [ ] **Step 2: Run the focused test and verify RED**
 
@@ -411,7 +432,14 @@ print(json.dumps(closure.as_dict(), ensure_ascii=False))
 return 0
 ```
 
-Catch `ContentLoadError`, `ContentSourceError`, and `CharacterPackValidationError`; print one bounded message to stderr and return 1. Execute this branch before reading database configuration.
+Catch `ContentLoadError`, `ContentSourceError`, and `CharacterPackValidationError`; preserve their
+safe identity-only messages. Normalize every other parser/validation `ValueError` to one fixed,
+content-free stderr message and return 1. Add malformed chapter/persona/bundle cases proving no
+traceback or candidate body output. Execute this branch before reading database configuration.
+
+Place a fail-on-access sentinel at the real author-client construction seam and make configured
+provider-key lookup satisfiable. A successful `pack-validate` proves that no provider/LLM client
+was constructed; do not use source grep or a call-count-only mock.
 
 - [ ] **Step 4: Run CLI and regression tests**
 
@@ -473,6 +501,11 @@ assert new_source.pointer("quest", THIRD_CHARACTER_IDS.character_id) == (
 assert new_source.pointer_with_release("quest", THIRD_CHARACTER_IDS.character_id)[1] == (
     second.release_id
 )
+
+# Build the real PostgreSQL-backed catalog and RunStore from new_source. Resolve the new
+# character plus all three chapter IDs, then persist a new first-chapter run and assert its
+# release, quest, persona, profile, definition, bundle, frame, model, asset, and activity pins
+# are exactly the new character's pins from second.release_id.
 
 # Reload the original run and assert old content_release_id, quest revision,
 # persona/profile/chapter/bundle/frame pins are unchanged.

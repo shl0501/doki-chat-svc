@@ -18,7 +18,16 @@ from relationship_quest_chat.content_cli.publish import (
     publish,
     verify,
 )
-from relationship_quest_chat.domain.content.character_pack import resolve_character_pack
+from relationship_quest_chat.domain.chapter.contract import TerminalActionType
+from relationship_quest_chat.domain.content.character_pack import (
+    active_shared_prompt_frame_revision,
+    resolve_character_pack,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
+from relationship_quest_chat.domain.relationship.models import Stage
 from tests.support.character_pack_template import (
     TemplateCharacterIds,
     materialize_character_pack_template,
@@ -60,6 +69,22 @@ OLD_RUN_PINS = {
     "relationship_profile": "han-seoyun-first-meeting-r1",
     "chapter_definition": "first-meeting-cafe-han-musical-v6",
     "chapter_asset": "first-meeting-cafe-context-v2",
+    "scene_activity": "musical-v1",
+    "terminal_activity": "musical-v1",
+    "prerequisite_activity": "musical-v1",
+    "split_prompt_bundle": "first-meeting-generic-r5-v7",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
+    "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
+    "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
+    "prompt_frame": "split-frame-r5-v7",
+}
+
+NEW_RUN_PINS = {
+    "quest": "fixture-z-post-deployment-quest-r1",
+    "persona": "fixture-z-post-deployment-persona-r1",
+    "relationship_profile": "fixture-z-first-meeting-profile-r1",
+    "chapter_definition": "fixture-z-first-meeting-definition-r1",
+    "chapter_asset": "fixture-z-first-meeting-asset-r1",
     "scene_activity": "musical-v1",
     "terminal_activity": "musical-v1",
     "prerequisite_activity": "musical-v1",
@@ -131,10 +156,11 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     assert dict(old_run.content_revisions) == OLD_RUN_PINS
 
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
+    expanded_source = FileContentSource(expanded)
     closure = resolve_character_pack(
-        FileContentSource(expanded),
+        expanded_source,
         THIRD_CHARACTER_IDS.quest_revision,
-        "split-frame-r5-v7",
+        active_shared_prompt_frame_revision(expanded_source),
     )
     assert closure.character_id == THIRD_CHARACTER_IDS.character_id
 
@@ -149,6 +175,46 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     assert new_source.pointer_with_release(
         "quest", THIRD_CHARACTER_IDS.character_id
     )[1] == second.release_id
+
+    quest = quest_for_character(new_source, THIRD_CHARACTER_IDS.character_id)
+    resolved_chapters = tuple(
+        resolve_quest_chapter(new_source, quest, chapter_id)
+        for chapter_id in THIRD_CHARACTER_IDS.chapter_ids
+    )
+    assert tuple(content.contract.entry_stage for content in resolved_chapters) == (
+        Stage.STRANGER,
+        Stage.ACQUAINTANCE,
+        Stage.FLIRTING,
+    )
+    assert tuple(content.contract.terminal_action for content in resolved_chapters) == (
+        TerminalActionType.USER_PROPOSE_ACTIVITY,
+        TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST,
+        TerminalActionType.USER_CONFESS,
+    )
+
+    new_repository = PostgresChapterRunRepository(engine, content_source=new_source)
+    new_store = RunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        repository=new_repository,
+        content_source=new_source,
+    )
+    catalog = new_store.character_catalog(THIRD_CHARACTER_IDS.character_id)
+    assert catalog["characterId"] == THIRD_CHARACTER_IDS.character_id
+    assert [chapter["chapterId"] for chapter in catalog["chapters"]] == list(
+        THIRD_CHARACTER_IDS.chapter_ids
+    )
+    assert [chapter["number"] for chapter in catalog["chapters"]] == [1, 2, 3]
+
+    new_created = new_store.create(
+        character_id=THIRD_CHARACTER_IDS.character_id,
+        chapter_id=THIRD_CHARACTER_IDS.chapter_ids[0],
+        run_id="run_task_4_new_release",
+    )
+    new_run = new_repository.load_run(new_created["runId"])
+    assert new_run.character_id == THIRD_CHARACTER_IDS.character_id
+    assert new_run.chapter_id == THIRD_CHARACTER_IDS.chapter_ids[0]
+    assert new_run.content_release_id == second.release_id
+    assert dict(new_run.content_revisions) == NEW_RUN_PINS
 
     reloaded = PostgresChapterRunRepository(
         engine, content_source=new_source
