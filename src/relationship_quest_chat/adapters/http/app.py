@@ -22,6 +22,7 @@ import hmac
 import json
 import logging
 import os
+import time
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -53,16 +54,31 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
+from relationship_quest_chat.application.errors import (
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
+)
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.safety import POLICY_REVISION
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
     public_generation_status,
 )
+from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
+from relationship_quest_chat.operations.snapshot import (
+    OperationsSnapshotUnavailable,
+    QueueSnapshot,
+    read_operational_snapshot,
+)
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
+
+_BOUNDED_HTTP_METHODS = frozenset(
+    {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
+)
 
 
 def _cors_origins() -> list[str]:
@@ -212,10 +228,21 @@ class CreateRunBody(BaseModel):
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
 
 
+_LEGACY_TTS_OPENAPI_DESCRIPTION = (
+    "Legacy non-beta field. Production text-only beta rejects any supplied "
+    "ttsClientId with TTS_DISABLED; omit it."
+)
+
+
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
-    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+    ttsClientId: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+    )
 
     @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
     @classmethod
@@ -227,7 +254,12 @@ class SendMessageBody(BaseModel):
 
 class FinalizeRunBody(BaseModel):
     clientActionId: str = Field(min_length=1, max_length=128)
-    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
+    ttsClientId: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+    )
 
     @field_validator("clientActionId", "ttsClientId", mode="before")
     @classmethod
@@ -235,6 +267,13 @@ class FinalizeRunBody(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+
+def _reject_tts_when_text_only(tts_client_id: str | None) -> None:
+    if tts_client_id is None:
+        return
+    if RuntimeSettings.from_env().text_only_beta:
+        raise http_exception(422, "TTS_DISABLED", "TTS is disabled during the text-only beta")
 
 
 class OpenChapterSessionBody(BaseModel):
@@ -255,11 +294,29 @@ async def _platform_identity_and_request_id(request: Request, call_next):
     Probes intentionally stay unauthenticated: they are bound to loopback/internal
     networking by deployment, and must not require a secret in their command line.
     """
+    started = time.monotonic()
     request_id = request.headers.get("X-Request-Id", "").strip() or str(uuid.uuid4())
-    if len(request_id) > 128:
-        return _error(400, "REQUEST_ID_INVALID", "X-Request-Id must be at most 128 characters")
+    if not is_operational_token(request_id):
+        response = _error(
+            400,
+            "REQUEST_ID_INVALID",
+            "X-Request-Id must be a bounded token of at most 128 characters",
+        )
+        _emit_http_completion(request, response.status_code, None, started)
+        return response
     request.state.request_id = request_id
-    if request.url.path not in {
+    response = None
+    if request.url.path == "/internal/operations":
+        expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
+        supplied = request.headers.get("X-RQC-Internal-Token")
+        if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+            response = _error(
+                401,
+                "INTERNAL_AUTHENTICATION_REQUIRED",
+                "valid internal authentication is required",
+                request_id=request_id,
+            )
+    elif request.url.path not in {
         "/live",
         "/ready",
         "/health",
@@ -273,7 +330,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         if mode == "trusted-header":
             user_id = request.headers.get("X-User-Id", "").strip()
             if not 1 <= len(user_id) <= 128:
-                return _error(
+                response = _error(
                     401,
                     "AUTHENTICATION_REQUIRED",
                     "authenticated user identity is required",
@@ -281,14 +338,17 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 )
             expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
             supplied = request.headers.get("X-RQC-Internal-Token")
-            if not expected or not supplied or not hmac.compare_digest(supplied, expected):
-                return _error(
+            if response is None and (
+                not expected or not supplied or not hmac.compare_digest(supplied, expected)
+            ):
+                response = _error(
                     401,
                     "INTERNAL_AUTHENTICATION_REQUIRED",
                     "valid internal authentication is required",
                     request_id=request_id,
                 )
-            request.state.user_id = user_id
+            if response is None:
+                request.state.user_id = user_id
         elif mode == "local":
             request.state.user_id = (
                 request.headers.get("X-User-Id")
@@ -296,12 +356,42 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 or DEFAULT_LOCAL_USER_ID
             ).strip()
         else:
-            return _error(
+            response = _error(
                 500, "AUTH_MODE_INVALID", "unsupported RQC_AUTH_MODE", request_id=request_id
             )
-    response = await call_next(request)
+    if response is None:
+        try:
+            response = await call_next(request)
+        except Exception:
+            _emit_http_completion(request, 500, request_id, started)
+            raise
     response.headers["X-Request-Id"] = request_id
+    _emit_http_completion(request, response.status_code, request_id, started)
     return response
+
+
+def _emit_http_completion(
+    request: Request,
+    status_code: int,
+    request_id: str | None,
+    started: float,
+) -> None:
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    fields: dict[str, object] = {
+        "role": "api",
+        "route": template if isinstance(template, str) else "<unmatched>",
+        "method": request.method if request.method in _BOUNDED_HTTP_METHODS else "OTHER",
+        "statusClass": f"{status_code // 100}xx",
+        "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
+    }
+    if request_id is not None:
+        fields["requestId"] = request_id
+    emit_operational_event(
+        LOGGER,
+        "http.request.completed",
+        **fields,
+    )
 
 
 def _resolve_user(x_user_id: str | None) -> str:
@@ -380,6 +470,43 @@ def ready() -> dict[str, str]:
             retryable=True,
         ) from exc
     return {"status": "ok"}
+
+
+def _serialize_queue_snapshot(queue: QueueSnapshot) -> dict[str, int | float | None]:
+    return {
+        "pending": queue.pending,
+        "failed": queue.failed,
+        "oldestPendingSeconds": queue.oldest_pending_seconds,
+    }
+
+
+@app.get("/internal/operations", include_in_schema=False)
+def internal_operations() -> dict[str, object]:
+    engine = _database_engine()
+    if engine is None:
+        raise http_exception(
+            503,
+            "OPERATIONS_UNAVAILABLE",
+            "operations snapshot is unavailable",
+            retryable=True,
+        )
+    try:
+        snapshot = read_operational_snapshot(engine)
+    except OperationsSnapshotUnavailable:
+        raise http_exception(
+            503,
+            "OPERATIONS_UNAVAILABLE",
+            "operations snapshot is unavailable",
+            retryable=True,
+        ) from None
+    return {
+        "schemaVersion": "rqc-operations-v1",
+        "observedAt": snapshot.observed_at.isoformat(),
+        "migrationHead": snapshot.migration_head,
+        "contentReleaseId": snapshot.content_release_id,
+        "generation": _serialize_queue_snapshot(snapshot.generation),
+        "assessment": _serialize_queue_snapshot(snapshot.assessment),
+    }
 
 
 @app.get(
@@ -534,8 +661,8 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     summary="일반 대화 발화 전송",
     description=(
         "챕터 실행에 일반 대화 발화를 비동기로 접수한다. clientMessageId를 재시도에도 같은 "
-        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. ttsClientId를 "
-        "주면 캐릭터 대사가 그 음성 채널로 문장 단위로 발송된다(없으면 자막만)."
+        "값으로 사용하고, 응답의 generationJobId를 GET /events에서 구독한다. "
+        + _LEGACY_TTS_OPENAPI_DESCRIPTION
     ),
     status_code=202,
 )
@@ -544,13 +671,37 @@ def send_message(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ):
-    return _store.accept_message(
-        run_id,
-        body.userMessage,
-        user_id=_resolve_user(x_user_id),
-        client_message_id=body.clientMessageId,
-        tts_client_id=body.ttsClientId,
-    )
+    _reject_tts_when_text_only(body.ttsClientId)
+    try:
+        return _store.accept_message(
+            run_id,
+            body.userMessage,
+            user_id=_resolve_user(x_user_id),
+            client_message_id=body.clientMessageId,
+            tts_client_id=body.ttsClientId,
+        )
+    except SafetyPolicyBlocked as exc:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode=exc.reason_code,
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
+    except SafetyEvaluationFailed:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode="SAFETY_EVALUATION_FAILED",
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
 
 
 @app.get(
@@ -623,8 +774,8 @@ async def generation_events(
     summary="챕터 종료 및 결과 정산",
     description=(
         "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
-        "재시도에도 같은 값을 사용한다. ttsClientId를 주면 최종 대사가 그 음성 채널로 "
-        "발송된다(best-effort)."
+        "재시도에도 같은 값을 사용한다. "
+        + _LEGACY_TTS_OPENAPI_DESCRIPTION
     ),
 )
 def finalize_run(
@@ -632,6 +783,7 @@ def finalize_run(
     body: FinalizeRunBody,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    _reject_tts_when_text_only(body.ttsClientId)
     return _store.finalize(
         run_id,
         user_id=_resolve_user(x_user_id),

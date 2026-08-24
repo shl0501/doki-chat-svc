@@ -11,6 +11,8 @@ from relationship_quest_chat.application.errors import (
     ChapterNotActive,
     GenerationFailure,
     RuntimeUseCaseError,
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
 )
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
@@ -25,6 +27,7 @@ from relationship_quest_chat.application.run_support import (
     _reaction,
     _stored_dialogue,
 )
+from relationship_quest_chat.application.safety import SafetyAction, SafetyPolicy
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
@@ -39,11 +42,17 @@ from relationship_quest_chat.ports.chapter_run_repository import ChapterReposito
 
 class TurnIntake:
     def __init__(
-        self, handle: RunHandle, query: RunQuery, *, settlement: ChapterSettlement
+        self,
+        handle: RunHandle,
+        query: RunQuery,
+        *,
+        settlement: ChapterSettlement,
+        safety_policy: SafetyPolicy,
     ) -> None:
         self._handle = handle
         self._query = query
         self._settlement = settlement
+        self._safety_policy = safety_policy
         self._ch1_router = FinalProposalRouter()
 
     def accept_message(
@@ -71,6 +80,13 @@ class TurnIntake:
             # Non-HTTP callers must supply a stable key so retries can resume the same job.
             raise RuntimeUseCaseError("clientMessageId must not be empty")
         channel = tts_client_id.strip() if tts_client_id is not None else None
+        try:
+            safety_decision = self._safety_policy.evaluate_input(message)
+        except Exception as exc:
+            raise SafetyEvaluationFailed() from exc
+        if safety_decision.action is SafetyAction.BLOCK:
+            assert safety_decision.reason_code is not None
+            raise SafetyPolicyBlocked(safety_decision.reason_code)
         job = self._handle._repository.enqueue_generation(
             run_id, message_id, message, tts_client_id=channel or None
         )

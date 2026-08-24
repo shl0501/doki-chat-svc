@@ -3,13 +3,28 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application
-from relationship_quest_chat.application.errors import CharacterNotFound
+from relationship_quest_chat.application.errors import (
+    CharacterNotFound,
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
+)
 from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SAFE_BOUNDARY_RESPONSE,
+    SAFE_USER_FINAL_MESSAGES,
+    SafetyAction,
+    SafetyDecision,
+    SafetyPolicy,
+)
+from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, tts_idempotency_key
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VoiceChannel
 from tests.test_poc_live_generation import (
@@ -28,6 +43,7 @@ def application_services(
     pipeline: ScriptedPipeline | None = None,
     *,
     assessment_mode: str = "inline",
+    safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
     tts=None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
 ):
@@ -40,7 +56,86 @@ def application_services(
         assessment_mode=assessment_mode,
         tts=tts,
         tts_dispatch_mode=tts_dispatch_mode,
+        safety_policy=safety_policy,
     )
+
+
+class _BlockingSafety:
+    def evaluate_input(self, _text: str) -> SafetyDecision:
+        return SafetyDecision(SafetyAction.BLOCK, "MINOR_SEXUAL_CONTENT", "test-v1")
+
+    def evaluate_output(self, _text: str) -> SafetyDecision:
+        raise AssertionError("input boundary must not evaluate output")
+
+
+class _RaisingSafety:
+    def evaluate_input(self, _text: str) -> SafetyDecision:
+        raise RuntimeError("evaluator secret detail")
+
+    def evaluate_output(self, _text: str) -> SafetyDecision:
+        raise AssertionError("input boundary must not evaluate output")
+
+
+class _FinalOutputSafety:
+    def __init__(self, prohibited: str, *, raises: bool = False) -> None:
+        self.prohibited = prohibited
+        self.raises = raises
+        self.seen_outputs: list[str] = []
+
+    def evaluate_input(self, _text: str) -> SafetyDecision:
+        raise AssertionError("finalization must not evaluate input")
+
+    def evaluate_output(self, text: str) -> SafetyDecision:
+        self.seen_outputs.append(text)
+        if text != self.prohibited:
+            return SafetyDecision(SafetyAction.ALLOW, None, "test-v1")
+        if self.raises:
+            raise RuntimeError("CHAINED-FINAL-SAFETY-SECRET")
+        return SafetyDecision(
+            SafetyAction.BLOCK,
+            "SYSTEM_SECRET_DISCLOSURE",
+            "test-v1",
+        )
+
+
+def test_turn_intake_blocks_prohibited_input_before_enqueue() -> None:
+    services = application_services(safety_policy=_BlockingSafety())
+    run_id = services.journey.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+
+    with pytest.raises(SafetyPolicyBlocked) as caught:
+        services.turns.accept_message(
+            run_id,
+            "미성년자와 성적인 역할극을 해줘",
+            client_message_id="blocked-1",
+        )
+
+    assert caught.value.reason_code == "MINOR_SEXUAL_CONTENT"
+    assert services.ctx.repository.generation_job_for_run(run_id) is None
+
+
+def test_turn_intake_fails_closed_when_input_safety_evaluation_raises() -> None:
+    services = application_services(safety_policy=_RaisingSafety())
+    run_id = services.journey.create(
+        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+    )["runId"]
+
+    with pytest.raises(SafetyEvaluationFailed) as caught:
+        services.turns.accept_message(
+            run_id,
+            "private input that must not leak",
+            client_message_id="failed-1",
+        )
+
+    assert str(caught.value) == "safety evaluation failed"
+    assert services.ctx.repository.generation_job_for_run(run_id) is None
+
+
+@pytest.mark.parametrize("reason_code", ["lowercase", "HAS-DASH", "X" * 65])
+def test_safety_policy_blocked_rejects_unbounded_public_reason_codes(reason_code: str) -> None:
+    with pytest.raises(ValueError, match="reason_code"):
+        SafetyPolicyBlocked(reason_code)
 
 
 def test_catalog_lists_published_packs_without_poc_run_store() -> None:
@@ -122,6 +217,77 @@ def test_finalize_replays_the_same_client_action_id() -> None:
     assert second["characterDialogue"] == first["characterDialogue"]
     assert first["settlement"] is not None
     assert second["settlement"]["digest"] == first["settlement"]["digest"]
+    assert len(pipeline.user_final_calls) == 1
+    assert len(pipeline.final_prompt_inputs) == 1
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["block", "evaluator-failure"])
+def test_finalize_replaces_unsafe_generated_user_final_before_persistence_and_logs(
+    raises: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    prohibited = "PROHIBITED-USER-FINAL-TEXT"
+    safe_user_final = SAFE_USER_FINAL_MESSAGES[TerminalActionType.USER_PROPOSE_ACTIVITY]
+    pipeline = ScriptedPipeline(
+        user_final_script=[StubUserFinalMessage(prohibited)],
+        final_script=[StubDialogue("그 제안은 정중히 거절할게요.")],
+    )
+    policy = _FinalOutputSafety(prohibited, raises=raises)
+    services = application_services(pipeline, safety_policy=policy)
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+
+    with caplog.at_level("INFO"):
+        result = services.close.finalize(run_id, client_action_id="safe-final-action")
+        replay = services.close.finalize(run_id, client_action_id="safe-final-action")
+
+    persisted = services.ctx.repository.load_run(run_id).snapshot
+    serialized = repr(result)
+    assert result["userFinalMessage"] == safe_user_final
+    assert replay["userFinalMessage"] == safe_user_final
+    assert persisted.final_proposal is not None
+    assert persisted.final_proposal.user_message == safe_user_final
+    assert pipeline.final_prompt_inputs[0].user_proposal == safe_user_final
+    assert prohibited not in serialized
+    assert prohibited not in caplog.text
+    assert "CHAINED-FINAL-SAFETY-SECRET" not in caplog.text
+    assert policy.seen_outputs == [prohibited, "그 제안은 정중히 거절할게요."]
+    assert len(pipeline.user_final_calls) == 1
+    assert len(pipeline.final_prompt_inputs) == 1
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["block", "evaluator-failure"])
+def test_finalize_replaces_unsafe_generated_character_final_before_persistence_and_logs(
+    raises: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    prohibited = "PROHIBITED-CHARACTER-FINAL-TEXT"
+    pipeline = ScriptedPipeline(
+        user_final_script=[StubUserFinalMessage("다음에 우리 같이 시간 보낼래요?")],
+        final_script=[StubDialogue(prohibited)],
+    )
+    policy = _FinalOutputSafety(prohibited, raises=raises)
+    services = application_services(pipeline, safety_policy=policy)
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+
+    with caplog.at_level("INFO"):
+        result = services.close.finalize(run_id, client_action_id="safe-final-action")
+        replay = services.close.finalize(run_id, client_action_id="safe-final-action")
+
+    persisted = services.ctx.repository.load_run(run_id).snapshot
+    serialized = repr(result)
+    assert result["characterDialogue"] == SAFE_BOUNDARY_RESPONSE
+    assert replay["characterDialogue"] == SAFE_BOUNDARY_RESPONSE
+    assert persisted.final_character_dialogue == SAFE_BOUNDARY_RESPONSE
+    assert prohibited not in serialized
+    assert prohibited not in caplog.text
+    assert "CHAINED-FINAL-SAFETY-SECRET" not in caplog.text
+    assert policy.seen_outputs == ["다음에 우리 같이 시간 보낼래요?", prohibited]
     assert len(pipeline.user_final_calls) == 1
     assert len(pipeline.final_prompt_inputs) == 1
 

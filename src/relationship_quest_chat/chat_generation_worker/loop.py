@@ -13,6 +13,13 @@ from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterSnapshot,
 )
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    POLICY_REVISION,
+    SAFE_BOUNDARY_RESPONSE,
+    SafetyAction,
+    SafetyPolicy,
+)
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
@@ -21,6 +28,10 @@ from relationship_quest_chat.domain.turn_output import (
     TtsDispatchMode,
     TurnOutput,
     segment_dialogue,
+)
+from relationship_quest_chat.operations.events import (
+    emit_operational_event,
+    provider_failure_kind,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
@@ -41,6 +52,7 @@ DEFAULT_PRESET_ID = "preset/cafe"
 # Local correlation id for the one whole-line dispatch of utterance mode. Like every
 # segment_id it never reaches tts-svc; run/turn/seq=0 travel inside the idempotency key.
 UTTERANCE_SEGMENT_ID = "utterance"
+HEARTBEAT_INTERVAL_SECONDS = 60.0
 
 
 def _spoken(text: str) -> str:
@@ -102,6 +114,8 @@ class GenerationWorker:
         poll_seconds: float = 0.5,
         sleep: Callable[[float], None] = time.sleep,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        text_only_beta: bool = False,
+        safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -111,6 +125,8 @@ class GenerationWorker:
         self._text = text
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
+        self._text_only_beta = text_only_beta
+        self._safety_policy = safety_policy
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -120,6 +136,7 @@ class GenerationWorker:
         self._sleep = sleep
         self._runtime = ChapterRuntime()
         self._in_flight: set[asyncio.Task[None]] = set()
+        self._last_heartbeat = 0.0
 
     def run_once(self) -> int:
         """Recover expired work, claim free slots, and await those Tasks."""
@@ -127,24 +144,35 @@ class GenerationWorker:
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Claim up to free slots, overlap in-flight Tasks, and drain on stop."""
-        while not stop.is_set():
-            claimed = await self._claim_and_spawn()
-            if self._in_flight:
-                _, pending = await asyncio.wait(
-                    self._in_flight,
-                    timeout=self._poll_seconds,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                self._in_flight = set(pending)
-                continue
-            if claimed == 0:
-                try:
-                    await asyncio.wait_for(stop.wait(), timeout=self._poll_seconds)
-                except TimeoutError:
+        emit_operational_event(LOGGER, "worker.started", role="generation", inFlight=0)
+        self._emit_worker_heartbeat(force=True)
+        try:
+            while not stop.is_set():
+                self._emit_worker_heartbeat()
+                claimed = await self._claim_and_spawn()
+                if self._in_flight:
+                    _, pending = await asyncio.wait(
+                        self._in_flight,
+                        timeout=self._poll_seconds,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    self._in_flight = set(pending)
                     continue
-        if self._in_flight:
-            await asyncio.gather(*self._in_flight, return_exceptions=True)
-            self._in_flight.clear()
+                if claimed == 0:
+                    try:
+                        await asyncio.wait_for(stop.wait(), timeout=self._poll_seconds)
+                    except TimeoutError:
+                        continue
+            if self._in_flight:
+                await asyncio.gather(*self._in_flight, return_exceptions=True)
+                self._in_flight.clear()
+        finally:
+            emit_operational_event(
+                LOGGER,
+                "worker.stopped",
+                role="generation",
+                inFlight=len(self._in_flight),
+            )
 
     async def _drain_claimed(self) -> int:
         already = set(self._in_flight)
@@ -159,6 +187,12 @@ class GenerationWorker:
         recovered = await asyncio.to_thread(self._repository.recover_expired_generation_leases)
         if recovered:
             LOGGER.warning("recovered %d expired generation lease(s)", recovered)
+            emit_operational_event(
+                LOGGER,
+                "generation.lease_recovered",
+                role="generation",
+                count=recovered,
+            )
         slots = self._max_in_flight - len(self._in_flight)
         if slots < 1:
             return 0
@@ -169,9 +203,18 @@ class GenerationWorker:
         )
         tasks = [asyncio.create_task(self._process(job)) for job in jobs]
         self._in_flight.update(tasks)
+        if jobs:
+            emit_operational_event(
+                LOGGER,
+                "generation.claimed",
+                role="generation",
+                count=len(jobs),
+                inFlight=len(self._in_flight),
+            )
         return len(jobs)
 
     async def _process(self, job: GenerationJob) -> None:
+        started = time.monotonic()
         segments: list[TextSegment] = []
         tts_tasks: dict[int, asyncio.Task[str | None]] = {}
         repo_lock = threading.Lock()
@@ -183,10 +226,16 @@ class GenerationWorker:
                     job, segments, tts_tasks, repo_lock, channel=channel
                 )
             except ChapterRepositoryError:
-                LOGGER.warning("stale generation claim ignored for %s", job.job_id, exc_info=True)
+                LOGGER.warning(
+                    "generation repository operation ignored: "
+                    "role=generation failure_kind=stale_claim"
+                )
                 return
-            except Exception:
-                LOGGER.exception("text generation failed for %s", job.job_id)
+            except Exception as exc:
+                LOGGER.error(
+                    "generation operation failed: role=generation failure_kind=%s",
+                    provider_failure_kind(exc),
+                )
                 try:
                     await self._repo(
                         repo_lock,
@@ -199,7 +248,16 @@ class GenerationWorker:
                     )
                 except ChapterRepositoryError:
                     LOGGER.warning(
-                        "stale generation failure ignored for %s", job.job_id, exc_info=True
+                        "generation failure persistence ignored: "
+                        "role=generation failure_kind=stale_claim"
+                    )
+                else:
+                    emit_operational_event(
+                        LOGGER,
+                        "generation.failed",
+                        role="generation",
+                        failureKind=provider_failure_kind(exc),
+                        latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                     )
                 return
 
@@ -207,7 +265,15 @@ class GenerationWorker:
                 await self._finish_presentation(job, segments, tts_tasks, repo_lock)
             except ChapterRepositoryError:
                 LOGGER.warning(
-                    "stale generation completion ignored for %s", job.job_id, exc_info=True
+                    "generation completion persistence ignored: "
+                    "role=generation failure_kind=stale_claim"
+                )
+            else:
+                emit_operational_event(
+                    LOGGER,
+                    "generation.completed",
+                    role="generation",
+                    latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                 )
         finally:
             heartbeat.cancel()
@@ -227,19 +293,33 @@ class GenerationWorker:
                         claim_attempt=job.attempts,
                         lease_seconds=self._lease_seconds,
                     )
+                    self._emit_worker_heartbeat()
                 except StaleGenerationClaim:
                     LOGGER.warning(
-                        "generation lease heartbeat lost for %s", job.job_id, exc_info=True
+                        "generation lease heartbeat stopped: "
+                        "role=generation failure_kind=stale_claim"
                     )
                     return
-                except Exception:
+                except Exception as exc:
                     LOGGER.warning(
-                        "generation lease heartbeat renewal failed for %s",
-                        job.job_id,
-                        exc_info=True,
+                        "generation lease heartbeat renewal failed: "
+                        "role=generation failure_kind=%s",
+                        provider_failure_kind(exc),
                     )
         except asyncio.CancelledError:
             raise
+
+    def _emit_worker_heartbeat(self, *, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self._last_heartbeat < HEARTBEAT_INTERVAL_SECONDS:
+            return
+        self._last_heartbeat = now
+        emit_operational_event(
+            LOGGER,
+            "worker.heartbeat",
+            role="generation",
+            inFlight=len(self._in_flight),
+        )
 
     async def _voice_channel(
         self, job: GenerationJob, repo_lock: threading.Lock
@@ -250,7 +330,7 @@ class GenerationWorker:
         the run's character (+ user override), so the run identity is read once here
         and handed down the sentence chain rather than re-read per sentence.
         """
-        if job.tts_client_id is None:
+        if self._text_only_beta or job.tts_client_id is None:
             return None
         persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
         return VoiceChannel(
@@ -271,6 +351,14 @@ class GenerationWorker:
         if job.committed_turn_no is None:
             produced = await self._generate_text(
                 job, segments, tts_tasks, repo_lock, channel=channel
+            )
+            produced = await self._apply_output_safety(
+                job,
+                produced,
+                segments,
+                tts_tasks,
+                repo_lock,
+                channel=channel,
             )
             snapshot = produced.snapshot
             persist_before = produced.persist_before
@@ -309,6 +397,66 @@ class GenerationWorker:
         await self._emit_sentence_events(job, segments, repo_lock)
         return job
 
+    async def _apply_output_safety(
+        self,
+        job: GenerationJob,
+        produced: _GeneratedAttempt,
+        segments: list[TextSegment],
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
+    ) -> _GeneratedAttempt:
+        dialogue = produced.dialogue or " ".join(segment.text for segment in segments)
+        try:
+            decision = self._safety_policy.evaluate_output(dialogue)
+            blocked = decision.action is SafetyAction.BLOCK
+        except Exception:
+            LOGGER.warning(
+                "generation output safety failed: "
+                "role=generation failure_kind=safety_evaluation_failed"
+            )
+            blocked = True
+            emit_operational_event(
+                LOGGER,
+                "safety.decision",
+                direction="output",
+                action="BLOCK",
+                reasonCode="SAFETY_EVALUATION_FAILED",
+                policyRevision=POLICY_REVISION,
+            )
+        else:
+            if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
+                emit_operational_event(
+                    LOGGER,
+                    "safety.decision",
+                    direction="output",
+                    action=decision.action.value,
+                    reasonCode=decision.reason_code or "UNSPECIFIED",
+                    policyRevision=decision.policy_revision,
+                )
+        if not blocked:
+            return produced
+
+        await self._abandon_attempt([], segments, tts_tasks)
+        safe_segments = self._normalize_segments(
+            (TextSegment("safety-boundary", SAFE_BOUNDARY_RESPONSE),)
+        )
+        for segment in safe_segments:
+            await self._accept_sentence(
+                job,
+                segment,
+                segments,
+                tts_tasks,
+                repo_lock,
+                channel=channel,
+            )
+        return replace(
+            produced,
+            segments=safe_segments,
+            dialogue=SAFE_BOUNDARY_RESPONSE,
+        )
+
     async def _generate_text(
         self,
         job: GenerationJob,
@@ -320,6 +468,7 @@ class GenerationWorker:
     ) -> _GeneratedAttempt:
         loop = asyncio.get_running_loop()
         for retry in range(self._max_attempts):
+            attempt_started = time.monotonic()
             pending_accepts: list[asyncio.Task[None]] = []
 
             def on_sentence(
@@ -348,8 +497,28 @@ class GenerationWorker:
                     claim_attempt=job.attempts,
                     lease_seconds=self._lease_seconds,
                 )
-                produced = await asyncio.to_thread(
-                    self._text.generate, job, on_sentence=on_sentence
+                provider_started = time.monotonic()
+                try:
+                    produced = await asyncio.to_thread(
+                        self._text.generate, job, on_sentence=on_sentence
+                    )
+                except Exception as exc:
+                    emit_operational_event(
+                        LOGGER,
+                        "provider.failed",
+                        role="generation",
+                        failureKind=provider_failure_kind(exc),
+                        latencyMs=max(
+                            0,
+                            round((time.monotonic() - provider_started) * 1000),
+                        ),
+                    )
+                    raise
+                emit_operational_event(
+                    LOGGER,
+                    "provider.completed",
+                    role="generation",
+                    latencyMs=max(0, round((time.monotonic() - provider_started) * 1000)),
                 )
                 if pending_accepts:
                     await asyncio.gather(*pending_accepts)
@@ -375,10 +544,17 @@ class GenerationWorker:
             except ChapterRepositoryError:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 raise
-            except Exception:
+            except Exception as exc:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 if retry + 1 == self._max_attempts:
                     raise
+                emit_operational_event(
+                    LOGGER,
+                    "generation.retry",
+                    role="generation",
+                    failureKind=provider_failure_kind(exc),
+                    latencyMs=max(0, round((time.monotonic() - attempt_started) * 1000)),
+                )
                 delay = self._backoff_base_seconds * (2**retry)
                 if delay > 0:
                     await asyncio.to_thread(self._sleep, delay)
@@ -639,9 +815,10 @@ class GenerationWorker:
                     lease_seconds=self._lease_seconds,
                 )
             return self._tts.speak(utterance).audio_ref
-        except Exception:
-            LOGGER.exception(
-                "TTS dispatch failed for segment %s; using text fallback", segment.segment_id
+        except Exception as exc:
+            LOGGER.error(
+                "generation auxiliary operation failed: role=tts failure_kind=%s",
+                provider_failure_kind(exc),
             )
             return None
 
@@ -699,8 +876,11 @@ class GenerationWorker:
                 ).video_ref
 
             return self._retry(job, _call, repo_lock)
-        except Exception:
-            LOGGER.exception("media render failed for %s; using static preset", job.job_id)
+        except Exception as exc:
+            LOGGER.error(
+                "generation auxiliary operation failed: role=media failure_kind=%s",
+                provider_failure_kind(exc),
+            )
             return None
 
     def _retry(

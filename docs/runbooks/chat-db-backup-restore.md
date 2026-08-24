@@ -9,6 +9,11 @@ Priority: **P0 release blocker**. Platform DB는 이 backup의 대상이 아니�
 `pg_dump --format=custom --no-owner --no-privileges`를 추가한다. backup URI와 credential을 로그나
 저장소에 넣지 않는다.
 
+production beta 배포에는 배포일 기준 **30일 이내**에 실제 managed PostgreSQL에서 성공한 분기
+복구 증거가 필요하다. 운영자는 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)을 채우고 접근 통제된
+배포 기록에 링크한다. 또한 매 migration 직전에 provider recovery point 또는 아래 custom-format
+backup을 별도로 만들어 식별자만 배포 기록에 남긴다. 둘 중 하나라도 없으면 배포하지 않는다.
+
 로컬 예시:
 
 ```bash
@@ -47,12 +52,19 @@ pg_restore --dbname "$RQC_RESTORE_DATABASE_URL" --exit-on-error --no-owner --no-
 복원 직후에는 API/worker를 붙이기 전에 content `verify`를 실행한다. backup 시점 image가 없으면
 content pin을 해석할 수 없을 수 있으므로 image digest와 DB recovery point를 한 배포 기록에 보관한다.
 
-자동 로컬 실증은 다음 명령이다. 새 `rqc_restore` DB를 만들고 revision/content head 및 runtime 핵심
-테이블 count를 비교한 뒤 전용 Compose project/volume만 제거한다.
+자동 로컬 실증은 다음 명령이다. 새 `rqc_restore` DB를 만들고 image의 Alembic head, content release
+head, runtime 핵심 table count, open-run pin count를 확인한다. 복원 DB를 대상으로 content
+`verify`를 실행하고, 모든 run pin이 해당 immutable release definition으로 해석되는지 검사한 뒤
+`(run_id, slot, kind, revision)` 정렬 결과의 SHA-256 fingerprint를 원본과 비교한다. 마지막에는 전용
+Compose project/volume만 제거한다.
 
 ```bash
 ./scripts/chat_restore_smoke.sh
 ```
+
+이 명령은 custom-format 논리 backup의 로컬 복원 경로만 실증한다. managed provider의 WAL 보존,
+요청 시각 분기 복구, 실제 RPO/RTO를 시험하거나 대신하지 않으며, 그 결과를 production PITR
+증거라고 기록해서는 안 된다.
 
 ## PITR 전환
 

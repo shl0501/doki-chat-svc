@@ -1,0 +1,186 @@
+"""Small, redacted JSON events emitted through the existing logging path."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+
+SCHEMA_VERSION = "rqc-ops-event-v1"
+
+_ALLOWED_FIELDS = frozenset(
+    {
+        "action",
+        "count",
+        "direction",
+        "failed",
+        "failureKind",
+        "inFlight",
+        "jobId",
+        "latencyMs",
+        "method",
+        "oldestPendingSeconds",
+        "pending",
+        "policyRevision",
+        "reasonCode",
+        "recovered",
+        "requestId",
+        "role",
+        "route",
+        "runId",
+        "statusClass",
+    }
+)
+
+_ALLOWED_EVENTS = frozenset(
+    {
+        "assessment.claimed",
+        "assessment.completed",
+        "assessment.failed",
+        "assessment.lease_recovered",
+        "assessment.retry",
+        "generation.claimed",
+        "generation.completed",
+        "generation.failed",
+        "generation.lease_recovered",
+        "generation.retry",
+        "http.request.completed",
+        "provider.completed",
+        "provider.failed",
+        "safety.decision",
+        "worker.backlog",
+        "worker.heartbeat",
+        "worker.started",
+        "worker.stopped",
+    }
+)
+_ENUM_FIELDS = {
+    "action": frozenset({"ALLOW", "BLOCK", "OBSERVE"}),
+    "direction": frozenset({"input", "output"}),
+    "failureKind": frozenset(
+        {"client_4xx", "provider_5xx", "rate_limited", "timeout", "unknown"}
+    ),
+    "method": frozenset(
+        {
+            "CONNECT",
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "OTHER",
+            "PATCH",
+            "POST",
+            "PUT",
+            "TRACE",
+        }
+    ),
+    "role": frozenset({"api", "assessment", "generation"}),
+    "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
+}
+_INTEGER_LIMITS = {
+    "count": 1_000_000,
+    "failed": 1_000_000,
+    "inFlight": 10_000,
+    "latencyMs": 86_400_000,
+    "pending": 1_000_000,
+    "recovered": 1_000_000,
+}
+_TOKEN_FIELDS = frozenset({"jobId", "policyRevision", "requestId", "runId"})
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
+_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
+_ROUTE = re.compile(r"/[A-Za-z0-9_{}./:-]{0,158}\Z")
+
+
+def is_operational_token(value: object) -> bool:
+    return isinstance(value, str) and _TOKEN.fullmatch(value) is not None
+
+
+def _validate_field(name: str, value: object) -> None:
+    if name in _ENUM_FIELDS:
+        if not isinstance(value, str) or value not in _ENUM_FIELDS[name]:
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name in _INTEGER_LIMITS:
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= _INTEGER_LIMITS[name]
+        ):
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name == "oldestPendingSeconds":
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            or not 0 <= value <= 31_536_000
+        ):
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name in _TOKEN_FIELDS:
+        if not is_operational_token(value):
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name == "reasonCode":
+        if not isinstance(value, str) or _REASON_CODE.fullmatch(value) is None:
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name == "route":
+        if not isinstance(value, str) or (
+            value != "<unmatched>" and _ROUTE.fullmatch(value) is None
+        ):
+            raise ValueError(f"invalid operational event value for {name}")
+        return
+    raise ValueError(f"unknown operational event field: {name}")
+
+
+def emit_operational_event(logger: logging.Logger, event: str, **fields: object) -> None:
+    """Emit one deterministic JSON event after rejecting unbounded field names."""
+
+    if event not in _ALLOWED_EVENTS:
+        raise ValueError("unknown operational event name")
+    unknown = fields.keys() - _ALLOWED_FIELDS
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ValueError(f"unknown operational event field(s): {names}")
+    for name, value in fields.items():
+        _validate_field(name, value)
+    payload = {
+        "schemaVersion": SCHEMA_VERSION,
+        "event": event,
+        **fields,
+    }
+    logger.info(
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    )
+
+
+def provider_failure_kind(exc: BaseException) -> str:
+    """Classify a provider failure without returning exception messages."""
+
+    current: BaseException | None = exc
+    visited: set[int] = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        if isinstance(current, TimeoutError) or "timeout" in type(current).__name__.lower():
+            return "timeout"
+        status_code = getattr(current, "status_code", None)
+        if status_code == 408:
+            return "timeout"
+        if status_code == 429:
+            return "rate_limited"
+        if isinstance(status_code, int) and 500 <= status_code < 600:
+            return "provider_5xx"
+        if isinstance(status_code, int) and 400 <= status_code < 500:
+            return "client_4xx"
+        current = current.__cause__
+    return "unknown"
+
+
+__all__ = ["emit_operational_event", "is_operational_token", "provider_failure_kind"]

@@ -26,7 +26,7 @@ digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry 
 ```text
 relationship-quest-poc-api
 relationship-quest-assessment-worker [--once|--check]
-relationship-quest-generation-worker
+relationship-quest-generation-worker [--once|--check]
 alembic upgrade head
 relationship-quest-content publish
 relationship-quest-content verify
@@ -46,32 +46,50 @@ relationship-quest-content verify
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - 현재 release가 pin한 provider credential (`GEMINI_API_KEY` 등)
 - `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
+- `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
+  기본 전달하고 local override는 non-beta 동작을 유지하도록 `false`를 기본 전달한다. API가 `ttsClientId`를 거절하고
+  generation-worker의 외부 TTS dispatch를 막는다. 외부 media는 아래처럼 별도로 제외한다
 - generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8). 프로세스당 동시 generation job
 - generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
 - `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
 
-선택 config — 음성 채널(tts-svc). **`chat-api`와 `chat-generation-worker` 양쪽**에 필요하다.
-일반 턴은 generation-worker가, finalize 최종 대사는 API 프로세스가 직접 발송하기 때문이다
-(`application/voice_dispatch.py`). `compose.yaml`은 이 값들을 공용 `x-runtime-environment`
-anchor에 둔다.
+### limited beta의 TTS/media 제외
 
-- `RQC_TTS_BASE_URL`: tts-svc(voice-service, fish-audio-server) origin — `/api/v1` 없이 host까지만
-  (예 `http://voice-service:8787`). **없으면** API와 generation-worker 모두 in-process
-  stub으로 떨어져 tts-svc로 나가는 요청이 없다 — 사용자에게 도달하는 오디오가 없는데도
-  SSE `audio.audioRef`는 stub이 만든 `tts:<idempotencyKey>` 표시를 그대로 실어 보낸다
-  (수락처럼 보이므로 production에서 비워 두면 안 된다). API는 기동 시 경고 한 줄을 남긴다
-- `RQC_TTS_INTERNAL_TOKEN`: voice-service `API_TOKEN` 값. `Authorization: Bearer`로 나간다.
-  없으면 `RQC_INTERNAL_AUTH_TOKEN`로 폴백(같은 값이 아니면 401 → 자막 폴백)
-- `RQC_TTS_TIMEOUT_SECONDS`: 요청당 timeout, 기본 `10`
-- `RQC_TTS_DISPATCH_MODE`: `sentence`(기본) 또는 `utterance`. `sentence`는 writer 스트림에서
-  문장이 닫힐 때마다 문장 하나씩 순서대로 보내고(첫 오디오가 가장 빠름, repair로 버려진
-  프리픽스는 그대로 재생됨), `utterance`는 대사 전체가 검증·commit된 뒤 **요청 하나**에
-  전체 대사를 실어 보낸다(commit되지 않은 문장은 절대 재생되지 않음, 첫 오디오는 전체 생성을
-  기다림). **`chat-api`와 `chat-generation-worker`에 같은 값**을 준다 — finalize 최종 대사도
-  같은 모드를 따르므로 둘이 다르면 일반 턴과 최종 대사가 다르게 발송된다. 다른 값은 기동 실패
-- `RQC_VOD_*`는 generation-worker 전용이다
+이 beta는 text/API만 배포한다. TTS와 media가 일반적으로 완성됐다는 뜻이 아니며, beta release
+evidence에도 포함하지 않는다. production beta에는 `RQC_TTS_BASE_URL`, `RQC_VOD_BASE_URL`을
+설정하지 않고 `RQC_TEXT_ONLY_BETA=true`를 API와 두 worker에 동일하게 준다. `ttsClientId`를
+보내서 fence를 우회하지 않는다. 음성/media 채널을 여는 것은 별도 설계·검증·승인 대상이다.
+Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence` 또는 `utterance`)가
+남아 있지만, 이 값은 text-only beta에서 TTS를 허용하거나 readiness evidence가 되지 않는다.
+
+## Platform 및 operations network 계약
+
+Platform gateway는 invite된 18세 이상 사용자만 인증하고 user-level rate limit을 적용한다.
+client가 보낸 `X-User-Id`, `X-RQC-Internal-Token`을 제거한 뒤 trusted `X-User-Id`와 service
+token을 주입한다. chat-svc는 login, age, invite, rate-limit state를 중복 저장하지 않는다.
+
+`GET /internal/operations`는 public gateway routing table에 넣지 않는다. private operations
+network에서 `X-RQC-Internal-Token`으로만 호출하고 synthetic `X-User-Id`는 보내지 않는다.
+응답은 bounded queue aggregate와 migration/content head만 포함한다.
+
+```bash
+curl --fail --silent \
+  -H "X-RQC-Internal-Token: $RQC_INTERNAL_AUTH_TOKEN" \
+  https://chat-svc.internal/internal/operations
+```
+
+gateway의 adults-only/invite/rate-limit/header-stripping 설정과 operations-route network policy는
+repository test가 증명할 수 없는 production release evidence다. 없으면 배포하지 않는다.
+
+두 worker의 non-mutating dependency check는 DB, migration head, content와 provider credential
+configuration을 검사하지만 provider 호출이나 job claim을 하지 않는다.
+
+```bash
+relationship-quest-assessment-worker --check
+relationship-quest-generation-worker --check
+```
 
 Compose가 값을 비운 채 렌더링되는 것은 CI의 구조 검사 편의를 위한 것이다. production process와
 job은 typed config에서 누락된 값을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
@@ -132,7 +150,13 @@ curl --fail http://127.0.0.1:8010/ready
 ./scripts/chat_restore_smoke.sh
 ```
 
-두 smoke는 가짜 provider key만 사용하며 메시지 생성/finalize를 호출하지 않는다.
+두 smoke는 가짜 provider key만 사용하며 메시지 생성/finalize를 호출하지 않는다. 실제 provider
+canary는 두 deployed worker를 0으로 만든 dedicated canary에서 명시 승인할 때만 실행한다. 정상
+serving gate와 `scripts/gate_all.sh`는 live provider를 호출하지 않는다.
+
+Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B 승인 전 content 운영은
+같은 image의 `relationship-quest-content publish`와 `relationship-quest-content verify` CLI를
+사용한다. 별도 publish/verify 경로를 만들지 않는다.
 
 ## 데이터베이스 리셋
 
