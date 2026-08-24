@@ -10,6 +10,10 @@ import pytest
 from tests import conftest as pg_fixtures
 
 
+def _secret_fragment(label: str) -> str:
+    return f"{label}-{'fragment'}"
+
+
 class _ScalarResult:
     def __init__(self, value: str) -> None:
         self._value = value
@@ -188,6 +192,29 @@ def test_guard_refuses_a_non_postgres_child_url_without_echoing_it() -> None:
     assert "never-show" not in str(failure.value)
 
 
+def test_guard_malformed_child_url_suppresses_raw_parser_cause_and_full_traceback() -> None:
+    engine = _FakeEngine("rqc_test_actual")
+    environment = _gate_environment("rqc_test_actual")
+    fragments = (
+        _secret_fragment("child-user"),
+        _secret_fragment("child-password"),
+        _secret_fragment("child-query"),
+    )
+    malformed = f"postgresql://{fragments[0]}:{fragments[1]}@db:not-a-port/rqc_test_actual"
+    environment["RQC_MIGRATION_DATABASE_URL"] = f"{malformed}?application_name={fragments[2]}"
+
+    with pytest.raises(
+        pg_fixtures.PostgresTestConfigurationError,
+        match="refusing destructive PostgreSQL tests",
+    ) as failure:
+        pg_fixtures.verify_disposable_postgres_database(engine, environment)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert failure.value.__cause__ is None
+    for fragment in fragments:
+        assert fragment not in rendered
+
+
 def test_pg_engine_refuses_a_reachable_application_database_before_migration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -212,6 +239,42 @@ def test_pg_engine_refuses_a_reachable_application_database_before_migration(
 
     assert upgraded is False
     assert engine.disposed is True
+
+
+def test_pg_engine_safely_rejects_malformed_runtime_url_before_engine_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment = _gate_environment("rqc_test_actual")
+    fragments = (
+        _secret_fragment("runtime-user"),
+        _secret_fragment("runtime-password"),
+        _secret_fragment("runtime-query"),
+    )
+    malformed = f"postgresql://{fragments[0]}:{fragments[1]}@db:not-a-port/rqc_test_actual"
+    environment["RQC_DATABASE_URL"] = f"{malformed}?application_name={fragments[2]}"
+    create_engine_called = False
+
+    def create_engine(*_args: Any, **_kwargs: Any) -> _FakeEngine:
+        nonlocal create_engine_called
+        create_engine_called = True
+        return _FakeEngine("rqc_test_actual")
+
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    monkeypatch.setattr("sqlalchemy.create_engine", create_engine)
+
+    fixture = pg_fixtures.pg_engine.__wrapped__()
+    with pytest.raises(
+        pg_fixtures.PostgresTestConfigurationError,
+        match="refusing destructive PostgreSQL tests",
+    ) as failure:
+        next(fixture)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert create_engine_called is False
+    assert failure.value.__cause__ is None
+    for fragment in fragments:
+        assert fragment not in rendered
 
 
 def test_pg_engine_still_skips_an_unreachable_database_before_identity_is_known(

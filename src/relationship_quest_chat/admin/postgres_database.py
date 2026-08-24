@@ -13,6 +13,37 @@ import psycopg
 from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 
+_SAFE_QUERY_PARAMETERS = frozenset(
+    {
+        "application_name",
+        "channel_binding",
+        "client_encoding",
+        "connect_timeout",
+        "fallback_application_name",
+        "gssencmode",
+        "gsslib",
+        "keepalives",
+        "keepalives_count",
+        "keepalives_idle",
+        "keepalives_interval",
+        "krbsrvname",
+        "requirepeer",
+        "requiressl",
+        "sslcert",
+        "sslcompression",
+        "sslcrl",
+        "sslcrldir",
+        "sslkey",
+        "ssl_max_protocol_version",
+        "ssl_min_protocol_version",
+        "sslmode",
+        "sslnegotiation",
+        "sslrootcert",
+        "sslsni",
+        "tcp_user_timeout",
+    }
+)
+
 
 class PostgresAdminError(RuntimeError):
     """A destructive PostgreSQL administration precondition failed."""
@@ -28,10 +59,18 @@ class PostgresEndpoint:
     def parse(cls, raw: str) -> PostgresEndpoint:
         try:
             url = make_url(raw)
-        except Exception as exc:  # noqa: BLE001 - any parse failure is a caller error
-            raise PostgresAdminError("invalid PostgreSQL database URL") from exc
-        if url.get_backend_name() != "postgresql" or not url.database:
+            backend = url.get_backend_name()
+            database = url.database
+            host = url.host
+            _ = url.port
+        except Exception:  # noqa: BLE001 - any parse failure is a caller error
+            raise PostgresAdminError("invalid PostgreSQL database URL") from None
+        if backend != "postgresql" or not database:
             raise PostgresAdminError("a PostgreSQL URL with a database name is required")
+        if host is not None and "," in host:
+            raise PostgresAdminError("a single PostgreSQL server is required")
+        if any(key not in _SAFE_QUERY_PARAMETERS for key in url.query):
+            raise PostgresAdminError("PostgreSQL URL query parameters may not override identity")
         return cls(url)
 
     @property

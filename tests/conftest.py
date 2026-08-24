@@ -7,6 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.admin.postgres_database import (
+    PostgresAdminError,
+    PostgresEndpoint,
+    require_same_server,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DISPOSABLE_DATABASE = re.compile(r"rqc_test_[a-z0-9]+")
 _GATE_DATABASE_VARIABLE = "RQC_PG_TEST_DATABASE"
@@ -21,6 +27,16 @@ class PostgresTestConfigurationError(pytest.UsageError):
     """A reachable PostgreSQL target was not proven to be gate-owned and disposable."""
 
 
+def _validated_postgres_endpoint(raw: str, *, variable: str) -> PostgresEndpoint:
+    try:
+        return PostgresEndpoint.parse(raw)
+    except PostgresAdminError:
+        raise PostgresTestConfigurationError(
+            f"refusing destructive PostgreSQL tests: {variable} must be a valid "
+            "PostgreSQL database URL"
+        ) from None
+
+
 def _read_current_database_read_only(engine) -> str:
     with engine.connect() as connection:
         connection.exec_driver_sql("SET TRANSACTION READ ONLY")
@@ -30,13 +46,9 @@ def _read_current_database_read_only(engine) -> str:
 def _require_disposable_postgres_identity(
     database: str,
     environ: Mapping[str, str],
+    *,
+    runtime: PostgresEndpoint | None = None,
 ) -> str:
-    from relationship_quest_chat.admin.postgres_database import (
-        PostgresAdminError,
-        PostgresEndpoint,
-        require_same_server,
-    )
-
     expected = environ.get(_GATE_DATABASE_VARIABLE)
     if (
         not isinstance(database, str)
@@ -48,23 +60,17 @@ def _require_disposable_postgres_identity(
             "gate-created rqc_test_* database"
         )
 
-    try:
-        runtime = PostgresEndpoint.parse(environ.get("RQC_DATABASE_URL", ""))
-    except PostgresAdminError as exc:
-        raise PostgresTestConfigurationError(
-            "refusing destructive PostgreSQL tests: RQC_DATABASE_URL must be a valid "
-            "PostgreSQL database URL"
-        ) from exc
+    runtime = runtime or _validated_postgres_endpoint(
+        environ.get("RQC_DATABASE_URL", ""),
+        variable="RQC_DATABASE_URL",
+    )
 
     for variable in _CHILD_DATABASE_URL_VARIABLES:
-        raw_url = environ.get(variable)
-        try:
-            endpoint = PostgresEndpoint.parse(raw_url or "")
-        except PostgresAdminError as exc:
-            raise PostgresTestConfigurationError(
-                f"refusing destructive PostgreSQL tests: {variable} must be a valid "
-                "PostgreSQL database URL"
-            ) from exc
+        endpoint = (
+            runtime
+            if variable == "RQC_DATABASE_URL"
+            else _validated_postgres_endpoint(environ.get(variable, ""), variable=variable)
+        )
         if endpoint.database != database:
             raise PostgresTestConfigurationError(
                 f"refusing destructive PostgreSQL tests: {variable} does not target the "
@@ -72,11 +78,11 @@ def _require_disposable_postgres_identity(
             )
         try:
             require_same_server(runtime, endpoint)
-        except PostgresAdminError as exc:
+        except PostgresAdminError:
             raise PostgresTestConfigurationError(
                 f"refusing destructive PostgreSQL tests: {variable} does not target the "
                 "verified runtime PostgreSQL server"
-            ) from exc
+            ) from None
     return database
 
 
@@ -103,7 +109,8 @@ def pg_engine():
     from alembic import command
     from alembic.config import Config
 
-    engine = sa.create_engine(url, future=True)
+    runtime = _validated_postgres_endpoint(url, variable="RQC_DATABASE_URL")
+    engine = sa.create_engine(runtime.url, future=True)
 
     try:
         database = _read_current_database_read_only(engine)
@@ -111,7 +118,7 @@ def pg_engine():
         engine.dispose()
         pytest.skip("RQC_DATABASE_URL is set but unreachable")
     try:
-        _require_disposable_postgres_identity(database, os.environ)
+        _require_disposable_postgres_identity(database, os.environ, runtime=runtime)
     except PostgresTestConfigurationError:
         engine.dispose()
         raise

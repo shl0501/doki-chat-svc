@@ -14,6 +14,10 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 
+def _secret_fragment(label: str) -> str:
+    return f"{label}-{'fragment'}"
+
+
 def test_endpoint_parses_sqlalchemy_psycopg_url_without_exposing_password() -> None:
     endpoint = PostgresEndpoint.parse(
         "postgresql+psycopg://admin:super-secret@db.internal:5432/postgres"
@@ -25,6 +29,92 @@ def test_endpoint_parses_sqlalchemy_psycopg_url_without_exposing_password() -> N
     assert endpoint.psycopg_dsn.startswith("postgresql://admin:")
     assert "super-secret" not in endpoint.redacted
     assert "***" in endpoint.redacted
+
+
+@pytest.mark.parametrize(
+    "query",
+    (
+        "host=other",
+        "host=other,backup",
+        "host=other&host=backup",
+        "hostaddr=127.0.0.2",
+        "port=6432",
+        "dbname=other",
+        "database=other",
+        "service=other",
+        "servicefile=/tmp/other.conf",
+        "user=other",
+        "password=other",
+        "passfile=/tmp/other.pgpass",
+        "sslpassword=other",
+        "conninfo=host%3Dother",
+        "dsn=host%3Dother",
+        "target_session_attrs=read-write",
+        "load_balance_hosts=random",
+    ),
+    ids=(
+        "host",
+        "multi-host-value",
+        "repeated-host",
+        "hostaddr",
+        "port",
+        "dbname",
+        "database",
+        "service",
+        "servicefile",
+        "user",
+        "password",
+        "passfile",
+        "sslpassword",
+        "conninfo",
+        "dsn",
+        "target-session-attrs",
+        "load-balance-hosts",
+    ),
+)
+def test_endpoint_rejects_query_parameters_that_can_override_connection_identity(
+    query: str,
+) -> None:
+    raw = f"postgresql+psycopg://runtime:secret@db:5432/rqc_test_actual?{query}"
+
+    with pytest.raises(PostgresAdminError, match="query parameters"):
+        PostgresEndpoint.parse(raw)
+
+
+def test_endpoint_rejects_multiple_hosts_in_the_authority() -> None:
+    raw = "postgresql+psycopg://runtime:secret@db,backup:5432/rqc_test_actual"
+
+    with pytest.raises(PostgresAdminError, match="single PostgreSQL server"):
+        PostgresEndpoint.parse(raw)
+
+
+def test_endpoint_allows_non_target_transport_and_session_query_options() -> None:
+    endpoint = PostgresEndpoint.parse(
+        "postgresql+psycopg://runtime:secret@db:5432/rqc_test_actual"
+        "?sslmode=require&application_name=rqc-tests&connect_timeout=5"
+    )
+
+    assert endpoint.host == "db"
+    assert endpoint.port == 5432
+    assert endpoint.database == "rqc_test_actual"
+
+
+def test_endpoint_malformed_url_full_traceback_never_contains_raw_secret_fragments() -> None:
+    fragments = (
+        _secret_fragment("username"),
+        _secret_fragment("password"),
+        _secret_fragment("query"),
+    )
+    raw = f"postgresql://{fragments[0]}:{fragments[1]}@db:not-a-port/rqc_test_actual"
+    raw += f"?application_name={fragments[2]}"
+
+    with pytest.raises(PostgresAdminError, match="invalid PostgreSQL database URL") as failure:
+        PostgresEndpoint.parse(raw)
+
+    rendered = str(failure.getrepr(style="long"))
+    assert failure.value.__cause__ is None
+    for fragment in fragments:
+        assert fragment not in rendered
 
 
 @pytest.mark.parametrize("raw", ["sqlite:///tmp.db", "postgresql://db.internal"])
