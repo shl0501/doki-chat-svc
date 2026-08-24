@@ -475,20 +475,28 @@ def test_worker_speaks_on_the_channel_as_the_run_character_for_the_run_user() ->
     assert [utterance.run_id for utterance in tts.utterances] == ["run_1", "run_1"]
 
 
-def test_text_only_beta_suppresses_legacy_voice_dispatch() -> None:
+@pytest.mark.parametrize(
+    "tts_dispatch_mode", [TtsDispatchMode.SENTENCE, TtsDispatchMode.UTTERANCE]
+)
+def test_text_only_beta_suppresses_legacy_voice_dispatch(
+    tts_dispatch_mode: TtsDispatchMode,
+) -> None:
     repository = _repository_with_job(tts_client_id="legacy-channel")
+    tts = CountingFailingTts()
 
     GenerationWorker(
         repository,
         text=FakeText(("첫 문장.", "둘째 문장.")),
-        tts=FailingTts(),
+        tts=tts,
         media=FakeMedia("video/1"),
+        tts_dispatch_mode=tts_dispatch_mode,
         text_only_beta=True,
     ).run_once()
 
     ready = repository.generation_events_after("run_1", after_event_id=0)[-1]
     assert ready.event_type == "output_ready"
     assert ready.payload["audioRefs"] == (None, None)
+    assert tts.calls == 0
 
 
 def test_worker_uses_static_preset_when_media_fails() -> None:
