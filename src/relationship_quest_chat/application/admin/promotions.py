@@ -286,12 +286,16 @@ class PromotionService:
                     validated=validated,
                 )
                 if error is None:
-                    target_release_id, findings, superseded, external_error = (
-                        self._publish_or_reconcile(
-                            attempt=attempt,
-                            promotion=fenced,
-                            validated=validated,
-                        )
+                    (
+                        target_release_id,
+                        findings,
+                        superseded,
+                        external_error,
+                        may_finalize_error,
+                    ) = self._publish_or_reconcile(
+                        attempt=attempt,
+                        promotion=fenced,
+                        validated=validated,
                     )
                     terminal, error = self._finalize_external_result(
                         attempt=attempt,
@@ -300,15 +304,18 @@ class PromotionService:
                         findings=findings,
                         superseded=superseded,
                         error=external_error,
+                        may_finalize_error=may_finalize_error,
                     )
                 else:
                     terminal = fenced
         except AdminError as error:
-            self._terminalize_error(attempt=attempt, error=error)
+            if not attempt.recovering:
+                self._terminalize_error(attempt=attempt, error=error)
             raise
         except Exception:
             error = AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE")
-            self._terminalize_error(attempt=attempt, error=error)
+            if not attempt.recovering:
+                self._terminalize_error(attempt=attempt, error=error)
             raise error from None
         if error is not None:
             raise error
@@ -597,6 +604,8 @@ class PromotionService:
                 if validated.closure.closure_digest != current.closure_digest:
                     raise AdminConflict(code="APPROVED_FINGERPRINT_CONFLICT")
             except AdminError as error:
+                if attempt.recovering:
+                    return current, error
                 return self._complete_error(tx, attempt=attempt, promotion=current, error=error)
             return current, None
 
@@ -611,6 +620,7 @@ class PromotionService:
         tuple[VerificationFinding, ...],
         bool,
         AdminError | None,
+        bool,
     ]:
         target_release_id: str | None = None
         try:
@@ -633,9 +643,10 @@ class PromotionService:
                                     "currentReleaseId": head,
                                 },
                             ),
+                            True,
                         )
                     if not reconciled.is_current:
-                        return reconciled.release_id, (), True, None
+                        return reconciled.release_id, (), True, None, True
                     target_release_id = reconciled.release_id
                 else:
                     target_release_id = self._publication_gateway.publish(
@@ -656,29 +667,53 @@ class PromotionService:
                     (),
                     False,
                     AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE"),
+                    not attempt.recovering,
                 )
             if attempt.recovering and self._publication_gateway.current_head() != target_release_id:
-                return target_release_id, findings, True, None
-            return target_release_id, findings, False, None
+                return target_release_id, findings, True, None, True
+            return target_release_id, findings, False, None, True
         except PublicationHeadConflict as conflict:
-            return (
-                target_release_id,
-                (),
-                False,
-                AdminConflict(
-                    code="CONTENT_RELEASE_HEAD_CONFLICT",
-                    metadata={
-                        "expectedReleaseId": conflict.expected_release_id,
-                        "currentReleaseId": conflict.current_release_id,
-                    },
-                ),
-            )
+            try:
+                reconciled = self._publication_gateway.reconcile_successor(
+                    loaded_tree=validated.loaded_tree,
+                    expected_release_id=promotion.expected_release_id,
+                )
+                if reconciled is None:
+                    return (
+                        None,
+                        (),
+                        False,
+                        AdminConflict(
+                            code="CONTENT_RELEASE_HEAD_CONFLICT",
+                            metadata={
+                                "expectedReleaseId": conflict.expected_release_id,
+                                "currentReleaseId": conflict.current_release_id,
+                            },
+                        ),
+                        True,
+                    )
+                if not reconciled.is_current:
+                    return reconciled.release_id, (), True, None, True
+                target_release_id = reconciled.release_id
+                findings = self._publication_gateway.verify(data_dir=validated.data_dir)
+                if self._publication_gateway.current_head() != target_release_id:
+                    return target_release_id, findings, True, None, True
+                return target_release_id, findings, False, None, True
+            except Exception:
+                return (
+                    target_release_id,
+                    (),
+                    False,
+                    AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE"),
+                    False,
+                )
         except Exception:
             return (
                 target_release_id,
                 (),
                 False,
                 AdminDependencyUnavailable(code="ADMIN_DEPENDENCY_UNAVAILABLE"),
+                not attempt.recovering,
             )
 
     def _finalize_external_result(
@@ -690,6 +725,7 @@ class PromotionService:
         findings: tuple[VerificationFinding, ...],
         superseded: bool,
         error: AdminError | None,
+        may_finalize_error: bool,
     ) -> tuple[PromotionRecord, AdminError | None]:
         with self._repository.begin() as tx:
             idempotency = self._locked_attempt_idempotency(
@@ -720,6 +756,8 @@ class PromotionService:
                     error=fencing_error,
                 )
             if error is not None:
+                if not may_finalize_error:
+                    return current, error
                 return self._complete_error(
                     tx,
                     attempt=attempt,
