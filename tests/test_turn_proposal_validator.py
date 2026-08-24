@@ -210,6 +210,54 @@ def test_polite_speech_level_accepts_polite_korean(dialogue: str) -> None:
     assert proposal.dialogue == dialogue
 
 
+@pytest.mark.parametrize(
+    "dialogue",
+    [
+        "안녕하세요. 이 시간에 자주 오세요?",
+        "후드에 운동화면 입장 제한이 있을 수도 있는데요.",
+        "기분 나쁘셨다면 죄송해요.",
+        "오늘 클럽에 갑니까?",
+        "성우 씨는 클럽 자주 가?",
+        "그걸 왜 성우 씨한테 뒤집어씌워?",
+        "내가 아무나한테 그러는 줄 알아? 성우 씨니까 이러는 거지.",
+    ],
+)
+def test_casual_speech_level_rejects_unambiguous_polite_korean(dialogue: str) -> None:
+    payload = valid_payload()
+    payload["dialogue"] = dialogue
+
+    with pytest.raises(ProposalValidationError) as captured:
+        CoreTurnProposalValidator().validate(
+            payload,
+            required_speech_level=SpeechLevel.CASUAL_KOREAN,
+        )
+
+    assert captured.value.codes == ("SPEECH_LEVEL_MISMATCH",)
+
+
+@pytest.mark.parametrize(
+    "dialogue",
+    [
+        "안녕. 이 시간에 자주 와?",
+        "후드에 운동화면 입구에서 잘릴 수도 있는데.",
+        "기분 나빴다면 미안.",
+        "심심해서 그렇다니까.",
+        "애초에 그건 오해라니까.",
+        "성우는 클럽 자주 가?",
+    ],
+)
+def test_casual_speech_level_accepts_casual_korean(dialogue: str) -> None:
+    payload = valid_payload()
+    payload["dialogue"] = dialogue
+
+    proposal = CoreTurnProposalValidator().validate(
+        payload,
+        required_speech_level=SpeechLevel.CASUAL_KOREAN,
+    )
+
+    assert proposal.dialogue == dialogue
+
+
 # Live r5 Ch3 (야장) failures: trailing off mid-clause before a polite ending is the
 # scene's intended register, not banmal. Pinned from the 2026-08-09 run.
 TRAILING_OFF_POLITE_DIALOGUES = (
