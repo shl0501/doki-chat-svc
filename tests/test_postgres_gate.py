@@ -115,6 +115,10 @@ def test_gate_creates_unique_database_and_never_uses_caller_application_url(
         for _, child_env in fake_gate.commands
     )
     assert all(
+        child_env["RQC_PG_TEST_DATABASE"] == "rqc_test_abc123"
+        for _, child_env in fake_gate.commands
+    )
+    assert all(
         "do_not_touch" not in child_env["RQC_DATABASE_URL"] for _, child_env in fake_gate.commands
     )
 

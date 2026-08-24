@@ -1,19 +1,79 @@
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+_DISPOSABLE_DATABASE = re.compile(r"rqc_test_[a-z0-9]+")
+_GATE_DATABASE_VARIABLE = "RQC_PG_TEST_DATABASE"
+_CHILD_DATABASE_URL_VARIABLES = (
+    "RQC_DATABASE_URL",
+    "RQC_MIGRATION_DATABASE_URL",
+    "RQC_CONTENT_DATABASE_URL",
+)
+
+
+class PostgresTestConfigurationError(pytest.UsageError):
+    """A reachable PostgreSQL target was not proven to be gate-owned and disposable."""
+
+
+def _read_current_database_read_only(engine) -> str:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+        return connection.exec_driver_sql("SELECT current_database()").scalar_one()
+
+
+def _require_disposable_postgres_identity(
+    database: str,
+    environ: Mapping[str, str],
+) -> str:
+    import sqlalchemy as sa
+
+    expected = environ.get(_GATE_DATABASE_VARIABLE)
+    if (
+        not isinstance(database, str)
+        or _DISPOSABLE_DATABASE.fullmatch(database) is None
+        or expected != database
+    ):
+        raise PostgresTestConfigurationError(
+            "refusing destructive PostgreSQL tests: current_database() must be the exact "
+            "gate-created rqc_test_* database"
+        )
+
+    for variable in _CHILD_DATABASE_URL_VARIABLES:
+        raw_url = environ.get(variable)
+        try:
+            target_database = sa.engine.make_url(raw_url).database if raw_url else None
+        except sa.exc.ArgumentError as exc:
+            raise PostgresTestConfigurationError(
+                f"refusing destructive PostgreSQL tests: {variable} is not a valid database URL"
+            ) from exc
+        if target_database != database:
+            raise PostgresTestConfigurationError(
+                f"refusing destructive PostgreSQL tests: {variable} does not target the "
+                "verified gate database"
+            )
+    return database
+
+
+def verify_disposable_postgres_database(engine, environ: Mapping[str, str]) -> str:
+    """Read the live identity without writes and bind every child DSN to that identity."""
+
+    database = _read_current_database_read_only(engine)
+    return _require_disposable_postgres_identity(database, environ)
 
 
 @pytest.fixture(scope="session")
 def pg_engine():
     """Session-scoped engine against a live PostgreSQL, migrated to head.
 
-    Tests using it must carry the ``pg`` marker. Skips (never errors) when
-    ``RQC_DATABASE_URL`` is unset or points at an unreachable server.
+    Tests using it must carry the ``pg`` marker. Skips when ``RQC_DATABASE_URL``
+    is unset or unreachable before an identity is known. A reachable target that
+    is not the exact gate-owned ``rqc_test_*`` database fails closed.
     """
 
     url = os.environ.get("RQC_DATABASE_URL")
@@ -25,6 +85,17 @@ def pg_engine():
 
     engine = sa.create_engine(url, future=True)
 
+    try:
+        database = _read_current_database_read_only(engine)
+    except Exception:  # noqa: BLE001 - unreachable DB must skip, not error
+        engine.dispose()
+        pytest.skip("RQC_DATABASE_URL is set but unreachable")
+    try:
+        _require_disposable_postgres_identity(database, os.environ)
+    except PostgresTestConfigurationError:
+        engine.dispose()
+        raise
+
     @sa.event.listens_for(engine, "checkout")
     def _test_search_path(dbapi_connection, _connection_record, _connection_proxy) -> None:
         # Legacy SQL fixtures can address one table name unqualified while production
@@ -33,12 +104,6 @@ def pg_engine():
         with dbapi_connection.cursor() as cursor:
             cursor.execute("SET search_path TO runtime, content, public")
 
-    try:
-        with engine.connect():
-            pass
-    except Exception:  # noqa: BLE001 - unreachable DB must skip, not error
-        engine.dispose()
-        pytest.skip("RQC_DATABASE_URL is set but unreachable")
     command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
     yield engine
     engine.dispose()

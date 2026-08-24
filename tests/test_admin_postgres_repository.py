@@ -353,6 +353,87 @@ def test_repository_round_trips_draft_review_promotion_idempotency_and_audit(
         assert tx.claim_idempotency(replace(claim, id="idem-third")) == completed_claim
 
 
+@pytest.mark.parametrize(
+    ("stored_overrides", "completion_overrides"),
+    (
+        ({}, {"draft_id": "draft-b"}),
+        ({}, {"draft_version": 3}),
+        ({}, {"environment": "production"}),
+        ({}, {"actor_id": AUTHOR.actor_id}),
+        ({}, {"review_id": "review-b"}),
+        ({}, {"artifact_sha256": ARTIFACT_B}),
+        ({}, {"closure_digest": "e" * 64}),
+        ({}, {"expected_release_id": RELEASE_B}),
+        (
+            {},
+            {"source_environment": "canary", "source_release_id": RELEASE_A},
+        ),
+        (
+            {"source_environment": "canary", "source_release_id": RELEASE_A},
+            {"source_environment": None, "source_release_id": None},
+        ),
+    ),
+    ids=(
+        "draft-id",
+        "draft-version",
+        "environment",
+        "actor",
+        "review",
+        "artifact",
+        "closure",
+        "expected-head",
+        "source-null-to-value",
+        "source-value-to-null",
+    ),
+)
+def test_complete_promotion_rejects_immutable_intent_mismatch_without_changes(
+    pg_admin_clean: sa.Engine,
+    stored_overrides: dict[str, object],
+    completion_overrides: dict[str, object],
+) -> None:
+    repository = standard_repository(pg_admin_clean)
+    submitted = draft(state=DraftState.SUBMITTED)
+    alternate = draft("draft-b", state=DraftState.SUBMITTED)
+    terminal_review = review(submitted)
+    alternate_review = review(alternate, review_id="review-b")
+    pending = PromotionRecord(
+        id="promotion-a",
+        draft_id=submitted.id,
+        draft_version=submitted.draft_version,
+        environment="canary",
+        state=PromotionState.PENDING,
+        actor_id=OWNER.actor_id,
+        review_id=terminal_review.id,
+        artifact_sha256=submitted.artifact_sha256,
+        closure_digest=terminal_review.closure_digest,
+        expected_release_id=RELEASE_A,
+        created_at=LATER,
+        **stored_overrides,
+    )
+    completed = replace(
+        pending,
+        state=PromotionState.FAILED,
+        verify_status=VerifyStatus.FAILED,
+        error_code="PUBLISH_FAILED",
+        completed_at=LATER + timedelta(minutes=5),
+        **completion_overrides,
+    )
+
+    with repository.begin() as tx:
+        tx.insert_draft(submitted)
+        tx.insert_draft(alternate)
+        tx.insert_review(terminal_review)
+        tx.insert_review(alternate_review)
+        tx.insert_promotion(pending)
+
+    with pytest.raises(RuntimeError, match="promotion completion conflict"):
+        with repository.begin() as tx:
+            tx.complete_promotion(completed)
+
+    with repository.begin() as tx:
+        assert tx.promotion(pending.id) == pending
+
+
 def test_repository_transaction_rolls_back_draft_and_audit_together(
     pg_admin_clean: sa.Engine,
 ) -> None:
@@ -705,8 +786,19 @@ def test_concurrent_owner_removals_lock_shared_owner_set_and_leave_one_active(
         assert tx.count_active_owners() == 1
 
 
+@pytest.mark.parametrize(
+    ("left_action", "right_action"),
+    (
+        ("revoke", "revoke"),
+        ("deactivate", "deactivate"),
+        ("revoke", "deactivate"),
+        ("deactivate", "revoke"),
+    ),
+)
 def test_concurrent_removal_of_the_only_two_owners_has_one_bounded_conflict(
     pg_admin_clean: sa.Engine,
+    left_action: str,
+    right_action: str,
 ) -> None:
     repository = PostgresAdminRepository(pg_admin_clean)
     seed_principals(
@@ -716,22 +808,35 @@ def test_concurrent_removal_of_the_only_two_owners_has_one_bounded_conflict(
     )
     service = RbacService(GatedRepository(repository, TransactionStartGate()), clock=lambda: LATER)
 
-    def revoke(target: str, key: str) -> object:
-        return service.revoke(
-            actor=actor("owner-left", AdminRole.OWNER, key=key),
-            command=ChangeRole(
+    def remove(action: str, target: str, key: str) -> object:
+        admin_actor = actor("owner-left", AdminRole.OWNER, key=key)
+        if action == "revoke":
+            return service.revoke(
+                actor=admin_actor,
+                command=ChangeRole(
+                    actor_id=target,
+                    role=AdminRole.OWNER,
+                    reason="owner rotation",
+                ),
+            )
+        return service.deactivate(
+            actor=admin_actor,
+            command=ChangePrincipalStatus(
                 actor_id=target,
-                role=AdminRole.OWNER,
+                status=PrincipalStatus.INACTIVE,
                 reason="owner rotation",
             ),
         )
 
     results = concurrent_results(
-        lambda: revoke("owner-left", "remove-left"),
-        lambda: revoke("owner-right", "remove-right"),
+        lambda: remove(left_action, "owner-left", "remove-left"),
+        lambda: remove(right_action, "owner-right", "remove-right"),
     )
 
-    assert sum(isinstance(result, RoleChangeResult) for result in results) == 1
+    assert (
+        sum(isinstance(result, (RoleChangeResult, PrincipalStatusResult)) for result in results)
+        == 1
+    )
     conflicts = [result for result in results if isinstance(result, AdminConflict)]
     assert [conflict.code for conflict in conflicts] == ["LAST_ACTIVE_OWNER_CONFLICT"], results
     with repository.begin() as tx:

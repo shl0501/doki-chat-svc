@@ -415,19 +415,39 @@ class PostgresAdminTransaction:
     def complete_promotion(self, promotion: PromotionRecord) -> None:
         if promotion.state is PromotionState.PENDING or promotion.completed_at is None:
             raise RuntimeError("promotion completion must be terminal")
-        values = self._promotion_values(promotion)
-        values.pop("id")
-        values.pop("created_at")
         result = self._connection.execute(
             sa.update(schema.environment_promotions)
             .where(
                 schema.environment_promotions.c.id == promotion.id,
                 schema.environment_promotions.c.state == PromotionState.PENDING.value,
+                schema.environment_promotions.c.draft_id == promotion.draft_id,
+                schema.environment_promotions.c.draft_version == promotion.draft_version,
+                schema.environment_promotions.c.environment == promotion.environment,
+                schema.environment_promotions.c.actor_id == promotion.actor_id,
+                schema.environment_promotions.c.review_id == promotion.review_id,
+                schema.environment_promotions.c.artifact_sha256 == promotion.artifact_sha256,
+                schema.environment_promotions.c.closure_digest == promotion.closure_digest,
+                schema.environment_promotions.c.expected_release_id
+                == promotion.expected_release_id,
+                schema.environment_promotions.c.source_environment.is_not_distinct_from(
+                    promotion.source_environment
+                ),
+                schema.environment_promotions.c.source_release_id.is_not_distinct_from(
+                    promotion.source_release_id
+                ),
             )
-            .values(values)
+            .values(
+                state=promotion.state.value,
+                target_release_id=promotion.target_release_id,
+                verify_status=(
+                    promotion.verify_status.value if promotion.verify_status is not None else None
+                ),
+                error_code=promotion.error_code,
+                completed_at=promotion.completed_at,
+            )
         )
         if result.rowcount != 1:
-            raise RuntimeError("promotion is not pending")
+            raise RuntimeError("promotion completion conflict")
 
     def list_drafts(self, *, limit: int, before: str | None) -> tuple[DraftRecord, ...]:
         rows = self._page(
