@@ -76,8 +76,8 @@ def test_extracts_from_the_same_open_file_that_was_hashed(
     )
     original_hash = FileContentArtifactStore._hash_archive
 
-    def hash_then_replace(source: object) -> str:
-        actual = original_hash(source)  # type: ignore[arg-type]
+    def hash_then_replace(source: object, **kwargs: object) -> str:
+        actual = original_hash(source, **kwargs)  # type: ignore[arg-type]
         os.replace(replacement_path, archive_path)
         return actual
 
@@ -92,6 +92,137 @@ def test_extracts_from_the_same_open_file_that_was_hashed(
         expected_sha256=digest,
     ) as artifact:
         assert (artifact.data_dir / "proof.txt").read_bytes() == b"digest-pinned"
+
+
+def test_extracts_from_a_private_copy_when_the_open_inode_is_rewritten_after_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "artifacts"
+    archive_path = root / "pack.tar"
+    replacement_path = root / "replacement.tar"
+    digest = write_member_archive(
+        archive_path,
+        (ArchiveMember("data/proof.txt", b"digest-pinned"),),
+    )
+    write_member_archive(
+        replacement_path,
+        (ArchiveMember("data/proof.txt", b"rewritten-same-inode"),),
+    )
+    replacement_bytes = replacement_path.read_bytes()
+    original_hash = FileContentArtifactStore._hash_archive
+
+    def hash_then_rewrite_inode(source: object, **kwargs: object) -> str:
+        actual = original_hash(source, **kwargs)  # type: ignore[arg-type]
+        with archive_path.open("r+b") as mutable_archive:
+            mutable_archive.seek(0)
+            mutable_archive.write(replacement_bytes)
+            mutable_archive.truncate()
+        return actual
+
+    monkeypatch.setattr(
+        FileContentArtifactStore,
+        "_hash_archive",
+        staticmethod(hash_then_rewrite_inode),
+    )
+
+    with FileContentArtifactStore(root).materialize(
+        "artifact://pack.tar",
+        expected_sha256=digest,
+    ) as artifact:
+        assert (artifact.data_dir / "proof.txt").read_bytes() == b"digest-pinned"
+
+
+@pytest.mark.parametrize(
+    "extension_kind",
+    ("pax-member", "pax-global", "gnu-longname"),
+)
+def test_rejects_compressed_tar_extension_metadata_over_the_decompressed_bound(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extension_kind: str,
+) -> None:
+    monkeypatch.setattr(
+        artifact_store_module,
+        "_MAX_DECOMPRESSED_TAR_SIZE",
+        4 * 1024,
+        raising=False,
+    )
+    root = tmp_path / "artifacts"
+    archive_path = root / f"{extension_kind}.tar.gz"
+    large_value = "x" * (16 * 1024)
+    if extension_kind == "pax-member":
+        digest = write_member_archive(
+            archive_path,
+            (
+                ArchiveMember(
+                    "data/proof.txt",
+                    b"proof",
+                    pax_headers=(("comment", large_value),),
+                ),
+            ),
+            mode="w:gz",
+        )
+    elif extension_kind == "pax-global":
+        digest = write_member_archive(
+            archive_path,
+            (ArchiveMember("data/proof.txt", b"proof"),),
+            mode="w:gz",
+            global_pax_headers=(("comment", large_value),),
+        )
+    else:
+        digest = write_member_archive(
+            archive_path,
+            (ArchiveMember(f"data/{large_value}", b"proof"),),
+            mode="w:gz",
+            archive_format=tarfile.GNU_FORMAT,
+        )
+
+    assert archive_path.stat().st_size < 4 * 1024
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            f"artifact://{archive_path.name}",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("oversized decompressed metadata must not be parsed")
+
+
+def test_rejects_compressed_gnu_longlink_over_bound_before_member_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        artifact_store_module,
+        "_MAX_DECOMPRESSED_TAR_SIZE",
+        4 * 1024,
+    )
+    root = tmp_path / "artifacts"
+    archive_path = root / "gnu-longlink.tar.gz"
+    digest = write_member_archive(
+        archive_path,
+        (
+            ArchiveMember(
+                "data/link",
+                type=tarfile.SYMTYPE,
+                linkname="x" * (16 * 1024),
+            ),
+        ),
+        mode="w:gz",
+        archive_format=tarfile.GNU_FORMAT,
+    )
+
+    def member_validation_bomb(*_args: object) -> list[tarfile.TarInfo]:
+        raise AssertionError("longlink data must be bounded before member validation")
+
+    monkeypatch.setattr(artifact_store_module, "_scan_members", member_validation_bomb)
+
+    assert archive_path.stat().st_size < 4 * 1024
+    with pytest.raises(ValueError, match="artifact archive"):
+        with FileContentArtifactStore(root).materialize(
+            "artifact://gnu-longlink.tar.gz",
+            expected_sha256=digest,
+        ):
+            raise AssertionError("oversized GNU longlink metadata must not be parsed")
 
 
 @pytest.mark.parametrize(
@@ -462,7 +593,11 @@ def test_member_scan_stops_at_limit_plus_one_before_extraction(
     def extraction_bomb(*_args: object) -> None:
         raise AssertionError("extraction must not start before the scan is accepted")
 
-    monkeypatch.setattr(artifact_store_module.tarfile, "open", lambda **_kwargs: observed)
+    monkeypatch.setattr(
+        artifact_store_module._BoundedTarFile,
+        "open",
+        staticmethod(lambda **_kwargs: observed),
+    )
     monkeypatch.setattr(artifact_store_module, "_extract_members", extraction_bomb)
 
     with pytest.raises(ValueError, match="artifact archive"):

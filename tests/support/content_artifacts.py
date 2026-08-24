@@ -73,14 +73,25 @@ def write_member_archive(
     members: tuple[ArchiveMember, ...],
     *,
     mode: str = "w",
+    archive_format: int | None = None,
+    global_pax_headers: tuple[tuple[str, str], ...] = (),
 ) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    archive_format = (
-        tarfile.PAX_FORMAT
-        if any(member.pax_headers for member in members)
-        else tarfile.DEFAULT_FORMAT
+    selected_format = (
+        archive_format
+        if archive_format is not None
+        else (
+            tarfile.PAX_FORMAT
+            if global_pax_headers or any(member.pax_headers for member in members)
+            else tarfile.DEFAULT_FORMAT
+        )
     )
-    with tarfile.open(path, mode=mode, format=archive_format) as archive:
+    with tarfile.open(
+        path,
+        mode=mode,
+        format=selected_format,
+        pax_headers=dict(global_pax_headers),
+    ) as archive:
         for member in members:
             info = tarfile.TarInfo(member.name)
             info.type = member.type

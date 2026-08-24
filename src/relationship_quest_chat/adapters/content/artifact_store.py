@@ -10,7 +10,7 @@ import tarfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import BinaryIO
 
 from relationship_quest_chat.ports.content_artifact import MaterializedArtifact
@@ -18,6 +18,7 @@ from relationship_quest_chat.ports.content_artifact import MaterializedArtifact
 _DIGEST_CHUNK_SIZE = 1024 * 1024
 _EXTRACTION_CHUNK_SIZE = 1024 * 1024
 _MAX_RAW_ARCHIVE_SIZE = 256 * 1024 * 1024
+_MAX_DECOMPRESSED_TAR_SIZE = 192 * 1024 * 1024
 _MAX_ARCHIVE_MEMBERS = 10_000
 _MAX_EXTRACTED_FILE_SIZE = 16 * 1024 * 1024
 _MAX_TOTAL_EXTRACTED_SIZE = 128 * 1024 * 1024
@@ -47,6 +48,71 @@ class _ArtifactDependencyUnavailable(OSError):
         super().__init__("artifact dependency is unavailable")
 
 
+class _BoundedTarReader:
+    """Expose at most one bounded decompressed tar address space."""
+
+    def __init__(self, stream: BinaryIO, *, max_bytes: int) -> None:
+        self._stream = stream
+        self._max_bytes = max_bytes
+
+    def read(self, size: int = -1) -> bytes:
+        position = self.tell()
+        remaining = self._max_bytes - position
+        if remaining < 0:
+            raise _ArtifactArchiveInvalid()
+        bounded_size = remaining + 1 if size < 0 or size > remaining + 1 else size
+        data = self._stream.read(bounded_size)
+        if len(data) > remaining:
+            raise _ArtifactArchiveInvalid()
+        return data
+
+    def seek(self, offset: int, whence: int = os.SEEK_SET) -> int:
+        if whence == os.SEEK_SET:
+            target = offset
+        elif whence == os.SEEK_CUR:
+            target = self.tell() + offset
+        else:
+            raise _ArtifactArchiveInvalid()
+        if target < 0 or target > self._max_bytes:
+            raise _ArtifactArchiveInvalid()
+        position = self._stream.seek(offset, whence)
+        if position < 0 or position > self._max_bytes:
+            raise _ArtifactArchiveInvalid()
+        return position
+
+    def tell(self) -> int:
+        position = self._stream.tell()
+        if position < 0 or position > self._max_bytes:
+            raise _ArtifactArchiveInvalid()
+        return position
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._stream, name)
+
+
+class _BoundedTarFile(tarfile.TarFile):
+    """Install the decompressed-byte guard before TarFile parses its first member."""
+
+    def __init__(
+        self,
+        name: str | os.PathLike[str] | None = None,
+        mode: str = "r",
+        fileobj: BinaryIO | None = None,
+        **kwargs: object,
+    ) -> None:
+        if mode == "r":
+            if fileobj is None:
+                raise _ArtifactDependencyUnavailable()
+            fileobj = _BoundedTarReader(
+                fileobj,
+                max_bytes=_MAX_DECOMPRESSED_TAR_SIZE,
+            )
+        super().__init__(name=name, mode=mode, fileobj=fileobj, **kwargs)
+
+
 class FileContentArtifactStore:
     """Materialize archives located strictly below one configured filesystem root."""
 
@@ -72,31 +138,45 @@ class FileContentArtifactStore:
         except BaseException:
             _close_descriptor(descriptor)
             raise
-        with archive_stream:
-            current_sha256 = self._hash_archive(archive_stream)
-            if current_sha256 != expected_sha256:
-                raise _ArtifactDigestMismatch(
-                    expected_sha256=expected_sha256,
-                    current_sha256=current_sha256,
-                )
-
-            with TemporaryDirectory(prefix="rqc-content-artifact-") as temporary:
-                staging_root = Path(temporary).resolve()
-                try:
-                    archive_stream.seek(0)
-                    with tarfile.open(fileobj=archive_stream, mode="r:*") as archive:
+        with archive_stream, TemporaryDirectory(prefix="rqc-content-artifact-") as temporary:
+            staging_root = Path(temporary).resolve()
+            try:
+                with TemporaryFile(
+                    mode="w+b",
+                    prefix=".digest-pinned-",
+                    dir=staging_root,
+                ) as pinned_archive:
+                    current_sha256 = self._hash_archive(
+                        archive_stream,
+                        copy_to=pinned_archive,
+                    )
+                    archive_stream.close()
+                    if current_sha256 != expected_sha256:
+                        raise _ArtifactDigestMismatch(
+                            expected_sha256=expected_sha256,
+                            current_sha256=current_sha256,
+                        )
+                    pinned_archive.seek(0)
+                    with _BoundedTarFile.open(
+                        fileobj=pinned_archive,
+                        mode="r:*",
+                    ) as archive:
                         members = _scan_members(archive)
                         _extract_members(archive, members, staging_root)
-                except _ArtifactArchiveInvalid:
-                    raise
-                except (tarfile.TarError, EOFError) as exc:
-                    raise _ArtifactArchiveInvalid() from exc
-                except OSError as exc:
-                    raise _ArtifactDependencyUnavailable() from exc
-                yield MaterializedArtifact(
-                    data_dir=(staging_root / "data").resolve(),
-                    artifact_sha256=current_sha256,
-                )
+            except (
+                _ArtifactArchiveInvalid,
+                _ArtifactDigestMismatch,
+                _ArtifactDependencyUnavailable,
+            ):
+                raise
+            except (tarfile.TarError, EOFError) as exc:
+                raise _ArtifactArchiveInvalid() from exc
+            except OSError as exc:
+                raise _ArtifactDependencyUnavailable() from exc
+            yield MaterializedArtifact(
+                data_dir=(staging_root / "data").resolve(),
+                artifact_sha256=current_sha256,
+            )
 
     def _open_archive_descriptor(
         self,
@@ -147,17 +227,24 @@ class FileContentArtifactStore:
                 _close_descriptor(parent_descriptor)
 
     @staticmethod
-    def _hash_archive(stream: BinaryIO) -> str:
+    def _hash_archive(stream: BinaryIO, *, copy_to: BinaryIO | None = None) -> str:
         digest = hashlib.sha256()
         total_size = 0
         try:
             stream.seek(0)
+            if copy_to is not None:
+                copy_to.seek(0)
+                copy_to.truncate(0)
             while chunk := stream.read(_DIGEST_CHUNK_SIZE):
                 total_size += len(chunk)
                 if total_size > _MAX_RAW_ARCHIVE_SIZE:
                     raise _ArtifactArchiveInvalid()
                 digest.update(chunk)
+                if copy_to is not None and copy_to.write(chunk) != len(chunk):
+                    raise _ArtifactDependencyUnavailable()
             stream.seek(0)
+            if copy_to is not None:
+                copy_to.seek(0)
         except OSError as exc:
             raise _ArtifactDependencyUnavailable() from exc
         return digest.hexdigest()
