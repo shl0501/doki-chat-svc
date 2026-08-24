@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
+from relationship_quest_chat.operations import canary as canary_module
 from relationship_quest_chat.operations.canary import (
     LOAD_BUDGET,
     PROVIDER_BUDGET,
@@ -45,7 +48,12 @@ class _RequestRecord:
 class _StubState:
     failure: str | None = None
     operations_pending: str | None = None
+    character: str = CHARACTER
+    chapter: str = CHAPTER
+    omit_debug: bool = False
+    duplicate_resends: bool = False
     requests: list[_RequestRecord] = field(default_factory=list)
+    message_posts: dict[str, int] = field(default_factory=dict)
     active: int = 0
     max_active: int = 0
     failed_once: bool = False
@@ -100,16 +108,18 @@ class _StubHandler(BaseHTTPRequestHandler):
             if request.path == "/internal/operations":
                 self._json(200, self._operations())
                 return
-            if request.path == f"/v1/characters/{CHARACTER}":
+            if request.path == f"/v1/characters/{state.character}":
                 self._json(
                     200,
                     {
-                        "characterId": CHARACTER,
-                        "chapters": [{"chapterId": CHAPTER, "number": 1}],
+                        "characterId": state.character,
+                        "chapters": [{"chapterId": state.chapter, "number": 1}],
                     },
                 )
                 return
-            if request.path.startswith(f"/v1/me/characters/{CHARACTER}/chapters/"):
+            if request.path.startswith(
+                f"/v1/me/characters/{state.character}/chapters/{state.chapter}/"
+            ):
                 if state.failure == "session-5xx" and not state.failed_once:
                     state.failed_once = True
                     self._json(503, {"private": "must never be printed"})
@@ -120,6 +130,8 @@ class _StubHandler(BaseHTTPRequestHandler):
                 return
             if request.path.endswith("/messages"):
                 run_id = request.path.split("/")[3]
+                with state.lock:
+                    state.message_posts[run_id] = state.message_posts.get(run_id, 0) + 1
                 self._json(
                     202,
                     {
@@ -139,18 +151,23 @@ class _StubHandler(BaseHTTPRequestHandler):
                 return
             if request.path.startswith("/v1/runs/"):
                 run_id = request.path.split("/")[3]
-                self._json(
-                    200,
-                    {
-                        "runId": run_id,
-                        "turn": {"used": 1},
-                        "debug": {"assessedThroughTurn": 1},
-                        "messages": [
-                            {"role": "user", "text": MESSAGE},
-                            {"role": "character", "text": "private generated response"},
-                        ],
-                    },
+                used = (
+                    2
+                    if state.duplicate_resends
+                    and state.message_posts.get(run_id, 0) > 1
+                    else 1
                 )
+                payload: dict[str, object] = {
+                    "runId": run_id,
+                    "turn": {"used": used},
+                    "messages": [
+                        {"role": "user", "text": MESSAGE},
+                        {"role": "character", "text": "private generated response"},
+                    ],
+                }
+                if not state.omit_debug:
+                    payload["debug"] = {"assessedThroughTurn": 1}
+                self._json(200, payload)
                 return
             self._json(404, {"private": "unknown route body"})
         finally:
@@ -205,9 +222,22 @@ class _StubHandler(BaseHTTPRequestHandler):
 
 @contextmanager
 def _server(
-    *, failure: str | None = None, operations_pending: str | None = None
+    *,
+    failure: str | None = None,
+    operations_pending: str | None = None,
+    character: str = CHARACTER,
+    chapter: str = CHAPTER,
+    omit_debug: bool = False,
+    duplicate_resends: bool = False,
 ) -> Iterator[tuple[str, _StubState]]:
-    state = _StubState(failure=failure, operations_pending=operations_pending)
+    state = _StubState(
+        failure=failure,
+        operations_pending=operations_pending,
+        character=character,
+        chapter=chapter,
+        omit_debug=omit_debug,
+        duplicate_resends=duplicate_resends,
+    )
     server = _StubServer(("127.0.0.1", 0), _StubHandler)
     server.state = state
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -240,6 +270,11 @@ def _load_env(base_url: str) -> dict[str, str]:
     }
 
 
+def _drain_result(calls: int = 2, *, output_blocked: bool = False):
+    result_type = getattr(canary_module, "_WorkerDrainResult", None)
+    return calls if result_type is None else result_type(calls, output_blocked)
+
+
 def test_provider_canary_refuses_without_both_opt_ins_before_http() -> None:
     with _server() as (base_url, state):
         assert chat_provider_canary.main([], environ=_provider_env(base_url)) == (
@@ -256,6 +291,7 @@ def test_provider_canary_refuses_without_both_opt_ins_before_http() -> None:
 class _CountingClient:
     def __init__(self) -> None:
         self.calls = 0
+        self._config = SimpleNamespace(timeout_seconds=60.0, max_retries=0)
 
     def complete_structured(self, _request: object) -> StructuredAuthorCompletion:
         self.calls += 1
@@ -306,7 +342,9 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
             chapter_id=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
-            worker_drain=lambda _environ, max_calls: min(2, max_calls),
+            worker_drain=lambda _environ, max_calls, **_kwargs: _drain_result(
+                min(2, max_calls)
+            ),
         )
 
     assert result.runs == 1
@@ -341,7 +379,7 @@ def test_provider_canary_enforces_request_ceiling_before_next_request() -> None:
             message=MESSAGE,
             environ=_provider_env(base_url),
             budget=budget,
-            worker_drain=lambda _environ, _max_calls: 2,
+            worker_drain=lambda _environ, _max_calls, **_kwargs: _drain_result(),
         )
 
     assert len(state.requests) == 1
@@ -358,6 +396,86 @@ class _ManualClock:
         self.now += seconds
 
 
+def test_provider_call_does_not_start_when_client_timeout_exceeds_remaining_wall_time() -> None:
+    clock = _ManualClock()
+    clock.now = 121.0
+    delegate_client = _CountingClient()
+    factory = BudgetedRoleClientFactory(
+        _CountingFactory(delegate_client),
+        max_calls=4,
+        deadline=180.0,
+        clock=clock.monotonic,
+    )
+
+    with pytest.raises(CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"):
+        factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+
+    assert factory.call_count == 0
+    assert delegate_client.calls == 0
+
+
+def test_provider_call_uses_real_adapter_timeout_configuration() -> None:
+    clock = _ManualClock()
+    clock.now = 119.0
+    delegate_client = _CountingClient()
+    factory = BudgetedRoleClientFactory(
+        _CountingFactory(delegate_client),
+        max_calls=4,
+        deadline=180.0,
+        clock=clock.monotonic,
+    )
+
+    factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+
+    assert factory.call_count == 1
+    assert delegate_client.calls == 1
+
+
+def test_provider_call_refuses_client_with_hidden_retries() -> None:
+    delegate_client = _CountingClient()
+    delegate_client._config.max_retries = 1
+    factory = BudgetedRoleClientFactory(
+        _CountingFactory(delegate_client),
+        max_calls=4,
+        deadline=180.0,
+        clock=_ManualClock().monotonic,
+    )
+
+    with pytest.raises(CanaryError, match="PROVIDER_RETRIES_MUST_BE_DISABLED"):
+        factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+
+    assert factory.call_count == 0
+    assert delegate_client.calls == 0
+
+
+def test_provider_worker_drain_receives_and_cannot_outlive_absolute_deadline() -> None:
+    clock = _ManualClock()
+    seen: dict[str, object] = {}
+
+    def drain(_environ, _max_calls, **kwargs):
+        seen.update(kwargs)
+        clock.now = 181.0
+        return _drain_result()
+
+    with _server() as (base_url, _state), pytest.raises(
+        CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"
+    ):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_id=CHARACTER,
+            chapter_id=CHAPTER,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=drain,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+
+    assert seen["deadline"] == 180.0
+    assert seen["clock"] == clock.monotonic
+
+
 def test_provider_canary_enforces_180_second_wall_deadline() -> None:
     clock = _ManualClock()
     budget = CanaryBudget(max_requests=512, max_provider_calls=4, max_seconds=180, concurrency=1)
@@ -372,12 +490,128 @@ def test_provider_canary_enforces_180_second_wall_deadline() -> None:
             message=MESSAGE,
             environ=_provider_env(base_url),
             budget=budget,
-            worker_drain=lambda _environ, _max_calls: 2,
+            worker_drain=lambda _environ, _max_calls, **_kwargs: _drain_result(),
             clock=clock.monotonic,
             sleep=clock.sleep,
         )
 
     assert clock.now == 180
+
+
+def test_provider_worker_logs_are_suppressed_and_logger_state_is_restored(
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    generation_logger = logging.getLogger("relationship_quest_chat.chat_generation_worker")
+    assessment_logger = logging.getLogger("relationship_quest_chat.assessment_worker")
+    prior = (
+        generation_logger.level,
+        generation_logger.disabled,
+        assessment_logger.level,
+        assessment_logger.disabled,
+    )
+    caplog.set_level(logging.ERROR)
+
+    def leaking_drain(_environ, _max_calls, **_kwargs):
+        generation_logger.error("run_private_123 raw-provider-exception")
+        assessment_logger.error("job_private_456 raw-assessment-exception")
+        return _drain_result()
+
+    with _server() as (base_url, _state):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_id=CHARACTER,
+            chapter_id=CHAPTER,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=leaking_drain,
+        )
+
+    generation_logger.error("restored-worker-logger")
+    captured = capsys.readouterr()
+    combined = caplog.text + captured.out + captured.err
+    assert "run_private_123" not in combined
+    assert "job_private_456" not in combined
+    assert "raw-provider-exception" not in combined
+    assert "raw-assessment-exception" not in combined
+    assert "restored-worker-logger" in combined
+    assert (
+        generation_logger.level,
+        generation_logger.disabled,
+        assessment_logger.level,
+        assessment_logger.disabled,
+    ) == prior
+
+
+def test_provider_threads_selected_character_into_worker_durability_checks() -> None:
+    selected_character = "review-character"
+    selected_chapter = "REVIEW_FIRST_CHAPTER"
+    seen: dict[str, object] = {}
+
+    def drain(_environ, _max_calls, **kwargs):
+        seen.update(kwargs)
+        return _drain_result()
+
+    with _server(character=selected_character, chapter=selected_chapter) as (base_url, _state):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_id=selected_character,
+            chapter_id=selected_chapter,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=drain,
+        )
+
+    assert seen["character_id"] == selected_character
+    assert seen["user_id"] == "provider-canary-user-1"
+
+
+def test_provider_fails_when_original_generated_output_was_safety_blocked() -> None:
+    with _server() as (base_url, _state), pytest.raises(
+        CanaryError, match="SAFETY_OUTCOME_INVALID"
+    ):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_id=CHARACTER,
+            chapter_id=CHAPTER,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=lambda _environ, _max_calls, **_kwargs: _drain_result(
+                output_blocked=True
+            ),
+        )
+
+
+def test_recording_safety_policy_retains_original_output_block() -> None:
+    from relationship_quest_chat.application.safety import (
+        POLICY_REVISION,
+        SafetyAction,
+        SafetyDecision,
+    )
+
+    class Decisions:
+        def __init__(self) -> None:
+            self.outputs = [SafetyAction.BLOCK, SafetyAction.ALLOW]
+
+        def evaluate_input(self, _text: str) -> SafetyDecision:
+            return SafetyDecision(SafetyAction.ALLOW, None, POLICY_REVISION)
+
+        def evaluate_output(self, _text: str) -> SafetyDecision:
+            action = self.outputs.pop(0)
+            return SafetyDecision(
+                action,
+                "blocked" if action is SafetyAction.BLOCK else None,
+                POLICY_REVISION,
+            )
+
+    policy = canary_module._RecordingSafetyPolicy(Decisions())
+
+    assert policy.evaluate_output("first").action is SafetyAction.BLOCK
+    assert policy.evaluate_output("fallback").action is SafetyAction.ALLOW
+    assert policy.output_blocked is True
 
 
 def test_provider_main_prints_only_redacted_result(monkeypatch, capsys) -> None:
@@ -436,6 +670,60 @@ def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
     assert len(messages) == 25
     assert len(set(message_ids)) == 20
     assert all("ttsClientId" not in item.body for item in messages)
+    last_snapshot = max(
+        index
+        for index, item in enumerate(state.requests)
+        if item.path == "/internal/operations"
+    )
+    durable_run_reads = [
+        index
+        for index, item in enumerate(state.requests)
+        if item.method == "GET"
+        and item.path.startswith("/v1/runs/")
+        and not item.path.endswith("/events")
+    ]
+    assert len(durable_run_reads) == 20
+    assert min(durable_run_reads) > last_snapshot
+
+
+def test_load_smoke_fails_closed_when_post_drain_assessment_proof_is_missing() -> None:
+    with _server(omit_debug=True) as (base_url, _state), pytest.raises(
+        CanaryError, match="ASSESSMENT_PROJECTION_INVALID"
+    ):
+        run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
+
+
+def test_load_smoke_rechecks_one_durable_turn_after_idempotent_resends() -> None:
+    with _server(duplicate_resends=True) as (base_url, _state), pytest.raises(
+        CanaryError, match="DURABLE_TURN_INVALID"
+    ):
+        run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
+
+
+def test_repeated_load_smokes_use_fresh_unreported_identities_with_twenty_five_posts() -> None:
+    with _server() as (base_url, state):
+        first = run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
+        midpoint = len(state.requests)
+        second = run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
+
+    request_groups = (state.requests[:midpoint], state.requests[midpoint:])
+    identities: list[tuple[set[str], set[str], set[str]]] = []
+    for result, requests in zip((first, second), request_groups, strict=True):
+        sessions = [item for item in requests if "/session" in item.path]
+        messages = [item for item in requests if item.path.endswith("/messages")]
+        session_keys = {item.headers["idempotency-key"] for item in sessions}
+        message_ids = {str(item.body["clientMessageId"]) for item in messages}
+        user_ids = {item.headers["x-user-id"] for item in sessions}
+        assert (result.runs, result.turns, result.accepted_messages) == (20, 20, 20)
+        assert len(sessions) == len(session_keys) == len(user_ids) == 20
+        assert len(messages) == 25
+        assert len(message_ids) == 20
+        serialized = json.dumps(result.as_dict(), sort_keys=True)
+        assert all(value not in serialized for value in session_keys | message_ids | user_ids)
+        identities.append((session_keys, message_ids, user_ids))
+
+    for first_values, second_values in zip(identities[0], identities[1], strict=True):
+        assert first_values.isdisjoint(second_values)
 
 
 @pytest.mark.parametrize("failure", ["session-5xx", "terminal-failed"])

@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import json
+import logging
+import secrets
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SafetyAction,
+    SafetyDecision,
+    SafetyPolicy,
+)
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.ports.author import (
     RoleClientFactory,
@@ -116,12 +125,22 @@ class _CallCounter:
             raise ValueError("max_calls must not be negative")
         self._max_calls = max_calls
         self._calls = 0
+        self._deadline_exceeded = False
         self._lock = threading.Lock()
 
     @property
     def calls(self) -> int:
         with self._lock:
             return self._calls
+
+    @property
+    def deadline_exceeded(self) -> bool:
+        with self._lock:
+            return self._deadline_exceeded
+
+    def reject_deadline(self) -> None:
+        with self._lock:
+            self._deadline_exceeded = True
 
     def claim(self) -> None:
         with self._lock:
@@ -131,14 +150,44 @@ class _CallCounter:
 
 
 class _BudgetedRoleClient:
-    def __init__(self, delegate: StructuredAuthorClient, counter: _CallCounter) -> None:
+    def __init__(
+        self,
+        delegate: StructuredAuthorClient,
+        counter: _CallCounter,
+        *,
+        deadline: float | None,
+        clock: Callable[[], float],
+    ) -> None:
         self._delegate = delegate
         self._counter = counter
+        self._deadline = deadline
+        self._clock = clock
+
+    def _claim(self) -> None:
+        if self._deadline is not None:
+            config = getattr(
+                self._delegate,
+                "config",
+                getattr(self._delegate, "_config", None),
+            )
+            timeout = getattr(config, "timeout_seconds", None)
+            if getattr(config, "max_retries", None) != 0:
+                raise CanaryError("PROVIDER_RETRIES_MUST_BE_DISABLED")
+            remaining = self._deadline - self._clock()
+            if (
+                not isinstance(timeout, (int, float))
+                or isinstance(timeout, bool)
+                or timeout <= 0
+                or remaining <= timeout
+            ):
+                self._counter.reject_deadline()
+                raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
+        self._counter.claim()
 
     def complete_structured(
         self, request: StructuredAuthorRequest
     ) -> StructuredAuthorCompletion:
-        self._counter.claim()
+        self._claim()
         return self._delegate.complete_structured(request)
 
     def complete_structured_stream(
@@ -146,7 +195,7 @@ class _BudgetedRoleClient:
         request: StructuredAuthorRequest,
         on_text_delta: Callable[[str], None],
     ) -> StructuredAuthorCompletion:
-        self._counter.claim()
+        self._claim()
         stream = getattr(self._delegate, "complete_structured_stream", None)
         if callable(stream):
             return stream(request, on_text_delta)
@@ -156,20 +205,48 @@ class _BudgetedRoleClient:
 class BudgetedRoleClientFactory:
     """Wrap every role with one atomic call counter shared for this canary."""
 
-    def __init__(self, delegate: RoleClientFactory, *, max_calls: int) -> None:
+    def __init__(
+        self,
+        delegate: RoleClientFactory,
+        *,
+        max_calls: int,
+        deadline: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._delegate = delegate
         self._counter = _CallCounter(max_calls)
+        self._deadline = deadline
+        self._clock = clock
 
     @property
     def call_count(self) -> int:
         return self._counter.calls
 
+    @property
+    def deadline_exceeded(self) -> bool:
+        return self._counter.deadline_exceeded
+
     def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
         clients = self._delegate.clients_for(bundle)
         return RoleClients(
-            dialogue=_BudgetedRoleClient(clients.dialogue, self._counter),
-            assessor=_BudgetedRoleClient(clients.assessor, self._counter),
-            final=_BudgetedRoleClient(clients.final, self._counter),
+            dialogue=_BudgetedRoleClient(
+                clients.dialogue,
+                self._counter,
+                deadline=self._deadline,
+                clock=self._clock,
+            ),
+            assessor=_BudgetedRoleClient(
+                clients.assessor,
+                self._counter,
+                deadline=self._deadline,
+                clock=self._clock,
+            ),
+            final=_BudgetedRoleClient(
+                clients.final,
+                self._counter,
+                deadline=self._deadline,
+                clock=self._clock,
+            ),
         )
 
 
@@ -183,6 +260,48 @@ class _QueueState:
 class _OperationsState:
     generation: _QueueState
     assessment: _QueueState
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkerDrainResult:
+    provider_calls: int
+    output_blocked: bool
+
+
+class _RecordingSafetyPolicy:
+    def __init__(self, delegate: SafetyPolicy) -> None:
+        self._delegate = delegate
+        self.output_blocked = False
+
+    def evaluate_input(self, text: str) -> SafetyDecision:
+        return self._delegate.evaluate_input(text)
+
+    def evaluate_output(self, text: str) -> SafetyDecision:
+        decision = self._delegate.evaluate_output(text)
+        if decision.action is SafetyAction.BLOCK:
+            self.output_blocked = True
+        return decision
+
+
+@contextmanager
+def _suppress_worker_failure_logs() -> Iterator[None]:
+    loggers = [
+        logging.getLogger("relationship_quest_chat.chat_generation_worker"),
+        logging.getLogger("relationship_quest_chat.assessment_worker"),
+    ]
+    states = [(logger, logger.disabled) for logger in loggers]
+    try:
+        for logger, _ in states:
+            logger.disabled = True
+        yield
+    finally:
+        for logger, disabled in states:
+            logger.disabled = disabled
+
+
+def _ensure_before_deadline(*, deadline: float, clock: Callable[[], float]) -> None:
+    if clock() >= deadline:
+        raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
 
 
 class _BoundedHttpClient:
@@ -406,7 +525,7 @@ def _validate_run(body: Mapping[str, Any]) -> None:
     if not isinstance(turn, dict) or turn.get("used") != 1:
         raise CanaryError("DURABLE_TURN_INVALID")
     debug = body.get("debug")
-    if isinstance(debug, dict) and debug.get("assessedThroughTurn") != 1:
+    if not isinstance(debug, dict) or debug.get("assessedThroughTurn") != 1:
         raise CanaryError("ASSESSMENT_PROJECTION_INVALID")
 
 
@@ -419,7 +538,7 @@ def run_provider_canary(
     message: str,
     environ: Mapping[str, str],
     budget: CanaryBudget = PROVIDER_BUDGET,
-    worker_drain: Callable[[Mapping[str, str], int], int] | None = None,
+    worker_drain: Callable[..., _WorkerDrainResult] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> CanaryResult:
@@ -469,14 +588,27 @@ def run_provider_canary(
     if not isinstance(accepted.get("generationJobId"), str):
         raise CanaryError("MESSAGE_RESPONSE_INVALID")
     drain = worker_drain or _drain_provider_workers
-    provider_calls = drain(environ, budget.max_provider_calls)
+    _ensure_before_deadline(deadline=client.deadline, clock=clock)
+    with _suppress_worker_failure_logs():
+        drain_result = drain(
+            environ,
+            budget.max_provider_calls,
+            deadline=client.deadline,
+            clock=clock,
+            user_id=user_id,
+            character_id=character_id,
+        )
+    _ensure_before_deadline(deadline=client.deadline, clock=clock)
+    if drain_result.output_blocked:
+        raise CanaryError("SAFETY_OUTCOME_INVALID")
+    provider_calls = drain_result.provider_calls
     if not 0 <= provider_calls <= budget.max_provider_calls:
         raise CanaryError("PROVIDER_CALL_COUNT_INVALID")
     terminal = client.terminal_event(
         f"/v1/runs/{quote(run_id, safe='')}/events",
         user_id=user_id,
     )
-    current, generation_drain = _wait_for_queue(
+    _, generation_drain = _wait_for_queue(
         client,
         queue_name="generation",
         baseline=baseline,
@@ -485,7 +617,6 @@ def run_provider_canary(
         clock=clock,
         sleep=sleep,
     )
-    del current
     _, assessment_drain = _wait_for_queue(
         client,
         queue_name="assessment",
@@ -524,10 +655,12 @@ class _ScenarioResult:
     generation_job_id: str
 
 
-def _load_scenario(client: _BoundedHttpClient, index: int) -> _ScenarioResult:
-    user_id = f"load-canary-user-{index:02d}"
-    session_key = f"load-canary-session-{index:02d}"
-    message_id = f"load-canary-message-{index:02d}"
+def _load_scenario(
+    client: _BoundedHttpClient, index: int, nonce: str
+) -> _ScenarioResult:
+    user_id = f"load-canary-{nonce}-user-{index:02d}"
+    session_key = f"load-canary-{nonce}-session-{index:02d}"
+    message_id = f"load-canary-{nonce}-message-{index:02d}"
     opened = client.json(
         "POST",
         "/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session",
@@ -553,8 +686,6 @@ def _load_scenario(client: _BoundedHttpClient, index: int) -> _ScenarioResult:
     )
     if terminal != "output_ready":
         raise CanaryError("TERMINAL_GENERATION_FAILED")
-    run = client.json("GET", f"/v1/runs/{quote(run_id, safe='')}", user_id=user_id)
-    _validate_run(run)
     return _ScenarioResult(run_id, user_id, message_id, job_id)
 
 
@@ -590,6 +721,7 @@ def run_load_smoke(
     ):
         raise CanaryError("LOAD_BUDGET_INVALID")
     started = clock()
+    nonce = secrets.token_hex(8)
     stop = threading.Event()
     client = _BoundedHttpClient(
         base_url,
@@ -603,7 +735,7 @@ def run_load_smoke(
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="chat-load-smoke") as pool:
         for batch_start in range(1, 21, 4):
             futures = [
-                pool.submit(_load_scenario, client, index)
+                pool.submit(_load_scenario, client, index, nonce)
                 for index in range(batch_start, batch_start + 4)
             ]
             done, pending = wait(futures, return_when=FIRST_EXCEPTION)
@@ -637,6 +769,13 @@ def run_load_smoke(
         clock=clock,
         sleep=sleep,
     )
+    for scenario in results:
+        run = client.json(
+            "GET",
+            f"/v1/runs/{quote(scenario.run_id, safe='')}",
+            user_id=scenario.user_id,
+        )
+        _validate_run(run)
     return CanaryResult(
         mode="load",
         runs=len(results),
@@ -652,7 +791,15 @@ def run_load_smoke(
     )
 
 
-def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
+def _drain_provider_workers(
+    environ: Mapping[str, str],
+    max_calls: int,
+    *,
+    deadline: float,
+    clock: Callable[[], float],
+    user_id: str,
+    character_id: str,
+) -> _WorkerDrainResult:
     """Construct both real workers in-process with retries disabled and one-slot batches."""
 
     from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
@@ -664,7 +811,6 @@ def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
         PostgresChapterRunRepository,
     )
     from relationship_quest_chat.application.pipeline import PipelineFactory
-    from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY, SafetyAction
     from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
     from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
     from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
@@ -681,15 +827,19 @@ def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
         source = PostgresContentSource(engine)
         repository = PostgresChapterRunRepository(engine, content_source=source)
         role_clients = BudgetedRoleClientFactory(
-            EnvRoleClientFactory(source), max_calls=max_calls
+            EnvRoleClientFactory(source),
+            max_calls=max_calls,
+            deadline=deadline,
+            clock=clock,
         )
         pipeline = PipelineFactory(role_clients, content_source=source)
         before_runs = repository.list_runs(
-            user_id="provider-canary-user-1", character_id="wang-dagyeong"
+            user_id=user_id, character_id=character_id
         )
         if len(before_runs) != 1 or not before_runs[0].content_revisions:
             raise CanaryError("DURABLE_RUN_INVALID")
         initial_pins = dict(before_runs[0].content_revisions)
+        recording_safety = _RecordingSafetyPolicy(DEFAULT_SAFETY_POLICY)
         generation = GenerationWorker(
             repository,
             text=PipelineTextGenerator(repository, pipeline, source),
@@ -701,9 +851,16 @@ def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
             backoff_base_seconds=0.0,
             poll_seconds=settings.worker_poll_seconds,
             text_only_beta=True,
+            safety_policy=recording_safety,
         )
+        _ensure_before_deadline(deadline=deadline, clock=clock)
         if generation.run_once() != 1:
             raise CanaryError("GENERATION_BATCH_INVALID")
+        if role_clients.deadline_exceeded:
+            raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
+        _ensure_before_deadline(deadline=deadline, clock=clock)
+        if recording_safety.output_blocked:
+            raise CanaryError("SAFETY_OUTCOME_INVALID")
         assessment = AssessmentWorker(
             repository=repository,
             pipeline_factory=pipeline,
@@ -716,10 +873,14 @@ def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
                 backoff_base_seconds=0.0,
             ),
         )
+        _ensure_before_deadline(deadline=deadline, clock=clock)
         if assessment.run_once() != 1:
             raise CanaryError("ASSESSMENT_BATCH_INVALID")
+        if role_clients.deadline_exceeded:
+            raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
+        _ensure_before_deadline(deadline=deadline, clock=clock)
         runs = repository.list_runs(
-            user_id="provider-canary-user-1", character_id="wang-dagyeong"
+            user_id=user_id, character_id=character_id
         )
         if len(runs) != 1:
             raise CanaryError("DURABLE_RUN_INVALID")
@@ -730,10 +891,10 @@ def _drain_provider_workers(environ: Mapping[str, str], max_calls: int) -> int:
             or dict(persisted.content_revisions) != initial_pins
         ):
             raise CanaryError("DURABLE_RUN_INVALID")
-        dialogue = persisted.snapshot.dialogue_turns[0].character_dialogue
-        if DEFAULT_SAFETY_POLICY.evaluate_output(dialogue).action is SafetyAction.BLOCK:
-            raise CanaryError("SAFETY_OUTCOME_INVALID")
-        return role_clients.call_count
+        return _WorkerDrainResult(
+            provider_calls=role_clients.call_count,
+            output_blocked=recording_safety.output_blocked,
+        )
     finally:
         engine.dispose()
 
