@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hmac
-import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 
@@ -17,13 +17,49 @@ from relationship_quest_chat.application.admin.errors import (
 from relationship_quest_chat.domain.admin_control_plane import ActorContext, PrincipalStatus
 from relationship_quest_chat.ports.admin_control_plane import AdminRepository
 
-_ACTOR_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_MAX_ACTOR_ID_LENGTH = 128
 _MAX_CONTEXT_HEADER_LENGTH = 200
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_FORBIDDEN_UNICODE_CATEGORIES = frozenset({"Cc", "Cf"})
 
 
 def _authentication_failed() -> AdminAuthenticationFailed:
     return AdminAuthenticationFailed(code="ADMIN_AUTHENTICATION_FAILED")
+
+
+def _single_header(
+    request: Request,
+    name: str,
+    *,
+    required: bool,
+    authentication: bool,
+) -> str | None:
+    name_bytes = name.lower().encode("ascii")
+    values = [value for key, value in request.scope["headers"] if key.lower() == name_bytes]
+    if len(values) != 1:
+        if not values and not required:
+            return None
+        if authentication:
+            raise _authentication_failed()
+        raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
+    try:
+        value = values[0].decode("utf-8")
+    except UnicodeDecodeError:
+        if authentication:
+            raise _authentication_failed() from None
+        raise AdminInputInvalid(code="ADMIN_INPUT_INVALID") from None
+    if any(unicodedata.category(character) in _FORBIDDEN_UNICODE_CATEGORIES for character in value):
+        if authentication:
+            raise _authentication_failed()
+        raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
+    return value
+
+
+def _bounded_actor_id(value: str | None) -> str:
+    actor_id = value.strip() if value is not None else ""
+    if not 1 <= len(actor_id) <= _MAX_ACTOR_ID_LENGTH:
+        raise _authentication_failed()
+    return actor_id
 
 
 def _bounded_context_header(value: str | None, *, required: bool) -> str | None:
@@ -32,9 +68,7 @@ def _bounded_context_header(value: str | None, *, required: bool) -> str | None:
             raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
         return None
     trimmed = value.strip()
-    if not 1 <= len(trimmed) <= _MAX_CONTEXT_HEADER_LENGTH or any(
-        ord(character) < 32 or ord(character) == 127 for character in trimmed
-    ):
+    if not 1 <= len(trimmed) <= _MAX_CONTEXT_HEADER_LENGTH:
         raise AdminInputInvalid(code="ADMIN_INPUT_INVALID")
     return trimmed
 
@@ -47,24 +81,42 @@ class AdminRequestAuthenticator:
     auth_token: str
 
     def __call__(self, request: Request) -> ActorContext:
-        supplied_token = request.headers.get("X-RQC-Admin-Token")
+        supplied_token = _single_header(
+            request,
+            "X-RQC-Admin-Token",
+            required=True,
+            authentication=True,
+        )
         supplied_bytes = supplied_token.encode("utf-8") if supplied_token is not None else b""
         if not hmac.compare_digest(supplied_bytes, self.auth_token.encode("utf-8")):
             raise _authentication_failed()
 
-        raw_actor_id = request.headers.get("X-Actor-Id")
-        actor_id = raw_actor_id.strip() if raw_actor_id is not None else ""
-        if _ACTOR_ID.fullmatch(actor_id) is None:
-            raise _authentication_failed()
+        raw_actor_id = _single_header(
+            request,
+            "X-Actor-Id",
+            required=True,
+            authentication=True,
+        )
+        actor_id = _bounded_actor_id(raw_actor_id)
 
         request_id = _bounded_context_header(
-            request.headers.get("X-Request-Id"),
+            _single_header(
+                request,
+                "X-Request-Id",
+                required=False,
+                authentication=False,
+            ),
             required=False,
         )
         if request_id is None:
             request_id = f"request_{uuid.uuid4().hex}"
         idempotency_key = _bounded_context_header(
-            request.headers.get("Idempotency-Key"),
+            _single_header(
+                request,
+                "Idempotency-Key",
+                required=request.method not in _READ_METHODS,
+                authentication=False,
+            ),
             required=request.method not in _READ_METHODS,
         )
 

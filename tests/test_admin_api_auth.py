@@ -28,6 +28,12 @@ AUTH_FAILURE = {
         "message": "admin authentication failed",
     }
 }
+INPUT_FAILURE = {"error": {"code": "ADMIN_INPUT_INVALID", "message": "admin input invalid"}}
+VALID_CREATE_BODY = {
+    "artifactUri": "artifact://packs/candidate.zip",
+    "artifactSha256": "a" * 64,
+    "questRevision": "quest-v1",
+}
 
 
 @dataclass
@@ -83,11 +89,12 @@ def _client(
     repository: FakeAdminRepository | None = None,
     *,
     queries: RecordingQueries | None = None,
+    auth_token: str = TOKEN,
 ) -> TestClient:
     return TestClient(
         create_admin_app(
             _application(queries),
-            TOKEN,
+            auth_token,
             actor_repository=repository or _repository(),
         )
     )
@@ -119,6 +126,169 @@ def test_inactive_principal_uses_the_same_authentication_failure() -> None:
 
     assert response.status_code == 401
     assert response.json() == AUTH_FAILURE
+
+
+@pytest.mark.parametrize(
+    ("header", "values", "method", "expected_status", "expected_body"),
+    [
+        (
+            "X-RQC-Admin-Token",
+            values,
+            "GET",
+            401,
+            AUTH_FAILURE,
+        )
+        for values in ((TOKEN, "wrong"), ("wrong", TOKEN), (TOKEN, TOKEN))
+    ]
+    + [
+        (
+            "X-Actor-Id",
+            values,
+            "GET",
+            401,
+            AUTH_FAILURE,
+        )
+        for values in (
+            ("author-a", "unknown"),
+            ("unknown", "author-a"),
+            ("author-a", "author-a"),
+        )
+    ]
+    + [
+        (
+            "X-Request-Id",
+            values,
+            "GET",
+            422,
+            INPUT_FAILURE,
+        )
+        for values in (
+            ("request-a", "request-b"),
+            ("request-b", "request-a"),
+            ("request-a", "request-a"),
+        )
+    ]
+    + [
+        (
+            "Idempotency-Key",
+            values,
+            "POST",
+            422,
+            INPUT_FAILURE,
+        )
+        for values in (
+            ("idem-a", "idem-b"),
+            ("idem-b", "idem-a"),
+            ("idem-a", "idem-a"),
+        )
+    ],
+)
+def test_security_context_headers_require_exactly_one_raw_asgi_value(
+    header: str,
+    values: tuple[str, str],
+    method: str,
+    expected_status: int,
+    expected_body: dict[str, object],
+) -> None:
+    repository = _repository()
+    headers = [
+        ("X-RQC-Admin-Token", TOKEN),
+        ("X-Actor-Id", "author-a"),
+    ]
+    headers = [(name, value) for name, value in headers if name != header]
+    headers.extend((header, value) for value in values)
+
+    client = _client(repository)
+    if method == "GET":
+        response = client.get("/admin/v1/drafts", headers=headers)
+    else:
+        response = client.post(
+            "/admin/v1/drafts",
+            headers=headers,
+            json=VALID_CREATE_BODY,
+        )
+
+    assert response.status_code == expected_status
+    assert response.json() == expected_body
+    assert repository.begin_count == 0
+
+
+@pytest.mark.parametrize(
+    ("header", "category", "malformed", "method", "expected_status", "expected_body"),
+    [
+        (header, category, malformed, method, expected_status, expected_body)
+        for header, method, expected_status, expected_body in (
+            ("X-RQC-Admin-Token", "GET", 401, AUTH_FAILURE),
+            ("X-Actor-Id", "GET", 401, AUTH_FAILURE),
+            ("X-Request-Id", "GET", 422, INPUT_FAILURE),
+            ("Idempotency-Key", "POST", 422, INPUT_FAILURE),
+        )
+        for category, malformed in (
+            ("C0/Cc", "\x1f"),
+            ("C1/Cc", "\u0085"),
+            ("zero-width/Cf", "\u200b"),
+            ("bidi/Cf", "\u202e"),
+        )
+    ],
+)
+def test_unicode_control_and_format_headers_are_rejected_before_context(
+    header: str,
+    category: str,
+    malformed: str,
+    method: str,
+    expected_status: int,
+    expected_body: dict[str, object],
+) -> None:
+    del category
+    actor_id = malformed if header == "X-Actor-Id" else "author-a"
+    repository = _repository(actor_id=actor_id)
+    auth_token = malformed if header == "X-RQC-Admin-Token" else TOKEN
+    headers: list[tuple[bytes, bytes]] = [
+        (b"X-RQC-Admin-Token", auth_token.encode("utf-8")),
+        (b"X-Actor-Id", actor_id.encode("utf-8")),
+    ]
+    if header not in {"X-RQC-Admin-Token", "X-Actor-Id"}:
+        headers.append((header.encode("ascii"), malformed.encode("utf-8")))
+
+    client = _client(repository, auth_token=auth_token)
+    if method == "GET":
+        response = client.get("/admin/v1/drafts", headers=headers)
+    else:
+        response = client.post(
+            "/admin/v1/drafts",
+            headers=headers,
+            json=VALID_CREATE_BODY,
+        )
+
+    assert response.status_code == expected_status
+    assert response.json() == expected_body
+    assert malformed not in response.text
+    assert repository.begin_count == 0
+
+
+def test_normal_unicode_letters_are_preserved_in_authentication_context() -> None:
+    token = "비밀-token"
+    actor_id = "관리자-a"
+    request_id = "요청-42"
+    repository = _repository(actor_id=actor_id)
+    queries = RecordingQueries()
+
+    response = _client(repository, queries=queries, auth_token=token).get(
+        "/admin/v1/drafts",
+        headers=[
+            (b"X-RQC-Admin-Token", token.encode("utf-8")),
+            (b"X-Actor-Id", actor_id.encode("utf-8")),
+            (b"X-Request-Id", request_id.encode("utf-8")),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert queries.actor == ActorContext(
+        actor_id=actor_id,
+        roles=frozenset({AdminRole.AUTHOR}),
+        request_id=request_id,
+        idempotency_key=None,
+    )
 
 
 def test_active_principal_roles_and_trimmed_request_id_come_from_backend() -> None:
