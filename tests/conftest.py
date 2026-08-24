@@ -31,7 +31,11 @@ def _require_disposable_postgres_identity(
     database: str,
     environ: Mapping[str, str],
 ) -> str:
-    import sqlalchemy as sa
+    from relationship_quest_chat.admin.postgres_database import (
+        PostgresAdminError,
+        PostgresEndpoint,
+        require_same_server,
+    )
 
     expected = environ.get(_GATE_DATABASE_VARIABLE)
     if (
@@ -44,19 +48,35 @@ def _require_disposable_postgres_identity(
             "gate-created rqc_test_* database"
         )
 
+    try:
+        runtime = PostgresEndpoint.parse(environ.get("RQC_DATABASE_URL", ""))
+    except PostgresAdminError as exc:
+        raise PostgresTestConfigurationError(
+            "refusing destructive PostgreSQL tests: RQC_DATABASE_URL must be a valid "
+            "PostgreSQL database URL"
+        ) from exc
+
     for variable in _CHILD_DATABASE_URL_VARIABLES:
         raw_url = environ.get(variable)
         try:
-            target_database = sa.engine.make_url(raw_url).database if raw_url else None
-        except sa.exc.ArgumentError as exc:
+            endpoint = PostgresEndpoint.parse(raw_url or "")
+        except PostgresAdminError as exc:
             raise PostgresTestConfigurationError(
-                f"refusing destructive PostgreSQL tests: {variable} is not a valid database URL"
+                f"refusing destructive PostgreSQL tests: {variable} must be a valid "
+                "PostgreSQL database URL"
             ) from exc
-        if target_database != database:
+        if endpoint.database != database:
             raise PostgresTestConfigurationError(
                 f"refusing destructive PostgreSQL tests: {variable} does not target the "
                 "verified gate database"
             )
+        try:
+            require_same_server(runtime, endpoint)
+        except PostgresAdminError as exc:
+            raise PostgresTestConfigurationError(
+                f"refusing destructive PostgreSQL tests: {variable} does not target the "
+                "verified runtime PostgreSQL server"
+            ) from exc
     return database
 
 

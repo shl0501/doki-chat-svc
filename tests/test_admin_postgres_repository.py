@@ -5,13 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Lock
 
 import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
     PostgresAdminRepository,
+    PostgresAdminTransaction,
 )
 from relationship_quest_chat.application.admin.drafts import (
     CreateDraft,
@@ -246,6 +247,49 @@ class GatedRepository:
         with self._repository.begin() as tx:
             self._gate.wait()
             yield tx
+
+
+class _OwnerLockBoundaryGate:
+    """Releases workers only after both reach the first shared-owner lock."""
+
+    def __init__(self) -> None:
+        self._barrier = Barrier(2)
+        self._counter_lock = Lock()
+        self._arrivals = 0
+
+    @property
+    def arrivals(self) -> int:
+        with self._counter_lock:
+            return self._arrivals
+
+    def wait(self) -> None:
+        with self._counter_lock:
+            self._arrivals += 1
+        self._barrier.wait(timeout=5)
+
+
+class _OwnerLockBoundaryTransaction(PostgresAdminTransaction):
+    def __init__(self, connection: sa.Connection, gate: _OwnerLockBoundaryGate) -> None:
+        super().__init__(connection)
+        self._gate = gate
+        self._crossed_boundary = False
+
+    def _lock_active_owner_set(self) -> int:
+        if not self._crossed_boundary:
+            self._crossed_boundary = True
+            self._gate.wait()
+        return super()._lock_active_owner_set()
+
+
+class _OwnerLockBoundaryRepository(PostgresAdminRepository):
+    def __init__(self, engine: sa.Engine, gate: _OwnerLockBoundaryGate) -> None:
+        super().__init__(engine)
+        self._gate = gate
+
+    @contextmanager
+    def begin(self) -> Iterator[AdminTransaction]:
+        with self._engine.begin() as connection:
+            yield _OwnerLockBoundaryTransaction(connection, self._gate)
 
 
 def concurrent_results(*calls: Callable[[], object]) -> tuple[object, ...]:
@@ -800,13 +844,15 @@ def test_concurrent_removal_of_the_only_two_owners_has_one_bounded_conflict(
     left_action: str,
     right_action: str,
 ) -> None:
-    repository = PostgresAdminRepository(pg_admin_clean)
+    seed_repository = PostgresAdminRepository(pg_admin_clean)
     seed_principals(
-        repository,
+        seed_repository,
         (principal("owner-left"), frozenset({AdminRole.OWNER})),
         (principal("owner-right"), frozenset({AdminRole.OWNER})),
     )
-    service = RbacService(GatedRepository(repository, TransactionStartGate()), clock=lambda: LATER)
+    lock_gate = _OwnerLockBoundaryGate()
+    repository = _OwnerLockBoundaryRepository(pg_admin_clean, lock_gate)
+    service = RbacService(repository, clock=lambda: LATER)
 
     def remove(action: str, target: str, key: str) -> object:
         admin_actor = actor("owner-left", AdminRole.OWNER, key=key)
@@ -833,6 +879,7 @@ def test_concurrent_removal_of_the_only_two_owners_has_one_bounded_conflict(
         lambda: remove(right_action, "owner-right", "remove-right"),
     )
 
+    assert lock_gate.arrivals == 2, results
     assert (
         sum(isinstance(result, (RoleChangeResult, PrincipalStatusResult)) for result in results)
         == 1

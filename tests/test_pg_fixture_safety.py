@@ -122,6 +122,72 @@ def test_guard_refuses_gate_or_child_dsn_identity_mismatch(
         pg_fixtures.verify_disposable_postgres_database(engine, environment)
 
 
+@pytest.mark.parametrize(
+    ("variable", "target"),
+    (
+        (
+            "RQC_MIGRATION_DATABASE_URL",
+            "postgresql+psycopg://migration:never-show-host@other:5432/rqc_test_actual",
+        ),
+        (
+            "RQC_CONTENT_DATABASE_URL",
+            "postgresql+psycopg://content:never-show-host@other:5432/rqc_test_actual",
+        ),
+        (
+            "RQC_MIGRATION_DATABASE_URL",
+            "postgresql+psycopg://migration:never-show-port@db:5433/rqc_test_actual",
+        ),
+        (
+            "RQC_CONTENT_DATABASE_URL",
+            "postgresql+psycopg://content:never-show-port@db:5433/rqc_test_actual",
+        ),
+    ),
+    ids=("migration-host", "content-host", "migration-port", "content-port"),
+)
+def test_guard_refuses_child_dsn_on_a_different_postgres_server_without_leaking_credentials(
+    variable: str,
+    target: str,
+) -> None:
+    engine = _FakeEngine("rqc_test_actual")
+    environment = _gate_environment("rqc_test_actual")
+    environment[variable] = target
+
+    with pytest.raises(
+        pg_fixtures.PostgresTestConfigurationError,
+        match="refusing destructive PostgreSQL tests",
+    ) as failure:
+        pg_fixtures.verify_disposable_postgres_database(engine, environment)
+
+    assert "never-show" not in str(failure.value)
+
+
+def test_guard_accepts_different_postgres_drivers_and_credentials_on_the_same_server() -> None:
+    engine = _FakeEngine("rqc_test_actual")
+    environment = _gate_environment("rqc_test_actual")
+    environment.update(
+        RQC_MIGRATION_DATABASE_URL=("postgresql://migration:migration-secret@db/rqc_test_actual"),
+        RQC_CONTENT_DATABASE_URL=(
+            "postgresql+psycopg://content:content-secret@db:5432/rqc_test_actual"
+        ),
+    )
+
+    assert pg_fixtures.verify_disposable_postgres_database(engine, environment) == "rqc_test_actual"
+
+
+def test_guard_refuses_a_non_postgres_child_url_without_echoing_it() -> None:
+    engine = _FakeEngine("rqc_test_actual")
+    environment = _gate_environment("rqc_test_actual")
+    environment["RQC_CONTENT_DATABASE_URL"] = "sqlite:///rqc_test_actual?token=never-show"
+
+    with pytest.raises(
+        pg_fixtures.PostgresTestConfigurationError,
+        match="refusing destructive PostgreSQL tests",
+    ) as failure:
+        pg_fixtures.verify_disposable_postgres_database(engine, environment)
+
+    assert "never-show" not in str(failure.value)
+
+
 def test_pg_engine_refuses_a_reachable_application_database_before_migration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
