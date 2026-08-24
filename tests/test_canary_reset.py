@@ -451,7 +451,7 @@ class _FakeEngine:
         self.disposed = True
 
 
-HEALTHY_INVARIANTS: list[Any] = ["0014_assessment_lease_fencing", 0, 3]
+HEALTHY_INVARIANTS: list[Any] = ["0015_admin_control_plane", 0, 3]
 
 
 def _engine_factory(engine: _FakeEngine):
@@ -474,8 +474,8 @@ def test_verify_invariants_accepts_a_freshly_bootstrapped_database() -> None:
     ("values", "expected"),
     [
         (["0012_prompt_frame_kind", 0, 3], "alembic_version"),
-        (["0014_assessment_lease_fencing", 2, 3], "runtime.settlements"),
-        (["0014_assessment_lease_fencing", 0, 0], "content.content_pointers"),
+        (["0015_admin_control_plane", 2, 3], "runtime.settlements"),
+        (["0015_admin_control_plane", 0, 0], "content.content_pointers"),
     ],
 )
 def test_verify_invariants_reports_only_the_failed_invariant_name(
