@@ -771,6 +771,44 @@ def test_provider_parent_rejects_unrecognized_bounded_error_code(
     assert "PRIVATE_TOKEN_SECRET" not in output.err
 
 
+@pytest.mark.parametrize("error_code", [[], {}], ids=("list", "dict"))
+def test_provider_parent_rejects_non_string_child_error_code(
+    monkeypatch,
+    capsys,
+    error_code: object,
+) -> None:
+    monkeypatch.setattr(
+        chat_provider_canary,
+        "_supervise_child",
+        lambda **_kwargs: chat_provider_canary._ChildProcessResult(
+            returncode=1,
+            stdout=json.dumps(
+                {
+                    "schemaVersion": "rqc-canary-result-v1",
+                    "status": "failed",
+                    "errorCode": error_code,
+                }
+            ).encode(),
+            timed_out=False,
+        ),
+    )
+
+    status = chat_provider_canary.main(
+        ["--confirm-live-provider"],
+        environ=_provider_env("http://127.0.0.1:1"),
+    )
+    output = capsys.readouterr()
+
+    assert status == chat_provider_canary.EXIT_FAILED
+    assert output.out == ""
+    assert json.loads(output.err) == {
+        "schemaVersion": "rqc-canary-result-v1",
+        "status": "failed",
+        "errorCode": "CANARY_CHILD_RESULT_INVALID",
+    }
+    assert "Traceback" not in output.err
+
+
 def test_provider_supervisor_counts_process_startup_inside_absolute_wall(
     monkeypatch,
 ) -> None:

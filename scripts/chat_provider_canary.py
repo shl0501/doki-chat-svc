@@ -168,6 +168,7 @@ def _validated_child_output(result: _ChildProcessResult) -> tuple[str, int] | No
         if (
             result.returncode != EXIT_FAILED
             or set(payload) != {"schemaVersion", "status", "errorCode"}
+            or not isinstance(payload.get("errorCode"), str)
             or payload.get("errorCode") not in _ALLOWED_CHILD_ERROR_CODES
         ):
             return None
