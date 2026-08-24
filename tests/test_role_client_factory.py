@@ -109,7 +109,6 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
             response_focus=None,
             response_contexts=(),
         ),
-        beat_instructions=(),
         writer_register="v2",
         assessor_vocabulary="v2",
         source_digest="d",
@@ -124,4 +123,3 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
         "assessor-gemini-3-6-flash-medium-v1",
         "final-dialogue-gemini-3-6-flash-low-v1",
     ]
-

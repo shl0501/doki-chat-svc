@@ -26,7 +26,6 @@
       "DECLINE": "불편한 이유를 장황하게 설교하지 않고 이번 제안을 분명히 거절한다."
     }
   },
-  "beatInstructions": {},
   "compilerOptions": {
     "writerRegister": "v2",
     "assessorVocabulary": "v3"

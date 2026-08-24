@@ -20,6 +20,7 @@ from typing import Any, NoReturn
 from relationship_quest_chat.application.chapter_runtime import (
     SPLIT_RUNTIME_CONTRACT_VERSION,
 )
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 from relationship_quest_eval.cross_chapter_journey import (
     CROSS_CHAPTER_JOURNEY_SCHEMA_VERSION,
@@ -270,15 +271,24 @@ def _chapter_expectation(chapter: JourneyChapter) -> dict[str, Any]:
         "attempts": [
             {
                 "attemptId": attempt.attempt_id,
-                "expectation": _expectation_payload(attempt),
+                "expectation": _expectation_payload(attempt, chapter_id=chapter.chapter_id),
             }
             for attempt in chapter.attempts
         ],
     }
 
 
-def _expectation_payload(attempt: JourneyAttempt) -> dict[str, Any]:
+def _expectation_payload(attempt: JourneyAttempt, *, chapter_id: str) -> dict[str, Any]:
     expectation: JourneyExpectation = attempt.expectation
+    expected_act = expectation.expected_character_act
+    reason_codes = expectation.required_reason_codes
+    if chapter_id == "FIRST_DATE_MUSICAL" and reason_codes == ("FAIL_BEFORE_SHOW",):
+        if expectation.requires_prerequisite_disclosed is True:
+            expected_act = ObjectiveAct.DEFER
+            reason_codes = ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+        else:
+            expected_act = ObjectiveAct.DECLINE
+            reason_codes = ("FAIL_AFFECTION_NOT_DISCLOSED",)
     return {
         "outcome": expectation.outcome.value,
         "expectedFinalRoute": expectation.expected_final_route,
@@ -292,11 +302,11 @@ def _expectation_payload(attempt: JourneyAttempt) -> dict[str, Any]:
         "requiredTerminalBlockers": sorted(expectation.required_terminal_blockers),
         "forbiddenTerminalBlockers": sorted(expectation.forbidden_terminal_blockers),
         "expectedCharacterAct": (
-            expectation.expected_character_act.value
-            if expectation.expected_character_act is not None
+            expected_act.value
+            if expected_act is not None
             else None
         ),
-        "requiredReasonCodes": list(expectation.required_reason_codes),
+        "requiredReasonCodes": list(reason_codes),
     }
 
 

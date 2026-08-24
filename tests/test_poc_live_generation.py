@@ -764,18 +764,16 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Task 5 — ch2 beat resolution + real final dialogue wiring
+# Task 5 — ch2 ordinary dialogue + real final dialogue wiring
 # ---------------------------------------------------------------------------
 
-_CH2_BEAT_DIALOGUE_SCRIPT = [StubDialogue(f"대사 {n}입니다.") for n in range(1, 6)]
+_CH2_DIALOGUE_SCRIPT = [StubDialogue(f"대사 {n}입니다.") for n in range(1, 6)]
 
 
-def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
-    """A projected `OPTION_SELECTED` within the beat's selection window (turns
-    1-4) pins `WITH_SELECTION` and the selected candidate for turn 5's dialogue
-    call — `first_date_contract()`'s `SHOW_BEGINS` beat triggers at response 5."""
+def test_ch2_fifth_turn_uses_the_same_dialogue_path_after_an_option_selection() -> None:
+    """Selecting an authored show must not turn response 5 into a fixed scene event."""
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH2_BEAT_DIALOGUE_SCRIPT),
+        dialogue_script=list(_CH2_DIALOGUE_SCRIPT),
         assess_script=[
             StubAssessment(simple_assessment()),
             StubAssessment(simple_assessment()),
@@ -801,35 +799,7 @@ def test_ch2_beat_turn_passes_variant_to_dialogue() -> None:
     store.send_message(run_id, "메시지 5입니다.")
 
     assert len(pipeline.dialogue_kwargs) == 5
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
-    # non-beat turns pass no variant/activity
-    for kwargs in pipeline.dialogue_kwargs[:4]:
-        assert kwargs["beat_variant"] is None
-        assert kwargs["todays_activity"] is None
-
-
-def test_ch2_beat_turn_without_selection_defaults_to_default_pick() -> None:
-    """No `OPTION_SELECTED` projected by the selection window's end pins
-    `DEFAULT_PICK` and the chapter's default activity candidate."""
-    pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH2_BEAT_DIALOGUE_SCRIPT),
-        assess_script=[StubAssessment(simple_assessment()) for _ in range(5)],
-    )
-    store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(by_chapter={"FIRST_DATE_MUSICAL": pipeline})
-    )
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
-    run_id = run["runId"]
-
-    for message in ("메시지 1입니다.", "메시지 2입니다.", "메시지 3입니다.", "메시지 4입니다."):
-        store.send_message(run_id, message)
-
-    store.send_message(run_id, "메시지 5입니다.")
-
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "DEFAULT_PICK"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "moonlight-library"
+    assert all(set(kwargs) == {"on_sentence"} for kwargs in pipeline.dialogue_kwargs)
 
 
 _CH1_PASS_DIALOGUE_SCRIPT = [
@@ -1073,7 +1043,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
     run_id = run["runId"]
 
-    # 5 normal turns — turn 5 is ch2's SHOW_BEGINS beat trigger, and the confirm
+    # 5 normal turns, then the confirmation
     # proposal at turn 6 clears the phase gate (`max_proposal_turn=5` requires the
     # proposal turn to be > 5).
     for message in (

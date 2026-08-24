@@ -135,8 +135,18 @@ def test_chapter_definition_v2_parses_the_reissued_document() -> None:
     assert parsed.schema_version == "chapter-definition-v2"
     assert parsed.gate.readiness_failure_code == "FAIL_RELATIONSHIP_READINESS_UNMET"
     assert parsed.gate.no_proposal_failure_code == "FAIL_NO_USER_PROPOSAL"
-    assert parsed.gate.phase_gate is not None
-    assert parsed.gate.phase_gate.failure_reason_code == "FAIL_BEFORE_SHOW"
+    assert parsed.gate.phase_gate is None
+
+
+def test_chapter_definition_ignores_nonempty_legacy_beats() -> None:
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["beats"] = [
+        {"beatId": "SHOW_BEGINS", "triggerResponseNo": 5, "fallbackCandidateId": "old"}
+    ]
+
+    parsed = parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+    assert not hasattr(parsed, "beats")
 
 
 def test_chapter_definition_v2_rejects_v1() -> None:
@@ -158,8 +168,10 @@ def test_chapter_definition_v2_rejects_hold_fields() -> None:
 
 def test_chapter_definition_v2_rejects_a_hold_phase_gate_field() -> None:
     payload = chapter_definition_payload_v2()
-    phase_gate = payload["runtime"]["gate"]["phaseGate"]
-    phase_gate["holdReasonCode"] = phase_gate.pop("failureReasonCode")
+    payload["runtime"]["gate"]["phaseGate"] = {
+        "maxProposalTurn": 5,
+        "holdReasonCode": "FAIL_BEFORE_SHOW",
+    }
 
     with pytest.raises(ChapterDefinitionError, match="fields differ"):
         parse_chapter_definition(payload["chapterRevision"], payload, "digest")

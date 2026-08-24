@@ -41,6 +41,15 @@ def test_published_v2_bundle_still_parses() -> None:
     assert bundle.assessment.relationship_rule_set_version == "relationship-rules-v1"
 
 
+def test_bundle_ignores_nonempty_legacy_beat_instructions() -> None:
+    payload = _payload()
+    payload["beatInstructions"] = {"SHOW_BEGINS": "force a fixed fifth response"}
+
+    bundle = parse_split_prompt_bundle(BASE_REVISION, payload, "digest")
+
+    assert not hasattr(bundle, "beat_instructions")
+
+
 def test_v3_vocabulary_with_rules_v1_is_rejected() -> None:
     payload = copy.deepcopy(_payload())
     payload["compilerOptions"]["assessorVocabulary"] = "v3"

@@ -25,7 +25,6 @@
       "attraction": 50
     },
     "dialoguePolicyId": "some-date-v1",
-    "beats": [],
     "terminalAction": {
       "type": "USER_CONFESS",
       "routerStrategy": "CONFESSION",

@@ -413,14 +413,6 @@ def _validate_quest(
                 f"v1 prompt bundle {bundle.revision} needs the implicit frame "
                 f"{LEGACY_IMPLICIT_FRAME_REVISION} in the tree"
             )
-        for beat in chapter_definition.beats:
-            for variant in ("WITH_SELECTION", "DEFAULT_PICK"):
-                if f"{beat.beat_id}.{variant}" not in dict(bundle.beat_instructions):
-                    raise ContentLoadError(
-                        f"v2 prompt bundle {bundle.revision} lacks beatInstructions "
-                        f"{beat.beat_id}.{variant} required by "
-                        f"{chapter_definition.chapter_revision}"
-                    )
         activity_revisions = {
             revision
             for revision in (

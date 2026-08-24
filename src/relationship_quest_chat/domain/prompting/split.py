@@ -21,10 +21,7 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
     MeetingContext,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
@@ -348,8 +345,6 @@ class SplitPromptCompiler:
         contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
-        beat_variant: str | None = None,
-        todays_activity: ActivityCandidate | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
@@ -373,8 +368,6 @@ class SplitPromptCompiler:
             contract=contract,
             assets=assets,
             model_config_version=resolved_model_config_version,
-            beat_variant=beat_variant,
-            todays_activity=todays_activity,
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
         )
@@ -465,8 +458,6 @@ class SplitPromptCompiler:
         contract: ChapterContract,
         assets: ChapterPromptAssets,
         model_config_version: str,
-        beat_variant: str | None,
-        todays_activity: ActivityCandidate | None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt:
@@ -522,9 +513,6 @@ class SplitPromptCompiler:
                 + dialogue_turn_block(
                     frame=self._frame,
                     persona=persona,
-                    beat_variant=beat_variant,
-                    todays_activity=todays_activity,
-                    beat_instructions=dict(self._bundle.beat_instructions),
                 ),
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
@@ -936,24 +924,8 @@ def dialogue_turn_block(
     *,
     frame: PromptFrame,
     persona: PersonaSpecV5,
-    beat_variant: str | None,
-    todays_activity: ActivityCandidate | None,
-    beat_instructions: dict[str, str],
 ) -> str:
-    if beat_variant is None:
-        return render_field(frame.writer.normal_turn_block, character_name=persona.display_name)
-    if todays_activity is None:
-        raise ValueError("beat_variant requires todays_activity")
-    key = f"SHOW_BEGINS.{beat_variant}"
-    try:
-        body = beat_instructions[key]
-    except KeyError as error:
-        raise ValueError(
-            f"prompt bundle lacks beat instructions for SHOW_BEGINS.{beat_variant}"
-        ) from error
-    return f"[SHOW_BEGINS_TURN: {beat_variant}]\n" + body.format(
-        title=todays_activity.title, canon=todays_activity.canon
-    )
+    return render_field(frame.writer.normal_turn_block, character_name=persona.display_name)
 
 
 def _bundle_final_settlement_contract(

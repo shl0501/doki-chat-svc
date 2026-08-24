@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NoReturn
 
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
@@ -194,7 +193,6 @@ _DECLINE = re.compile(
 _STRONG_DECLINE = re.compile(
     r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
 )
-_SHOW_BEGINS_EXPRESSION = re.compile(r"(?:시작|막이\s*오|들어가|입장|올라가)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,54 +467,6 @@ class FinalChapterDialogueValidator:
         return dialogue
 
 
-class BeatDialogueGuard:
-    """Validates a fixed chapter beat's dialogue against its engine-pinned interpretation.
-
-    `SHOW_BEGINS` is a deterministic engine event, not an ordinary free turn: the writer's
-    dialogue must actually name the pinned activity, must actually say the show/entrance is
-    starting (not just mention the title in passing), and a `DEFAULT_PICK` beat (the
-    character choosing for herself because no selection was projected in time) must not
-    turn around and ask the user to pick after all — the engine already decided that.
-    """
-
-    def validate(
-        self,
-        dialogue: str,
-        *,
-        variant: str,
-        todays_activity: ActivityCandidate,
-    ) -> str:
-        text = dialogue.strip()
-        if todays_activity.title not in text:
-            _fail(
-                "BEAT_DIALOGUE_MISSING_ACTIVITY_TITLE",
-                "$.dialogue",
-                "beat dialogue must mention the pinned activity title",
-            )
-        if not _SHOW_BEGINS_EXPRESSION.search(text):
-            _fail(
-                "BEAT_DIALOGUE_MISSING_START_EXPRESSION",
-                "$.dialogue",
-                "beat dialogue must express that the show is starting or that they are "
-                "entering (e.g. 시작/막이 오르/들어가/입장/올라가)",
-            )
-        if variant == "DEFAULT_PICK" and _contains_title_question(text, todays_activity.title):
-            _fail(
-                "BEAT_DIALOGUE_DEFAULT_PICK_REASKS_SELECTION",
-                "$.dialogue",
-                "default-pick beat dialogue cannot re-ask the user to choose the activity",
-            )
-        return text
-
-
-def _contains_title_question(dialogue: str, title: str) -> bool:
-    for raw_sentence in _SENTENCE.findall(dialogue):
-        sentence = raw_sentence.strip()
-        if sentence.endswith("?") and title in sentence:
-            return True
-    return False
-
-
 def _common_dialogue_validation(
     value: object,
     *,
@@ -632,7 +582,6 @@ __all__ = [
     "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
     "TURN_ASSESSMENT_JSON_SCHEMA",
     "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
-    "BeatDialogueGuard",
     "CharacterDialogueValidator",
     "FinalChapterDialogueValidator",
     "SplitOutputValidationError",

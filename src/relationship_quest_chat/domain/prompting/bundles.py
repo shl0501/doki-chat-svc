@@ -22,7 +22,6 @@ _ROOT_FIELDS = frozenset(
         "dialogue",
         "assessment",
         "finalDialogue",
-        "beatInstructions",
         "compilerOptions",
     }
 )
@@ -78,7 +77,6 @@ class SplitPromptBundle:
     dialogue: PromptRoleDefinition
     assessment: AssessmentPromptDefinition
     final_dialogue: FinalPromptDefinition
-    beat_instructions: tuple[tuple[str, str], ...]
     writer_register: str
     assessor_vocabulary: str
     source_digest: str
@@ -94,7 +92,12 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     if schema_version not in _SCHEMA_VERSIONS:
         raise SplitPromptBundleError(f"unsupported split prompt bundle schema: {schema_version}")
     is_v2 = schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
-    _exact(payload, _ROOT_FIELDS_V2 if is_v2 else _ROOT_FIELDS, "split_prompt_bundle")
+    expected_fields = _ROOT_FIELDS_V2 if is_v2 else _ROOT_FIELDS
+    if "beatInstructions" in payload:
+        # Migration compatibility only. Forced-beat instructions from older
+        # bundles never enter the prompt model or compiler.
+        expected_fields = expected_fields | {"beatInstructions"}
+    _exact(payload, expected_fields, "split_prompt_bundle")
     revision = _text(payload["splitPromptBundleRevision"], "splitPromptBundleRevision")
     if revision != key:
         raise SplitPromptBundleError("file name and splitPromptBundleRevision differ")
@@ -107,7 +110,6 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     _exact(final, _FINAL_FIELDS, "finalDialogue")
     _exact(compiler, _COMPILER_FIELDS, "compilerOptions")
     response_contexts = _text_map(final["responseContexts"], "finalDialogue.responseContexts")
-    beat_instructions = _text_map(payload["beatInstructions"], "beatInstructions")
     assessor_vocabulary = _choice(
         compiler["assessorVocabulary"], "compilerOptions.assessorVocabulary", {"v2", "v3"}
     )
@@ -135,7 +137,6 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
             response_focus=_optional_text(final["responseFocus"], "finalDialogue.responseFocus"),
             response_contexts=response_contexts,
         ),
-        beat_instructions=beat_instructions,
         writer_register=_choice(
             compiler["writerRegister"], "compilerOptions.writerRegister", {"v1", "v2"}
         ),

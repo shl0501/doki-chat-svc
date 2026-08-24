@@ -489,10 +489,10 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
             "candidateId": "moonlight-library",
         }
     ]
-    beat_turn = next(
+    fifth_turn = next(
         result for result in ch2_pass.live_outcome.turn_results if result["turnNo"] == 5
     )
-    assert beat_turn["beatVariant"] == "WITH_SELECTION"
+    assert "beatVariant" not in fifth_turn
     prompt_pin_by_key = {
         (pin.chapter_id, pin.prompt_kind.value): pin for pin in arms.candidate.prompt_definitions
     }
@@ -602,13 +602,15 @@ def test_recall_repair_scene_boundary_probe_runs_full_candidate_chain(
         archive.chapter_id for archive in ch3_call.prior_chapter_transcripts
     ) == ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL")
     assert "공연장과 달리 오늘은 야장" in ch3_call.attempt.turns[0].user_message
-    ch2_beat = next(
+    ch2_fifth_turn = next(
         result
         for result in outcome.attempts[1].live_outcome.turn_results
         if result["turnNo"] == 5
     )
-    assert ch2_beat["beatVariant"] == "WITH_SELECTION"
-    assert "유리 도시" in ch2_beat["dialogue"]
+    assert "beatVariant" not in ch2_fifth_turn
+    assert ch2_fifth_turn["dialogue"] == (
+        "FIRST_DATE_MUSICAL 5번 대화에 대한 서윤의 응답이에요."
+    )
 
 
 def test_cross_runner_rejects_wrong_pipeline_contract_before_that_attempt_calls(

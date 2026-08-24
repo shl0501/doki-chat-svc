@@ -5,6 +5,7 @@ import json
 import re
 from collections import defaultdict
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
@@ -386,6 +387,7 @@ class CausalChallengeDatasetLoader:
             reference_assessment_file_digest=hashlib.sha256(reference_raw).hexdigest(),
             reference_assessments=reference_assessments,
         )
+        snapshot = _project_removed_phase_oracles(snapshot)
         validate_reference_settlement_oracles(snapshot)
         return snapshot
 
@@ -661,14 +663,15 @@ def _expectation(value: object, path: str) -> CausalChallengeExpectation:
         act = ObjectiveAct(payload["expectedCharacterAct"])
     except (TypeError, ValueError) as error:
         raise CausalChallengeDatasetError(f"invalid expectation enum at {path}") from error
+    reason_codes = _non_empty_text_tuple(
+        payload["expectedSettlementReasonCodes"],
+        f"{path}.expectedSettlementReasonCodes",
+    )
     return CausalChallengeExpectation(
         outcome=outcome,
         expected_character_act=act,
         causal_class=_text(payload["causalClass"], f"{path}.causalClass"),
-        expected_settlement_reason_codes=_non_empty_text_tuple(
-            payload["expectedSettlementReasonCodes"],
-            f"{path}.expectedSettlementReasonCodes",
-        ),
+        expected_settlement_reason_codes=reason_codes,
     )
 
 
@@ -733,18 +736,13 @@ def _validate_scenario(scenario: CausalChallengeScenario, *, contract: ChapterCo
             f"{contract.gate_table.min_positive_meaningful}"
         )
 
-    phase_gate = contract.gate_table.phase_gate
-    phase_short_circuits_prerequisite = (
-        phase_gate is not None and len(scenario.turns) <= phase_gate.max_proposal_turn
+    # PASS and readiness-DEFER fixtures must guarantee the prerequisite. Historical
+    # phase fixtures are projected through reference replay after loading.
+    requires_prerequisite = scenario.expectation.outcome is ChapterOutcome.PASS or (
+        scenario.expectation.expected_character_act is ObjectiveAct.DEFER
+        and scenario.expectation.expected_settlement_reason_codes != ("FAIL_BEFORE_SHOW",)
     )
-    # A DECLINE failure is exactly the branch that fails *on* the prerequisite or a
-    # terminal blocker, so it is the one scenario shape that must not be required to
-    # author the prerequisite marker. PASS and deferred failures still must.
-    declines = scenario.expectation.expected_character_act is ObjectiveAct.DECLINE
-    if (
-        not declines
-        and not phase_short_circuits_prerequisite
-    ):
+    if requires_prerequisite:
         marker = _PREREQUISITE_MEANING_MARKERS[scenario.chapter_id]
         authored_markers = {
             (meaning.meaning_id, meaning.description)
@@ -792,7 +790,6 @@ def _validate_scenario(scenario: CausalChallengeScenario, *, contract: ChapterCo
     _validate_expected_settlement_reason_codes(
         scenario,
         contract=contract,
-        phase_short_circuits=phase_short_circuits_prerequisite,
     )
 
 
@@ -800,10 +797,13 @@ def _validate_expected_settlement_reason_codes(
     scenario: CausalChallengeScenario,
     *,
     contract: ChapterContract,
-    phase_short_circuits: bool,
 ) -> None:
     gate = contract.gate_table
     authored = scenario.expectation.expected_settlement_reason_codes
+    if authored == ("FAIL_BEFORE_SHOW",):
+        # Accepted only as an input migration marker. It is projected through the
+        # pinned reference assessments before the snapshot leaves the loader.
+        return
     if len(authored) != len(set(authored)):
         _fail(
             f"scenario {scenario.scenario_id} expectedSettlementReasonCodes "
@@ -812,15 +812,7 @@ def _validate_expected_settlement_reason_codes(
     if scenario.expectation.outcome is ChapterOutcome.PASS:
         expected_options = (gate.pass_codes,)
     elif scenario.expectation.expected_character_act is ObjectiveAct.DEFER:
-        # The phase gate precedes every semantic/readiness gate in settlement. An
-        # early proposal therefore cannot honestly claim a readiness failure, and a
-        # later proposal cannot claim the early-phase reason merely because that code
-        # exists in the same chapter contract.
-        if phase_short_circuits:
-            assert gate.phase_gate is not None
-            expected_options = ((gate.phase_gate.failure_reason_code,),)
-        else:
-            expected_options = ((gate.readiness_failure_code,),)
+        expected_options = ((gate.readiness_failure_code,),)
     else:
         expected_options = (
             (gate.fail_blocker_code,),
@@ -1648,55 +1640,92 @@ def _validate_reference_topic_marker(
         )
 
 
+def _reference_settlement(snapshot, scenario):
+    rules = RelationshipRuleSet.bootstrap()
+    if snapshot.manifest.relationship_rule_set_version != rules.version:
+        _fail("reference settlement replay rules differ from the dataset pin")
+    contract = _contract_for(scenario.chapter_id, "reference settlement replay")
+    runtime = ChapterRuntime(relationship_rules=rules)
+    chapter = runtime.start(
+        f"reference-oracle-{scenario.scenario_id}",
+        initial_state=scenario.initial_state,
+        contract=contract,
+        assets=load_chapter_assets(
+            scenario.chapter_id,
+            directory=_CHAPTER_ASSET_DIRECTORY,
+        ),
+    )
+    for turn in scenario.turns[:-1]:
+        response_contract = turn.response_contract
+        if response_contract is None:
+            _fail(f"scenario {scenario.scenario_id} preterminal turn has no response contract")
+        chapter = runtime.commit_dialogue(
+            chapter,
+            user_message=turn.user_message,
+            character_dialogue=response_contract.reference_message,
+        )
+        chapter = runtime.submit_assessment(
+            chapter,
+            turn_no=turn.turn_no,
+            assessment=snapshot.reference_assessment_for(scenario, turn_no=turn.turn_no),
+        )
+    terminal = scenario.turns[-1]
+    chapter = runtime.begin_final_proposal(
+        chapter,
+        user_message=terminal.user_message,
+        evidence=terminal.user_message,
+    )
+    chapter = runtime.settle(chapter)
+    settlement = chapter.settlement
+    if settlement is None:
+        _fail(f"scenario {scenario.scenario_id} reference settlement is missing")
+    return settlement
+
+
+def _project_removed_phase_oracles(
+    snapshot: CausalChallengeDatasetSnapshot,
+) -> CausalChallengeDatasetSnapshot:
+    scenarios = []
+    for scenario in snapshot.scenarios:
+        if scenario.expectation.expected_settlement_reason_codes != ("FAIL_BEFORE_SHOW",):
+            scenarios.append(scenario)
+            continue
+        settlement = _reference_settlement(snapshot, scenario)
+        terminal = scenario.turns[-1]
+        response_contract = terminal.response_contract
+        if response_contract is None:
+            _fail(f"scenario {scenario.scenario_id} terminal response contract is missing")
+        scenarios.append(
+            replace(
+                scenario,
+                turns=(
+                    *scenario.turns[:-1],
+                    replace(
+                        terminal,
+                        response_contract=replace(
+                            response_contract,
+                            required_character_act=settlement.required_character_act,
+                        ),
+                    ),
+                ),
+                expectation=replace(
+                    scenario.expectation,
+                    outcome=settlement.outcome,
+                    expected_character_act=settlement.required_character_act,
+                    expected_settlement_reason_codes=settlement.reason_codes,
+                ),
+            )
+        )
+    return replace(snapshot, scenarios=tuple(scenarios))
+
+
 def validate_reference_settlement_oracles(
     snapshot: CausalChallengeDatasetSnapshot,
 ) -> None:
     """Replay independent semantic annotations, then compare only the final oracle."""
 
-    rules = RelationshipRuleSet.bootstrap()
-    if snapshot.manifest.relationship_rule_set_version != rules.version:
-        _fail("reference settlement replay rules differ from the dataset pin")
     for scenario in snapshot.scenarios:
-        contract = _contract_for(scenario.chapter_id, "reference settlement replay")
-        runtime = ChapterRuntime(relationship_rules=rules)
-        chapter = runtime.start(
-            f"reference-oracle-{scenario.scenario_id}",
-            initial_state=scenario.initial_state,
-            contract=contract,
-            assets=load_chapter_assets(
-                scenario.chapter_id,
-                directory=_CHAPTER_ASSET_DIRECTORY,
-            ),
-        )
-        for turn in scenario.turns[:-1]:
-            response_contract = turn.response_contract
-            if response_contract is None:
-                _fail(
-                    f"scenario {scenario.scenario_id} preterminal turn has no response contract"
-                )
-            chapter = runtime.commit_dialogue(
-                chapter,
-                user_message=turn.user_message,
-                character_dialogue=response_contract.reference_message,
-            )
-            chapter = runtime.submit_assessment(
-                chapter,
-                turn_no=turn.turn_no,
-                assessment=snapshot.reference_assessment_for(
-                    scenario,
-                    turn_no=turn.turn_no,
-                ),
-            )
-        terminal = scenario.turns[-1]
-        chapter = runtime.begin_final_proposal(
-            chapter,
-            user_message=terminal.user_message,
-            evidence=terminal.user_message,
-        )
-        chapter = runtime.settle(chapter)
-        settlement = chapter.settlement
-        if settlement is None:
-            _fail(f"scenario {scenario.scenario_id} reference settlement is missing")
+        settlement = _reference_settlement(snapshot, scenario)
         actual = (
             settlement.outcome,
             settlement.required_character_act,

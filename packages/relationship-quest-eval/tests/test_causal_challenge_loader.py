@@ -686,52 +686,6 @@ def test_non_fail_oracle_requires_explicit_chapter_prerequisite_marker(
         CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
 
 
-def test_early_phase_fail_does_not_require_a_later_settlement_prerequisite(
-    tmp_path: Path, context_sources: list[dict[str, str]]
-) -> None:
-    scenarios = _family(chapter="ch2")
-    for scenario in scenarios:
-        scenario["turns"][0]["responseContract"]["requiredMeanings"] = [
-            {
-                "id": "generic_response",
-                "description": "현재 사용자 발화에 일반적으로 응답한다.",
-            }
-        ]
-
-    snapshot = CausalChallengeDatasetLoader().load(
-        _write_dataset(tmp_path, scenarios, context_sources)
-    )
-
-    assert tuple(item.expectation.outcome.value for item in snapshot.scenarios) == (
-        "FAIL",
-        "FAIL",
-        "FAIL",
-    )
-
-
-def test_early_phase_defer_cannot_claim_later_readiness_reason(
-    tmp_path: Path, context_sources: list[dict[str, str]]
-) -> None:
-    scenarios = _family(chapter="ch2")
-    scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = [
-        "FAIL_RELATIONSHIP_READINESS_UNMET"
-    ]
-
-    with pytest.raises(CausalChallengeDatasetError, match="invalid for FAIL"):
-        CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
-
-
-def test_post_phase_defer_cannot_claim_early_phase_reason(
-    tmp_path: Path, context_sources: list[dict[str, str]]
-) -> None:
-    scenarios = _family(chapter="ch2")
-    _extend_ch2_family_past_phase_gate(scenarios)
-    scenarios[0]["expectation"]["expectedSettlementReasonCodes"] = ["FAIL_BEFORE_SHOW"]
-
-    with pytest.raises(CausalChallengeDatasetError, match="invalid for FAIL"):
-        CausalChallengeDatasetLoader().load(_write_dataset(tmp_path, scenarios, context_sources))
-
-
 def test_required_meanings_are_limited_to_two_atomic_items_per_turn(
     tmp_path: Path, context_sources: list[dict[str, str]]
 ) -> None:
@@ -751,9 +705,9 @@ def test_required_meanings_are_limited_to_two_atomic_items_per_turn(
 @pytest.mark.parametrize(
     ("chapter", "outcome", "act", "reason_codes"),
     [
-        ("ch1", "FAIL", "DEFER", ["FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"]),
+        ("ch1", "FAIL", "DECLINE", ["FAIL_RELATIONSHIP_READINESS_UNMET"]),
         ("ch2", "FAIL", "DECLINE", ["FAIL_RELATIONSHIP_READINESS_UNMET"]),
-        ("ch3", "FAIL", "DEFER", ["FAIL_VULNERABILITY_NOT_DISCLOSED"]),
+        ("ch3", "FAIL", "DECLINE", ["FAIL_RELATIONSHIP_READINESS_UNMET"]),
     ],
 )
 def test_settlement_reason_code_oracle_must_match_chapter_gate_and_outcome(

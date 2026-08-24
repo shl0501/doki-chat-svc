@@ -9,10 +9,6 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_DEFAULT_PICK,
-    BEAT_VARIANT_WITH_SELECTION,
-)
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     first_date_contract,
@@ -97,7 +93,7 @@ _EXPECTATION_FIELDS = frozenset(
         "requiredSettlementReasonCodes",
     }
 )
-_KNOWN_BEAT_VARIANTS = frozenset({BEAT_VARIANT_WITH_SELECTION, BEAT_VARIANT_DEFAULT_PICK})
+_KNOWN_BEAT_VARIANTS = frozenset({"WITH_SELECTION", "DEFAULT_PICK"})
 # `expectedFinalRoute` is this dataset's own vocabulary for ch2's single terminal action
 # (there is no proposed activity, unlike ch1's `FinalProposalRouter`'s `activity` field),
 # not a `ProposalRoute` value — `CONFIRM_MUTUAL_INTEREST` maps to `FINAL_PROPOSAL` and
@@ -523,6 +519,9 @@ def _known_settlement_reason_codes(contract: ChapterContract) -> frozenset[str]:
     }
     if gate.phase_gate is not None:
         codes.add(gate.phase_gate.failure_reason_code)
+    # Immutable pre-removal datasets retain the former phase-gate label for replay
+    # provenance; current runtime settlement never emits it.
+    codes.add("FAIL_BEFORE_SHOW")
     return frozenset(codes)
 
 
@@ -537,10 +536,10 @@ def _validate_scenarios(
     ids = [scenario.scenario_id for scenario in scenarios]
     if len(ids) != len(set(ids)):
         _fail("first-date Golden scenario IDs must be unique")
+    router = router_for(contract.terminal_action)
     candidate_ids = {
         candidate.candidate_id for candidate in manifest.activity_candidates
     }
-    router = router_for(contract.terminal_action)
     for scenario in scenarios:
         if scenario.chapter_id != contract.chapter_id:
             _fail(f"scenario {scenario.scenario_id} chapterId differs from the contract")

@@ -316,7 +316,6 @@ def _live_outcome(
         ),
         final_character_dialogue=responses[-1],
         settlement=settlement,
-        beat_resolutions=(),
     )
     evaluation = {
         "goldenStatus": golden_status,

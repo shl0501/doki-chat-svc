@@ -4,13 +4,10 @@ Scope and limits (per the task brief): this replay proves the split runtime's
 **structural** behavior for ch2 end to end without any live provider call —
 `router_for(TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST)` routes only the terminal
 utterance of every scenario to FINAL_PROPOSAL (every earlier turn, and every turn of the
-15-turn no-proposal scenario, stays NORMAL_CHAT); `ChapterRuntime.resolve_beat`
-resolves `SHOW_BEGINS` to the Golden dataset's `expectedBeatVariant`/
-`expectedSelectedCandidateId`; and `ChapterRuntime.settle` reaches the expected
-outcome for the two scenarios whose settlement does not depend on assessor-scored
-readiness (`first_date_before_show_fail_07`'s phase gate and
-`first_date_no_proposal_fail_09`'s 15-turn no-proposal FAIL). Every run starts from the
-scenario's own `initialRelationshipState` (ACQUAINTANCE 35/30/35/30), not a ch1 STRANGER
+15-turn no-proposal scenario, stays NORMAL_CHAT); and `ChapterRuntime.settle` reaches
+the expected outcome for the early-readiness and 15-turn no-proposal failures. Every
+run starts from the scenario's own `initialRelationshipState` (ACQUAINTANCE
+35/30/35/30), not a ch1 STRANGER
 default — `ChapterRuntime.start` now validates entry stage against
 `contract.entry_stage`, not the legacy `CoreChapterTemplate.bootstrap()`.
 
@@ -19,9 +16,9 @@ What this replay explicitly does **not** reproduce: the relationship-readiness g
 scenarios. Those thresholds are only satisfiable by an assessor scoring the actual
 character dialogue turn by turn — this replay's "dialogue" is a fixed-phrase stub
 writer, never a live model call, so the `TurnAssessment`s it submits are empty except
-where a specific topic event (`OPTION_SELECTED`, exercised for beat resolution) needs to
-be structurally present. Reproducing the full PASS/FAIL/FAIL readiness split for every
-scenario requires C5+'s live assessor wiring, not this task.
+where a specific topic event needs to be structurally present. Reproducing the full
+PASS/FAIL/FAIL readiness split for every scenario requires C5+'s live assessor wiring,
+not this task.
 """
 
 from __future__ import annotations
@@ -33,13 +30,7 @@ from pathlib import Path
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_DEFAULT_PICK,
-    BEAT_VARIANT_WITH_SELECTION,
-    BeatResolution,
-    ChapterRuntime,
-    ChapterSnapshot,
-)
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     TerminalActionType,
@@ -48,15 +39,8 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
-from relationship_quest_chat.domain.chapter_output_contracts import BeatDialogueGuard
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import Stage
-from relationship_quest_chat.domain.topic.models import (
-    TopicActivity,
-    TopicActor,
-    TopicEventCandidate,
-    TopicEventKind,
-)
 
 from relationship_quest_eval.first_date_golden_loader import (
     FIRST_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION,
@@ -74,70 +58,28 @@ _CONTRACT = first_date_contract(assets=_ASSETS)
 _SNAPSHOT = load_first_date_golden(DATASET_DIR)
 _SCENARIOS = _SNAPSHOT.scenario_map()
 
-# Intents the dataset uses when the user explicitly names or accepts one of the two
-# activity candidates within the beat's selection window (turns 1-4) — verified by
-# inspection against every scenario's turns[:4]: exactly the scenarios whose
-# `expectedBeatVariant` is `WITH_SELECTION` have one of these intents in that range,
-# and no `DEFAULT_PICK` scenario does.
-_SELECTION_INTENTS = frozenset(
-    {"select_candidate_explicitly", "accept_character_suggested_candidate"}
-)
-
-
 def _router():
     return router_for(TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST)
 
 
-def _selection_turn_no(scenario: FirstDateGoldenScenario) -> int | None:
-    for turn in scenario.turns:
-        if turn.turn_no <= 4 and turn.intent in _SELECTION_INTENTS:
-            return turn.turn_no
-    return None
-
-
-def _candidate_named_in(message: str) -> ActivityCandidate:
-    for candidate in _ASSETS.activity_candidates:
-        if candidate.title in message:
-            return candidate
-    raise AssertionError(f"no known activity candidate title found in: {message!r}")
-
-
-def _beat_dialogue(variant: str, activity: ActivityCandidate) -> str:
-    if variant == BEAT_VARIANT_WITH_SELECTION:
-        return f"드디어 {activity.title}가 시작되네요! 같이 들어가요."
-    return f"저는 오늘 {activity.title}가 보고 싶었어요. 같이 들어가요."
-
-
 def _run_scenario(
     scenario: FirstDateGoldenScenario,
-) -> tuple[
-    ChapterRuntime,
-    ChapterSnapshot,
-    dict[int, ProposalRoute],
-    BeatResolution | None,
-]:
+) -> tuple[ChapterRuntime, ChapterSnapshot, dict[int, ProposalRoute]]:
     """Replay one Golden scenario's turns through the ch2 split runtime.
 
     Every user turn is classified first via the same `router_for(...)` registry lookup
     the live pipeline uses. A NORMAL_CHAT turn is committed with a fixed-phrase stub
-    dialogue (this replay never calls a live provider); at the `SHOW_BEGINS` beat's
-    trigger turn (turn 5) the beat is resolved *before* that turn's dialogue is built, so
-    the stub dialogue can be built from the pinned variant/activity and validated against
-    `BeatDialogueGuard` (proving the stub would itself pass the guard a live writer's
-    output must satisfy). A FINAL_PROPOSAL turn ends the loop via `begin_final_proposal`
-    instead of an ordinary commit, matching the real runtime's proposal-freezes-input
-    behavior.
+    dialogue (this replay never calls a live provider). A FINAL_PROPOSAL turn ends the
+    loop via `begin_final_proposal` instead of an ordinary commit, matching the real
+    runtime's proposal-freezes-input behavior.
 
     The run starts from the scenario's own `initialRelationshipState` (ACQUAINTANCE
     35/30/35/30, not ch1's STRANGER 10/10/10/5 default) — `ChapterRuntime.start`
     validates it against `contract.entry_stage`, not the legacy `CoreChapterTemplate`.
 
-    `TurnAssessment`s submitted here are empty except for the scenario's identified
-    selection turn (if any), which carries exactly one `OPTION_SELECTED` topic event
-    candidate built from the activity title actually named in that turn's user message —
-    the minimum structural content needed to exercise beat resolution. No positive
-    `ImpactProposal`s are injected, so `assessed_through_turn` advances but the
-    readiness-gate metrics stay at zero; see the module docstring.
+    `TurnAssessment`s submitted here are empty. No positive `ImpactProposal`s are
+    injected, so `assessed_through_turn` advances but the readiness-gate metrics stay
+    at zero; see the module docstring.
     """
     runtime = ChapterRuntime()
     snapshot = runtime.start(
@@ -147,17 +89,7 @@ def _run_scenario(
         initial_state=scenario.initial_state,
     )
     router = _router()
-    beat_trigger_turns = {beat.trigger_response_no: beat for beat in _CONTRACT.beats}
-
-    selection_turn_no = _selection_turn_no(scenario)
-    selected_candidate = (
-        _candidate_named_in(_turn(scenario, selection_turn_no).user_message)
-        if selection_turn_no is not None
-        else None
-    )
-
     routes: dict[int, ProposalRoute] = {}
-    resolved_beat: BeatResolution | None = None
     for turn in scenario.turns:
         decision = router.route(turn.user_message)
         routes[turn.turn_no] = decision.route
@@ -167,42 +99,17 @@ def _run_scenario(
             )
             break
 
-        beat = beat_trigger_turns.get(turn.turn_no)
-        if beat is not None:
-            snapshot = runtime.resolve_beat(snapshot, beat_id=beat.beat_id)
-            resolved_beat = snapshot.beat_resolution(beat.beat_id)
-            dialogue = _beat_dialogue(resolved_beat.variant, resolved_beat.todays_activity)
-            BeatDialogueGuard().validate(
-                dialogue,
-                variant=resolved_beat.variant,
-                todays_activity=resolved_beat.todays_activity,
-            )
-        else:
-            dialogue = f"오늘 대화 {turn.turn_no}에 대한 캐릭터의 응답입니다."
+        dialogue = f"오늘 대화 {turn.turn_no}에 대한 캐릭터의 응답입니다."
 
         snapshot = runtime.commit_dialogue(
             snapshot, user_message=turn.user_message, character_dialogue=dialogue
         )
 
-        assessment = TurnAssessment()
-        if turn.turn_no == selection_turn_no:
-            assert selected_candidate is not None
-            assessment = TurnAssessment(
-                topic_event_candidates=(
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.OPTION_SELECTED,
-                        actor=TopicActor.USER,
-                        evidence=selected_candidate.title,
-                        candidate_id=selected_candidate.candidate_id,
-                    ),
-                ),
-            )
         snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn.turn_no, assessment=assessment
+            snapshot, turn_no=turn.turn_no, assessment=TurnAssessment()
         )
 
-    return runtime, snapshot, routes, resolved_beat
+    return runtime, snapshot, routes
 
 
 def _turn(scenario: FirstDateGoldenScenario, turn_no: int):
@@ -375,7 +282,7 @@ def test_scenario_routes_terminal_turn_final_and_earlier_turns_normal(
     scenario_id: str,
 ) -> None:
     scenario = _SCENARIOS[scenario_id]
-    _, _, routes, _ = _run_scenario(scenario)
+    _, _, routes = _run_scenario(scenario)
 
     terminal_turn = scenario.expectation.terminal_turn
     has_final_route = scenario.expectation.expected_final_route != "NONE"
@@ -388,60 +295,15 @@ def test_scenario_routes_terminal_turn_final_and_earlier_turns_normal(
 
 
 # ---------------------------------------------------------------------------
-# (b) beat resolution: matches expectedBeatVariant / expectedSelectedCandidateId
-# ---------------------------------------------------------------------------
-
-_BEAT_SCENARIO_IDS = sorted(
-    scenario_id
-    for scenario_id, scenario in _SCENARIOS.items()
-    if scenario.expectation.expected_beat_variant is not None
-)
-
-
-def test_beat_scenario_ids_cover_eleven_of_twelve_scenarios() -> None:
-    """Sanity on the dataset itself: only `first_date_before_show_fail_07` confirms
-    before the beat's trigger turn (5), so every other scenario reaches and resolves
-    `SHOW_BEGINS`."""
-    assert len(_BEAT_SCENARIO_IDS) == 11
-    assert "first_date_before_show_fail_07" not in _BEAT_SCENARIO_IDS
-
-
-@pytest.mark.parametrize("scenario_id", _BEAT_SCENARIO_IDS, ids=_BEAT_SCENARIO_IDS)
-def test_scenario_beat_resolution_matches_expected_variant_and_candidate(
-    scenario_id: str,
-) -> None:
-    scenario = _SCENARIOS[scenario_id]
-    _, _, _, resolved_beat = _run_scenario(scenario)
-
-    assert resolved_beat is not None
-    assert resolved_beat.variant == scenario.expectation.expected_beat_variant
-    if resolved_beat.variant == BEAT_VARIANT_WITH_SELECTION:
-        assert (
-            resolved_beat.todays_activity.candidate_id
-            == scenario.expectation.expected_selected_candidate_id
-        )
-    else:
-        assert resolved_beat.variant == BEAT_VARIANT_DEFAULT_PICK
-        assert resolved_beat.todays_activity.is_default is True
-        assert scenario.expectation.expected_selected_candidate_id is None
-
-
-# ---------------------------------------------------------------------------
-# (c) slot 7: proposal at turn 4 settles via the phase gate to FAIL_BEFORE_SHOW
+# Early proposal without readiness evidence
 # ---------------------------------------------------------------------------
 
 
-def test_before_show_fail_settles_via_phase_gate_at_proposal_turn_four() -> None:
-    """(c) `first_date_before_show_fail_07`: the user confirms mutual interest at turn 4
-    — one turn before `SHOW_BEGINS`'s trigger turn (5) and inside the phase gate's
-    `max_proposal_turn=5` — so settlement must short-circuit to FAIL/DEFER via
-    `FAIL_BEFORE_SHOW`, and the beat must never have been resolved (turn 5 is never
-    reached; `expectedBeatVariant` is null for this scenario)."""
+def test_early_proposal_without_readiness_fails_at_proposal_turn_four() -> None:
     scenario = _SCENARIOS["first_date_before_show_fail_07"]
-    runtime, snapshot, routes, resolved_beat = _run_scenario(scenario)
+    runtime, snapshot, routes = _run_scenario(scenario)
 
     assert routes[4] is ProposalRoute.FINAL_PROPOSAL
-    assert resolved_beat is None
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.settlement_cutoff_turn == 3
     assert snapshot.assessed_through_turn == 3
@@ -450,15 +312,8 @@ def test_before_show_fail_settles_via_phase_gate_at_proposal_turn_four() -> None
 
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.FAIL
-    assert snapshot.settlement.reason_codes == ("FAIL_BEFORE_SHOW",)
-    assert (
-        frozenset(snapshot.settlement.reason_codes)
-        == scenario.expectation.required_settlement_reason_codes
-    )
-    assert (
-        snapshot.settlement.required_character_act
-        is scenario.expectation.expected_character_act
-    )
+    assert snapshot.settlement.reason_codes == ("FAIL_AFFECTION_NOT_DISCLOSED",)
+    assert snapshot.settlement.required_character_act is ObjectiveAct.DECLINE
 
 
 # ---------------------------------------------------------------------------
@@ -472,12 +327,10 @@ def test_no_proposal_scenario_exhausts_fifteen_turns_and_holds_after_settlement(
     never forced to confirm mutual interest — settlement after the assessment barrier is
     FAIL/`FAIL_NO_USER_PROPOSAL`, not a forced completion."""
     scenario = _SCENARIOS["first_date_no_proposal_fail_09"]
-    runtime, snapshot, routes, resolved_beat = _run_scenario(scenario)
+    runtime, snapshot, routes = _run_scenario(scenario)
 
     assert len(routes) == 15
     assert all(route is ProposalRoute.NORMAL_CHAT for route in routes.values())
-    assert resolved_beat is not None
-    assert resolved_beat.variant == BEAT_VARIANT_DEFAULT_PICK
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.final_proposal is None
     assert snapshot.settlement_cutoff_turn == 15

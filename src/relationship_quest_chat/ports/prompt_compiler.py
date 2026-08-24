@@ -25,10 +25,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract, TerminalActionType
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
 )
@@ -72,8 +69,6 @@ class SplitPromptCompilerPort(Protocol):
         contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
-        beat_variant: str | None = None,
-        todays_activity: ActivityCandidate | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
     ) -> SplitCompiledPrompt: ...

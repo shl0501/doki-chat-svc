@@ -118,7 +118,7 @@ def test_journey_dataset_item_input_materializes_turns_without_candidate_configu
     assert item.input["chapters"][0]["attempts"][0]["turns"]
     assert item.expected_output["chapters"][1]["attempts"][0]["expectation"][
         "requiredReasonCodes"
-    ] == ["FAIL_BEFORE_SHOW"]
+    ] == ["FAIL_AFFECTION_NOT_DISCLOSED"]
     encoded = json.dumps(
         {"input": item.input, "expectedOutput": item.expected_output},
         ensure_ascii=False,

@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from tests.content_contracts import chapter_content, model_pipeline
@@ -143,11 +144,15 @@ class DeterministicAttemptRuntimeFactory:
         assessments = [
             self._assessment(request, turn.turn_no, turn.user_message) for turn in normal_turns
         ]
-        finals = (
-            [self._final(attempt.expectation.expected_character_act.value)]
-            if has_terminal and attempt.expectation.expected_character_act is not None
-            else []
-        )
+        final_act = attempt.expectation.expected_character_act
+        if (
+            chapter_id == "FIRST_DATE_MUSICAL"
+            and attempt.expectation.required_reason_codes == ("FAIL_BEFORE_SHOW",)
+        ):
+            # Historical journey fixtures predate removal of the fixed show phase.
+            # Runtime generation follows the current ordinary prerequisite route.
+            final_act = ObjectiveAct.DECLINE
+        finals = [self._final(final_act.value)] if has_terminal and final_act is not None else []
         clients = (
             StubStructuredAuthorClient(dialogues),
             StubStructuredAuthorClient(assessments),
@@ -220,15 +225,6 @@ class DeterministicAttemptRuntimeFactory:
             )
         ):
             return "저는 뮤지컬을 좋아해요. 직접 보는 무대의 호흡이 오래 남아요."
-        if chapter_id == "FIRST_DATE_MUSICAL" and turn_no == 5:
-            candidate_id = (
-                expectation.expected_selected_candidate_id or "moonlight-library"
-            )
-            candidate_title = {
-                "moonlight-library": "달빛 도서관",
-                "glass-city": "유리 도시",
-            }[candidate_id]
-            return f"이제 {candidate_title} 공연이 시작되네요. 같이 들어가요."
         if (
             chapter_id == "FIRST_DATE_MUSICAL"
             and turn_no == 6
@@ -286,7 +282,7 @@ class DeterministicAttemptRuntimeFactory:
                         "kind": "OPTION_SELECTED",
                         "actor": "USER",
                         "evidence": cls._selection_evidence(request, user_message),
-                        "candidateId": expectation.expected_selected_candidate_id,
+                        "candidateId": cls._selected_candidate_id(user_message),
                     }
                 )
             if turn_no == 6 and expectation.requires_prerequisite_disclosed is True:
@@ -320,32 +316,40 @@ class DeterministicAttemptRuntimeFactory:
 
     @staticmethod
     def _selection_turn(request: CrossChapterAttemptRequest) -> int | None:
-        expectation = request.attempt.expectation
-        if expectation.expected_beat_variant != "WITH_SELECTION":
-            return None
-        candidate_name = {
-            "moonlight-library": "달빛 도서관",
-            "glass-city": "유리 도시",
-        }[expectation.expected_selected_candidate_id]
-        matches = [
+        matches = tuple(
             turn.turn_no
             for turn in request.attempt.turns
-            if turn.turn_no <= 4 and candidate_name in turn.user_message
-        ]
-        assert matches
-        return max(matches)
+            if (
+                "select" in turn.intent
+                or "choose" in turn.intent
+                or "accept_character" in turn.intent
+                or any(token in turn.user_message for token in ("으로 봐요", "로 봐요", "정하"))
+            )
+            and DeterministicAttemptRuntimeFactory._selected_candidate_id(turn.user_message)
+            is not None
+        )
+        return max(matches) if matches else None
 
     @staticmethod
     def _selection_evidence(
         request: CrossChapterAttemptRequest,
         user_message: str,
     ) -> str:
-        candidate_name = {
-            "moonlight-library": "달빛 도서관",
-            "glass-city": "유리 도시",
-        }[request.attempt.expectation.expected_selected_candidate_id]
-        assert candidate_name in user_message
-        return candidate_name
+        del request
+        for candidate_name in ("달빛 도서관", "유리 도시"):
+            if candidate_name in user_message:
+                return candidate_name
+        raise AssertionError("selection turn must mention a known candidate")
+
+    @staticmethod
+    def _selected_candidate_id(user_message: str) -> str | None:
+        for candidate_id, candidate_name in (
+            ("moonlight-library", "달빛 도서관"),
+            ("glass-city", "유리 도시"),
+        ):
+            if candidate_name in user_message:
+                return candidate_id
+        return None
 
     @staticmethod
     def _positive_reason(

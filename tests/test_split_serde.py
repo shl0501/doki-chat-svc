@@ -3,7 +3,7 @@
 모든 시나리오는 **실제 `ChapterRuntime`**을 합성 `TurnAssessment`로 구동해 만든다
 (도메인 수정 없음). 저장 표현을 손으로 조립한 스냅샷으로 검증하면 실제로 도달 가능한
 상태가 아닌 것을 왕복시키게 되므로, 빌더는 전부 runtime API(`commit_dialogue` /
-`submit_assessment` / `resolve_beat` / `begin_final_proposal` / `settle` / `complete`)만
+`submit_assessment` / `begin_final_proposal` / `settle` / `complete`)만
 쓴다.
 
 게이트는 네 가지다.
@@ -35,13 +35,7 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     turn_assessment_to_payload,
 )
 from relationship_quest_chat.adapters.storage.postgres import schema
-from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_DEFAULT_PICK,
-    BEAT_VARIANT_WITH_SELECTION,
-    BeatResolution,
-    ChapterRuntime,
-    ChapterSnapshot,
-)
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.relationship.models import (
@@ -262,8 +256,8 @@ def scenario_pending_out_of_order() -> ChapterSnapshot:
     return snapshot
 
 
-def scenario_ch2_beat_with_selection() -> ChapterSnapshot:
-    """③ ch2 `SHOW_BEGINS` beat을 WITH_SELECTION으로 해석한 ACTIVE run."""
+def scenario_ch2_active_with_selection() -> ChapterSnapshot:
+    """③ 작품 선택 topic을 포함한 ch2 ACTIVE run."""
 
     runtime, snapshot = _start("run_serde0003", "FIRST_DATE_MUSICAL")
     axis = RelationshipAxis
@@ -307,16 +301,11 @@ def scenario_ch2_beat_with_selection() -> ChapterSnapshot:
         user_message="자리는 어디예요?",
         character_dialogue="중앙 블록이에요. 잘 보일 거예요.",
     )
-    snapshot = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = snapshot.beat_resolution("SHOW_BEGINS")
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_WITH_SELECTION
-    assert resolution.todays_activity.candidate_id == "glass-city"
     snapshot = _turn(
         runtime,
         snapshot,
         user_message="곧 시작하겠네요.",
-        character_dialogue=f"드디어 {resolution.todays_activity.title}가 시작되네요. 들어가요.",
+        character_dialogue="저도 기대돼요. 조금 더 이야기해요.",
         assessment=TurnAssessment(
             impacts=(impact(axis.COMFORT, "EMPATHETIC_RESPONSE"),), meaningful=True
         ),
@@ -397,7 +386,7 @@ def scenario_ch2_completed_fail() -> ChapterSnapshot:
 
     `objective_activity=None`인 챕터도 `complete()`가 objective engine을 한 번 돌리므로
     ledger의 `processed_turns`만 전진한다. 이 파생 규칙(ch1 완주와 같은 코드 경로)이
-    record가 하나도 없는 챕터에서도 성립하는지 고정한다. beat은 DEFAULT_PICK.
+    record가 하나도 없는 챕터에서도 성립하는지 고정한다.
     """
 
     runtime, snapshot = _start("run_serde0007", "FIRST_DATE_MUSICAL")
@@ -412,15 +401,11 @@ def scenario_ch2_completed_fail() -> ChapterSnapshot:
                 meaningful=True,
             ),
         )
-    snapshot = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = snapshot.beat_resolution("SHOW_BEGINS")
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_DEFAULT_PICK
     snapshot = _turn(
         runtime,
         snapshot,
         user_message="이제 들어갈까요?",
-        character_dialogue=f"저는 오늘 {resolution.todays_activity.title}가 보고 싶었어요.",
+        character_dialogue="좋아요. 아직 이야기할 시간은 충분해요.",
     )
     snapshot = runtime.begin_final_proposal(
         snapshot,
@@ -501,7 +486,7 @@ SCENARIOS = {
     "active_assessed": scenario_active_assessed,
     "meaningful_not_positive": scenario_meaningful_not_positive,
     "pending_out_of_order": scenario_pending_out_of_order,
-    "ch2_beat_with_selection": scenario_ch2_beat_with_selection,
+    "ch2_active_with_selection": scenario_ch2_active_with_selection,
     "resolving_pass": scenario_resolving_pass,
     "completed_pass": scenario_completed_pass,
     "no_proposal_fail": scenario_no_proposal_fail,
@@ -747,54 +732,36 @@ def test_recent_turn_reasons_window_is_stored_truncated() -> None:
 
 
 # ---------------------------------------------------------------------------
-# beat 행(D5)
-# ---------------------------------------------------------------------------
+# Legacy beat columns remain nullable for database migration compatibility.
 
 
-def test_beat_columns_ride_on_the_trigger_turn_row() -> None:
-    snapshot = scenario_ch2_beat_with_selection()
+def test_dialogue_rows_leave_legacy_beat_columns_null() -> None:
+    rows = snapshot_to_rows(scenario_ch2_active_with_selection())
+
+    assert all(row["beat_id"] is None for row in rows.dialogue_turns)
+    assert all(row["beat_variant"] is None for row in rows.dialogue_turns)
+    assert all(row["beat_candidate_id"] is None for row in rows.dialogue_turns)
+
+
+def test_nonnull_legacy_beat_columns_are_ignored_when_reading() -> None:
+    snapshot = scenario_ch2_active_with_selection()
     rows = snapshot_to_rows(snapshot)
-
-    by_turn = {row["turn_no"]: row for row in rows.dialogue_turns}
-    assert by_turn[5]["beat_id"] == "SHOW_BEGINS"
-    assert by_turn[5]["beat_variant"] == BEAT_VARIANT_WITH_SELECTION
-    assert by_turn[5]["beat_candidate_id"] == "glass-city"
-    assert by_turn[4]["beat_id"] is None
-    assert by_turn[4]["beat_variant"] is None
-    # character-dialogue-v2 발급 전까지 emotion은 항상 NULL이다.
-    assert all(row["emotion"] is None for row in rows.dialogue_turns)
-
-
-def test_beat_resolved_without_its_committed_turn_is_rejected() -> None:
-    """대사 커밋 전에 pin된 beat은 저장 표현이 없다 — 조용히 버리지 않고 거부한다."""
-
-    runtime, snapshot = _start("run_serde0008", "FIRST_DATE_MUSICAL")
-    for turn_no in range(1, 5):
-        snapshot = _turn(
-            runtime,
-            snapshot,
-            user_message=f"발화 {turn_no}",
-            character_dialogue=f"대사 {turn_no}",
-        )
-    snapshot = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    assert snapshot.beat_resolution("SHOW_BEGINS") is not None
-
-    with pytest.raises(ChapterSerdeError):
-        snapshot_to_rows(snapshot)
-
-
-def test_unknown_beat_id_is_rejected() -> None:
-    snapshot = scenario_ch2_beat_with_selection()
-    forged = BeatResolution(
-        beat_id="NOT_A_BEAT",
-        variant=BEAT_VARIANT_DEFAULT_PICK,
-        todays_activity=snapshot.assets.activity_candidates[0],
+    legacy_rows = replace(
+        rows,
+        dialogue_turns=tuple(
+            {
+                **row,
+                "beat_id": "SHOW_BEGINS",
+                "beat_variant": "WITH_SELECTION",
+                "beat_candidate_id": "moonlight-library",
+            }
+            for row in rows.dialogue_turns
+        ),
     )
-    with pytest.raises(ChapterSerdeError):
-        snapshot_to_rows(replace(snapshot, beat_resolutions=(forged,)))
+
+    assert _from_rows(snapshot, legacy_rows) == snapshot
 
 
-# ---------------------------------------------------------------------------
 # 최종 대사·정산 행
 # ---------------------------------------------------------------------------
 

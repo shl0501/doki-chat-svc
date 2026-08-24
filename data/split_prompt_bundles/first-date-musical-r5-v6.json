@@ -27,10 +27,6 @@
       "DECLINE": "정중하지만 분명하게 마음이 같지 않다는 뜻을 전하고 관계 진전을 거절한다."
     }
   },
-  "beatInstructions": {
-    "SHOW_BEGINS.WITH_SELECTION": "공연 시작을 알리는 고정 사건이다. 사용자와 함께 고른 {title}이(가) 지금 시작된다는 사실과 입장 의사를 자연스러운 대사로 표현한다. 사용자의 방금 말에 짧게 반응한 뒤 이어도 된다.\n작품 정본: {canon}",
-    "SHOW_BEGINS.DEFAULT_PICK": "공연 시작을 알리는 고정 사건이다. 아직 작품을 함께 정하지 못했다. 캐릭터가 {title}을(를) 보고 싶다고 자기 취향으로 자연스럽게 직접 고르고 입장을 이끈다. 사용자에게 선택을 되묻지 않는다.\n작품 정본: {canon}"
-  },
   "compilerOptions": {
     "writerRegister": "v2",
     "assessorVocabulary": "v3"

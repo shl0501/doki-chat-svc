@@ -299,8 +299,7 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
     assert len(client.create_calls) == 9
 
 
-@pytest.mark.parametrize("beat_variant", [None, "WITH_SELECTION", "DEFAULT_PICK"])
-def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | None) -> None:
+def test_modular_ch2_dialogue_round_trips_as_normal_dialogue() -> None:
     _, bindings = _bindings()
     contract = CONTRACTS["FIRST_DATE_MUSICAL"]
     assets = load_chapter_assets(contract.chapter_id)
@@ -318,8 +317,6 @@ def test_modular_ch2_dialogue_round_trips_all_beat_variants(beat_variant: str | 
         prompt_input=prompt_input,
         contract=contract,
         assets=assets,
-        beat_variant=beat_variant,
-        todays_activity=assets.activity_candidates[0] if beat_variant else None,
         required_predecessors=_required(contract.chapter_id),
     )
 

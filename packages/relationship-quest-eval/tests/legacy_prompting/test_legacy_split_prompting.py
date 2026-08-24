@@ -386,70 +386,6 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
     assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "오늘 공연 진짜 기대돼요.")
 
 
-def test_first_date_beat_with_selection_renders_selected_candidate_block() -> None:
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
-    assets = _first_date_assets()
-    selected = next(
-        candidate for candidate in assets.activity_candidates if not candidate.is_default
-    )
-
-    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
-        persona=_persona(),
-        prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
-            scene_key=contract.scene_key,
-            meeting_context=None,
-            history=_history(),
-            current_user_message="드디어 시작하나 봐요!",
-        ),
-        contract=contract,
-        assets=assets,
-        beat_variant="WITH_SELECTION",
-        todays_activity=selected,
-    )
-    wire = "\n".join(message.content for message in compiled.messages)
-
-    assert "[SHOW_BEGINS_TURN: WITH_SELECTION]" in wire
-    assert "[NORMAL_DIALOGUE_TURN]" not in wire
-    assert selected.title in wire
-    assert selected.canon in wire
-    assert "사용자와 함께 고른" in wire
-    assert "meeting_context=" not in wire
-    assert "소개를 통해" not in wire
-
-
-def test_first_date_beat_default_pick_renders_default_candidate_without_reasking() -> None:
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
-    assets = _first_date_assets()
-    default_candidate = next(
-        candidate for candidate in assets.activity_candidates if candidate.is_default
-    )
-
-    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
-        persona=_persona(),
-        prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
-            scene_key=contract.scene_key,
-            meeting_context=None,
-            history=_history(),
-            current_user_message="아직 뭘 볼지 못 정했어요.",
-        ),
-        contract=contract,
-        assets=assets,
-        beat_variant="DEFAULT_PICK",
-        todays_activity=default_candidate,
-    )
-    wire = "\n".join(message.content for message in compiled.messages)
-
-    assert "[SHOW_BEGINS_TURN: DEFAULT_PICK]" in wire
-    assert "[NORMAL_DIALOGUE_TURN]" not in wire
-    assert default_candidate.title in wire
-    assert default_candidate.canon in wire
-    assert "사용자에게 선택을 되묻지" in wire
-    assert "meeting_context=" not in wire
-    assert "소개를 통해" not in wire
-
-
 def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     assets = _first_date_assets()
@@ -896,4 +832,3 @@ def test_three_chapters_pin_nine_distinct_prompt_versions() -> None:
     assert SOME_DATE_DIALOGUE_PROMPT_VERSION == "some-date-dialogue-writer-v1"
     assert SOME_DATE_ASSESSOR_PROMPT_VERSION == "some-date-turn-assessor-v1"
     assert SOME_DATE_FINAL_DIALOGUE_PROMPT_VERSION == "some-date-final-dialogue-writer-v1"
-

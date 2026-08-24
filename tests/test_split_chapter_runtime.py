@@ -6,8 +6,6 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_DEFAULT_PICK,
-    BEAT_VARIANT_WITH_SELECTION,
     ChapterRuntime,
     ChapterRuntimeViolation,
 )
@@ -15,11 +13,6 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
-from relationship_quest_chat.domain.chapter_output_contracts import (
-    BeatDialogueGuard,
-    SplitOutputValidationError,
-)
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
@@ -38,7 +31,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicActor,
     TopicEventCandidate,
     TopicEventKind,
-    TopicEventRecord,
 )
 from tests.content_contracts import chapter_content, chapter_contract
 
@@ -353,186 +345,6 @@ def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barr
     assert snapshot.settlement.required_character_act is None
     assert snapshot.settlement.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
     assert NEXT_DATE_CONFIRMED_MUSICAL not in snapshot.objective_ledger.objective_keys
-
-
-def test_show_begins_beat_resolves_with_selection_when_option_selected_is_projected() -> None:
-    """(a) A projected `OPTION_SELECTED` within the selection window (turns 1-4) pins
-    the SHOW_BEGINS beat to WITH_SELECTION and that exact candidate."""
-    runtime, snapshot = _ch2_snapshot()
-    for turn_no in range(1, 5):
-        if turn_no == 2:
-            user_message = "저는 유리 도시가 더 끌려요"
-            assessment = TurnAssessment(
-                topic_event_candidates=(
-                    TopicEventCandidate(
-                        activity=TopicActivity.MUSICAL,
-                        kind=TopicEventKind.OPTION_SELECTED,
-                        actor=TopicActor.USER,
-                        evidence="유리 도시가 더 끌려요",
-                        candidate_id="glass-city",
-                    ),
-                ),
-            )
-        else:
-            user_message = f"사용자 발화 {turn_no}"
-            assessment = TurnAssessment()
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=user_message,
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=assessment
-        )
-
-    assert snapshot.assessed_through_turn == 4
-    resolved = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = resolved.beat_resolution("SHOW_BEGINS")
-
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_WITH_SELECTION
-    assert resolution.todays_activity.candidate_id == "glass-city"
-
-    # Pinned: resolving again is a no-op, even against the already-resolved snapshot.
-    assert runtime.resolve_beat(resolved, beat_id="SHOW_BEGINS") == resolved
-
-
-def test_show_begins_beat_resolves_default_pick_when_nothing_was_selected() -> None:
-    """(b) No `OPTION_SELECTED` projected in turns 1-4 pins DEFAULT_PICK and the
-    chapter's authored default candidate."""
-    runtime, snapshot = _ch2_snapshot()
-    for turn_no in range(1, 5):
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=f"사용자 발화 {turn_no}",
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=TurnAssessment()
-        )
-
-    resolved = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = resolved.beat_resolution("SHOW_BEGINS")
-
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_DEFAULT_PICK
-    assert resolution.todays_activity.candidate_id == "moonlight-library"
-    assert resolution.todays_activity.is_default is True
-
-
-def test_show_begins_beat_ignores_option_selected_outside_the_selection_window() -> None:
-    """(c) Even a projected `OPTION_SELECTED` recorded at the trigger turn itself (turn
-    5, the response currently being resolved) falls outside `selection_window_last_turn
-    == 4` and must not flip the beat to WITH_SELECTION — async assessment lag means the
-    beat's own trigger turn can never have been assessed yet in practice, and this proves
-    the window boundary holds even if it somehow had been."""
-    runtime, snapshot = _ch2_snapshot()
-    for turn_no in range(1, 5):
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=f"사용자 발화 {turn_no}",
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=TurnAssessment()
-        )
-    assert len(snapshot.dialogue_turns) == 4
-    assert snapshot.assessed_through_turn == 4
-
-    out_of_window_ledger = replace(
-        snapshot.topic_ledger,
-        processed_turns=5,
-        records=(
-            *snapshot.topic_ledger.records,
-            TopicEventRecord(
-                run_id=snapshot.run_id,
-                turn_no=5,
-                rule_set_version=snapshot.topic_ledger.rule_set_version,
-                activity=TopicActivity.MUSICAL,
-                kind=TopicEventKind.OPTION_SELECTED,
-                actor=TopicActor.USER,
-                evidence="유리 도시 볼래요",
-                source_message_digest="turn5-digest",
-                candidate_id="glass-city",
-            ),
-        ),
-    )
-    snapshot = replace(snapshot, topic_ledger=out_of_window_ledger)
-
-    resolved = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
-    resolution = resolved.beat_resolution("SHOW_BEGINS")
-
-    assert resolution is not None
-    assert resolution.variant == BEAT_VARIANT_DEFAULT_PICK
-    assert resolution.todays_activity.candidate_id == "moonlight-library"
-
-
-def test_beat_dialogue_guard_rejects_missing_title_and_default_pick_reasking() -> None:
-    """(d) A beat dialogue that never names the pinned activity fails validation, a beat
-    dialogue that names the title but never actually says the show/entrance is starting
-    also fails (PRD ch2 guard's 3rd check), and a DEFAULT_PICK beat dialogue that re-asks
-    the user which activity to pick fails even though it names the title and a start
-    expression."""
-    activity = ActivityCandidate(
-        candidate_id="glass-city",
-        title="유리 도시",
-        canon="유리로 지은 도시의 붕괴와 재건을 그린 군무 중심 도시 설화.",
-        is_default=False,
-    )
-    guard = BeatDialogueGuard()
-
-    missing_title = pytest.raises(SplitOutputValidationError)
-    with missing_title as captured:
-        guard.validate(
-            "드디어 공연이 시작되네요! 같이 들어가요.",
-            variant=BEAT_VARIANT_WITH_SELECTION,
-            todays_activity=activity,
-        )
-    assert captured.value.codes == ("BEAT_DIALOGUE_MISSING_ACTIVITY_TITLE",)
-
-    missing_start_expression = pytest.raises(SplitOutputValidationError)
-    with missing_start_expression as captured:
-        guard.validate(
-            "유리 도시 정말 좋아해요. 다들 만족하실 거예요.",
-            variant=BEAT_VARIANT_WITH_SELECTION,
-            todays_activity=activity,
-        )
-    assert captured.value.codes == ("BEAT_DIALOGUE_MISSING_START_EXPRESSION",)
-
-    default_pick_reasks = pytest.raises(SplitOutputValidationError)
-    with default_pick_reasks as captured:
-        guard.validate(
-            "드디어 입장이에요! 유리 도시 볼래요? 저랑 같이 골라봐요.",
-            variant=BEAT_VARIANT_DEFAULT_PICK,
-            todays_activity=activity,
-        )
-    assert captured.value.codes == ("BEAT_DIALOGUE_DEFAULT_PICK_REASKS_SELECTION",)
-
-    # Sanity: a compliant WITH_SELECTION dialogue (title + "시작"/"들어가" start
-    # expression) passes.
-    with_selection = guard.validate(
-        "드디어 유리 도시가 시작되네요! 같이 들어가요.",
-        variant=BEAT_VARIANT_WITH_SELECTION,
-        todays_activity=activity,
-    )
-    assert with_selection == "드디어 유리 도시가 시작되네요! 같이 들어가요."
-
-    # Sanity: a compliant DEFAULT_PICK dialogue (naming the title, a start expression,
-    # and not re-asking) passes.
-    default_pick = guard.validate(
-        "저는 오늘 유리 도시가 보고 싶었어요. 같이 들어가요.",
-        variant=BEAT_VARIANT_DEFAULT_PICK,
-        todays_activity=activity,
-    )
-    assert default_pick == "저는 오늘 유리 도시가 보고 싶었어요. 같이 들어가요."
-
-    # Sanity: a different start-expression phrasing ("입장") also satisfies the guard.
-    with_selection_entrance_wording = guard.validate(
-        "유리 도시 입장 시간이 됐어요. 얼른 들어가요!",
-        variant=BEAT_VARIANT_WITH_SELECTION,
-        todays_activity=activity,
-    )
-    assert with_selection_entrance_wording == "유리 도시 입장 시간이 됐어요. 얼른 들어가요!"
 
 
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:

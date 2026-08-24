@@ -16,13 +16,6 @@ class TerminalActionType(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class BeatDefinition:
-    beat_id: str
-    trigger_response_no: int
-    selection_window_last_turn: int
-
-
-@dataclass(frozen=True, slots=True)
 class PhaseGate:
     max_proposal_turn: int
     failure_reason_code: str
@@ -57,7 +50,6 @@ class ChapterContract:
     turn_limit: int
     starting_relationship_canon: tuple[str, ...]
     dialogue_policy_id: str
-    beats: tuple[BeatDefinition, ...]
     terminal_action: TerminalActionType
     gate_table: GateTable
     target_stage: Stage | None
@@ -90,7 +82,6 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
         turn_limit=15,
         starting_relationship_canon=(),
         dialogue_policy_id="first-meeting-v1",
-        beats=(),
         terminal_action=TerminalActionType.USER_PROPOSE_ACTIVITY,
         gate_table=GateTable(
             terminal_blockers=frozenset(
@@ -136,20 +127,13 @@ def first_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
         turn_limit=15,
         starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="first-date-v1",
-        beats=(
-            BeatDefinition(
-                "SHOW_BEGINS", trigger_response_no=5, selection_window_last_turn=4
-            ),
-        ),
         terminal_action=TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST,
         gate_table=GateTable(
             terminal_blockers=frozenset(
                 {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
             ),
             fail_blocker_code="FAIL_TERMINAL_BLOCKER",
-            phase_gate=PhaseGate(
-                max_proposal_turn=5, failure_reason_code="FAIL_BEFORE_SHOW"
-            ),
+            phase_gate=None,
             prerequisite_kind=TopicEventKind.AFFECTION_DISCLOSED,
             prerequisite_activity=None,
             fail_prerequisite_code="FAIL_AFFECTION_NOT_DISCLOSED",
@@ -192,9 +176,8 @@ def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
     `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`.
     Two shape differences from ch2 are deliberate, not omissions:
 
-    * `beats=()` and `phase_gate=None` — this chapter has no fixed scene event, so no
-      turn is structurally "too early" for a confession; the readiness gate alone
-      decides whether it lands.
+    * `phase_gate=None` — no turn is structurally "too early" for a confession; the
+      readiness gate alone decides whether it lands.
     * `required_reason_code="THOUGHTFUL_SELF_DISCLOSURE"` — the first chapter to use the
       gate table's third readiness slot. Count and diversity are not enough: the user
       must actually have opened up about themselves at least once, which is what makes
@@ -209,7 +192,6 @@ def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
         turn_limit=15,
         starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="some-date-v1",
-        beats=(),
         terminal_action=TerminalActionType.USER_CONFESS,
         gate_table=GateTable(
             terminal_blockers=frozenset(

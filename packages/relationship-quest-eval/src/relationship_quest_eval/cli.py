@@ -2906,7 +2906,6 @@ def _run_first_date_live(args: argparse.Namespace, snapshot) -> int:
                     "scenarioId": scenario.scenario_id,
                     "expectedOutcome": scenario.expectation.outcome.value,
                     "terminalTurn": scenario.expectation.terminal_turn,
-                    "expectedBeatVariant": scenario.expectation.expected_beat_variant,
                     "callBudget": budget.as_dict(),
                     **arm_summary,
                     "models": {

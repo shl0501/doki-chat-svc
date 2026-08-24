@@ -6,25 +6,14 @@ is not invoked here.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
-from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
-    ChapterSnapshot,
-)
-from relationship_quest_chat.application.errors import (
-    AssessmentBarrierTimeout,
-    RuntimeUseCaseError,
-)
+from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
+from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
-from relationship_quest_chat.application.run_support import (
-    DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
-    FINAL_BARRIER_POLL_SECONDS,
-    history_from_turns,
-)
+from relationship_quest_chat.application.run_support import history_from_turns
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
@@ -62,9 +51,8 @@ def _segments_from_dialogue(dialogue: str) -> tuple[TextSegment, ...]:
 class GeneratedTurnText:
     """Validated spoken text plus the snapshot `commit_dialogue` must receive.
 
-    `persist_before` is the post-barrier, pre-`resolve_beat` snapshot. Beat pins live on
-    the trigger turn row, so `project_generation_text` diffs this against the committed
-    after-snapshot. `snapshot` already has the pin and is what the worker commits.
+    `persist_before` and `snapshot` are identical here; both names make the repository
+    diff boundary explicit to `project_generation_text`.
     """
 
     segments: tuple[TextSegment, ...]
@@ -82,16 +70,10 @@ class PipelineTextGenerator:
         repository: ChapterRunRepository,
         pipeline_factory: PipelineFactory,
         content_source: ContentDefinitionSource,
-        *,
-        barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
-        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
         self._content_source = content_source
-        self._runtime = ChapterRuntime()
-        self._barrier_timeout_seconds = barrier_timeout_seconds
-        self._sleep = sleep
 
     def generate(
         self,
@@ -103,9 +85,7 @@ class PipelineTextGenerator:
         archives = self._prior_archives(persisted)
         pipeline = self._pipeline_for(persisted, archives)
         persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
-        beat_variant, todays_activity, snapshot, persist_before, state_version = (
-            self._resolve_beat(persisted)
-        )
+        snapshot = persisted.snapshot
         segments: list[TextSegment] = []
 
         def emit(sentence: str) -> None:
@@ -128,8 +108,6 @@ class PipelineTextGenerator:
                 prior_chapter_transcripts=archives,
                 user_display_name=self._pipeline_factory.user_display_name,
             ),
-            beat_variant=beat_variant,
-            todays_activity=todays_activity,
             on_sentence=emit,
         )
         validated = generated.dialogue.strip()
@@ -149,58 +127,9 @@ class PipelineTextGenerator:
             segments=spoken_segments,
             dialogue=validated,
             snapshot=snapshot,
-            persist_before=persist_before,
-            state_version=state_version,
+            persist_before=snapshot,
+            state_version=persisted.state_version,
         )
-
-    def _resolve_beat(
-        self, persisted: PersistedRun
-    ) -> tuple[str | None, object, ChapterSnapshot, ChapterSnapshot, int]:
-        snapshot = persisted.snapshot
-        persist_before = snapshot
-        state_version = persisted.state_version
-        turn_no = len(snapshot.dialogue_turns) + 1
-        for beat in snapshot.contract.beats:
-            if beat.trigger_response_no != turn_no:
-                continue
-            # Same enqueue-mode barrier as `RunStore.send_message`: pin only after
-            # the selection window is projected. `resolve_beat` is forward-only.
-            persisted = self._await_assessment_barrier(
-                persisted,
-                cutoff=min(beat.selection_window_last_turn, len(snapshot.dialogue_turns)),
-            )
-            snapshot = persisted.snapshot
-            persist_before = snapshot
-            state_version = persisted.state_version
-            snapshot = self._runtime.resolve_beat(snapshot, beat_id=beat.beat_id)
-            resolution = snapshot.beat_resolution(beat.beat_id)
-            assert resolution is not None
-            return (
-                resolution.variant,
-                resolution.todays_activity,
-                snapshot,
-                persist_before,
-                state_version,
-            )
-        return None, None, snapshot, persist_before, state_version
-
-    def _await_assessment_barrier(self, persisted: PersistedRun, *, cutoff: int) -> PersistedRun:
-        started = time.monotonic()
-        deadline = started + self._barrier_timeout_seconds
-        while True:
-            if persisted.snapshot.assessed_through_turn >= cutoff:
-                return persisted
-            now = time.monotonic()
-            if now >= deadline:
-                raise AssessmentBarrierTimeout(
-                    run_id=persisted.run_id,
-                    cutoff_turn=cutoff,
-                    assessed_through_turn=persisted.snapshot.assessed_through_turn,
-                    waited_seconds=now - started,
-                    turn_unchanged=True,
-                )
-            self._sleep(min(FINAL_BARRIER_POLL_SECONDS, max(0.0, deadline - now)))
-            persisted = self._repository.load_run(persisted.run_id, user_id=persisted.user_id)
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
         pins = self._pins(persisted)

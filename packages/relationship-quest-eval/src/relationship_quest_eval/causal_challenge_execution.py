@@ -21,7 +21,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter_output_contracts import (
-    BeatDialogueGuard,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
     SplitOutputValidationError,
@@ -536,21 +535,6 @@ def _generation_payload_validator(
                 forbid_final_proposal=True,
                 future_signal_required=contract.dialogue_policy_id != "first-meeting-v1",
             )
-            beat = next(
-                (item for item in contract.beats if item.trigger_response_no == row.get("turnNo")),
-                None,
-            )
-            if beat is not None:
-                resolution = outcome.terminal_snapshot.beat_resolution(beat.beat_id)
-                if resolution is None:
-                    raise ResponseContractJudgeError(
-                        f"live turn {row.get('turnNo')} has no pinned beat resolution"
-                    )
-                dialogue = BeatDialogueGuard().validate(
-                    dialogue,
-                    variant=resolution.variant,
-                    todays_activity=resolution.todays_activity,
-                )
             if dialogue != row.get("dialogue"):
                 raise ResponseContractJudgeError(
                     f"live turn {row.get('turnNo')} DIALOGUE successful payload differs from row"
@@ -647,16 +631,7 @@ def _validate_assessment_settlement_replay(
         assets=assets,
     )
     rows = tuple(outcome.turn_results)
-    beat_by_turn = {beat.trigger_response_no: beat for beat in contract.beats}
     for authored, row in zip(scenario.turns[:-1], rows[:-1], strict=True):
-        beat = beat_by_turn.get(authored.turn_no)
-        if beat is not None:
-            chapter = runtime.resolve_beat(chapter, beat_id=beat.beat_id)
-            resolution = chapter.beat_resolution(beat.beat_id)
-            if resolution is None or row.get("beatVariant") != resolution.variant:
-                raise ResponseContractJudgeError(
-                    f"live turn {authored.turn_no} beat differs from deterministic replay"
-                )
         dialogue = row.get("dialogue")
         assert isinstance(dialogue, str)
         chapter = runtime.commit_dialogue(
@@ -807,18 +782,6 @@ def _canonical_generator_prompt_hashes(
 
         row = rows[index]
         dialogue_artifact = row.get("dialogueGeneration")
-        beat_variant = row.get("beatVariant")
-        todays_activity = None
-        if beat_variant is not None:
-            resolutions = tuple(outcome.terminal_snapshot.beat_resolutions)
-            matching = tuple(
-                resolution for resolution in resolutions if resolution.variant == beat_variant
-            )
-            if len(matching) != 1:
-                raise ResponseContractJudgeError(
-                    f"live turn {turn.turn_no} beat provenance is not unique"
-                )
-            todays_activity = matching[0].todays_activity
         dialogue = compiler.compile_dialogue(
             persona=generation_context.persona,
             relationship_profile=generation_context.relationship_profile,
@@ -832,8 +795,6 @@ def _canonical_generator_prompt_hashes(
             ),
             contract=contract,
             assets=assets,
-            beat_variant=beat_variant if isinstance(beat_variant, str) else None,
-            todays_activity=todays_activity,
             model_config_version=configs["DIALOGUE"].config_version,
             carryover_policy=generation_context.carryover_policy,
             required_predecessors=generation_context.required_predecessors,

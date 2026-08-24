@@ -31,7 +31,6 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
     ProposalRoute,
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
-from relationship_quest_chat.domain.chapter.template_assets import ActivityCandidate
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import public_generation_status
 from relationship_quest_chat.ports.author import AuthorClientError
@@ -159,53 +158,7 @@ class TurnIntake:
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
         assert rec.pipeline is not None
         turn_no = len(snap.dialogue_turns) + 1
-        # The state the repository currently holds. A beat resolution below advances
-        # `snap` before anything is committed, and that intermediate snapshot is never
-        # persisted on its own (a beat is stored on its trigger turn's row), so the
-        # `commit_turn` diff must be taken from here.
         persisted_before = snap
-
-        # Contract-driven beat resolution (e.g. ch2's `SHOW_BEGINS`): pin the
-        # dialogue variant right before generating this turn's dialogue, once, the
-        # instant the trigger turn is reached. The pending-assessment retry above
-        # already ran unconditionally before this point, so the assessment barrier
-        # a beat resolution needs (every turn inside its selection window fully
-        # projected) is already satisfied by the time we get here.
-        beat_variant: str | None = None
-        todays_activity: ActivityCandidate | None = None
-        for beat in snap.contract.beats:
-            if beat.trigger_response_no == turn_no:
-                if self._handle._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
-                    # The second barrier, and it is not optional. `resolve_beat` reads
-                    # only *projected* OPTION_SELECTED events and pins once,
-                    # forward-only — a selection that is still sitting in the outbox
-                    # when the trigger turn arrives is discarded permanently, not
-                    # applied late. In enqueue mode that is the common case, not a rare
-                    # race: ch2's window closes on turn 4 and its trigger is turn 5,
-                    # so a user typing faster than the assessor (2-4s) reaches this
-                    # point with the window unprojected. The wait happens **before**
-                    # anything is committed, so a timeout leaves the turn unconsumed
-                    # and the beat unpinned — the client resends the same message.
-                    self._settlement.await_assessment_barrier(
-                        rec,
-                        # The window never extends past the committed transcript
-                        # (contracts put it strictly before the trigger turn); the min
-                        # keeps a mis-authored contract from waiting for a turn that
-                        # cannot exist yet.
-                        cutoff=min(beat.selection_window_last_turn, len(snap.dialogue_turns)),
-                        turn_unchanged=True,
-                    )
-                    # The barrier reloaded the run: re-read both the working snapshot
-                    # (whose topic ledger now carries the selection) and the diff base
-                    # `commit_turn` will be given.
-                    snap = rec.snapshot
-                    persisted_before = snap
-                snap = self._handle._runtime.resolve_beat(snap, beat_id=beat.beat_id)
-                resolution = snap.beat_resolution(beat.beat_id)
-                assert resolution is not None
-                beat_variant = resolution.variant
-                todays_activity = resolution.todays_activity
-                break
 
         history = _history_from_turns(snap.dialogue_turns)
         dialogue_input = DialoguePromptInput(
@@ -221,8 +174,6 @@ class TurnIntake:
             generated_dialogue = rec.pipeline.generate_dialogue(
                 persona=rec.persona,
                 prompt_input=dialogue_input,
-                beat_variant=beat_variant,
-                todays_activity=todays_activity,
                 on_sentence=on_sentence,
             )
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:

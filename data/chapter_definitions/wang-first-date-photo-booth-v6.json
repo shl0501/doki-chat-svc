@@ -25,7 +25,6 @@
       "attraction": 30
     },
     "dialoguePolicyId": "first-date-v1",
-    "beats": [],
     "terminalAction": {
       "type": "USER_CONFIRM_MUTUAL_INTEREST",
       "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",

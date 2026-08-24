@@ -13,7 +13,6 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -42,8 +41,7 @@ from relationship_quest_chat.ports.turn_output import (
     VoiceChannel,
 )
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
-from tests.test_split_run_repository_contract import _created, _new_run
-from tests.test_split_serde import _start
+from tests.test_split_run_repository_contract import _created
 
 _DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -949,168 +947,6 @@ _CH2_HAN_CONTENT_PINS = {
     "split_prompt_bundle": "first-date-musical-r5-v5",
     "prompt_frame": "split-frame-r5-v2",
 }
-
-
-def _seed_ch2_window(
-    repository: InMemoryChapterRunRepository, *, project_assessments: bool
-) -> None:
-    runtime, snapshot = _start("run_1", "FIRST_DATE_MUSICAL")
-    repository.create_run(
-        _new_run(
-            "run_1",
-            chapter_id="FIRST_DATE_MUSICAL",
-            content_revisions=dict(_CH2_HAN_CONTENT_PINS),
-        ),
-        initial_snapshot=snapshot,
-    )
-    persisted = repository.load_run("run_1")
-    snapshot = persisted.snapshot
-    version = persisted.state_version
-    for turn_no, (user_message, assessment) in enumerate(_ch2_window_steps(), start=1):
-        after = runtime.commit_dialogue(
-            snapshot,
-            user_message=user_message,
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-        )
-        version = repository.commit_turn(
-            "run_1",
-            expected_state_version=version,
-            before=snapshot,
-            after=after,
-            client_message_id=f"m_{turn_no}",
-            enqueue_assessment=False,
-        )
-        snapshot = after
-        if project_assessments:
-            assessed = runtime.submit_assessment(
-                snapshot, turn_no=turn_no, assessment=assessment
-            )
-            repository.record_assessment(
-                "run_1", turn_no=turn_no, before=snapshot, after=assessed
-            )
-            snapshot = assessed
-    repository.enqueue_generation("run_1", "m_5", "이제 곧 시작하겠네요.")
-
-
-def _project_ch2_window(repository: InMemoryChapterRunRepository) -> None:
-    runtime = ChapterRuntime()
-    snapshot = repository.load_run("run_1").snapshot
-    for turn_no, (_, assessment) in enumerate(_ch2_window_steps(), start=1):
-        assessed = runtime.submit_assessment(
-            snapshot, turn_no=turn_no, assessment=assessment
-        )
-        repository.record_assessment(
-            "run_1", turn_no=turn_no, before=snapshot, after=assessed
-        )
-        snapshot = assessed
-
-
-def _ch2_text_generator(
-    repository: InMemoryChapterRunRepository,
-    pipeline,
-    **kwargs,
-) -> PipelineTextGenerator:
-    return PipelineTextGenerator(
-        repository,
-        ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
-        FileContentSource(_DATA),
-        **kwargs,
-    )
-
-
-def test_worker_persists_the_ch2_beat_pin_from_the_resolved_snapshot() -> None:
-    """Catch resolving SHOW_BEGINS in memory then committing the unpinned reload."""
-    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
-    _seed_ch2_window(repository, project_assessments=True)
-    pipeline = ScriptedPipeline(
-        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
-    )
-
-    GenerationWorker(
-        repository,
-        text=_ch2_text_generator(repository, pipeline),
-        tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
-    ).run_once()
-
-    persisted = repository.load_run("run_1")
-    resolution = persisted.snapshot.beat_resolution("SHOW_BEGINS")
-    assert resolution is not None
-    assert resolution.variant == "WITH_SELECTION"
-    assert resolution.todays_activity.candidate_id == "glass-city"
-    assert pipeline.dialogue_kwargs[0]["beat_variant"] == "WITH_SELECTION"
-    assert persisted.snapshot.dialogue_turns[-1].character_dialogue == (
-        "유리 도시가 곧 시작해요. 같이 들어가요."
-    )
-
-
-def test_pipeline_text_generator_waits_for_the_beat_selection_window() -> None:
-    """Catch pinning SHOW_BEGINS before the selection window is projected."""
-    inner = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
-    _seed_ch2_window(inner, project_assessments=False)
-
-    class LoadWatch:
-        def __init__(self, wrapped: InMemoryChapterRunRepository) -> None:
-            self._inner = wrapped
-            self.loads = 0
-            self.waiting = threading.Event()
-
-        def __getattr__(self, name: str):
-            return getattr(self._inner, name)
-
-        def load_run(self, *args, **kwargs):
-            persisted = self._inner.load_run(*args, **kwargs)
-            self.loads += 1
-            # generate() loads once before the barrier; the next load is the poll.
-            if persisted.snapshot.assessed_through_turn < 4 and self.loads >= 2:
-                self.waiting.set()
-            return persisted
-
-    repository = LoadWatch(inner)
-    pipeline = ScriptedPipeline(
-        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
-    )
-    generator = _ch2_text_generator(repository, pipeline)
-    job = inner.generation_job_for_run("run_1")
-    assert job is not None
-    result: dict[str, object] = {}
-
-    def run() -> None:
-        result["value"] = generator.generate(job)
-
-    thread = threading.Thread(target=run)
-    thread.start()
-    assert repository.waiting.wait(timeout=2)
-    assert inner.load_run("run_1").snapshot.beat_resolution("SHOW_BEGINS") is None
-    _project_ch2_window(inner)
-    thread.join(timeout=5)
-    assert not thread.is_alive()
-
-    generated = result["value"]
-    assert pipeline.dialogue_kwargs[0]["beat_variant"] == "WITH_SELECTION"
-    assert generated.snapshot.beat_resolution("SHOW_BEGINS").variant == "WITH_SELECTION"
-    assert generated.persist_before.beat_resolution("SHOW_BEGINS") is None
-
-
-def test_pipeline_text_generator_times_out_without_pinning_the_beat() -> None:
-    """Catch a barrier timeout that still pins or consumes the trigger turn."""
-    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
-    _seed_ch2_window(repository, project_assessments=False)
-    pipeline = ScriptedPipeline(
-        dialogue_script=[StubDialogue("유리 도시가 곧 시작해요. 같이 들어가요.")]
-    )
-    generator = _ch2_text_generator(repository, pipeline, barrier_timeout_seconds=0.05)
-    job = repository.generation_job_for_run("run_1")
-    assert job is not None
-
-    with pytest.raises(AssessmentBarrierTimeout) as raised:
-        generator.generate(job)
-
-    assert raised.value.turn_unchanged is True
-    stranded = repository.load_run("run_1").snapshot
-    assert stranded.beat_resolutions == ()
-    assert len(stranded.dialogue_turns) == 4
-    assert pipeline.dialogue_kwargs == []
 
 
 def test_pipeline_text_generator_returns_validated_dialogue_after_repair() -> None:

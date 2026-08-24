@@ -46,14 +46,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     PersistedRun,
     StaleAssessmentClaim,
 )
-from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     assessment_stage_failure,
     musical_preference_disclosed,
-    option_selected,
     simple_assessment,
 )
 
@@ -662,153 +660,6 @@ def test_worker_crash_lease_recovery() -> None:
 
 
 # ---------------------------------------------------------------------------
-# beat barrier — ch2 `SHOW_BEGINS`(트리거 5턴, 선택 창 1~4턴)
-# ---------------------------------------------------------------------------
-
-_CH2_SELECTION_TURN = "저는 유리 도시가 더 끌려요."
-_CH2_MESSAGES = (
-    "오늘 공연 정말 기대돼요.",
-    "여기 로비도 예쁘네요.",
-    _CH2_SELECTION_TURN,
-    "표는 제가 미리 받아 뒀어요.",
-    "이제 곧 시작하겠네요.",
-)
-
-
-def _ch2_pipeline() -> TurnKeyedPipeline:
-    """3턴째 사용자 발화가 `유리 도시`(기본값 아닌 후보)를 고르는 ch2 스크립트."""
-
-    assessments = {
-        message: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-        for message in _CH2_MESSAGES
-    }
-    assessments[_CH2_SELECTION_TURN] = simple_assessment(
-        "RESPECTFUL_CURIOSITY",
-        RelationshipAxis.FAMILIARITY,
-        # OPTION_SELECTED의 evidence는 **사용자 발화**의 부분문자열이어야 한다.
-        topics=(option_selected("glass-city", "유리 도시"),),
-    )
-    return TurnKeyedPipeline(
-        dialogue={
-            message: f"{index}번째 대답이에요."
-            for index, message in enumerate(_CH2_MESSAGES)
-        },
-        assessments=assessments,
-    )
-
-
-def _ch2_store(repository, pipeline, *, final_barrier_timeout_seconds: float):
-    return RunStore(
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
-        final_barrier_timeout_seconds=final_barrier_timeout_seconds,
-    )
-
-
-def test_beat_barrier_waits_for_the_selection_window() -> None:
-    """트리거 턴은 선택 창이 project될 때까지 기다린다 — 늦은 선택도 존중된다.
-
-    `resolve_beat`는 pin-once·forward-only라서 밀린 projection 위에서 고정해 버리면
-    사용자의 선택이 영구히 버려진다. enqueue 모드에서 이건 드문 경합이 아니라 기본값이다
-    (창은 4턴에 닫히고 트리거는 5턴, assessor는 2~4초).
-    """
-
-    repository = InMemoryChapterRunRepository(clock=FakeClock())
-    pipeline = _ch2_pipeline()
-    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=10.0)
-    worker = AssessmentWorker(
-        repository=repository,
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        content_source=_DATA_CONTENT_SOURCE,
-    )
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run_id = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
-    )["runId"]
-    for message in _CH2_MESSAGES[:4]:
-        store.send_message(run_id, message)
-    # 선택이 실린 3턴 잡이 아직 안 돌았다 — 지금 고정하면 DEFAULT_PICK이다.
-    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
-
-    started = threading.Event()
-
-    def drain() -> None:
-        started.set()
-        time.sleep(0.3)
-        worker.run_once()
-
-    thread = threading.Thread(target=drain, name="test-beat-worker")
-    thread.start()
-    started.wait(timeout=5.0)
-    store.send_message(run_id, _CH2_MESSAGES[4])  # 트리거 턴
-    thread.join(timeout=10.0)
-
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
-    # 앞선 4턴은 beat 턴이 아니다.
-    for kwargs in pipeline.dialogue_kwargs[:4]:
-        assert kwargs["beat_variant"] is None
-
-
-def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
-    """워커가 없으면 beat을 고정하지 않고 턴도 소비하지 않는다 — 같은 메시지를 다시 보내면 된다."""
-
-    repository = InMemoryChapterRunRepository(clock=FakeClock())
-    pipeline = _ch2_pipeline()
-    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=0.5)
-    worker = AssessmentWorker(
-        repository=repository,
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        content_source=_DATA_CONTENT_SOURCE,
-    )
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run_id = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
-    )["runId"]
-    for message in _CH2_MESSAGES[:4]:
-        store.send_message(run_id, message)
-
-    with pytest.raises(AssessmentBarrierTimeout) as raised:
-        store.send_message(run_id, _CH2_MESSAGES[4])
-
-    assert raised.value.turn_unchanged is True
-    stranded = repository.load_run(run_id).snapshot
-    # 고정은 되돌릴 수 없으므로 아예 하지 않는다.
-    assert stranded.beat_resolutions == ()
-    assert len(stranded.dialogue_turns) == 4  # 턴도 소비되지 않았다
-    assert len(pipeline.dialogue_kwargs) == 4  # 대사 생성조차 하지 않았다
-
-    worker.run_once()
-    store.send_message(run_id, _CH2_MESSAGES[4])  # 같은 메시지 재전송
-
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
-    assert store.get(run_id)["turn"]["used"] == 5
-
-
-def test_message_acceptance_does_not_enter_the_legacy_beat_barrier(monkeypatch) -> None:
-    monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore(turn_unchanged=True))
-    client = TestClient(app_module.app)
-
-    response = client.post(
-        "/v1/runs/run_x/messages",
-        json={
-            "userMessage": "이제 곧 시작하겠네요.",
-            "clientMessageId": "cmid-beat-barrier",
-        },
-    )
-
-    assert response.status_code == 202
-    assert response.json()["status"] == "GENERATING"
-
-
 def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     """워커도 계보를 복원한다 — ch2 assessment 프롬프트에 ch1 전사가 실려야 한다.
 
