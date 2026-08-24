@@ -69,6 +69,29 @@ class ReconciledRelease:
         _validate_release_id(self.release_id)
 
 
+class PublicationHeadConflict(RuntimeError):
+    """Bounded expected-head failure translated by a concrete publication adapter."""
+
+    def __init__(self, *, expected_release_id: str, current_release_id: str | None) -> None:
+        _validate_release_id(expected_release_id)
+        if current_release_id is not None:
+            _validate_release_id(current_release_id)
+        self.expected_release_id = expected_release_id
+        self.current_release_id = current_release_id
+        super().__init__("content release head conflict")
+
+
+class LoadedDefinitionSnapshot(Protocol):
+    kind: str
+    revision: str
+
+
+class LoadedContentTree(Protocol):
+    definitions: tuple[LoadedDefinitionSnapshot, ...]
+    pointers: tuple[tuple[str, str, str], ...]
+    retired_pointers: tuple[tuple[str, str], ...]
+
+
 class ContentPublicationGateway(Protocol):
     def current_head(self) -> str | None: ...
     def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult: ...
@@ -76,13 +99,16 @@ class ContentPublicationGateway(Protocol):
     def reconcile_successor(
         self,
         *,
-        data_dir: Path,
+        loaded_tree: LoadedContentTree,
         expected_release_id: str,
     ) -> ReconciledRelease | None: ...
 
 
 __all__ = [
     "ContentPublicationGateway",
+    "LoadedContentTree",
+    "LoadedDefinitionSnapshot",
+    "PublicationHeadConflict",
     "PublicationResult",
     "ReconciledRelease",
     "VerificationFinding",

@@ -1,0 +1,720 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from relationship_quest_chat.application.admin.errors import (
+    AdminConflict,
+    AdminForbidden,
+    AdminInputInvalid,
+)
+from relationship_quest_chat.application.admin.idempotency import request_fingerprint
+from relationship_quest_chat.application.admin.promotions import (
+    PromoteDraft,
+    PromotionService,
+)
+from relationship_quest_chat.domain.admin_control_plane import (
+    ActorContext,
+    AdminRole,
+    DraftRecord,
+    DraftState,
+    IdempotencyRecord,
+    Principal,
+    PrincipalStatus,
+    PromotionRecord,
+    PromotionState,
+    ReviewDecision,
+    ReviewRecord,
+    VerifyStatus,
+)
+from relationship_quest_chat.ports.content_publication import (
+    PublicationHeadConflict,
+    PublicationResult,
+    ReconciledRelease,
+    VerificationFinding,
+)
+from tests.support.admin_fakes import FakeAdminRepository
+
+NOW = datetime(2026, 8, 24, 12, tzinfo=UTC)
+ARTIFACT_DIGEST = "a" * 64
+CHANGED_ARTIFACT_DIGEST = "b" * 64
+CLOSURE_DIGEST = "c" * 64
+CHANGED_CLOSURE_DIGEST = "d" * 64
+RELEASE_OLD = f"release-{'1' * 32}"
+RELEASE_NEW = f"release-{'2' * 32}"
+RELEASE_LATER = f"release-{'3' * 32}"
+RELEASE_OTHER = f"release-{'4' * 32}"
+
+PROMOTER = ActorContext(
+    actor_id="promoter-a",
+    roles=frozenset({AdminRole.PROMOTER}),
+    request_id="request-a",
+    idempotency_key="promotion-key-a",
+)
+PRODUCTION_PUBLISHER = ActorContext(
+    actor_id="publisher-a",
+    roles=frozenset({AdminRole.PRODUCTION_PUBLISHER}),
+    request_id="request-production-a",
+    idempotency_key="promotion-key-production-a",
+)
+REVIEWER_ID = "reviewer-a"
+
+CANARY_COMMAND = PromoteDraft(
+    draft_id="draft-a",
+    draft_version=3,
+    expected_release_id=RELEASE_OLD,
+    source_environment=None,
+    source_release_id=None,
+)
+PRODUCTION_COMMAND = replace(
+    CANARY_COMMAND,
+    source_environment="canary",
+    source_release_id=RELEASE_OLD,
+)
+
+
+class SequentialIds:
+    def __init__(self) -> None:
+        self._next = 0
+
+    def __call__(self, prefix: str) -> str:
+        self._next += 1
+        return f"{prefix}_{self._next}"
+
+
+class FakeArtifactValidator:
+    def __init__(
+        self,
+        *,
+        artifact_sha256: str = ARTIFACT_DIGEST,
+        closure_digest: str = CLOSURE_DIGEST,
+        on_enter: Callable[[], None] | None = None,
+    ) -> None:
+        self.artifact_sha256 = artifact_sha256
+        self.closure_digest = closure_digest
+        self.on_enter = on_enter
+        self.calls: list[dict[str, str]] = []
+        self.active = False
+        self.loaded_tree = SimpleNamespace(
+            definitions=(),
+            pointers=(),
+            retired_pointers=(),
+        )
+
+    @contextmanager
+    def validate(
+        self,
+        *,
+        reference: str,
+        expected_sha256: str,
+        quest_revision: str,
+    ) -> Iterator[SimpleNamespace]:
+        self.calls.append(
+            {
+                "reference": reference,
+                "expected_sha256": expected_sha256,
+                "quest_revision": quest_revision,
+            }
+        )
+        self.active = True
+        if self.on_enter is not None:
+            self.on_enter()
+        try:
+            yield SimpleNamespace(
+                data_dir=Path("/tmp/task6/materialized/data"),
+                artifact_sha256=self.artifact_sha256,
+                loaded_tree=self.loaded_tree,
+                closure=SimpleNamespace(closure_digest=self.closure_digest),
+            )
+        finally:
+            self.active = False
+
+
+class FakePublicationGateway:
+    def __init__(
+        self,
+        validator: FakeArtifactValidator,
+        *,
+        current_head: str = RELEASE_OLD,
+        release_id: str = RELEASE_NEW,
+        findings: tuple[VerificationFinding, ...] = (),
+        reconciled: ReconciledRelease | None = None,
+        publish_error: Exception | None = None,
+    ) -> None:
+        self.validator = validator
+        self.current_head_value = current_head
+        self.release_id = release_id
+        self.findings = findings
+        self.reconciled = reconciled
+        self.publish_error = publish_error
+        self.publish_calls: list[tuple[Path, str]] = []
+        self.verify_calls: list[Path] = []
+        self.reconcile_calls: list[tuple[object, str]] = []
+        self.current_head_calls = 0
+
+    def current_head(self) -> str | None:
+        assert self.validator.active
+        self.current_head_calls += 1
+        return self.current_head_value
+
+    def publish(self, *, data_dir: Path, expected_release_id: str) -> PublicationResult:
+        assert self.validator.active
+        self.publish_calls.append((data_dir, expected_release_id))
+        if self.publish_error is not None:
+            raise self.publish_error
+        return PublicationResult(release_id=self.release_id)
+
+    def verify(self, *, data_dir: Path) -> tuple[VerificationFinding, ...]:
+        assert self.validator.active
+        self.verify_calls.append(data_dir)
+        return self.findings
+
+    def reconcile_successor(
+        self,
+        *,
+        loaded_tree: object,
+        expected_release_id: str,
+    ) -> ReconciledRelease | None:
+        assert self.validator.active
+        self.reconcile_calls.append((loaded_tree, expected_release_id))
+        return self.reconciled
+
+
+def principal(actor_id: str) -> Principal:
+    return Principal(
+        actor_id=actor_id,
+        status=PrincipalStatus.ACTIVE,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
+def approved_draft(*, state: DraftState = DraftState.APPROVED) -> DraftRecord:
+    return DraftRecord(
+        id=CANARY_COMMAND.draft_id,
+        state=state,
+        draft_version=CANARY_COMMAND.draft_version,
+        artifact_uri="artifact://approved-pack.tar",
+        artifact_sha256=ARTIFACT_DIGEST,
+        quest_revision="fixture-approved-quest-r1",
+        created_by="author-a",
+        created_at=NOW,
+        updated_at=NOW,
+        closure_digest=CLOSURE_DIGEST,
+    )
+
+
+def approved_review(draft: DraftRecord, *, actor_id: str = REVIEWER_ID) -> ReviewRecord:
+    return ReviewRecord(
+        id="review-a",
+        draft_id=draft.id,
+        draft_version=draft.draft_version,
+        decision=ReviewDecision.APPROVED,
+        actor_id=actor_id,
+        artifact_sha256=draft.artifact_sha256,
+        closure_digest=draft.closure_digest or CLOSURE_DIGEST,
+        reason="approved",
+        created_at=NOW,
+    )
+
+
+def repository_with_approval(
+    *,
+    actor: ActorContext = PROMOTER,
+    actor_role: AdminRole = AdminRole.PROMOTER,
+    state: DraftState = DraftState.APPROVED,
+    reviewer_id: str = REVIEWER_ID,
+) -> FakeAdminRepository:
+    repository = FakeAdminRepository()
+    repository.seed_principal(principal(actor.actor_id), roles=frozenset({actor_role}))
+    if reviewer_id != actor.actor_id:
+        repository.seed_principal(
+            principal(reviewer_id),
+            roles=frozenset({AdminRole.REVIEWER}),
+        )
+    elif AdminRole.REVIEWER is not actor_role:
+        repository.seed_principal(
+            principal(reviewer_id),
+            roles=frozenset({AdminRole.REVIEWER}),
+        )
+    draft = approved_draft(state=state)
+    repository.drafts[draft.id] = draft
+    repository.reviews[(draft.id, draft.draft_version)] = approved_review(
+        draft,
+        actor_id=reviewer_id,
+    )
+    return repository
+
+
+def service_for(
+    repository: FakeAdminRepository,
+    *,
+    environment: str = "canary",
+    validator: FakeArtifactValidator | None = None,
+    gateway: FakePublicationGateway | None = None,
+) -> tuple[PromotionService, FakeArtifactValidator, FakePublicationGateway]:
+    validator = validator or FakeArtifactValidator()
+    gateway = gateway or FakePublicationGateway(validator)
+    return (
+        PromotionService(
+            repository,
+            validator,
+            gateway,
+            environment=environment,
+            clock=lambda: NOW,
+            id_factory=SequentialIds(),
+        ),
+        validator,
+        gateway,
+    )
+
+
+def revoke(repository: FakeAdminRepository, actor_id: str, role: AdminRole) -> None:
+    repository.role_bindings = [
+        replace(binding, revoked_by="owner-a", revoked_at=NOW)
+        if binding.actor_id == actor_id and binding.role is role and binding.revoked_at is None
+        else binding
+        for binding in repository.role_bindings
+    ]
+
+
+def only_promotion(repository: FakeAdminRepository) -> PromotionRecord:
+    assert len(repository.promotions) == 1
+    return next(iter(repository.promotions.values()))
+
+
+def promotion_payload(command: PromoteDraft) -> dict[str, object]:
+    return {
+        "draftVersion": command.draft_version,
+        "expectedReleaseId": command.expected_release_id,
+        "sourceEnvironment": command.source_environment,
+        "sourceReleaseId": command.source_release_id,
+    }
+
+
+def seed_pending(
+    repository: FakeAdminRepository,
+    *,
+    actor: ActorContext = PROMOTER,
+    command: PromoteDraft = CANARY_COMMAND,
+    environment: str = "canary",
+) -> PromotionRecord:
+    draft = repository.drafts[command.draft_id]
+    review = repository.reviews[(draft.id, draft.draft_version)]
+    pending = PromotionRecord(
+        id="promotion-pending-a",
+        draft_id=draft.id,
+        draft_version=draft.draft_version,
+        environment=environment,
+        state=PromotionState.PENDING,
+        actor_id=actor.actor_id,
+        review_id=review.id,
+        artifact_sha256=draft.artifact_sha256,
+        closure_digest=draft.closure_digest or CLOSURE_DIGEST,
+        expected_release_id=command.expected_release_id,
+        source_environment=command.source_environment,
+        source_release_id=command.source_release_id,
+        created_at=NOW,
+    )
+    repository.promotions[pending.id] = pending
+    repository.idempotency_records[(actor.actor_id, "PROMOTE_DRAFT", actor.idempotency_key)] = (
+        IdempotencyRecord(
+            id="idem-pending-a",
+            actor_id=actor.actor_id,
+            operation="PROMOTE_DRAFT",
+            idempotency_key=actor.idempotency_key or "",
+            request_hash=request_fingerprint(
+                "PROMOTE_DRAFT",
+                actor.actor_id,
+                command.draft_id,
+                promotion_payload(command),
+            ),
+            state="IN_PROGRESS",
+            resource_type="PROMOTION",
+            resource_id=pending.id,
+            created_at=NOW,
+        )
+    )
+    return pending
+
+
+def test_missing_environment_role_is_rejected_before_intent() -> None:
+    repository = repository_with_approval()
+    revoke(repository, PROMOTER.actor_id, AdminRole.PROMOTER)
+    service, _, gateway = service_for(repository)
+
+    with pytest.raises(AdminForbidden):
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert repository.promotions == {}
+    assert repository.audit_events == []
+    assert gateway.publish_calls == []
+
+
+def test_non_approved_draft_is_rejected_before_intent() -> None:
+    repository = repository_with_approval(state=DraftState.SUBMITTED)
+    service, _, gateway = service_for(repository)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "DRAFT_STATE_CONFLICT"
+    assert repository.promotions == {}
+    assert gateway.publish_calls == []
+
+
+def test_stale_draft_version_is_rejected_before_intent() -> None:
+    repository = repository_with_approval()
+    service, _, gateway = service_for(repository)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=replace(CANARY_COMMAND, draft_version=2))
+
+    assert raised.value.code == "DRAFT_VERSION_CONFLICT"
+    assert repository.promotions == {}
+    assert gateway.publish_calls == []
+
+
+def test_revoked_reviewer_role_is_rejected_before_intent() -> None:
+    repository = repository_with_approval()
+    revoke(repository, REVIEWER_ID, AdminRole.REVIEWER)
+    service, _, gateway = service_for(repository)
+
+    with pytest.raises(AdminForbidden):
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert repository.promotions == {}
+    assert gateway.publish_calls == []
+
+
+def test_production_rechecks_reviewer_role_at_publication_boundary() -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+    )
+    validator = FakeArtifactValidator(
+        on_enter=lambda: revoke(repository, REVIEWER_ID, AdminRole.REVIEWER)
+    )
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(
+        repository,
+        environment="production",
+        validator=validator,
+        gateway=gateway,
+    )
+
+    with pytest.raises(AdminForbidden):
+        service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+
+    assert gateway.publish_calls == []
+    assert only_promotion(repository).state is PromotionState.FAILED
+
+
+def test_environment_role_is_rechecked_at_publication_boundary() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator(
+        on_enter=lambda: revoke(repository, PROMOTER.actor_id, AdminRole.PROMOTER)
+    )
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminForbidden):
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert gateway.publish_calls == []
+    assert only_promotion(repository).state is PromotionState.FAILED
+
+
+def test_changed_artifact_digest_conflicts_without_publish() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator(artifact_sha256=CHANGED_ARTIFACT_DIGEST)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "ARTIFACT_DIGEST_CONFLICT"
+    assert gateway.publish_calls == []
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+def test_changed_closure_digest_conflicts_without_publish() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator(closure_digest=CHANGED_CLOSURE_DIGEST)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "APPROVED_FINGERPRINT_CONFLICT"
+    assert gateway.publish_calls == []
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+@pytest.mark.parametrize(
+    "intent_change",
+    (
+        {"expected_release_id": RELEASE_OTHER},
+        {"source_environment": "staging"},
+        {"source_release_id": RELEASE_OTHER},
+    ),
+)
+def test_locked_pending_intent_is_rechecked_at_publication_boundary(
+    intent_change: dict[str, str],
+) -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+    )
+
+    def mutate_pending_intent() -> None:
+        pending = only_promotion(repository)
+        repository.promotions[pending.id] = replace(pending, **intent_change)
+
+    validator = FakeArtifactValidator(on_enter=mutate_pending_intent)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(
+        repository,
+        environment="production",
+        validator=validator,
+        gateway=gateway,
+    )
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+
+    assert raised.value.code == "PROMOTION_INTENT_CONFLICT"
+    assert gateway.publish_calls == []
+    assert only_promotion(repository).state is PromotionState.CONFLICT
+
+
+def test_production_rejects_the_approving_actor() -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+        reviewer_id=PRODUCTION_PUBLISHER.actor_id,
+    )
+    service, _, gateway = service_for(repository, environment="production")
+
+    with pytest.raises(AdminForbidden, match="must differ"):
+        service.promote(actor=PRODUCTION_PUBLISHER, command=PRODUCTION_COMMAND)
+
+    assert repository.promotions == {}
+    assert gateway.publish_calls == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        replace(PRODUCTION_COMMAND, source_environment=None),
+        replace(PRODUCTION_COMMAND, source_release_id=None),
+        replace(PRODUCTION_COMMAND, source_environment="production"),
+    ),
+)
+def test_production_requires_non_production_source_lineage(command: PromoteDraft) -> None:
+    repository = repository_with_approval(
+        actor=PRODUCTION_PUBLISHER,
+        actor_role=AdminRole.PRODUCTION_PUBLISHER,
+    )
+    service, _, gateway = service_for(repository, environment="production")
+
+    with pytest.raises(AdminInputInvalid):
+        service.promote(actor=PRODUCTION_PUBLISHER, command=command)
+
+    assert repository.promotions == {}
+    assert gateway.publish_calls == []
+
+
+def test_non_production_promoter_persists_intent_before_external_validation() -> None:
+    repository = repository_with_approval()
+
+    def assert_intent() -> None:
+        pending = only_promotion(repository)
+        assert pending.state is PromotionState.PENDING
+        assert repository.audit_count("PROMOTION_INTENT") == 1
+        assert (
+            repository.idempotency_records[
+                (PROMOTER.actor_id, "PROMOTE_DRAFT", PROMOTER.idempotency_key)
+            ].state
+            == "IN_PROGRESS"
+        )
+
+    validator = FakeArtifactValidator(on_enter=assert_intent)
+    gateway = FakePublicationGateway(validator)
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.PUBLISHED
+    assert result.target_release_id == RELEASE_NEW
+    assert result.verify_status is VerifyStatus.PASSED
+    assert gateway.publish_calls == [(Path("/tmp/task6/materialized/data"), RELEASE_OLD)]
+    assert validator.calls == [
+        {
+            "reference": "artifact://approved-pack.tar",
+            "expected_sha256": ARTIFACT_DIGEST,
+            "quest_revision": "fixture-approved-quest-r1",
+        }
+    ]
+    assert repository.audit_count("PROMOTION_PUBLISHED") == 1
+
+
+def test_expected_head_conflict_is_bounded_and_terminal() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        publish_error=PublicationHeadConflict(
+            expected_release_id=RELEASE_OLD,
+            current_release_id=RELEASE_OTHER,
+        ),
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert raised.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert dict(raised.value.metadata) == {
+        "expectedReleaseId": RELEASE_OLD,
+        "currentReleaseId": RELEASE_OTHER,
+    }
+    stored = only_promotion(repository)
+    assert stored.state is PromotionState.CONFLICT
+    assert stored.error_code == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert stored.target_release_id is None
+    assert repository.audit_count("PROMOTION_CONFLICTED") == 1
+
+
+def test_verify_findings_store_the_published_target_as_failed() -> None:
+    repository = repository_with_approval()
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        findings=(
+            VerificationFinding(kind="quest", key="fixture-character", reason="hash_mismatch"),
+        ),
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.state is PromotionState.FAILED
+    assert result.target_release_id == RELEASE_NEW
+    assert result.verify_status is VerifyStatus.FAILED
+    assert result.error_code == "CONTENT_VERIFY_FAILED"
+    assert repository.audit_count("PROMOTION_FAILED") == 1
+
+
+@pytest.mark.parametrize(
+    ("head", "reconciled", "expected_state", "publish_calls", "expected_error"),
+    (
+        (RELEASE_OLD, None, PromotionState.PUBLISHED, 1, None),
+        (
+            RELEASE_NEW,
+            ReconciledRelease(release_id=RELEASE_NEW, is_current=True),
+            PromotionState.PUBLISHED,
+            0,
+            None,
+        ),
+        (
+            RELEASE_LATER,
+            ReconciledRelease(release_id=RELEASE_NEW, is_current=False),
+            PromotionState.FAILED,
+            0,
+            "VERIFY_SUPERSEDED_BEFORE_RECOVERY",
+        ),
+        (
+            RELEASE_OTHER,
+            None,
+            PromotionState.CONFLICT,
+            0,
+            "CONTENT_RELEASE_HEAD_CONFLICT",
+        ),
+    ),
+)
+def test_pending_reconciliation_never_blindly_republishes(
+    head: str,
+    reconciled: ReconciledRelease | None,
+    expected_state: PromotionState,
+    publish_calls: int,
+    expected_error: str | None,
+) -> None:
+    repository = repository_with_approval()
+    pending = seed_pending(repository)
+    validator = FakeArtifactValidator()
+    gateway = FakePublicationGateway(
+        validator,
+        current_head=head,
+        reconciled=reconciled,
+    )
+    service, _, _ = service_for(repository, validator=validator, gateway=gateway)
+
+    if expected_state is PromotionState.CONFLICT:
+        with pytest.raises(AdminConflict) as raised:
+            service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+        assert raised.value.code == "CONTENT_RELEASE_HEAD_CONFLICT"
+        result = only_promotion(repository)
+    else:
+        result = service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert result.id == pending.id
+    assert result.state is expected_state
+    assert result.error_code == expected_error
+    assert len(gateway.publish_calls) == publish_calls
+    if head == RELEASE_OLD:
+        assert gateway.reconcile_calls == []
+    else:
+        assert gateway.reconcile_calls == [(validator.loaded_tree, RELEASE_OLD)]
+    if reconciled is not None and reconciled.is_current:
+        assert gateway.verify_calls == [Path("/tmp/task6/materialized/data")]
+    if reconciled is not None and not reconciled.is_current:
+        assert result.target_release_id == RELEASE_NEW
+        assert result.verify_status is VerifyStatus.FAILED
+        assert gateway.verify_calls == []
+
+
+def test_terminal_replay_returns_the_persisted_result_without_external_calls() -> None:
+    repository = repository_with_approval()
+    first_service, _, first_gateway = service_for(repository)
+    first = first_service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+    validator = FakeArtifactValidator()
+    replay_gateway = FakePublicationGateway(validator, release_id=RELEASE_OTHER)
+    replay_service, _, _ = service_for(
+        repository,
+        validator=validator,
+        gateway=replay_gateway,
+    )
+
+    replay = replay_service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    assert replay == first
+    assert first_gateway.publish_calls != []
+    assert replay_gateway.publish_calls == []
+    assert validator.calls == []
+    assert repository.audit_count("PROMOTION_INTENT") == 1
+    assert repository.audit_count("PROMOTION_PUBLISHED") == 1
+
+
+def test_same_idempotency_key_with_a_different_payload_conflicts() -> None:
+    repository = repository_with_approval()
+    service, validator, gateway = service_for(repository)
+    service.promote(actor=PROMOTER, command=CANARY_COMMAND)
+
+    with pytest.raises(AdminConflict) as raised:
+        service.promote(
+            actor=PROMOTER,
+            command=replace(CANARY_COMMAND, expected_release_id=RELEASE_OTHER),
+        )
+
+    assert raised.value.code == "IDEMPOTENCY_KEY_REUSED"
+    assert len(gateway.publish_calls) == 1
+    assert len(validator.calls) == 1
