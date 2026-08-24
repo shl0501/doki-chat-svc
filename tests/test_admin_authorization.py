@@ -35,7 +35,13 @@ from relationship_quest_chat.domain.admin_control_plane import (
     ReviewDecision,
     ReviewRecord,
     RoleBinding,
+    SafeJsonObject,
     VerifyStatus,
+    freeze_safe_json_object,
+)
+from relationship_quest_chat.domain.content.character_pack import (
+    CharacterPackClosure,
+    DefinitionPin,
 )
 from relationship_quest_chat.ports.admin_control_plane import (
     AdminRepository,
@@ -191,11 +197,90 @@ def test_port_records_carry_only_bounded_results() -> None:
     assert artifact.artifact_sha256 == "a" * 64
     assert artifact.source_commit is None
 
-    assert PublicationResult(release_id="release-a").release_id == "release-a"
-    assert VerificationFinding(kind="quest", key="character-a", reason="missing") == (
-        VerificationFinding(kind="quest", key="character-a", reason="missing")
+    release_a = f"release-{'a' * 32}"
+    release_b = f"release-{'b' * 32}"
+    assert PublicationResult(release_id=release_a).release_id == release_a
+    assert VerificationFinding(kind="quest", key="character-a", reason="missing_in_db") == (
+        VerificationFinding(kind="quest", key="character-a", reason="missing_in_db")
     )
-    assert ReconciledRelease(release_id="release-b", is_current=True).is_current is True
+    assert ReconciledRelease(release_id=release_b, is_current=True).is_current is True
+
+
+@pytest.mark.parametrize(
+    ("data_dir", "artifact_sha256", "source_commit"),
+    (
+        (Path("relative/data"), "a" * 64, None),
+        (Path("/tmp/materialized/data"), "A" * 64, None),
+        (Path("/tmp/materialized/data"), "a" * 63, None),
+        (Path("/tmp/materialized/data"), "a" * 64, "abc123"),
+        (Path("/tmp/materialized/data"), "a" * 64, "g" * 40),
+        (Path("/tmp/materialized/data"), "a" * 64, "a" * 41),
+    ),
+)
+def test_materialized_artifact_rejects_unbounded_boundary_values(
+    data_dir: Path,
+    artifact_sha256: str,
+    source_commit: str | None,
+) -> None:
+    with pytest.raises(ValueError):
+        MaterializedArtifact(
+            data_dir=data_dir,
+            artifact_sha256=artifact_sha256,
+            source_commit=source_commit,
+        )
+
+
+@pytest.mark.parametrize("source_commit", (None, "a" * 7, "b" * 40))
+def test_materialized_artifact_accepts_bounded_git_commit_ids(
+    source_commit: str | None,
+) -> None:
+    artifact = MaterializedArtifact(
+        data_dir=Path("/tmp/materialized/data"),
+        artifact_sha256="a" * 64,
+        source_commit=source_commit,
+    )
+
+    assert artifact.source_commit == source_commit
+
+
+@pytest.mark.parametrize(
+    "release_id",
+    ("release-a", f"release-{'A' * 32}", f"release-{'a' * 31}", "other-" + "a" * 32),
+)
+def test_publication_records_reject_non_p0_release_ids(release_id: str) -> None:
+    with pytest.raises(ValueError):
+        PublicationResult(release_id=release_id)
+    with pytest.raises(ValueError):
+        ReconciledRelease(release_id=release_id, is_current=False)
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "reason"),
+    (
+        ("unknown_kind", "character-a", "missing_in_db"),
+        ("quest", "authorization:Bearer_secret", "missing_in_db"),
+        ("quest", "a" * 129, "missing_in_db"),
+        ("quest", "character-a", "undeclared_active_pointer"),
+        ("quest", "character-a", "missing"),
+    ),
+)
+def test_verification_finding_rejects_values_outside_p0_vocabulary(
+    kind: str,
+    key: str,
+    reason: str,
+) -> None:
+    with pytest.raises(ValueError):
+        VerificationFinding(kind=kind, key=key, reason=reason)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ("hash_mismatch", "missing_in_db", "pointer_mismatch"),
+)
+def test_verification_finding_accepts_p0_reason_vocabulary(reason: str) -> None:
+    finding = VerificationFinding(kind="chapter_asset", key="CHAPTER_A", reason=reason)
+
+    assert finding.reason == reason
 
 
 def test_admin_error_hierarchy_exposes_immutable_safe_metadata() -> None:
@@ -337,14 +422,31 @@ def test_admin_error_rejects_unsafe_detail_and_uses_sanitized_message() -> None:
     assert str(error) == "CONTENT_RELEASE_HEAD_CONFLICT: admin conflict"
 
 
+def _p0_character_pack_closure() -> CharacterPackClosure:
+    return CharacterPackClosure(
+        schema_version="character-pack-closure-v1",
+        character_id="character-a",
+        quest_revision="character-a-quest-r1",
+        persona_revision="character-a-persona-r1",
+        chapter_ids=("CHAPTER_A",),
+        relationship_profile_revisions=("character-a-profile-r1",),
+        chapter_definition_revisions=("character-a-chapter-r1",),
+        chapter_asset_revisions=("character-a-asset-r1",),
+        split_prompt_bundle_revisions=("character-a-split-r1",),
+        prompt_frame_revision="shared-frame-r1",
+        model_config_revisions=("model-config-r1",),
+        activity_revisions=("activity-r1",),
+        definition_pins=(
+            DefinitionPin(kind="quest", revision="character-a-quest-r1", digest="a" * 64),
+        ),
+        closure_digest="b" * 64,
+    )
+
+
 def test_draft_closure_report_is_deeply_immutable_and_detached_from_caller() -> None:
     now = datetime(2026, 8, 24, tzinfo=UTC)
-    source = {
-        "closureDigest": "a" * 64,
-        "definitionDigests": [
-            {"kind": "quest", "revision": "character-a-quest-r1", "digest": "b" * 64}
-        ],
-    }
+    closure = _p0_character_pack_closure()
+    source = closure.as_dict()
     draft = DraftRecord(
         id="draft_a",
         state=DraftState.VALIDATED,
@@ -355,7 +457,7 @@ def test_draft_closure_report_is_deeply_immutable_and_detached_from_caller() -> 
         created_by="actor-a",
         created_at=now,
         updated_at=now,
-        closure_digest="a" * 64,
+        closure_digest=closure.closure_digest,
         closure_report=source,  # type: ignore[arg-type]
     )
 
@@ -366,7 +468,7 @@ def test_draft_closure_report_is_deeply_immutable_and_detached_from_caller() -> 
     )
 
     assert draft.closure_report is not None
-    assert draft.closure_report["closureDigest"] == "a" * 64
+    assert draft.closure_report["closureDigest"] == "b" * 64
     frozen_pins = draft.closure_report["definitionDigests"]
     assert isinstance(frozen_pins, tuple)
     assert frozen_pins[0]["revision"] == "character-a-quest-r1"
@@ -380,7 +482,7 @@ def test_audit_metadata_is_deeply_immutable_and_detached_from_caller() -> None:
     now = datetime(2026, 8, 24, tzinfo=UTC)
     source = {
         "promotionId": "promotion_a",
-        "result": {"code": "CONTENT_RELEASE_HEAD_CONFLICT"},
+        "errorCode": "CONTENT_RELEASE_HEAD_CONFLICT",
     }
     event = AuditEvent(
         id="audit_a",
@@ -393,21 +495,19 @@ def test_audit_metadata_is_deeply_immutable_and_detached_from_caller() -> None:
     )
 
     source["promotionId"] = "promotion_mutated"
-    source["result"]["code"] = "ADMIN_FORBIDDEN"  # type: ignore[index]
+    source["errorCode"] = "ADMIN_FORBIDDEN"
 
     assert event.metadata["promotionId"] == "promotion_a"
-    assert event.metadata["result"]["code"] == "CONTENT_RELEASE_HEAD_CONFLICT"
+    assert event.metadata["errorCode"] == "CONTENT_RELEASE_HEAD_CONFLICT"
     with pytest.raises(TypeError):
         event.metadata["promotionId"] = "promotion_mutated"  # type: ignore[index]
-    with pytest.raises(TypeError):
-        event.metadata["result"]["code"] = "ADMIN_FORBIDDEN"  # type: ignore[index]
 
 
 def test_idempotency_response_is_deeply_immutable_and_detached_from_caller() -> None:
     now = datetime(2026, 8, 24, tzinfo=UTC)
     source = {
-        "draftId": "draft_a",
         "error": {"code": "DRAFT_VERSION_CONFLICT"},
+        "statusCode": 409,
     }
     record = IdempotencyRecord(
         id="idem_a",
@@ -422,16 +522,28 @@ def test_idempotency_response_is_deeply_immutable_and_detached_from_caller() -> 
         completed_at=now,
     )
 
-    source["draftId"] = "draft_mutated"
+    source["statusCode"] = 422
     source["error"]["code"] = "ADMIN_FORBIDDEN"  # type: ignore[index]
 
     assert record.response_body is not None
-    assert record.response_body["draftId"] == "draft_a"
+    assert record.response_body["statusCode"] == 409
     assert record.response_body["error"]["code"] == "DRAFT_VERSION_CONFLICT"
     with pytest.raises(TypeError):
-        record.response_body["draftId"] = "draft_mutated"  # type: ignore[index]
+        record.response_body["statusCode"] = 422  # type: ignore[index]
     with pytest.raises(TypeError):
         record.response_body["error"]["code"] = "ADMIN_FORBIDDEN"  # type: ignore[index]
+
+
+def test_nested_prebuilt_safe_objects_count_toward_enclosing_value_budget() -> None:
+    prebuilt = SafeJsonObject({"id": "nested-id"})
+
+    with pytest.raises(ValueError, match="total value"):
+        freeze_safe_json_object(
+            {
+                "left": [prebuilt] * 128,
+                "right": [prebuilt] * 128,
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -457,6 +569,165 @@ def test_admin_records_reject_unsafe_repository_payloads(
             target_id="draft_a",
             metadata=unsafe_metadata,  # type: ignore[arg-type]
             created_at=datetime(2026, 8, 24, tzinfo=UTC),
+        )
+
+
+def test_draft_closure_report_accepts_actual_p0_storage_shape() -> None:
+    closure = _p0_character_pack_closure()
+
+    draft = DraftRecord(
+        id="draft_a",
+        state=DraftState.VALIDATED,
+        draft_version=1,
+        artifact_uri="artifact://pack-a.tar",
+        artifact_sha256="c" * 64,
+        quest_revision=closure.quest_revision,
+        created_by="actor-a",
+        created_at=datetime(2026, 8, 24, tzinfo=UTC),
+        updated_at=datetime(2026, 8, 24, tzinfo=UTC),
+        closure_digest=closure.closure_digest,
+        closure_report=closure.as_dict(),  # type: ignore[arg-type]
+    )
+
+    assert draft.closure_report is not None
+    assert draft.closure_report["splitPromptBundleRevisions"] == ("character-a-split-r1",)
+    assert draft.closure_report["definitionDigests"][0]["digest"] == "a" * 64
+
+
+def test_audit_metadata_rejects_authorization_payload_outside_action_schema() -> None:
+    with pytest.raises(ValueError, match="DRAFT_CREATED"):
+        AuditEvent(
+            id="audit_a",
+            actor_id="actor-a",
+            action="DRAFT_CREATED",
+            target_type="DRAFT",
+            target_id="draft_a",
+            metadata={"authorization": "Bearer_admin-secret"},  # type: ignore[arg-type]
+            created_at=datetime(2026, 8, 24, tzinfo=UTC),
+        )
+
+
+def test_audit_metadata_accepts_approved_draft_action_shape() -> None:
+    event = AuditEvent(
+        id="audit_a",
+        actor_id="actor-a",
+        action="DRAFT_VALIDATED",
+        target_type="DRAFT",
+        target_id="draft_a",
+        metadata={  # type: ignore[arg-type]
+            "draftId": "draft_a",
+            "draftVersion": 2,
+            "artifactSha256": "a" * 64,
+            "closureDigest": "b" * 64,
+        },
+        created_at=datetime(2026, 8, 24, tzinfo=UTC),
+    )
+
+    assert event.metadata["draftVersion"] == 2
+
+
+def test_idempotency_response_rejects_authorization_outside_operation_schema() -> None:
+    with pytest.raises(ValueError, match="UPDATE_DRAFT"):
+        IdempotencyRecord(
+            id="idem_a",
+            actor_id="actor-a",
+            operation="UPDATE_DRAFT",
+            idempotency_key="idem-a",
+            request_hash="a" * 64,
+            state="COMPLETED",
+            created_at=datetime(2026, 8, 24, tzinfo=UTC),
+            status_code=200,
+            response_body={  # type: ignore[arg-type]
+                "draftId": "draft_a",
+                "authorization": "Bearer_admin-secret",
+            },
+        )
+
+
+def test_idempotency_response_accepts_approved_promotion_result_shape() -> None:
+    record = IdempotencyRecord(
+        id="idem_a",
+        actor_id="actor-a",
+        operation="PROMOTE_DRAFT",
+        idempotency_key="idem-a",
+        request_hash="a" * 64,
+        state="COMPLETED",
+        created_at=datetime(2026, 8, 24, tzinfo=UTC),
+        status_code=200,
+        response_body={  # type: ignore[arg-type]
+            "promotionId": "promotion_a",
+            "state": "PUBLISHED",
+            "environment": "production",
+            "artifactSha256": "b" * 64,
+            "closureDigest": "c" * 64,
+            "targetReleaseId": f"release-{'d' * 32}",
+            "verifyStatus": "PASSED",
+        },
+    )
+
+    assert record.response_body is not None
+    assert record.response_body["state"] == "PUBLISHED"
+
+
+def test_idempotency_error_accepts_code_specific_version_snapshot() -> None:
+    record = IdempotencyRecord(
+        id="idem_a",
+        actor_id="actor-a",
+        operation="UPDATE_DRAFT",
+        idempotency_key="idem-a",
+        request_hash="a" * 64,
+        state="COMPLETED",
+        created_at=datetime(2026, 8, 24, tzinfo=UTC),
+        status_code=409,
+        response_body={  # type: ignore[arg-type]
+            "error": {
+                "code": "DRAFT_VERSION_CONFLICT",
+                "metadata": {"expectedDraftVersion": 2, "currentDraftVersion": 3},
+            },
+            "statusCode": 409,
+        },
+    )
+
+    assert record.response_body is not None
+    assert record.response_body["error"]["metadata"]["currentDraftVersion"] == 3
+
+
+def test_idempotency_error_rejects_metadata_from_a_different_error_code() -> None:
+    with pytest.raises(ValueError, match="metadata"):
+        IdempotencyRecord(
+            id="idem_a",
+            actor_id="actor-a",
+            operation="UPDATE_DRAFT",
+            idempotency_key="idem-a",
+            request_hash="a" * 64,
+            state="COMPLETED",
+            created_at=datetime(2026, 8, 24, tzinfo=UTC),
+            status_code=409,
+            response_body={  # type: ignore[arg-type]
+                "error": {
+                    "code": "DRAFT_VERSION_CONFLICT",
+                    "metadata": {"expectedReleaseId": f"release-{'a' * 32}"},
+                },
+                "statusCode": 409,
+            },
+        )
+
+
+def test_idempotency_error_rejects_an_unapproved_operation() -> None:
+    with pytest.raises(ValueError, match="operation"):
+        IdempotencyRecord(
+            id="idem_a",
+            actor_id="actor-a",
+            operation="ARBITRARY_OPERATION",
+            idempotency_key="idem-a",
+            request_hash="a" * 64,
+            state="COMPLETED",
+            created_at=datetime(2026, 8, 24, tzinfo=UTC),
+            status_code=400,
+            response_body={  # type: ignore[arg-type]
+                "error": {"code": "ADMIN_INPUT_INVALID"},
+                "statusCode": 400,
+            },
         )
 
 

@@ -12,34 +12,156 @@ from types import MappingProxyType
 type SafeJsonScalar = str | int | bool | None
 type SafeJsonValue = SafeJsonScalar | tuple[SafeJsonValue, ...] | SafeJsonObject
 
-_SAFE_JSON_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
-_SAFE_JSON_STRING = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-_SAFE_JSON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
-_SAFE_JSON_RELEASE_ID = re.compile(r"release-[0-9a-f]{32}")
-_SAFE_JSON_SHA256 = re.compile(r"[0-9a-f]{64}")
+_JSON_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_MACHINE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_RELEASE_ID = re.compile(r"release-[0-9a-f]{32}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 _SAFE_JSON_MAX_DEPTH = 4
 _SAFE_JSON_MAX_COLLECTION_ITEMS = 128
 _SAFE_JSON_MAX_TOTAL_VALUES = 512
-_UNSAFE_JSON_KEY_PARTS = (
-    "apikey",
-    "body",
-    "content",
-    "credential",
-    "dsn",
-    "idempotencykey",
-    "message",
-    "note",
-    "password",
-    "prompt",
-    "raw",
-    "reason",
-    "scenario",
-    "secret",
-    "text",
-    "token",
-    "transcript",
-    "uri",
+_SAFE_JSON_MAX_STRING_LENGTH = 2_000
+
+_CLOSURE_ARRAY_FIELDS = frozenset(
+    {
+        "chapterIds",
+        "relationshipProfileRevisions",
+        "chapterDefinitionRevisions",
+        "chapterAssetRevisions",
+        "splitPromptBundleRevisions",
+        "modelConfigRevisions",
+        "activityRevisions",
+    }
 )
+_CLOSURE_FIELDS = _CLOSURE_ARRAY_FIELDS | {
+    "schemaVersion",
+    "characterId",
+    "questRevision",
+    "personaRevision",
+    "promptFrameRevision",
+    "definitionDigests",
+    "closureDigest",
+}
+
+_DRAFT_FIELDS = frozenset({"draftId", "draftVersion", "artifactSha256", "closureDigest"})
+_AUDIT_SCHEMAS: dict[str, frozenset[str]] = {
+    "DRAFT_CREATED": _DRAFT_FIELDS,
+    "DRAFT_UPDATED": _DRAFT_FIELDS,
+    "DRAFT_VALIDATED": _DRAFT_FIELDS,
+    "DRAFT_SUBMITTED": _DRAFT_FIELDS,
+    "DRAFT_APPROVED": _DRAFT_FIELDS | {"reviewId", "decision"},
+    "DRAFT_REJECTED": _DRAFT_FIELDS | {"reviewId", "decision"},
+    "ROLE_GRANTED": frozenset({"actorId", "role"}),
+    "ROLE_REVOKED": frozenset({"actorId", "role"}),
+    "PRINCIPAL_ACTIVATED": frozenset({"actorId", "status"}),
+    "PRINCIPAL_DEACTIVATED": frozenset({"actorId", "status"}),
+    "PROMOTION_INTENT": frozenset(
+        {
+            "promotionId",
+            "draftId",
+            "draftVersion",
+            "reviewId",
+            "artifactSha256",
+            "closureDigest",
+            "environment",
+            "expectedReleaseId",
+            "sourceEnvironment",
+            "sourceReleaseId",
+        }
+    ),
+    "PROMOTION_PUBLISHED": frozenset({"promotionId", "targetReleaseId", "verifyStatus"}),
+    "PROMOTION_FAILED": frozenset({"promotionId", "targetReleaseId", "errorCode"}),
+    "PROMOTION_CONFLICTED": frozenset(
+        {"promotionId", "expectedReleaseId", "targetReleaseId", "errorCode"}
+    ),
+}
+
+_DRAFT_RESULT_FIELDS = _DRAFT_FIELDS | {"state"}
+_IDEMPOTENCY_SCHEMAS: dict[str, frozenset[str]] = {
+    "CREATE_DRAFT": _DRAFT_RESULT_FIELDS,
+    "UPDATE_DRAFT": _DRAFT_RESULT_FIELDS,
+    "VALIDATE_DRAFT": _DRAFT_RESULT_FIELDS,
+    "SUBMIT_DRAFT": _DRAFT_RESULT_FIELDS,
+    "REVIEW_DRAFT": _DRAFT_RESULT_FIELDS | {"reviewId", "decision"},
+    "CHANGE_ROLE": frozenset({"actorId", "role"}),
+    "CHANGE_PRINCIPAL_STATUS": frozenset({"actorId", "status"}),
+    "PROMOTE_DRAFT": frozenset(
+        {
+            "promotionId",
+            "state",
+            "environment",
+            "sourceReleaseId",
+            "targetReleaseId",
+            "artifactSha256",
+            "closureDigest",
+            "verifyStatus",
+            "errorCode",
+        }
+    ),
+}
+_ERROR_METADATA_SCHEMAS: dict[str, frozenset[str]] = {
+    "CONTENT_RELEASE_HEAD_CONFLICT": frozenset({"expectedReleaseId", "currentReleaseId"}),
+    "DRAFT_VERSION_CONFLICT": frozenset({"expectedDraftVersion", "currentDraftVersion"}),
+    "ARTIFACT_DIGEST_CONFLICT": frozenset({"expectedArtifactSha256", "currentArtifactSha256"}),
+    "CHARACTER_PACK_INVALID": frozenset({"contract", "revision"}),
+}
+
+_IDENTIFIER_FIELDS = frozenset(
+    {
+        "actorId",
+        "characterId",
+        "contract",
+        "draftId",
+        "environment",
+        "promotionId",
+        "reviewId",
+        "revision",
+        "sourceEnvironment",
+    }
+)
+_DIGEST_FIELDS = frozenset(
+    {
+        "artifactSha256",
+        "closureDigest",
+        "currentArtifactSha256",
+        "digest",
+        "expectedArtifactSha256",
+    }
+)
+_RELEASE_FIELDS = frozenset(
+    {"currentReleaseId", "expectedReleaseId", "sourceReleaseId", "targetReleaseId"}
+)
+_VERSION_FIELDS = frozenset({"draftVersion", "currentDraftVersion", "expectedDraftVersion"})
+_NULLABLE_FIELDS = frozenset(
+    {
+        "closureDigest",
+        "currentReleaseId",
+        "errorCode",
+        "sourceEnvironment",
+        "sourceReleaseId",
+        "targetReleaseId",
+        "verifyStatus",
+    }
+)
+_ENUM_FIELDS = {
+    "decision": frozenset({"APPROVED", "REJECTED"}),
+    "role": frozenset({"AUTHOR", "REVIEWER", "PROMOTER", "PRODUCTION_PUBLISHER", "OWNER"}),
+    "state": frozenset(
+        {
+            "DRAFT",
+            "VALIDATED",
+            "SUBMITTED",
+            "APPROVED",
+            "REJECTED",
+            "PENDING",
+            "PUBLISHED",
+            "CONFLICT",
+            "FAILED",
+        }
+    ),
+    "status": frozenset({"ACTIVE", "INACTIVE"}),
+    "verifyStatus": frozenset({"PASSED", "FAILED"}),
+}
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -75,34 +197,14 @@ def _consume_safe_json_budget(budget: list[int]) -> None:
         raise ValueError("safe Admin JSON exceeds the total value limit")
 
 
-def _validate_safe_json_key(key: object) -> str:
-    if not isinstance(key, str) or _SAFE_JSON_KEY.fullmatch(key) is None:
+def _validate_json_key(key: object) -> str:
+    if not isinstance(key, str) or _JSON_KEY.fullmatch(key) is None:
         raise ValueError("safe Admin JSON contains an invalid key")
-    normalized = key.replace("_", "").lower()
-    if any(part in normalized for part in _UNSAFE_JSON_KEY_PARTS):
-        raise ValueError(f"safe Admin JSON key is not allowed: {key}")
-    return normalized
-
-
-def _freeze_safe_json_string(*, key: str, normalized_key: str, value: str) -> str:
-    pattern = _SAFE_JSON_STRING
-    if normalized_key == "code" or normalized_key.endswith("errorcode"):
-        pattern = _SAFE_JSON_CODE
-    elif normalized_key.endswith("releaseid"):
-        pattern = _SAFE_JSON_RELEASE_ID
-    elif normalized_key == "digest" or normalized_key.endswith("sha256") or normalized_key.endswith(
-        "closuredigest"
-    ):
-        pattern = _SAFE_JSON_SHA256
-    if pattern.fullmatch(value) is None:
-        raise ValueError(f"safe Admin JSON contains an invalid bounded value for {key}")
-    return value
+    return key
 
 
 def _freeze_safe_json_value(
     *,
-    key: str,
-    normalized_key: str,
     value: object,
     depth: int,
     budget: list[int],
@@ -114,15 +216,11 @@ def _freeze_safe_json_value(
         return value
     if type(value) is int:
         if not 0 <= value <= 2_147_483_647:
-            raise ValueError(f"safe Admin JSON contains an invalid integer for {key}")
+            raise ValueError("safe Admin JSON contains an invalid integer")
         return value
     if isinstance(value, str):
-        return _freeze_safe_json_string(
-            key=key,
-            normalized_key=normalized_key,
-            value=value,
-        )
-    if isinstance(value, SafeJsonObject):
+        if len(value) > _SAFE_JSON_MAX_STRING_LENGTH or "\x00" in value:
+            raise ValueError("safe Admin JSON contains an invalid string")
         return value
     if isinstance(value, Mapping):
         frozen = _freeze_safe_json_mapping(value, depth=depth, budget=budget)
@@ -132,8 +230,6 @@ def _freeze_safe_json_value(
             raise ValueError("safe Admin JSON sequence exceeds the item limit")
         return tuple(
             _freeze_safe_json_value(
-                key=key,
-                normalized_key=normalized_key,
                 value=item,
                 depth=depth + 1,
                 budget=budget,
@@ -155,10 +251,8 @@ def _freeze_safe_json_mapping(
         raise ValueError("safe Admin JSON object exceeds the item limit")
     frozen: dict[str, SafeJsonValue] = {}
     for key, value in values.items():
-        normalized_key = _validate_safe_json_key(key)
+        key = _validate_json_key(key)
         frozen[key] = _freeze_safe_json_value(
-            key=key,
-            normalized_key=normalized_key,
             value=value,
             depth=depth + 1,
             budget=budget,
@@ -166,11 +260,161 @@ def _freeze_safe_json_mapping(
     return frozen
 
 
+def _mapping(value: object, *, context: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{context} must be an object")
+    return value
+
+
+def _exact_fields(
+    values: Mapping[str, object],
+    *,
+    required: frozenset[str] = frozenset(),
+    allowed: frozenset[str],
+    context: str,
+) -> None:
+    keys = frozenset(values)
+    if not all(isinstance(key, str) for key in keys):
+        raise ValueError(f"{context} contains a non-string field")
+    missing = required - keys
+    unknown = keys - allowed
+    if missing or unknown:
+        raise ValueError(f"{context} fields are invalid")
+
+
+def _bounded_identifier(value: object, *, field: str) -> None:
+    if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
+        raise ValueError(f"invalid bounded identifier: {field}")
+
+
+def _validate_named_value(field: str, value: object) -> None:
+    if value is None and field in _NULLABLE_FIELDS:
+        return
+    if field in _IDENTIFIER_FIELDS:
+        _bounded_identifier(value, field=field)
+    elif field in _DIGEST_FIELDS:
+        if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+            raise ValueError(f"invalid SHA-256 field: {field}")
+    elif field in _RELEASE_FIELDS:
+        if not isinstance(value, str) or _RELEASE_ID.fullmatch(value) is None:
+            raise ValueError(f"invalid release ID field: {field}")
+    elif field in _VERSION_FIELDS:
+        if type(value) is not int or not 1 <= value <= 2_147_483_647:
+            raise ValueError(f"invalid Draft version field: {field}")
+    elif field in {"code", "errorCode"}:
+        if not isinstance(value, str) or _MACHINE_CODE.fullmatch(value) is None:
+            raise ValueError(f"invalid machine code field: {field}")
+    elif field in _ENUM_FIELDS:
+        if value not in _ENUM_FIELDS[field]:
+            raise ValueError(f"invalid enum field: {field}")
+    elif field == "statusCode":
+        if type(value) is not int or not 100 <= value <= 599:
+            raise ValueError("invalid HTTP status code")
+    else:
+        raise ValueError(f"unrecognized bounded field: {field}")
+
+
+def _validate_flat_fields(
+    values: Mapping[str, object],
+    *,
+    allowed: frozenset[str],
+    context: str,
+) -> None:
+    _exact_fields(values, allowed=allowed, context=context)
+    for field, value in values.items():
+        _validate_named_value(field, value)
+
+
+def _validate_closure_report(values: Mapping[str, object]) -> None:
+    _exact_fields(
+        values,
+        required=_CLOSURE_FIELDS,
+        allowed=_CLOSURE_FIELDS,
+        context="closure_report",
+    )
+    if values["schemaVersion"] != "character-pack-closure-v1":
+        raise ValueError("closure_report schemaVersion is invalid")
+    for field in (
+        "characterId",
+        "questRevision",
+        "personaRevision",
+        "promptFrameRevision",
+    ):
+        _bounded_identifier(values[field], field=field)
+    for field in _CLOSURE_ARRAY_FIELDS:
+        sequence = values[field]
+        if type(sequence) not in (list, tuple) or len(sequence) > _SAFE_JSON_MAX_COLLECTION_ITEMS:
+            raise ValueError(f"closure_report array is invalid: {field}")
+        for item in sequence:
+            _bounded_identifier(item, field=field)
+    pins = values["definitionDigests"]
+    if type(pins) not in (list, tuple) or len(pins) > _SAFE_JSON_MAX_COLLECTION_ITEMS:
+        raise ValueError("closure_report definitionDigests is invalid")
+    for pin in pins:
+        pin = _mapping(pin, context="closure_report definition digest")
+        _exact_fields(
+            pin,
+            required=frozenset({"kind", "revision", "digest"}),
+            allowed=frozenset({"kind", "revision", "digest"}),
+            context="closure_report definition digest",
+        )
+        _bounded_identifier(pin["kind"], field="kind")
+        _bounded_identifier(pin["revision"], field="revision")
+        _validate_named_value("digest", pin["digest"])
+    _validate_named_value("closureDigest", values["closureDigest"])
+
+
+def _validate_audit_metadata(action: str, values: Mapping[str, object]) -> None:
+    allowed = _AUDIT_SCHEMAS.get(action)
+    if allowed is None:
+        raise ValueError(f"unsupported audit action: {action}")
+    _validate_flat_fields(values, allowed=allowed, context=f"audit metadata for {action}")
+
+
+def _validate_error_response(values: Mapping[str, object], *, operation: str) -> None:
+    _exact_fields(
+        values,
+        required=frozenset({"error", "statusCode"}),
+        allowed=frozenset({"error", "statusCode"}),
+        context=f"idempotency response for {operation}",
+    )
+    _validate_named_value("statusCode", values["statusCode"])
+    error = _mapping(values["error"], context="idempotency error")
+    _exact_fields(
+        error,
+        required=frozenset({"code"}),
+        allowed=frozenset({"code", "metadata"}),
+        context="idempotency error",
+    )
+    code = error["code"]
+    _validate_named_value("code", code)
+    if "metadata" in error:
+        metadata = _mapping(error["metadata"], context="idempotency error metadata")
+        allowed_metadata = _ERROR_METADATA_SCHEMAS.get(code, frozenset())
+        _validate_flat_fields(
+            metadata,
+            allowed=allowed_metadata,
+            context="idempotency error metadata",
+        )
+
+
+def _validate_idempotency_response(operation: str, values: Mapping[str, object]) -> None:
+    allowed = _IDEMPOTENCY_SCHEMAS.get(operation)
+    if allowed is None:
+        raise ValueError(f"unsupported idempotency operation: {operation}")
+    if "error" in values:
+        _validate_error_response(values, operation=operation)
+        return
+    _validate_flat_fields(
+        values,
+        allowed=allowed,
+        context=f"idempotency response for {operation}",
+    )
+
+
 def freeze_safe_json_object(
     values: Mapping[str, object] | SafeJsonObject,
 ) -> SafeJsonObject:
-    if isinstance(values, SafeJsonObject):
-        return values
     if not isinstance(values, Mapping):
         raise TypeError("safe Admin JSON root must be a mapping")
     return SafeJsonObject(values)
@@ -261,6 +505,7 @@ class DraftRecord:
 
     def __post_init__(self) -> None:
         if self.closure_report is not None:
+            _validate_closure_report(_mapping(self.closure_report, context="closure_report"))
             object.__setattr__(
                 self,
                 "closure_report",
@@ -315,6 +560,10 @@ class AuditEvent:
     idempotency_key: str | None = None
 
     def __post_init__(self) -> None:
+        _validate_audit_metadata(
+            self.action,
+            _mapping(self.metadata, context="audit metadata"),
+        )
         object.__setattr__(self, "metadata", freeze_safe_json_object(self.metadata))
 
 
@@ -343,6 +592,10 @@ class IdempotencyRecord:
 
     def __post_init__(self) -> None:
         if self.response_body is not None:
+            _validate_idempotency_response(
+                self.operation,
+                _mapping(self.response_body, context="idempotency response"),
+            )
             object.__setattr__(
                 self,
                 "response_body",
