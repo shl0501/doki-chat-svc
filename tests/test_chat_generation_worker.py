@@ -14,7 +14,6 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SAFE_BOUNDARY_RESPONSE,
