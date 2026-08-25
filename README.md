@@ -117,7 +117,7 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
 `meetingContext`는 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이고 의미가 있는 장은
 챕터 1뿐이다. `BLIND_DATE`는 400이다.
 
-## 배포 판정 (2026-08-24)
+## 배포 판정 (2026-08-25)
 
 **제품 오픈은 아직 아니다.** Track A의 deterministic safety, redacted structured events,
 bounded internal operations snapshot, restore smoke, canary/load 도구와 alert response runbook은
@@ -135,7 +135,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 |---|---|
 | 이미지 한 digest, 일곱 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001`…`0015`. 손 DDL 없음 |
-| 그다음 `publish && verify` | git `data/` → pointer. 왕다경 v3 포함 |
+| 그다음 `publish && verify` | git `data/` → pointer. 한서윤 v7 · 왕다경 v8 · 문해원 v1 |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
@@ -153,8 +153,12 @@ migrate + publish**가 같은 일을 한다.
 
 - 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
 - 대화하기: `GET /v1/characters/{characterId}` → 챕터 3장
-- 팩: 친해지기 / 썸타기 / 고백하기. 한서윤 옛 ID, 왕다경 `WANG_*` + `PHOTO`
+- 팩: 친해지기 / 썸타기 / 고백하기. 한서윤 옛 ID, 왕다경 `WANG_*` + `PHOTO`,
+  문해원 `MOON_*`(세 번째 ACTIVE 캐릭터, 2026-08-25 편입)
 - 세션 오프닝 `turnNo: 0` 고정 인사
+- 첫 만남 `meetingContext`: 소개/우연 전제는 챕터 정의의 authored
+  `meetingContexts`가 소유한다. 왕다경 v6 정의부터 세 캐릭터 모두 산다
+  (구 "왕다경은 장면 사실만" 제한은 해소됨)
 - 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
 - run pin: publish해도 진행 중 대화는 안 바뀜
 
@@ -172,22 +176,23 @@ migrate + publish**가 같은 일을 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
    `ttsClientId`를 거절한다. TTS/media를 이 beta에서 시험하거나 완료로 판정하지 않으며,
    `audioRef`/`videoRef`를 playable production URL로 약속하지 않는다.
-4. **왕다경 1장 `meetingContext`** — 정의에는 소개/우연이 있으나 런타임은
-   `FIRST_MEETING_CAFE`만 전제를 넣는다. 장면 사실은 가지만 소개/우연 전제는
-   죽는다.
-5. **사람 리뷰·반복 live** — 한서윤 Golden 이력은 있고, 왕다경 팩 live/Golden은
-   없음.
-6. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
+4. **사람 리뷰·Golden** — 한서윤 Golden 이력은 있다. 왕다경 r2는 2026-08-25
+   반복 라이브(비완전 축 4개 × 3회, `outputs/wang-moon-repeat-live-20260825.md`)로
+   08-24 축 약화 소견이 좁혀졌고(이탈 저지·관심 완전 부정·존칭 누출 비재현),
+   잔여 약점 2개(표면 관심 선명도, 선제적 사적 도움)는 설계 트랙이다. 문해원은
+   정본 `MOON_*` 트리 friendly 3회 반복을 확보했으나(2 PASS / 1 결정론 FAIL —
+   게이트 정상 작동) 왕다경·문해원 Golden 저작은 아직 없다.
+5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
    recall은 낮음). 지금은 공개 경로에서 그 라우터로 챕터가 닫히지 않는다.
    앱 종료 CTA는 `/finalize`로 보내면 이 한계를 우회한다.
-7. **observability 배선** — repository에는 structured event, bounded snapshot, threshold와
+6. **observability 배선** — repository에는 structured event, bounded snapshot, threshold와
    response가 있다. Slack/PagerDuty/Prometheus/Datadog 수집·paging·dashboard는 deployment
    platform 작업이며 아직 존재한다고 가정하지 않는다.
-8. **runbook 전제** — local restore smoke는 managed PITR가 아니다. PITR·canary·gateway
+7. **runbook 전제** — local restore smoke는 managed PITR가 아니다. PITR·canary·gateway
    증거가 없으면 gate가 green이어도 production beta를 승인하지 않는다.
-9. **원격/CI** — 이미지 빌드·digest 푸시는 배포 팀이 한다. 로컬 publish가
+8. **원격/CI** — 이미지 빌드·digest 푸시는 배포 팀이 한다. 로컬 publish가
    운영을 채우지 않는다.
 
 ### 판정
@@ -201,7 +206,7 @@ migrate + publish**가 같은 일을 한다.
 
 canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 왕다경
 `GET /v1/characters/wang-dagyeong` → 세션 1턴 → 끝낼 때는 `/finalize`.
-실 TTS/media와 왕다경 소개/우연 전제는 기대하지 말 것.
+실 TTS/media는 기대하지 말 것.
 
 ## TTS·media 시임
 
@@ -320,7 +325,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에
-옛 이미지의 `alembic upgrade head`가 붙어 head가 `0014_assessment_lease_fencing`에
+옛 이미지의 `alembic upgrade head`가 붙어 head가 `0015_admin_control_plane`에
 닿지 않는다.
 
 ```bash

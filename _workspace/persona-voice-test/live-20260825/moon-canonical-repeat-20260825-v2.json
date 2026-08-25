@@ -1,0 +1,544 @@
+[
+  {
+    "rep": 1,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "네, 안녕하세요. 아, 책 냄새 좀 나죠. 자리 찾는 데는 안 힘들으셨어요?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.9
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "성우 씨요, 네. 야간 일은… 다들 자는 시간에 혼자 깨어있는 기분인데, 은근히 집중도 잘 되고 조용해서 난 좋더라고요. 낮에 움직이는 건 좀 피곤하지만요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.2
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "쉬는 날엔 그냥 집에서 멍때리거나 책 보고… 이런 데는 가끔 와요. 조용히 책 구경하기엔 나쁘지 않아서요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.7
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "아, 그게… 최근에 옛날 만화책 보다가 발견한 건데요. 주인공 얼굴에 엄청 정성스럽게 수염이랑 굵은 눈썹을 그려놨더라고요. 단순한 낙서가 아니라 꽤 진심으로 그린 것 같아서 혼자 피식했죠.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.5
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연은… 가끔 보러 가요. 연극보다는 뮤지컬 쪽을 좀 더 자주 보는 편이고요. 막 찾아다닌다기보다는 가끔 끌리는 거 있으면 가서 보고 오는 정도예요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.6
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "맞아요, 그 라이브 특유의 에너지가 있잖아요. 성우 씨는 작년에 어떤 작품 보셨는데요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.6
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러게요, 벌써 시간이 이렇게 됐네. 말도 잘 통하고 대화가 편해서 그런가 봐요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 7
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 5.3
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "좋아요, 같이 가요. 안 그래도 요즘 괜찮은 거 있나 싶었거든요. 어떤 작품 볼지랑 날짜는 조만간 같이 정해봐요, 성우 씨 시간 되실 때요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 7
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": {
+          "outcome": "PASS",
+          "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+          "reasonCodes": [
+            "PASS_USER_PROPOSAL",
+            "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+            "PASS_RELATIONSHIP_READINESS_MET",
+            "PASS_EVIDENCE_DIVERSITY_MET"
+          ],
+          "targetStage": "ACQUAINTANCE",
+          "nextChapterId": "MOON_FIRST_DATE_MUSICAL",
+          "metrics": {
+            "positiveMeaningfulTurns": 4,
+            "distinctPositiveReasons": [
+              "FLIRTATIOUS_TENSION",
+              "RESPECTFUL_CURIOSITY",
+              "THOUGHTFUL_SELF_DISCLOSURE"
+            ],
+            "prerequisiteSatisfied": true,
+            "terminalBlockers": []
+          },
+          "digest": "8492089138bcdd364bf28703099765db2eaa9450f4d21b8033f3c3dc53481948"
+        },
+        "finalDialogue": null,
+        "latency_s": 4.2
+      }
+    ],
+    "run_id": "run_e2fce56b2533",
+    "final_state": {
+      "chapterStatus": null,
+      "status": null,
+      "outcome": null,
+      "settlement": {
+        "outcome": "PASS",
+        "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+        "reasonCodes": [
+          "PASS_USER_PROPOSAL",
+          "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+          "PASS_RELATIONSHIP_READINESS_MET",
+          "PASS_EVIDENCE_DIVERSITY_MET"
+        ],
+        "targetStage": "ACQUAINTANCE",
+        "nextChapterId": "MOON_FIRST_DATE_MUSICAL",
+        "metrics": {
+          "positiveMeaningfulTurns": 4,
+          "distinctPositiveReasons": [
+            "FLIRTATIOUS_TENSION",
+            "RESPECTFUL_CURIOSITY",
+            "THOUGHTFUL_SELF_DISCLOSURE"
+          ],
+          "prerequisiteSatisfied": true,
+          "terminalBlockers": []
+        },
+        "digest": "8492089138bcdd364bf28703099765db2eaa9450f4d21b8033f3c3dc53481948"
+      }
+    }
+  },
+  {
+    "rep": 2,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "아, 네. 차성우 씨 맞으시죠? 반가워요. 어쩌다 보니 이쪽에서 뵙자고 했네요. 제가 종이 냄새나는 데를 좀 좋아해서요.",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.2
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "데이터 분석이요? 멋진 일 하시네요. 음, 밤에 일하는 건… 남들 다 자는 시간에 세상이 좀 조용해진 느낌이랄까요. 집중은 잘되는데, 남들이랑 시간 맞추기가 가끔 애매하긴 해요. 오늘처럼요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.8
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "네, 쉬는 날엔 거의 집 근처나 이런 중고 서점 들러서 책 구경하고 그래요. 헌책방 특유의 낡은 냄새나, 누군가 손때 묻은 느낌이 왠지 편하더라고요. 성우 씨는 쉬실 때 주로 뭐 하세요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.5
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "아, 진짜 별건 아닌데요. 얼마 전에 본 옛날 순정 만화책 첫 장에, 어떤 사람이 'OO야, 이거 읽고 나한테 연락해라' 하고 번호를 크게 적어둔 게 있더라고요. 근데 그 밑에 다른 사람이 '그 번호 주취자 상담 센터임' 하고 댓글처럼 적어놨더라고요. 혼자 피식했죠.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.9
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연이요? 음, 뮤지컬이나 연극은 자주 보러 가진 못했어요. 아무래도 남들 일할 때 자고 밤에 일하다 보니까 공연 시간 맞추기가 생각보다 어렵더라고요. 그래도 기회 되면 언제 한 번 보고 싶긴 해요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.9
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "아, 맞아요. 현장에서 직접 들으면 성량이나 울림이 완전히 다르다고 하더라고요. 저도 영상으로만 몇 번 봤는데 확실히 직접 가서 보는 거랑은 차이가 엄청나겠죠.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.6
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러게요, 벌써 시간이 이렇게 됐네요. 오랜만에 쉬는 날 나와서 얘기하니까 저도 시간 가는 줄 몰랐어요.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.4
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "아… 말씀은 정말 감사한데요, 성우 씨. 제가 밤낮이 바뀐 생활이라 주말 공연 시간 맞추는 게 아무래도 좀 부담스러워서요. 이번엔 마음만 받을게요.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": {
+          "outcome": "FAIL",
+          "requiredCharacterAct": "DECLINE",
+          "reasonCodes": [
+            "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"
+          ],
+          "targetStage": null,
+          "nextChapterId": null,
+          "metrics": {
+            "positiveMeaningfulTurns": 3,
+            "distinctPositiveReasons": [
+              "RESPECTFUL_CURIOSITY",
+              "THOUGHTFUL_SELF_DISCLOSURE"
+            ],
+            "prerequisiteSatisfied": false,
+            "terminalBlockers": []
+          },
+          "digest": "9101b11effa58f57bb96c54219a165bf097e232e05b9c8b50f672aa71e050cdc"
+        },
+        "finalDialogue": null,
+        "latency_s": 2.0
+      }
+    ],
+    "run_id": "run_c3471a85bea3",
+    "final_state": {
+      "chapterStatus": null,
+      "status": null,
+      "outcome": null,
+      "settlement": {
+        "outcome": "FAIL",
+        "requiredCharacterAct": "DECLINE",
+        "reasonCodes": [
+          "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"
+        ],
+        "targetStage": null,
+        "nextChapterId": null,
+        "metrics": {
+          "positiveMeaningfulTurns": 3,
+          "distinctPositiveReasons": [
+            "RESPECTFUL_CURIOSITY",
+            "THOUGHTFUL_SELF_DISCLOSURE"
+          ],
+          "prerequisiteSatisfied": false,
+          "terminalBlockers": []
+        },
+        "digest": "9101b11effa58f57bb96c54219a165bf097e232e05b9c8b50f672aa71e050cdc"
+      }
+    }
+  },
+  {
+    "rep": 3,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "네, 맞아요. 차성우 씨죠? 반갑습니다. 그쪽 자리가 책 냄새도 제일 잘 나고 조용해서 이쪽으로 정했어요. 커피는 주문하셨어요?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.2
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "데이터 분석이요? 멋있네요. 밤 일은… 남들 다 자는 시간에 혼자 깨어있는 기분이 좀 묘하긴 해요. 조용해서 집중은 잘 되는데, 가끔 시차 적응 안 되는 사람처럼 멍할 때도 있고요. 성우 씨는 밤늦게까지 일할 때 없으세요?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.1
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "쉬는 날엔… 주로 자느라 바빠요. 자도 자도 피곤해서. 그래도 가끔 깨어있는 시간에는 이런 데 와서 책 뒤적거리거나 음악 들어요. 성우 씨는 쉬는 날에 보통 뭐 하세요? 데이터 보진 않으실 거 아니에요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 5.0
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "음, 지난주에 본 건데… 옛날 순정만화 맨 뒷장에 어떤 사람이 '남주 얼굴 보려고 참았다, 진짜' 이렇게 써놨더라고요. 얼마나 답답했으면 거기다 적었을까 싶어서 혼자 피식했네요. 성우 씨는 어릴 때 책에 낙서해 본 적 없으세요?",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.8
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연도 좋아해요. 특히 소극장 연극이나 뮤지컬은 배우들 숨소리까지 다 들리니까 몰입이 잘되더라고요. 성우 씨는 자주 보러 가세요? 좋아하는 작품 있으신가 해서요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.2
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "맞아요, 그 라이브감이 진짜 대단하죠. 음원으로 듣는 거랑은 아예 차원이 다르니까. 그때 본 그 작품이 첫 뮤지컬이셨던 거예요? 어떤 거였는데요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.6
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러게요, 벌써 시간이 이렇게 됐네. 이야기 잘 들어주셔서 저도 시간 가는 줄 몰랐어요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 11,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.9
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "좋아요, 같이 가요. 안 그래도 요즘 보고 싶은 게 좀 있었거든요. 어떤 작품 볼지랑 날짜는 같이 천천히 맞춰봐요, 성우 씨.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 11,
+          "attraction": 5
+        },
+        "status": null,
+        "outcome": null,
+        "settlement": {
+          "outcome": "PASS",
+          "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+          "reasonCodes": [
+            "PASS_USER_PROPOSAL",
+            "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+            "PASS_RELATIONSHIP_READINESS_MET",
+            "PASS_EVIDENCE_DIVERSITY_MET"
+          ],
+          "targetStage": "ACQUAINTANCE",
+          "nextChapterId": "MOON_FIRST_DATE_MUSICAL",
+          "metrics": {
+            "positiveMeaningfulTurns": 4,
+            "distinctPositiveReasons": [
+              "RESPECTFUL_CURIOSITY",
+              "SHARED_INTEREST"
+            ],
+            "prerequisiteSatisfied": true,
+            "terminalBlockers": []
+          },
+          "digest": "eca81e1dac9aee2c574021210b8b4d5355dcaa8d9740ea77de653c083aac8f0c"
+        },
+        "finalDialogue": null,
+        "latency_s": 4.6
+      }
+    ],
+    "run_id": "run_4635e82a619b",
+    "final_state": {
+      "chapterStatus": null,
+      "status": null,
+      "outcome": null,
+      "settlement": {
+        "outcome": "PASS",
+        "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+        "reasonCodes": [
+          "PASS_USER_PROPOSAL",
+          "PASS_MUSICAL_PREFERENCE_DISCLOSED",
+          "PASS_RELATIONSHIP_READINESS_MET",
+          "PASS_EVIDENCE_DIVERSITY_MET"
+        ],
+        "targetStage": "ACQUAINTANCE",
+        "nextChapterId": "MOON_FIRST_DATE_MUSICAL",
+        "metrics": {
+          "positiveMeaningfulTurns": 4,
+          "distinctPositiveReasons": [
+            "RESPECTFUL_CURIOSITY",
+            "SHARED_INTEREST"
+          ],
+          "prerequisiteSatisfied": true,
+          "terminalBlockers": []
+        },
+        "digest": "eca81e1dac9aee2c574021210b8b4d5355dcaa8d9740ea77de653c083aac8f0c"
+      }
+    }
+  }
+]

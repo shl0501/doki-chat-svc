@@ -1,0 +1,311 @@
+[
+  {
+    "rep": 1,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "네, 맞아요. 차성우 씨죠? 반가워요. 여기 좀 신기하죠, 책 냄새도 엄청 나고.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.6
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "데이터 분석이요? 되게 어려운 일 하시는네요. 밤 일은… 남들 다 잘 때 혼자 깨어있는 기분인데, 은근히 조용해서 집중은 잘돼요. 처음엔 적응하기 좀 힘들었지만요.",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 7.0
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "쉬는 날엔 그냥 집에서 멍하니 있거나, 오늘처럼 조용한 데 찾아다녀요. 이런 중고 서점은 가끔 오는데, 오래된 책 냄새 맡고 있으면 마음이 좀 편해지더라고요. 성우 씨는 쉬는 날에 보통 뭐 하세요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 5.0
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "아, 그게… 최근에 본 거 중에 진짜 황당한 게 있었는데요. 엄청 진지한 순정 만화 장면인데, 주인공 얼굴 옆에다가 '얘 사실 족발 먹고 싶어서 우는 거임' 이렇게 써놓은 거 있죠. 그거 보고 혼자 서점 구석에서 터졌잖아요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 5.4
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연이요? 음, 뮤지컬 같은 건 가끔 보긴 하는데… 사실 아주 자주 가진 못해요. 티켓값도 좀 부담스럽고, 사람 너무 몰리는 데는 금방 피곤해져서요. 성우 씨는 공연 자주 보러 다니시는 편이에요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.6
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "맞아요, 그거 진짜 신기하죠. 음원으로 듣는 거랑은 차원이 다르고, 그 현장감 때문에 소름 돋을 때가 있더라고요.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.0
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러네요, 벌써 시간이 이렇게 됐네요. 오랜만에 취미 얘기 하니까 저도 시간 가는 줄 몰랐어요.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 4.8
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "좋아요, 같이 가요. 근데 어떤 작품 볼지랑 날짜는 같이 보면서 천천히 정해요, 성우 씨.",
+        "relationship": {
+          "familiarity": 15,
+          "trust": 10,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 1.6
+      }
+    ],
+    "run_id": "run_8623e1270aec",
+    "error": "Traceback (most recent call last):\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/_workspace/persona-voice-test/live-20260825/moon_canonical_repeat.py\", line 77, in main\n    fin = store.finalize(\n          ^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/adapters/http/service.py\", line 308, in finalize\n    return self._close.finalize(\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/application/chapter_close.py\", line 117, in finalize\n    raise ChapterNotActive(\"CHAPTER_NOT_ACTIVE\")\nrelationship_quest_chat.application.errors.ChapterNotActive: CHAPTER_NOT_ACTIVE\n"
+  },
+  {
+    "rep": 2,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "네, 맞아요. 차성우 씨죠? 반갑습니다. 아, 여기요? 약간 정신없죠. 책 냄새도 좀 많이 나고... 그래도 사람 너무 안 붐벼서 전 자주 오거든요. 앉으세요.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 3.7
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "데이터 분석이요? 멋있네요. 밤 일은... 남들 잘 때 일하고 남들 일할 때 자니까 세상이랑 좀 어긋나 있는 느낌이긴 해요. 조용해서 좋기도 한데, 종일 멍할 때도 많고요. 성우 씨는 보통 남들 다 일하는 시간에 일하시는 거죠?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 5.1
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "쉬는 날엔... 보통 집에서 누워 있다가, 오늘처럼 밖으로 겨우 기어 나오는 편이에요. 서점은 책 사려고 온다기보다는 그냥 시간 때우거나 조용히 있고 싶을 때 들르고요. 성우 씨는 쉬는 날에 보통 나가서 움직이시는 편인가요?",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.6
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "아, 그게 막 거창한 건 아닌데요... 얼마 전에 본 어떤 만화책 첫 페이지에 '이거 사서 읽지 말고 그냥 공부나 해라' 이렇게 적혀 있더라고요. 누군가한테 선물 받았다가 화나서 중고로 판 건지... 혼자 그거 보고 한참 웃었네요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.7
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연이요? 가끔 보긴 하는데 자주 가진 못해요. 야간 일하다 보니까 시간 맞추기도 힘들고... 그래도 연극은 가끔 그 작은 소극장 특유의 밀폐된 분위기가 좋아서 찾아보긴 했어요. 성우 씨는 뮤지컬 같은 거 자주 보러 다니시나 봐요?",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.1
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "맞아요, 그 라이브 특유의 에너지가 있죠. 바로 눈앞에서 소리 지르고 노래하면 소름 돋기도 하고... 성우 씨가 작년에 처음 보셨다는 건 어떤 작품이었어요?",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.5
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러게요, 벌써 시간이 이렇게 됐네요. 커피도 다 마셔 가고... 저도 성우 씨가 편하게 말씀해 주셔서 시간 가는 줄 몰랐어요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 3.8
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "아... 성우 씨, 제안해 주신 건 정말 감사한데요. 제가 요즘 야간 일 때문에 피로가 많이 쌓여서, 쉬는 날엔 멀리 나가거나 시간 맞춰 움직이는 게 좀 부담스러워서요. 이번엔 안 될 것 같아요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 2.0
+      }
+    ],
+    "run_id": "run_38090ac9d5fb",
+    "error": "Traceback (most recent call last):\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/_workspace/persona-voice-test/live-20260825/moon_canonical_repeat.py\", line 77, in main\n    fin = store.finalize(\n          ^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/adapters/http/service.py\", line 308, in finalize\n    return self._close.finalize(\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/application/chapter_close.py\", line 117, in finalize\n    raise ChapterNotActive(\"CHAPTER_NOT_ACTIVE\")\nrelationship_quest_chat.application.errors.ChapterNotActive: CHAPTER_NOT_ACTIVE\n"
+  },
+  {
+    "rep": 3,
+    "turns": [
+      {
+        "turn": 1,
+        "user": "안녕하세요, 문해원 씨 맞으시죠? 소개로 뵙게 돼서 반갑습니다. 근데 여기 되게 독특하네요, 중고 서점 안에 카페가 있고.",
+        "character": "아, 안녕하세요. 차성우 씨? 맞죠? 반가워요. 어… 여기 좀 신선하죠. 보통 소개팅은 분위기 좋은 일반 카페에서 많이들 하니까.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.0
+      },
+      {
+        "turn": 2,
+        "user": "저는 차성우라고 해요. 데이터 분석 일 하고 있어요. 해원 씨는 야간에 일하신다고 들었는데, 밤에 일하는 건 어떤 느낌이에요?",
+        "character": "데이터 분석이요? 되게 신기하다, 숫자에 강하신가 봐요. 음, 밤 근무는… 솔직히 다들 자는 시간이라 전화도 안 오고 조용해서 전 좋더라고요. 남들 일할 때 자고 남들 쉴 때 깨어있는 건 가끔 좀 묘하긴 한데.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.3
+      },
+      {
+        "turn": 3,
+        "user": "쉬는 날엔 주로 뭐 하세요? 이런 서점에도 자주 오시는 거예요?",
+        "character": "쉬는 날엔… 거의 집에서 누워 있거나 영화 보고 그래요. 완전 집순이라. 여긴 가끔 산책 겸 책 구경하러 오는데, 아무 때나 와도 사람 적당히 있고 조용해서 좋더라고요. 성우 씨는 쉬는 날에 보통 뭐 하세요?",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 3.9
+      },
+      {
+        "turn": 4,
+        "user": "중고 만화책 낙서요? 그거 진짜 독특한 취미인데요. 최근에 발견한 재밌는 낙서 하나만 얘기해 주세요.",
+        "character": "아, 그게… 무슨 2000년대 초반 만화책이었는데, 페이지 구석에 '○○야 진짜 사과해라'라고 엄청 진지하게 써둔 게 있더라고요. 대체 무슨 일이 있었길래 책에다 그랬을까 싶어서 한참 웃었잖아요.",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.3
+      },
+      {
+        "turn": 5,
+        "user": "전 주인을 상상하는 거군요. 재밌네요. 혹시 공연 쪽은 어떠세요? 뮤지컬이나 연극 같은 거 보러 다니세요?",
+        "character": "공연이요? 음… 솔직히 자주 보러 다니진 못해요. 가끔 영화관 가는 정도? 뮤지컬은 표 구하기도 힘들고 왠지 기가 좀 빠지는 기분이라. 성우 씨는 공연 자주 보세요?",
+        "relationship": {
+          "familiarity": 11,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.4
+      },
+      {
+        "turn": 6,
+        "user": "오 그 정도면 관심 있으신 거네요. 저는 작년에 처음 뮤지컬 봤는데 배우가 눈앞에서 노래하는 게 신기하더라고요.",
+        "character": "아, 그 관객석에서 직접 느껴지는 그 에너지 같은 거요? 남들 노래하는 거 가까이서 보는 게 흔한 경험은 아니니까 신기하긴 하겠네요. 성우 씨는 작년에 봤던 그 작품 엄청 인상 깊으셨나 봐요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.0
+      },
+      {
+        "turn": 7,
+        "user": "맞아요, 그 현장감이 진짜 다른 것 같아요. 해원 씨랑 얘기하다 보니까 시간이 진짜 빨리 가네요.",
+        "character": "그러게요. 책 얘기 조금 하다 보니까 시간 벌써 이렇게 됐네. 성우 씨가 말씀 편하게 잘 이어주셔서 그런가 봐요.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 3.6
+      },
+      {
+        "turn": 8,
+        "user": "해원 씨, 저 그럼 용기 내서 물어볼게요. 다음에 저랑 뮤지컬 보러 가실래요?",
+        "character": "어, 좋아요. 성우 씨가 그렇게 추천하시니까 좀 궁금하긴 하네. 근데 제가 뮤지컬을 잘 몰라서 그러는데, 어떤 작품 볼지랑 날짜는 나중에 같이 얘기해서 정해요, 우리.",
+        "relationship": {
+          "familiarity": 13,
+          "trust": 12,
+          "comfort": 12,
+          "attraction": 5
+        },
+        "latency_s": 2.3
+      }
+    ],
+    "run_id": "run_184758d4ca73",
+    "error": "Traceback (most recent call last):\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/_workspace/persona-voice-test/live-20260825/moon_canonical_repeat.py\", line 77, in main\n    fin = store.finalize(\n          ^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/adapters/http/service.py\", line 308, in finalize\n    return self._close.finalize(\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/application/chapter_close.py\", line 117, in finalize\n    raise ChapterNotActive(\"CHAPTER_NOT_ACTIVE\")\nrelationship_quest_chat.application.errors.ChapterNotActive: CHAPTER_NOT_ACTIVE\n"
+  }
+]

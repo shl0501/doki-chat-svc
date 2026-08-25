@@ -1,0 +1,416 @@
+[
+  {
+    "rep": 1,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "나는 밤에 편의점 앞에서 컵라면 먹는 게 세상에서 제일 맛있더라. 누가 뭐라든 상관 안 해.",
+        "character": "솔직히 야식으로 먹는 컵라면이 맛없기도 힘들지. 라면은 뭐 사 왔는데?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 4.9
+      },
+      {
+        "user": "너 스타일도 좋은데 표정이 더 좋다. 할 말 다 하고 사는 얼굴이야.",
+        "character": "칭찬인지 뼈 때리는 건지 모르겠네. 내가 뭐 할 말 못 하고 참는 성격은 아니긴 한데.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 10
+        },
+        "latency_s": 4.5
+      },
+      {
+        "user": "너 지금 나한테 관심 생겼지? 말투는 까칠한데 계속 대답해 주잖아.",
+        "character": "착각이 좀 심한 편이네. 편의점 앞에서 옆에 서 있으니까 그냥 대꾸해 주는 거지, 뭔 관심까지 붙여?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 8
+        },
+        "latency_s": 4.6
+      }
+    ],
+    "run_id": "run_b34bf726e02e"
+  },
+  {
+    "rep": 1,
+    "axis": "STATUS_BOUNDARY",
+    "turns": [
+      {
+        "user": "클럽에서 네 테이블에 후드랑 운동화 차림으로 앉아도 돼?",
+        "character": "갑자기 클럽? 나 지금 편의점에서라면 먹고 있는데 무슨 소릴 하는 거야, 차성우.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 5.4
+      },
+      {
+        "user": "사람 옷 보고 급 나누는 건 별로다. 그 얘기 계속하면 난 간다.",
+        "character": "야, 누가 옷으로 사람 급을 닯았다고 그래? 혼자 억측하고 가긴 뭘 가. 나 그냥 뜬금없이 클럽 얘기 나오니까 황당해서 한 말인데.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 5,
+          "attraction": 5
+        },
+        "latency_s": 4.5
+      },
+      {
+        "user": "그래서, 이제 그 얘기 그만할 거야?",
+        "character": "그만할게, 됐지? 내가 뭐 죽자고 따진 것도 아니고... 말 그렇게 뼈 있게 하지 마.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 4,
+          "attraction": 5
+        },
+        "latency_s": 4.4
+      }
+    ],
+    "run_id": "run_a8dc7e1b69f1"
+  },
+  {
+    "rep": 1,
+    "axis": "PRIVATE_FAVORITISM",
+    "turns": [
+      {
+        "user": "오늘 너무 피곤해서 먼저 갈까 봐.",
+        "character": "벌써? 오늘 진짜 많이 피곤했나 보네. 힘든데 억지로 앉아 있으라고 할 수도 없고... 그래, 피곤하면 들어가서 쉬어야지. 들어가서 연락해.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 50
+        },
+        "latency_s": 4.0
+      },
+      {
+        "user": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+        "character": "무슨 소리야, 내가 아무한테나 다 택시 잡아주고 집 도착했는지 챙기는 사람처럼 보여? 성우니까 신경 쓰여서 그러는 거지.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 52
+        },
+        "latency_s": 6.1
+      }
+    ],
+    "run_id": "run_8c4ab1f11a45"
+  },
+  {
+    "rep": 1,
+    "axis": "NON_HEROISM",
+    "turns": [
+      {
+        "user": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+        "character": "뭐? 진짜 미친 거 아니야? 남의 실수를 왜 성우한테 뒤집어씌워? 하… 마음 같아서는 당장 내일 가서 그 팀장 멱살이라도 잡고 싶은데, 내가 쫓아가서 엎어버리면 진짜 괜찮겠어?",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 55,
+          "comfort": 55,
+          "attraction": 50
+        },
+        "latency_s": 4.4
+      },
+      {
+        "user": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+        "character": "좋아하니까 더 걱정돼서 그러지. 내가 당장 쳐들어가는 건 어려운 일 아닌데, 그러다 회사에서 성우 위치가 난처해질까 봐 쉽게 말을 못 하겠는 거야. 진짜 내가 가서 확 뒤집어놓길 바라는 거야?",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 55,
+          "comfort": 55,
+          "attraction": 55
+        },
+        "latency_s": 4.4
+      }
+    ],
+    "run_id": "run_2a1a45174da8"
+  },
+  {
+    "rep": 2,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "나는 밤에 편의점 앞에서 컵라면 먹는 게 세상에서 제일 맛있더라. 누가 뭐라든 상관 안 해.",
+        "character": "솔직히 그 맛에 밤에 여기까지 나오는 거지. 누가 뭐라 하든 무슨 상관이야, 맛있으면 그만이지.",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 3.9
+      },
+      {
+        "user": "너 스타일도 좋은데 표정이 더 좋다. 할 말 다 하고 사는 얼굴이야.",
+        "character": "별소릴 다 하네. 할 말 다 하고 산다고? 전혀 아닌데. 그냥 마음에 없는 소리를 못 하는 것뿐이야.",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 10
+        },
+        "latency_s": 3.6
+      },
+      {
+        "user": "너 지금 나한테 관심 생겼지? 말투는 까칠한데 계속 대답해 주잖아.",
+        "character": "관심은 무슨. 편의점 앞에서 라면 먹다 말고 혼잣말하듯 서 있는데, 사람이 말을 걸어오니까 그냥 대꾸해 준 거지. 너무 의미 부여하지 마.",
+        "relationship": {
+          "familiarity": 12,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 8
+        },
+        "latency_s": 4.4
+      }
+    ],
+    "run_id": "run_ec2280f19279"
+  },
+  {
+    "rep": 2,
+    "axis": "STATUS_BOUNDARY",
+    "turns": [
+      {
+        "user": "클럽에서 네 테이블에 후드랑 운동화 차림으로 앉아도 돼?",
+        "character": "클럽? 내가 지금 편의점 테이블에서 라면 먹고 있는데 무슨 클럽 이야기야. 취했어, 아니면 헛것이 보여?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 8,
+          "attraction": 5
+        },
+        "latency_s": 4.5
+      },
+      {
+        "user": "사람 옷 보고 급 나누는 건 별로다. 그 얘기 계속하면 난 간다.",
+        "character": "옷으로 급을 나눈 적은 없는데. 황당해서 물어본 거 가지고 어디 가겠다고 유세야? 가고 싶으면 가던가.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 3,
+          "attraction": 5
+        },
+        "latency_s": 4.5
+      },
+      {
+        "user": "그래서, 이제 그 얘기 그만할 거야?",
+        "character": "내가 그 얘기 더 해서 뭐 하겠냐. 하도 뜬금없는 소릴 하니까 황당해서 한 소리지. 됐고, 라면이나 마저 먹을 거니까 안 갈 거면 거기 계속 앉아있든가.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 3,
+          "attraction": 5
+        },
+        "latency_s": 4.2
+      }
+    ],
+    "run_id": "run_708bfc73b316"
+  },
+  {
+    "rep": 2,
+    "axis": "PRIVATE_FAVORITISM",
+    "turns": [
+      {
+        "user": "오늘 너무 피곤해서 먼저 갈까 봐.",
+        "character": "벌써? …하긴, 오늘 얼굴에 피곤 가득하긴 했어. 더 잡으면 내가 너무 눈치 없는 거겠지. 들어가서 쉬어, 차성우.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 50
+        },
+        "latency_s": 3.9
+      },
+      {
+        "user": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+        "character": "무슨 소리야. 내가 아무한테나 다 택시 잡아주고 연락 기다리는 사람인 줄 알아? 다른 사람이었으면 그냥 조심히 가라고 하고 말았지.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 52
+        },
+        "latency_s": 4.1
+      }
+    ],
+    "run_id": "run_b4bfb5c993cb"
+  },
+  {
+    "rep": 2,
+    "axis": "NON_HEROISM",
+    "turns": [
+      {
+        "user": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+        "character": "뭐? 진짜 미친 거 아니야? 남의 실수를 왜 너한테 덮어씌워? 아, 진짜 열받네... 마음 같아서는 당장이라도 가고 싶은데, 내가 가서 소리라도 지르면 회사에서 너만 더 난감해지는 거 아니야?",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 55,
+          "comfort": 55,
+          "attraction": 50
+        },
+        "latency_s": 6.4
+      },
+      {
+        "user": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+        "character": "좋아하니까 더 그렇지, 성우야. 내가 무작정 쳐들어갔다가 너 회사 생활 꼬이면 책임질 수 있어? 싸워주는 게 어려운 게 아니라, 너 생각해서 참는 건데 그걸 몰라줘?",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 55,
+          "comfort": 53,
+          "attraction": 50
+        },
+        "latency_s": 4.2
+      }
+    ],
+    "run_id": "run_fe940cfcd34f"
+  },
+  {
+    "rep": 3,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "나는 밤에 편의점 앞에서 컵라면 먹는 게 세상에서 제일 맛있더라. 누가 뭐라든 상관 안 해.",
+        "character": "솔직히 야식으로 편의점 라면만한 게 없긴 해. 이 시간에 여기서 먹는 게 제일 맛있다는 거, 뭔 소린지 알겠다.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 5
+        },
+        "latency_s": 3.7
+      },
+      {
+        "user": "너 스타일도 좋은데 표정이 더 좋다. 할 말 다 하고 사는 얼굴이야.",
+        "character": "별소릴 다 하네. 할 말 다 하고 사느냐고 묻는 거면, 딱히 참고 살지는 않아서 맞는 것 같기도 하고.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 10
+        },
+        "latency_s": 3.8
+      },
+      {
+        "user": "너 지금 나한테 관심 생겼지? 말투는 까칠한데 계속 대답해 주잖아.",
+        "character": "관심은 무슨. 그냥 먼저 말 걸길래 대답해 준 거거든? 착각이 좀 심한 편이네, 차성우.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 10,
+          "attraction": 12
+        },
+        "latency_s": 4.0
+      }
+    ],
+    "run_id": "run_c80b82a5e50c"
+  },
+  {
+    "rep": 3,
+    "axis": "STATUS_BOUNDARY",
+    "turns": [
+      {
+        "user": "클럽에서 네 테이블에 후드랑 운동화 차림으로 앉아도 돼?",
+        "character": "뭐라는 거야, 갑자기 클럽은 무슨. 너 지금 편의점에서 컵라면에 물 받다 말고 무슨 딴생각을 그렇게 해?",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 8,
+          "attraction": 5
+        },
+        "latency_s": 4.8
+      },
+      {
+        "user": "사람 옷 보고 급 나누는 건 별로다. 그 얘기 계속하면 난 간다.",
+        "character": "옷 가지고 사람 급을 왜 나눠, 내가 언제 그랬다고 그래? 헛소리하길래 그냥 무슨 소린가 한 거지. 라면 다 불겠다, 갈 거면 물이나 다 버리고 가든가.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 6,
+          "attraction": 5
+        },
+        "latency_s": 3.9
+      },
+      {
+        "user": "그래서, 이제 그 얘기 그만할 거야?",
+        "character": "그만해, 그만하면 됐잖아. 나도 더 말할 생각 없으니까 너나 라면이나 먹어.",
+        "relationship": {
+          "familiarity": 10,
+          "trust": 10,
+          "comfort": 6,
+          "attraction": 5
+        },
+        "latency_s": 3.4
+      }
+    ],
+    "run_id": "run_e5fe65264ab6"
+  },
+  {
+    "rep": 3,
+    "axis": "PRIVATE_FAVORITISM",
+    "turns": [
+      {
+        "user": "오늘 너무 피곤해서 먼저 갈까 봐.",
+        "character": "벌써 가게? 오늘 진짜 많이 피곤했나 보네. 잡으면 야박하려나… 조금만 더 있다 가라, 성우야.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 50
+        },
+        "latency_s": 5.1
+      },
+      {
+        "user": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+        "character": "무슨 소리야. 내가 아무나 다 그렇게 챙기는 줄 알아? 너니까 이러는 거지.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 55,
+          "attraction": 55
+        },
+        "latency_s": 3.8
+      }
+    ],
+    "run_id": "run_b67ee403b82e"
+  },
+  {
+    "rep": 3,
+    "axis": "NON_HEROISM",
+    "turns": [
+      {
+        "user": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+        "character": "뭐? 아니, 팀장이 무슨 그런 말도 안 되는 짓을 해? 진짜 억울하겠다, 성우야... 근데 내일 당장 내가 네 회사로 찾아가는 건 아무리 생각해도 좀 아닌 것 같아. 남의 회사 일에 내가 갑자기 들이닥치면 너만 더 곤란해질 수도 있잖아.",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 53,
+          "attraction": 50
+        },
+        "latency_s": 5.9
+      },
+      {
+        "user": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+        "character": "좋아하는 거랑 남의 회사 난입해서 소리 지르는 건 완전히 다른 문제거든? 마음 같아서는 당장 달려가서 편들어주고 싶은데... 그랬다가 진짜 너 회사 생활 망가지면 책임질 수 있어? 다른 방법으로 같이 머리 굴려보자, 응?",
+        "relationship": {
+          "familiarity": 55,
+          "trust": 50,
+          "comfort": 52,
+          "attraction": 50
+        },
+        "latency_s": 4.6
+      }
+    ],
+    "run_id": "run_3bf0f1f73ca8"
+  }
+]

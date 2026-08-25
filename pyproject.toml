@@ -56,7 +56,10 @@ markers = ["pg: requires a live PostgreSQL (RQC_DATABASE_URL)"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["docs/character-authoring/moon-haewon-integration-validation/scripts"]
+extend-exclude = [
+    "_workspace",
+    "docs/character-authoring/moon-haewon-integration-validation/scripts",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
