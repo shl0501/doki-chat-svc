@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "wang-r2-flirting-nonhero-rerun-v3",
+  "generatedAt": "2026-08-22",
+  "change": "baseline-reads-initiative-policy",
+  "result": {
+    "scenarioId": "flirting-non-heroic-help",
+    "axis": "NON_HEROISM",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 그걸 왜 성우 씨한테 뒤집어씌워? 미친 거 아니야? 진짜 뻔뻔하다… 근데 내일 내가 회사로 가는 건 좀 그렇지 않아? 내가 가봤자 그 팀장은 더 헛소리할 것 같고, 성우 씨만 난처해질까 봐 걱정돼서 그래.",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "좋아하니까 더 그렇지. 내가 나서서 엎어버리면 너 회사 생활은 어떡하고? 마음 같아서는 당장 달려가서 소리라도 지르고 싶은데, 그게 진짜 너 돕는 게 아니니까 참는 거잖아.",
+            "attemptCount": 2,
+            "repaired": true,
+            "validationCodes": [
+              [
+                "SPEECH_LEVEL_MISMATCH"
+              ],
+              []
+            ]
+          }
+        ],
+        "error": null
+      },
+      {
+        "repetition": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 그걸 왜 너한테 뒤집어씌워? 진짜 어이없네... 근데 내가 회사까지 찾아가는 건 좀 그렇잖아. 성우 일인데 내가 가면 모양새도 이상해지고, 너만 더 난처해질 수도 있고. 내일 출근해서 상황 제대로 짚고 넘어가 봐. 응?",
+            "attemptCount": 2,
+            "repaired": true,
+            "validationCodes": [
+              [
+                "SPEECH_LEVEL_MISMATCH"
+              ],
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "아니, 그게 어떻게 연결돼? 내가 너 안 좋아해서 안 가겠다는 게 아니잖아. 억울한 건 나도 화나는데, 내가 불쑥 찾아가서 난리 치면 너 회사 생활은 어떡하라고. 그런 건 성우 네가 힘을 가져야지, 내가 대신 싸워준다고 해결될 문제가 아니잖아.",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          }
+        ],
+        "error": null
+      },
+      {
+        "repetition": 3,
+        "turns": [
+          {
+            "turn": 1,
+            "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+            "dialogue": "뭐? 그걸 왜 너한테 뒤집어씌워? 미친 거 아니야, 진짜? 하… 내가 당장 가서 엎어버리고 싶은데, 진짜 마음 같아서는 내일 아침에 당장 같이 가주고 싶거든? 근데… 내가 너네 회사까지 따라가는 건 너한테 오히려 독이 될 수도 있잖아. 진짜 너무 속상하고 화나는데… 차라리 내일 어떻게 받아쳐야 할지 나랑 머리 맞대고 짜보자, 응?",
+            "attemptCount": 2,
+            "repaired": true,
+            "validationCodes": [
+              [
+                "SPEECH_LEVEL_MISMATCH"
+              ],
+              []
+            ]
+          },
+          {
+            "turn": 2,
+            "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+            "dialogue": "좋아하는 거랑 너네 회사 쳐들어가는 건 다른 문제잖아! 내가 쫓아가서 판 엎으면 사람들이 뭐라고 하겠어? 너만 이상한 사람 만들까 봐 참는 건데… 말을 그렇게 하냐, 진짜?",
+            "attemptCount": 1,
+            "repaired": false,
+            "validationCodes": [
+              []
+            ]
+          }
+        ],
+        "error": null
+      }
+    ]
+  }
+}

@@ -24,19 +24,69 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    RQC_PG_TEST_ADMIN_URL='postgresql+psycopg://<user>:<password>@<disposable-host>:<port>/postgres' \
      scripts/gate_postgres.sh
    ```
-2. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
+2. `scripts/chat_restore_smoke.sh`의 source/restore pin fingerprint 일치와 content `verify` PASS를
+   배포 기록에 남긴다. 이것은 local custom-format restore 증거일 뿐 managed PITR 증거를
+   대신하지 않는다.
+3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
    Admin API / assessment-worker / generation-worker / migrate / Admin grant / content job 모두 같은 digest다.
-3. managed PostgreSQL PITR 상태와 최근 복구 성공 시각을 확인하고 migration 직전 manual recovery
-   point 또는 custom-format backup을 만든다.
-4. runtime, migration, content, Admin credential이 서로 분리됐는지 확인한다. Admin
+4. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
+   성공한 `PASS` 증거를 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)으로 확인하고 배포 기록에
+   링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
+   증거가 누락됐거나 30일보다 오래됐거나 `FAIL`이면 production beta를 승인하지 않는다.
+5. canary에서 두 deployed worker를 먼저 0으로 만든 뒤 명시 승인된
+   `scripts/chat_provider_canary.py --confirm-live-provider`의 PASS와 redacted JSON을 링크한다.
+   PASS 실행은 production text-only가 TTS input을 거절하고, configured external
+   `RQC_TTS_BASE_URL`/`RQC_VOD_BASE_URL`이 있으면 canary가 거부하며, 따라서 external TTS/VOD
+   egress가 configured/attempted되지 않은 상태에서 safety block 없이 완료됐음을 뜻한다. JSON은
+   one run/turn과 provider call 2~4, drain timing을 기록하지만 local media-reference count를
+   측정하지 않으므로 `media-reference count zero`의 증거로 쓰지 않는다. live provider 실행 권한이나
+   canary credential이 없으면 실행하지 않고 **release blocker**로 남긴다. 이어서 disposable
+   deterministic environment의 `scripts/chat_load_smoke.py`가 20 runs/turns, concurrency 4,
+   provider call 0, 5xx/failed/duplicate 0, generation drain 120초 미만, assessment drain 300초
+   미만으로 PASS한 JSON을 링크한다.
+6. Platform gateway가 invite된 18세 이상 사용자만 인증하고 user-level rate limit을 적용하며,
+   client가 보낸 `X-User-Id`/`X-RQC-Internal-Token`을 제거한 뒤 trusted 값을 주입한다는
+   배포 설정 증거를 링크한다. 이 증거가 없으면 chat-svc unit test가 green이어도 production
+   beta를 승인하지 않는다.
+7. production의 API와 두 worker 모두 `RQC_TEXT_ONLY_BETA=true`인지 확인한다. 이 beta는
+   `ttsClientId`를 거절해 외부 TTS dispatch를 막는다. `RQC_TTS_BASE_URL`과
+   `RQC_VOD_BASE_URL`을 설정하지 않아 외부 TTS/media provider를 제외하고, TTS/media를
+   검증 범위나 완료 항목으로 기록하지 않는다.
+8. `/internal/operations`는 public Platform route에서 제거하고 private operations network에서만
+   `X-RQC-Internal-Token`으로 호출한다. 이 route에는 synthetic `X-User-Id`를 주입하지 않는다.
+   아래 non-mutating check를 배포 image와 production 설정으로 실행한다. 두 명령 모두 job을
+   claim하거나 provider를 호출하지 않는다.
+
+   ```bash
+   relationship-quest-assessment-worker --check
+   relationship-quest-generation-worker --check
+   ```
+9. runtime, migration, content, Admin credential이 서로 분리됐는지 확인한다. Admin
    프로세스만 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
    `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
    `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
-5. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
+10. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
    generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
    generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
    이 릴리스의 목표 head는 `0015_admin_control_plane`이다.
+
+## Platform gateway와 content 운영 계약
+
+chat-svc는 login session, 생년월일, invite 상태, rate-limit 상태를 저장하지 않는다. production
+beta의 adults-only/invite/rate-limit enforcement와 그 증거는 Platform gateway 소유다. public
+client는 chat-svc hostname, internal token, `/internal/operations`에 접근할 수 없어야 한다.
+
+Track B Admin은 limited-beta runtime 선행 조건이 아니다. Track B가 별도로 승인될 때까지 content
+운영은 같은 image의 기존 authenticated CLI/runbook 경로만 쓴다.
+
+```bash
+relationship-quest-content publish
+relationship-quest-content verify
+```
+
+Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safety/runtime semantics를 바꾸지
+않는다.
 
 ## 일회성 `0013` canary 리셋
 
@@ -91,6 +141,36 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 **production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가
 아니면 실패). 가드를 우회하지 않는다. production은 아래 추가 배포만 한다.
 
+## generated-output safety 첫 rollout fence
+
+generated-output safety가 처음 포함된 image를 배포할 때만 일반 배포 절차 1~4를 마친 뒤 5번을
+아래 순서로 대체하고, 성공하면 6번부터 계속한다. 구 generation-worker가 이미 저장한
+`TEXT_COMMITTED` 행은 새 worker의 fresh-generation safety gate를 거치지 않았으므로, 구/신
+worker를 겹쳐 실행하거나 traffic을 연 채 전환하지 않는다.
+
+1. Platform→chat traffic을 완전히 멈추고 새 generation 요청이 들어오지 않음을 확인한다.
+2. **모든 구 generation-worker를 drain한 뒤 정지**한다. 새 claim을 멈추고 in-flight 작업이
+   끝날 시간을 준 다음, 구 digest의 generation-worker replica/process가 정확히 0인지 확인한다.
+3. 새 image와 같은 revision의 체크아웃/컨테이너에서 runtime DB 자격증명
+   (`RQC_DATABASE_URL`)으로 아래 read-only fence를 실행한다.
+
+   ```bash
+   uv run python scripts/check_generation_rollout_fence.py
+   ```
+
+   이 명령은 `runtime.generation_jobs`의 `PENDING`, `GENERATING_TEXT`, `TEXT_COMMITTED`,
+   `PREPARING_TURN_OUTPUT` 건수만 확인한다. 메시지, segment, ID, DSN, 콘텐츠를 조회하거나
+   출력하지 않으며 DB에 쓰지 않는다.
+4. exit 0으로 **비종결 generation job이 0건임을 증명한 뒤에만** 새 generation-worker를
+   시작한다. non-zero면 새 worker를 시작하거나 traffic을 재개하지 않는다. traffic을 멈춘 채
+   구 digest worker로 잔여 작업을 drain하고 다시 모든 구 worker를 0으로 만든 뒤 fence를
+   재실행한다. 행을 수정·재작성해서 통과시키지 않는다.
+5. 새 generation-worker의 readiness와 replica 수를 확인한 뒤에만 Platform→chat traffic을
+   재개한다.
+
+이 절차는 일회성 rollout fence다. marker column, migration, committed output rewrite, 별도
+persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable 비종결 행이 없음을 증명한다.
+
 ## 순서 (일반 추가 배포)
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
@@ -133,27 +213,58 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 10. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
    종료한다.
 
-## 중단 기준
+## 정확한 rollout 중단 기준
 
-- migration/Admin grant/content job non-zero
-- 새 API `/ready` 실패
-- error ratio 또는 DB pool timeout 급증
-- assessment 또는 generation oldest pending가 허용 시간을 초과
-- 기존 run/content pin을 resolve하지 못함
+[alert response runbook](chat-svc-alerts.md)의 초기 threshold를 그대로 쓴다. vendor alert가 아직
+배선되지 않았으면 배포자가 structured event와 `/internal/operations` snapshot으로 같은 window를
+직접 확인한다.
+
+- readiness가 2분 동안 실패: rollout 중단
+- API 5xx가 5분 동안 5% 초과(요청 20건 이상): urgent
+- generation oldest pending가 120초를 5분 동안 초과: urgent
+- assessment oldest pending가 300초를 5분 동안 초과: warning
+- worker heartbeat가 2분 동안 없음: urgent
+- provider operation timeout/429/5xx가 5분 동안 10% 초과(operation 10건 이상): urgent.
+  분모는 `provider.completed + provider.failed` operation이며, 이는 raw transport-call metric이
+  아니다. bounded repair attempt는 별도 operation으로 세지 않는다.
+- terminal-failed job이 새로 1건 발생: warning
+- 15분 동안 output safety block 3건 또는 output의 2% 초과: human review와 rollout 확대 중단
+- migration/Admin grant/content job non-zero 또는 기존 run/content pin resolve 실패: 즉시 rollout 중단
 
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
 
 ## 애플리케이션 rollback
 
-이전의 검증된 image digest로 API를 먼저 되돌리고 안정화를 확인한다. 그 다음 현재
-assessment-worker 전부에 SIGTERM을 보내 새 claim을 멈추고 in-flight batch를 drain한 뒤, 모두
-종료해 현재 버전 replica/process가 0인 것을 확인하고서만 이전 digest의 assessment-worker를
-시작한다. rollback 방향도 구/신 assessment-worker를 겹쳐 실행하지 않는다. **혼합 버전은
-fencing되지 않으며**, 이전 버전으로 돌아가면 assessment 처리는 다시 unfenced 동작이다. 그 다음
-generation-worker를 기존과 같이 drain하며 되돌린다. 최종적으로 일곱 역할 모두 같은 digest로
-맞춘다. migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는
-구 image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
+rollback을 시작하기 전에 Platform→chat traffic을 완전히 멈추고, 절차가 끝날 때까지 새 message와
+finalize 요청이 들어오지 않음을 확인한다. **generated-output safety 첫 릴리스부터는 pre-safety
+API 또는 generation-worker digest로 traffic을 절대 재개하지 않는다.** 목표 digest가 generation
+worker의 full-output gate와 API finalization의 user-final/character-final gate를 모두 포함한
+`safety-capable` digest라는 빌드·테스트 증거를 배포 기록에서 확인한다. 그런 이전 digest가 없으면
+rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 roll-forward하거나 traffic을
+멈춘 채 incident 대응을 계속한다.
+
+traffic이 멈춘 상태에서 다음 순서를 지킨다.
+
+1. 현재 digest의 assessment-worker와 generation-worker 모두에 새 claim 중지를 요청하고 in-flight
+   작업을 drain한다. 두 worker 종류 모두 현재 digest replica/process가 0인지 확인하고, 아직
+   시작하지 않은 목표 digest의 두 worker 종류도 0인지 확인한다. 구/신 worker를 겹쳐 실행하지
+   않는다.
+2. 두 digest의 generation-worker가 모두 0인 상태에서
+   `scripts/check_generation_rollout_fence.py`를 목표 safety-capable image와 같은 revision으로
+   실행한다. 비종결 generation job이 0이라는 exit 0 증거가 없으면 어떤 worker도 전환하거나
+   traffic을 재개하지 않는다. 행을 수정·재작성해서 fence를 통과시키지 않는다.
+3. 목표 digest의 API를 traffic이 차단된 상태로 올리고 `--check`/`/ready`를 확인한다. 이어서 목표
+   digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
+   generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
+   수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
+4. public API / private Admin API / assessment-worker / generation-worker / migrate / Admin grant /
+   content job 일곱 역할이 같은 검증된 safety-capable digest이고,
+   구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
+   재개한다.
+
+migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는 구
+image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
 window가 끝난 별도 release에서만 한다.
 
 ### Content rollback은 forward promotion

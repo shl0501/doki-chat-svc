@@ -183,6 +183,12 @@ _CASUAL_KOREAN_ENDING = re.compile(
     r"알려줄게|해줄게|볼게|갈게|하자|보자|가자|잖아|거든|구나|"
     r"겠다|던데|는데|인가|뭐야|좋지|맞지|했지|됐지|했네|좋네)$"
 )
+_POLITE_KOREAN_ENDING = re.compile(
+    r"(?:요|니다|[입합됩갑옵봅줍립겁]니까|세요|습니까|죠)$"
+)
+_POLITE_KOREAN_ADDRESS = re.compile(
+    r"[가-힣]{1,6}\s+(?:씨|님)(?=[가-힣]|[,.!? ]|$)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +407,14 @@ class CoreTurnProposalValidator:
                     "$.dialogue",
                     f"STRANGER dialogue requires polite Korean; found: {casual_fragment}",
                 )
+        if required_speech_level is SpeechLevel.CASUAL_KOREAN:
+            polite_fragment = _first_polite_korean_fragment(dialogue)
+            if polite_fragment is not None:
+                self._fail(
+                    "SPEECH_LEVEL_MISMATCH",
+                    "$.dialogue",
+                    f"dialogue requires casual Korean; found: {polite_fragment}",
+                )
 
     def _candidate_set(
         self,
@@ -474,5 +488,16 @@ def _first_casual_korean_fragment(dialogue: str) -> str | None:
         if _trails_off(match.group(2)) and index + 1 < len(clauses):
             continue
         if _CASUAL_KOREAN_ENDING.search(fragment):
+            return fragment[-40:]
+    return None
+
+
+def _first_polite_korean_fragment(dialogue: str) -> str | None:
+    address = _POLITE_KOREAN_ADDRESS.search(dialogue)
+    if address is not None:
+        return address.group(0).strip()
+    for match in _DIALOGUE_SENTENCE.finditer(dialogue):
+        fragment = match.group(1).strip(" \t\n\r\"'“”‘’()[]")
+        if fragment and _POLITE_KOREAN_ENDING.search(fragment):
             return fragment[-40:]
     return None

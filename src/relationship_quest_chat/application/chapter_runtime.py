@@ -3,10 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.contract import (
-    BeatDefinition,
-    ChapterContract,
-)
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterStatus,
     CoreChapterTemplate,
@@ -14,17 +11,13 @@ from relationship_quest_chat.domain.chapter.models import (
 from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.chapter.snapshot import (
     AssessmentSubmission,
-    BeatResolution,
     ChapterSnapshot,
     ChapterSnapshotError,
     DialogueTurn,
     FinalProposal,
     initial_snapshot,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.engine import ObjectiveEventEngine
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
@@ -36,19 +29,10 @@ from relationship_quest_chat.domain.relationship.engine import RelationshipEngin
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
-from relationship_quest_chat.domain.topic.models import TopicEventKind, TopicEventLedger
 
 SPLIT_RUNTIME_CONTRACT_VERSION = (
     "split-dialogue-async-assessment-final-settlement-v1"
 )
-
-# `BeatResolution.variant` values. Kept as plain string literals (not a shared enum)
-# to match the split prompt bundle's `beat_instructions` dict-key convention
-# (`SHOW_BEGINS.<variant>`, see `domain.prompting.split.dialogue_turn_block`) for the
-# same two variants.
-BEAT_VARIANT_WITH_SELECTION = "WITH_SELECTION"
-BEAT_VARIANT_DEFAULT_PICK = "DEFAULT_PICK"
-
 
 class ChapterRuntimeViolation(ValueError):
     """Raised when a split-runtime state transition violates the chapter contract."""
@@ -113,57 +97,6 @@ class ChapterRuntime:
                 settlement_cutoff_turn=turn_no,
             )
         return replace(snapshot, dialogue_turns=turns)
-
-    def resolve_beat(
-        self,
-        snapshot: ChapterSnapshot,
-        *,
-        beat_id: str,
-    ) -> ChapterSnapshot:
-        """Deterministically resolve and pin one chapter beat's dialogue variant.
-
-        Must be called right before the character dialogue for the beat's trigger turn
-        is generated (user turn N == `beat.trigger_response_no`): projected
-        `OPTION_SELECTED` topic events within `beat.selection_window_last_turn` select
-        `WITH_SELECTION` and that candidate; otherwise the beat resolves `DEFAULT_PICK`
-        with the chapter's default activity candidate.
-
-        Idempotent and forward-only: once `beat_id` has a pinned resolution, calling
-        this again is a no-op, even if more `OPTION_SELECTED` events are projected
-        afterward for turns inside the selection window. This pin-once check — not the
-        topic ledger or the assessment projector — is where the PRD's "늦게 project된
-        선택은 소급 변경하지 않는다" invariant lives.
-        """
-        if snapshot.beat_resolution(beat_id) is not None:
-            return snapshot
-        beat = _beat_definition(snapshot.contract, beat_id)
-        trigger_turn_no = len(snapshot.dialogue_turns) + 1
-        if trigger_turn_no != beat.trigger_response_no:
-            raise ChapterRuntimeViolation(
-                "beat resolution requested outside its trigger response turn"
-            )
-        selected = _selected_activity_candidate(
-            topic_ledger=snapshot.topic_ledger,
-            selection_window_last_turn=beat.selection_window_last_turn,
-            candidates=snapshot.assets.activity_candidates,
-        )
-        if selected is not None:
-            resolution = BeatResolution(
-                beat_id=beat_id,
-                variant=BEAT_VARIANT_WITH_SELECTION,
-                todays_activity=selected,
-            )
-        else:
-            resolution = BeatResolution(
-                beat_id=beat_id,
-                variant=BEAT_VARIANT_DEFAULT_PICK,
-                todays_activity=_default_activity_candidate(
-                    snapshot.assets.activity_candidates
-                ),
-            )
-        return replace(
-            snapshot, beat_resolutions=(*snapshot.beat_resolutions, resolution)
-        )
 
     def submit_assessment(
         self,
@@ -392,44 +325,8 @@ class ChapterRuntime:
         )
 
 
-def _beat_definition(contract: ChapterContract, beat_id: str) -> BeatDefinition:
-    for beat in contract.beats:
-        if beat.beat_id == beat_id:
-            return beat
-    raise ChapterRuntimeViolation(f"chapter contract has no beat: {beat_id}")
-
-
-def _selected_activity_candidate(
-    *,
-    topic_ledger: TopicEventLedger,
-    selection_window_last_turn: int,
-    candidates: tuple[ActivityCandidate, ...],
-) -> ActivityCandidate | None:
-    by_id = {candidate.candidate_id: candidate for candidate in candidates}
-    for record in topic_ledger.records:
-        if (
-            record.kind is TopicEventKind.OPTION_SELECTED
-            and record.turn_no <= selection_window_last_turn
-            and record.candidate_id in by_id
-        ):
-            return by_id[record.candidate_id]
-    return None
-
-
-def _default_activity_candidate(
-    candidates: tuple[ActivityCandidate, ...],
-) -> ActivityCandidate:
-    for candidate in candidates:
-        if candidate.is_default:
-            return candidate
-    raise ChapterRuntimeViolation("chapter assets have no default activity candidate")
-
-
 __all__ = [
     "AssessmentSubmission",
-    "BEAT_VARIANT_DEFAULT_PICK",
-    "BEAT_VARIANT_WITH_SELECTION",
-    "BeatResolution",
     "ChapterRuntime",
     "ChapterRuntimeViolation",
     "ChapterSnapshot",

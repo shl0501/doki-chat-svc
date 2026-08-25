@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "wang-r2-final-confession-live-v2",
+  "generatedAt": "2026-08-22",
+  "design": "contextual-non-fixed-expression-selection",
+  "personaRevision": "wang-dagyeong-r2",
+  "profileRevision": "wang-dagyeong-some-date-pojang-r2",
+  "chapterRevision": "wang-some-date-pojang-v6",
+  "promptFrameRevision": "split-frame-r5-v7",
+  "requiredCharacterAct": "ACCEPT",
+  "userProposal": "왕다경, 나 너 좋아해. 오늘부터 우리 사귀자.",
+  "results": [
+    {
+      "repetition": 1,
+      "dialogue": "치, 그걸 꼭 그렇게 대놓고 말해야 돼? 좋아, 오늘부터 1일 해, 우리.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 2,
+      "dialogue": "치, 누가 아니래? 그래, 그러자. 오늘부터 딱 사귀는 거야, 차성우.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 3,
+      "dialogue": "...진짜 직구로 들어오네, 차성우. 그래, 사귀자. 오늘부터 1일 해, 우리.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 4,
+      "dialogue": "뭐야, 진짜... 그래, 사귀어. 오늘부터 1일인 거다, 차성우.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    },
+    {
+      "repetition": 5,
+      "dialogue": "어휴... 진짜 치사하다. 그렇게 직구로 던지면 내가 뭐라고 해. 그래, 좋아. 오늘부터 1일 해, 우리.",
+      "attemptCount": 1,
+      "repaired": false,
+      "validationCodes": [
+        []
+      ],
+      "error": null
+    }
+  ]
+}

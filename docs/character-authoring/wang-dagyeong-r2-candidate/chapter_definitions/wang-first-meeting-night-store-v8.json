@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "wang-first-meeting-night-store-v8",
+  "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "대화를 나누고 다음 만남을 신청해 수락받는다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "NIGHT_STORE_FIRST_MEETING",
+    "chapterAssetRevision": "wang-first-meeting-night-store-context-r2",
+    "activityRevision": "photo-v1",
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 편의점 앞에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 이 편의점 앞에서 우연히 처음 대화를 시작했다. 사용자가 직접 말하지 않은 이름, 약속, 공통 지인이나 사전 정보를 만들어 내지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 10,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 5
+    },
+    "dialoguePolicyId": "first-meeting-v1",
+    "beats": [],
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "activity-invitation-router-v2",
+      "activityRevision": "photo-v1"
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_PROPOSAL",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION"
+    },
+    "completionEvents": [
+      "USER/PROPOSE:PHOTO",
+      "CHARACTER/ACCEPT_WITH_CONDITION:PHOTO",
+      "NEXT_DATE_CONFIRMED:PHOTO"
+    ],
+    "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+    "metricCatalogVersion": "first-meeting-success-metrics-v5"
+  },
+  "splitPromptBundleRevision": "wang-first-meeting-night-store-r7"
+}

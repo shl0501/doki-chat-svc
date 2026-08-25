@@ -12,10 +12,7 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, CoreChapterTemplate
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveEventLedger
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import RelationshipState
@@ -63,19 +60,6 @@ class FinalProposal:
 
 
 @dataclass(frozen=True, slots=True)
-class BeatResolution:
-    """A chapter beat's deterministically pinned dialogue variant and activity.
-
-    Produced once, by `ChapterRuntime.resolve_beat`, right before the character
-    dialogue for the beat's trigger turn is generated — never recomputed afterward.
-    """
-
-    beat_id: str
-    variant: str
-    todays_activity: ActivityCandidate
-
-
-@dataclass(frozen=True, slots=True)
 class ChapterSnapshot:
     run_id: str
     template: CoreChapterTemplate
@@ -93,7 +77,6 @@ class ChapterSnapshot:
     settlement_cutoff_turn: int | None = None
     settlement: FinalSettlementDecision | None = None
     final_character_dialogue: str | None = None
-    beat_resolutions: tuple[BeatResolution, ...] = ()
     # Set by `complete()` to `contract.completion_events` — a contract-sourced record of
     # what fired, independent of `objective_ledger`'s MUSICAL-only pacing model (which
     # chapters without an `objective_activity`, e.g. ch2, never populate).
@@ -107,13 +90,6 @@ class ChapterSnapshot:
             for turn in self.dialogue_turns
             if turn.turn_no > self.assessed_through_turn
         )
-
-    def beat_resolution(self, beat_id: str) -> BeatResolution | None:
-        for resolution in self.beat_resolutions:
-            if resolution.beat_id == beat_id:
-                return resolution
-        return None
-
 
 def initial_snapshot(
     run_id: str,
@@ -166,7 +142,6 @@ def initial_snapshot(
 
 __all__ = [
     "AssessmentSubmission",
-    "BeatResolution",
     "ChapterSnapshot",
     "ChapterSnapshotError",
     "DialogueTurn",

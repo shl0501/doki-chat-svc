@@ -424,18 +424,6 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
         "priorChapterIds": ["FIRST_MEETING_CAFE"],
     }
 
-    # ch2's turn-4 assessment carried an OPTION_SELECTED for glass-city, so
-    # turn 5's dialogue call must have been compiled with WITH_SELECTION —
-    # verified indirectly via the beat guard already having accepted the
-    # scripted turn-5 dialogue (it names the chosen activity's title and an
-    # entrance/start expression) and directly via the snapshot's own beat
-    # resolution record.
-    ch2_rec = store._runs[ch2_run_id]
-    beat_resolution = ch2_rec.snapshot.beat_resolution("SHOW_BEGINS")
-    assert beat_resolution is not None
-    assert beat_resolution.variant == "WITH_SELECTION"
-    assert beat_resolution.todays_activity.candidate_id == "glass-city"
-
     # The ch1 archive must have actually reached ch2's compiled dialogue
     # prompt input — not merely been threaded through `prior_archives` in
     # Python. Ch1 has 4 normal-turn dialogue calls (indices 0-3); ch2's first

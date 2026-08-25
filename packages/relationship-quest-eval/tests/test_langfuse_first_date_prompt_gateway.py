@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
@@ -88,10 +87,7 @@ def test_first_date_definitions_use_first_date_names_and_acquaintance_stage() ->
         assert "[ACTIVITY_CANDIDATES]" in wire
 
 
-@pytest.mark.parametrize("beat_variant", [None, "WITH_SELECTION", "DEFAULT_PICK"])
-def test_first_date_dialogue_binding_round_trips_including_beat_turns(
-    beat_variant: str | None,
-) -> None:
+def test_first_date_dialogue_binding_round_trips_as_normal_dialogue() -> None:
     bindings = _synced_bindings()
     prompt_input = DialoguePromptInput(
         chapter_id=_CONTRACT.chapter_id,
@@ -100,16 +96,11 @@ def test_first_date_dialogue_binding_round_trips_including_beat_turns(
         history=_history(),
         current_user_message="이제 시작하나 봐요.",
     )
-    todays_activity = (
-        _ASSETS.activity_candidates[0] if beat_variant is not None else None
-    )
     compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
         assets=_ASSETS,
-        beat_variant=beat_variant,
-        todays_activity=todays_activity,
     )
 
     bindings[SplitPromptKind.DIALOGUE].verify_dialogue(

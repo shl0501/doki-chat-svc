@@ -95,6 +95,7 @@ def test_catalog_order_is_deterministic() -> None:
     assert [quest.character_id for quest in list_quests(_source())] == [
         "han-seoyun",
         "wang-dagyeong",
+        "moon-haewon",
     ]
 
 

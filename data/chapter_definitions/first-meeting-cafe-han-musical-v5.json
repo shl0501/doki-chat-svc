@@ -28,7 +28,6 @@
       "attraction": 5
     },
     "dialoguePolicyId": "first-meeting-v1",
-    "beats": [],
     "terminalAction": {
       "type": "USER_PROPOSE_ACTIVITY",
       "routerStrategy": "ACTIVITY_INVITATION",

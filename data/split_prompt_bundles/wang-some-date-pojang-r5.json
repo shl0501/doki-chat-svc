@@ -27,7 +27,6 @@
       "DECLINE": "정중하지만 분명하게 같은 마음이 아니라는 뜻을 전하고 연인 관계 진전을 거절한다."
     }
   },
-  "beatInstructions": {},
   "compilerOptions": {
     "writerRegister": "v2",
     "assessorVocabulary": "v3"

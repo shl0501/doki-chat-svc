@@ -433,22 +433,7 @@ class SplitChapterLiveEvaluationRunner:
                 result_by_turn[turn.turn_no] = terminal_result
                 break
 
-            if pending is not None and self._assessment_barrier_before_dialogue(turn.turn_no):
-                chapter, generated_assessment = self._drain_assessment(
-                    runtime=runtime,
-                    chapter=chapter,
-                    persona=persona,
-                    pending=pending,
-                )
-                generated_assessments.append(generated_assessment)
-                result_by_turn[pending.turn_no]["assessment"] = _generated_assessment_dict(
-                    generated_assessment
-                )
-                pending = None
             history_before = history
-            chapter, beat_variant, todays_activity = self._resolve_beat_if_due(
-                runtime, chapter, turn.turn_no
-            )
             dialogue_input = DialoguePromptInput(
                 chapter_id=scenario.chapter_id,
                 scene_key=scenario.scene_key,
@@ -464,8 +449,6 @@ class SplitChapterLiveEvaluationRunner:
                 user_message=turn.user_message,
                 persona=persona,
                 prompt_input=dialogue_input,
-                beat_variant=beat_variant,
-                todays_activity=todays_activity,
                 response_contract=turn.response_contract,
             )
             if trace_context is not None:
@@ -490,7 +473,6 @@ class SplitChapterLiveEvaluationRunner:
                 "route": decision.route.value,
                 "userMessage": turn.user_message,
                 "dialogue": generated_dialogue.dialogue,
-                "beatVariant": beat_variant,
                 "dialogueGeneration": _generated_dialogue_dict(generated_dialogue),
                 "assessment": None,
             }
@@ -685,19 +667,8 @@ class SplitChapterLiveEvaluationRunner:
     def _meeting_context(self, scenario: Any) -> Any:
         return scenario.meeting_context
 
-    def _resolve_beat_if_due(
-        self,
-        runtime: ChapterRuntime,
-        chapter: ChapterSnapshot,
-        turn_no: int,
-    ) -> tuple[ChapterSnapshot, str | None, Any]:
-        return chapter, None, None
-
     def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
         return _response_context(settlement)
-
-    def _assessment_barrier_before_dialogue(self, turn_no: int) -> bool:
-        return False
 
     def _evaluate(self, scenario: Any, chapter: ChapterSnapshot) -> dict[str, Any]:
         return _evaluate_split_expectation(scenario, chapter)
@@ -746,8 +717,6 @@ class SplitChapterLiveEvaluationRunner:
         user_message: str,
         persona: Any,
         prompt_input: DialoguePromptInput,
-        beat_variant: str | None = None,
-        todays_activity: Any = None,
         response_contract: GoldenResponseContract | None = None,
     ) -> tuple[GeneratedDialogue, _TraceContext | None]:
         gateway = self._langfuse_gateway
@@ -801,8 +770,6 @@ class SplitChapterLiveEvaluationRunner:
                 generated = self._pipeline.generate_dialogue(
                     persona=persona,
                     prompt_input=prompt_input,
-                    beat_variant=beat_variant,
-                    todays_activity=todays_activity,
                 )
                 if gateway is not None:
                     gateway.update_current_span(

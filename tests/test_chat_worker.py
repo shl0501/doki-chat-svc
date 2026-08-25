@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -35,25 +36,25 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
+from relationship_quest_chat.assessment_worker import loop as assessment_loop
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ConflictingAssessment,
     PersistedRun,
     StaleAssessmentClaim,
 )
-from tests.chapter_unlock import seed_chapter_unlock
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     assessment_stage_failure,
     musical_preference_disclosed,
-    option_selected,
     simple_assessment,
 )
 
@@ -73,6 +74,18 @@ _TURNS: tuple[tuple[str, str], ...] = (
     ("요즘 공연은 자주 보시는 편인가요?", _MUSICAL_LINE),
     ("저는 주말마다 이 근처를 산책해요.", "그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
 )
+
+
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for record in caplog.records:
+        try:
+            payload = json.loads(record.message)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if payload.get("schemaVersion") == "rqc-ops-event-v1":
+            payloads.append(payload)
+    return payloads
 
 
 class FakeClock:
@@ -206,7 +219,8 @@ def test_enqueue_mode_returns_before_assessment() -> None:
     assert repository.pending_assessment_stats()[0] == 1
 
 
-def test_run_once_processes_job_and_projects() -> None:
+def test_run_once_processes_job_and_projects(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
     repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline()
     store = _store(repository, pipeline)
@@ -227,6 +241,101 @@ def test_run_once_processes_job_and_projects() -> None:
     assert pipeline.assess_calls[0].current_user_message == _TURNS[0][0]
     # 빌더는 대상 턴 **앞**의 전사만 history로 싣는다(첫 턴이므로 비어 있다).
     assert pipeline.assess_calls[0].history == ()
+    operational = _operational_payloads(caplog)
+    assert [
+        payload["event"]
+        for payload in operational
+        if payload["event"] in {"assessment.claimed", "provider.completed", "assessment.completed"}
+    ] == ["assessment.claimed", "provider.completed", "assessment.completed"]
+    completed = [
+        payload for payload in operational if payload["event"] == "assessment.completed"
+    ][-1]
+    assert completed["role"] == "assessment"
+    assert completed["runId"] == run_id
+    assert isinstance(completed["latencyMs"], int)
+    assert _TURNS[0][0] not in json.dumps(operational, ensure_ascii=False)
+    assert _TURNS[0][1] not in json.dumps(operational, ensure_ascii=False)
+
+
+def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    worker = _worker(repository, pipeline)
+    stop = threading.Event()
+    stop.set()
+
+    worker.run_forever(stop=stop)
+
+    operational = _operational_payloads(caplog)
+    assert [payload["event"] for payload in operational] == [
+        "worker.started",
+        "worker.heartbeat",
+        "worker.stopped",
+    ]
+    assert operational[1] == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "worker.heartbeat",
+        "role": "assessment",
+        "inFlight": 0,
+    }
+    assert repository.pending_assessment_stats()[0] == 1
+
+
+def test_blocked_assessor_emits_heartbeat_with_claimed_unfinished_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(assessment_loop, "STATS_LOG_INTERVAL_SECONDS", 0.01)
+    entered = threading.Event()
+    release = threading.Event()
+    heartbeat_seen = threading.Event()
+
+    class BlockingPipeline(TurnKeyedPipeline):
+        def assess_turn(self, *, persona, prompt_input, **kwargs):
+            entered.set()
+            assert release.wait(timeout=2.0)
+            return super().assess_turn(persona=persona, prompt_input=prompt_input, **kwargs)
+
+    class HeartbeatCapture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            try:
+                payload = json.loads(record.getMessage())
+            except (json.JSONDecodeError, TypeError):
+                return
+            if payload.get("event") == "worker.heartbeat" and payload.get("inFlight") == 1:
+                heartbeat_seen.set()
+
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = BlockingPipeline()
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+    logger = logging.getLogger("relationship_quest_chat.assessment_worker")
+    capture = HeartbeatCapture()
+    prior_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(capture)
+    thread = threading.Thread(
+        target=_worker(repository, pipeline).run_once,
+        name="blocked-assessment-test",
+    )
+    thread.start()
+    try:
+        assert entered.wait(timeout=1.0)
+        assert heartbeat_seen.wait(timeout=1.0)
+    finally:
+        release.set()
+        thread.join(timeout=2.0)
+        logger.removeHandler(capture)
+        logger.setLevel(prior_level)
+
+    assert not thread.is_alive()
+    assert not any(item.name == "assessment-heartbeat" for item in threading.enumerate())
 
 
 def test_out_of_order_jobs_project_contiguously() -> None:
@@ -420,9 +529,10 @@ def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
     assert inner.pending_assessment_stats()[:2] == (1, 0)
 
 
-def test_failed_assessment_backoff_then_failed() -> None:
+def test_failed_assessment_backoff_then_failed(caplog: pytest.LogCaptureFixture) -> None:
     """반복 실패는 backoff 재시도 뒤 FAILED — run은 barrier에서 멈추고 조용히 지나가지 않는다."""
 
+    caplog.set_level(logging.INFO)
     clock = FakeClock()
     inner = InMemoryChapterRunRepository(clock=clock)
     repository = _RacingRepository(inner)
@@ -456,6 +566,60 @@ def test_failed_assessment_backoff_then_failed() -> None:
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 0
     assert dto["debug"]["pendingAssessmentTurns"] == [1]
+    operational = _operational_payloads(caplog)
+    assert [payload["event"] for payload in operational].count("assessment.retry") == 2
+    terminal = [payload for payload in operational if payload["event"] == "assessment.failed"][-1]
+    assert terminal["role"] == "assessment"
+    assert terminal["runId"] == run_id
+    assert terminal["failureKind"] == "unknown"
+    assert [payload["event"] for payload in operational].count("provider.failed") == 3
+    assert "invalid after repair" not in json.dumps(operational)
+
+
+def test_local_pre_provider_failure_does_not_emit_provider_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    repository = _repository_with(_persisted_run())
+    pipeline = TurnKeyedPipeline()
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=_DATA_CONTENT_SOURCE,
+    )
+
+    assert worker.run_once() == 1
+
+    operational = _operational_payloads(caplog)
+    assert [payload for payload in operational if payload["event"] == "provider.failed"] == []
+    assert pipeline.assess_calls == []
+    assert repository.failed_claim_versions == [1]
+
+
+def test_author_client_error_from_assess_turn_emits_sanitized_provider_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    private_exception = "private provider exception"
+    repository = InMemoryChapterRunRepository(clock=FakeClock())
+    pipeline = TurnKeyedPipeline(assess_error=AuthorClientError(private_exception))
+    store = _store(repository, pipeline)
+    run_id = _open_run(store)
+    store.send_message(run_id, _TURNS[0][0])
+
+    assert _worker(repository, pipeline).run_once() == 1
+
+    provider_failed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "provider.failed"
+    ]
+    assert len(provider_failed) == 1
+    assert provider_failed[0]["role"] == "assessment"
+    assert provider_failed[0]["runId"] == run_id
+    assert provider_failed[0]["failureKind"] == "unknown"
+    assert isinstance(provider_failed[0]["latencyMs"], int)
+    assert private_exception not in json.dumps(provider_failed)
 
 
 def test_stale_claim_during_record_stops_without_failure_mutation() -> None:
@@ -635,9 +799,10 @@ def test_message_acceptance_does_not_enter_the_legacy_final_barrier(monkeypatch)
     assert response.json()["generationJobId"] == "gen_1"
 
 
-def test_worker_crash_lease_recovery() -> None:
+def test_worker_crash_lease_recovery(caplog: pytest.LogCaptureFixture) -> None:
     """죽은 워커의 lease는 스윕이 회수하고 다른 워커가 같은 잡을 집는다."""
 
+    caplog.set_level(logging.INFO)
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
@@ -659,156 +824,15 @@ def test_worker_crash_lease_recovery() -> None:
     assert dto["debug"]["assessedThroughTurn"] == 1
     # 임대 회수는 실패가 아니다 — attempts는 늘지 않았다.
     assert repository.pending_assessment_stats() == (0, 0, None)
+    recovered = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "assessment.lease_recovered"
+    ]
+    assert recovered[-1]["count"] == 1
 
 
 # ---------------------------------------------------------------------------
-# beat barrier — ch2 `SHOW_BEGINS`(트리거 5턴, 선택 창 1~4턴)
-# ---------------------------------------------------------------------------
-
-_CH2_SELECTION_TURN = "저는 유리 도시가 더 끌려요."
-_CH2_MESSAGES = (
-    "오늘 공연 정말 기대돼요.",
-    "여기 로비도 예쁘네요.",
-    _CH2_SELECTION_TURN,
-    "표는 제가 미리 받아 뒀어요.",
-    "이제 곧 시작하겠네요.",
-)
-
-
-def _ch2_pipeline() -> TurnKeyedPipeline:
-    """3턴째 사용자 발화가 `유리 도시`(기본값 아닌 후보)를 고르는 ch2 스크립트."""
-
-    assessments = {
-        message: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-        for message in _CH2_MESSAGES
-    }
-    assessments[_CH2_SELECTION_TURN] = simple_assessment(
-        "RESPECTFUL_CURIOSITY",
-        RelationshipAxis.FAMILIARITY,
-        # OPTION_SELECTED의 evidence는 **사용자 발화**의 부분문자열이어야 한다.
-        topics=(option_selected("glass-city", "유리 도시"),),
-    )
-    return TurnKeyedPipeline(
-        dialogue={
-            message: f"{index}번째 대답이에요."
-            for index, message in enumerate(_CH2_MESSAGES)
-        },
-        assessments=assessments,
-    )
-
-
-def _ch2_store(repository, pipeline, *, final_barrier_timeout_seconds: float):
-    return RunStore(
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
-        final_barrier_timeout_seconds=final_barrier_timeout_seconds,
-    )
-
-
-def test_beat_barrier_waits_for_the_selection_window() -> None:
-    """트리거 턴은 선택 창이 project될 때까지 기다린다 — 늦은 선택도 존중된다.
-
-    `resolve_beat`는 pin-once·forward-only라서 밀린 projection 위에서 고정해 버리면
-    사용자의 선택이 영구히 버려진다. enqueue 모드에서 이건 드문 경합이 아니라 기본값이다
-    (창은 4턴에 닫히고 트리거는 5턴, assessor는 2~4초).
-    """
-
-    repository = InMemoryChapterRunRepository(clock=FakeClock())
-    pipeline = _ch2_pipeline()
-    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=10.0)
-    worker = AssessmentWorker(
-        repository=repository,
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        content_source=_DATA_CONTENT_SOURCE,
-    )
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run_id = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
-    )["runId"]
-    for message in _CH2_MESSAGES[:4]:
-        store.send_message(run_id, message)
-    # 선택이 실린 3턴 잡이 아직 안 돌았다 — 지금 고정하면 DEFAULT_PICK이다.
-    assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
-
-    started = threading.Event()
-
-    def drain() -> None:
-        started.set()
-        time.sleep(0.3)
-        worker.run_once()
-
-    thread = threading.Thread(target=drain, name="test-beat-worker")
-    thread.start()
-    started.wait(timeout=5.0)
-    store.send_message(run_id, _CH2_MESSAGES[4])  # 트리거 턴
-    thread.join(timeout=10.0)
-
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
-    # 앞선 4턴은 beat 턴이 아니다.
-    for kwargs in pipeline.dialogue_kwargs[:4]:
-        assert kwargs["beat_variant"] is None
-
-
-def test_beat_barrier_timeout_leaves_the_beat_unpinned() -> None:
-    """워커가 없으면 beat을 고정하지 않고 턴도 소비하지 않는다 — 같은 메시지를 다시 보내면 된다."""
-
-    repository = InMemoryChapterRunRepository(clock=FakeClock())
-    pipeline = _ch2_pipeline()
-    store = _ch2_store(repository, pipeline, final_barrier_timeout_seconds=0.5)
-    worker = AssessmentWorker(
-        repository=repository,
-        pipeline_factory=ScriptedPipelineFactory(
-            by_chapter={"FIRST_DATE_MUSICAL": pipeline}
-        ),
-        content_source=_DATA_CONTENT_SOURCE,
-    )
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run_id = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL"
-    )["runId"]
-    for message in _CH2_MESSAGES[:4]:
-        store.send_message(run_id, message)
-
-    with pytest.raises(AssessmentBarrierTimeout) as raised:
-        store.send_message(run_id, _CH2_MESSAGES[4])
-
-    assert raised.value.turn_unchanged is True
-    stranded = repository.load_run(run_id).snapshot
-    # 고정은 되돌릴 수 없으므로 아예 하지 않는다.
-    assert stranded.beat_resolutions == ()
-    assert len(stranded.dialogue_turns) == 4  # 턴도 소비되지 않았다
-    assert len(pipeline.dialogue_kwargs) == 4  # 대사 생성조차 하지 않았다
-
-    worker.run_once()
-    store.send_message(run_id, _CH2_MESSAGES[4])  # 같은 메시지 재전송
-
-    assert pipeline.dialogue_kwargs[4]["beat_variant"] == "WITH_SELECTION"
-    assert pipeline.dialogue_kwargs[4]["todays_activity"].candidate_id == "glass-city"
-    assert store.get(run_id)["turn"]["used"] == 5
-
-
-def test_message_acceptance_does_not_enter_the_legacy_beat_barrier(monkeypatch) -> None:
-    monkeypatch.setattr(app_module, "_store", _BarrierTimeoutStore(turn_unchanged=True))
-    client = TestClient(app_module.app)
-
-    response = client.post(
-        "/v1/runs/run_x/messages",
-        json={
-            "userMessage": "이제 곧 시작하겠네요.",
-            "clientMessageId": "cmid-beat-barrier",
-        },
-    )
-
-    assert response.status_code == 202
-    assert response.json()["status"] == "GENERATING"
-
-
 def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     """워커도 계보를 복원한다 — ch2 assessment 프롬프트에 ch1 전사가 실려야 한다.
 
@@ -883,6 +907,7 @@ def _production_env(monkeypatch) -> None:
     monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
     monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
 

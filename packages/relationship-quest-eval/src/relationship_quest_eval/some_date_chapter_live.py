@@ -143,7 +143,6 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             "contractVersion": "chapter-contract-some-date-v1",
             "chapterId": self._contract.chapter_id,
             "terminalAction": self._contract.terminal_action.value,
-            "beats": [],
             "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
         }
 

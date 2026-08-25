@@ -4,7 +4,7 @@ Same repository-is-source-of-truth discipline as `langfuse_split_prompt`: the th
 first-date prompts are mirrored as chat templates whose compiled output must equal the
 `SplitPromptCompiler` ch2 wire byte-for-byte. The one structural difference from ch1 is
 the dialogue turn block: ch2's per-turn system block varies (`[NORMAL_DIALOGUE_TURN]`
-vs the two `SHOW_BEGINS` beat variants), so the template holds a
+for each turn), so the template holds a
 `{{dialogue_turn_block}}` variable and verification sources the block from the locally
 compiled prompt itself.
 """
@@ -89,7 +89,7 @@ class FirstDatePromptBinding(LangfuseSplitPromptBinding):
         compiled_prompt: SplitCompiledPrompt,
     ) -> None:
         # The compiled prompt's second-to-last message is the per-turn system block
-        # ([NORMAL_DIALOGUE_TURN] or a SHOW_BEGINS beat variant) the compiler chose;
+        # ([NORMAL_DIALOGUE_TURN]) the compiler chose;
         # feeding it back into the template proves the template reproduces exactly
         # that wire for every variant without the verifier re-deriving beat state.
         self._verify(

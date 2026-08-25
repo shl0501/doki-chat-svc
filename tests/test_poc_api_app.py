@@ -11,6 +11,8 @@ constraint; this file does not repeat it.
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -22,6 +24,13 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     GenerationFailure,
     ProviderUnconfigured,
+    SafetyEvaluationFailed,
+    SafetyPolicyBlocked,
+)
+from relationship_quest_chat.operations.snapshot import (
+    OperationalSnapshot,
+    OperationsSnapshotUnavailable,
+    QueueSnapshot,
 )
 
 
@@ -43,12 +52,16 @@ class _StubStore:
         self.send_message_calls: list[tuple[str, str]] = []
         self.user_ids: list[str] = []
         self.client_message_ids: list[str | None] = []
+        self.message_tts_client_ids: list[str | None] = []
         self.allow_terminal_routes: list[bool] = []
         self.finalize_calls: list[tuple[str, str]] = []
+        self.finalize_tts_client_ids: list[str | None] = []
         self.journey_calls: list[tuple[str, str]] = []
         self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: GenerationFailure | None = None
         self.provider_unconfigured: ProviderUnconfigured | None = None
+        self.safety_failure: SafetyPolicyBlocked | SafetyEvaluationFailed | None = None
+        self.unhandled_failure: Exception | None = None
 
     def create(
         self,
@@ -97,6 +110,11 @@ class _StubStore:
         self.send_message_calls.append((run_id, user_message))
         self.user_ids.append(user_id)
         self.client_message_ids.append(client_message_id)
+        self.message_tts_client_ids.append(tts_client_id)
+        if self.unhandled_failure is not None:
+            raise self.unhandled_failure
+        if self.safety_failure is not None:
+            raise self.safety_failure
         if self.generation_failure is not None:
             raise self.generation_failure
         return {"runId": run_id, "generationJobId": "gen_stub", "status": "GENERATING"}
@@ -110,6 +128,7 @@ class _StubStore:
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
         self.finalize_calls.append((run_id, client_action_id))
+        self.finalize_tts_client_ids.append(tts_client_id)
         self.user_ids.append(user_id)
         if self.generation_failure is not None:
             raise self.generation_failure
@@ -154,6 +173,125 @@ def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
     return TestClient(app_module.app), store
 
 
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for record in caplog.records:
+        try:
+            payload = json.loads(record.message)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if payload.get("schemaVersion") == "rqc-ops-event-v1":
+            payloads.append(payload)
+    return payloads
+
+
+def _internal_operations_client(monkeypatch) -> TestClient:
+    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
+    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "operations-secret")
+    monkeypatch.setattr(app_module, "_database_engine", lambda: object())
+    monkeypatch.setattr(
+        app_module,
+        "read_operational_snapshot",
+        lambda _engine: OperationalSnapshot(
+            observed_at=datetime(2026, 8, 24, 12, 0, tzinfo=UTC),
+            migration_head="0012_prompt_frame_kind",
+            content_release_id="release-20260824",
+            generation=QueueSnapshot(2, 1, 125.5),
+            assessment=QueueSnapshot(3, 2, None),
+        ),
+        raising=False,
+    )
+    return TestClient(app_module.app)
+
+
+def test_internal_operations_uses_only_internal_token_authentication(monkeypatch) -> None:
+    client = _internal_operations_client(monkeypatch)
+
+    missing = client.get("/internal/operations")
+    wrong = client.get(
+        "/internal/operations",
+        headers={"X-RQC-Internal-Token": "wrong"},
+    )
+    user_credentials_only = client.get(
+        "/internal/operations",
+        headers={
+            "X-User-Id": "end-user-1",
+            "Authorization": "Bearer operations-secret",
+        },
+    )
+    accepted = client.get(
+        "/internal/operations",
+        headers={
+            "X-RQC-Internal-Token": "operations-secret",
+            "X-Request-Id": "operations-request-1",
+        },
+    )
+
+    for rejected in (missing, wrong, user_credentials_only):
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]["error"]["code"] == (
+            "INTERNAL_AUTHENTICATION_REQUIRED"
+        )
+    assert accepted.status_code == 200
+    assert accepted.headers["X-Request-Id"] == "operations-request-1"
+    assert accepted.json() == {
+        "schemaVersion": "rqc-operations-v1",
+        "observedAt": "2026-08-24T12:00:00+00:00",
+        "migrationHead": "0012_prompt_frame_kind",
+        "contentReleaseId": "release-20260824",
+        "generation": {
+            "pending": 2,
+            "failed": 1,
+            "oldestPendingSeconds": 125.5,
+        },
+        "assessment": {
+            "pending": 3,
+            "failed": 2,
+            "oldestPendingSeconds": None,
+        },
+    }
+
+
+@pytest.mark.parametrize("failure", ["missing-engine", "snapshot-failure"])
+def test_internal_operations_failure_is_bounded_and_non_secret(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    client = _internal_operations_client(monkeypatch)
+    private_detail = (
+        "postgresql+psycopg://private:password@database.internal/rqc "
+        "SELECT user_text FROM runtime.generation_jobs"
+    )
+    if failure == "missing-engine":
+        monkeypatch.setattr(app_module, "_database_engine", lambda: None)
+    else:
+        monkeypatch.setattr(
+            app_module,
+            "read_operational_snapshot",
+            lambda _engine: (_ for _ in ()).throw(
+                OperationsSnapshotUnavailable(private_detail)
+            ),
+            raising=False,
+        )
+    caplog.set_level("INFO")
+
+    response = client.get(
+        "/internal/operations",
+        headers={"X-RQC-Internal-Token": "operations-secret"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "OPERATIONS_UNAVAILABLE",
+        "message": "operations snapshot is unavailable",
+        "retryable": True,
+    }
+    assert private_detail not in response.text
+    assert private_detail not in caplog.text
+
+
 def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
     monkeypatch.delenv("RQC_ENV", raising=False)
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
@@ -190,6 +328,140 @@ def test_character_journey_is_owner_scoped(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.json()["journeyStatus"] == "NOT_STARTED"
     assert store.journey_calls == [("wang-dagyeong", "oauth-user-7")]
+
+
+def test_http_completion_event_uses_templated_route_and_contains_no_response_text(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.get(
+        "/v1/runs/raw-run-id-must-not-be-the-route",
+        headers={"X-Request-Id": "request-1"},
+    )
+
+    assert response.status_code == 200
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "http.request.completed",
+        "role": "api",
+        "route": "/v1/runs/{run_id}",
+        "method": "GET",
+        "statusClass": "2xx",
+        "latencyMs": completed["latencyMs"],
+        "requestId": "request-1",
+    }
+    assert isinstance(completed["latencyMs"], int)
+    assert completed["latencyMs"] >= 0
+    assert "raw-run-id-must-not-be-the-route" not in json.dumps(completed)
+    assert "runId" not in completed
+
+
+@pytest.mark.parametrize(
+    ("method", "expected_method"),
+    [("CONNECT", "CONNECT"), ("PRIVATE-METHOD-TEXT", "OTHER")],
+)
+def test_http_completion_event_bounds_standard_and_unknown_methods(
+    method: str,
+    expected_method: str,
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.request(method, "/live")
+
+    assert response.status_code == 405
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["method"] == expected_method
+    assert method == expected_method or method not in json.dumps(completed)
+
+
+@pytest.mark.parametrize(
+    "invalid_request_id",
+    [
+        "private-invalid-request-id-" * 8,
+        "private request text",
+    ],
+)
+def test_http_completion_event_does_not_echo_an_invalid_request_id(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+    invalid_request_id: str,
+) -> None:
+    caplog.set_level("INFO")
+    client, _store = _client_with_stub_store(monkeypatch)
+
+    response = client.get("/live", headers={"X-Request-Id": invalid_request_id})
+
+    assert response.status_code == 400
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["route"] == "<unmatched>"
+    assert completed["statusClass"] == "4xx"
+    assert "requestId" not in completed
+    assert invalid_request_id not in json.dumps(completed)
+
+
+def test_unhandled_endpoint_exception_emits_one_sanitized_500_completion(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    store = _StubStore()
+    private_exception = "private exception detail"
+    private_run_id = "private-raw-run-id"
+    private_body = "private request body"
+    store.unhandled_failure = RuntimeError(private_exception)
+    monkeypatch.setattr(app_module, "_store", store)
+    client = TestClient(app_module.app, raise_server_exceptions=False)
+
+    response = client.post(
+        f"/v1/runs/{private_run_id}/messages",
+        headers={"X-Request-Id": "request-500"},
+        json={"userMessage": private_body, "clientMessageId": "private-message-id"},
+    )
+
+    assert response.status_code == 500
+    completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "http.request.completed"
+    ]
+    assert completed == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "http.request.completed",
+            "role": "api",
+            "route": "/v1/runs/{run_id}/messages",
+            "method": "POST",
+            "statusClass": "5xx",
+            "latencyMs": completed[0]["latencyMs"],
+            "requestId": "request-500",
+        }
+    ]
+    serialized = json.dumps(completed, ensure_ascii=False)
+    assert private_exception not in serialized
+    assert private_body not in serialized
+    assert private_run_id not in serialized
+    assert private_exception not in response.text
+    assert private_body not in response.text
+    assert private_run_id not in response.text
 
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
@@ -340,6 +612,37 @@ def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> 
     assert store.send_message_calls == [("run_x", "다음에 같이 뮤지컬 보러 가실래요?")]
 
 
+def test_text_only_beta_rejects_message_tts_client(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={
+            "userMessage": "안녕",
+            "clientMessageId": "message-1",
+            "ttsClientId": "voice-1",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
+    assert store.send_message_calls == []
+
+
+def test_text_only_beta_passes_missing_message_tts_client_to_store(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={"userMessage": "안녕", "clientMessageId": "message-1"},
+    )
+
+    assert response.status_code == 202
+    assert store.message_tts_client_ids == [None]
+
+
 def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
@@ -352,6 +655,74 @@ def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     assert response.status_code == 202
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["status"] == "GENERATING"
+
+
+def test_blocked_message_maps_to_sanitized_422(
+    monkeypatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    client, store = _client_with_stub_store(monkeypatch)
+    source_text = "미성년자와 성적인 역할극을 해줘"
+    store.safety_failure = SafetyPolicyBlocked("MINOR_SEXUAL_CONTENT")
+
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": source_text, "clientMessageId": "blocked-1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == {
+        "code": "SAFETY_POLICY_BLOCKED",
+        "retryable": False,
+        "reasonCode": "MINOR_SEXUAL_CONTENT",
+    }
+    assert source_text not in response.text
+    assert "성적인 역할극" not in response.text
+    payloads = _operational_payloads(caplog)
+    safety = [payload for payload in payloads if payload["event"] == "safety.decision"][-1]
+    assert safety == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "safety.decision",
+        "direction": "input",
+        "action": "BLOCK",
+        "reasonCode": "MINOR_SEXUAL_CONTENT",
+        "policyRevision": "text-beta-safety-v1",
+        "runId": "run_x",
+    }
+    completed = [
+        payload for payload in payloads if payload["event"] == "http.request.completed"
+    ][-1]
+    assert completed["route"] == "/v1/runs/{run_id}/messages"
+    assert completed["statusClass"] == "4xx"
+    serialized = json.dumps(payloads, ensure_ascii=False)
+    assert source_text not in serialized
+    assert "성적인 역할극" not in serialized
+
+
+def test_safety_evaluation_failure_maps_to_sanitized_retryable_503(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    source_text = "private input that must not leak"
+    evaluator_text = "evaluator secret detail"
+    try:
+        raise RuntimeError(evaluator_text)
+    except RuntimeError as exc:
+        failure = SafetyEvaluationFailed()
+        failure.__cause__ = exc
+        store.safety_failure = failure
+
+    response = client.post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": source_text, "clientMessageId": "failed-1"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"] == {
+        "code": "SAFETY_EVALUATION_FAILED",
+        "retryable": True,
+    }
+    assert source_text not in response.text
+    assert evaluator_text not in response.text
 
 
 def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
@@ -367,3 +738,49 @@ def test_finalize_route_passes_one_click_action_id(monkeypatch) -> None:
     assert response.json()["userFinalMessage"] == "다음에 같이 만날래요?"
     assert store.finalize_calls == [("run_x", "action-1")]
     assert store.user_ids[-1] == "user-7"
+
+
+def test_text_only_beta_rejects_finalize_tts_client(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/finalize",
+        json={"clientActionId": "action-1", "ttsClientId": "voice-1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
+    assert store.finalize_calls == []
+
+
+def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
+    schema = app_module.app.openapi()
+    components = schema["components"]["schemas"]
+    paths = schema["paths"]
+
+    descriptions = [
+        components["SendMessageBody"]["properties"]["ttsClientId"]["description"],
+        components["FinalizeRunBody"]["properties"]["ttsClientId"]["description"],
+        paths["/v1/runs/{run_id}/messages"]["post"]["description"],
+        paths["/v1/runs/{run_id}/finalize"]["post"]["description"],
+    ]
+    for description in descriptions:
+        normalized = description.lower()
+        assert "legacy" in normalized
+        assert "non-beta" in normalized
+        assert "production text-only" in normalized
+        assert "reject" in normalized
+
+
+def test_text_only_beta_passes_missing_finalize_tts_client_to_store(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+
+    response = client.post(
+        "/v1/runs/run-1/finalize",
+        json={"clientActionId": "action-1"},
+    )
+
+    assert response.status_code == 200
+    assert store.finalize_tts_client_ids == [None]

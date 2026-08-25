@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import replace
 from typing import Any
@@ -26,13 +27,23 @@ from relationship_quest_chat.application.run_support import (
     _history_from_turns,
     response_context,
 )
+from relationship_quest_chat.application.safety import (
+    POLICY_REVISION,
+    SAFE_BOUNDARY_RESPONSE,
+    SAFE_USER_FINAL_MESSAGES,
+    SafetyAction,
+    SafetyPolicy,
+)
 from relationship_quest_chat.application.voice_dispatch import speak_final_dialogue
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus, TtsDispatchMode
+from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
+
+LOGGER = logging.getLogger("relationship_quest_chat.application.chapter_close")
 
 _ACTIVE_GENERATION_STATUSES = frozenset(
     {
@@ -52,11 +63,13 @@ class ChapterClose:
         *,
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        safety_policy: SafetyPolicy,
     ) -> None:
         self._handle = handle
         self._query = query
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
+        self._safety_policy = safety_policy
         self._recovery: TurnRecovery
 
     def set_recovery(self, recovery: TurnRecovery) -> None:
@@ -118,7 +131,11 @@ class ChapterClose:
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             raise GenerationFailure(stage="USER_FINAL_MESSAGE", turn_unchanged=True) from exc
 
-        message = generated.message
+        message = self._safe_model_output(
+            rec,
+            generated.message,
+            fallback=SAFE_USER_FINAL_MESSAGES[snap.contract.terminal_action],
+        )
         prev = _axes(snap.state)
         return self.handle_final(
             rec,
@@ -383,9 +400,14 @@ class ChapterClose:
                 # No flag to raise: the persisted RESOLVING+settled+no-final-line
                 # state IS the retry marker (`RunRecord.pending_final`).
                 raise GenerationFailure(stage="FINAL_DIALOGUE", turn_unchanged=False) from exc
+            final_dialogue = self._safe_model_output(
+                rec,
+                generated_final.dialogue,
+                fallback=SAFE_BOUNDARY_RESPONSE,
+            )
             try:
                 snap = self._handle._runtime.complete(
-                    snap, final_character_dialogue=generated_final.dialogue
+                    snap, final_character_dialogue=final_dialogue
                 )
             except ChapterRuntimeViolation as exc:
                 raise RuntimeUseCaseError(str(exc)) from exc
@@ -452,3 +474,35 @@ class ChapterClose:
         )
         rec.prev_axes = _axes(snap.state)
         return dto
+
+    def _safe_model_output(self, rec: RunRecord, text: str, *, fallback: str) -> str:
+        try:
+            decision = self._safety_policy.evaluate_output(text)
+        except Exception:
+            LOGGER.warning(
+                "finalization output safety failed: "
+                "role=generation failure_kind=safety_evaluation_failed"
+            )
+            emit_operational_event(
+                LOGGER,
+                "safety.decision",
+                direction="output",
+                action="BLOCK",
+                reasonCode="SAFETY_EVALUATION_FAILED",
+                policyRevision=POLICY_REVISION,
+                runId=rec.run_id,
+            )
+            return fallback
+        if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
+            emit_operational_event(
+                LOGGER,
+                "safety.decision",
+                direction="output",
+                action=decision.action.value,
+                reasonCode=decision.reason_code or "UNSPECIFIED",
+                policyRevision=decision.policy_revision,
+                runId=rec.run_id,
+            )
+        if decision.action is SafetyAction.BLOCK:
+            return fallback
+        return text

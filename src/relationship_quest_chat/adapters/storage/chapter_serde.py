@@ -37,7 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.contract import BeatDefinition, ChapterContract
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
@@ -50,16 +50,12 @@ from relationship_quest_chat.domain.chapter.settlement import (
 )
 from relationship_quest_chat.domain.chapter.snapshot import (
     AssessmentSubmission,
-    BeatResolution,
     ChapterSnapshot,
     DialogueTurn,
     FinalProposal,
     initial_snapshot,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
     ObjectiveAct,
@@ -195,30 +191,9 @@ def _assert_representable(snapshot: ChapterSnapshot) -> None:
         raise ChapterSerdeError("completion events are not derivable")
 
 
-def _beat_by_trigger_turn(contract: ChapterContract) -> dict[int, BeatDefinition]:
-    return {beat.trigger_response_no: beat for beat in contract.beats}
-
-
 def _dialogue_turn_rows(snapshot: ChapterSnapshot) -> tuple[dict, ...]:
-    beats = _beat_by_trigger_turn(snapshot.contract)
-    trigger_by_beat_id = {beat.beat_id: turn_no for turn_no, beat in beats.items()}
-    committed = len(snapshot.dialogue_turns)
-    resolutions: dict[int, BeatResolution] = {}
-    for resolution in snapshot.beat_resolutions:
-        trigger = trigger_by_beat_id.get(resolution.beat_id)
-        if trigger is None:
-            raise ChapterSerdeError(f"chapter contract has no beat: {resolution.beat_id}")
-        if trigger > committed:
-            # beat은 트리거 턴의 대사 행에 실려 저장된다. 그 턴이 아직 커밋되지 않았다면
-            # 담을 행이 없다 — 버리지 않고 거부한다.
-            raise ChapterSerdeError(
-                f"beat {resolution.beat_id} was resolved before its trigger turn was committed"
-            )
-        resolutions[trigger] = resolution
-
     rows: list[dict] = []
     for turn in snapshot.dialogue_turns:
-        resolution = resolutions.get(turn.turn_no)
         rows.append(
             {
                 "turn_no": turn.turn_no,
@@ -227,11 +202,10 @@ def _dialogue_turn_rows(snapshot: ChapterSnapshot) -> tuple[dict, ...]:
                 "character_dialogue": turn.character_dialogue,
                 # character-dialogue-v2 발급 전까지 항상 NULL(계획 Global Constraints).
                 "emotion": None,
-                "beat_variant": resolution.variant if resolution else None,
-                "beat_id": resolution.beat_id if resolution else None,
-                "beat_candidate_id": (
-                    resolution.todays_activity.candidate_id if resolution else None
-                ),
+                # Legacy nullable columns remain for migration compatibility.
+                "beat_variant": None,
+                "beat_id": None,
+                "beat_candidate_id": None,
             }
         )
     if snapshot.final_proposal is not None and snapshot.final_character_dialogue is not None:
@@ -533,9 +507,7 @@ def snapshot_from_rows(
     if int(rows.aggregate["assessed_through_turn"]) != assessed_through_turn:
         raise ChapterSerdeError("run and aggregate disagree on assessed_through_turn")
 
-    dialogue_turns, final_character_dialogue, beat_resolutions = _dialogue_from_rows(
-        rows.dialogue_turns, contract=base.contract, assets=base.assets
-    )
+    dialogue_turns, final_character_dialogue = _dialogue_from_rows(rows.dialogue_turns)
     final_proposal = _final_proposal_from_row(rows.final_proposal)
     if final_character_dialogue is not None and final_proposal is None:
         raise ChapterSerdeError("a FINAL dialogue row requires a final proposal row")
@@ -577,7 +549,6 @@ def snapshot_from_rows(
         ),
         settlement=settlement,
         final_character_dialogue=final_character_dialogue,
-        beat_resolutions=beat_resolutions,
         completion_events=_completion_events(
             contract=base.contract,
             status=status,
@@ -589,12 +560,7 @@ def snapshot_from_rows(
 
 def _dialogue_from_rows(
     rows: tuple[dict, ...],
-    *,
-    contract: ChapterContract,
-    assets: ChapterPromptAssets,
-) -> tuple[tuple[DialogueTurn, ...], str | None, tuple[BeatResolution, ...]]:
-    candidates = {candidate.candidate_id: candidate for candidate in assets.activity_candidates}
-    beats = _beat_by_trigger_turn(contract)
+) -> tuple[tuple[DialogueTurn, ...], str | None]:
     normal = sorted(
         (row for row in rows if row["route"] == ROUTE_NORMAL),
         key=lambda row: row["turn_no"],
@@ -604,7 +570,6 @@ def _dialogue_from_rows(
         raise ChapterSerdeError("a run has at most one FINAL dialogue row")
 
     turns: list[DialogueTurn] = []
-    resolutions: list[BeatResolution] = []
     for row in normal:
         turns.append(
             DialogueTurn(
@@ -613,35 +578,8 @@ def _dialogue_from_rows(
                 character_dialogue=row["character_dialogue"],
             )
         )
-        beat_id = row["beat_id"]
-        if beat_id is None:
-            continue
-        beat = beats.get(int(row["turn_no"]))
-        if beat is None or beat.beat_id != beat_id:
-            raise ChapterSerdeError(
-                f"beat {beat_id} is not this chapter's beat for turn {row['turn_no']}"
-            )
-        candidate = _activity_candidate(candidates, row["beat_candidate_id"])
-        resolutions.append(
-            BeatResolution(
-                beat_id=beat_id,
-                variant=row["beat_variant"],
-                todays_activity=candidate,
-            )
-        )
     final_dialogue = final_rows[0]["character_dialogue"] if final_rows else None
-    return tuple(turns), final_dialogue, tuple(resolutions)
-
-
-def _activity_candidate(
-    candidates: dict[str, ActivityCandidate], candidate_id: str | None
-) -> ActivityCandidate:
-    try:
-        return candidates[candidate_id]
-    except KeyError as error:
-        raise ChapterSerdeError(
-            f"chapter assets have no activity candidate: {candidate_id!r}"
-        ) from error
+    return tuple(turns), final_dialogue
 
 
 def _state_from_aggregate(aggregate: dict, *, stage: Stage) -> RelationshipState:

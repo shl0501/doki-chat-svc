@@ -259,6 +259,7 @@ def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-secret")
     monkeypatch.setenv("GEMINI_API_KEY", "provider-secret")
     monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
 
 
 @pytest.mark.parametrize(
@@ -269,6 +270,7 @@ def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "RQC_INTERNAL_AUTH_TOKEN",
         "GEMINI_API_KEY",
         "RQC_ASSESSMENT_MODE",
+        "RQC_TEXT_ONLY_BETA",
     ],
 )
 def test_production_requires_every_critical_setting(
@@ -285,6 +287,49 @@ def test_production_never_falls_back_to_in_memory(production_env: None) -> None:
 
     assert settings.database_url == "postgresql+psycopg://runtime:secret@db/chat"
     settings.validate_api()
+
+
+def test_production_requires_text_only_beta(
+    monkeypatch: pytest.MonkeyPatch, production_env: None
+) -> None:
+    monkeypatch.delenv("RQC_TEXT_ONLY_BETA", raising=False)
+
+    with pytest.raises(SettingsError, match="RQC_TEXT_ONLY_BETA"):
+        RuntimeSettings.from_env().validate_api()
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "TrUe"])
+def test_text_only_beta_accepts_case_insensitive_true(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", value)
+
+    assert RuntimeSettings.from_env().text_only_beta is True
+
+
+@pytest.mark.parametrize("value", ["false", "FALSE", "FaLsE"])
+def test_text_only_beta_accepts_case_insensitive_false(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", value)
+
+    assert RuntimeSettings.from_env().text_only_beta is False
+
+
+def test_text_only_beta_defaults_to_false_outside_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.delenv("RQC_TEXT_ONLY_BETA", raising=False)
+
+    assert RuntimeSettings.from_env().text_only_beta is False
+
+
+def test_text_only_beta_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "yes")
+
+    with pytest.raises(SettingsError, match="RQC_TEXT_ONLY_BETA"):
+        RuntimeSettings.from_env()
 
 
 def test_development_allows_explicit_local_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:

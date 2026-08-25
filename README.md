@@ -41,7 +41,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
-| generation-worker | `relationship-quest-generation-worker` | 대사 스트림 → 문장 TTS → 턴 media → durable events |
+| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
@@ -117,13 +117,17 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
 `meetingContext`는 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이고 의미가 있는 장은
 챕터 1뿐이다. `BLIND_DATE`는 400이다.
 
-## 배포 판정 (2026-08-15)
+## 배포 판정 (2026-08-24)
 
-**제품 오픈은 아직 아니다.** 내부 canary와 플랫폼 연동 시험은 파이프라인과 계약이
-갖춰진 상태다. 빈 Postgres만 있으면 migrate → Admin grant + publish → `/ready`로 올린다.
+**제품 오픈은 아직 아니다.** Track A의 deterministic safety, redacted structured events,
+bounded internal operations snapshot, restore smoke, canary/load 도구와 alert response runbook은
+저장소에 구현됐다. 그러나 repository test는 managed PITR, production gateway policy,
+실제 canary/provider와 immutable image를 대신 증명하지 않는다.
+빈 Postgres의 repository-owned 기동 순서는 migrate → Admin grant + publish → `/ready`다.
 
-한 줄: 스키마·콘텐츠 투영·내부 API·용량 상자는 배포 가능한 골격이다. 안전·관측·
-TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 오픈 조건이 아니다.
+한 줄: repository-owned Track A 계약은 검증할 수 있는 상태지만 external/operator evidence가
+모이기 전에는 deployable이 아니다. TTS/media는 이 text/API beta에서 명시적으로 제외되며,
+일반적으로 완료됐다고 판정하지 않는다.
 
 ### 파이프라인이 하는 일 (됨)
 
@@ -135,9 +139,12 @@ TTS 실연동·왕다경 1장 `meetingContext`·사람 리뷰는 아직 운영 �
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
-| 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키 |
+| 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
+| local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
+| 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
+| 복구 계약 | local restore pin fingerprint + content verify; managed PITR은 별도 operator 증거 필수 |
 | 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
-| 롤백 runbook | digest 고정, PITR, 중단 기준 |
+| 롤백 runbook | digest 고정, PITR, 정확한 rollout 중단 threshold |
 
 한 사람 로컬 DB에 찍은 publish는 운영 DB로 가지 않는다. 운영은 **그 환경의
 migrate + publish**가 같은 일을 한다.
@@ -155,25 +162,32 @@ migrate + publish**가 같은 일을 한다.
 
 ### 운영 오픈을 막는 것
 
-1. **안전 하네스 없음** — PRD에서 의도적으로 뺀 상태. 외부 트래픽 전에 팀 합의
-   필요.
-2. **TTS/media는 스텁** — `audioRef`/`videoRef` 스킴 미합의. 앱에 재생 URL로
-   흘리면 안 됨.
-3. **왕다경 1장 `meetingContext`** — 정의에는 소개/우연이 있으나 런타임은
+1. **외부 release evidence 없음** — 실제 managed PostgreSQL PITR drill(30일 이내),
+   invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
+   dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
+   없는 증거를 PASS로 간주하지 않는다.
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 다섯 역할의
+   digest 일치, disposable deployed environment의 deterministic 20-run load timing을 배포
+   기록에 남겨야 한다.
+3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
+   `ttsClientId`를 거절한다. TTS/media를 이 beta에서 시험하거나 완료로 판정하지 않으며,
+   `audioRef`/`videoRef`를 playable production URL로 약속하지 않는다.
+4. **왕다경 1장 `meetingContext`** — 정의에는 소개/우연이 있으나 런타임은
    `FIRST_MEETING_CAFE`만 전제를 넣는다. 장면 사실은 가지만 소개/우연 전제는
    죽는다.
-4. **사람 리뷰·반복 live** — 한서윤 Golden 이력은 있고, 왕다경 팩 live/Golden은
+5. **사람 리뷰·반복 live** — 한서윤 Golden 이력은 있고, 왕다경 팩 live/Golden은
    없음.
-5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
+6. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
    recall은 낮음). 지금은 공개 경로에서 그 라우터로 챕터가 닫히지 않는다.
    앱 종료 CTA는 `/finalize`로 보내면 이 한계를 우회한다.
-6. **관측** — Langfuse Hobby 제약, annotation queue 1개. 운영 SLO 대시보드는
-   runbook 수준.
-7. **runbook 전제** — “restore smoke·PITR 검증 전 운영 금지”를 스스로 적어 둠.
-   이 절이 그 검증을 대신하지 않는다.
-8. **원격/CI** — 이미지 빌드·digest 푸시는 배포 팀이 한다. 로컬 publish가
+7. **observability 배선** — repository에는 structured event, bounded snapshot, threshold와
+   response가 있다. Slack/PagerDuty/Prometheus/Datadog 수집·paging·dashboard는 deployment
+   platform 작업이며 아직 존재한다고 가정하지 않는다.
+8. **runbook 전제** — local restore smoke는 managed PITR가 아니다. PITR·canary·gateway
+   증거가 없으면 gate가 green이어도 production beta를 승인하지 않는다.
+9. **원격/CI** — 이미지 빌드·digest 푸시는 배포 팀이 한다. 로컬 publish가
    운영을 채우지 않는다.
 
 ### 판정
@@ -183,13 +197,17 @@ migrate + publish**가 같은 일을 한다.
 | 빈 DB에 스키마+콘텐츠를 올릴 수 있나 | 예. migrate → grant + publish |
 | 플랫폼이 붙여 내부 시험하나 | 예. 계약 md가 정본 |
 | 사용자에게 열까 | 아니오 |
-| 타 팀이 TTS를 붙이나 | 이벤트 스키마는 준비. ref 스킴만 합의 |
+| 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
 canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 왕다경
 `GET /v1/characters/wang-dagyeong` → 세션 1턴 → 끝낼 때는 `/finalize`.
-실 TTS와 왕다경 소개/우연 전제는 기대하지 말 것.
+실 TTS/media와 왕다경 소개/우연 전제는 기대하지 말 것.
 
 ## TTS·media 시임
+
+> Limited-beta boundary: production은 `RQC_TEXT_ONLY_BETA=true`이고 `ttsClientId`를 거절한다.
+> 아래 포트/이벤트는 기존 통합 surface의 설명이지, 이 beta의 지원·검증·완료 범위가 아니다.
+> `RQC_TTS_BASE_URL`과 `RQC_VOD_BASE_URL`을 설정해 beta fence를 우회하지 않는다.
 
 앱 계약은 SSE의 `audioRef` / `videoRef`다. **스킴은 아직 고정하지 않았다**
 (opaque). 지금은 워커 스텁이 `local-audio://…`, `local-video://…`를 넣는다.
@@ -302,7 +320,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에
-옛 이미지의 `alembic upgrade head`가 붙어 head가 `0013_binary_chapter_outcome`에
+옛 이미지의 `alembic upgrade head`가 붙어 head가 `0014_assessment_lease_fencing`에
 닿지 않는다.
 
 ```bash

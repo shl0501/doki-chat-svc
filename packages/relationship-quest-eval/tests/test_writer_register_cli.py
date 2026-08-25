@@ -30,20 +30,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
-    R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION,
-    R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
-    R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
-    R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
-    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
-    R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
-    R5_SOME_DATE_FINAL_PROMPT_VERSION,
-    R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
-)
 
 from relationship_quest_eval import cli
 from relationship_quest_eval.cli import (
@@ -59,27 +45,26 @@ from relationship_quest_eval.observability.langfuse_split_prompt import (
 )
 from relationship_quest_eval.paths import repo_root
 
-# chapter_id -> (r5-v1 DIALOGUE, r5-v1 FINAL_DIALOGUE, r5-v2 DIALOGUE, r5-v2
-# FINAL_DIALOGUE) prompt version constants. Each chapter mints its own strings (see
-# domain/prompting/split.py), so a ch2-only pin would miss a transposed constant.
+# chapter_id -> current repository DIALOGUE/FINAL_DIALOGUE versions for writer
+# register v1 and v2. The pointer-current bundles own these version names.
 _CHAPTER_WRITER_VERSIONS: dict[str, tuple[str, str, str, str]] = {
     "FIRST_MEETING_CAFE": (
-        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION,
-        R5_FIRST_MEETING_FINAL_PROMPT_VERSION,
-        R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2,
-        R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2,
+        "first-meeting-dialogue-writer-r5-v4",
+        "first-meeting-final-dialogue-writer-r5-v4",
+        "first-meeting-dialogue-writer-r5-v4",
+        "first-meeting-final-dialogue-writer-r5-v4",
     ),
     "FIRST_DATE_MUSICAL": (
-        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION,
-        R5_FIRST_DATE_FINAL_PROMPT_VERSION,
-        R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2,
-        R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2,
+        "first-date-dialogue-writer-r5-v3",
+        "first-date-final-dialogue-writer-r5-v3",
+        "first-date-dialogue-writer-r5-v3",
+        "first-date-final-dialogue-writer-r5-v3",
     ),
     "SOME_DATE_YAJANG": (
-        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION,
-        R5_SOME_DATE_FINAL_PROMPT_VERSION,
-        R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2,
-        R5_SOME_DATE_FINAL_PROMPT_VERSION_V2,
+        "some-date-dialogue-writer-r5-v3",
+        "some-date-final-dialogue-writer-r5-v3",
+        "some-date-dialogue-writer-r5-v3",
+        "some-date-final-dialogue-writer-r5-v3",
     ),
 }
 
@@ -233,7 +218,7 @@ def test_chapter_arm_summary_rejects_writer_register_v2_on_baseline(chapter_id: 
 
 
 @pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
-def test_chapter_arm_summary_candidate_default_prompt_versions_are_r5_v1(
+def test_chapter_arm_summary_candidate_default_reports_current_prompt_versions(
     chapter_id: str,
 ) -> None:
     dialogue_v1, final_v1, _, _ = _CHAPTER_WRITER_VERSIONS[chapter_id]
@@ -251,7 +236,7 @@ def test_chapter_arm_summary_candidate_default_prompt_versions_are_r5_v1(
 
 
 @pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
-def test_chapter_arm_summary_candidate_writer_register_v2_records_r5_v2_names(
+def test_chapter_arm_summary_candidate_writer_register_v2_reports_current_names(
     chapter_id: str,
 ) -> None:
     _, _, dialogue_v2, final_v2 = _CHAPTER_WRITER_VERSIONS[chapter_id]
@@ -267,7 +252,7 @@ def test_chapter_arm_summary_candidate_writer_register_v2_records_r5_v2_names(
     assert summary["promptVersions"]["DIALOGUE"] == dialogue_v2
     assert summary["promptVersions"]["FINAL_DIALOGUE"] == final_v2
     # ASSESSOR is untouched by writer_register — the two knobs are independent axes.
-    assert summary["promptVersions"]["ASSESSOR"].endswith("-r5-v1")
+    assert summary["promptVersions"]["ASSESSOR"].endswith("-r5-v4")
     assert context is not None
     assert context.writer_register == "v2"
     assert dict(context.prompt_versions)["DIALOGUE"] == dialogue_v2

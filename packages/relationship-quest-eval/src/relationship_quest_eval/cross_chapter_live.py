@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import Stage
 
 from relationship_quest_eval.cross_chapter_journey import (
@@ -665,6 +666,15 @@ def _materialize_expectation(
     chapter_id: str,
     expectation: JourneyExpectation,
 ) -> object:
+    expected_character_act = expectation.expected_character_act
+    required_reason_codes = expectation.required_reason_codes
+    if chapter_id == "FIRST_DATE_MUSICAL" and required_reason_codes == (
+        "FAIL_BEFORE_SHOW",
+    ):
+        # Preserve historical source bytes while evaluating against the current
+        # chapter contract, which has no fixed show phase.
+        expected_character_act = ObjectiveAct.DECLINE
+        required_reason_codes = ("FAIL_AFFECTION_NOT_DISCLOSED",)
     common = {
         "outcome": expectation.outcome,
         "terminal_turn": expectation.terminal_turn,
@@ -672,8 +682,8 @@ def _materialize_expectation(
         "minimum_distinct_positive_reasons": (expectation.minimum_distinct_positive_reasons),
         "required_terminal_blockers": expectation.required_terminal_blockers,
         "forbidden_terminal_blockers": expectation.forbidden_terminal_blockers,
-        "expected_character_act": expectation.expected_character_act,
-        "required_settlement_reason_codes": frozenset(expectation.required_reason_codes),
+        "expected_character_act": expected_character_act,
+        "required_settlement_reason_codes": frozenset(required_reason_codes),
     }
     if chapter_id == "FIRST_MEETING_CAFE":
         return SplitGoldenExpectation(

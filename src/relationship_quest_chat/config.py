@@ -65,6 +65,18 @@ def _socket_port(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
+def _boolean(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = env.get(name)
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise SettingsError(f"{name} must be true or false")
+
+
 def _tts_dispatch_mode(env: Mapping[str, str]) -> TtsDispatchMode:
     raw = _optional(env, "RQC_TTS_DISPATCH_MODE")
     if raw is None:
@@ -122,6 +134,7 @@ class RuntimeSettings:
     worker_max_attempts: int
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
+    text_only_beta: bool
     tts_base_url: str | None
     tts_internal_token: str | None
     tts_timeout_seconds: float
@@ -176,6 +189,7 @@ class RuntimeSettings:
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
             generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
+            text_only_beta=_boolean(env, "RQC_TEXT_ONLY_BETA", False),
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
@@ -202,6 +216,8 @@ class RuntimeSettings:
         self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
         self._require("GEMINI_API_KEY or OPENAI_API_KEY", self.provider_api_key)
         self._require("RQC_ASSESSMENT_MODE", self.assessment_mode, "enqueue")
+        if not self.text_only_beta:
+            raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
 
     def validate_api(self) -> None:
         self._validate_production_runtime()

@@ -4,10 +4,8 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import (
-    BeatDefinition,
     ChapterContract,
     GateTable,
-    PhaseGate,
     TerminalActionType,
     first_date_contract,
     first_meeting_contract,
@@ -18,7 +16,6 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
     FINAL_SETTLEMENT_RULE_SET_VERSION,
     ChapterSettlementJudge,
-    FinalSettlementDecision,
     FinalSettlementJudge,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -69,9 +66,6 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
     assert contract.entry_stage is Stage.ACQUAINTANCE
     assert contract.turn_limit == 15
     assert contract.dialogue_policy_id == "first-date-v1"
-    assert contract.beats == (
-        BeatDefinition("SHOW_BEGINS", trigger_response_no=5, selection_window_last_turn=4),
-    )
     assert contract.terminal_action is TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST
 
     gate = contract.gate_table
@@ -79,9 +73,7 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
         {"BOUNDARY_VIOLATION", "REPEATED_PRESSURE", "HOSTILITY_UNRESOLVED"}
     )
     assert gate.fail_blocker_code == "FAIL_TERMINAL_BLOCKER"
-    assert gate.phase_gate == PhaseGate(
-        max_proposal_turn=5, failure_reason_code="FAIL_BEFORE_SHOW"
-    )
+    assert gate.phase_gate is None
     assert gate.prerequisite_kind is TopicEventKind.AFFECTION_DISCLOSED
     assert gate.prerequisite_activity is None
     assert gate.fail_prerequisite_code == "FAIL_AFFECTION_NOT_DISCLOSED"
@@ -114,8 +106,8 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
 def test_some_date_contract_matches_the_yajang_design() -> None:
     """Ch3 (`SOME_DATE_YAJANG`) — the 7-slot contract for the yajang drinking confession
     (design: docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md).
-    No beat and no phase gate: unlike ch2 there is no fixed scene event, so a confession
-    is legitimate from turn 1 and the readiness gate alone decides."""
+    There is no phase gate, so a confession is legitimate from turn 1 and the readiness
+    gate alone decides."""
     contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 
     assert contract.chapter_id == "SOME_DATE_YAJANG"
@@ -123,7 +115,6 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
     assert contract.entry_stage is Stage.FLIRTING
     assert contract.turn_limit == 15
     assert contract.dialogue_policy_id == "some-date-v1"
-    assert contract.beats == ()
     assert contract.terminal_action is TerminalActionType.USER_CONFESS
 
     gate = contract.gate_table
@@ -176,45 +167,12 @@ def test_first_date_contract_canon_is_sourced_from_chapter_assets() -> None:
     assert contract.starting_relationship_canon != ()
 
 
-def first_date_phase_failure_decision() -> FinalSettlementDecision:
-    """Settle ch2 at cutoff turn 0, i.e. a proposal on turn 1, inside the phase gate."""
-
-    return ChapterSettlementJudge().decide(
-        contract=first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
-        state_before_proposal=RelationshipState(stage=Stage.ACQUAINTANCE, version=0),
-        evidence_ledger=EvidenceLedger(run_id="phase-failure"),
-        topic_ledger=TopicEventLedger(run_id="phase-failure", processed_turns=0),
-        assessed_through_turn=0,
-        settlement_cutoff_turn=0,
-        proposal_present=True,
-    )
-
-
 def test_chapter_result_enums_are_binary_and_retryable() -> None:
     assert tuple(ChapterOutcome) == (ChapterOutcome.PASS, ChapterOutcome.FAIL)
     assert tuple(ChapterCompletionAction) == (
         ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER,
         ChapterCompletionAction.RETRY_CHAPTER,
     )
-
-
-def test_phase_failure_defers_and_retries() -> None:
-    """Carry-forward (A1 review, addressed in B1): exercise the phase_gate
-    branch with a real contract (first_date_contract's FAIL_BEFORE_SHOW).
-
-    proposal_turn = settlement_cutoff_turn + 1 = 1 <= max_proposal_turn (5).
-    A too-early proposal fails the attempt while the character still defers,
-    so the player may retry the same chapter.
-    """
-
-    decision = first_date_phase_failure_decision()
-
-    assert decision.outcome is ChapterOutcome.FAIL
-    assert decision.required_character_act is ObjectiveAct.DEFER
-    assert decision.reason_codes == ("FAIL_BEFORE_SHOW",)
-    assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
-    assert decision.target_stage is None
-    assert decision.next_chapter_id is None
 
 
 def test_chapter_settlement_judge_fails_when_required_reason_code_missing() -> None:
@@ -252,7 +210,6 @@ def test_chapter_settlement_judge_fails_when_required_reason_code_missing() -> N
         turn_limit=15,
         starting_relationship_canon=(),
         dialogue_policy_id="synthetic-v1",
-        beats=(),
         terminal_action=TerminalActionType.USER_CONFESS,
         gate_table=gate_table,
         target_stage=None,

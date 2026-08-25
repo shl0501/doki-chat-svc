@@ -156,67 +156,6 @@ def test_rejects_a_v2_bundle_pinning_a_missing_frame(tmp_path: Path) -> None:
         validate_tree(load_data_tree(root))
 
 
-def test_rejects_a_v2_bundle_for_a_beat_chapter_missing_beat_instructions(
-    tmp_path: Path,
-) -> None:
-    # 같은 quest-v2 바인딩(위 테스트 참조)에 유효한 frameRevision을 주고, 대신
-    # FIRST_DATE_MUSICAL의 유일한 beat SHOW_BEGINS의 두 variant 중 하나를
-    # beatInstructions에서 지워 beat cross-ref를 태운다.
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
-    quest["schemaVersion"] = "character-quest-v2"
-    quest["chapters"] = [
-        {
-            "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v5",
-            "profileRevision": "han-seoyun-first-date-r1",
-        }
-    ]
-    root = build_fixture_data_tree(tmp_path, quest=quest)
-    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
-    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
-    payload["schemaVersion"] = "split-prompt-bundle-v2"
-    payload["frameRevision"] = "split-frame-r5-v1"
-    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
-    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
-    del payload["beatInstructions"]["SHOW_BEGINS.DEFAULT_PICK"]
-    write_json(bundle_path, payload)
-    with pytest.raises(ContentLoadError, match="SHOW_BEGINS.DEFAULT_PICK"):
-        validate_tree(load_data_tree(root))
-
-
-def test_rejects_a_v1_bundle_for_a_beat_chapter_missing_beat_instructions(
-    tmp_path: Path,
-) -> None:
-    # 픽스처 번들은 이제 v2 스키마(first-date-musical-r5-v5)다. beat cross-check는
-    # v1/v2 스키마를 가리지 않고 걸려야 하므로, 이 테스트가 번들을 명시적으로 v1
-    # 스키마로 되돌린 뒤 SHOW_BEGINS.DEFAULT_PICK만 지운다.
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
-    quest["schemaVersion"] = "character-quest-v2"
-    quest["chapters"] = [
-        {
-            "chapterId": "FIRST_DATE_MUSICAL",
-            "chapterRevision": "first-date-musical-v5",
-            "profileRevision": "han-seoyun-first-date-r1",
-        }
-    ]
-    root = build_fixture_data_tree(tmp_path, quest=quest)
-    bundle_path = next((root / "split_prompt_bundles").glob("*.json"))
-    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
-    payload["schemaVersion"] = "split-prompt-bundle-v1"
-    payload.pop("frameRevision", None)
-    assert payload["schemaVersion"] == "split-prompt-bundle-v1"
-    assert "frameRevision" not in payload
-    # 픽스처는 model_config를 dialogue용 1개만 복사한다 — 이 테스트의 관심사는
-    # beat cross-ref뿐이므로 assessment/finalDialogue도 그 하나로 맞춰
-    # modelConfigRevision 검사가 먼저 걸리지 않게 한다.
-    payload["assessment"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
-    payload["finalDialogue"]["modelConfigRevision"] = "dialogue-gemini-3-6-flash-minimal-v1"
-    del payload["beatInstructions"]["SHOW_BEGINS.DEFAULT_PICK"]
-    write_json(bundle_path, payload)
-    with pytest.raises(ContentLoadError, match="SHOW_BEGINS.DEFAULT_PICK"):
-        validate_tree(load_data_tree(root))
-
-
 def test_rejects_a_v1_bundle_when_the_implicit_frame_is_deleted(tmp_path: Path) -> None:
     # 이 테스트는 픽스처 번들을 v1 스키마로 되돌린다(frameRevision 없음). 그러면 이
     # 챕터를 서빙 가능하게 만드는 quest-v2 바인딩만으로 암묵 frame

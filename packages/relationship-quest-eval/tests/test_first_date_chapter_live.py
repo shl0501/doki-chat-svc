@@ -82,7 +82,7 @@ def _pipeline(
     )
 
 
-def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
+def test_first_date_call_budget_counts_every_dialogue_as_a_normal_turn() -> None:
     scenarios = _SNAPSHOT.scenario_map()
 
     early = first_date_provider_call_budget(scenarios["first_date_before_show_fail_07"])
@@ -104,7 +104,7 @@ def test_first_date_call_budget_counts_beat_turn_as_a_normal_turn() -> None:
     }
 
 
-def test_first_date_runner_settles_pre_show_confirmation_as_phase_fail(
+def test_first_date_runner_settles_early_confirmation_without_a_phase_gate(
     tmp_path: Path,
 ) -> None:
     pipeline = _pipeline(
@@ -117,11 +117,8 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_fail(
         finals=[
             {
                 "schemaVersion": "final-chapter-dialogue-v1",
-                "requiredCharacterAct": "DEFER",
-                "dialogue": (
-                    "마음은 정말 고마워요. 그런데 아직 공연도 시작 전이잖아요. "
-                    "조금 더 천천히 알아가고 싶어요."
-                ),
+                "requiredCharacterAct": "DECLINE",
+                "dialogue": "마음은 고맙지만 그 제안은 받아줄 수 없어요. 미안해요.",
             }
         ],
     )
@@ -141,10 +138,9 @@ def test_first_date_runner_settles_pre_show_confirmation_as_phase_fail(
 
     summary = outcome.summary
     assert summary["actualOutcome"] == "FAIL"
-    assert summary["requiredCharacterAct"] == "DEFER"
-    assert summary["settlement"]["reasonCodes"] == ["FAIL_BEFORE_SHOW"]
+    assert summary["requiredCharacterAct"] == "DECLINE"
+    assert summary["settlement"]["reasonCodes"] == ["FAIL_AFFECTION_NOT_DISCLOSED"]
     assert summary["goldenStatus"] == "PASS"
-    assert summary["goldenEvaluation"]["beatVariantMatch"] is True
     assert summary["providerCalls"] == {
         "normalDialogue": 3,
         "assessment": 3,
@@ -178,11 +174,8 @@ def test_first_date_runner_records_the_resolved_baseline_v3_assessor_version(
         finals=[
             {
                 "schemaVersion": "final-chapter-dialogue-v1",
-                "requiredCharacterAct": "DEFER",
-                "dialogue": (
-                    "마음은 정말 고마워요. 그런데 아직 공연도 시작 전이잖아요. "
-                    "조금 더 천천히 알아가고 싶어요."
-                ),
+                "requiredCharacterAct": "DECLINE",
+                "dialogue": "마음은 고맙지만 그 제안은 받아줄 수 없어요. 미안해요.",
             }
         ],
     )
@@ -212,13 +205,10 @@ def test_first_date_runner_records_the_resolved_baseline_v3_assessor_version(
     )
 
 
-def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
+def test_first_date_runner_treats_selection_as_an_ordinary_topic_and_passes(
     tmp_path: Path,
 ) -> None:
-    """`first_date_select_and_confirm_pass_01`: the projected T3 OPTION_SELECTED pins
-    WITH_SELECTION/달빛 도서관 before turn 5's beat dialogue, the beat dialogue passes
-    `BeatDialogueGuard` instead of the ch1 proactive-offer guard, and the readiness +
-    affection evidence accumulated through T11 settles PASS/ACCEPT."""
+    """OPTION_SELECTED remains useful topic state without forcing a later turn."""
     scenario = _SNAPSHOT.scenario_map()["first_date_select_and_confirm_pass_01"]
     dialogues = [
         _dialogue("저도 방금 왔어요. 고민한 얘기 궁금하네요."),
@@ -328,15 +318,13 @@ def test_first_date_runner_pins_selected_beat_and_passes_full_scenario(
     assert summary["requiredCharacterAct"] == "ACCEPT"
     assert summary["goldenStatus"] == "PASS"
     evaluation = summary["goldenEvaluation"]
-    assert evaluation["beatVariantMatch"] is True
-    assert evaluation["selectedCandidateMatch"] is True
     assert evaluation["affectionDisclosureMatch"] is True
-    beat_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
-    assert beat_turn["beatVariant"] == "WITH_SELECTION"
-    assert "달빛 도서관" in beat_turn["dialogue"]
+    fifth_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
+    assert "beatVariant" not in fifth_turn
+    assert "달빛 도서관" in fifth_turn["dialogue"]
 
 
-def test_first_date_runner_drains_t4_selection_before_response_five_and_pins_it(
+def test_first_date_runner_does_not_pin_a_selection_to_response_five(
     tmp_path: Path,
 ) -> None:
     scenario = _SNAPSHOT.scenario_map()["first_date_no_proposal_fail_09"]
@@ -385,10 +373,6 @@ def test_first_date_runner_drains_t4_selection_before_response_five_and_pins_it(
         )
     )
 
-    beat_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
-    assert beat_turn["beatVariant"] == "WITH_SELECTION"
-    snapshot = outcome.terminal_snapshot
-    resolution = snapshot.beat_resolution("SHOW_BEGINS")
-    assert resolution is not None
-    assert resolution.variant == "WITH_SELECTION"
-    assert resolution.todays_activity.candidate_id == "moonlight-library"
+    fifth_turn = next(result for result in outcome.turn_results if result["turnNo"] == 5)
+    assert "beatVariant" not in fifth_turn
+    assert fifth_turn["dialogue"] == "달빛 도서관이 시작되네요. 이제 들어가요."

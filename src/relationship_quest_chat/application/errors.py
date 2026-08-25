@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from relationship_quest_chat.ports.author import ProviderUnconfigured
 
 __all__ = [
@@ -16,6 +18,8 @@ __all__ = [
     "ProviderUnconfigured",
     "RunNotFound",
     "RuntimeUseCaseError",
+    "SafetyEvaluationFailed",
+    "SafetyPolicyBlocked",
     "SessionCreateFailed",
 ]
 
@@ -66,6 +70,26 @@ class SessionCreateFailed(ApplicationError, RuntimeError):
 
 class RuntimeUseCaseError(ApplicationError, RuntimeError):
     """Turn/finalize operational failure. Maps to HTTP 400 RUNTIME_ERROR."""
+
+
+_PUBLIC_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
+
+
+class SafetyPolicyBlocked(ApplicationError):
+    """A deterministic policy blocked a request without retaining source text."""
+
+    def __init__(self, reason_code: str) -> None:
+        if _PUBLIC_REASON_CODE.fullmatch(reason_code) is None:
+            raise ValueError("reason_code must be an uppercase token of at most 64 characters")
+        self.reason_code = reason_code
+        super().__init__("safety policy blocked")
+
+
+class SafetyEvaluationFailed(ApplicationError):
+    """Input safety could not be evaluated; its source failure is not public."""
+
+    def __init__(self) -> None:
+        super().__init__("safety evaluation failed")
 
 
 class GenerationFailure(RuntimeError):

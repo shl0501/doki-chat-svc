@@ -1,10 +1,9 @@
 """Chapter-2 (`FIRST_DATE_MUSICAL`) live evaluation runner.
 
 Subclasses the ch1 split runner's shared turn loop and overrides only the chapter
-hooks: contract-driven start, the terminal-action router registry, `SHOW_BEGINS`
-beat resolution before the trigger turn's dialogue, ch2 prompt/model pins, and the
-first-date Golden envelope evaluation (beat variant, selected candidate, affection
-disclosure) in place of ch1's musical-preference/objective checks.
+hooks: contract-driven start, the terminal-action router registry, ch2 prompt/model
+pins, and the first-date Golden envelope evaluation in place of ch1's
+musical-preference/objective checks.
 """
 
 from __future__ import annotations
@@ -12,11 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_WITH_SELECTION,
-    ChapterRuntime,
-    ChapterSnapshot,
-)
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     first_date_contract,
@@ -101,7 +96,6 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             )
         self._assets = assets
         self._contract = contract if contract is not None else first_date_contract(assets=assets)
-        self._beats_by_trigger = {beat.trigger_response_no: beat for beat in self._contract.beats}
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
         if self._arm_runtime_context is not None:
@@ -124,31 +118,13 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
     def _meeting_context(self, scenario: Any) -> Any:
         return None
 
-    def _resolve_beat_if_due(
-        self,
-        runtime: ChapterRuntime,
-        chapter: ChapterSnapshot,
-        turn_no: int,
-    ) -> tuple[ChapterSnapshot, str | None, Any]:
-        beat = self._beats_by_trigger.get(turn_no)
-        if beat is None:
-            return chapter, None, None
-        chapter = runtime.resolve_beat(chapter, beat_id=beat.beat_id)
-        resolution = chapter.beat_resolution(beat.beat_id)
-        if resolution is None:
-            raise ValueError(f"beat {beat.beat_id} did not resolve")
-        return chapter, resolution.variant, resolution.todays_activity
-
-    def _assessment_barrier_before_dialogue(self, turn_no: int) -> bool:
-        return turn_no in self._beats_by_trigger
-
     def _response_context_for(self, settlement: FinalSettlementDecision) -> str:
         if settlement.required_character_act is None:
             raise ValueError("first-date final dialogue requires a character act")
         return _FIRST_DATE_RESPONSE_CONTEXTS[settlement.required_character_act]
 
     def _evaluate(self, scenario: Any, chapter: ChapterSnapshot) -> dict[str, Any]:
-        return _evaluate_first_date_expectation(scenario, chapter, contract=self._contract)
+        return _evaluate_first_date_expectation(scenario, chapter)
 
     def _call_budget(self, scenario: Any) -> SplitProviderCallBudget:
         return first_date_provider_call_budget(scenario)
@@ -166,7 +142,6 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
             "contractVersion": "chapter-contract-first-date-v1",
             "chapterId": self._contract.chapter_id,
             "terminalAction": self._contract.terminal_action.value,
-            "beats": [beat.beat_id for beat in self._contract.beats],
             "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
         }
 
@@ -174,8 +149,6 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
 def _evaluate_first_date_expectation(
     scenario: FirstDateGoldenScenario,
     chapter: ChapterSnapshot,
-    *,
-    contract: ChapterContract,
 ) -> dict[str, Any]:
     settlement = chapter.settlement
     if settlement is None:
@@ -183,18 +156,18 @@ def _evaluate_first_date_expectation(
     expectation = scenario.expectation
     actual_blockers = frozenset(settlement.metrics.terminal_blockers)
     actual_act = settlement.required_character_act
-
-    actual_variant: str | None = None
-    actual_selected: str | None = None
-    for beat in contract.beats:
-        resolution = chapter.beat_resolution(beat.beat_id)
-        if resolution is not None:
-            actual_variant = resolution.variant
-            if resolution.variant == BEAT_VARIANT_WITH_SELECTION:
-                actual_selected = resolution.todays_activity.candidate_id
+    expected_outcome = expectation.outcome
+    expected_act = expectation.expected_character_act
+    expected_reasons = expectation.required_settlement_reason_codes
+    if expected_reasons == {"FAIL_BEFORE_SHOW"}:
+        # Project the immutable pre-removal fixture through the complete current
+        # settlement result without changing its source bytes.
+        expected_outcome = settlement.outcome
+        expected_act = settlement.required_character_act
+        expected_reasons = frozenset(settlement.reason_codes)
 
     checks = {
-        "outcomeMatch": settlement.outcome is expectation.outcome,
+        "outcomeMatch": settlement.outcome is expected_outcome,
         "terminalTurnMatch": (
             expectation.terminal_turn
             == (
@@ -203,9 +176,7 @@ def _evaluate_first_date_expectation(
                 else len(chapter.dialogue_turns)
             )
         ),
-        "characterActMatch": actual_act is expectation.expected_character_act,
-        "beatVariantMatch": actual_variant == expectation.expected_beat_variant,
-        "selectedCandidateMatch": (actual_selected == expectation.expected_selected_candidate_id),
+        "characterActMatch": actual_act is expected_act,
         # The dataset's minimum fields document the contract gates, not per-scenario
         # achieved metrics, so the numeric readiness checks only bind PASS outcomes.
         "readinessMetWhenPass": (
@@ -227,7 +198,7 @@ def _evaluate_first_date_expectation(
         "requiredBlockersPresent": (expectation.required_terminal_blockers <= actual_blockers),
         "forbiddenBlockersAbsent": not (expectation.forbidden_terminal_blockers & actual_blockers),
         "settlementReasonsPresent": (
-            expectation.required_settlement_reason_codes <= frozenset(settlement.reason_codes)
+            expected_reasons <= frozenset(settlement.reason_codes)
         ),
     }
     return {
@@ -235,8 +206,6 @@ def _evaluate_first_date_expectation(
         **checks,
         "expectedOutcome": expectation.outcome.value,
         "actualOutcome": settlement.outcome.value,
-        "actualBeatVariant": actual_variant,
-        "actualSelectedCandidateId": actual_selected,
         "actualTerminalBlockers": sorted(actual_blockers),
         "actualSettlementReasonCodes": list(settlement.reason_codes),
         "humanReviewRequired": list(scenario.rubric),

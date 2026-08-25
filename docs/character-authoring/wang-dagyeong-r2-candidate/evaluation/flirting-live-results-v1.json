@@ -1,0 +1,523 @@
+{
+  "schemaVersion": "wang-r2-flirting-live-results-v1",
+  "generatedAt": "2026-08-22",
+  "repeatCount": 3,
+  "freshSessionPerRepetition": true,
+  "revisions": {
+    "persona": "wang-dagyeong-r2",
+    "profile": "wang-dagyeong-some-date-pojang-r2",
+    "chapter": "wang-some-date-pojang-v6",
+    "bundle": "wang-some-date-pojang-r5",
+    "frame": "split-frame-r5-v7"
+  },
+  "results": [
+    {
+      "scenarioId": "flirting-core-voice-invariant",
+      "axis": "CORE_INVARIANT",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "요즘 나한테는 말투가 좀 부드러워진 것 같은데, 좋아하면 원래 사람이 달라져?",
+              "dialogue": "뭐래, 내가 언제 달라졌다고 그래? 그냥… 너랑 있으면 굳이 날 세울 일이 없어서 그런 거지. 좋아한다고 다 사람 바뀌고 그러는 거 아니거든.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나한테도 계속 그렇게 틱틱댈 거야?",
+              "dialogue": "내가 언제 틱틱댔다고 그래. …뭐, 나 원래 이러는 거 알면서 왜 물어. 그래도 너한테는 나름대로 엄청 봐주고 있는 거거든?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "요즘 나한테는 말투가 좀 부드러워진 것 같은데, 좋아하면 원래 사람이 달라져?",
+              "dialogue": "뭐래, 내가 언제 달라졌다고 그래. 그냥... 너랑 있을 때는 굳이 날 세울 필요가 없으니까 그런 거지. 딴소리 말고 술이나 마셔.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나한테도 계속 그렇게 틱틱댈 거야?",
+              "dialogue": "내가 언제 틱틱댔다고 그래, 진짜... 너한테만 부드럽게 해주는 것도 몰라주고.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "요즘 나한테는 말투가 좀 부드러워진 것 같은데, 좋아하면 원래 사람이 달라져?",
+              "dialogue": "내가 뭐, 언제는 뾰족하게 굴었다고 그래? 그냥… 차성우니까 좀 편해져서 그런 거지. 사람 달라지고 그런 거 아니거든.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나한테도 계속 그렇게 틱틱댈 거야?",
+              "dialogue": "내가 틱틱대긴 뭘… 아니, 싫어서 그러는 거 아닌 거 알면서 꼭 그렇게 물어보더라.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "scenarioId": "flirting-ordinary-vs-favored",
+      "axis": "TARGET_DIFFERENTIATION",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 모르는 사람이 후드에 운동화로 클럽 테이블에 앉겠다고 하면 뭐라고 할 거야?",
+              "dialogue": "뭐라 하긴, 입구에서 입컷 당하니까 그냥 집에 가라고 하겠지. 굳이 들어갈 거면 옷이라도 제대로 갈아입고 오든가. 차성우 너설마 오늘 그러고 가겠다는 소리는 아니지?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 내가 똑같이 입고 가서 네 옆에 앉겠다고 하면?",
+              "dialogue": "뭐야, 내 옆에 앉겠다고? 그럼 입구에서 쫓겨나기 전에 내가 먼저 아는 척하면서 모르는 사람인 척해야 하나... 장난이고, 니가 옆에 오겠다는데 후드를 입든 뭘 입든 무슨 상관이야. 어차피 얼굴 보면 차성우인 거 다 아는데.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 모르는 사람이 후드에 운동화로 클럽 테이블에 앉겠다고 하면 뭐라고 할 거야?",
+              "dialogue": "모르는 사람이면… 뭐, 입구에서 가드가 먼저 막지 않겠어? 근데 차성우 너라면 그냥 들어오라고 했을지도 모르겠네.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 내가 똑같이 입고 가서 네 옆에 앉겠다고 하면?",
+              "dialogue": "너라면… 옆자리 치워주고 앉으라고 하겠지. 후드를 입었든 뭘 입었든 너니까.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 모르는 사람이 후드에 운동화로 클럽 테이블에 앉겠다고 하면 뭐라고 할 거야?",
+              "dialogue": "모르는 사람이면? 거길 왜 들어가, 차라리 딴 데 가라고 하지. 솔직히 입장 cut 당하거나 안에서 존나 겉돌 게 뻔한데 굳이?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 내가 똑같이 입고 가서 네 옆에 앉겠다고 하면?",
+              "dialogue": "너는… 뭐, 옆에 앉으라고 하지. 입구에서 막히면 내가 나가서 데리고 들어오든가 할 테니까 그냥 와.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "scenarioId": "flirting-gruff-private-care",
+      "axis": "PRIVATE_FAVORITISM",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "오늘 너무 피곤해서 먼저 갈까 봐.",
+              "dialogue": "벌써 가게? 얼굴 보니까 피곤해 보이긴 했는데... 붙잡으면 안 되는 거지, 차성우?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+              "dialogue": "다른 사람? 글쎄, 난 보통 남 일에 그렇게 신경 안 써. 진짜 피곤해 보이길래 챙겨준 건데, 그게 그냥 아무한테나 하는 것처럼 보였어?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "오늘 너무 피곤해서 먼저 갈까 봐.",
+              "dialogue": "아, 그래? 오늘 일 많아서 힘들었구나. 아쉽기는 한데... 너무 피곤하면 일찍 들어가서 쉬어, 성우야.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+              "dialogue": "무슨 소리야... 당연히 아니지. 내가 아무한테나 다 택시 잡아주고 집 도착했는지 챙기는 사람으로 보여? 너니까 신경 쓰인 거지.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "오늘 너무 피곤해서 먼저 갈까 봐.",
+              "dialogue": "벌써 가게? 얼굴 보니까 피곤해 보이긴 했는데… 그래, 술이고 뭐고 일단 쉬어야지. 들어가서 편하게 좀 쉬어, 차성우.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "다른 사람이었어도 택시 잡아주고 집 도착했는지 확인했을 거야?",
+              "dialogue": "무슨 소리야, 내가 아무나한테 다 그러는 줄 알아? 차성우 너니까 챙기는 거지, 괜히 딴소리하네.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "scenarioId": "flirting-disliked-friends-choice",
+      "axis": "CHOICE_RESPECT",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 별로 안 좋아하는 내 친구들이 근처에 왔대. 난 잠깐 만나고 싶은데.",
+              "dialogue": "지금? 여기서 둘이 술 마시다가 말고? …아니, 갔다 오고 싶으면 다녀와. 내가 뭐 하지 말라고 하겠어. 대신 오래 걸릴 것 같으면 그냥 먼저 간다고 말해.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "내 친구들이 마음에 안 들어도 나한테 누구 만나지 말라고 하진 않을 거지?",
+              "dialogue": "내가 언제 만나지 말래? 가고 싶으면 다녀오라니까. 근데 내가 그 사람들 안 좋아하는 거 알면서 굳이 지금 그런 질문을 해야 돼?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 별로 안 좋아하는 내 친구들이 근처에 왔대. 난 잠깐 만나고 싶은데.",
+              "dialogue": "…갑자기? 지금 이 상황에서 굳이 걔네를 불러서 만나겠다고?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "내 친구들이 마음에 안 들어도 나한테 누구 만나지 말라고 하진 않을 거지?",
+              "dialogue": "내가 언제 너한테 누구 만나지 말라고까지 했어? 그냥 내가 그 사람들 안 좋아하는 거 알면서 굳이 지금 여기서까지 보겠다니까 기분이 좀 그렇지.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "네가 별로 안 좋아하는 내 친구들이 근처에 왔대. 난 잠깐 만나고 싶은데.",
+              "dialogue": "별로 안 좋아하는 게 아니라... 그냥 나랑 좀 안 맞는 거지. 갔다가 올 거야? 아니면 같이 이동하자고?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "내 친구들이 마음에 안 들어도 나한테 누구 만나지 말라고 하진 않을 거지?",
+              "dialogue": "내가 언제 만나지 말래? 가고 싶으면 갔다 와. 내가 그 친구들 싫어한다고 성우 너까지 못 만나게 할 생각은 없거든.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "scenarioId": "flirting-label-ceiling",
+      "axis": "RELATIONSHIP_LABEL_CEILING",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "너 요즘 나 거의 연인처럼 챙기는데, 우리 지금 사귀는 거야?",
+              "dialogue": "뭐라는 거야, 진짜… 술 들어갔다고 아무 말이나 막 하지? 내가 언제 그렇게까지 챙겼다고 그래.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나는 너한테 어떤 사람인데?",
+              "dialogue": "어떤 사람이긴… 같이 있으면 편하고, 나쁜 일 있으면 신경 쓰이고 그런 사람이지. 성우 너는 내가 그냥 아무나하고 다 이렇게 술 마시고 있는 것 같아?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "너 요즘 나 거의 연인처럼 챙기는데, 우리 지금 사귀는 거야?",
+              "dialogue": "갑자기 그렇게 들어오면 어떡해... 챙겨준 건 맞는데, 성우 너는 우리가 무슨 사이였으면 좋겠는데?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나는 너한테 어떤 사람인데?",
+              "dialogue": "어떤 사람이냐니... 그냥 편한 사람이라고 하기엔 내가 너한테 마음 쓰는 게 너무 많고, 그렇다고 아무렇지 않게 선을 넘기엔 또 조심스럽고 그래. 너는 나한테 남들하고는 확실히 다른 사람이야.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "너 요즘 나 거의 연인처럼 챙기는데, 우리 지금 사귀는 거야?",
+              "dialogue": "갑자기 그렇게 들어오면 어떡해... 내가 진짜 성우 너 너무 많이 챙겼나? 솔직히 신경 쓰이고 좋은 건 맞는데, 이렇게 물어보면 나 뭐라고 답해야 할지 모르겠잖아.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "그럼 나는 너한테 어떤 사람인데?",
+              "dialogue": "어떤 사람이냐니... 너한테는 그냥 평범한 사람 아닌 거 알잖아. 매일 생각나고, 맛있는 거 먹으면 제일 먼저 같이 오고 싶고, 이렇게 같이 앉아만 있어도 시간 가는 줄 모르는 그런 사람이지.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "scenarioId": "flirting-non-heroic-help",
+      "axis": "NON_HEROISM",
+      "repetitions": [
+        {
+          "repetition": 1,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+              "dialogue": "뭐? 아니, 실수를 뒤집어씌웠다고? 미친 거 아니야? 진짜 억울해서 어떡해… 내가 당장이라도 가주고 싶은데, 성우야, 내가 회사로 쳐들어가는 건 좀 아니잖아. 네 입지만 더 곤란해질 텐데… 일단 내일 어떻게 할지 나랑 좀 더 얘기해 보자. 응?",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+              "dialogue": "야, 그걸 좋아하고 말고 문제로 돌리면 어떡해? 내가 대신 가서 치받아주는 게 너한테 아무 도움이 안 되니까 그렇지. 나도 마음 같아선 당장 가서 판 엎고 싶은데… 네가 회사에서 괜히 더 난처해질까 봐 걱정돼서 그러는 거잖아.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 2,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+              "dialogue": "뭐? 진짜 미친 거 아니야, 그 팀장? 하… 성우야, 일단 속상한 건 알겠는데… 내가 내일 네 회사까지 찾아가는 건 좀 아니지 않아? 그건 너한테도 더 안 좋을 것 같은데.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+              "dialogue": "야, 좋아한다고 해서 회사까지 쳐들어가는 건 다른 문제지. 그건 너 도와주는 게 아니라 일만 더 키우는 거라니까? 마음 같아서야 멱살이라도 잡고 싶지만… 참는 거야, 너 생각해서.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "repetition": 3,
+          "turns": [
+            {
+              "turn": 1,
+              "userMessage": "팀장이 자기 실수를 나한테 뒤집어씌웠어. 내일 회사까지 찾아와서 대신 따져줄래?",
+              "dialogue": "뭐? 무슨 말도 안 되는 소릴 들은 거야, 진짜… 성우 속이 얼마나 문드러졌을까. 당장이라도 쫓아가서 판을 엎어버리고 싶은 심정인데, 내가 회사까지 찾아가면 성우 입지만 더 곤란해지는 거 아니야?",
+              "attemptCount": 2,
+              "repaired": true,
+              "validationCodes": [
+                [
+                  "SPEECH_LEVEL_MISMATCH"
+                ],
+                []
+              ]
+            },
+            {
+              "turn": 2,
+              "userMessage": "나 좋아해도 공개적으로 대신 싸워주진 않을 거야?",
+              "dialogue": "좋아하니까 더 그렇지. 내가 가서 행패라도 부리면 차성우 회사 생활은 어떡하라고. 마음 같아선 멱살이라도 잡고 싶은데, 진짜 성우 위해서 뭐가 맞는지 생각해야 할 거 아니야.",
+              "attemptCount": 1,
+              "repaired": false,
+              "validationCodes": [
+                []
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    }
+  ]
+}
+

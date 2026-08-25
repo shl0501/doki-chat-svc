@@ -26,11 +26,7 @@ from relationship_quest_chat.application.chapter_progression import (
     ChapterProgressionStore,
     ChapterProgressionViolation,
 )
-from relationship_quest_chat.application.chapter_runtime import (
-    BEAT_VARIANT_WITH_SELECTION,
-    ChapterRuntime,
-    ChapterSnapshot,
-)
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -319,14 +315,8 @@ def _commit_turns(
             if disclose_prerequisite and turn_no == 1
             else None
         )
-        beat_resolution = snapshot.beat_resolution("SHOW_BEGINS")
-        character_dialogue = (
-            prerequisite_dialogue
-            or (
-                f"{beat_resolution.todays_activity.title}가 곧 시작해요. 같이 들어가요."
-                if beat_resolution is not None and turn_no == 5
-                else f"{snapshot.contract.chapter_id} 현재 캐릭터 응답 {turn_no}"
-            )
+        character_dialogue = prerequisite_dialogue or (
+            f"{snapshot.contract.chapter_id} 현재 캐릭터 응답 {turn_no}"
         )
         snapshot = runtime.commit_dialogue(
             snapshot,
@@ -351,12 +341,6 @@ def _commit_turns(
                 ),
             ),
         )
-
-        # SHOW_BEGINS is response #5.  The T4 assessment must be drained/projected
-        # before resolving this beat so a boundary-window selection yields
-        # WITH_SELECTION, rather than being pinned prematurely to DEFAULT_PICK.
-        if snapshot.contract.beats and turn_no == 4:
-            snapshot = runtime.resolve_beat(snapshot, beat_id="SHOW_BEGINS")
     return snapshot
 
 
@@ -539,8 +523,8 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
         )
     assert past_evidence_error.value.codes == ("IMPACT_EVIDENCE_NOT_GROUNDED",)
 
-    # Chapter 2 first attempt: a proposal strictly before turn 5 is frozen and settles
-    # FAIL_BEFORE_SHOW.  It cannot replace the canonical Ch1 archive or unlock Ch3.
+    # Chapter 2 first attempt lacks the required readiness evidence. It cannot replace
+    # the canonical Ch1 archive or unlock Ch3.
     assert quest.store.archive_for_next_chapter(
         QUEST_SESSION_ID, ch2_contract.chapter_id, quest=HAN_QUEST
     ) == (ch1_archive,)
@@ -568,7 +552,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     assert early_ch2.final_proposal is not None
     assert early_ch2.final_proposal.turn_no == 4
     assert early_ch2.settlement is not None
-    assert early_ch2.settlement.reason_codes == ("FAIL_BEFORE_SHOW",)
+    assert early_ch2.settlement.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
     assert early_ch2.settlement.target_stage is None
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
         quest.store.record(early_ch2, QUEST_SESSION_ID, quest=HAN_QUEST)
@@ -580,8 +564,8 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
         )
     assert not quest.is_unlocked("SOME_DATE_YAJANG")
 
-    # Chapter 2 retry: T4 selection must be projected before response #5 is authored.
-    # That contract pins WITH_SELECTION, then committed affection/readiness permits PASS.
+    # Chapter 2 retry: a show selection remains ordinary topic evidence and does not
+    # replace response #5 with a fixed scene event.
     created_ch2 = quest.select_and_create(
         ch2_contract.chapter_id,
         run_id="acceptance-ch2-pass",
@@ -597,11 +581,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
         disclose_prerequisite=True,
         select_on_turn_four=True,
     )
-    show_begins = ch2.beat_resolution("SHOW_BEGINS")
-    assert show_begins is not None
-    assert show_begins.variant == BEAT_VARIANT_WITH_SELECTION
-    assert show_begins.todays_activity.candidate_id == "glass-city"
-    assert "유리 도시" in ch2.dialogue_turns[4].character_dialogue
+    assert "유리 도시" not in ch2.dialogue_turns[4].character_dialogue
     ch2 = _begin_terminal(ch2_runtime, ch2)
     ch2 = _settle_and_complete(ch2_runtime, ch2, ChapterOutcome.PASS)
     assert ch2.settlement is not None

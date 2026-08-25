@@ -76,8 +76,7 @@ _SCENARIO_FIELDS = frozenset(
 _STATE_FIELDS = frozenset({"stage", "familiarity", "trust", "comfort", "attraction"})
 _TURN_FIELDS = frozenset({"turnNo", "intent", "userMessage"})
 _TURN_FIELDS_V2 = _TURN_FIELDS | frozenset({"responseContract"})
-# Eleven fields: ch2's twelve minus the two beat fields (`expectedBeatVariant`,
-# `expectedSelectedCandidateId` — ch3 has `beats=()`), plus ch3's own
+# Eleven fields: the shared expectation fields plus ch3's own
 # `requiresVulnerabilityDisclosed` and `requiresThoughtfulSelfDisclosureReason`.
 _EXPECTATION_FIELDS = frozenset(
     {

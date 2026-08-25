@@ -10,6 +10,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.safety import SAFE_BOUNDARY_RESPONSE
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
@@ -93,6 +94,34 @@ def test_live_text_committed_lease_is_not_stolen_by_another_claim(repository) ->
     )
 
     assert repository.claim_generation_jobs(batch=1, lease_seconds=30) == ()
+
+
+def test_safe_projection_commits_one_boundary_turn_and_one_assessment_job(repository) -> None:
+    """Catch the filtered projection taking a duplicate or non-atomic persistence path."""
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot,
+        user_message=claimed.user_text,
+        character_dialogue=SAFE_BOUNDARY_RESPONSE,
+    )
+
+    committed = repository.project_generation_text(
+        job.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("safety-boundary", SAFE_BOUNDARY_RESPONSE),),
+    )
+
+    assert repository.load_run("run_1").snapshot.dialogue_turns[-1].character_dialogue == (
+        SAFE_BOUNDARY_RESPONSE
+    )
+    assert committed.committed_segments == (TextSegment("safety-boundary", SAFE_BOUNDARY_RESPONSE),)
+    assert repository.pending_assessment_stats()[0] == 1
 
 
 def test_append_generation_event_records_an_incremental_sentence(repository) -> None:

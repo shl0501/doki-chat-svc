@@ -35,6 +35,10 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.application.run_support import (
     history_from_turns as _history_from_turns,
 )
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SafetyPolicy,
+)
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -96,6 +100,7 @@ class RunStore:
         include_debug: bool = True,
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -127,6 +132,7 @@ class RunStore:
             include_debug=include_debug,
             tts=tts,
             tts_dispatch_mode=tts_dispatch_mode,
+            safety_policy=safety_policy,
         )
         self._ctx = self._app.ctx
         self._handle = self._app.handle

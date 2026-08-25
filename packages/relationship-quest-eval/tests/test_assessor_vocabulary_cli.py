@@ -8,14 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from relationship_quest_chat.domain.prompting.split import (
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-    R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
-    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
-    R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
-    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
-    R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-)
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import model_pipeline
 
@@ -49,33 +41,32 @@ CH2_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden
 CH3_DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
 
 # chapter_id -> (live command, dataset dir, a valid scenario id, legacy v3 ASSESSOR
-# constant, r5-v1 ASSESSOR constant, r5-v2 ASSESSOR constant). Each chapter mints its
-# own version strings (see domain/prompting/split.py), so a ch2-only pin would miss a
-# transposed constant on ch1/ch3.
+# constant, current repository ASSESSOR version for each vocabulary mode). The
+# pointer-current bundles now mint r5-v4 for both experiment vocabulary modes.
 _CHAPTER_FIXTURES: dict[str, tuple[str, Path, str, str, str, str]] = {
     "FIRST_MEETING_CAFE": (
         "run-split-chapter-live",
         CH1_DATASET_DIR,
         "split_arranged_early_proposal_fail_07",
         ASSESSOR_PROMPT_VERSION_V3,
-        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION,
-        R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2,
+        "first-meeting-turn-assessor-r5-v4",
+        "first-meeting-turn-assessor-r5-v4",
     ),
     "FIRST_DATE_MUSICAL": (
         "run-first-date-live",
         CH2_DATASET_DIR,
         "first_date_select_and_confirm_pass_01",
         FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
-        R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        "first-date-turn-assessor-r5-v4",
+        "first-date-turn-assessor-r5-v4",
     ),
     "SOME_DATE_YAJANG": (
         "run-some-date-live",
         CH3_DATASET_DIR,
         "yajang_mutual_vulnerability_pass_01",
         SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
-        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION,
-        R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
+        "some-date-turn-assessor-r5-v4",
+        "some-date-turn-assessor-r5-v4",
     ),
 }
 
@@ -107,7 +98,7 @@ def _args(arm: str, vocabulary: str) -> argparse.Namespace:
 # ---------------------------------------------------------------------------------
 
 
-def test_candidate_arm_v3_swaps_assessor_prompt_to_r5_v2() -> None:
+def test_candidate_arm_v3_reports_current_repository_assessor_version() -> None:
     summary, context = _chapter_arm_summary(
         _args("candidate", "v3"),
         chapter_id="FIRST_DATE_MUSICAL",
@@ -116,11 +107,11 @@ def test_candidate_arm_v3_swaps_assessor_prompt_to_r5_v2() -> None:
         baseline_label="split-runtime-v2",
     )
     assert summary["assessorVocabulary"] == "v3"
-    assert summary["promptVersions"]["ASSESSOR"] == "first-date-turn-assessor-r5-v2"
+    assert summary["promptVersions"]["ASSESSOR"] == "first-date-turn-assessor-r5-v4"
     assert context is not None
 
 
-def test_candidate_arm_default_vocabulary_keeps_r5_v1() -> None:
+def test_candidate_arm_default_vocabulary_reports_current_repository_assessor_version() -> None:
     summary, _ = _chapter_arm_summary(
         _args("candidate", "v2"),
         chapter_id="FIRST_DATE_MUSICAL",
@@ -129,7 +120,7 @@ def test_candidate_arm_default_vocabulary_keeps_r5_v1() -> None:
         baseline_label="split-runtime-v2",
     )
     assert summary["assessorVocabulary"] == "v2"
-    assert summary["promptVersions"]["ASSESSOR"] == "first-date-turn-assessor-r5-v1"
+    assert summary["promptVersions"]["ASSESSOR"] == "first-date-turn-assessor-r5-v4"
 
 
 # ---------------------------------------------------------------------------------
@@ -138,8 +129,8 @@ def test_candidate_arm_default_vocabulary_keeps_r5_v1() -> None:
 
 
 @pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
-def test_candidate_arm_v3_uses_this_chapters_r5_v2_assessor_name(chapter_id: str) -> None:
-    _, _, _, _, _, r5_v2 = _CHAPTER_FIXTURES[chapter_id]
+def test_candidate_arm_v3_uses_this_chapters_current_assessor_name(chapter_id: str) -> None:
+    _, _, _, _, _, current_assessor = _CHAPTER_FIXTURES[chapter_id]
 
     summary, context = _chapter_arm_summary(
         _args("candidate", "v3"),
@@ -150,16 +141,16 @@ def test_candidate_arm_v3_uses_this_chapters_r5_v2_assessor_name(chapter_id: str
     )
 
     assert summary["assessorVocabulary"] == "v3"
-    assert summary["promptVersions"]["ASSESSOR"] == r5_v2
+    assert summary["promptVersions"]["ASSESSOR"] == current_assessor
     assert context is not None
     assert context.assessor_vocabulary == "v3"
 
 
 @pytest.mark.parametrize("chapter_id", sorted(_CHAPTER_FIXTURES))
-def test_candidate_arm_default_vocabulary_uses_this_chapters_r5_v1_assessor_name(
+def test_candidate_arm_default_vocabulary_uses_this_chapters_current_assessor_name(
     chapter_id: str,
 ) -> None:
-    _, _, _, _, r5_v1, _ = _CHAPTER_FIXTURES[chapter_id]
+    _, _, _, _, current_assessor, _ = _CHAPTER_FIXTURES[chapter_id]
 
     summary, context = _chapter_arm_summary(
         _args("candidate", "v2"),
@@ -170,7 +161,7 @@ def test_candidate_arm_default_vocabulary_uses_this_chapters_r5_v1_assessor_name
     )
 
     assert summary["assessorVocabulary"] == "v2"
-    assert summary["promptVersions"]["ASSESSOR"] == r5_v1
+    assert summary["promptVersions"]["ASSESSOR"] == current_assessor
     assert context is not None
     assert context.assessor_vocabulary == "v2"
 
@@ -248,7 +239,7 @@ def test_evaluation_arm_runtime_context_rejects_an_unknown_assessor_vocabulary()
 def test_live_command_dry_run_exposes_assessor_vocabulary_v3_for_the_candidate_arm(
     chapter_id: str, capsys
 ) -> None:
-    command, dataset, scenario_id, _, _, r5_v2 = _CHAPTER_FIXTURES[chapter_id]
+    command, dataset, scenario_id, _, _, current_assessor = _CHAPTER_FIXTURES[chapter_id]
 
     exit_code = main(
         [
@@ -268,7 +259,7 @@ def test_live_command_dry_run_exposes_assessor_vocabulary_v3_for_the_candidate_a
     assert exit_code == 0
     assert output["runStatus"] == "DRY_RUN"
     assert output["assessorVocabulary"] == "v3"
-    assert output["promptVersions"]["ASSESSOR"] == r5_v2
+    assert output["promptVersions"]["ASSESSOR"] == current_assessor
 
 
 def test_assessor_vocabulary_flag_rejects_an_unknown_choice(capsys) -> None:

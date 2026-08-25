@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
-    BeatDefinition,
     ChapterContract,
     GateTable,
     PhaseGate,
@@ -50,7 +49,6 @@ _RUNTIME_FIELDS = frozenset(
         "turnLimit",
         "initialState",
         "dialoguePolicyId",
-        "beats",
         "terminalAction",
         "gate",
         "completionEvents",
@@ -59,7 +57,6 @@ _RUNTIME_FIELDS = frozenset(
     }
 )
 _STATE_FIELDS = frozenset({"familiarity", "trust", "comfort", "attraction"})
-_BEAT_FIELDS = frozenset({"beatId", "triggerResponseNo", "selectionWindowLastTurn"})
 _TERMINAL_FIELDS = frozenset({"type", "routerStrategy", "routerVersion", "activityRevision"})
 _GATE_FIELDS = frozenset(
     {
@@ -147,7 +144,6 @@ class ChapterDefinition:
     turn_limit: int
     initial_state: RelationshipState
     dialogue_policy_id: str
-    beats: tuple[BeatDefinition, ...]
     terminal: TerminalDefinition
     gate: GateDefinition
     completion_events: tuple[str, ...]
@@ -179,7 +175,6 @@ class ChapterDefinition:
             turn_limit=self.turn_limit,
             starting_relationship_canon=starting_relationship_canon,
             dialogue_policy_id=self.dialogue_policy_id,
-            beats=self.beats,
             terminal_action=self.terminal.action_type,
             gate_table=GateTable(
                 terminal_blockers=self.gate.terminal_blockers,
@@ -219,7 +214,12 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
     runtime = _object(payload["runtime"], "runtime")
     _exact(display, _DISPLAY_FIELDS, "display")
     _exact(scene, _SCENE_FIELDS, "scene")
-    _exact(runtime, _RUNTIME_FIELDS, "runtime")
+    if "beats" in runtime:
+        # Migration compatibility only: fixed beats are accepted from older
+        # content files but are intentionally not parsed into the domain.
+        _exact(runtime, _RUNTIME_FIELDS | {"beats"}, "runtime")
+    else:
+        _exact(runtime, _RUNTIME_FIELDS, "runtime")
     state = _object(runtime["initialState"], "runtime.initialState")
     terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
     gate = _object(runtime["gate"], "runtime.gate")
@@ -272,10 +272,6 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         turn_limit=_positive_int(runtime["turnLimit"], "runtime.turnLimit"),
         initial_state=initial_state,
         dialogue_policy_id=_text(runtime["dialoguePolicyId"], "runtime.dialoguePolicyId"),
-        beats=tuple(
-            _beat(value, f"runtime.beats[{index}]")
-            for index, value in enumerate(_list(runtime["beats"], "runtime.beats"))
-        ),
         terminal=TerminalDefinition(
             action_type=_enum(TerminalActionType, terminal["type"], "runtime.terminalAction.type"),
             router_strategy=strategy,
@@ -324,20 +320,6 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             payload["splitPromptBundleRevision"], "splitPromptBundleRevision"
         ),
         source_digest=_text(digest, "digest"),
-    )
-
-
-def _beat(value: object, path: str) -> BeatDefinition:
-    payload = _object(value, path)
-    _exact(payload, _BEAT_FIELDS, path)
-    return BeatDefinition(
-        beat_id=_text(payload["beatId"], f"{path}.beatId"),
-        trigger_response_no=_positive_int(
-            payload["triggerResponseNo"], f"{path}.triggerResponseNo"
-        ),
-        selection_window_last_turn=_non_negative_int(
-            payload["selectionWindowLastTurn"], f"{path}.selectionWindowLastTurn"
-        ),
     )
 
 

@@ -11,10 +11,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     TerminalActionType,
 )
-from relationship_quest_chat.domain.chapter.template_assets import (
-    ActivityCandidate,
-    ChapterPromptAssets,
-)
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     CARRYOVER_POLICIES,
     NO_CARRYOVER_EVALUATION_POLICY,
@@ -22,7 +19,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
-    BeatDialogueGuard,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
     SplitOutputValidationError,
@@ -222,7 +218,6 @@ class ChapterModelPipeline:
         dialogue_validator: CharacterDialogueValidator | None = None,
         assessment_validator: TurnAssessmentValidator | None = None,
         final_dialogue_validator: FinalChapterDialogueValidator | None = None,
-        beat_dialogue_guard: BeatDialogueGuard | None = None,
         dialogue_prompt_verifier: DialogueManagedPromptVerifier | None = None,
         assessment_prompt_verifier: AssessmentManagedPromptVerifier | None = None,
         final_dialogue_prompt_verifier: FinalDialogueManagedPromptVerifier | None = None,
@@ -254,7 +249,6 @@ class ChapterModelPipeline:
         self._final_dialogue_validator = (
             final_dialogue_validator or FinalChapterDialogueValidator()
         )
-        self._beat_dialogue_guard = beat_dialogue_guard or BeatDialogueGuard()
         self._dialogue_prompt_verifier = dialogue_prompt_verifier
         self._assessment_prompt_verifier = assessment_prompt_verifier
         self._final_dialogue_prompt_verifier = final_dialogue_prompt_verifier
@@ -316,8 +310,6 @@ class ChapterModelPipeline:
         *,
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
-        beat_variant: str | None = None,
-        todays_activity: ActivityCandidate | None = None,
         on_sentence: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
         (
@@ -340,8 +332,6 @@ class ChapterModelPipeline:
             relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
-            beat_variant=beat_variant,
-            todays_activity=todays_activity,
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
         )
@@ -355,13 +345,7 @@ class ChapterModelPipeline:
             dialogue = self._dialogue_validator.validate(
                 payload,
                 required_speech_level=speech_level,
-                # A SHOW_BEGINS beat is an engine-pinned fixed event, not an ordinary
-                # free turn: the normal "no proactive future-date invitation" guard is
-                # tuned for spontaneous character-initiated proposals and false-positives
-                # on the beat's own "함께"/"공연" vocabulary (e.g. announcing the show
-                # that is about to start). BeatDialogueGuard below is the beat-specific
-                # check instead.
-                forbid_final_proposal=beat_variant is None,
+                forbid_final_proposal=True,
                 # Chapters that are themselves a date (ch2+) legitimately talk about
                 # watching today's show together; only future-dated invitations are
                 # proposals there (live fail_11 abort, 2026-08-06).
@@ -369,12 +353,6 @@ class ChapterModelPipeline:
                     self._contract.dialogue_policy_id != "first-meeting-v1"
                 ),
             )
-            if beat_variant is not None:
-                if todays_activity is None:
-                    raise ValueError("beat_variant requires todays_activity")
-                dialogue = self._beat_dialogue_guard.validate(
-                    dialogue, variant=beat_variant, todays_activity=todays_activity
-                )
             return dialogue
 
         def _stream_prefix_is_safe(dialogue: str) -> bool:
@@ -385,7 +363,7 @@ class ChapterModelPipeline:
                         "dialogue": dialogue,
                     },
                     required_speech_level=speech_level,
-                    forbid_final_proposal=beat_variant is None,
+                    forbid_final_proposal=True,
                     future_signal_required=(
                         self._contract.dialogue_policy_id != "first-meeting-v1"
                     ),

@@ -94,7 +94,7 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
 
     paths = sorted((REPO / "data" / "chapters").glob("*.json"))
-    assert len(paths) == 6
+    assert len(paths) == 9
     for path in paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
         parsed = parse_chapter_assets(payload["chapterAssetId"], payload, _UNUSED_DIGEST)
