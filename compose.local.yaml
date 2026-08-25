@@ -63,6 +63,28 @@ services:
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
+  # 로컬 Admin control plane. image/command/networks는 compose.yaml 정의를 그대로 쓰고,
+  # 여기선 4-role DSN·토큰·호스트 포트만 덮어쓴다. 아티팩트는 업로드 API 없이
+  # RQC_CONTENT_ARTIFACT_HOST_PATH 디렉터리로 파일 반입한다.
+  chat-admin-grant:
+    environment:
+      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
+      RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc
+      RQC_ADMIN_DATABASE_URL: postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc
+
+  chat-admin-api:
+    environment:
+      RQC_ENV: development
+      RQC_ADMIN_DATABASE_URL: postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc
+      RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc
+      RQC_ADMIN_AUTH_TOKEN: ${RQC_ADMIN_AUTH_TOKEN:-local-admin-token}
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
+      RQC_ADMIN_BOOTSTRAP_OWNER_ID: ${RQC_ADMIN_BOOTSTRAP_OWNER_ID:-local-owner}
+      RQC_DEPLOY_ENV: ${RQC_DEPLOY_ENV:-local}
+    ports:
+      - "${RQC_LOCAL_ADMIN_PORT:-8081}:8081"
+
 networks:
   platform-chat:
     name: ${RQC_PLATFORM_CHAT_NETWORK:-relationship-quest-chat-local}
