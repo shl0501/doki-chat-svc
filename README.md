@@ -166,7 +166,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 다섯 역할의
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 일곱 역할의
    digest 일치, disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고

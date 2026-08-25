@@ -182,6 +182,12 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
+def test_readme_requires_one_digest_across_all_seven_deployment_roles() -> None:
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "일곱 역할의" in readme
+    assert "다섯 역할의" not in readme
+
+
 def test_deploy_docs_refuse_production_beta_without_fresh_successful_pitr_evidence() -> None:
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
     assert "production beta" in deploy
