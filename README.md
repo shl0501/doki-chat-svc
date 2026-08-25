@@ -135,7 +135,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 |---|---|
 | 이미지 한 digest, 일곱 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001`…`0015`. 손 DDL 없음 |
-| 그다음 `publish && verify` | git `data/` → pointer. 한서윤 v7 · 왕다경 v8 · 문해원 v1 |
+| 그다음 `publish && verify` | git `data/` → pointer. 한서윤 v8(r6) · 왕다경 v9(r2) · 문해원 v1 |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
@@ -176,12 +176,11 @@ migrate + publish**가 같은 일을 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
    `ttsClientId`를 거절한다. TTS/media를 이 beta에서 시험하거나 완료로 판정하지 않으며,
    `audioRef`/`videoRef`를 playable production URL로 약속하지 않는다.
-4. **사람 리뷰·Golden** — 한서윤 Golden 이력은 있다. 왕다경 r2는 2026-08-25
-   반복 라이브(비완전 축 4개 × 3회, `outputs/wang-moon-repeat-live-20260825.md`)로
-   08-24 축 약화 소견이 좁혀졌고(이탈 저지·관심 완전 부정·존칭 누출 비재현),
-   잔여 약점 2개(표면 관심 선명도, 선제적 사적 도움)는 설계 트랙이다. 문해원은
-   정본 `MOON_*` 트리 friendly 3회 반복을 확보했으나(2 PASS / 1 결정론 FAIL —
-   게이트 정상 작동) 왕다경·문해원 Golden 저작은 아직 없다.
+4. **사람 리뷰·Golden** — 한서윤 구세대 Golden 이력은 있으나 2026-08-25 승격된
+   왕다경 r2(quest-v9)·한서윤 r6(quest-v8) 체인은 반복 라이브 게이트
+   (`outputs/bundle-live-cycle-20260825.md`)만 있고 Golden이 없다. 문해원도
+   friendly 3회 반복(2 PASS / 1 결정론 FAIL — 게이트 정상)만 있다. 세 캐릭터
+   현행 체인의 Golden 저작이 잔여 작업이다(왕다경 잔여 약점 2개는 설계 트랙).
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
