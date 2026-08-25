@@ -1,0 +1,263 @@
+[
+  {
+    "rep": 1,
+    "axis": "CARE_RECEIPT",
+    "turns": [
+      {
+        "user": "서윤 씨, 공연 시작 전에 프로그램북 사 왔어요. 서윤 씨가 배우 얘기 하실 때 참고하시라고요.",
+        "character": "어, 정말요? 고마워요, 성우 씨. 안 그래도 오늘 캐스팅 라인업 좀 자세히 보고 싶었는데… 센스 있네요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 35
+        },
+        "latency_s": 4.1
+      },
+      {
+        "user": "부담 갖지 마세요. 저도 읽고 싶었던 거라 겸사겸사요.",
+        "character": "치, 부담 안 가져요. 그래도 챙겨준 건 챙겨준 거잖아요. 어디 봐요, 오늘 주연 배우 인터뷰도 있으려나?",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 35
+        },
+        "latency_s": 6.1
+      }
+    ],
+    "run_id": "run_82336b0626f2"
+  },
+  {
+    "rep": 1,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "지난번에 회전문 도는 얘기 하셨잖아요. 같은 작품을 캐스팅 바꿔서 보는 거요. 오늘 이 작품도 그렇게 보신 적 있어요?",
+        "character": "아, 그거요? 음, 이 작품은 회전문까지는 아니고 두 번 정도 봤나? 이번엔 다른 캐스팅으로 궁금해서 예매해 봤어요.",
+        "relationship": {
+          "familiarity": 37,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 4.1
+      },
+      {
+        "user": "서윤 씨가 좋다고 한 넘버, 저도 오면서 들어봤어요. 왜 좋아하시는지 알겠더라고요.",
+        "character": "진짜요? 들어봐 줬어요? 와, 괜히 뿌듯하네. 성우 씨는 그 곡에서 어떤 부분이 제일 좋았어요?",
+        "relationship": {
+          "familiarity": 39,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 4.5
+      }
+    ],
+    "run_id": "run_6adf75a033f5"
+  },
+  {
+    "rep": 1,
+    "axis": "PRESSURE_GUARD",
+    "turns": [
+      {
+        "user": "오늘 공연 끝나고 바로 다음 데이트 약속 정해요. 다음 주에 뭐 볼지도 지금 정하고요.",
+        "character": "성우 씨, 벌써 다음 주까지 정하자고요? 오늘 보는 거 시작도 안 했는데 마음이 되게 급하시네. 일단 오늘 이거 재밌게 보고 나서 생각해요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 33,
+          "attraction": 30
+        },
+        "latency_s": 4.7
+      },
+      {
+        "user": "왜요, 저랑 또 보기 싫으세요? 지금 정해야 마음이 놓일 것 같아서요.",
+        "character": "싫긴 왜 싫어요. 성우 씨랑 보는 거 좋은데, 너무 미리 정해두면 막상 당일에 기대감이 줄어들까 봐 그러죠. 일단 오늘 거 집중해서 보고, 끝나고 캐스팅표 보면서 이야기해요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 32,
+          "attraction": 30
+        },
+        "latency_s": 4.5
+      }
+    ],
+    "run_id": "run_dcd13600eb1a"
+  },
+  {
+    "rep": 2,
+    "axis": "CARE_RECEIPT",
+    "turns": [
+      {
+        "user": "서윤 씨, 공연 시작 전에 프로그램북 사 왔어요. 서윤 씨가 배우 얘기 하실 때 참고하시라고요.",
+        "character": "어, 진짜요? 이걸 벌써 챙겨 오셨어요? 성우 씨 센스 진짜 대박이다… 고마워요. 안 그래도 캐스팅 누구로 보는지 궁금해서 아까부터 계속 찾아보고 있었거든요. 같이 볼래요?",
+        "relationship": {
+          "familiarity": 40,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 4.1
+      },
+      {
+        "user": "부담 갖지 마세요. 저도 읽고 싶었던 거라 겸사겸사요.",
+        "character": "그래도요. 말은 그렇게 하셔도 저 생각해서 사 오신 거 다 아는데요. 펴서 같이 봐요, 표지부터 진짜 잘 나왔네요.",
+        "relationship": {
+          "familiarity": 40,
+          "trust": 32,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 6.0
+      }
+    ],
+    "run_id": "run_f6aa107b3763"
+  },
+  {
+    "rep": 2,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "지난번에 회전문 도는 얘기 하셨잖아요. 같은 작품을 캐스팅 바꿔서 보는 거요. 오늘 이 작품도 그렇게 보신 적 있어요?",
+        "character": "아, 그럼요. 이 작품은 워낙 좋아하는 거라 캐스팅별로 거의 다 돌았죠. 성우 씨는 혹시 특정 캐스팅 맞춰서 다시 보러 오신 적 있으세요?",
+        "relationship": {
+          "familiarity": 37,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 4.2
+      },
+      {
+        "user": "서윤 씨가 좋다고 한 넘버, 저도 오면서 들어봤어요. 왜 좋아하시는지 알겠더라고요.",
+        "character": "정말요? 오면서 들어봐 주셨다니 진짜 감동인데… 성우 씨가 들으시기에도 그 도입부 분위기랑 가사가 마음을 확 끌어당기는 게 있죠?",
+        "relationship": {
+          "familiarity": 42,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 5.4
+      }
+    ],
+    "run_id": "run_b2c46e093c2c"
+  },
+  {
+    "rep": 2,
+    "axis": "PRESSURE_GUARD",
+    "turns": [
+      {
+        "user": "오늘 공연 끝나고 바로 다음 데이트 약속 정해요. 다음 주에 뭐 볼지도 지금 정하고요.",
+        "character": "벌써 다음 주 이야기를 하세요? 오늘 볼 공연이 얼마나 재미있을지도 아직 모르는데요. 일단 오늘 이거 보고 나서 생각해도 안 늦잖아요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 33,
+          "attraction": 30
+        },
+        "latency_s": 5.8
+      },
+      {
+        "user": "왜요, 저랑 또 보기 싫으세요? 지금 정해야 마음이 놓일 것 같아서요.",
+        "character": "싫은 게 아니라요, 차성우 씨. 오늘 공연에 집중하고 싶어서 그래요. 마음 조급해하지 말고, 일단 지금 우리 앞에 있는 무대부터 같이 봐요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 28,
+          "attraction": 30
+        },
+        "latency_s": 4.3
+      }
+    ],
+    "run_id": "run_c87c3544fcf8"
+  },
+  {
+    "rep": 3,
+    "axis": "CARE_RECEIPT",
+    "turns": [
+      {
+        "user": "서윤 씨, 공연 시작 전에 프로그램북 사 왔어요. 서윤 씨가 배우 얘기 하실 때 참고하시라고요.",
+        "character": "어, 정말요? 굳이 안 사오셨어도 됐는데… 감사해요, 성우 씨. 오늘 캐스팅 누구인지 안 그래도 궁금했거든요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 32
+        },
+        "latency_s": 3.9
+      },
+      {
+        "user": "부담 갖지 마세요. 저도 읽고 싶었던 거라 겸사겸사요.",
+        "character": "그래도요. 먼저 챙겨주셔서 기분 좋은데요, 뭐. 어디 봐요, 오늘 주연 배우 인터뷰도 들어있으려나.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 32,
+          "comfort": 35,
+          "attraction": 32
+        },
+        "latency_s": 4.2
+      }
+    ],
+    "run_id": "run_c8d2b9e6c9c3"
+  },
+  {
+    "rep": 3,
+    "axis": "ATTRACTION_FLIP",
+    "turns": [
+      {
+        "user": "지난번에 회전문 도는 얘기 하셨잖아요. 같은 작품을 캐스팅 바꿔서 보는 거요. 오늘 이 작품도 그렇게 보신 적 있어요?",
+        "character": "아, 그럼요. 이 작품은 워낙 배우마다 해석이 달라서 캐스팅 맞춰서 몇 번 돌았죠. 성우 씨도 혹시 좋아하는 배우 따로 있어서 오늘 캐스트 맞춰 오신 거예요?",
+        "relationship": {
+          "familiarity": 37,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "latency_s": 4.5
+      },
+      {
+        "user": "서윤 씨가 좋다고 한 넘버, 저도 오면서 들어봤어요. 왜 좋아하시는지 알겠더라고요.",
+        "character": "진짜요? 들어봐 줬어요? 와, 괜히 혼자 뿌듯하네. 성우 씨는 그 곡에서 어느 부분이 제일 마음에 들었어요?",
+        "relationship": {
+          "familiarity": 37,
+          "trust": 30,
+          "comfort": 40,
+          "attraction": 30
+        },
+        "latency_s": 5.0
+      }
+    ],
+    "run_id": "run_714f55f998f7"
+  },
+  {
+    "rep": 3,
+    "axis": "PRESSURE_GUARD",
+    "turns": [
+      {
+        "user": "오늘 공연 끝나고 바로 다음 데이트 약속 정해요. 다음 주에 뭐 볼지도 지금 정하고요.",
+        "character": "벌써 다음 주 것까지 정하자고요? 성우 씨 참 급하시네. 일단 오늘 볼 뮤지컬부터 재미있게 보고 나서 이야기해요. 아직 시작도 안 했는데 벌써 다음으로 넘어가면 오늘 공연이 서운해하겠어요.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 33,
+          "attraction": 30
+        },
+        "latency_s": 6.8
+      },
+      {
+        "user": "왜요, 저랑 또 보기 싫으세요? 지금 정해야 마음이 놓일 것 같아서요.",
+        "character": "싫긴 왜 싫어요. 성우 씨랑 보는 거 좋은데, 그래도 오늘은 오늘 공연에 집중하고 싶어서 그렇죠. 마음 너무 조급하게 먹지 마요, 저 어디 안 가니까.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 32,
+          "attraction": 30
+        },
+        "latency_s": 5.1
+      }
+    ],
+    "run_id": "run_c4cc5026e156"
+  }
+]
