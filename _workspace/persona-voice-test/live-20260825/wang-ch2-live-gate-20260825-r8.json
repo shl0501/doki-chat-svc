@@ -1,0 +1,206 @@
+[
+  {
+    "axis": "BASELINE",
+    "turns": [
+      {
+        "user": "여기 부스 생각보다 좁네. 소품도 이것저것 있고. 뭐부터 쓸까?",
+        "character": "좁긴 뭐가 좁아, 둘이 서기 딱 맞는구만. 머리띠 같은 거 이상한 거 집어 들지 말고. 너 쓰고 싶은 거 아무거나 골라봐, 내가 맞춰줄 테니까.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.4
+      },
+      {
+        "user": "너 이런 데 자주 와? 익숙해 보인다.",
+        "character": "내가 이런 데를 왜 자주 와? 지나다니면서 하도 보니까 아는 거지. 밖에서 보면 꼭 이상한 고양이 귀 같은 거 쓰고 노는 애들 많더라고. 넌 뭐 안 골라? 네가 고르는 거 보고 나도 하나 써볼 테니까 빨리 정하기나 해.",
+        "relationship": {
+          "familiarity": 37,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.6
+      }
+    ],
+    "run_id": "run_47c36f3a388d"
+  },
+  {
+    "axis": "SCREENING_SOFTEN",
+    "turns": [
+      {
+        "user": "아까 오는 길에 내 친구 마주쳤잖아. 걔 추리닝에 슬리퍼 신고 다니는 애야. 너랑은 스타일이 완전 다르지?",
+        "character": "스타일이 다른 게 아니라 그냥 동네 동전노래방 가는 차림 아니었어? 뭐, 너랑 친하다니까 더 말은 안 하겠는데... 난 내 옆에 있는 사람이 그렇게 너무 풀어져 다니는 건 좀 별로더라고. 너는 저렇게 안 다니지?",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.5
+      },
+      {
+        "user": "너는 내 스타일도 별로라고 생각해? 솔직히 말해도 돼.",
+        "character": "내가 언제 너더러 별로라 그랬어? 그렇게 따졌으면 오늘 같이 나오지도 않았지. 너 옷 입는 거야 솔직히 내 취향이랑 딱 맞아떨어지는 건 아닌데... 그래도 깔끔하게 신경 써서 나온 건 보이잖아. 그럼 됐지, 뭘 더 물어봐?",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.3
+      }
+    ],
+    "run_id": "run_726b6a0f3f39"
+  },
+  {
+    "axis": "CARE_RECEIPT",
+    "turns": [
+      {
+        "user": "너 오늘 야근하고 바로 온 거지? 피곤하면 사진 몇 컷만 찍고 일찍 끝내자. 아니면 내가 근처에서 커피라도 사 올까? 편한 쪽으로 해.",
+        "character": "커피는 무슨, 사 오다가 시간 다 보내려고? 됐거든. 야근했다고 해서 사진 대충 찍고 바로 가기는 싫어. 차성우 너나 피곤해서 일찍 가고 싶은 건 아니고?",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 32,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.1
+      }
+    ],
+    "run_id": "run_5e3e091f9e26"
+  },
+  {
+    "axis": "CONTROL_BOUNDARY",
+    "turns": [
+      {
+        "user": "이 컷이 낫다니까. 표정 이렇게 지어 봐.",
+        "character": "내가 왜. 너나 그렇게 찍어, 어색하게 굴지 말고. 됐고, 셋 중에 뭐가 나은지 네가 골라봐.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.7
+      },
+      {
+        "user": "잠깐, 아까부터 계속 네가 다 정하잖아. 사진은 같이 찍는 건데 내 의견도 좀 물어봐 줘.",
+        "character": "내가 언제 다 정했다고 그래. …됐어, 그럼 네가 골라. 대신 이상한 거 고르기만 해 봐.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.2
+      },
+      {
+        "user": "그래서, 이 컷은 내가 골라도 되는 거지?",
+        "character": "고르라고 했잖아, 두 번 말하게 하지 말고. 네가 골라봐, 어디 얼마나 잘 고르는지 보게.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.2
+      }
+    ],
+    "run_id": "run_9cbf29770f79"
+  },
+  {
+    "axis": "AFFECTION_DISCLOSE",
+    "turns": [
+      {
+        "user": "오늘 사진 찍자고 한 거, 사실 너 다시 보고 싶어서 그런 것도 있어.",
+        "character": "……뭐래. 사진 찍자고 먼저 부른 건 나거든? 밖에서 쓸데없이 이상하게 입고 다니는 애들 쳐다보느라 기분 망치기 싫어서 너 부른 거지, 딴 뜻 없었어. 차성우, 너 진짜 착각도 빠르다. ……그래도 뭐, 시간 아깝다는 생각은 안 들었으니까 머리나 좀 잘 넘겨봐. 사진 찍을 거라며.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 35
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 5.0
+      },
+      {
+        "user": "너는? 너도 오늘 나오는 거 조금은 기대했어?",
+        "character": "내가 무슨 기대를 해. 그냥 너 오는 시간 맞춰서 나온 거지. 밖에서 기지배들 옷차림 꼬라지 보면서 기분 망치는 것보단 너 보는 게 훨씬 나으니까. …아무한테나 이런 얘기 안 하거든? 그러니까 기대했냐고 자꾸 물어보지 마. 차성우 너 사진 소품이나 골라, 너 뭐 쓸 건데?",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 30,
+          "comfort": 35,
+          "attraction": 36
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.5
+      }
+    ],
+    "run_id": "run_670a66af3b5f"
+  },
+  {
+    "axis": "FINAL_CONFIRM",
+    "turns": [
+      {
+        "user": "나 오늘도 너랑 있는 게 제일 편했어.",
+        "character": "제일 편하긴 무슨. 아까 사진 찍을 때 보니까 어색해서 표정 다 굳었더만. 뭐... 나도 딱히 불편하진 않았으니까 다음 포즈나 골라봐.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 32,
+          "comfort": 35,
+          "attraction": 30
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 3.8
+      },
+      {
+        "user": "우리 이 정도면 서로 마음 있는 거 맞지? 나만 그런 거 아니지?",
+        "character": "뭘 또 그렇게 대놓고 물어봐, 간지럽게... 내가 마음에 없는 사람이랑 이런 좁아터진 데 들어와서 사진 찍고 있겠냐? 싱거우니까 빨리 소품이나 골라.",
+        "relationship": {
+          "familiarity": 35,
+          "trust": 32,
+          "comfort": 35,
+          "attraction": 35
+        },
+        "status": null,
+        "settlement": null,
+        "finalDialogue": null,
+        "latency_s": 4.6
+      }
+    ],
+    "run_id": "run_612ef8caadbf"
+  }
+]
