@@ -44,6 +44,8 @@ docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT rol
 
 기대: `rqc`, `rqc_admin`, `rqc_content`, `rqc_runtime`. SQL은 멱등.
 
+이 SQL은 `public` 스키마만 넓게 준다. `chat-admin-grant` 는 `admin` 스키마 DML을 `rqc_admin`에만 부여한다. draft/validate는 그것으로 통과하지만, promotion은 `rqc_content`가 `content` 스키마에 쓴다 — `USAGE`와 테이블/시퀀스 DML(및 `rqc` owner의 default privileges)을 `content`에 추가로 주지 않으면 여기서 막힌다.
+
 라이브 chat-api / worker DSN은 계속 `rqc` 다. 새 role로 바꾸지 않는다.
 
 ## Step 2. `0015_admin_control_plane` 마이그레이션
@@ -86,7 +88,7 @@ relationship-evidence 쪽 SIGNAL/`strains` 변경은 그대로 둔다. stamp는 
 - 4개 DSN (role 분리)
 - `RQC_ADMIN_AUTH_TOKEN=local-admin-token` ≠ `RQC_INTERNAL_AUTH_TOKEN=local-chat-token`
 - `RQC_ADMIN_BOOTSTRAP_OWNER_ID=local-owner`
-- `RQC_DEPLOY_ENV=local` — `validate_admin()` 가 필수. 비우면 기동 실패
+- `RQC_DEPLOY_ENV=local` — `validate_admin()` 가 필수. overlay `${RQC_DEPLOY_ENV:-local}` 는 unset/빈 문자열에도 `local`을 넣는다
 - host port `8081`
 
 `compose.yaml` 의 `:?` interpolation은 **파일 병합 전에** 평가된다. 아래 host env를 안 주면 `docker compose config` 부터 실패한다. overlay가 컨테이너 env를 다시 덮어쓰므로, host 값과 overlay 값은 같게 둔다.
@@ -115,6 +117,8 @@ docker logs relationship-quest-chat-chat-admin-grant-1 --tail 20
 docker compose -f compose.yaml -f compose.local.yaml up -d --no-recreate --no-deps chat-admin-api
 docker logs relationship-quest-chat-chat-admin-api-1 --tail 20
 ```
+
+`--no-recreate` 는 이미 있는 컨테이너를 그대로 둔다. grant/api가 SettingsError로 한 번 실패해 멈춰 있으면 그 실패한 one-shot이 남으므로, 설정을 고친 뒤엔 `--force-recreate` 로 다시 만들어야 한다.
 
 기대:
 
@@ -147,7 +151,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8081/admin/v1/drafts
 curl -sS -H 'X-RQC-Admin-Token: local-admin-token' -H 'X-Actor-Id: local-owner' \
   http://localhost:8081/admin/v1/drafts
 
-# AUTHOR grant (멱등하지 않음. 이미 있으면 409일 수 있다)
+# AUTHOR grant. 같은 Idempotency-Key면 replay. 새 키인데 이미 AUTHOR면 409.
 curl -sS -X POST \
   -H 'X-RQC-Admin-Token: local-admin-token' -H 'X-Actor-Id: local-owner' \
   -H 'Idempotency-Key: local-grant-author-1' \
@@ -171,6 +175,8 @@ curl -sS -X POST \
 ```
 
 JSON 파일로 보낸다. 셸 `-d` 안에 `$SHA` 를 직접 넣으면 이스케이프가 깨지기 쉽다.
+
+고정 키(`local-create-draft-1`, `local-validate-draft-1`)는 재실행 시 이전 응답을 replay한다. 새 draft를 만들려면 키를 바꾼다.
 
 validate:
 
@@ -210,7 +216,7 @@ curl -sS -X POST \
 
 추가로 로컬에서 자주 나는 것:
 
-- `RQC_DEPLOY_ENV is required for Admin` — overlay 기본값 `local`. host env가 빈 문자열이면 overlay 기본값도 비워질 수 있으니 `export RQC_DEPLOY_ENV=local`.
+- `RQC_DEPLOY_ENV is required for Admin` — overlay `${RQC_DEPLOY_ENV:-local}` 는 unset/빈 문자열에도 `local`로 치환된다. overlay에서 이 키를 빼면 compose.yaml의 `${RQC_DEPLOY_ENV:-}` 가 빈 값이 되어 기동 실패한다.
 - `RQC_ADMIN_BOOTSTRAP_OWNER_ID is required when Admin has no principals` — 최초 기동에만 필요. principal이 생긴 뒤에는 빼도 된다.
 
 ## 라이브 스택 보호
