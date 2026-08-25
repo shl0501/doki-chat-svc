@@ -253,7 +253,7 @@ def test_run_split_chapter_live_defaults_r5_persona_to_candidate_arm(
 
     assert exit_code == 0
     assert output["experimentArm"] == "candidate"
-    assert output["relationshipProfileRevision"] == "han-seoyun-first-meeting-r1"
+    assert output["relationshipProfileRevision"] == "han-seoyun-first-meeting-r2"
     assert output["promptLabel"] == "persona-r5-evaluation-candidate"
     assert not output_dir.exists()
 

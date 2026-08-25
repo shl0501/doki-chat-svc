@@ -155,10 +155,17 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
 
     # repair·ghostwriter는 파이프라인이 실제로 보내는 요청을 stub으로 캡처한다 —
     # 프롬프트 조립이 application에 있든 컴파일러에 있든 같은 방식으로 잡힌다.
+    # repair 성공 응답은 프로필 speechLevel 검증을 통과해야 하므로 레벨에 맞춰 고른다.
+    # 해시는 요청(프롬프트) 기준이라 이 응답 문구는 fixture 의미에 들어가지 않는다.
+    repair_reply = (
+        "어, 나도 반가워."
+        if profile.speech_level.value == "CASUAL_KOREAN"
+        else "반가워요, 잘 부탁드려요."
+    )
     dialogue_client = StubStructuredAuthorClient(
         [
             {"schemaVersion": "character-dialogue-v1"},  # dialogue 누락 → 1회 repair
-            {"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요, 잘 부탁드려요."},
+            {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
             {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
         ]
     )

@@ -201,9 +201,9 @@ def test_create_passes_quest_revisions_to_the_factory() -> None:
     seed_chapter_unlock(store, "wang-dagyeong", "WANG_SOME_DATE_POJANG")
     store.create(character_id="wang-dagyeong", chapter_id="WANG_SOME_DATE_POJANG")
 
-    assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r1"
+    assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r2"
     assert factory.make_calls[0]["profile_revision"] == (
-        "wang-dagyeong-some-date-pojang-r1"
+        "wang-dagyeong-some-date-pojang-r2"
     )
     assert factory.make_calls[0]["chapter_id"] == "WANG_SOME_DATE_POJANG"
     assert factory.make_calls[0]["assets"].chapter_id == "WANG_SOME_DATE_POJANG"
@@ -319,8 +319,8 @@ def test_factory_resolves_personas_lazily_by_revision() -> None:
     )
     assert recorder.calls == []
 
-    assert factory.persona_for("han-seoyun-musical-r5").revision == "han-seoyun-musical-r5"
-    assert factory.persona_for("wang-dagyeong-r1").revision == "wang-dagyeong-r1"
+    assert factory.persona_for("han-seoyun-musical-r6").revision == "han-seoyun-musical-r6"
+    assert factory.persona_for("wang-dagyeong-r2").revision == "wang-dagyeong-r2"
     with pytest.raises(UnknownContentRevision):
         factory.persona_for("no-such-persona-r9")
 
@@ -341,10 +341,10 @@ def test_factory_sees_a_persona_published_after_construction() -> None:
     )
 
     real_source = dict_source_from_data()
-    payload, digest = real_source.raw("persona", "han-seoyun-musical-r5")
-    empty.publish("persona", "han-seoyun-musical-r5", payload, digest)
+    payload, digest = real_source.raw("persona", "han-seoyun-musical-r6")
+    empty.publish("persona", "han-seoyun-musical-r6", payload, digest)
 
-    assert factory.persona_for("han-seoyun-musical-r5").revision == "han-seoyun-musical-r5"
+    assert factory.persona_for("han-seoyun-musical-r6").revision == "han-seoyun-musical-r6"
 
 
 def _quest_v2_source(source: DictContentSource) -> DictContentSource:
@@ -352,7 +352,7 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
     pointer를 옮긴다 — publish 한 번을 그대로 재현한 단일 변수다."""
 
     profile, profile_digest = source.raw(
-        "relationship_profile", "han-seoyun-first-meeting-r1"
+        "relationship_profile", "han-seoyun-first-meeting-r2"
     )
     fixture_profile = {**profile, "revision": "fixture-han-seoyun-first-meeting-r2"}
     quest, quest_digest = source.raw("quest", "han-seoyun-quest-v6")
@@ -400,7 +400,7 @@ def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
     )
 
     assert [call["profile_revision"] for call in factory.make_calls] == [
-        "han-seoyun-first-meeting-r1",
+        "han-seoyun-first-meeting-r2",
         "fixture-han-seoyun-first-meeting-r2",
     ]
 
@@ -418,7 +418,7 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     store._pipelines.clear()
     store.get(run["runId"])
 
-    assert factory.make_calls[-1]["profile_revision"] == "han-seoyun-first-meeting-r1"
+    assert factory.make_calls[-1]["profile_revision"] == "han-seoyun-first-meeting-r2"
 
 
 _DIALOGUE_PAYLOAD = {

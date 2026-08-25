@@ -64,9 +64,9 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
 )
 
 OLD_RUN_PINS = {
-    "quest": "han-seoyun-quest-v7",
-    "persona": "han-seoyun-musical-r5",
-    "relationship_profile": "han-seoyun-first-meeting-r1",
+    "quest": "han-seoyun-quest-v8",
+    "persona": "han-seoyun-musical-r6",
+    "relationship_profile": "han-seoyun-first-meeting-r2",
     "chapter_definition": "first-meeting-cafe-han-musical-v6",
     "chapter_asset": "first-meeting-cafe-context-v2",
     "scene_activity": "musical-v1",

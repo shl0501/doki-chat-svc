@@ -59,11 +59,11 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
     assert quest.tagline == "뮤지컬을 좋아하는 북 디자이너"
     assert quest.display_order == 1
     # characterId('han-seoyun')와 personaId('han-seoyun-musical')는 별개 네임스페이스다.
-    assert quest.persona_revision == "han-seoyun-musical-r5"
+    assert quest.persona_revision == "han-seoyun-musical-r6"
     assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
-        ("FIRST_MEETING_CAFE", "han-seoyun-first-meeting-r1"),
-        ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r1"),
-        ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
+        ("FIRST_MEETING_CAFE", "han-seoyun-first-meeting-r2"),
+        ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r2"),
+        ("SOME_DATE_YAJANG", "han-seoyun-some-date-r2"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
         binding["chapterRevision"] for binding in payload["chapters"]
@@ -78,13 +78,13 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
-    assert quest.tagline == "겁 없고 직설적인 객실 방역원"
+    assert quest.tagline == "겁 없고 직설적인 감사팀 회계사"
     assert quest.display_order == 2
-    assert quest.persona_revision == "wang-dagyeong-r1"
+    assert quest.persona_revision == "wang-dagyeong-r2"
     assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
-        ("WANG_FIRST_MEETING_NIGHT_STORE", "wang-dagyeong-first-meeting-night-store-r1"),
-        ("WANG_FIRST_DATE_PHOTO_BOOTH", "wang-dagyeong-first-date-photo-booth-r1"),
-        ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r1"),
+        ("WANG_FIRST_MEETING_NIGHT_STORE", "wang-dagyeong-first-meeting-night-store-r2"),
+        ("WANG_FIRST_DATE_PHOTO_BOOTH", "wang-dagyeong-first-date-photo-booth-r2"),
+        ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r2"),
     ]
     assert [b.chapter_revision for b in quest.chapters] == [
         binding["chapterRevision"] for binding in payload["chapters"]

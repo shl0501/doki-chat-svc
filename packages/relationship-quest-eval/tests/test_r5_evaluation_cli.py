@@ -1016,7 +1016,7 @@ def test_chapter_live_candidate_arm_pins_r5_persona_and_pins_memory_off(
 
     assert exit_code == 0
     assert output["experimentArm"] == "candidate"
-    assert output["personaRevision"] == "han-seoyun-musical-r5"
+    assert output["personaRevision"] == "han-seoyun-musical-r6"
     assert output["transcriptPolicyVersion"] == "no-carryover-evaluation-v1"
     assert output["priorChapterTranscriptCount"] == 0
     assert output["promptVersions"] == r5_prompt_versions

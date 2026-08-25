@@ -168,7 +168,7 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
     factory = _factory()
     quest = quest_for_character(source, "wang-dagyeong")
 
-    assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r1"
+    assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r2"
     for binding in quest.chapters:
         content = resolve_quest_chapter(source, quest, binding.chapter_id)
         pipeline = factory.make(
@@ -231,12 +231,12 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
     )
     prompt_text = "\n".join(message.content for message in compiled.messages)
 
-    assert compiled.persona_revision == "wang-dagyeong-r1"
+    assert compiled.persona_revision == "wang-dagyeong-r2"
     assert compiled.relationship_profile_revision == (
-        "wang-dagyeong-first-meeting-night-store-r1"
+        "wang-dagyeong-first-meeting-night-store-r2"
     )
     assert "왕다경" in prompt_text
-    assert "wang-dagyeong-r1" in prompt_text
+    assert "wang-dagyeong-r2" in prompt_text
     assert "한서윤" not in prompt_text
     assert "han-seoyun" not in prompt_text
 

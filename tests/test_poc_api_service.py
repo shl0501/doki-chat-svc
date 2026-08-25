@@ -113,7 +113,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     factory = ScriptedPipelineFactory(
         pipeline,
         persona="HAN_PERSONA",
-        personas_by_revision={"wang-dagyeong-r1": "WANG_PERSONA"},
+        personas_by_revision={"wang-dagyeong-r2": "WANG_PERSONA"},
     )
     store = RunStore(pipeline_factory=factory)
     han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
@@ -132,8 +132,8 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
         "FIRST_MEETING_CAFE",
         "WANG_FIRST_MEETING_NIGHT_STORE",
     ]
-    assert factory.make_calls[0]["persona_revision"] == "han-seoyun-musical-r5"
-    assert factory.make_calls[1]["persona_revision"] == "wang-dagyeong-r1"
+    assert factory.make_calls[0]["persona_revision"] == "han-seoyun-musical-r6"
+    assert factory.make_calls[1]["persona_revision"] == "wang-dagyeong-r2"
 
 
 def test_create_rejects_unknown_character_before_pipeline_selection() -> None:

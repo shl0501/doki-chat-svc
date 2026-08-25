@@ -1057,9 +1057,9 @@ _CHAPTER_MODEL_CONFIG_VERSIONS = {
     "SOME_DATE_YAJANG": _SHARED_MODEL_CONFIG_VERSIONS,
 }
 _R5_CHAPTER_PROFILE_REVISIONS = {
-    "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
-    "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r1",
-    "SOME_DATE_YAJANG": "han-seoyun-some-date-r1",
+    "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r2",
+    "FIRST_DATE_MUSICAL": "han-seoyun-first-date-r2",
+    "SOME_DATE_YAJANG": "han-seoyun-some-date-r2",
 }
 _R5_CHAPTER_PROMPT_VERSIONS = {
     "FIRST_MEETING_CAFE": {
@@ -1345,7 +1345,7 @@ def _r5_chapter_arm_context(
     """
 
     persona = LocalPersonaRegistry(project_root / "data" / "personas").resolve(
-        "han-seoyun-musical-r5"
+        "han-seoyun-musical-r6"
     )
     profile = LocalRelationshipProfileRegistry(
         project_root / "data" / "relationship_profiles"
