@@ -18,6 +18,8 @@ dependencies = [
 [project.scripts]
 relationship-quest-chat-api = "relationship_quest_chat.adapters.http.__main__:main"
 relationship-quest-poc-api = "relationship_quest_chat.adapters.http.__main__:main"
+relationship-quest-admin-api = "relationship_quest_chat.adapters.http.admin_main:main"
+relationship-quest-admin-grant = "relationship_quest_chat.admin.admin_grant:main"
 relationship-quest-assessment-worker = "relationship_quest_chat.assessment_worker.__main__:main"
 relationship-quest-generation-worker = "relationship_quest_chat.chat_generation_worker.__main__:main"
 relationship-quest-content = "relationship_quest_chat.content_cli.__main__:main"
@@ -54,6 +56,7 @@ markers = ["pg: requires a live PostgreSQL (RQC_DATABASE_URL)"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["docs/character-authoring/moon-haewon-integration-validation/scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

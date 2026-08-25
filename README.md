@@ -21,7 +21,7 @@ final writer는 엔진이 고정한 act를 문장으로만 쓴다. 15턴이 차�
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 다섯 역할, migrate → publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 일곱 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -31,12 +31,14 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 역할 다섯. 운영에서는 같은 digest를 쓴다.
+이미지 하나, 역할 일곱. 운영에서는 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0014_assessment_lease_fencing` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0015_admin_control_plane` |
+| Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
+| private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
@@ -121,6 +123,7 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
 bounded internal operations snapshot, restore smoke, canary/load 도구와 alert response runbook은
 저장소에 구현됐다. 그러나 repository test는 managed PITR, production gateway policy,
 실제 canary/provider와 immutable image를 대신 증명하지 않는다.
+빈 Postgres의 repository-owned 기동 순서는 migrate → Admin grant + publish → `/ready`다.
 
 한 줄: repository-owned Track A 계약은 검증할 수 있는 상태지만 external/operator evidence가
 모이기 전에는 deployable이 아니다. TTS/media는 이 text/API beta에서 명시적으로 제외되며,
@@ -130,9 +133,10 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 다섯 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0014`. 손 DDL 없음 |
+| 이미지 한 digest, 일곱 역할 | compose에 고정. `data/` 포함 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0015`. 손 DDL 없음 |
 | 그다음 `publish && verify` | git `data/` → pointer. 왕다경 v3 포함 |
+| migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
@@ -162,7 +166,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 다섯 역할의
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 일곱 역할의
    digest 일치, disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -190,12 +194,12 @@ migrate + publish**가 같은 일을 한다.
 
 | 질문 | 답 |
 |---|---|
-| 빈 DB에 스키마+콘텐츠를 올릴 수 있나 | 예. migrate → publish |
+| 빈 DB에 스키마+콘텐츠를 올릴 수 있나 | 예. migrate → grant + publish |
 | 플랫폼이 붙여 내부 시험하나 | 예. 계약 md가 정본 |
 | 사용자에게 열까 | 아니오 |
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
-canary 한 줄: 같은 digest로 migrate → publish → `/ready` → 왕다경
+canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 왕다경
 `GET /v1/characters/wang-dagyeong` → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media와 왕다경 소개/우연 전제는 기대하지 말 것.
 
@@ -263,7 +267,14 @@ marker `pg`이고 URL이 없으면 skip한다.
 ### DB처럼 (로컬 Postgres)
 
 ```bash
-docker compose -f compose.yaml -f compose.local.yaml up -d postgres
+env \
+  RQC_INTERNAL_AUTH_TOKEN=local-compose-render-only \
+  RQC_CONTENT_ARTIFACT_HOST_PATH="${TMPDIR:-/tmp}" \
+  RQC_DATABASE_URL=postgresql+psycopg://runtime:runtime-local-only@postgres:5432/rqc \
+  RQC_MIGRATION_DATABASE_URL=postgresql+psycopg://migration:migration-local-only@postgres:5432/rqc \
+  RQC_CONTENT_DATABASE_URL=postgresql+psycopg://content:content-local-only@postgres:5432/rqc \
+  RQC_ADMIN_DATABASE_URL=postgresql+psycopg://admin:admin-local-only@postgres:5432/rqc \
+  docker compose -f compose.yaml -f compose.local.yaml up -d postgres
 export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run alembic upgrade head
 uv run relationship-quest-content publish --data-dir data
@@ -289,13 +300,19 @@ URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 
 **이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
 
 ```bash
+export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
+export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
+export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/rqc}"
+export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/rqc}"
+export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
+export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
 docker compose -f compose.yaml -f compose.local.yaml up -d \
   chat-api chat-worker chat-generation-worker
 ./scripts/chat_compose_smoke.sh
 ```
 
-운영 compose는 `migrate` → `publish && verify` → API/워커 순이다. 이미지에 `data/`가
+운영 compose는 `migrate` → `Admin grant`/`publish && verify` → API/워커 순이다. 이미지에 `data/`가
 들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
 
 ### 로컬 DB 리셋 (파괴적)
@@ -313,9 +330,9 @@ docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker 
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 
-canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 여섯 변수, 명시적 확인,
+canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 일곱 변수, 명시적 확인,
 API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. production에서는
-리셋이 **자동으로 거부**되고 평소의 migrate → publish → `/ready` 추가 배포만 한다.
+리셋이 **자동으로 거부**되고 평소의 migrate → grant + publish → `/ready` 추가 배포만 한다.
 자세한 것은 [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md).
 
 ## 콘텐츠

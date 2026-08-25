@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
@@ -94,9 +95,7 @@ def test_driven_adapters_do_not_import_http_adapter() -> None:
 
 
 def test_application_service_tests_do_not_import_http_adapter() -> None:
-    imported = _imported_modules(
-        Path(__file__).resolve().parent / "test_application_services.py"
-    )
+    imported = _imported_modules(Path(__file__).resolve().parent / "test_application_services.py")
     leaked = {
         name
         for name in imported
@@ -124,15 +123,72 @@ def test_ports_do_not_import_application() -> None:
     assert leaked == set()
 
 
+def test_ports_import_only_domain_or_standard_library() -> None:
+    imported = _imported_modules(SRC / "ports")
+    leaked = {
+        name
+        for name in imported
+        if name.split(".", 1)[0] not in sys.stdlib_module_names
+        and not name.startswith("relationship_quest_chat.domain")
+    }
+    assert leaked == set()
+
+
+def test_public_app_does_not_import_admin_control_plane() -> None:
+    imported = _imported_modules(SRC / "adapters" / "http" / "app.py")
+    forbidden_prefixes = (
+        "relationship_quest_chat.application.admin",
+        "relationship_quest_chat.ports.admin_control_plane",
+        "relationship_quest_chat.ports.content_artifact",
+        "relationship_quest_chat.ports.content_publication",
+        "relationship_quest_chat.adapters.http.admin",
+    )
+    leaked = {
+        name for name in imported if any(name.startswith(prefix) for prefix in forbidden_prefixes)
+    }
+    assert leaked == set()
+
+
+def test_private_admin_http_does_not_import_public_runtime_or_provider_clients() -> None:
+    imported = set()
+    for filename in ("admin_auth.py", "admin_app.py", "admin_main.py"):
+        imported |= _imported_modules(SRC / "adapters" / "http" / filename)
+    forbidden_prefixes = (
+        "relationship_quest_chat.adapters.http.app",
+        "relationship_quest_chat.adapters.http.service",
+        "relationship_quest_chat.adapters.http.readiness",
+        "relationship_quest_chat.adapters.llm",
+        "relationship_quest_chat.adapters.outbound",
+        "relationship_quest_chat.assessment_worker",
+        "relationship_quest_chat.chat_generation_worker",
+    )
+    leaked = {
+        name for name in imported if any(name.startswith(prefix) for prefix in forbidden_prefixes)
+    }
+    assert leaked == set()
+
+
+def test_private_admin_http_has_no_runtime_middleware_or_environment_reads() -> None:
+    offenders: list[str] = []
+    for filename in ("admin_auth.py", "admin_app.py"):
+        path = SRC / "adapters" / "http" / filename
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import) and any(alias.name == "os" for alias in node.names):
+                offenders.append(f"{filename}: imports os")
+            if isinstance(node, ast.ImportFrom) and node.module == "os":
+                offenders.append(f"{filename}: imports from os")
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr in {"add_middleware", "middleware", "mount"}:
+                    offenders.append(f"{filename}:{node.lineno}: {node.func.attr}")
+    assert offenders == []
+
+
 def test_driven_adapters_do_not_import_application() -> None:
     imported = set()
     for name in DRIVEN_ADAPTERS:
         imported |= _imported_modules(SRC / "adapters" / name)
-    leaked = {
-        name
-        for name in imported
-        if name.startswith("relationship_quest_chat.application")
-    }
+    leaked = {name for name in imported if name.startswith("relationship_quest_chat.application")}
     assert leaked == set()
 
 
@@ -145,9 +201,7 @@ def test_domain_does_not_define_load_chapter_assets() -> None:
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if getattr(target, "id", None) == "_DEFAULT_CHAPTER_ASSET_DIRECTORY":
-                        raise AssertionError(
-                            f"{path} keeps a chapter-asset directory constant"
-                        )
+                        raise AssertionError(f"{path} keeps a chapter-asset directory constant")
 
 
 SERVING = ("application", "adapters/http", "assessment_worker", "chat_generation_worker")
@@ -388,9 +442,7 @@ def test_src_uses_canonical_names_only() -> None:
                 for alias in node.names:
                     if alias.name in ALIAS_MODULES:
                         offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(
-                node, (ast.ClassDef, ast.FunctionDef)
-            ) and node.name in ALIAS_NAMES:
+            elif isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in ALIAS_NAMES:
                 offenders.append(f"{path}:{node.lineno}: def {node.name}")
             elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
                 offenders.append(f"{path}:{node.lineno}: {node.id}")
@@ -400,9 +452,7 @@ def test_src_uses_canonical_names_only() -> None:
 def test_alias_modules_and_packages_are_gone() -> None:
     import importlib.util
 
-    gone_modules = ALIAS_MODULES | {
-        "relationship_quest_chat.adapters.storage.split_in_memory"
-    }
+    gone_modules = ALIAS_MODULES | {"relationship_quest_chat.adapters.storage.split_in_memory"}
     for module_name in sorted(gone_modules):
         assert importlib.util.find_spec(module_name) is None, (
             f"{module_name} still resolves — stale __pycache__ after the eval split? A "

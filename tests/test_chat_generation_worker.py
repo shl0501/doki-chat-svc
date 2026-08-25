@@ -1262,8 +1262,9 @@ def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:
 
 def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
     """Catch stale claims returning committed text and repeating presentation work."""
-    repository = _repository_with_job()
-    stale = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    clock = FakeClock()
+    repository = _repository_with_job(clock=clock)
+    stale = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
     after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=stale.user_text, character_dialogue="정식 대사."
@@ -1276,7 +1277,7 @@ def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
         claim_attempt=stale.attempts,
         segments=(TextSegment("segment-0", "정식 대사."),),
     )
-    time.sleep(0.01)
+    clock.now += 31
     assert repository.recover_expired_generation_leases() == 1
     repository.claim_generation_jobs(batch=1, lease_seconds=30)
 
@@ -1293,8 +1294,9 @@ def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
 
 def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None:
     """Catch a recovered job replaying text generation or its assessment enqueue."""
-    repository = _repository_with_job()
-    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=0.001)[0]
+    clock = FakeClock()
+    repository = _repository_with_job(clock=clock)
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
     after = ChapterRuntime().commit_dialogue(
         before.snapshot, user_message=claimed.user_text, character_dialogue="정식 대사."
@@ -1308,7 +1310,7 @@ def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None
         segments=(TextSegment("segment-0", "정식 대사."),),
     )
     assert committed.status is GenerationStatus.TEXT_COMMITTED
-    time.sleep(0.01)
+    clock.now += 31
     assert repository.recover_expired_generation_leases() == 1
     text = CountingText(("다시 생성되면 안 됨",))
 

@@ -108,6 +108,20 @@ services:
     restart: "no"
     networks: [platform-chat]
 
+  chat-admin-grant:
+    <<: [*chat-image, *chat-hardening, *job-box]
+    command: ["relationship-quest-admin-grant"]
+    environment:
+      RQC_DATABASE_URL: ${RQC_DATABASE_URL:?RQC_DATABASE_URL is required for chat-admin-grant}
+      RQC_MIGRATION_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:?RQC_MIGRATION_DATABASE_URL is required for chat-admin-grant}
+      RQC_CONTENT_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:?RQC_CONTENT_DATABASE_URL is required for chat-admin-grant}
+      RQC_ADMIN_DATABASE_URL: ${RQC_ADMIN_DATABASE_URL:?RQC_ADMIN_DATABASE_URL is required for chat-admin-grant}
+    restart: "no"
+    depends_on:
+      chat-migrate:
+        condition: service_completed_successfully
+    networks: [platform-chat]
+
   chat-content-publish:
     <<: [*chat-image, *chat-hardening, *job-box]
     command:
@@ -146,6 +160,46 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+    networks: [platform-chat]
+
+  chat-admin-api:
+    <<: [*chat-image, *chat-hardening, *runtime-box]
+    command: ["relationship-quest-admin-api"]
+    tmpfs:
+      - /tmp:size=768m,mode=1777
+    mem_limit: 1g
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+          pids: 128
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    environment:
+      RQC_ENV: ${RQC_ENV:-production}
+      RQC_ADMIN_DATABASE_URL: ${RQC_ADMIN_DATABASE_URL:-}
+      RQC_CONTENT_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:-}
+      RQC_ADMIN_AUTH_TOKEN: ${RQC_ADMIN_AUTH_TOKEN:-}
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:?RQC_INTERNAL_AUTH_TOKEN is required for chat-admin-api}
+      RQC_CONTENT_ARTIFACT_ROOT: /srv/relationship-quest/artifacts
+      RQC_DEPLOY_ENV: ${RQC_DEPLOY_ENV:-}
+      RQC_ADMIN_BOOTSTRAP_OWNER_ID: ${RQC_ADMIN_BOOTSTRAP_OWNER_ID:-}
+      RQC_ADMIN_API_HOST: 0.0.0.0
+      RQC_ADMIN_API_PORT: 8081
+    expose: ["8081"]
+    volumes:
+      - type: bind
+        source: ${RQC_CONTENT_ARTIFACT_HOST_PATH:?RQC_CONTENT_ARTIFACT_HOST_PATH is required for chat-admin-api}
+        target: /srv/relationship-quest/artifacts
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+    depends_on:
+      chat-admin-grant:
+        condition: service_completed_successfully
     networks: [platform-chat]
 
   chat-worker:

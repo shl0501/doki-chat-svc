@@ -1,6 +1,6 @@
 # chat-svc 스키마 — 왜 이렇게 짰는가
 
-현재 head는 Alembic `0014_assessment_lease_fencing`이다. 코드 정본은
+현재 head는 Alembic `0015_admin_control_plane`이다. 코드 정본은
 `src/relationship_quest_chat/adapters/storage/postgres/schema.py`(runtime)와
 `content_schema.py`(content)다. 이 문서는 DDL 복사가 아니라 **왜 두 스키마로 나눴는지, 저작 JSON을 관계형으로
 안 쪼갰는지, 테이블이 왜 있는지, 컬럼이 왜 그 모양인지**를 설명한다. 관계형

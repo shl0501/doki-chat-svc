@@ -30,6 +30,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 ADMIN_URL_VARIABLE = "RQC_PG_TEST_ADMIN_URL"
+GATE_DATABASE_VARIABLE = "RQC_PG_TEST_DATABASE"
 DATABASE_PREFIX = "rqc_test_"
 SAFE_TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -118,9 +119,7 @@ def assert_executed_without_skips(report: Path) -> None:
     if total <= 0:
         raise PostgresGateError("PostgreSQL gate executed no tests")
     if skipped:
-        raise PostgresGateError(
-            f"PostgreSQL gate skipped {skipped} test(s); it proves nothing"
-        )
+        raise PostgresGateError(f"PostgreSQL gate skipped {skipped} test(s); it proves nothing")
     # The child pytest already fails the gate via a non-zero exit, so this is defence in
     # depth: the report must not claim a passing lane that recorded failures.
     if failures or errors:
@@ -166,14 +165,22 @@ def run_gate(
 
     # Children resolve their engines through SQLAlchemy, so a bare postgresql:// admin
     # URL must be normalized or they would fall back to the default DBAPI.
-    target_url = admin.url.set(
-        drivername="postgresql+psycopg", database=database
-    ).render_as_string(hide_password=False)
-    child_env = dict(environ)
+    target_url = admin.url.set(drivername="postgresql+psycopg", database=database).render_as_string(
+        hide_password=False
+    )
+    child_env = {
+        key: value
+        for key, value in environ.items()
+        if not key.startswith("PG") and key != "RQC_ADMIN_DATABASE_URL"
+    }
     child_env.update(
+        RQC_PG_TEST_DATABASE=database,
         RQC_DATABASE_URL=target_url,
         RQC_MIGRATION_DATABASE_URL=target_url,
         RQC_CONTENT_DATABASE_URL=target_url,
+        # The default gate does not generate a separate Admin role, so the exact
+        # gate-owned target replaces any ambient Admin application credential.
+        RQC_ADMIN_DATABASE_URL=target_url,
     )
 
     primary_error: BaseException | None = None

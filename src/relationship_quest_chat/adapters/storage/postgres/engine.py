@@ -18,6 +18,10 @@ def build_postgres_engine(settings: RuntimeSettings, *, role: DatabaseRole) -> s
         url = settings.database_url
         if url is None:
             raise SettingsError("RQC_DATABASE_URL is required for runtime PostgreSQL access")
+    elif role == "admin":
+        url = settings.admin_database_url
+        if url is None:
+            raise SettingsError("RQC_ADMIN_DATABASE_URL is required for Admin PostgreSQL access")
     else:
         settings.validate_job(role)
         url = settings.database_url_for(role)

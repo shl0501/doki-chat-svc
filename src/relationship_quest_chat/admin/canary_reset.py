@@ -16,6 +16,7 @@ from typing import Any
 import sqlalchemy as sa
 from psycopg import sql
 
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import ADMIN_SCHEMA
 from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
@@ -27,7 +28,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0014_assessment_lease_fencing"
+EXPECTED_MIGRATION_REVISION = "0015_admin_control_plane"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"
@@ -37,7 +38,7 @@ DML = "SELECT, INSERT, UPDATE, DELETE"
 
 # Application schemas the privilege stage covers. `test_every_application_schema_has_
 # grant_coverage` fails if a new mapped schema appears without a matching grant.
-GRANTED_SCHEMAS = (RUNTIME_SCHEMA, CONTENT_SCHEMA)
+GRANTED_SCHEMAS = (RUNTIME_SCHEMA, CONTENT_SCHEMA, ADMIN_SCHEMA)
 
 CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
@@ -59,6 +60,7 @@ class CanaryResetSettings:
     target: PostgresEndpoint
     migration: PostgresEndpoint
     content: PostgresEndpoint
+    control_plane: PostgresEndpoint
     owner: str
 
     @classmethod
@@ -70,6 +72,7 @@ class CanaryResetSettings:
             target = PostgresEndpoint.parse(environ["RQC_DATABASE_URL"])
             migration = PostgresEndpoint.parse(environ["RQC_MIGRATION_DATABASE_URL"])
             content = PostgresEndpoint.parse(environ["RQC_CONTENT_DATABASE_URL"])
+            control_plane = PostgresEndpoint.parse(environ["RQC_ADMIN_DATABASE_URL"])
             owner = environ["RQC_CANARY_DATABASE_OWNER"].strip()
         except (KeyError, PostgresAdminError) as exc:
             raise CanaryResetError("canary reset database configuration is invalid") from exc
@@ -80,7 +83,7 @@ class CanaryResetSettings:
         if confirm_database != target.database:
             raise CanaryResetError("confirmation database name does not match target")
         try:
-            for endpoint in (target, migration, content):
+            for endpoint in (target, migration, content, control_plane):
                 require_same_server(admin, endpoint)
         except PostgresAdminError as exc:
             raise CanaryResetError(str(exc)) from exc
@@ -94,13 +97,14 @@ class CanaryResetSettings:
             ("RQC_DATABASE_URL", target),
             ("RQC_MIGRATION_DATABASE_URL", migration),
             ("RQC_CONTENT_DATABASE_URL", content),
+            ("RQC_ADMIN_DATABASE_URL", control_plane),
         ):
             username = endpoint.url.username
             if not username or not username.strip():
                 raise CanaryResetError(f"{variable} must include a PostgreSQL role")
-        if {migration.database, content.database} != {target.database}:
+        if {migration.database, content.database, control_plane.database} != {target.database}:
             raise CanaryResetError(
-                "runtime, migration, and content DSNs must name the same database"
+                "runtime, migration, content, and Admin DSNs must name the same database"
             )
         # The recreated database is owned by RQC_CANARY_DATABASE_OWNER, so migrations
         # can only perform DDL if the migration role is exactly that owner. Falling
@@ -109,15 +113,60 @@ class CanaryResetSettings:
             raise CanaryResetError(
                 "RQC_MIGRATION_DATABASE_URL username must equal RQC_CANARY_DATABASE_OWNER"
             )
-        return cls(admin=admin, target=target, migration=migration, content=content, owner=owner)
+        if control_plane.url.username in {
+            target.url.username,
+            migration.url.username,
+            content.url.username,
+        }:
+            raise CanaryResetError("RQC_ADMIN_DATABASE_URL must use a dedicated PostgreSQL role")
+        return cls(
+            admin=admin,
+            target=target,
+            migration=migration,
+            content=content,
+            control_plane=control_plane,
+            owner=owner,
+        )
 
 
 def _run_command(command: Sequence[str], env: Mapping[str, str]) -> None:
     subprocess.run(command, check=True, env=dict(env))
 
 
+def admin_privilege_statements(*, owner: str, admin_role: str) -> tuple[sql.Composed, ...]:
+    """Compose the non-destructive Admin grants shared by reset and production startup."""
+
+    for label, role in (("owner", owner), ("Admin role", admin_role)):
+        if not role or not role.strip():
+            raise ValueError(f"{label} must be a non-empty PostgreSQL role name")
+
+    owner_id = sql.Identifier(owner)
+    admin_id = sql.Identifier(admin_role)
+    admin_schema = sql.Identifier(ADMIN_SCHEMA)
+    dml = sql.SQL(DML)
+    return (
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(admin_schema, admin_id),
+        sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(
+            dml,
+            admin_schema,
+            admin_id,
+        ),
+        sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}").format(
+            admin_schema,
+            admin_id,
+        ),
+        sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT {} ON TABLES TO {}"
+        ).format(owner_id, admin_schema, dml, admin_id),
+        sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} "
+            "GRANT USAGE, SELECT ON SEQUENCES TO {}"
+        ).format(owner_id, admin_schema, admin_id),
+    )
+
+
 def privilege_statements(
-    *, owner: str, runtime_role: str, content_role: str
+    *, owner: str, runtime_role: str, content_role: str, admin_role: str
 ) -> tuple[sql.Composed, ...]:
     """Compose the least-privilege grants the recreated database needs.
 
@@ -131,6 +180,7 @@ def privilege_statements(
         ("owner", owner),
         ("runtime role", runtime_role),
         ("content role", content_role),
+        ("Admin role", admin_role),
     ):
         if not role or not role.strip():
             raise ValueError(f"{label} must be a non-empty PostgreSQL role name")
@@ -149,9 +199,7 @@ def privilege_statements(
     def grant_tables(
         privileges: sql.SQL, schema: sql.Identifier, role: sql.Identifier
     ) -> sql.Composed:
-        return sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(
-            privileges, schema, role
-        )
+        return sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(privileges, schema, role)
 
     def grant_sequences(schema: sql.Identifier, role: sql.Identifier) -> sql.Composed:
         return sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}").format(
@@ -187,6 +235,8 @@ def privilege_statements(
         default_tables(dml, runtime_schema, runtime_id),
         default_sequences(runtime_schema, runtime_id),
         default_tables(sql.SQL("SELECT"), content_schema, runtime_id),
+        # Admin API: mutable control-plane metadata through a dedicated role.
+        *admin_privilege_statements(owner=owner, admin_role=admin_role),
         # The runtime reset invariants read the migration revision directly.
         grant_schema(public_schema, runtime_id),
         sql.SQL("GRANT SELECT ON {}.{} TO {}").format(
@@ -206,6 +256,7 @@ def _grant_privileges(
         owner=settings.owner,
         runtime_role=settings.target.url.username or "",
         content_role=settings.content.url.username or "",
+        admin_role=settings.control_plane.url.username or "",
     )
     # connect_admin is autocommit because DROP/CREATE DATABASE cannot run in a
     # transaction, but grants can and must: a partially granted database looks
@@ -275,15 +326,14 @@ def reset_canary(
         env = dict(os.environ)
         env.update(
             RQC_DATABASE_URL=target_url,
-            RQC_MIGRATION_DATABASE_URL=settings.migration.url.render_as_string(
-                hide_password=False
-            ),
+            RQC_MIGRATION_DATABASE_URL=settings.migration.url.render_as_string(hide_password=False),
             RQC_CONTENT_DATABASE_URL=settings.content.url.render_as_string(hide_password=False),
+            RQC_ADMIN_DATABASE_URL=settings.control_plane.url.render_as_string(hide_password=False),
         )
         run_command(MIGRATE_COMMAND, env)
         # Migration ran as the owner, so its objects are unreachable to the runtime and
-        # content roles until this stage grants access. Publish and the invariants below
-        # both depend on it.
+        # content/Admin roles until this stage grants access. Publish, Admin startup,
+        # and the invariants below depend on it.
         grant_privileges(settings)
         run_command(PUBLISH_COMMAND, env)
         run_command(VERIFY_COMMAND, env)

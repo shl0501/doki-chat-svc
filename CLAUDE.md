@@ -410,6 +410,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
   - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
     바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
+- `src/relationship_quest_chat/adapters/http/admin_main.py`,
+  `src/relationship_quest_chat/adapters/http/admin_app.py`, `compose.yaml`의 `chat-admin-api`
+  - 같은 immutable image의 private `8081` content control plane. immutable artifact를
+    Draft→validate→submit→review→expected-head promotion으로만 발행하며 public app/proxy와
+    provider를 공유하지 않는다. bootstrap, RBAC, 두 사람 production 승인, `PENDING` 재시도,
+    forward-only content rollback 정본은
+    `docs/deployment/chat-svc-admin-content-api.md`다
 - `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
   - split_prompt_bundle → chapter_definition → quest → pointer 재발급 체인 자동화(2026-08-19).
     `--bundle CHAPTER_ID=REVISION`(저작자가 이미 만든 번들 revision을 챕터에 연결)과
