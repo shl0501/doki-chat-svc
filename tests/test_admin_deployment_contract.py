@@ -173,13 +173,17 @@ def test_compose_renders_a_noncreating_read_only_artifact_bind(tmp_path: Path) -
     assert rendered.returncode == 0, rendered.stderr
     document = json.loads(rendered.stdout)
     volume = document["services"]["chat-admin-api"]["volumes"][0]
-    assert volume == {
+    assert {key: volume[key] for key in ("type", "source", "target", "read_only")} == {
         "type": "bind",
         "source": str(missing_host_path),
         "target": "/srv/relationship-quest/artifacts",
         "read_only": True,
-        "bind": {"create_host_path": False},
     }
+    # Older Compose JSON serializers omit an explicit false as an empty bind object.
+    # The source-YAML assertion above owns the create_host_path contract; this render
+    # check owns interpolation, read-only mode, and the absence of render-time creation.
+    assert volume.get("bind", {}) in ({}, {"create_host_path": False})
+    assert not missing_host_path.exists()
 
 
 def test_readme_local_postgres_command_renders_only_postgres_without_ambient_secrets() -> None:
