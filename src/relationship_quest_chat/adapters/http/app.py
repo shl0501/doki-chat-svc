@@ -17,14 +17,11 @@ Persistence is chosen by `RQC_DATABASE_URL`:
 
 from __future__ import annotations
 
-import asyncio
 import hmac
-import json
 import logging
 import os
 import time
 import uuid
-from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
@@ -34,6 +31,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.http.generation_sse import durable_generation_stream
 from relationship_quest_chat.adapters.http.http_errors import (
     LastEventIdInvalid,
     error_response,
@@ -61,11 +59,6 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import POLICY_REVISION
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.domain.turn_output import (
-    TERMINAL_GENERATION_EVENTS,
-    GenerationStatus,
-    public_generation_status,
-)
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -723,46 +716,16 @@ async def generation_events(
         user_id=user_id,
         after_event_id=cursor,
     )
-    async def stream():
-        nonlocal cursor
-        pending = events
-        last_keepalive = asyncio.get_running_loop().time()
-        while True:
-            for event in pending:
-                cursor = event.event_id
-                payload = {
-                    "generationJobId": event.job_id,
-                    "runId": event.run_id,
-                    "turnNo": event.turn_no,
-                    **dict(event.payload),
-                }
-                if event.event_type == "accepted":
-                    raw = payload.get("status")
-                    if isinstance(raw, str):
-                        payload["status"] = public_generation_status(raw)
-                yield _encode_sse(
-                    event.event_type,
-                    payload,
-                    event_id=str(event.event_id),
-                )
-                if _closes_generation_stream(run_id, event, user_id=user_id):
-                    return
-            if await request.is_disconnected():
-                return
-            now = asyncio.get_running_loop().time()
-            if now - last_keepalive >= 10:
-                yield ": keepalive\n\n"
-                last_keepalive = now
-            await asyncio.sleep(0.25)
-            pending = await asyncio.to_thread(
-                _store.generation_events,
-                run_id,
-                user_id=user_id,
-                after_event_id=cursor,
-            )
 
     return StreamingResponse(
-        stream(),
+        durable_generation_stream(
+            request=request,
+            store=_store,
+            run_id=run_id,
+            user_id=user_id,
+            cursor=cursor,
+            initial_events=events,
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -792,20 +755,6 @@ def finalize_run(
     )
 
 
-def _closes_generation_stream(run_id: str, event, *, user_id: str) -> bool:
-    """Close after the latest job's terminal event, not a previous turn's ready/failed."""
-
-    if event.event_type not in {item.value for item in TERMINAL_GENERATION_EVENTS}:
-        return False
-    latest = _store.latest_generation_job(run_id, user_id=user_id)
-    if latest is None:
-        return True
-    return event.job_id == latest.job_id and latest.status in {
-        GenerationStatus.READY,
-        GenerationStatus.FAILED,
-    }
-
-
 def _last_event_id(value: str | None) -> int:
     if value is None or not value.strip():
         return 0
@@ -816,27 +765,3 @@ def _last_event_id(value: str | None) -> int:
     if cursor < 0:
         raise LastEventIdInvalid()
     return cursor
-
-
-def _encode_sse(event: str, payload: object, *, event_id: str | None = None) -> str:
-    parts = []
-    if event_id is not None:
-        parts.append(f"id: {event_id}")
-    parts.append(f"event: {event}")
-    parts.append(
-        "data: "
-        + json.dumps(_json_value(payload), ensure_ascii=False, separators=(",", ":"))
-    )
-    return "\n".join(parts) + "\n\n"
-
-
-def _json_value(value: object) -> object:
-    """Thaw immutable durable-event payloads before handing them to ``json``."""
-
-    if isinstance(value, Mapping):
-        return {str(key): _json_value(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_json_value(item) for item in value]
-    if isinstance(value, list):
-        return [_json_value(item) for item in value]
-    return value

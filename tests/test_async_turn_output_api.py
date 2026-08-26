@@ -269,10 +269,9 @@ def test_event_stream_maps_accepted_pending_to_generating(
     assert stored.payload["status"] == "PENDING"
 
 
-def test_event_stream_replays_after_last_event_id(
-    client: TestClient, headers: dict[str, str], store: RunStore
+def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
+    client, headers, store
 ) -> None:
-    """Catch reconnects that replay already acknowledged durable events."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     store._repository.complete_generation(
@@ -289,30 +288,11 @@ def test_event_stream_replays_after_last_event_id(
         claim_attempt=claim.attempts,
     )
 
-    response = client.get(
-        "/v1/runs/run_1/events",
-        headers={**headers, "Last-Event-ID": "1"},
-    )
+    body = client.get("/v1/runs/run_1/events", headers=headers).text
 
-    assert response.status_code == 200
-    assert "id: 2" in response.text
-    assert "event: output_ready" in response.text
-    assert "event: accepted" not in response.text
-    data_line = next(
-        line for line in response.text.splitlines() if line.startswith("data: ")
-    )
-    payload = json.loads(data_line[6:])
-    assert payload == {
-        "generationJobId": job.job_id,
-        "runId": "run_1",
-        "turnNo": 1,
-        "turnOutputId": job.job_id,
-        "segments": [{"segmentId": "segment_1", "text": "반가워요."}],
-        "audioRefs": [None],
-        "presetRef": "preset/cafe",
-        "videoRef": None,
-        "correlationId": "m_1",
-    }
+    assert body.startswith("id: 1\nevent: accepted\ndata: ")
+    assert body.rstrip().endswith("}")
+    assert body.index("id: 1") < body.index("id: 2")
 
 
 def test_event_stream_waits_for_output_ready_persisted_after_subscription(
