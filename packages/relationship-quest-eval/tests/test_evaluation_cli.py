@@ -294,7 +294,7 @@ def test_run_split_chapter_live_candidate_reports_current_repository_prompt_vers
 
     assert exit_code == 0
     assert output["promptVersions"] == {
-        "DIALOGUE": "first-meeting-dialogue-writer-r5-v4",
+        "DIALOGUE": "first-meeting-dialogue-writer-r5-v5",
         "ASSESSOR": "first-meeting-turn-assessor-r5-v4",
         "FINAL_DIALOGUE": "first-meeting-final-dialogue-writer-r5-v4",
     }

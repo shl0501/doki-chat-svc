@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+)
+from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
@@ -37,9 +45,7 @@ _CONTRACT = first_date_contract(assets=_ASSETS)
 
 
 def _persona():
-    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r4"
-    )
+    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve("han-seoyun-musical-r4")
 
 
 def _legacy_compiler(
@@ -51,6 +57,22 @@ def _legacy_compiler(
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
+
+
+def _legacy_json_dialogue_compiler():
+    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    json_bundle = replace(
+        content.prompt_bundle,
+        frame_revision=LEGACY_IMPLICIT_FRAME_REVISION,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+        ),
+    )
+    frame = resolve_prompt_frame(
+        FileContentSource(PROJECT_ROOT / "data"), LEGACY_IMPLICIT_FRAME_REVISION
+    )
+    return compiler_for_bundle_legacy(json_bundle, frame, chapter_definition=content.definition)
 
 
 def _history() -> tuple[ChatMessage, ...]:
@@ -96,7 +118,7 @@ def test_first_date_dialogue_binding_round_trips_as_normal_dialogue() -> None:
         history=_history(),
         current_user_message="이제 시작하나 봐요.",
     )
-    compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiled = _legacy_json_dialogue_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=prompt_input,
         contract=_CONTRACT,
@@ -185,9 +207,7 @@ def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
     assessor_definition = next(
         definition for definition in definitions if definition.kind is SplitPromptKind.ASSESSOR
     )
-    assessor_text = "\n".join(
-        message.get("content", "") for message in assessor_definition.prompt
-    )
+    assessor_text = "\n".join(message.get("content", "") for message in assessor_definition.prompt)
     assert "FLIRTATIOUS_TENSION" in assessor_text
 
     client = FakeLangfusePromptClient()

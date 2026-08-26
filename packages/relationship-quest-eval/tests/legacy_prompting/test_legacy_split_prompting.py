@@ -28,6 +28,9 @@ from relationship_quest_chat.domain.chapter.models import (
     MeetingContext,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
@@ -101,8 +104,21 @@ def _legacy_compiler(
     )
 
 
+def _json_dialogue_bundle(
+    character_id: str = "han-seoyun", chapter_id: str = "FIRST_MEETING_CAFE"
+):
+    content = chapter_content(character_id, chapter_id)
+    return replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+        ),
+    )
+
+
 def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
-    compiled = _legacy_compiler().compile_dialogue(
+    compiled = _legacy_compiler(bundle=_json_dialogue_bundle()).compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
             chapter_id="FIRST_MEETING_CAFE",

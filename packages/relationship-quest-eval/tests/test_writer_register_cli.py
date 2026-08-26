@@ -49,21 +49,21 @@ from relationship_quest_eval.paths import repo_root
 # register v1 and v2. The pointer-current bundles own these version names.
 _CHAPTER_WRITER_VERSIONS: dict[str, tuple[str, str, str, str]] = {
     "FIRST_MEETING_CAFE": (
-        "first-meeting-dialogue-writer-r5-v4",
+        "first-meeting-dialogue-writer-r5-v5",
         "first-meeting-final-dialogue-writer-r5-v4",
-        "first-meeting-dialogue-writer-r5-v4",
+        "first-meeting-dialogue-writer-r5-v5",
         "first-meeting-final-dialogue-writer-r5-v4",
     ),
     "FIRST_DATE_MUSICAL": (
-        "first-date-dialogue-writer-r5-v3",
+        "first-date-dialogue-writer-r5-v4",
         "first-date-final-dialogue-writer-r5-v3",
-        "first-date-dialogue-writer-r5-v3",
+        "first-date-dialogue-writer-r5-v4",
         "first-date-final-dialogue-writer-r5-v3",
     ),
     "SOME_DATE_YAJANG": (
-        "some-date-dialogue-writer-r5-v3",
+        "some-date-dialogue-writer-r5-v4",
         "some-date-final-dialogue-writer-r5-v3",
-        "some-date-dialogue-writer-r5-v3",
+        "some-date-dialogue-writer-r5-v4",
         "some-date-final-dialogue-writer-r5-v3",
     ),
 }

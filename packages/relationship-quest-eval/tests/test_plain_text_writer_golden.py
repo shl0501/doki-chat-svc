@@ -103,3 +103,34 @@ def test_validate_split_chapter_dataset_cli_accepts_v57(capsys) -> None:
     assert output["scenarioCount"] == 4
     assert PLAIN_TEXT_CASE_ID in output["scenarioIds"]
     assert output["outcomeCounts"] == {"FAIL": 2, "PASS": 2}
+
+
+def test_run_split_chapter_live_plain_text_writer_case_is_candidate_dry_run(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    output_dir = tmp_path / "not-created"
+
+    exit_code = main(
+        [
+            "run-split-chapter-live",
+            "--dataset",
+            str(V57_DIR),
+            "--scenario-id",
+            PLAIN_TEXT_CASE_ID,
+            "--arm",
+            "candidate",
+            "--output",
+            str(output_dir),
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert output["runStatus"] == "DRY_RUN"
+    assert output["executionAuthorized"] is False
+    assert output["experimentArm"] == "candidate"
+    assert output["scenarioId"] == PLAIN_TEXT_CASE_ID
+    assert output["datasetVersion"] == "5.7.0"
+    assert not output_dir.exists()
