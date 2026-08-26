@@ -10,16 +10,40 @@ import json
 
 import pytest
 
-from tests.support.served_wire import FIXTURE_PATH, served_chapters, served_wire_hashes
+from tests.support.served_wire import (
+    FIXTURE_PATH,
+    served_chapters,
+    served_wire_hashes,
+)
+
+_EXPECTED_WIRE_FIELDS = {
+    "activeTextDialogueRequestCount",
+    "activeTextRepairRequestCount",
+    "assessment",
+    "dialogue",
+    "final",
+    "legacyJsonRepair",
+    "userFinalMessage",
+}
 
 
-def _fixture() -> dict[str, dict[str, str]]:
+def _fixture() -> dict[str, dict[str, str | int]]:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
 def test_fixture_covers_exactly_the_served_chapters() -> None:
     expected = {f"{c}/{ch}" for c, ch in served_chapters()}
     assert set(_fixture()) == expected
+
+
+def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -> None:
+    for wire in _fixture().values():
+        assert set(wire) == _EXPECTED_WIRE_FIELDS
+        assert wire["activeTextDialogueRequestCount"] == 1
+        assert wire["activeTextRepairRequestCount"] == 0
+        legacy_json_repair = wire["legacyJsonRepair"]
+        assert isinstance(legacy_json_repair, str)
+        assert len(legacy_json_repair) == 64
 
 
 @pytest.mark.parametrize("character_id,chapter_id", served_chapters())

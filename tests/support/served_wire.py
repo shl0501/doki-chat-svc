@@ -21,9 +21,12 @@ from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArc
 from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     quest_for_character,
+    resolve_chapter_definition,
     resolve_persona_v5,
+    resolve_prompt_frame,
     resolve_quest_chapter,
     resolve_relationship_profile,
+    resolve_split_prompt_bundle,
 )
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -34,6 +37,7 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.quest.models import QuestSpec
+from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from tests.support.archives import make_pass_archive
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +51,28 @@ _PROPOSALS = {
     "USER_PROPOSE_ACTIVITY": "다음에 같이 뮤지컬 보러 가실래요?",
     "USER_CONFIRM_MUTUAL_INTEREST": "저도 서윤 씨가 좋아졌어요. 앞으로도 계속 만나고 싶어요.",
     "USER_CONFESS": "저는 서윤 씨를 좋아해요. 우리 사귈래요?",
+}
+_LEGACY_JSON_BUNDLE_BY_CHAPTER_ID = {
+    "FIRST_MEETING_CAFE": "first-meeting-generic-r5-v7",
+    "FIRST_DATE_MUSICAL": "first-date-musical-r5-v6",
+    "SOME_DATE_YAJANG": "some-date-yajang-r5-v6",
+    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-r9",
+    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-r8",
+    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-r6",
+    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-r1",
+    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-r1",
+    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-r1",
+}
+_LEGACY_CHAPTER_DEFINITION_BY_CHAPTER_ID = {
+    "FIRST_MEETING_CAFE": "first-meeting-cafe-han-musical-v6",
+    "FIRST_DATE_MUSICAL": "first-date-musical-v6",
+    "SOME_DATE_YAJANG": "some-date-yajang-v6",
+    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-v10",
+    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-v9",
+    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-v7",
+    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-v1",
+    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-v1",
+    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-v1",
 }
 
 
@@ -84,7 +110,7 @@ def _prior_chapter_transcripts(
     return tuple(archives)
 
 
-def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
+def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | int]:
     quest = quest_for_character(_SOURCE, character_id)
     content = resolve_quest_chapter(_SOURCE, quest, chapter_id)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
@@ -153,28 +179,21 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
         required_predecessors=required_predecessors,
     )
 
-    # repair·ghostwriter는 파이프라인이 실제로 보내는 요청을 stub으로 캡처한다 —
-    # 프롬프트 조립이 application에 있든 컴파일러에 있든 같은 방식으로 잡힌다.
-    # repair 성공 응답은 프로필 speechLevel 검증을 통과해야 하므로 레벨에 맞춰 고른다.
-    # 해시는 요청(프롬프트) 기준이라 이 응답 문구는 fixture 의미에 들어가지 않는다.
+    # 활성 text writer, legacy JSON repair, ghostwriter가 실제로 보내는 요청을 각각
+    # stub에서 캡처한다. 활성 text 경로는 한 번만 요청하고 repair를 보내면 안 된다.
+    # legacy repair 성공 응답은 프로필 speechLevel 검증을 통과해야 하므로 레벨에 맞춘다.
     repair_reply = (
         "어, 나도 반가워."
         if profile.speech_level.value == "CASUAL_KOREAN"
         else "반가워요, 잘 부탁드려요."
     )
-    is_text = dialogue.response_schema is None
-    if is_text:
-        queued_dialogue = [
+    assert dialogue.response_schema is None
+    dialogue_client = StubStructuredAuthorClient(
+        [
             {"dialogue": repair_reply},
             {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
         ]
-    else:
-        queued_dialogue = [
-            {"schemaVersion": "character-dialogue-v1"},  # dialogue 누락 → 1회 repair
-            {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
-            {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
-        ]
-    dialogue_client = StubStructuredAuthorClient(queued_dialogue)
+    )
     pipeline = ChapterModelPipeline(
         dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
@@ -189,7 +208,7 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
         ),
         prompt_compiler=compiler,
     )
-    pipeline.generate_dialogue(
+    generated = pipeline.generate_dialogue(
         persona=persona,
         prompt_input=DialoguePromptInput(
             **common,
@@ -199,14 +218,59 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
             prior_chapter_transcripts=prior_chapter_transcripts,
         ),
     )
-    if is_text:
-        repair_messages = compiler.repair_messages(
-            base_messages=dialogue.messages,
-            invalid_payload={"schemaVersion": "character-dialogue-v1"},
-            validation_details=(("DIALOGUE_REQUIRED", "$.dialogue", "missing"),),
-        )
-    else:
-        repair_messages = dialogue_client.requests[1].messages
+    active_text_requests = tuple(dialogue_client.requests)
+    assert generated.repaired is False
+    assert len(active_text_requests) == 1
+    assert isinstance(active_text_requests[0], TextAuthorRequest)
+
+    legacy_bundle = resolve_split_prompt_bundle(
+        _SOURCE, _LEGACY_JSON_BUNDLE_BY_CHAPTER_ID[chapter_id]
+    )
+    legacy_definition = resolve_chapter_definition(
+        _SOURCE, _LEGACY_CHAPTER_DEFINITION_BY_CHAPTER_ID[chapter_id]
+    )
+    legacy_frame = resolve_prompt_frame(_SOURCE, legacy_bundle.effective_frame_revision)
+    legacy_compiler = compiler_for_bundle(
+        legacy_bundle,
+        legacy_frame,
+        chapter_definition=legacy_definition,
+    )
+    legacy_client = StubStructuredAuthorClient(
+        [
+            {"schemaVersion": "character-dialogue-v1"},
+            {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
+        ]
+    )
+    legacy_pipeline = ChapterModelPipeline(
+        dialogue_client=legacy_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        assets=content.assets,
+        r5_context=R5SplitGenerationContext(
+            persona=persona,
+            relationship_profile=profile,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+            required_predecessors=required_predecessors,
+        ),
+        prompt_compiler=legacy_compiler,
+    )
+    legacy_generated = legacy_pipeline.generate_dialogue(
+        persona=persona,
+        prompt_input=DialoguePromptInput(
+            **common,
+            history=(),
+            current_user_message=_USER_MESSAGE,
+            user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+        ),
+    )
+    legacy_requests = tuple(legacy_client.requests)
+    assert legacy_generated.repaired is True
+    assert len(legacy_requests) == 2
+    assert all(isinstance(request, StructuredAuthorRequest) for request in legacy_requests)
+    legacy_repair_messages = legacy_requests[1].messages
+
     pipeline.generate_user_final_message(
         history=(ChatMessage(ChatRole.USER, _USER_MESSAGE),),
         terminal_action=contract.terminal_action,
@@ -216,15 +280,17 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
     ghost_messages = dialogue_client.requests[-1].messages
 
     return {
+        "activeTextDialogueRequestCount": len(active_text_requests),
+        "activeTextRepairRequestCount": len(active_text_requests) - 1,
         "dialogue": dialogue.prompt_hash,
         "assessment": assessment.prompt_hash,
         "final": final.prompt_hash,
-        "repair": hash_messages(tuple(repair_messages)),
+        "legacyJsonRepair": hash_messages(tuple(legacy_repair_messages)),
         "userFinalMessage": hash_messages(tuple(ghost_messages)),
     }
 
 
-def snapshot() -> dict[str, dict[str, str]]:
+def snapshot() -> dict[str, dict[str, str | int]]:
     return {
         f"{character_id}/{chapter_id}": served_wire_hashes(character_id, chapter_id)
         for character_id, chapter_id in served_chapters()
