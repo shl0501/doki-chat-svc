@@ -13,6 +13,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     TurnAssessmentValidator,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 from relationship_quest_chat.domain.topic.models import (
     MUSICAL_PREFERENCE_DISCLOSED,
@@ -137,6 +138,41 @@ def test_first_date_normal_dialogue_still_rejects_future_date_proposals(
         )
 
     assert captured.value.codes == ("CHARACTER_FINAL_PROPOSAL_FORBIDDEN",)
+
+
+class TestCharacterDialogueValidatorText:
+    def test_validate_text_accepts_plain_dialogue(self) -> None:
+        validator = CharacterDialogueValidator()
+        assert validator.validate_text("안녕하세요, 반가워요.") == "안녕하세요, 반가워요."
+
+    def test_validate_text_strips_and_rejects_empty(self) -> None:
+        validator = CharacterDialogueValidator()
+        with pytest.raises(SplitOutputValidationError):
+            validator.validate_text("   ")
+
+    def test_validate_text_rejects_over_500_chars(self) -> None:
+        validator = CharacterDialogueValidator()
+        with pytest.raises(SplitOutputValidationError) as exc:
+            validator.validate_text("가" * 501)
+        assert "DIALOGUE_INVALID" in exc.value.codes
+
+    def test_validate_text_enforces_speech_level(self) -> None:
+        validator = CharacterDialogueValidator()
+        with pytest.raises(SplitOutputValidationError) as exc:
+            validator.validate_text(
+                "그때 어떻게 넘어갔어? 그냥 가만히 있었어?",
+                required_speech_level=SpeechLevel.POLITE_KOREAN,
+            )
+        assert "SPEECH_LEVEL_MISMATCH" in exc.value.codes
+
+    def test_validate_text_forbids_final_proposal(self) -> None:
+        validator = CharacterDialogueValidator()
+        with pytest.raises(SplitOutputValidationError) as exc:
+            validator.validate_text(
+                "다음 주에 저랑 같이 뮤지컬 한 편 더 보러 가실래요?",
+                future_signal_required=True,
+            )
+        assert "CHARACTER_FINAL_PROPOSAL_FORBIDDEN" in exc.value.codes
 
 
 def test_assessment_is_grounded_and_derives_topic_event() -> None:

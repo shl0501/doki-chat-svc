@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
 )
 
 CHARACTER_DIALOGUE_SCHEMA_VERSION = "character-dialogue-v1"
+CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION: str = "character-dialogue-text-v1"
 TURN_ASSESSMENT_SCHEMA_VERSION = "turn-assessment-v1"
 FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION = "final-chapter-dialogue-v1"
 
@@ -252,6 +253,34 @@ class CharacterDialogueValidator:
                 ),
             )
         return dialogue
+
+    def validate_text(
+        self,
+        dialogue: str,
+        *,
+        required_speech_level: SpeechLevel | None = None,
+        forbid_final_proposal: bool = True,
+        future_signal_required: bool = False,
+    ) -> str:
+        """Plain-text writer output: same content rules, no JSON envelope."""
+        validated = _common_dialogue_validation(
+            dialogue,
+            validator=self._legacy_validator,
+            required_speech_level=required_speech_level,
+        )
+        if forbid_final_proposal and _contains_character_final_proposal(
+            validated, future_signal_required=future_signal_required
+        ):
+            _fail(
+                "CHARACTER_FINAL_PROPOSAL_FORBIDDEN",
+                "$.dialogue",
+                (
+                    "normal dialogue cannot propose a future date"
+                    if future_signal_required
+                    else "normal first-meeting dialogue cannot initiate a follow-up date"
+                ),
+            )
+        return validated
 
 
 class TurnAssessmentValidator:
@@ -576,6 +605,7 @@ __all__ = [
     "ALLOWED_FLAG_CANDIDATES",
     "CHARACTER_DIALOGUE_JSON_SCHEMA",
     "CHARACTER_DIALOGUE_SCHEMA_VERSION",
+    "CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION",
     "FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA",
     "FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION",
     "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA",
