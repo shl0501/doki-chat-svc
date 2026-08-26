@@ -151,10 +151,16 @@ def _native_messages(messages: tuple[ChatMessage, ...]) -> tuple[str | None, lis
 def _require_normal_finish(finish_reason: object, text: str) -> None:
     if finish_reason not in {None, "STOP"}:
         raise GeminiNativePermanentAuthorError(
-            "Gemini native response did not complete normally"
+            "Gemini native response did not complete normally",
+            provider=_PROVIDER,
+            endpoint=_ENDPOINT,
         )
     if not isinstance(text, str) or not text.strip():
-        raise GeminiNativePermanentAuthorError("Gemini native completed without text output")
+        raise GeminiNativePermanentAuthorError(
+            "Gemini native completed without text output",
+            provider=_PROVIDER,
+            endpoint=_ENDPOINT,
+        )
 
 
 def _mapped_native_error(error: errors.APIError) -> GeminiNativeAuthorError:

@@ -149,8 +149,11 @@ def test_native_adapter_rejects_non_stop_finish_reason(finish_reason: str) -> No
         client=FakeClient([_answer_chunk("일부", finish_reason=finish_reason)]),
     )
 
-    with pytest.raises(GeminiNativePermanentAuthorError):
+    with pytest.raises(GeminiNativePermanentAuthorError) as raised:
         client.complete_text_stream(_request())
+
+    assert raised.value.provider == "google-gemini"
+    assert raised.value.endpoint == "generate-content"
 
 
 def test_native_adapter_rejects_empty_answer() -> None:
@@ -159,8 +162,11 @@ def test_native_adapter_rejects_empty_answer() -> None:
         client=FakeClient([_chunk(_part("생각", thought=True), finish_reason="STOP")]),
     )
 
-    with pytest.raises(GeminiNativePermanentAuthorError, match="without text output"):
+    with pytest.raises(GeminiNativePermanentAuthorError, match="without text output") as raised:
         client.complete_text_stream(_request())
+
+    assert raised.value.provider == "google-gemini"
+    assert raised.value.endpoint == "generate-content"
 
 
 def test_native_adapter_rejects_model_config_mismatch_before_sdk_invocation() -> None:
