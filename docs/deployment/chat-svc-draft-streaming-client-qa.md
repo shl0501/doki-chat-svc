@@ -4,6 +4,90 @@
 정본 Q&A다. 이 기능은 확정 결과를 바꾸지 않고, generation 중인 텍스트 초안을 먼저 보여 주기 위한
 전송 경로를 추가한다. `POST /messages`와 `GET /events`의 기존 계약은 계속 제공한다.
 
+## 클라이언트 구현 빠른 시작
+
+신규 client는 `POST /v1/runs/{runId}/messages:stream`을 기본 경로로 사용한다. 전송 전에 logical
+turn마다 `clientMessageId`를 한 번 생성하고, timeout이나 disconnect 뒤에도 같은 값을 재사용한다.
+서버가 보내는 `draft_delta`는 임시 미리보기로 표시하고, `output_ready`가 오면 현재 draft를 확정
+텍스트로 무조건 교체한다. `draft_reset` 또는 `failed`가 오면 draft를 저장하거나 대화 이력에 남기지
+않는다.
+
+### 최소 상태 모델
+
+한 generation job을 처리하는 client reducer는 최소한 다음 상태를 유지한다.
+
+```typescript
+type GenerationUiState = {
+  clientMessageId: string;
+  generationJobId: string | null;
+  lastDurableEventId: number | null;
+  draftId: string | null;
+  nextSeq: number;
+  text: string;
+  waitingForFinal: boolean;
+  status: "submitting" | "drafting" | "waiting_final" | "ready" | "failed";
+};
+```
+
+`lastDurableEventId`에는 `accepted`, `sentence`, `audio`, `video`, `output_ready`, `failed` frame의 숫자형
+SSE `id`만 저장한다. SSE `id`가 없는 `draft_delta`와 `draft_reset`의 `seq`나 `draftId`를 재접속
+cursor로 사용하지 않는다.
+
+### 이벤트 처리표
+
+| Event | Client 동작 |
+|---|---|
+| `accepted` | `generationJobId`와 숫자형 durable SSE `id`를 저장하고 generation이 접수됐다고 표시한다. |
+| `draft_delta` | 같은 `draftId`의 정확히 기대한 `seq`만 `text`에 이어 붙인다. 첫 `seq`는 반드시 `0`이어야 한다. |
+| `draft_reset` | draft text, `draftId`, 예상 `seq`를 모두 지우고 durable terminal event를 기다린다. |
+| `sentence` | draft-aware UI에서는 text를 다시 append하지 않는다. 문장별 자막 또는 media 정렬 정보로만 사용한다. |
+| `audio` | `audioRef`의 null 여부만 구분한다. non-null ref를 URL로 해석하거나 직접 fetch하지 않는다. |
+| `video` | `videoRef`를 opaque ref로 media adapter에 전달하고, null이면 `presetRef`를 사용한다. |
+| `output_ready` | `segments.map(segment => segment.text).join(" ")`으로 현재 draft를 무조건 교체하고 정본으로 저장한다. |
+| `failed` | draft를 폐기하고 `errorCode`, `retryable`, user-safe `message`로 오류 상태를 표시한다. |
+
+`output_ready`와 `failed`는 서로 배타적인 terminal event다. 하나의 generation job에서 둘 중 하나를
+받으면 해당 stream 처리를 종료한다.
+
+### 화면 반영 원칙
+
+서버가 provider delta를 이미 작은 조각으로 전달하므로 client가 이를 문장이나 글자 단위로 다시
+나누지 않는다. 네트워크에서 받은 text는 즉시 메모리 buffer에 붙이고, React나 web UI의 화면 갱신만
+`requestAnimationFrame` 단위로 합칠 수 있다. 이 방법은 매 delta마다 무거운 component tree를 다시
+렌더링하지 않으면서도 사용자가 보는 갱신을 한 프레임 이상 늦추지 않는다. 별도의 글자 타이핑
+애니메이션이나 문장 완성 대기는 TTFT 개선 효과를 줄이므로 적용하지 않는다.
+
+대사 text는 plain text로 렌더링한다. LLM text를 `innerHTML`에 직접 넣거나 신뢰되지 않은 markup으로
+해석하지 않는다.
+
+### Disconnect와 fallback 처리 순서
+
+POST SSE가 terminal event 전에 끊기면 generation은 서버에서 계속된다. client는 현재 draft를 버리고
+다음 순서로 복구한다.
+
+1. 마지막 숫자형 durable SSE `id`가 있으면 `Last-Event-ID`에 넣어 `GET /v1/runs/{runId}/events`를 연다.
+2. durable ID가 아직 없으면 `GET /v1/runs/{runId}`로 generation 상태를 먼저 확인한다. job이
+   확인되면 `Last-Event-ID`를 생략하고 GET stream을 열되, 해당 `generationJobId`의 이벤트만 reducer에
+   전달한다.
+3. acceptance 자체가 불명확해 재접수가 필요할 때도 기존 `clientMessageId`를 재사용한다.
+4. `output_ready` 또는 `failed`를 받으면 복구 stream을 종료한다.
+
+`POST /messages:stream`이 job 생성 전에 `503 DRAFT_STREAM_UNAVAILABLE`을 반환한 경우에만 같은
+request와 `clientMessageId`로 기존 `POST /messages → 202`를 호출한 뒤 `GET /events`를 연다. `401`,
+`409`, `422`와 같은 인증·상태·validation 오류를 legacy POST로 자동 재전송하지 않는다.
+
+### 최소 인수 조건
+
+- 같은 logical turn의 재시도에서는 `clientMessageId`가 바뀌지 않아야 한다.
+- 첫 delta의 `seq`가 `0`이 아니거나 중간 `seq`가 빠지면 draft를 폐기해야 한다.
+- `draft_reset` 뒤에는 폐기한 draft에 text를 더 붙이지 않아야 한다.
+- `sentence`와 `draft_delta`를 같은 대화 bubble에 중복 표시하지 않아야 한다.
+- `output_ready`가 draft와 달라도 final text로 완전히 교체해야 한다.
+- `failed` 뒤에는 draft text가 transcript나 local cache에 남지 않아야 한다.
+- disconnect 뒤에는 마지막 숫자형 `Last-Event-ID`로 durable final을 복구해야 한다.
+- `audioRef=null`과 `videoRef=null`일 때 caption 및 preset fallback이 동작해야 한다.
+- Platform proxy는 SSE buffering, compression/transformation, body aggregation을 적용하지 않아야 한다.
+
 ## POST /v1/runs/{runId}/messages:stream request
 
 신규 client는 다음 요청으로 메시지를 접수하면서 HTTP response body를 SSE stream으로 읽는다.

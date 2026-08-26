@@ -383,6 +383,9 @@ Submit one ordinary user chat turn and receive a fetch-compatible `200 text/even
 body, required headers, validation, safety behavior, `clientMessageId` idempotency, and optional `ttsClientId`
 rules are the same as `POST /v1/runs/{runId}/messages`.
 
+Platform proxy와 web/mobile client의 상태 모델, event reducer, disconnect recovery, fallback, QA 인수
+조건은 [Draft streaming client Q&A](chat-svc-draft-streaming-client-qa.md)를 정본으로 사용한다.
+
 ```http
 POST /v1/runs/{runId}/messages:stream
 Accept: text/event-stream
