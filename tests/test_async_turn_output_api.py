@@ -279,7 +279,7 @@ def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
         TurnOutput.ready(
             run_id="run_1",
             turn_no=1,
-            segments=(TextSegment("segment_1", "반가워요."),),
+            segments=(TextSegment("s1", "반가워요."),),
             audio_refs=(None,),
             preset_ref="preset/cafe",
             video_ref=None,
@@ -290,9 +290,46 @@ def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
 
     body = client.get("/v1/runs/run_1/events", headers=headers).text
 
-    assert body.startswith("id: 1\nevent: accepted\ndata: ")
-    assert body.rstrip().endswith("}")
-    assert body.index("id: 1") < body.index("id: 2")
+    assert body == (
+        f'id: 1\nevent: accepted\ndata: '
+        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"status":"GENERATING"}}\n\n'
+        f'id: 2\nevent: output_ready\ndata: '
+        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"turnOutputId":"{job.job_id}","segments":[{{"segmentId":"s1","text":"반가워요."}}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"m_1"}}\n\n'
+    )
+
+
+def test_event_stream_replays_after_last_event_id(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    """Catch reconnects that replay already acknowledged durable events."""
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.complete_generation(
+        job.job_id,
+        TurnOutput.ready(
+            run_id="run_1",
+            turn_no=1,
+            segments=(TextSegment("s1", "반가워요."),),
+            audio_refs=(None,),
+            preset_ref="preset/cafe",
+            video_ref=None,
+        ),
+        correlation_id="m_1",
+        claim_attempt=claim.attempts,
+    )
+
+    response = client.get(
+        "/v1/runs/run_1/events",
+        headers={**headers, "Last-Event-ID": "1"},
+    )
+
+    assert response.status_code == 200
+    assert "id: 1" not in response.text
+    assert "event: accepted" not in response.text
+    assert response.text == (
+        f'id: 2\nevent: output_ready\ndata: '
+        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"turnOutputId":"{job.job_id}","segments":[{{"segmentId":"s1","text":"반가워요."}}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"m_1"}}\n\n'
+    )
 
 
 def test_event_stream_waits_for_output_ready_persisted_after_subscription(
