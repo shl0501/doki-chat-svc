@@ -46,6 +46,23 @@ def _payload_and_digest(path: Path) -> tuple[dict, str]:
     return json.loads(raw), hashlib.sha256(raw).hexdigest()
 
 
+def _valid_model_config() -> dict:
+    return {
+        "configVersion": "dialogue-model-v1",
+        "provider": "google-gemini",
+        "endpoint": "openai-chat-completions",
+        "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "apiKeyEnv": "GEMINI_API_KEY",
+        "model": "gemini-3.6-flash",
+        "reasoningEffort": "minimal",
+        "temperature": None,
+        "maxOutputTokens": 600,
+        "timeoutSeconds": 60,
+        "maxRetries": 0,
+        "store": False,
+    }
+
+
 def test_parse_persona_v5_matches_the_file_registry() -> None:
     payload, digest = _payload_and_digest(R5)
 
@@ -118,6 +135,36 @@ def test_parse_model_config_matches_the_file_registry() -> None:
     )
     assert parsed.api_key_env == "GEMINI_API_KEY"
     assert parsed.source_digest == digest
+
+
+def test_model_config_accepts_gemini_native_generate_content() -> None:
+    payload = _valid_model_config()
+    payload.update(
+        {
+            "configVersion": "dialogue-gemini-native-v1",
+            "provider": "google-gemini",
+            "endpoint": "generate-content",
+            "baseUrl": None,
+        }
+    )
+
+    parsed = parse_model_config("dialogue-gemini-native-v1", payload, "digest")
+
+    assert parsed.endpoint == "generate-content"
+
+
+def test_generate_content_endpoint_rejects_non_gemini_provider() -> None:
+    payload = _valid_model_config()
+    payload.update(
+        {
+            "configVersion": "dialogue-native-v1",
+            "provider": "xai",
+            "endpoint": "generate-content",
+        }
+    )
+
+    with pytest.raises(ValueError, match="generate-content.*google-gemini"):
+        parse_model_config("dialogue-native-v1", payload, "digest")
 
 
 def test_parse_model_config_rejects_a_mismatched_key() -> None:

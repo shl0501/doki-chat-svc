@@ -93,8 +93,14 @@ def _validate_model_config(payload: dict[str, Any], version: str) -> None:
     base_url = payload["baseUrl"]
     if base_url is not None and (not isinstance(base_url, str) or not base_url.strip()):
         raise ValueError("model config baseUrl must be null or non-empty text")
-    if payload["endpoint"] not in {"responses", "openai-chat-completions"}:
+    if payload["endpoint"] not in {
+        "responses",
+        "openai-chat-completions",
+        "generate-content",
+    }:
         raise ValueError("writer model config endpoint transport is unsupported")
+    if payload["endpoint"] == "generate-content" and payload["provider"] != "google-gemini":
+        raise ValueError("generate-content endpoint requires provider google-gemini")
     if base_url is not None:
         parsed = urlparse(base_url)
         if (
