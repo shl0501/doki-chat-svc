@@ -1,13 +1,74 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+
+import psycopg
 import sqlalchemy as sa
+from sqlalchemy.engine import make_url
 
 from relationship_quest_chat.domain.draft_stream import (
     DRAFT_NOTIFY_CHANNEL,
     MAX_DRAFT_NOTIFY_PAYLOAD_BYTES,
     DraftEvent,
+    decode_draft_event,
     encode_draft_event,
 )
+
+
+class PostgresDraftEventListener:
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        connect_timeout_seconds: float = 5.0,
+        reconnect_base_seconds: float = 0.25,
+    ) -> None:
+        url = make_url(database_url)
+        self._dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
+        self._connect_timeout_seconds = connect_timeout_seconds
+        self._reconnect_base_seconds = reconnect_base_seconds
+
+    async def run(
+        self,
+        on_event: Callable[[DraftEvent], Awaitable[None]],
+        on_availability: Callable[[bool], None],
+        stop: asyncio.Event,
+    ) -> None:
+        delay = self._reconnect_base_seconds
+        while not stop.is_set():
+            connection = None
+            try:
+                connection = await psycopg.AsyncConnection.connect(
+                    self._dsn,
+                    autocommit=True,
+                    connect_timeout=self._connect_timeout_seconds,
+                    application_name="relationship-quest-chat-draft-listener",
+                )
+                await connection.execute(f"LISTEN {DRAFT_NOTIFY_CHANNEL}")
+                on_availability(True)
+                delay = self._reconnect_base_seconds
+                while not stop.is_set():
+                    async for notification in connection.notifies(timeout=1.0):
+                        if notification.channel != DRAFT_NOTIFY_CHANNEL:
+                            continue
+                        try:
+                            event = decode_draft_event(notification.payload)
+                        except ValueError:
+                            continue
+                        await on_event(event)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                on_availability(False)
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=delay)
+                except TimeoutError:
+                    delay = min(delay * 2, 5.0)
+            finally:
+                if connection is not None:
+                    await connection.close()
+        on_availability(False)
 
 
 class PostgresDraftEventPublisher:
