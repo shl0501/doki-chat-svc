@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from alembic.util.exc import CommandError
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventPublisher
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.outbound.vod import vod_client_for
@@ -85,6 +86,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
     engine = build_postgres_engine(settings, role="runtime")
     content_source = PostgresContentSource(engine)
     repository = PostgresChapterRunRepository(engine, content_source=content_source)
+    draft_publisher = PostgresDraftEventPublisher(engine)
     pipeline_factory = PipelineFactory(
         EnvRoleClientFactory(content_source), content_source=content_source
     )
@@ -102,6 +104,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
         tts_dispatch_mode=settings.tts_dispatch_mode,
         text_only_beta=settings.text_only_beta,
         safety_policy=DEFAULT_SAFETY_POLICY,
+        draft_publisher=draft_publisher,
         media=vod_client_for(
             base_url=settings.vod_base_url,
             internal_token=settings.vod_internal_token or settings.internal_auth_token,

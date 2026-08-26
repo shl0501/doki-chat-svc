@@ -314,6 +314,7 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
         on_sentence: Callable[[str], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
         (
             resolved_persona,
@@ -399,9 +400,9 @@ class ChapterModelPipeline:
             )
             completion = self._dialogue_client.complete_text_stream(
                 request,
-                # Plain-text callbacks are commit-gated: a provider failure or an
-                # invalid suffix must not leak sentences to TTS before validation.
-                on_text_delta=None,
+                # Draft deltas remain provider-live for client TTFT. Sentence/TTS
+                # callbacks are fed only after the complete text validates below.
+                on_text_delta=on_text_delta,
             )
             dialogue = self._dialogue_validator.validate_text(
                 completion.text,

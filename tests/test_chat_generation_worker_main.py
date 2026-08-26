@@ -52,6 +52,7 @@ def test_check_mode_validates_dependencies_and_has_no_runtime_side_effects(monke
     )
     for name in (
         "PostgresChapterRunRepository",
+        "PostgresDraftEventPublisher",
         "EnvRoleClientFactory",
         "PipelineFactory",
         "PipelineTextGenerator",

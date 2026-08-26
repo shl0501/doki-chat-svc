@@ -183,6 +183,23 @@ def test_generate_dialogue_text_path_streams_sentences_and_skips_repair() -> Non
     )
 
 
+def test_plain_text_dialogue_forwards_each_provider_delta_before_final_validation() -> None:
+    text = "안녕하세요. 반가워요."
+    client = StubTextAuthorClient([text], delta_chunks=3)
+    pipeline = _text_bundle_pipeline(dialogue_client=client)
+    deltas: list[str] = []
+
+    generated = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=_first_meeting_dialogue_input(),
+        on_text_delta=deltas.append,
+    )
+
+    step = max(1, len(text) // 3)
+    assert deltas == [text[start : start + step] for start in range(0, len(text), step)]
+    assert generated.dialogue == text
+
+
 def test_generate_dialogue_text_path_validation_failure_raises_without_second_call() -> None:
     client = StubTextAuthorClient(["나는 극장 불이 꺼질 때가 좋던데."])
     pipeline = _text_bundle_pipeline(dialogue_client=client)

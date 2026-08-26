@@ -21,6 +21,8 @@ from relationship_quest_chat.application.safety import (
     SafetyPolicy,
 )
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
+from relationship_quest_chat.chat_generation_worker.draft_stream import DraftDeltaEmitter
+from relationship_quest_chat.domain.draft_stream import DraftResetReason
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
     GenerationJob,
@@ -38,6 +40,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
     StaleGenerationClaim,
 )
+from relationship_quest_chat.ports.draft_events import DraftEventPublisher
 from relationship_quest_chat.ports.turn_output import (
     MediaClient,
     TextGenerator,
@@ -90,6 +93,7 @@ class _GeneratedAttempt:
     snapshot: object | None = None
     persist_before: object | None = None
     state_version: int | None = None
+    draft_emitter: DraftDeltaEmitter | None = None
 
 
 class GenerationWorker:
@@ -116,6 +120,7 @@ class GenerationWorker:
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         text_only_beta: bool = False,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
+        draft_publisher: DraftEventPublisher | None = None,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -127,6 +132,7 @@ class GenerationWorker:
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._text_only_beta = text_only_beta
         self._safety_policy = safety_policy
+        self._draft_publisher = draft_publisher
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -438,6 +444,8 @@ class GenerationWorker:
         if not blocked:
             return produced
 
+        if produced.draft_emitter is not None:
+            produced.draft_emitter.reset(DraftResetReason.OUTPUT_REJECTED)
         await self._abandon_attempt([], segments, tts_tasks)
         safe_segments = self._normalize_segments(
             (TextSegment("safety-boundary", SAFE_BOUNDARY_RESPONSE),)
@@ -470,6 +478,11 @@ class GenerationWorker:
         for retry in range(self._max_attempts):
             attempt_started = time.monotonic()
             pending_accepts: list[asyncio.Task[None]] = []
+            emitter = (
+                DraftDeltaEmitter(job, self._draft_publisher)
+                if self._draft_publisher is not None
+                else None
+            )
 
             def on_sentence(
                 segment: TextSegment, *, pending: list[asyncio.Task[None]] = pending_accepts
@@ -499,9 +512,17 @@ class GenerationWorker:
                 )
                 provider_started = time.monotonic()
                 try:
-                    produced = await asyncio.to_thread(
-                        self._text.generate, job, on_sentence=on_sentence
-                    )
+                    if emitter is None:
+                        produced = await asyncio.to_thread(
+                            self._text.generate, job, on_sentence=on_sentence
+                        )
+                    else:
+                        produced = await asyncio.to_thread(
+                            self._text.generate,
+                            job,
+                            on_sentence=on_sentence,
+                            on_text_delta=emitter.emit,
+                        )
                 except Exception as exc:
                     emit_operational_event(
                         LOGGER,
@@ -522,7 +543,7 @@ class GenerationWorker:
                 )
                 if pending_accepts:
                     await asyncio.gather(*pending_accepts)
-                attempt = self._unpack_generated(produced)
+                attempt = replace(self._unpack_generated(produced), draft_emitter=emitter)
                 normalized = self._normalize_segments(attempt.segments)
                 streamed = " ".join(segment.text for segment in segments)
                 validated = attempt.dialogue or " ".join(segment.text for segment in normalized)
@@ -545,6 +566,8 @@ class GenerationWorker:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 raise
             except Exception as exc:
+                if emitter is not None:
+                    emitter.reset(DraftResetReason.GENERATION_RETRY)
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 if retry + 1 == self._max_attempts:
                     raise

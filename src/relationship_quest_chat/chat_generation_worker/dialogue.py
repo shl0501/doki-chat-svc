@@ -80,6 +80,7 @@ class PipelineTextGenerator:
         job: GenerationJob,
         *,
         on_sentence: Callable[[TextSegment], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedTurnText:
         persisted = self._repository.load_run(job.run_id)
         archives = self._prior_archives(persisted)
@@ -109,6 +110,7 @@ class PipelineTextGenerator:
                 user_display_name=self._pipeline_factory.user_display_name,
             ),
             on_sentence=emit,
+            on_text_delta=on_text_delta,
         )
         validated = generated.dialogue.strip()
         if not segments:

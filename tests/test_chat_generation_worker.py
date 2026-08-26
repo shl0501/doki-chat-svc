@@ -34,6 +34,12 @@ from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
+from relationship_quest_chat.domain.draft_stream import (
+    DraftDelta,
+    DraftEvent,
+    DraftReset,
+    DraftResetReason,
+)
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,
@@ -188,6 +194,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
     assert captured["text_only_beta"] is True
     assert captured["safety_policy"] is DEFAULT_SAFETY_POLICY
+    assert isinstance(captured["draft_publisher"], entrypoint.PostgresDraftEventPublisher)
 
 
 @dataclass
@@ -204,6 +211,41 @@ class FakeText:
             for segment in segments:
                 on_sentence(segment)
         return segments
+
+
+@dataclass
+class DeltaText:
+    attempts: tuple[tuple[str, ...] | Exception, ...]
+    calls: int = 0
+
+    def generate(self, job, *, on_sentence=None, on_text_delta=None):
+        outcome = self.attempts[self.calls]
+        self.calls += 1
+        if isinstance(outcome, Exception):
+            if on_text_delta is not None:
+                on_text_delta("폐기할 prefix")
+            raise outcome
+        if on_text_delta is not None:
+            for delta in outcome:
+                on_text_delta(delta)
+        segment = TextSegment("segment-0", "".join(outcome))
+        if on_sentence is not None:
+            on_sentence(segment)
+        return (segment,)
+
+
+@dataclass
+class RecordingDraftPublisher:
+    events: list[DraftEvent] = field(default_factory=list)
+
+    def publish(self, event: DraftEvent) -> None:
+        self.events.append(event)
+
+
+class FailingDraftPublisher:
+    def publish(self, event: DraftEvent) -> None:
+        del event
+        raise RuntimeError("draft publisher unavailable")
 
 
 @dataclass
@@ -642,6 +684,90 @@ def test_generation_worker_text_path_rejects_json_envelope_without_repair() -> N
     persisted = repository.load_run("run_1")
     if persisted.snapshot.dialogue_turns:
         assert persisted.snapshot.dialogue_turns[-1].character_dialogue != invalid
+
+
+def test_worker_publishes_deltas_without_persisting_draft_rows() -> None:
+    repository = _repository_with_job()
+    publisher = RecordingDraftPublisher()
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((("안녕", "하세요."),)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        draft_publisher=publisher,
+    ).run_once()
+
+    assert [event.text for event in publisher.events if isinstance(event, DraftDelta)] == [
+        "안녕",
+        "하세요.",
+    ]
+    assert all(
+        event.event_type != "draft_delta"
+        for event in repository.generation_events_after("run_1", after_event_id=0)
+    )
+
+
+def test_worker_retry_resets_the_old_draft_and_starts_seq_zero_on_a_new_id() -> None:
+    repository = _repository_with_job()
+    publisher = RecordingDraftPublisher()
+    text = DeltaText((RuntimeError("temporary"), ("정상", " 응답.")))
+
+    GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=2,
+        draft_publisher=publisher,
+    ).run_once()
+
+    resets = [event for event in publisher.events if isinstance(event, DraftReset)]
+    deltas = [event for event in publisher.events if isinstance(event, DraftDelta)]
+    assert resets[0].reason_code is DraftResetReason.GENERATION_RETRY
+    assert deltas[-2].draft_id != deltas[0].draft_id
+    assert deltas[-2].seq == 0
+
+
+def test_output_safety_rejection_resets_the_visible_provider_draft() -> None:
+    repository = _repository_with_job()
+    publisher = RecordingDraftPublisher()
+    policy = RecordingSafetyPolicy(SafetyAction.BLOCK, reason_code="SYSTEM_SECRET_DISCLOSURE")
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((("금지된 출력",),)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        safety_policy=policy,
+        draft_publisher=publisher,
+    ).run_once()
+
+    assert any(
+        isinstance(event, DraftReset)
+        and event.reason_code is DraftResetReason.OUTPUT_REJECTED
+        for event in publisher.events
+    )
+    assert repository.generation_events_after("run_1", after_event_id=0)[-1].event_type == (
+        "output_ready"
+    )
+
+
+def test_draft_publish_failure_does_not_fail_the_generation_job() -> None:
+    repository = _repository_with_job()
+    publisher = FailingDraftPublisher()
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((("정상 응답.",),)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        draft_publisher=publisher,
+    ).run_once()
+
+    assert repository.generation_events_after("run_1", after_event_id=0)[-1].event_type == (
+        "output_ready"
+    )
 
 
 def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> None:

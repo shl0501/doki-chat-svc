@@ -83,6 +83,7 @@ class TextGenerator(Protocol):
         job: GenerationJob,
         *,
         on_sentence: Callable[[TextSegment], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
     ) -> tuple[TextSegment, ...]: ...
 
 
