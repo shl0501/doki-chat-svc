@@ -241,6 +241,16 @@ class BudgetedRoleClientFactory:
 
     def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
         clients = self._delegate.clients_for(bundle)
+        user_final = (
+            None
+            if clients.user_final is None
+            else _BudgetedRoleClient(
+                clients.user_final,
+                self._counter,
+                deadline=self._deadline,
+                clock=self._clock,
+            )
+        )
         return RoleClients(
             dialogue=_BudgetedRoleClient(
                 clients.dialogue,
@@ -260,6 +270,8 @@ class BudgetedRoleClientFactory:
                 deadline=self._deadline,
                 clock=self._clock,
             ),
+            user_final=user_final,
+            user_final_model_config_version=clients.user_final_model_config_version,
         )
 
 

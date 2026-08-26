@@ -1,4 +1,4 @@
-"""Environment-backed factory for the three split-role author clients."""
+"""Environment-backed factory for the split-role author clients."""
 
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ class EnvRoleClientFactory:
         dialogue = _role_client(self._source, revisions[0])
         assessor = _role_client(self._source, revisions[1])
         final = _role_client(self._source, revisions[2])
+        user_final = _role_client(self._source, DIALOGUE_MODEL_CONFIG_VERSION)
         if (
             bundle is not None
             and bundle.dialogue.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
@@ -76,7 +77,15 @@ class EnvRoleClientFactory:
             raise ValueError("assessment requires StructuredAuthorClient")
         if not isinstance(final, StructuredAuthorClient):
             raise ValueError("final dialogue requires StructuredAuthorClient")
-        return RoleClients(dialogue=dialogue, assessor=assessor, final=final)
+        if not isinstance(user_final, StructuredAuthorClient):
+            raise ValueError("user final message requires StructuredAuthorClient")
+        return RoleClients(
+            dialogue=dialogue,
+            assessor=assessor,
+            final=final,
+            user_final=user_final,
+            user_final_model_config_version=DIALOGUE_MODEL_CONFIG_VERSION,
+        )
 
 
 def _role_client(source: ContentDefinitionSource, config_version: str) -> AuthorClient:

@@ -18,6 +18,7 @@ from relationship_quest_chat.adapters.content.local_registries import (
 )
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application import pipeline as pipeline_mod
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
@@ -319,8 +320,8 @@ def test_carryover_pipeline_rejects_wrong_chain():
 
 
 def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch):
-    """§9.6: 세 역할이 각자 모델 설정의 `apiKeyEnv`가 지목하는 변수를 읽는다.
-    현행 세 설정은 모두 `GEMINI_API_KEY`이므로 그 변수 하나로 셋 다 구성된다."""
+    """§9.6: 각 역할이 모델 설정의 `apiKeyEnv`가 지목하는 변수를 읽는다.
+    현행 설정은 모두 `GEMINI_API_KEY`이므로 그 변수 하나로 구성된다."""
 
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
@@ -339,7 +340,48 @@ def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch)
         (DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
         (ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
         (FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
     ]
+
+
+def test_pipeline_factory_wires_user_final_client_and_model_config() -> None:
+    user_final_client = StubStructuredAuthorClient(
+        [{"schemaVersion": "user-final-message-v1", "message": "다음에 봬요."}]
+    )
+    clients = RoleClients(
+        dialogue=NeverCalledClient(),
+        assessor=NeverCalledClient(),
+        final=NeverCalledClient(),
+        user_final=user_final_client,
+        user_final_model_config_version="dialogue-gemini-3-6-flash-minimal-v1",
+    )
+    factory = PipelineFactory(
+        _FixedRoleClientFactory(clients), content_source=FileContentSource(REPO / "data")
+    )
+    source = FileContentSource(REPO / "data")
+    quest = quest_for_character(source, "han-seoyun")
+    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    pipeline = factory.make(
+        persona_revision=quest.persona_revision,
+        profile_revision=content.binding.profile_revision,
+        chapter_id=content.contract.chapter_id,
+        assets=content.assets,
+        prior_archives=(),
+        contract=content.contract,
+        chapter_definition=content.definition,
+        prompt_bundle=content.prompt_bundle,
+        prompt_frame=content.prompt_frame,
+    )
+
+    pipeline.generate_user_final_message(
+        history=(),
+        terminal_action=content.contract.terminal_action,
+        character_display_name="한서윤",
+    )
+
+    assert user_final_client.requests[0].model_config_version == (
+        "dialogue-gemini-3-6-flash-minimal-v1"
+    )
 
 
 def test_build_role_clients_names_the_missing_variable(monkeypatch):

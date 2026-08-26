@@ -191,13 +191,16 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
     dialogue_client = StubStructuredAuthorClient(
         [
             {"dialogue": repair_reply},
-            {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
         ]
+    )
+    user_final_client = StubStructuredAuthorClient(
+        [{"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."}]
     )
     pipeline = ChapterModelPipeline(
         dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
+        user_final_client=user_final_client,
         contract=contract,
         assets=content.assets,
         r5_context=R5SplitGenerationContext(
@@ -277,7 +280,7 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
         character_display_name=persona.display_name,
         activity_display_name=(content.activity.display_name if content.activity else None),
     )
-    ghost_messages = dialogue_client.requests[-1].messages
+    ghost_messages = user_final_client.requests[-1].messages
 
     return {
         "activeTextDialogueRequestCount": len(active_text_requests),

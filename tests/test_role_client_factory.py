@@ -92,6 +92,7 @@ def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> Non
         (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
         (role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION, "test-key", False),
         (role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
+        (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
     ]
 
 
@@ -151,7 +152,44 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
         "dialogue-gemini-3-6-flash-low-v1",
         "assessor-gemini-3-6-flash-medium-v1",
         "final-dialogue-gemini-3-6-flash-low-v1",
+        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
     ]
+
+
+def test_clients_for_keeps_user_final_on_compatibility_model(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    native_version = "dialogue-gemini-3-6-flash-native-minimal-v1"
+    bundle = _bundle(dialogue_schema="character-dialogue-text-v1")
+    bundle = replace(
+        bundle,
+        dialogue=replace(bundle.dialogue, model_config_revision=native_version),
+    )
+    seen: list[str] = []
+    built: dict[str, object] = {}
+
+    def _fake_build(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
+        assert api_key == "test-key"
+        assert langfuse_tracing is False
+        seen.append(config.config_version)
+        client = _TextOnly() if config.config_version == native_version else _StructuredOnly()
+        built[config.config_version] = client
+        return client
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+
+    clients = EnvRoleClientFactory(_file_source()).clients_for(bundle)
+
+    assert seen == [
+        native_version,
+        bundle.assessment.model_config_revision,
+        bundle.final_dialogue.model_config_revision,
+        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
+    ]
+    assert clients.user_final is built[role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION]
+    assert clients.user_final_model_config_version == (
+        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION
+    )
 
 
 def test_plain_text_bundle_rejects_dialogue_client_without_text_stream(monkeypatch) -> None:

@@ -41,6 +41,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from tests.content_contracts import chapter_content, chapter_contract, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -299,7 +300,8 @@ class NeverCompilePromptCompiler:
 
 
 def test_user_final_writer_uses_explicit_contract_action() -> None:
-    client = StubStructuredAuthorClient(
+    dialogue_client = StubStructuredAuthorClient([])
+    final_client = StubStructuredAuthorClient(
         [
             {
                 "schemaVersion": "user-final-message-v1",
@@ -308,9 +310,9 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
         ]
     )
     pipeline = _pipeline(
-        dialogue_client=client,
+        dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
-        final_dialogue_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=final_client,
     )
 
     generated = pipeline.generate_user_final_message(
@@ -321,8 +323,64 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
     )
 
     assert generated.message.endswith("보러 가실래요?")
-    assert client.requests[0].operation_name == "generate-user-final-message"
-    assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in client.requests[0].messages[-1].content
+    assert final_client.requests[0].operation_name == "generate-user-final-message"
+    assert "한서윤에게 다음에 뮤지컬에 함께 가자고" in final_client.requests[0].messages[-1].content
+
+
+def test_text_only_dialogue_uses_separate_structured_user_final_client() -> None:
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    text_bundle = replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+            model_config_revision="dialogue-gemini-3-6-flash-native-minimal-v1",
+        ),
+    )
+    dialogue_client = StubTextAuthorClient(["안녕하세요. 오늘 날씨 좋네요."])
+    user_final_client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "user-final-message-v1",
+                "message": "다음에 같이 뮤지컬 보러 가실래요?",
+            }
+        ]
+    )
+    pipeline = _pipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        user_final_client=user_final_client,
+        user_final_model_config_version="dialogue-gemini-3-6-flash-minimal-v1",
+        contract=content.contract,
+        assets=content.assets,
+        prompt_compiler=split_compiler(bundle=text_bundle),
+        r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
+    )
+
+    dialogue = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=_first_meeting_dialogue_input(),
+    )
+    generated = pipeline.generate_user_final_message(
+        history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
+        terminal_action=content.contract.terminal_action,
+        character_display_name="한서윤",
+        activity_display_name="뮤지컬",
+    )
+
+    assert dialogue.dialogue == "안녕하세요. 오늘 날씨 좋네요."
+    assert generated.message == "다음에 같이 뮤지컬 보러 가실래요?"
+    assert len(dialogue_client.requests) == 1
+    assert isinstance(dialogue_client.requests[0], TextAuthorRequest)
+    assert not hasattr(dialogue_client, "complete_structured")
+    assert len(user_final_client.requests) == 1
+    user_final_request = user_final_client.requests[0]
+    assert isinstance(user_final_request, StructuredAuthorRequest)
+    assert user_final_request.operation_name == "generate-user-final-message"
+    assert user_final_request.model_config_version == (
+        "dialogue-gemini-3-6-flash-minimal-v1"
+    )
 
 
 def test_compiler_builds_the_user_final_message_prompt() -> None:

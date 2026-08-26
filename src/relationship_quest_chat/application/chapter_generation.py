@@ -215,6 +215,8 @@ class ChapterModelPipeline:
         dialogue_client: AuthorClient,
         assessor_client: StructuredAuthorClient,
         final_dialogue_client: StructuredAuthorClient,
+        user_final_client: StructuredAuthorClient | None = None,
+        user_final_model_config_version: str | None = None,
         contract: ChapterContract,
         assets: ChapterPromptAssets,
         r5_context: R5SplitGenerationContext | None = None,
@@ -229,6 +231,9 @@ class ChapterModelPipeline:
         self._dialogue_client = dialogue_client
         self._assessor_client = assessor_client
         self._final_dialogue_client = final_dialogue_client
+        self._user_final_client = (
+            final_dialogue_client if user_final_client is None else user_final_client
+        )
         self._contract = contract
         self._assets = assets
         self._r5_context = r5_context
@@ -248,6 +253,7 @@ class ChapterModelPipeline:
         if prompt_compiler is None:
             raise ValueError("pipeline requires a prompt compiler")
         self._prompt_compiler = prompt_compiler
+        self._user_final_model_config_version = user_final_model_config_version
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
         self._assessment_validator = assessment_validator or TurnAssessmentValidator()
         self._final_dialogue_validator = (
@@ -474,12 +480,18 @@ class ChapterModelPipeline:
             activity_display_name=activity_display_name,
         )
         messages = prompt.messages
-        first = self._dialogue_client.complete_structured(
+        if not isinstance(self._user_final_client, StructuredAuthorClient):
+            raise ValueError("user final message requires StructuredAuthorClient")
+        user_final_model_config_version = (
+            self._user_final_model_config_version
+            or self._prompt_compiler.dialogue_model_config_version
+        )
+        first = self._user_final_client.complete_structured(
             StructuredAuthorRequest(
                 messages=messages,
                 response_schema_version=USER_FINAL_MESSAGE_SCHEMA_VERSION,
                 response_schema=USER_FINAL_MESSAGE_JSON_SCHEMA,
-                model_config_version=self._prompt_compiler.dialogue_model_config_version,
+                model_config_version=user_final_model_config_version,
                 operation_name="generate-user-final-message",
             )
         )
@@ -494,12 +506,12 @@ class ChapterModelPipeline:
                 ),
                 prompt.repair_message,
             )
-            second = self._dialogue_client.complete_structured(
+            second = self._user_final_client.complete_structured(
                 StructuredAuthorRequest(
                     messages=repair_messages,
                     response_schema_version=USER_FINAL_MESSAGE_SCHEMA_VERSION,
                     response_schema=USER_FINAL_MESSAGE_JSON_SCHEMA,
-                    model_config_version=self._prompt_compiler.dialogue_model_config_version,
+                    model_config_version=user_final_model_config_version,
                     operation_name="generate-user-final-message.repair",
                 )
             )

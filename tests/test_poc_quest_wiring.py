@@ -508,8 +508,9 @@ def test_serving_reads_no_files(monkeypatch) -> None:
         "dialogue": StubStructuredAuthorClient([_DIALOGUE_PAYLOAD]),
         "assessor": StubStructuredAuthorClient([_ASSESSMENT_PAYLOAD]),
         "final": StubStructuredAuthorClient([_FINAL_PAYLOAD]),
+        "user_final": StubStructuredAuthorClient([]),
     }
-    roles = iter(("dialogue", "assessor", "final"))
+    roles = iter(("dialogue", "assessor", "final", "user_final"))
 
     def _stub_client(*, config, api_key, langfuse_tracing=False, langfuse_prompt=None):
         assert api_key == "test-key"

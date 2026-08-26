@@ -146,6 +146,8 @@ class PipelineFactory:
             dialogue_client=clients.dialogue,
             assessor_client=clients.assessor,
             final_dialogue_client=clients.final,
+            user_final_client=clients.user_final,
+            user_final_model_config_version=clients.user_final_model_config_version,
             contract=contract,
             assets=assets,
             prompt_compiler=compiler,

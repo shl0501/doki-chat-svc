@@ -115,11 +115,18 @@ DialogueAuthorClient = AuthorClient
 
 @dataclass(frozen=True, slots=True)
 class RoleClients:
-    """The three independent split-role provider clients for one run."""
+    """The independent split-role provider clients for one run.
+
+    ``user_final`` is optional for compatibility with callers that construct this
+    value directly. Environment-backed assembly supplies it explicitly because the
+    user-final writer remains on the structured compatibility model.
+    """
 
     dialogue: AuthorClient
     assessor: StructuredAuthorClient
     final: StructuredAuthorClient
+    user_final: StructuredAuthorClient | None = None
+    user_final_model_config_version: str | None = None
 
 
 @runtime_checkable
