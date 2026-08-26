@@ -1,4 +1,6 @@
 import asyncio
+import json
+import logging
 from dataclasses import dataclass
 from unittest.mock import AsyncMock, MagicMock
 
@@ -28,8 +30,14 @@ class FakeNotify:
 
 
 class FakeAsyncConnection:
-    def __init__(self, notifications: list[FakeNotify]) -> None:
+    def __init__(
+        self,
+        notifications: list[FakeNotify],
+        *,
+        notify_error: Exception | None = None,
+    ) -> None:
         self._notifications = notifications
+        self._notify_error = notify_error
         self.executed: list[str] = []
         self.closed = False
 
@@ -40,6 +48,8 @@ class FakeAsyncConnection:
         del timeout
         while self._notifications:
             yield self._notifications.pop(0)
+        if self._notify_error is not None:
+            raise self._notify_error
 
     async def close(self) -> None:
         self.closed = True
@@ -55,6 +65,15 @@ def _delta() -> DraftDelta:
         text="안녕",
         published_at_unix_ms=1_000,
     )
+
+
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    return [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "relationship_quest_chat.adapters.draft_stream.postgres"
+        and record.message.startswith("{")
+    ]
 
 
 def test_publisher_executes_bound_pg_notify_in_autocommit() -> None:
@@ -78,7 +97,9 @@ def test_publisher_executes_bound_pg_notify_in_autocommit() -> None:
     assert '"event":"draft_delta"' in parameters["payload"]
 
 
-def test_async_listener_listens_once_and_decodes_notifications(monkeypatch) -> None:
+def test_async_listener_listens_once_and_decodes_notifications(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO)
+
     async def scenario() -> None:
         connection = FakeAsyncConnection(
             [
@@ -115,6 +136,14 @@ def test_async_listener_listens_once_and_decodes_notifications(monkeypatch) -> N
         assert connect.await_args.args == ("postgresql://rqc:secret@db/chat",)
 
     asyncio.run(scenario())
+    assert _operational_payloads(caplog) == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.listener_connected",
+            "role": "api",
+            "recovered": 0,
+        }
+    ]
 
 
 def test_async_listener_discards_invalid_payload_without_exposing_it(monkeypatch, caplog) -> None:
@@ -148,13 +177,18 @@ def test_async_listener_discards_invalid_payload_without_exposing_it(monkeypatch
 
 
 def test_async_listener_reconnects_after_failure_with_availability_transitions(
-    monkeypatch,
+    monkeypatch, caplog
 ) -> None:
+    caplog.set_level(logging.INFO)
+
     async def scenario() -> None:
-        connection = FakeAsyncConnection(
+        first_connection = FakeAsyncConnection(
+            [], notify_error=OSError("private notification connection detail")
+        )
+        second_connection = FakeAsyncConnection(
             [FakeNotify(DRAFT_NOTIFY_CHANNEL, encode_draft_event(_delta()))]
         )
-        connect = AsyncMock(side_effect=[OSError("private connection detail"), connection])
+        connect = AsyncMock(side_effect=[first_connection, second_connection])
         monkeypatch.setattr(psycopg.AsyncConnection, "connect", connect)
         listener = PostgresDraftEventListener(
             "postgresql+psycopg://rqc:secret@db/chat",
@@ -169,11 +203,26 @@ def test_async_listener_reconnects_after_failure_with_availability_transitions(
 
         await listener.run(on_event, availability.append, stop)
 
-        assert availability[:2] == [False, True]
+        assert availability == [True, False, True, False]
         assert connect.await_count == 2
-        assert connection.closed is True
+        assert first_connection.closed is True
+        assert second_connection.closed is True
 
     asyncio.run(scenario())
+    assert _operational_payloads(caplog) == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.listener_connected",
+            "role": "api",
+            "recovered": 0,
+        },
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.listener_connected",
+            "role": "api",
+            "recovered": 1,
+        },
+    ]
 
 
 @pytest.mark.pg

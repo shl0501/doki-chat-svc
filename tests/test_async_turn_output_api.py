@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.adapters.http import generation_sse as generation_sse_module
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamGap
 from relationship_quest_chat.adapters.http.generation_sse import live_generation_stream
 from relationship_quest_chat.adapters.http.service import RunStore
@@ -185,6 +186,22 @@ class _FixedDisconnectRequest:
 
     async def is_disconnected(self) -> bool:
         return self.disconnected
+
+
+class _FixedSseClock:
+    @staticmethod
+    def monotonic() -> float:
+        return 20.0
+
+    @staticmethod
+    def time_ns() -> int:
+        return 1_000_000_000
+
+
+class _OldTimestampSseClock(_FixedSseClock):
+    @staticmethod
+    def time_ns() -> int:
+        return 86_401_001 * 1_000_000
 
 
 def _accepted_event() -> TurnOutputEvent:
@@ -466,6 +483,152 @@ def test_message_stream_subscribes_before_the_job_becomes_claimable(
     assert isinstance(operational[0]["transportLatencyMs"], int)
     assert 0 <= operational[0]["transportLatencyMs"] <= 86_400_000
     assert "첫 delta" not in json.dumps(operational, ensure_ascii=False)
+
+
+def test_first_yield_transport_latency_clamps_future_timestamp(
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    monkeypatch.setattr(generation_sse_module, "time", _FixedSseClock)
+
+    async def scenario() -> None:
+        subscription = _TrackingSubscription()
+        subscription._queue.put_nowait(
+            DraftDelta(
+                generation_job_id="gen_1",
+                run_id="run_1",
+                turn_no=1,
+                draft_id="draft_a",
+                seq=0,
+                text="미리 도착한 조각",
+                published_at_unix_ms=2_000,
+            )
+        )
+        stream = live_generation_stream(
+            request=_FixedDisconnectRequest(False),
+            store=store,
+            subscription=subscription,
+            run_id="run_1",
+            user_id="user_1",
+            accepted_event=_accepted_event(),
+            request_started=19.0,
+            poll_seconds=60,
+        )
+        await anext(stream)
+        await anext(stream)
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    operational = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.message.startswith("{")
+    ]
+    assert operational == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.first_yielded",
+            "jobId": "gen_1",
+            "latencyMs": 1_000,
+            "role": "api",
+            "runId": "run_1",
+            "transportLatencyMs": 0,
+        }
+    ]
+
+
+def test_first_yield_transport_latency_clamps_old_timestamp(
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    monkeypatch.setattr(generation_sse_module, "time", _OldTimestampSseClock)
+
+    async def scenario() -> None:
+        subscription = _TrackingSubscription()
+        subscription._queue.put_nowait(
+            DraftDelta(
+                generation_job_id="gen_1",
+                run_id="run_1",
+                turn_no=1,
+                draft_id="draft_a",
+                seq=0,
+                text="오래된 조각",
+                published_at_unix_ms=1_000,
+            )
+        )
+        stream = live_generation_stream(
+            request=_FixedDisconnectRequest(False),
+            store=store,
+            subscription=subscription,
+            run_id="run_1",
+            user_id="user_1",
+            accepted_event=_accepted_event(),
+            request_started=19.0,
+            poll_seconds=60,
+        )
+        await anext(stream)
+        await anext(stream)
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    operational = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.message.startswith("{")
+    ]
+    assert len(operational) == 1
+    assert operational[0]["transportLatencyMs"] == 86_400_000
+
+
+def test_first_yield_event_is_emitted_once_for_multiple_deltas(
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    monkeypatch.setattr(generation_sse_module, "time", _FixedSseClock)
+
+    async def scenario() -> None:
+        subscription = _TrackingSubscription()
+        for seq in range(2):
+            subscription._queue.put_nowait(
+                DraftDelta(
+                    generation_job_id="gen_1",
+                    run_id="run_1",
+                    turn_no=1,
+                    draft_id="draft_a",
+                    seq=seq,
+                    text=f"조각 {seq}",
+                    published_at_unix_ms=1_000 + seq,
+                )
+            )
+        stream = live_generation_stream(
+            request=_FixedDisconnectRequest(False),
+            store=store,
+            subscription=subscription,
+            run_id="run_1",
+            user_id="user_1",
+            accepted_event=_accepted_event(),
+            request_started=19.0,
+            poll_seconds=60,
+        )
+        await anext(stream)
+        await anext(stream)
+        await anext(stream)
+        await stream.aclose()
+
+    asyncio.run(scenario())
+    operational = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.message.startswith("{")
+        and json.loads(record.message).get("event") == "generation.draft.first_yielded"
+    ]
+    assert len(operational) == 1
 
 
 def test_live_draft_has_no_sse_id_and_output_ready_is_the_last_durable_frame(

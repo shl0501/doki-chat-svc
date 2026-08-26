@@ -548,19 +548,28 @@ class GenerationWorker:
                         and emitter_for_attempt.has_published
                     ):
                         first_draft_published = True
-                        emit_operational_event(
-                            LOGGER,
-                            "generation.draft.first_published",
-                            role="generation",
-                            runId=job.run_id,
-                            jobId=job.job_id,
-                            latencyMs=max(
-                                0,
-                                round(
-                                    (time.monotonic() - provider_started_for_attempt) * 1000
+                        try:
+                            emit_operational_event(
+                                LOGGER,
+                                "generation.draft.first_published",
+                                role="generation",
+                                runId=job.run_id,
+                                jobId=job.job_id,
+                                latencyMs=min(
+                                    86_400_000,
+                                    max(
+                                        0,
+                                        round(
+                                            (time.monotonic() - provider_started_for_attempt)
+                                            * 1000
+                                        ),
+                                    ),
                                 ),
-                            ),
-                        )
+                            )
+                        except Exception:
+                            # Observability must not turn a successfully published
+                            # provider delta into a provider retry.
+                            pass
 
                 try:
                     if emitter is None:

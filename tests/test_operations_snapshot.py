@@ -34,8 +34,16 @@ class _Result:
 
 
 class _Connection(AbstractContextManager["_Connection"]):
-    def __init__(self, *, include_heads: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        include_heads: bool = True,
+        notification_queue_usage: object = 0.0,
+        notification_queue_usage_error: Exception | None = None,
+    ) -> None:
         self.include_heads = include_heads
+        self.notification_queue_usage = notification_queue_usage
+        self.notification_queue_usage_error = notification_queue_usage_error
         self.statements: list[sa.Executable] = []
 
     def __exit__(self, *args: object) -> None:
@@ -48,6 +56,10 @@ class _Connection(AbstractContextManager["_Connection"]):
             return _Result(scalar="0012_prompt_frame_kind" if self.include_heads else None)
         if "content_release_head" in sql:
             return _Result(scalar="release-20260824" if self.include_heads else None)
+        if "pg_notification_queue_usage" in sql:
+            if self.notification_queue_usage_error is not None:
+                raise self.notification_queue_usage_error
+            return _Result(scalar=self.notification_queue_usage)
         if "generation_jobs" in sql:
             return _Result(row=(2, 1, 125.5))
         if "assessment_jobs" in sql:
@@ -94,6 +106,56 @@ def test_read_operational_snapshot_uses_one_bounded_aggregate_per_queue() -> Non
             "committed_segments",
         }:
             assert sensitive_column not in selected
+    assert sum("pg_notification_queue_usage" in sql for sql in compiled) == 1
+
+
+@pytest.mark.parametrize(
+    ("raw_usage", "expected_usage"),
+    [
+        (0.375, 0.375),
+        (-0.25, 0.0),
+        (1.25, 1.0),
+    ],
+)
+def test_notification_queue_usage_is_bounded(
+    raw_usage: object, expected_usage: float
+) -> None:
+    connection = _Connection(notification_queue_usage=raw_usage)
+
+    snapshot = read_operational_snapshot(_Engine(connection))  # type: ignore[arg-type]
+
+    assert snapshot.postgres_notification_queue_usage == expected_usage
+
+
+@pytest.mark.parametrize(
+    "raw_usage",
+    [object(), "not-a-number", float("nan"), float("inf"), float("-inf")],
+    ids=["object", "non-numeric", "nan", "positive-infinity", "negative-infinity"],
+)
+def test_malformed_notification_queue_usage_is_unavailable(raw_usage: object) -> None:
+    connection = _Connection(notification_queue_usage=raw_usage)
+
+    with pytest.raises(OperationsSnapshotUnavailable) as caught:
+        read_operational_snapshot(_Engine(connection))  # type: ignore[arg-type]
+
+    assert str(caught.value) == "operations snapshot is unavailable"
+
+
+def test_notification_queue_usage_query_failure_is_sanitized() -> None:
+    private_detail = "private database failure detail"
+    connection = _Connection(
+        notification_queue_usage_error=sa.exc.OperationalError(
+            "SELECT pg_notification_queue_usage()",
+            {},
+            RuntimeError(private_detail),
+        )
+    )
+
+    with pytest.raises(OperationsSnapshotUnavailable) as caught:
+        read_operational_snapshot(_Engine(connection))  # type: ignore[arg-type]
+
+    assert str(caught.value) == "operations snapshot is unavailable"
+    assert private_detail not in str(caught.value)
 
 
 def test_snapshot_values_are_immutable_and_negative_clock_skew_is_clamped() -> None:

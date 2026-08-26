@@ -25,6 +25,7 @@ from relationship_quest_chat.application.safety import (
     SafetyAction,
     SafetyDecision,
 )
+from relationship_quest_chat.chat_generation_worker import loop as worker_loop
 from relationship_quest_chat.chat_generation_worker.dialogue import (
     GeneratedTurnText,
     PipelineTextGenerator,
@@ -737,6 +738,73 @@ def test_worker_emits_one_bounded_first_published_event(
     assert isinstance(first_published[0]["latencyMs"], int)
     assert 0 <= first_published[0]["latencyMs"] <= 86_400_000
     assert "안녕" not in json.dumps(first_published, ensure_ascii=False)
+
+
+def test_worker_clamps_first_published_latency_to_the_event_bound(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+
+    class FixedClock:
+        calls = 0
+
+        @classmethod
+        def monotonic(cls) -> float:
+            cls.calls += 1
+            return 86_400.001 if cls.calls == 4 else 0.0
+
+    monkeypatch.setattr(worker_loop, "time", FixedClock)
+    repository = _repository_with_job()
+    publisher = RecordingDraftPublisher()
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((("정상",),)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        draft_publisher=publisher,
+    ).run_once()
+
+    first_published = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "generation.draft.first_published"
+    ]
+    assert len(first_published) == 1
+    assert first_published[0]["latencyMs"] == 86_400_000
+
+
+def test_worker_ignores_first_published_observability_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    publisher = RecordingDraftPublisher()
+    text = DeltaText((("정상 응답.",),))
+    original_emit = worker_loop.emit_operational_event
+
+    def emit(logger, event, **fields):
+        if event == "generation.draft.first_published":
+            raise RuntimeError("observability private detail")
+        original_emit(logger, event, **fields)
+
+    monkeypatch.setattr(worker_loop, "emit_operational_event", emit)
+
+    GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        draft_publisher=publisher,
+    ).run_once()
+
+    assert text.calls == 1
+    assert repository.generation_events_after("run_1", after_event_id=0)[-1].event_type == (
+        "output_ready"
+    )
+    assert "observability private detail" not in caplog.text
 
 
 def test_worker_emits_first_published_once_across_provider_retries(

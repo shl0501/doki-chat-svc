@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -50,17 +51,16 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
             ).scalar_one_or_none()
             if not migration_head or not content_release_id:
                 raise OperationsSnapshotUnavailable("operations snapshot is unavailable")
+            raw_usage = connection.execute(
+                sa.select(sa.func.pg_notification_queue_usage())
+            ).scalar_one()
             try:
-                raw_usage = connection.execute(
-                    sa.select(sa.func.pg_notification_queue_usage())
-                ).scalar_one()
-            except AssertionError:
-                # Preserve the small pre-existing snapshot test double, which models
-                # only the fixed queue aggregate queries. Production connections are
-                # always SQLAlchemy connections and execute the bounded function query.
-                notification_usage = 0.0
-            else:
-                notification_usage = min(1.0, max(0.0, float(raw_usage)))
+                notification_usage = float(raw_usage)
+            except (OverflowError, TypeError, ValueError):
+                raise ValueError("invalid notification queue usage") from None
+            if not math.isfinite(notification_usage):
+                raise ValueError("invalid notification queue usage")
+            notification_usage = min(1.0, max(0.0, notification_usage))
             return OperationalSnapshot(
                 observed_at=observed_at,
                 migration_head=str(migration_head),
