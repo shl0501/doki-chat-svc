@@ -77,9 +77,9 @@ _ARCHIVE_FIELDS = frozenset(
 _MESSAGE_FIELDS = frozenset({"role", "content"})
 
 _CANDIDATE_VERSIONS = {
-    "FIRST_MEETING_CAFE": "5.6.0",
-    "FIRST_DATE_MUSICAL": "0.5.0",
-    "SOME_DATE_YAJANG": "0.5.0",
+    "FIRST_MEETING_CAFE": frozenset({"5.6.0", "5.7.0"}),
+    "FIRST_DATE_MUSICAL": frozenset({"0.5.0"}),
+    "SOME_DATE_YAJANG": frozenset({"0.5.0"}),
 }
 _RELATIONSHIP_PROFILE_REVISIONS = {
     "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
@@ -148,16 +148,18 @@ def load_modular_golden_context(
 ) -> LoadedModularGoldenContext:
     chapter_id = contract.chapter_id
     try:
-        candidate_version = _CANDIDATE_VERSIONS[chapter_id]
+        allowed_versions = _CANDIDATE_VERSIONS[chapter_id]
         profile_revision = _RELATIONSHIP_PROFILE_REVISIONS[chapter_id]
         expected_prompts = _PROMPT_VERSIONS[chapter_id]
     except KeyError as error:
         raise error_type(f"unsupported modular Golden chapter: {chapter_id}") from error
 
-    if _text(payload["version"], "manifest.version", error_type) != candidate_version:
+    actual_version = _text(payload["version"], "manifest.version", error_type)
+    if actual_version not in allowed_versions:
+        expected = ", ".join(sorted(allowed_versions))
         raise error_type(
             f"manifest candidate version differs from {chapter_id}: "
-            f"expected {candidate_version}"
+            f"expected {expected}"
         )
     persona_revision = _text(
         payload["personaRevision"], "manifest.personaRevision", error_type

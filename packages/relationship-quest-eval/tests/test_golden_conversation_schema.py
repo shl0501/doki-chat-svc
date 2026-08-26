@@ -167,6 +167,22 @@ def test_explicit_claim_policy_cannot_remove_fail_closed_domain() -> None:
             lambda payload: payload.update(referenceMessage="*웃으며* 반가워요."),
             "stage directions",
         ),
+        (
+            lambda payload: payload.update(
+                referenceMessage=(
+                    '{"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요."}'
+                )
+            ),
+            "JSON envelope",
+        ),
+        (
+            lambda payload: payload.update(referenceMessage="한서윤: 반가워요."),
+            "speaker label",
+        ),
+        (
+            lambda payload: payload.update(referenceMessage="설명: 이건 대사 해설이다."),
+            "aside or explanation",
+        ),
     ],
 )
 def test_response_contract_rejects_invalid_inner_contracts(

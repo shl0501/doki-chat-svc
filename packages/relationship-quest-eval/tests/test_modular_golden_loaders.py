@@ -39,7 +39,7 @@ EVALUATION_DIR = PROJECT_ROOT / "data/evaluation"
 _CHAPTERS = {
     "ch1": {
         "source": EVALUATION_DIR / "core-split-chapter-golden-v5.3.1",
-        "version": "5.6.0",
+        "version": "5.7.0",
         "profile": "han-seoyun-first-meeting-r1",
         "chapter": "FIRST_MEETING_CAFE",
         "prompts": {
@@ -77,7 +77,7 @@ _MODELS = {
     "FINAL_DIALOGUE": "final-dialogue-gemini-3-6-flash-minimal-v1",
 }
 _REAL_CANDIDATES = {
-    "ch1": EVALUATION_DIR / "core-split-chapter-golden-v5.6.0",
+    "ch1": EVALUATION_DIR / "core-split-chapter-golden-v5.7.0",
     "ch2": EVALUATION_DIR / "core-first-date-golden-v0.5.0",
     "ch3": EVALUATION_DIR / "core-some-date-golden-v0.5.0",
 }
@@ -192,7 +192,7 @@ def test_r5_candidate_manifest_loads_exact_modular_context(
 
 @pytest.mark.parametrize(
     ("chapter", "archive_count", "scenario_count"),
-    [("ch1", 0, 3), ("ch2", 1, 3), ("ch3", 2, 3)],
+    [("ch1", 0, 4), ("ch2", 1, 3), ("ch3", 2, 3)],
 )
 def test_repository_r5_candidate_loads_with_pinned_raw_archives(
     chapter: str,
