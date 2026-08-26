@@ -108,6 +108,12 @@ _MODEL_CONFIG_VERSIONS = {
     "ASSESSOR": ASSESSOR_MODEL_CONFIG_VERSION,
     "FINAL_DIALOGUE": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
+_MODEL_CONFIG_VERSION_OVERRIDES = {
+    ("FIRST_MEETING_CAFE", "5.7.0"): {
+        **_MODEL_CONFIG_VERSIONS,
+        "DIALOGUE": "dialogue-gemini-3-7-flash-low-4k-v1",
+    }
+}
 _RESULTING_STAGES = {
     "FIRST_MEETING_CAFE": Stage.ACQUAINTANCE,
     "FIRST_DATE_MUSICAL": Stage.FLIRTING,
@@ -223,7 +229,10 @@ def load_modular_golden_context(
     )
     if prompt_versions != expected_prompts:
         raise error_type("manifest promptVersions differ from the chapter r5 compiler")
-    if model_config_versions != _MODEL_CONFIG_VERSIONS:
+    expected_model_configs = _MODEL_CONFIG_VERSION_OVERRIDES.get(
+        (chapter_id, actual_version), _MODEL_CONFIG_VERSIONS
+    )
+    if model_config_versions != expected_model_configs:
         raise error_type("manifest modelConfigVersions differ from the split compiler")
 
     required_ids = required_predecessor_chapter_ids(chapter_id)

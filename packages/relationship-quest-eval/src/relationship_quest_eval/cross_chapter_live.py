@@ -84,6 +84,18 @@ def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str,
     }
 
 
+def _published_model_config_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
+    source = FileContentSource(project_root / "data")
+    bundle = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), chapter_id
+    ).prompt_bundle
+    return {
+        "DIALOGUE": bundle.dialogue.model_config_revision,
+        "ASSESSOR": bundle.assessment.model_config_revision,
+        "FINAL_DIALOGUE": bundle.final_dialogue.model_config_revision,
+    }
+
+
 def cross_chapter_provider_call_budget(
     snapshot: CrossChapterJourneySnapshot,
     *,
@@ -560,15 +572,17 @@ class CrossChapterLiveEvaluationRunner:
             if self._experiment_arm.arm == "candidate"
             else expected_prompt_versions
         )
+        compiled_model_versions = _published_model_config_versions(
+            self._project_root, request.chapter.chapter_id
+        )
         for turn in outcome.turn_results:
             for field, role in generated_fields:
                 generated = turn.get(field)
                 if generated is None:
                     continue
-                expected_model_version, _ = expected_models[role]
                 if (
                     generated["promptVersion"] != compiled_prompt_versions[role]
-                    or generated["modelConfigVersion"] != expected_model_version
+                    or generated["modelConfigVersion"] != compiled_model_versions[role]
                 ):
                     raise CrossChapterLiveEvaluationError(
                         f"compiled {role} pin differs from experiment arm"

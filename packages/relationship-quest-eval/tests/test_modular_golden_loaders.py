@@ -71,10 +71,14 @@ _CHAPTERS = {
         },
     },
 }
-_MODELS = {
+_LEGACY_MODELS = {
     "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",
     "ASSESSOR": "assessor-gemini-3-6-flash-low-v1",
     "FINAL_DIALOGUE": "final-dialogue-gemini-3-6-flash-minimal-v1",
+}
+_MODELS = {
+    **_LEGACY_MODELS,
+    "DIALOGUE": "dialogue-gemini-3-7-flash-low-4k-v1",
 }
 _REAL_CANDIDATES = {
     "ch1": EVALUATION_DIR / "core-split-chapter-golden-v5.7.0",
@@ -134,7 +138,7 @@ def _write_candidate(tmp_path: Path, chapter: str) -> Path:
             "priorArchiveDigests": [archive.digest for archive in archives],
             "priorTranscriptFixture": None if chapter == "ch1" else "prior.json",
             "promptVersions": config["prompts"],
-            "modelConfigVersions": _MODELS,
+            "modelConfigVersions": _MODELS if chapter == "ch1" else _LEGACY_MODELS,
         }
     )
     if chapter != "ch1":
@@ -187,7 +191,9 @@ def test_r5_candidate_manifest_loads_exact_modular_context(
     )
     assert context.prior_archives == _archives_for(chapter)
     assert dict(context.prompt_versions) == _CHAPTERS[chapter]["prompts"]
-    assert dict(context.model_config_versions) == _MODELS
+    assert dict(context.model_config_versions) == (
+        _MODELS if chapter == "ch1" else _LEGACY_MODELS
+    )
 
 
 @pytest.mark.parametrize(

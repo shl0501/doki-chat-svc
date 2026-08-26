@@ -10,7 +10,10 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.content.resolvers import resolve_prompt_frame
+from relationship_quest_chat.domain.content.resolvers import (
+    resolve_prompt_frame,
+    resolve_split_prompt_bundle,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import LEGACY_IMPLICIT_FRAME_REVISION
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -61,6 +64,7 @@ def _legacy_compiler(
 
 def _legacy_json_dialogue_compiler():
     content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    source = FileContentSource(PROJECT_ROOT / "data")
     json_bundle = replace(
         content.prompt_bundle,
         frame_revision=LEGACY_IMPLICIT_FRAME_REVISION,
@@ -70,9 +74,17 @@ def _legacy_json_dialogue_compiler():
         ),
     )
     frame = resolve_prompt_frame(
-        FileContentSource(PROJECT_ROOT / "data"), LEGACY_IMPLICIT_FRAME_REVISION
+        source, LEGACY_IMPLICIT_FRAME_REVISION
     )
-    return compiler_for_bundle_legacy(json_bundle, frame, chapter_definition=content.definition)
+    return compiler_for_bundle_legacy(
+        json_bundle,
+        frame,
+        legacy_dialogue_bundle=resolve_split_prompt_bundle(
+            source, "first-date-musical-r5-v6"
+        ),
+        legacy_dialogue_frame=frame,
+        chapter_definition=content.definition,
+    )
 
 
 def _history() -> tuple[ChatMessage, ...]:

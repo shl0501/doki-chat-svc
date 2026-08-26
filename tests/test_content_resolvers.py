@@ -110,6 +110,36 @@ def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
     assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision
 
 
+@pytest.mark.parametrize(
+    "character_id,chapter_id",
+    [
+        ("han-seoyun", "FIRST_MEETING_CAFE"),
+        ("han-seoyun", "FIRST_DATE_MUSICAL"),
+        ("han-seoyun", "SOME_DATE_YAJANG"),
+        ("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"),
+        ("wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"),
+        ("wang-dagyeong", "WANG_SOME_DATE_POJANG"),
+        ("moon-haewon", "MOON_FIRST_MEETING_CAFE"),
+        ("moon-haewon", "MOON_FIRST_DATE_MUSICAL"),
+        ("moon-haewon", "MOON_SOME_DATE_YAJANG"),
+    ],
+)
+def test_every_active_plain_text_dialogue_uses_gemini_3_7_low_4k(
+    character_id: str, chapter_id: str
+) -> None:
+    real_source = FileContentSource(REAL_DATA)
+    quest = resolvers.quest_for_character(real_source, character_id)
+    content = resolvers.resolve_quest_chapter(real_source, quest, chapter_id)
+
+    revision = content.prompt_bundle.dialogue.model_config_revision
+    assert revision == "dialogue-gemini-3-7-flash-low-4k-v1"
+
+    config = resolvers.resolve_model_config(real_source, revision)
+    assert config.model == "gemini-3.7-flash"
+    assert config.reasoning_effort == "low"
+    assert config.max_output_tokens == 4096
+
+
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
     assets, revision = resolvers.chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
 

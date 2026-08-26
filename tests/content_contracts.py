@@ -96,3 +96,16 @@ def published_prompt_versions(
         "ASSESSOR": bundle.assessment.prompt_version,
         "FINAL_DIALOGUE": bundle.final_dialogue.prompt_version,
     }
+
+
+def published_model_config_versions(
+    chapter_id: str, *, character_id: str = "han-seoyun"
+) -> dict[str, str]:
+    """Model configs stamped by the published split_prompt_bundle."""
+
+    bundle = chapter_content(character_id, chapter_id).prompt_bundle
+    return {
+        "DIALOGUE": bundle.dialogue.model_config_revision,
+        "ASSESSOR": bundle.assessment.model_config_revision,
+        "FINAL_DIALOGUE": bundle.final_dialogue.model_config_revision,
+    }

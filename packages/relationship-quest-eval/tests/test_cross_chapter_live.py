@@ -21,7 +21,11 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import model_pipeline, published_prompt_versions
+from tests.content_contracts import (
+    model_pipeline,
+    published_model_config_versions,
+    published_prompt_versions,
+)
 
 from relationship_quest_eval.cross_chapter_journey import (
     load_cross_chapter_journey,
@@ -509,15 +513,15 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
             pin.prompt_kind.value: pin.version for pin in arms.candidate.model_configs
         }
         published = published_prompt_versions(chapter_id=result.chapter_id)
+        published_models = published_model_config_versions(result.chapter_id)
         for prompt_kind, client in zip(
             ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE"),
             clients,
             strict=True,
         ):
-            pin = prompt_pin_by_key[(result.chapter_id, prompt_kind)]
             request = client.requests[0]
             assert dict(request.metadata)["promptVersion"] == published[prompt_kind]
-            assert request.model_config_version == pin.model_config_version
+            assert request.model_config_version == published_models[prompt_kind]
 
 
 def test_continuous_baseline_uses_legacy_persona_and_never_builds_r5_archives(
