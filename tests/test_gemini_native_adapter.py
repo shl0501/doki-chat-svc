@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from google.auth import exceptions as google_auth_exceptions
 from google.genai import errors
 
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
@@ -34,6 +36,17 @@ class FakeModels:
 class FakeClient:
     def __init__(self, chunks: list[object], error: Exception | None = None) -> None:
         self.models = FakeModels(chunks, error=error)
+
+
+class _IterationFailure:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        raise self._error
 
 
 def _part(text: str | None = None, *, thought: bool = False) -> object:
@@ -103,6 +116,7 @@ def test_native_adapter_maps_system_history_and_minimal_thinking() -> None:
     assert call["model"] == "gemini-3.6-flash"
     assert call["config"].max_output_tokens == 600
     assert call["config"].thinking_config.thinking_level.value == "MINIMAL"
+    assert call["config"].automatic_function_calling.disable is True
     assert call["config"].system_instruction == "캐릭터로 답하세요."
     assert [content.role for content in call["contents"]] == ["user", "model", "user"]
     assert [content.parts[0].text for content in call["contents"]] == [
@@ -209,8 +223,102 @@ def test_native_adapter_maps_api_errors_without_copying_provider_details(
 
     assert raised.value.provider == "google-gemini"
     assert raised.value.endpoint == "generate-content"
+    assert raised.value.status_code == status
     assert provider_message not in str(raised.value)
     assert "PROVIDER_STATUS" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "transport_error",
+    (
+        httpx.ConnectError("private connection details"),
+        httpx.TimeoutException("private timeout details"),
+        google_auth_exceptions.TransportError("private auth transport details"),
+    ),
+)
+def test_native_adapter_maps_creation_transport_failures_to_retryable_contextual_errors(
+    transport_error: Exception,
+) -> None:
+    client = GeminiNativeTextAuthorClient(
+        config=_config(),
+        client=FakeClient([], error=transport_error),
+    )
+
+    with pytest.raises(GeminiNativeAuthorError) as raised:
+        client.complete_text_stream(_request())
+
+    assert type(raised.value) is GeminiNativeAuthorError
+    assert raised.value.provider == "google-gemini"
+    assert raised.value.endpoint == "generate-content"
+    assert "private" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_type"),
+    (
+        (429, GeminiNativeAuthorError),
+        (500, GeminiNativeAuthorError),
+        (400, GeminiNativePermanentAuthorError),
+    ),
+)
+def test_native_adapter_maps_iteration_api_failures_by_status(
+    status: int,
+    expected_type: type[GeminiNativeAuthorError],
+) -> None:
+    error = errors.APIError(status, {"error": {"message": "private body"}})
+    client = GeminiNativeTextAuthorClient(
+        config=_config(),
+        client=FakeClient(_IterationFailure(error)),
+    )
+
+    with pytest.raises(expected_type) as raised:
+        client.complete_text_stream(_request())
+
+    assert raised.value.provider == "google-gemini"
+    assert raised.value.endpoint == "generate-content"
+    assert raised.value.status_code == status
+    assert "private body" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "transport_error",
+    (
+        httpx.ReadError("private read details"),
+        google_auth_exceptions.TransportError("private iteration details"),
+    ),
+)
+def test_native_adapter_maps_iteration_transport_failures_to_retryable_errors(
+    transport_error: Exception,
+) -> None:
+    client = GeminiNativeTextAuthorClient(
+        config=_config(),
+        client=FakeClient(_IterationFailure(transport_error)),
+    )
+
+    with pytest.raises(GeminiNativeAuthorError) as raised:
+        client.complete_text_stream(_request())
+
+    assert type(raised.value) is GeminiNativeAuthorError
+    assert raised.value.provider == "google-gemini"
+    assert raised.value.endpoint == "generate-content"
+    assert "private" not in str(raised.value)
+
+
+def test_native_adapter_passes_callback_application_errors_through_unchanged() -> None:
+    callback_error = RuntimeError("private callback details")
+    client = GeminiNativeTextAuthorClient(
+        config=_config(),
+        client=FakeClient([_answer_chunk("반가워요.", finish_reason="STOP")]),
+    )
+
+    def fail_callback(_text: str) -> None:
+        raise callback_error
+
+    with pytest.raises(RuntimeError) as raised:
+        client.complete_text_stream(_request(), fail_callback)
+
+    assert raised.value is callback_error
+    assert str(raised.value) == "private callback details"
 
 
 def test_native_adapter_requires_native_gemini_config() -> None:

@@ -4,7 +4,10 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import httpx
+import requests
 from google import genai
+from google.auth import exceptions as google_auth_exceptions
 from google.genai import errors, types
 
 from relationship_quest_chat.domain.model_config import WriterModelConfig
@@ -23,10 +26,31 @@ _THINKING_LEVELS = {
     "medium": types.ThinkingLevel.MEDIUM,
     "high": types.ThinkingLevel.HIGH,
 }
+_NATIVE_STREAM_ERRORS = (
+    errors.APIError,
+    errors.UnknownApiResponseError,
+    google_auth_exceptions.TimeoutError,
+    google_auth_exceptions.TransportError,
+    httpx.HTTPError,
+    requests.exceptions.RequestException,
+    TimeoutError,
+    OSError,
+)
 
 
 class GeminiNativeAuthorError(AuthorClientError):
     """Provider or transport failure from Gemini's native generate-content API."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str | None = None,
+        endpoint: str | None = None,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message, provider=provider, endpoint=endpoint)
+        self.status_code = status_code
 
 
 class GeminiNativePermanentAuthorError(GeminiNativeAuthorError):
@@ -76,6 +100,7 @@ class GeminiNativeTextAuthorClient:
         native_config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             max_output_tokens=self._config.max_output_tokens,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             thinking_config=types.ThinkingConfig(
                 thinking_level=_THINKING_LEVELS[self._config.reasoning_effort]
             ),
@@ -86,33 +111,25 @@ class GeminiNativeTextAuthorClient:
         chunk_count = 0
         usage: object | None = None
         finish_reason: object | None = None
-        try:
-            stream = self._client.models.generate_content_stream(
-                model=self._config.model,
-                contents=contents,
-                config=native_config,
-            )
-            for chunk in stream:
-                chunk_usage = getattr(chunk, "usage_metadata", None)
-                if chunk_usage is not None:
-                    usage = chunk_usage
-                for candidate in getattr(chunk, "candidates", None) or ():
-                    candidate_finish_reason = getattr(candidate, "finish_reason", None)
-                    if candidate_finish_reason is not None:
-                        finish_reason = candidate_finish_reason
-                    content = getattr(candidate, "content", None)
-                    for part in getattr(content, "parts", None) or ():
-                        text = getattr(part, "text", None)
-                        if getattr(part, "thought", False) or not isinstance(text, str) or not text:
-                            continue
-                        if first_token_ms is None:
-                            first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
-                        parts.append(text)
-                        chunk_count += 1
-                        if on_text_delta is not None:
-                            on_text_delta(text)
-        except errors.APIError as error:
-            raise _mapped_native_error(error) from error
+        for chunk in self._native_stream(contents=contents, config=native_config):
+            chunk_usage = getattr(chunk, "usage_metadata", None)
+            if chunk_usage is not None:
+                usage = chunk_usage
+            for candidate in getattr(chunk, "candidates", None) or ():
+                candidate_finish_reason = getattr(candidate, "finish_reason", None)
+                if candidate_finish_reason is not None:
+                    finish_reason = candidate_finish_reason
+                content = getattr(candidate, "content", None)
+                for part in getattr(content, "parts", None) or ():
+                    text = getattr(part, "text", None)
+                    if getattr(part, "thought", False) or not isinstance(text, str) or not text:
+                        continue
+                    if first_token_ms is None:
+                        first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
+                    parts.append(text)
+                    chunk_count += 1
+                    if on_text_delta is not None:
+                        on_text_delta(text)
         latency_ms = _elapsed_ms(started_ns, self._monotonic_ns())
         text = "".join(parts)
         _require_normal_finish(finish_reason, text)
@@ -131,6 +148,34 @@ class GeminiNativeTextAuthorClient:
     def _require_matching_config_version(self, request: TextAuthorRequest) -> None:
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
+
+    def _native_stream(
+        self,
+        *,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig,
+    ) -> Any:
+        try:
+            stream = self._client.models.generate_content_stream(
+                model=self._config.model,
+                contents=contents,
+                config=config,
+            )
+        except _NATIVE_STREAM_ERRORS as error:
+            raise _mapped_native_error(error) from error
+
+        try:
+            iterator = iter(stream)
+        except _NATIVE_STREAM_ERRORS as error:
+            raise _mapped_native_error(error) from error
+
+        while True:
+            try:
+                yield next(iterator)
+            except StopIteration:
+                return
+            except _NATIVE_STREAM_ERRORS as error:
+                raise _mapped_native_error(error) from error
 
 
 def _native_messages(messages: tuple[ChatMessage, ...]) -> tuple[str | None, list[types.Content]]:
@@ -163,21 +208,40 @@ def _require_normal_finish(finish_reason: object, text: str) -> None:
         )
 
 
-def _mapped_native_error(error: errors.APIError) -> GeminiNativeAuthorError:
-    status = getattr(error, "code", None)
+def _mapped_native_error(error: BaseException) -> GeminiNativeAuthorError:
+    status = _native_status_code(error)
     provider = _PROVIDER
     endpoint = _ENDPOINT
     if isinstance(status, int) and not isinstance(status, bool) and 400 <= status < 500:
         if status == 429:
             return GeminiNativeAuthorError(
-                "Gemini native request failed", provider=provider, endpoint=endpoint
+                "Gemini native request failed",
+                provider=provider,
+                endpoint=endpoint,
+                status_code=status,
             )
         return GeminiNativePermanentAuthorError(
-            "Gemini native request was rejected", provider=provider, endpoint=endpoint
+            "Gemini native request was rejected",
+            provider=provider,
+            endpoint=endpoint,
+            status_code=status,
         )
     return GeminiNativeAuthorError(
-        "Gemini native request failed", provider=provider, endpoint=endpoint
+        "Gemini native request failed",
+        provider=provider,
+        endpoint=endpoint,
+        status_code=status,
     )
+
+
+def _native_status_code(error: BaseException) -> int | None:
+    for source in (error, getattr(error, "response", None)):
+        status = getattr(source, "code", None)
+        if not isinstance(status, int) or isinstance(status, bool):
+            status = getattr(source, "status_code", None)
+        if isinstance(status, int) and not isinstance(status, bool) and 100 <= status < 600:
+            return status
+    return None
 
 
 def _native_usage(usage: object) -> dict[str, int] | None:

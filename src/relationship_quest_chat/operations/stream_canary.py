@@ -622,7 +622,11 @@ def _stream_sample(
 
 
 def _response_chunks(response: object) -> Iterable[bytes]:
-    read = getattr(response, "read", None)
+    # HTTPResponse.read1 performs at most one underlying read, preserving the
+    # arrival boundary needed for TTFT and burst timing. Keep read(4096) as a
+    # bounded compatibility fallback for response doubles without read1.
+    read1 = getattr(response, "read1", None)
+    read = read1 if callable(read1) else getattr(response, "read", None)
     if not callable(read):
         raise StreamCanaryError("RESPONSE_INVALID")
     total = 0

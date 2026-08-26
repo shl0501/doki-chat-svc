@@ -398,6 +398,35 @@ class _ReadRaisesResponse(_Response):
         raise self._error
 
 
+class _CoalescingRead1Response(_Response):
+    """A response whose blocking read coalesces all frames into one arrival."""
+
+    def __init__(self, chunks: tuple[bytes, ...]) -> None:
+        super().__init__(b"")
+        self._chunks = list(chunks)
+        self.read_calls = 0
+        self.read1_calls = 0
+        self.deliveries = 0
+
+    def read(self, _size: int = -1) -> bytes:
+        del _size
+        self.read_calls += 1
+        if not self._chunks:
+            return b""
+        self.deliveries += 1
+        chunks = b"".join(self._chunks)
+        self._chunks.clear()
+        return chunks
+
+    def read1(self, _size: int = -1) -> bytes:
+        del _size
+        self.read1_calls += 1
+        if not self._chunks:
+            return b""
+        self.deliveries += 1
+        return self._chunks.pop(0)
+
+
 def _header(request: object, name: str) -> str | None:
     return next(
         (value for key, value in request.header_items() if key.lower() == name.lower()),  # type: ignore[attr-defined]
@@ -481,6 +510,52 @@ def test_run_stream_canary_uses_thirty_fresh_scenarios_and_incremental_sse(
         for item in streams
     ] == [SCENARIOS[index % len(SCENARIOS)][2] for index in range(SAMPLE_COUNT)]
     assert "반가워요." not in json.dumps(result.as_dict(), ensure_ascii=False)
+
+
+def test_stream_sample_uses_read1_to_preserve_distinct_arrival_timestamps(
+    monkeypatch,
+) -> None:
+    run_id = "run1"
+    wire = (
+        _frame("accepted", {"generationJobId": "g1"}, event_id="1", run_id=run_id),
+        _frame(
+            "draft_delta",
+            {"draftId": "d1", "seq": 0, "text": "반"},
+            run_id=run_id,
+        ),
+        _frame(
+            "draft_delta",
+            {"draftId": "d1", "seq": 1, "text": "가워요."},
+            run_id=run_id,
+        ),
+        _frame(
+            "output_ready",
+            {"segments": [{"text": "반가워요."}]},
+            event_id="2",
+            run_id=run_id,
+        ),
+    )
+    response = _CoalescingRead1Response(tuple(item.encode("utf-8") for item in wire))
+    monkeypatch.setattr(stream_canary_module, "_open", lambda request: response)
+
+    def clock() -> float:
+        return (0, 100, 900, 1030, 1200)[min(response.deliveries, 4)] / 1000
+
+    sample = stream_canary_module._stream_sample(
+        "http://canary.example",
+        "internal-token",
+        run_id=run_id,
+        user_id="user1",
+        client_message_id="message1",
+        message="hello",
+        clock=clock,
+    )
+
+    assert response.read_calls == 0
+    assert response.read1_calls == len(wire)
+    assert sample.first_draft_ms == 900
+    assert sample.delta_times_ms == (900, 1030)
+    assert len(set(sample.delta_times_ms)) == 2
 
 
 @pytest.mark.parametrize("content_type", ("application/json", None))
