@@ -59,6 +59,39 @@ class StreamingStructuredAuthorClient(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class TextAuthorRequest:
+    messages: tuple[ChatMessage, ...]
+    model_config_version: str
+    operation_name: str = "generate-character-dialogue"
+    metadata: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TextAuthorCompletion:
+    text: str
+    provider: str
+    model: str
+    usage: dict[str, Any] | None = None
+    response_id: str | None = None
+    streamed: bool = False
+    time_to_first_token_ms: int | None = None
+    provider_latency_ms: int | None = None
+
+
+class TextStreamingAuthorClient(Protocol):
+    """Optional extension for adapters that expose plain-text dialogue deltas.
+
+    Deltas are user-visible dialogue text, not JSON wire.
+    """
+
+    def complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> TextAuthorCompletion: ...
+
+
+@dataclass(frozen=True, slots=True)
 class RoleClients:
     """The three independent split-role provider clients for one run."""
 
