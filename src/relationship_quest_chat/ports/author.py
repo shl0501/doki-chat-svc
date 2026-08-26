@@ -11,6 +11,17 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage
 class AuthorClientError(RuntimeError):
     """Provider-neutral failure raised by structured author adapters."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str | None = None,
+        endpoint: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.endpoint = endpoint
+
 
 class ProviderUnconfigured(AuthorClientError):
     """The process is missing the `apiKeyEnv` named by a model config."""
@@ -76,6 +87,8 @@ class TextAuthorCompletion:
     streamed: bool = False
     time_to_first_token_ms: int | None = None
     provider_latency_ms: int | None = None
+    endpoint: str | None = None
+    chunk_count: int | None = None
 
 
 class TextStreamingAuthorClient(Protocol):
