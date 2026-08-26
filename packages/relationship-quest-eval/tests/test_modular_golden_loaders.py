@@ -78,7 +78,7 @@ _LEGACY_MODELS = {
 }
 _MODELS = {
     **_LEGACY_MODELS,
-    "DIALOGUE": "dialogue-gemini-3-7-flash-low-4k-v1",
+    "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",
 }
 _REAL_CANDIDATES = {
     "ch1": EVALUATION_DIR / "core-split-chapter-golden-v5.7.0",

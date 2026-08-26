@@ -50,7 +50,7 @@ EXPECTED_OLD_RUN_PINS = {
     "terminal_activity": "musical-v1",
     "prerequisite_activity": "musical-v1",
     "split_prompt_bundle": "first-meeting-generic-r5-v8",
-    "dialogue_model_config": "dialogue-gemini-3-7-flash-low-4k-v1",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
     "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
     "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
     "prompt_frame": "split-frame-r5-v8",

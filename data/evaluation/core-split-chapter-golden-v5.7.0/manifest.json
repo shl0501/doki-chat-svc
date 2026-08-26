@@ -18,7 +18,7 @@
     "FINAL_DIALOGUE": "first-meeting-final-dialogue-writer-r5-v1"
   },
   "modelConfigVersions": {
-    "DIALOGUE": "dialogue-gemini-3-7-flash-low-4k-v1",
+    "DIALOGUE": "dialogue-gemini-3-6-flash-minimal-v1",
     "ASSESSOR": "assessor-gemini-3-6-flash-low-v1",
     "FINAL_DIALOGUE": "final-dialogue-gemini-3-6-flash-minimal-v1"
   },

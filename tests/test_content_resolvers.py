@@ -124,7 +124,7 @@ def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
         ("moon-haewon", "MOON_SOME_DATE_YAJANG"),
     ],
 )
-def test_every_active_plain_text_dialogue_uses_gemini_3_7_low_4k(
+def test_every_active_plain_text_dialogue_uses_gemini_3_6_minimal(
     character_id: str, chapter_id: str
 ) -> None:
     real_source = FileContentSource(REAL_DATA)
@@ -132,12 +132,12 @@ def test_every_active_plain_text_dialogue_uses_gemini_3_7_low_4k(
     content = resolvers.resolve_quest_chapter(real_source, quest, chapter_id)
 
     revision = content.prompt_bundle.dialogue.model_config_revision
-    assert revision == "dialogue-gemini-3-7-flash-low-4k-v1"
+    assert revision == "dialogue-gemini-3-6-flash-minimal-v1"
 
     config = resolvers.resolve_model_config(real_source, revision)
-    assert config.model == "gemini-3.7-flash"
-    assert config.reasoning_effort == "low"
-    assert config.max_output_tokens == 4096
+    assert config.model == "gemini-3.6-flash"
+    assert config.reasoning_effort == "minimal"
+    assert config.max_output_tokens == 600
 
 
 def test_chapter_assets_for_chapter_returns_assets_and_revision(source: FileContentSource) -> None:
