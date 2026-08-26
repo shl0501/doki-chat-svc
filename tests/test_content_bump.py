@@ -187,7 +187,7 @@ def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character(_SOURCE, "han-seoyun"), "FIRST_MEETING_CAFE"
     )
-    target_bundle_revision = next_revision(current.prompt_bundle.revision)
+    target_bundle_revision = "first-meeting-generic-r5-v10"
     src = json.loads(
         (bundle_dir / f"{current.prompt_bundle.revision}.json").read_text(encoding="utf-8")
     )
@@ -213,7 +213,7 @@ def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> Non
         root / "chapter_definitions" / f"{expected_chapter_definition_revision}.json"
     ).write_text("{}", encoding="utf-8")
     bundle_dir = root / "split_prompt_bundles"
-    target_bundle_revision = next_revision(content_before.prompt_bundle.revision)
+    target_bundle_revision = "first-meeting-generic-r5-v10"
     src = json.loads((bundle_dir / f"{bundle_revision}.json").read_text(encoding="utf-8"))
     src["splitPromptBundleRevision"] = target_bundle_revision
     (bundle_dir / f"{target_bundle_revision}.json").write_text(
@@ -283,7 +283,7 @@ def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Pat
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character(_SOURCE, "han-seoyun"), "FIRST_MEETING_CAFE"
     )
-    target_bundle_revision = next_revision(current.prompt_bundle.revision)
+    target_bundle_revision = "first-meeting-generic-r5-v10"
     src = json.loads(
         (bundle_dir / f"{current.prompt_bundle.revision}.json").read_text(encoding="utf-8")
     )
