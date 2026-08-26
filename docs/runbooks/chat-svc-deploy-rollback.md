@@ -205,6 +205,57 @@ route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET
    transformation, body aggregation이 꺼져 있고 POST stream idle timeout이 provider 및 TTS/VOD
    presentation 완료를 허용하는지 확인한다.
 
+### Gemini native dialogue streaming canary
+
+Gemini native dialogue는 코드와 콘텐츠 pointer를 분리해 단계적으로 전환한다. 아래 순서를
+지키며, canary publish는 격리된 canary content database만 대상으로 하고 production pointer를
+바꾸지 않는다. canary 결과와 production promotion 기록에는 생성된 대화 본문을 남기지 않고
+`rqc-stream-canary-result-v1`의 bounded metrics만 보관한다. 실제 provider 30회 실행은 명시적인
+paid-environment 승인이 없으면 실행하지 않는다.
+
+1. Deploy code to canary and production while production content pointers remain active.
+
+   ```bash
+   uv run pytest -q
+   ```
+
+2. Publish the native pointer manifest only to the isolated canary content database.
+
+   ```bash
+   RQC_CONTENT_DATABASE_URL="$RQC_CANARY_CONTENT_DATABASE_URL" \
+   uv run relationship-quest-content publish --data-dir data
+   ```
+
+3. Run 30 paid provider turns against that isolated canary environment.
+
+   ```bash
+   RQC_DEPLOY_ENV=canary \
+   RQC_CANARY_BASE_URL=https://canary-chat.internal \
+   RQC_INTERNAL_AUTH_TOKEN="$RQC_INTERNAL_AUTH_TOKEN" \
+   uv run python scripts/chat_stream_canary.py --confirm-live-provider
+   ```
+
+   PASS는 `sampleCount=30`, `p95FirstDraftMs<=2000`, `terminalFailures=0`,
+   `reconciliationMismatches=0`, `burstSamples=0`이어야 한다. `--confirm-live-provider`는
+   실제 유료 provider 호출을 허용하는 명시 승인으로 취급하며, canary 환경이 아니면 CLI가
+   즉시 거부한다.
+
+4. After the gate passes, promote the same reviewed manifest in production.
+
+   ```bash
+   uv run relationship-quest-content publish --data-dir data
+   uv run relationship-quest-content verify --data-dir data
+   ```
+
+#### Gemini native dialogue rollback
+
+canary gate 또는 production 관찰이 실패하면 새 session이 사용할 quest pointer를 다음 이전
+revision으로 다시 publish한다: `han-seoyun-quest-v9`, `wang-dagyeong-quest-v10`,
+`moon-haewon-quest-v2`. 이 rollback은 pointer 재발행이며 DB migration downgrade나 draft
+replay가 아니다. 이미 native pointer에 pin된 실행을 지원하기 위해 Gemini native adapter code는
+배포 이미지에 유지한다. pointer rollback 뒤에는 `relationship-quest-content verify --data-dir data`
+로 이전 manifest를 확인하고 신규 session만 legacy pointer로 시작되는지 확인한다.
+
 ### Draft streaming rollback 순서
 
 1. 신규 generation worker를 먼저 drain하고 이전 digest의 generation worker로 내린다. 구 worker가
