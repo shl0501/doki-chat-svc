@@ -29,6 +29,8 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
+    TextAuthorCompletion,
+    TextAuthorRequest,
 )
 
 GENERATION_DRAIN_SECONDS = 120.0
@@ -200,6 +202,17 @@ class _BudgetedRoleClient:
         if callable(stream):
             return stream(request, on_text_delta)
         return self._delegate.complete_structured(request)
+
+    def complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> TextAuthorCompletion:
+        self._claim()
+        stream = getattr(self._delegate, "complete_text_stream", None)
+        if not callable(stream):
+            raise AttributeError("delegate does not provide complete_text_stream")
+        return stream(request, on_text_delta)
 
 
 class BudgetedRoleClientFactory:

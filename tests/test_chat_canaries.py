@@ -31,6 +31,7 @@ from relationship_quest_chat.operations.canary import (
 from relationship_quest_chat.ports.author import (
     RoleClients,
     StructuredAuthorCompletion,
+    TextAuthorCompletion,
 )
 from scripts import chat_load_smoke, chat_provider_canary
 
@@ -311,6 +312,7 @@ def test_provider_canary_refuses_without_both_opt_ins_before_http() -> None:
 class _CountingClient:
     def __init__(self) -> None:
         self.calls = 0
+        self.text_stream_requests: list[tuple[object, object | None]] = []
         self._config = SimpleNamespace(timeout_seconds=60.0, max_retries=0)
 
     def complete_structured(self, _request: object) -> StructuredAuthorCompletion:
@@ -322,6 +324,15 @@ class _CountingClient:
     ) -> StructuredAuthorCompletion:
         self.calls += 1
         return StructuredAuthorCompletion(payload={}, provider="stub", model="stub")
+
+    def complete_text_stream(
+        self, request: object, on_text_delta: object | None = None
+    ) -> TextAuthorCompletion:
+        self.calls += 1
+        self.text_stream_requests.append((request, on_text_delta))
+        if on_text_delta is not None:
+            on_text_delta("delta")  # type: ignore[operator]
+        return TextAuthorCompletion(text="plain text", provider="stub", model="stub")
 
 
 class _CountingFactory:
@@ -351,6 +362,34 @@ def test_provider_call_budget_is_atomic_across_roles_and_factory_results() -> No
 
     assert factory.call_count == 4
     assert delegate_client.calls == 4
+
+
+def test_plain_text_stream_delegates_and_counts_shared_call() -> None:
+    delegate_client = _CountingClient()
+    factory = BudgetedRoleClientFactory(_CountingFactory(delegate_client), max_calls=1)
+    request = object()
+    deltas: list[str] = []
+    callback = deltas.append
+
+    completion = factory.clients_for(None).dialogue.complete_text_stream(  # type: ignore[attr-defined]
+        request, callback
+    )
+
+    assert completion.text == "plain text"
+    assert deltas == ["delta"]
+    assert delegate_client.text_stream_requests == [(request, callback)]
+    assert factory.call_count == 1
+    assert delegate_client.calls == 1
+
+
+def test_plain_text_stream_surfaces_missing_delegate_method() -> None:
+    delegate_client = SimpleNamespace()
+    factory = BudgetedRoleClientFactory(_CountingFactory(delegate_client), max_calls=1)
+
+    with pytest.raises(AttributeError, match="delegate.*complete_text_stream"):
+        factory.clients_for(None).dialogue.complete_text_stream(object())  # type: ignore[attr-defined]
+
+    assert factory.call_count == 1
 
 
 def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -> None:
