@@ -10,7 +10,10 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.adapters.llm.stub import (
+    StubStructuredAuthorClient,
+    StubTextAuthorClient,
+)
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
@@ -20,6 +23,10 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Meetin
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
+)
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+    SplitOutputValidationError,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -47,6 +54,37 @@ def _pipeline(**kwargs):
     if "prompt_compiler" not in kwargs:
         kwargs["prompt_compiler"] = split_compiler("han-seoyun", chapter_id)
     return ChapterModelPipeline(**kwargs)
+
+
+def _text_bundle_pipeline(*, dialogue_client: StubTextAuthorClient):
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    text_bundle = replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+        ),
+    )
+    return _pipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=content.contract,
+        assets=content.assets,
+        prompt_compiler=split_compiler(bundle=text_bundle),
+        r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
+    )
+
+
+def _first_meeting_dialogue_input() -> DialoguePromptInput:
+    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    return DialoguePromptInput(
+        chapter_id=contract.chapter_id,
+        scene_key=contract.scene_key,
+        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        history=(),
+        current_user_message="오늘 날씨가 좋네요.",
+    )
 
 
 def _r5_persona() -> PersonaSpecV5:
@@ -107,6 +145,73 @@ def _r5_context(
             else tuple(archive.chapter_id for archive in prior)
         ),
     )
+
+
+def test_generate_dialogue_text_path_streams_sentences_and_skips_repair() -> None:
+    client = StubTextAuthorClient(["안녕하세요. 오늘 날씨 좋네요."])
+    pipeline = _text_bundle_pipeline(dialogue_client=client)
+    sentences: list[str] = []
+
+    result = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=_first_meeting_dialogue_input(),
+        on_sentence=sentences.append,
+    )
+
+    assert result.dialogue == "안녕하세요. 오늘 날씨 좋네요."
+    assert sentences == ["안녕하세요. ", "오늘 날씨 좋네요."]
+    assert result.repaired is False
+    assert result.attempt_count == 1
+    assert len(client.requests) == 1
+    assert client.requests[0].operation_name == "generate-character-dialogue"
+    assert client.requests[0].metadata[:2] == (
+        ("promptVersion", result.compiled_prompt.prompt_version),
+        ("promptHash", result.compiled_prompt.prompt_hash),
+    )
+
+
+def test_generate_dialogue_text_path_validation_failure_raises_without_second_call() -> None:
+    client = StubTextAuthorClient(["나는 극장 불이 꺼질 때가 좋던데."])
+    pipeline = _text_bundle_pipeline(dialogue_client=client)
+
+    with pytest.raises(SplitOutputValidationError):
+        pipeline.generate_dialogue(
+            persona=_r5_persona(),
+            prompt_input=_first_meeting_dialogue_input(),
+        )
+
+    assert len(client.requests) == 1
+
+
+def test_generate_dialogue_json_path_still_repairs() -> None:
+    client = StubStructuredAuthorClient(
+        [
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "나는 극장 불이 꺼질 때가 좋던데.",
+            },
+            {
+                "schemaVersion": "character-dialogue-v1",
+                "dialogue": "저는 극장 불이 꺼질 때가 좋더라고요.",
+            },
+        ]
+    )
+    pipeline = _pipeline(
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
+    )
+
+    result = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=_first_meeting_dialogue_input(),
+    )
+
+    assert result.dialogue == "저는 극장 불이 꺼질 때가 좋더라고요."
+    assert result.repaired is True
+    assert result.attempt_count == 2
+    assert len(client.requests) == 2
 
 
 class NeverCompilePromptCompiler:

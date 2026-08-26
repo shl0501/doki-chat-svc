@@ -50,6 +50,8 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
+    TextAuthorCompletion,
+    TextAuthorRequest,
 )
 from relationship_quest_chat.ports.managed_prompt import (
     AssessmentManagedPromptVerifier,
@@ -114,7 +116,7 @@ class SplitOutputInvalidAfterRepair(RuntimeError):
 class GeneratedDialogue:
     dialogue: str
     compiled_prompt: SplitCompiledPrompt
-    completions: tuple[StructuredAuthorCompletion, ...]
+    completions: tuple[StructuredAuthorCompletion | TextAuthorCompletion, ...]
     attempt_count: int
     repaired: bool
     attempt_prompt_hashes: tuple[str, ...]
@@ -123,7 +125,7 @@ class GeneratedDialogue:
     attempt_payloads: tuple[object, ...]
 
     @property
-    def completion(self) -> StructuredAuthorCompletion:
+    def completion(self) -> StructuredAuthorCompletion | TextAuthorCompletion:
         return self.completions[-1]
 
 
@@ -357,17 +359,27 @@ class ChapterModelPipeline:
 
         def _stream_prefix_is_safe(dialogue: str) -> bool:
             try:
-                self._dialogue_validator.validate(
-                    {
-                        "schemaVersion": "character-dialogue-v1",
-                        "dialogue": dialogue,
-                    },
-                    required_speech_level=speech_level,
-                    forbid_final_proposal=True,
-                    future_signal_required=(
-                        self._contract.dialogue_policy_id != "first-meeting-v1"
-                    ),
-                )
+                if compiled.response_schema is None:
+                    self._dialogue_validator.validate_text(
+                        dialogue,
+                        required_speech_level=speech_level,
+                        forbid_final_proposal=True,
+                        future_signal_required=(
+                            self._contract.dialogue_policy_id != "first-meeting-v1"
+                        ),
+                    )
+                else:
+                    self._dialogue_validator.validate(
+                        {
+                            "schemaVersion": "character-dialogue-v1",
+                            "dialogue": dialogue,
+                        },
+                        required_speech_level=speech_level,
+                        forbid_final_proposal=True,
+                        future_signal_required=(
+                            self._contract.dialogue_policy_id != "first-meeting-v1"
+                        ),
+                    )
             except ValueError:
                 return False
             return True
@@ -377,6 +389,42 @@ class ChapterModelPipeline:
             if on_sentence is not None
             else None
         )
+        if compiled.response_schema is None:
+            request = TextAuthorRequest(
+                messages=compiled.messages,
+                model_config_version=compiled.model_config_version,
+                operation_name="generate-character-dialogue",
+                metadata=_request(
+                    compiled=compiled,
+                    messages=compiled.messages,
+                    operation_name="generate-character-dialogue",
+                ).metadata,
+            )
+            completion = self._dialogue_client.complete_text_stream(
+                request,
+                on_text_delta=stream.feed_text if stream is not None else None,
+            )
+            dialogue = self._dialogue_validator.validate_text(
+                completion.text,
+                required_speech_level=speech_level,
+                forbid_final_proposal=True,
+                future_signal_required=(
+                    self._contract.dialogue_policy_id != "first-meeting-v1"
+                ),
+            )
+            if stream is not None:
+                stream.finish(dialogue)
+            return GeneratedDialogue(
+                dialogue=dialogue,
+                compiled_prompt=compiled,
+                completions=(completion,),
+                attempt_count=1,
+                repaired=False,
+                attempt_prompt_hashes=(compiled.prompt_hash,),
+                attempt_validation_codes=((),),
+                attempt_validation_details=((),),
+                attempt_payloads=({"dialogue": dialogue},),
+            )
         result = self._complete_with_repair(
             client=self._dialogue_client,
             compiled=compiled,
@@ -713,7 +761,7 @@ def _validate_user_final_message(payload: object) -> str:
 
 
 class _DialogueSentenceStream:
-    """Extract and emit complete dialogue sentences from partial structured JSON."""
+    """Extract and emit complete dialogue sentences from streamed dialogue output."""
 
     _COMPLETE_SENTENCE = re.compile(r"^.*?[.!?…~]+(?:\s+|$)", re.DOTALL)
 
@@ -738,6 +786,14 @@ class _DialogueSentenceStream:
             return
         self._pending += decoded[len(self._seen) :]
         self._seen = decoded
+        self._drain_sentences()
+
+    def feed_text(self, delta: str) -> None:
+        self._pending += delta
+        self._seen += delta
+        self._drain_sentences()
+
+    def _drain_sentences(self) -> None:
         while not self._blocked and (
             match := self._COMPLETE_SENTENCE.match(self._pending)
         ):
