@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "moon-haewon-quest-v3",
+  "characterId": "moon-haewon",
+  "display": {
+    "name": "문해원",
+    "tagline": "중고 만화책 낙서를 모으는 동물병원 야간 접수보조",
+    "order": 3
+  },
+  "personaRevision": "moon-haewon-r2",
+  "chapters": [
+    {
+      "chapterId": "MOON_FIRST_MEETING_CAFE",
+      "chapterRevision": "moon-first-meeting-cafe-v3",
+      "profileRevision": "moon-haewon-first-meeting-cafe-r1"
+    },
+    {
+      "chapterId": "MOON_FIRST_DATE_MUSICAL",
+      "chapterRevision": "moon-first-date-musical-v3",
+      "profileRevision": "moon-haewon-first-date-musical-r1"
+    },
+    {
+      "chapterId": "MOON_SOME_DATE_YAJANG",
+      "chapterRevision": "moon-some-date-yajang-v3",
+      "profileRevision": "moon-haewon-some-date-yajang-r1"
+    }
+  ]
+}
