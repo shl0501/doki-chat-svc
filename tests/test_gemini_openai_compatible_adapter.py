@@ -201,6 +201,24 @@ def test_gemini_adapter_rejects_stream_without_content_token() -> None:
         client.complete_structured(_request())
 
 
+def test_structured_version_mismatch_is_rejected_before_schema_narrowing() -> None:
+    client = GeminiOpenAICompatibleAuthorClient(config=_config(), client=FakeClient([]))
+
+    class _ExplodesOnDeepcopy:
+        def __deepcopy__(self, memo: dict) -> object:
+            raise AssertionError("schema narrowing must not run before version validation")
+
+    request = StructuredAuthorRequest(
+        messages=(ChatMessage(ChatRole.USER, "캐릭터의 다음 대사를 써."),),
+        response_schema_version="core-turn-proposal-v1",
+        response_schema={"trap": _ExplodesOnDeepcopy()},
+        model_config_version="some-other-model-config-version",
+    )
+
+    with pytest.raises(ValueError, match="model config versions differ"):
+        client.complete_structured(request)
+
+
 def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> None:
     fake = FakeClient(
         [

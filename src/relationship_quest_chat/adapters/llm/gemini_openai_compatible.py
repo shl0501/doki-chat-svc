@@ -85,6 +85,7 @@ class GeminiOpenAICompatibleAuthorClient:
         *,
         on_text_delta: Callable[[str], None] | None,
     ) -> StructuredAuthorCompletion:
+        self._require_matching_config_version(request)
         response_format = {
             "type": "json_schema",
             "json_schema": {
@@ -130,6 +131,7 @@ class GeminiOpenAICompatibleAuthorClient:
     ) -> TextAuthorCompletion:
         """Complete a plain-text request while forwarding provider deltas."""
 
+        self._require_matching_config_version(request)
         streamed = self._complete_stream(
             request,
             response_format=None,
@@ -151,6 +153,12 @@ class GeminiOpenAICompatibleAuthorClient:
             provider_latency_ms=streamed.provider_latency_ms,
         )
 
+    def _require_matching_config_version(
+        self, request: StructuredAuthorRequest | TextAuthorRequest
+    ) -> None:
+        if request.model_config_version != self._config.config_version:
+            raise ValueError("request and adapter model config versions differ")
+
     def _complete_stream(
         self,
         request: StructuredAuthorRequest | TextAuthorRequest,
@@ -159,8 +167,6 @@ class GeminiOpenAICompatibleAuthorClient:
         response_schema_version: str | None = None,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> _StreamedChatCompletion:
-        if request.model_config_version != self._config.config_version:
-            raise ValueError("request and adapter model config versions differ")
         kwargs: dict[str, Any] = {
             "model": self._config.model,
             "messages": [message.as_dict() for message in request.messages],
