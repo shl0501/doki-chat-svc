@@ -19,7 +19,22 @@ from relationship_quest_chat.operations.stream_canary import (
 from scripts import chat_stream_canary
 
 
-def _frame(event: str, payload: dict[str, object], *, event_id: str | None = None) -> str:
+def _frame(
+    event: str,
+    payload: dict[str, object],
+    *,
+    event_id: str | None = None,
+    run_id: str = "run1",
+    turn_no: int = 1,
+    include_identity: bool = True,
+) -> str:
+    if include_identity:
+        payload = {
+            "generationJobId": "g1",
+            "runId": run_id,
+            "turnNo": turn_no,
+            **payload,
+        }
     prefix = f"id: {event_id}\n" if event_id is not None else ""
     return f'{prefix}event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
 
@@ -85,6 +100,125 @@ def test_stream_sample_discards_an_incomplete_eof_frame() -> None:
 
     with pytest.raises(StreamCanaryError, match="SSE_TERMINAL_EVENT_MISSING"):
         consume_stream(frames, elapsed_ms=iter((100, 900, 1200)).__next__)
+
+
+def test_stream_sample_preserves_crlf_and_utf8_across_chunk_boundaries() -> None:
+    wire = "".join(
+        (
+            _frame("accepted", {"generationJobId": "g1"}, event_id="1"),
+            _frame("draft_delta", {"draftId": "d1", "seq": 0, "text": "반가워요."}),
+            _frame(
+                "output_ready",
+                {"segments": [{"text": "반가워요."}]},
+                event_id="2",
+            ),
+        )
+    ).replace("\n", "\r\n").encode("utf-8")
+    split_vectors = (
+        wire.index(b"\r\n") + 1,
+        wire.index("반".encode()) + 1,
+        wire.index(b"\r\n\r\n") + 3,
+    )
+
+    for split_at in split_vectors:
+        sample = consume_stream(
+            (wire[:split_at], wire[split_at:]),
+            elapsed_ms=iter((100, 900, 1200)).__next__,
+        )
+        assert sample.draft_text == sample.final_text == "반가워요."
+
+
+def test_stream_sample_requires_identity_on_accepted_and_each_event() -> None:
+    with pytest.raises(StreamCanaryError, match="SSE_IDENTITY_INVALID"):
+        consume_stream(
+            [
+                _frame(
+                    "accepted",
+                    {"runId": "run1", "turnNo": 1},
+                    event_id="1",
+                    include_identity=False,
+                )
+            ],
+            elapsed_ms=iter((100,)).__next__,
+        )
+
+    with pytest.raises(StreamCanaryError, match="SSE_IDENTITY_INVALID"):
+        consume_stream(
+            [
+                _frame("accepted", {"generationJobId": "g1"}, event_id="1"),
+                _frame(
+                    "draft_delta",
+                    {"draftId": "d1", "seq": 0, "text": "반가워요."},
+                    include_identity=False,
+                ),
+            ],
+            elapsed_ms=iter((100, 900)).__next__,
+        )
+
+
+def test_stream_sample_rejects_a_job_identity_mismatch() -> None:
+    frames = [
+        _frame("accepted", {"generationJobId": "g1"}, event_id="1"),
+        _frame(
+            "draft_delta",
+            {"generationJobId": "g2", "draftId": "d1", "seq": 0, "text": "반가워요."},
+        ),
+    ]
+
+    with pytest.raises(StreamCanaryError, match="SSE_JOB_MISMATCH"):
+        consume_stream(frames, elapsed_ms=iter((100, 900)).__next__)
+
+
+@pytest.mark.parametrize(
+    ("event", "payload", "event_id"),
+    (
+        ("accepted", {"generationJobId": "g1"}, "not-numeric"),
+        ("output_ready", {"segments": [{"text": "반가워요."}]}, None),
+        ("draft_delta", {"draftId": "d1", "seq": 0, "text": "반가워요."}, "2"),
+    ),
+)
+def test_stream_sample_enforces_durable_and_ephemeral_sse_ids(
+    event: str, payload: dict[str, object], event_id: str | None
+) -> None:
+    frames = [_frame("accepted", {"generationJobId": "g1"}, event_id="1")]
+    if event == "accepted":
+        frames = [_frame(event, payload, event_id=event_id)]
+    else:
+        frames.append(_frame(event, payload, event_id=event_id))
+
+    with pytest.raises(StreamCanaryError, match="SSE_DURABLE_ID_INVALID"):
+        consume_stream(frames, elapsed_ms=iter((100, 900)).__next__)
+
+
+def test_stream_sample_rejects_durable_id_regression() -> None:
+    frames = [
+        _frame("accepted", {"generationJobId": "g1"}, event_id="2"),
+        _frame("sentence", {"seq": 0, "segmentId": "s1", "text": "반가워요."}, event_id="1"),
+        _frame(
+            "output_ready",
+            {"segments": [{"text": "반가워요."}]},
+            event_id="3",
+        ),
+    ]
+
+    with pytest.raises(StreamCanaryError, match="SSE_DURABLE_ID_INVALID"):
+        consume_stream(frames, elapsed_ms=iter((100, 900, 1200)).__next__)
+
+
+def test_stream_sample_rejects_draft_after_durable_content_phase() -> None:
+    frames = [
+        _frame("accepted", {"generationJobId": "g1"}, event_id="1"),
+        _frame("sentence", {"seq": 0, "segmentId": "s1", "text": "반가워요."}, event_id="2"),
+        _frame("draft_delta", {"draftId": "d1", "seq": 0, "text": "반가워요."}),
+        _frame(
+            "output_ready",
+            {"segments": [{"text": "반가워요."}]},
+            event_id="3",
+        ),
+    ]
+
+    with pytest.raises(StreamCanaryError, match="SSE_PHASE_ORDER_INVALID"):
+        consume_stream(frames, elapsed_ms=iter((100, 900, 1000, 1200)).__next__)
 
 
 def test_failed_terminal_is_recorded_as_a_failed_sample() -> None:
@@ -228,8 +362,15 @@ def test_cli_refusal_does_not_emit_generated_text(capsys) -> None:
 
 
 class _Response:
-    def __init__(self, body: bytes, *, chunk_size: int = 7) -> None:
+    def __init__(
+        self,
+        body: bytes,
+        *,
+        chunk_size: int = 7,
+        content_type: str | None = "text/event-stream",
+    ) -> None:
         self.status = 200
+        self.headers = {} if content_type is None else {"Content-Type": content_type}
         self._body = body
         self._chunk_size = chunk_size
         self._offset = 0
@@ -245,6 +386,16 @@ class _Response:
 
     def close(self) -> None:
         self.closed = True
+
+
+class _ReadRaisesResponse(_Response):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(b"")
+        self._error = error
+
+    def read(self, _size: int = -1) -> bytes:
+        del _size
+        raise self._error
 
 
 def _header(request: object, name: str) -> str | None:
@@ -272,14 +423,33 @@ def test_run_stream_canary_uses_thirty_fresh_scenarios_and_incremental_sse(
         body = json.loads(request.data.decode("utf-8"))  # type: ignore[attr-defined]
         assert set(body) == {"userMessage", "clientMessageId"}
         job_id = body["clientMessageId"]
+        run_id = path.parts[-2]
         stream = "".join(
             (
-                _frame("accepted", {"generationJobId": job_id}, event_id="1"),
-                _frame("draft_delta", {"draftId": "d1", "seq": 0, "text": "반가워요."}),
+                _frame(
+                    "accepted",
+                    {"generationJobId": job_id},
+                    event_id="1",
+                    run_id=run_id,
+                ),
+                _frame(
+                    "draft_delta",
+                    {
+                        "generationJobId": job_id,
+                        "draftId": "d1",
+                        "seq": 0,
+                        "text": "반가워요.",
+                    },
+                    run_id=run_id,
+                ),
                 _frame(
                     "output_ready",
-                    {"segments": [{"text": "반가워요."}]},
+                    {
+                        "generationJobId": job_id,
+                        "segments": [{"text": "반가워요."}],
+                    },
                     event_id="2",
+                    run_id=run_id,
                 ),
             )
         )
@@ -311,3 +481,99 @@ def test_run_stream_canary_uses_thirty_fresh_scenarios_and_incremental_sse(
         for item in streams
     ] == [SCENARIOS[index % len(SCENARIOS)][2] for index in range(SAMPLE_COUNT)]
     assert "반가워요." not in json.dumps(result.as_dict(), ensure_ascii=False)
+
+
+@pytest.mark.parametrize("content_type", ("application/json", None))
+def test_stream_sample_rejects_a_non_event_stream_media_type(
+    monkeypatch, content_type: str | None
+) -> None:
+    monkeypatch.setattr(
+        stream_canary_module,
+        "_open",
+        lambda request: _Response(b"", content_type=content_type),
+    )
+
+    with pytest.raises(StreamCanaryError, match="SSE_MEDIA_TYPE_INVALID"):
+        stream_canary_module._stream_sample(
+            "http://canary.example",
+            "internal-token",
+            run_id="run1",
+            user_id="user1",
+            client_message_id="message1",
+            message="hello",
+            clock=lambda: 0.0,
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_error",
+    (
+        TimeoutError("generated text must not escape"),
+        OSError("generated text must not escape"),
+        RuntimeError("generated text must not escape"),
+    ),
+)
+def test_run_stream_canary_accounts_for_read_failure_and_continues(
+    monkeypatch, transport_error: Exception
+) -> None:
+    requests: list[object] = []
+    stream_count = 0
+
+    def fake_urlopen(request: object, *, timeout: float) -> _Response:
+        nonlocal stream_count
+        del timeout
+        requests.append(request)
+        path = PurePosixPath(urlsplit(request.full_url).path)  # type: ignore[attr-defined]
+        if path.name == "session":
+            run_number = len([item for item in requests if item.full_url.endswith("/session")])  # type: ignore[attr-defined]
+            return _Response(json.dumps({"runId": f"run-{run_number}"}).encode("utf-8"))
+        stream_count += 1
+        body = json.loads(request.data.decode("utf-8"))  # type: ignore[attr-defined]
+        run_id = f"run-{stream_count}"
+        if stream_count == 1:
+            return _ReadRaisesResponse(transport_error)
+        stream = "".join(
+            (
+                _frame(
+                    "accepted",
+                    {"generationJobId": body["clientMessageId"]},
+                    event_id="1",
+                    run_id=run_id,
+                ),
+                _frame(
+                    "draft_delta",
+                    {
+                        "generationJobId": body["clientMessageId"],
+                        "draftId": "d1",
+                        "seq": 0,
+                        "text": "반가워요.",
+                    },
+                    run_id=run_id,
+                ),
+                _frame(
+                    "output_ready",
+                    {
+                        "generationJobId": body["clientMessageId"],
+                        "segments": [{"text": "반가워요."}],
+                    },
+                    event_id="2",
+                    run_id=run_id,
+                ),
+            )
+        )
+        return _Response(stream.encode("utf-8"))
+
+    monkeypatch.setattr(stream_canary_module, "urlopen", fake_urlopen)
+
+    result = run_stream_canary(
+        base_url="http://canary.example",
+        internal_token="internal-token",
+    )
+
+    assert result.sample_count == SAMPLE_COUNT
+    assert result.terminal_failures == 1
+    assert result.passed is False
+    assert stream_count == SAMPLE_COUNT
+    assert "generated text must not escape" not in json.dumps(
+        result.as_dict(), ensure_ascii=False
+    )

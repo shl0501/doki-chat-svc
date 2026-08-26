@@ -249,12 +249,60 @@ paid-environment 승인이 없으면 실행하지 않는다.
 
 #### Gemini native dialogue rollback
 
-canary gate 또는 production 관찰이 실패하면 새 session이 사용할 quest pointer를 다음 이전
-revision으로 다시 publish한다: `han-seoyun-quest-v9`, `wang-dagyeong-quest-v10`,
-`moon-haewon-quest-v2`. 이 rollback은 pointer 재발행이며 DB migration downgrade나 draft
-replay가 아니다. 이미 native pointer에 pin된 실행을 지원하기 위해 Gemini native adapter code는
-배포 이미지에 유지한다. pointer rollback 뒤에는 `relationship-quest-content verify --data-dir data`
-로 이전 manifest를 확인하고 신규 session만 legacy pointer로 시작되는지 확인한다.
+Names alone are not a rollback artifact: the checked-in `data/pointers/content-pointers-v1.json`
+now points at the native revisions. Before promoting the native manifest, create and retain an
+immutable prior-content artifact from the last pre-native pointer commit. The repository commit
+below is the reviewed pre-native manifest and contains the referenced quest definitions; the
+artifact is deliberately outside the checkout's `data/` directory.
+
+```bash
+set -eu
+export RQC_PRIOR_CONTENT_COMMIT=c5b3cab57450ee61b975c586919860e49bfb4ead
+export RQC_PRIOR_CONTENT_ARTIFACT_ROOT=/srv/rqc/content-artifacts
+export RQC_PRIOR_CONTENT_ARTIFACT_DIR="$RQC_PRIOR_CONTENT_ARTIFACT_ROOT/gemini-native-dialogue-streaming-$RQC_PRIOR_CONTENT_COMMIT"
+test ! -e "$RQC_PRIOR_CONTENT_ARTIFACT_DIR"
+mkdir -p "$RQC_PRIOR_CONTENT_ARTIFACT_ROOT"
+mkdir "$RQC_PRIOR_CONTENT_ARTIFACT_DIR"
+git archive --format=tar "$RQC_PRIOR_CONTENT_COMMIT" data \
+  | tar -xf - -C "$RQC_PRIOR_CONTENT_ARTIFACT_DIR"
+export RQC_PRIOR_CONTENT_DATA_DIR="$RQC_PRIOR_CONTENT_ARTIFACT_DIR/data"
+test -f "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
+test "$RQC_PRIOR_CONTENT_DATA_DIR" != "$PWD/data"
+jq -e '
+  [.pointers[] | select(.kind == "quest")]
+  | sort_by(.key)
+  | map({key, state, revision})
+  == [
+    {key: "han-seoyun", state: "ACTIVE", revision: "han-seoyun-quest-v9"},
+    {key: "moon-haewon", state: "ACTIVE", revision: "moon-haewon-quest-v2"},
+    {key: "wang-dagyeong", state: "ACTIVE", revision: "wang-dagyeong-quest-v10"}
+  ]
+' "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
+```
+
+If canary or production observation fails, stop new traffic as required by the surrounding
+rollback procedure, select the target content database explicitly, and publish and verify only
+that prior artifact:
+
+```bash
+export RQC_PRIOR_CONTENT_DATA_DIR=/srv/rqc/content-artifacts/gemini-native-dialogue-streaming-c5b3cab57450ee61b975c586919860e49bfb4ead/data
+test -f "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
+test "$RQC_PRIOR_CONTENT_DATA_DIR" != "$PWD/data"
+jq -e '[.pointers[] | select(.kind == "quest")] | sort_by(.key) | map(.revision) == ["han-seoyun-quest-v9", "moon-haewon-quest-v2", "wang-dagyeong-quest-v10"]' \
+  "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
+export RQC_ROLLBACK_CONTENT_DATABASE_URL="$RQC_PRODUCTION_CONTENT_DATABASE_URL"
+RQC_CONTENT_DATABASE_URL="$RQC_ROLLBACK_CONTENT_DATABASE_URL" \
+uv run relationship-quest-content publish --data-dir "$RQC_PRIOR_CONTENT_DATA_DIR"
+RQC_CONTENT_DATABASE_URL="$RQC_ROLLBACK_CONTENT_DATABASE_URL" \
+uv run relationship-quest-content verify --data-dir "$RQC_PRIOR_CONTENT_DATA_DIR"
+```
+
+The verified manifest makes new sessions resolve `han-seoyun-quest-v9`,
+`wang-dagyeong-quest-v10`, and `moon-haewon-quest-v2`; it does not alter already-pinned runs.
+Keep the native adapter code in the deployed image for those pinned runs. Do not run
+`relationship-quest-content publish --data-dir data` during rollback: that command republishes the
+current native pointers. This rollback is pointer publication, not a database migration downgrade
+or draft replay.
 
 ### Draft streaming rollback 순서
 

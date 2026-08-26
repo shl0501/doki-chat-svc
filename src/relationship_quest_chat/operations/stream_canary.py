@@ -44,6 +44,8 @@ _TERMINAL_EVENTS = frozenset({"output_ready", "failed"})
 _DURABLE_EVENTS = frozenset(
     {"accepted", "sentence", "audio", "video", "output_ready", "failed"}
 )
+_EPHEMERAL_EVENTS = frozenset({"draft_delta", "draft_reset"})
+_DURABLE_CONTENT_EVENTS = frozenset({"sentence", "audio", "video"})
 
 
 class StreamCanaryError(CanaryError):
@@ -154,15 +156,37 @@ def _decode_sse_frame(raw: str | bytes) -> _SseFrame | None:
 
 def _required_text(payload: Mapping[str, object], key: str) -> str:
     value = payload.get(key)
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value.strip():
         raise StreamCanaryError("SSE_INVALID")
     return value
 
 
-def _job_matches(payload: Mapping[str, object], job_id: str) -> None:
-    value = payload.get("generationJobId")
-    if value is not None and value != job_id:
+def _event_identity(
+    payload: Mapping[str, object],
+    *,
+    expected_job_id: str | None,
+    expected_run_id: str | None,
+    expected_turn_no: int | None,
+) -> tuple[str, str, int]:
+    job_id = payload.get("generationJobId")
+    run_id = payload.get("runId")
+    turn_no = payload.get("turnNo")
+    if (
+        not isinstance(job_id, str)
+        or not job_id.strip()
+        or not isinstance(run_id, str)
+        or not run_id.strip()
+        or type(turn_no) is not int
+        or turn_no < 1
+    ):
+        raise StreamCanaryError("SSE_IDENTITY_INVALID")
+    if expected_job_id is not None and job_id != expected_job_id:
         raise StreamCanaryError("SSE_JOB_MISMATCH")
+    if expected_run_id is not None and run_id != expected_run_id:
+        raise StreamCanaryError("SSE_RUN_MISMATCH")
+    if expected_turn_no is not None and turn_no != expected_turn_no:
+        raise StreamCanaryError("SSE_TURN_MISMATCH")
+    return job_id, run_id, turn_no
 
 
 def _segments_text(payload: Mapping[str, object]) -> str:
@@ -190,6 +214,22 @@ def _elapsed_value(elapsed_ms: Callable[[], int]) -> int:
 def _frame_chunks(frames: Iterable[str | bytes]) -> Iterable[str | bytes]:
     decoder = codecs.getincrementaldecoder("utf-8")()
     buffer = ""
+    pending_cr = False
+
+    def append_text(text: str) -> None:
+        nonlocal buffer, pending_cr
+        if pending_cr and text:
+            if text.startswith("\n"):
+                text = text[1:]
+            buffer += "\n"
+            pending_cr = False
+        if text.endswith("\r"):
+            text = text[:-1]
+            pending_cr = True
+        buffer += text.replace("\r\n", "\n").replace("\r", "\n")
+        if len(buffer.encode("utf-8")) > MAX_SSE_FRAME_BYTES:
+            raise StreamCanaryError("SSE_FRAME_TOO_LARGE")
+
     for chunk in frames:
         if isinstance(chunk, bytes):
             try:
@@ -200,23 +240,32 @@ def _frame_chunks(frames: Iterable[str | bytes]) -> Iterable[str | bytes]:
             chunk_text = chunk
         else:
             raise StreamCanaryError("SSE_INVALID")
-        buffer += chunk_text.replace("\r\n", "\n").replace("\r", "\n")
-        if len(buffer.encode("utf-8")) > MAX_SSE_FRAME_BYTES:
-            raise StreamCanaryError("SSE_FRAME_TOO_LARGE")
+        append_text(chunk_text)
         boundary = buffer.find("\n\n")
         while boundary >= 0:
             yield buffer[:boundary]
             buffer = buffer[boundary + 2 :]
             boundary = buffer.find("\n\n")
     try:
-        buffer += decoder.decode(b"", final=True)
+        tail = decoder.decode(b"", final=True)
     except UnicodeDecodeError:
         raise StreamCanaryError("SSE_INVALID") from None
+    append_text(tail)
+    if pending_cr:
+        buffer += "\n"
+        pending_cr = False
+        if len(buffer.encode("utf-8")) > MAX_SSE_FRAME_BYTES:
+            raise StreamCanaryError("SSE_FRAME_TOO_LARGE")
+    boundary = buffer.find("\n\n")
+    while boundary >= 0:
+        yield buffer[:boundary]
+        buffer = buffer[boundary + 2 :]
+        boundary = buffer.find("\n\n")
     del buffer
 
 
 def consume_stream(
-    frames: Iterable[str | bytes], *, elapsed_ms: Callable[[], int]
+    frames: Iterable[str | bytes], *, elapsed_ms: Callable[[], int], run_id: str | None = None
 ) -> StreamSample:
     """Consume one incremental SSE stream and stop only at a terminal event."""
 
@@ -227,6 +276,8 @@ def consume_stream(
     draft_parts: list[str] = []
     delta_times: list[int] = []
     first_draft_ms: int | None = None
+    durable_event_id: int | None = None
+    content_phase = False
 
     for raw_frame in _frame_chunks(frames):
         frame = _decode_sse_frame(raw_frame)
@@ -235,17 +286,45 @@ def consume_stream(
         observed_ms = _elapsed_value(elapsed_ms)
         event = frame.event
         payload = frame.payload
+        if event in _DURABLE_EVENTS:
+            event_id = frame.event_id
+            if (
+                event_id is None
+                or not event_id.isascii()
+                or not event_id.isdecimal()
+            ):
+                raise StreamCanaryError("SSE_DURABLE_ID_INVALID")
+            parsed_event_id = int(event_id)
+            if durable_event_id is not None and parsed_event_id <= durable_event_id:
+                raise StreamCanaryError("SSE_DURABLE_ID_INVALID")
+            durable_event_id = parsed_event_id
+        elif event in _EPHEMERAL_EVENTS and frame.event_id is not None:
+            raise StreamCanaryError("SSE_DURABLE_ID_INVALID")
         if not accepted:
             if event != "accepted":
                 raise StreamCanaryError("ACCEPTED_EVENT_MISSING")
-            job_id = _required_text(payload, "generationJobId")
+            job_id, stream_run_id, turn_no = _event_identity(
+                payload,
+                expected_job_id=None,
+                expected_run_id=run_id,
+                expected_turn_no=None,
+            )
             accepted = True
             continue
         assert job_id is not None
+        assert stream_run_id is not None
+        assert turn_no is not None
         if event == "accepted":
             raise StreamCanaryError("SSE_INVALID")
-        _job_matches(payload, job_id)
+        _event_identity(
+            payload,
+            expected_job_id=job_id,
+            expected_run_id=stream_run_id,
+            expected_turn_no=turn_no,
+        )
         if event == "draft_delta":
+            if content_phase:
+                raise StreamCanaryError("SSE_PHASE_ORDER_INVALID")
             current_draft_id = _required_text(payload, "draftId")
             seq = payload.get("seq")
             text = payload.get("text")
@@ -267,8 +346,11 @@ def consume_stream(
             next_seq += 1
             continue
         if event == "draft_reset":
+            if content_phase:
+                raise StreamCanaryError("SSE_PHASE_ORDER_INVALID")
             raise StreamCanaryError("DRAFT_RESET_RECEIVED")
-        if event in {"sentence", "audio", "video"}:
+        if event in _DURABLE_CONTENT_EVENTS:
+            content_phase = True
             continue
         if event == "output_ready":
             return StreamSample(
@@ -360,6 +442,41 @@ def _response_status(response: object) -> int | None:
     return value if type(value) is int else None
 
 
+def _response_header(response: object, name: str) -> str | None:
+    getheader = getattr(response, "getheader", None)
+    if callable(getheader):
+        try:
+            value = getheader(name)
+        except Exception:  # noqa: BLE001 - malformed transport metadata is bounded below
+            value = None
+        if isinstance(value, str):
+            return value
+    headers = getattr(response, "headers", None)
+    getter = getattr(headers, "get", None)
+    if callable(getter):
+        try:
+            value = getter(name)
+        except Exception:  # noqa: BLE001 - malformed transport metadata is bounded below
+            value = None
+        if isinstance(value, str):
+            return value
+    items = getattr(headers, "items", None)
+    if callable(items):
+        try:
+            for key, value in items():
+                if isinstance(key, str) and key.lower() == name.lower():
+                    return value if isinstance(value, str) else None
+        except Exception:  # noqa: BLE001 - malformed transport metadata is bounded below
+            return None
+    return None
+
+
+def _require_event_stream_media_type(response: object) -> None:
+    content_type = _response_header(response, "Content-Type")
+    if content_type is None or content_type.split(";", 1)[0].strip().lower() != "text/event-stream":
+        raise StreamCanaryError("SSE_MEDIA_TYPE_INVALID")
+
+
 def _open(request: Request):
     try:
         return urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)  # noqa: S310
@@ -403,7 +520,10 @@ def _read_response(response: object, *, max_bytes: int) -> bytes:
     chunks: list[bytes] = []
     total = 0
     while True:
-        chunk = read(min(4096, max_bytes + 1 - total))
+        try:
+            chunk = read(min(4096, max_bytes + 1 - total))
+        except Exception:  # noqa: BLE001 - transport details must never escape the canary
+            raise StreamCanaryError("RESPONSE_READ_FAILED") from None
         if not isinstance(chunk, bytes):
             raise StreamCanaryError("RESPONSE_INVALID")
         if not chunk:
@@ -454,7 +574,10 @@ def _open_session(
     finally:
         close = getattr(response, "close", None)
         if callable(close):
-            close()
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - close is best effort after sample accounting
+                pass
 
 
 def _stream_sample(
@@ -482,16 +605,20 @@ def _stream_sample(
     try:
         if _response_status(response) != 200:
             raise StreamCanaryError("HTTP_STATUS_UNEXPECTED")
+        _require_event_stream_media_type(response)
 
         def elapsed_ms() -> int:
             elapsed = round((clock() - started) * 1000)
             return max(0, min(MAX_LATENCY_MS, elapsed))
 
-        return consume_stream(_response_chunks(response), elapsed_ms=elapsed_ms)
+        return consume_stream(_response_chunks(response), elapsed_ms=elapsed_ms, run_id=run_id)
     finally:
         close = getattr(response, "close", None)
         if callable(close):
-            close()
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - close is best effort after sample accounting
+                pass
 
 
 def _response_chunks(response: object) -> Iterable[bytes]:
@@ -500,7 +627,10 @@ def _response_chunks(response: object) -> Iterable[bytes]:
         raise StreamCanaryError("RESPONSE_INVALID")
     total = 0
     while True:
-        chunk = read(4096)
+        try:
+            chunk = read(4096)
+        except Exception:  # noqa: BLE001 - transport details must never escape the canary
+            raise StreamCanaryError("SSE_READ_FAILED") from None
         if not isinstance(chunk, bytes):
             raise StreamCanaryError("SSE_INVALID")
         if not chunk:
@@ -523,6 +653,16 @@ def run_stream_canary(
     resolved_token = _validate_token(internal_token)
     nonce = secrets.token_hex(8)
     samples: list[StreamSample] = []
+
+    def failed_sample() -> StreamSample:
+        return StreamSample(
+            first_draft_ms=0,
+            delta_times_ms=(),
+            draft_text="",
+            final_text="",
+            terminal_event="failed",
+        )
+
     for index in range(SAMPLE_COUNT):
         scenario = SCENARIOS[index % len(SCENARIOS)]
         character, chapter, message = scenario
@@ -550,7 +690,9 @@ def run_stream_canary(
                 )
             )
         except StreamCanaryError:
-            continue
+            samples.append(failed_sample())
+        except Exception:  # noqa: BLE001 - each planned attempt must remain accounted for
+            samples.append(failed_sample())
     return evaluate_stream_samples(samples)
 
 
