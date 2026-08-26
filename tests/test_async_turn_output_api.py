@@ -12,10 +12,16 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamGap
+from relationship_quest_chat.adapters.http.generation_sse import live_generation_stream
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.domain.draft_stream import DraftDelta, DraftEvent
-from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput
+from relationship_quest_chat.domain.draft_stream import (
+    DraftDelta,
+    DraftEvent,
+    DraftReset,
+    DraftResetReason,
+)
+from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput, TurnOutputEvent
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -110,6 +116,18 @@ def _complete_job(store: RunStore, job_id: str, *, text: str) -> None:
     )
 
 
+def _fail_job(store: RunStore, job_id: str) -> None:
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    assert claim.job_id == job_id
+    store._repository.fail_generation(
+        job_id,
+        error_code="TEXT_GENERATION_FAILED",
+        retryable=False,
+        message="Character response generation failed. Please try again.",
+        claim_attempt=claim.attempts,
+    )
+
+
 def _parse_sse_frames(body: str) -> list[dict[str, object]]:
     frames: list[dict[str, object]] = []
     for block in body.strip().split("\n\n"):
@@ -129,6 +147,7 @@ def _streaming_acceptor(
     item_factories: tuple[Callable[[str], DraftEvent | DraftStreamGap], ...],
     *,
     final_text: str,
+    late_item_factories: tuple[Callable[[str], DraftEvent | DraftStreamGap], ...] = (),
 ):
     original = store.accept_message
 
@@ -139,9 +158,44 @@ def _streaming_acceptor(
         for factory in item_factories:
             hub.publish("run_1", factory(job_id))
         _complete_job(store, job_id, text=final_text)
+        for factory in late_item_factories:
+            hub.publish("run_1", factory(job_id))
         return accepted
 
     return accept
+
+
+class _TrackingSubscription:
+    def __init__(self) -> None:
+        self.closed = False
+        self.get_calls = 0
+        self._queue: asyncio.Queue[DraftEvent | DraftStreamGap] = asyncio.Queue()
+
+    async def get(self) -> DraftEvent | DraftStreamGap:
+        self.get_calls += 1
+        return await self._queue.get()
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FixedDisconnectRequest:
+    def __init__(self, disconnected: bool) -> None:
+        self.disconnected = disconnected
+
+    async def is_disconnected(self) -> bool:
+        return self.disconnected
+
+
+def _accepted_event() -> TurnOutputEvent:
+    return TurnOutputEvent(
+        event_id=1,
+        job_id="gen_1",
+        run_id="run_1",
+        turn_no=1,
+        event_type="accepted",
+        payload={"status": "PENDING"},
+    )
 
 
 def test_message_accepts_without_waiting_for_generation(
@@ -425,7 +479,23 @@ def test_live_draft_has_no_sse_id_and_output_ready_is_the_last_durable_frame(
     monkeypatch.setattr(
         store,
         "accept_message",
-        _streaming_acceptor(store, hub, factories, final_text="안녕하세요."),
+        _streaming_acceptor(
+            store,
+            hub,
+            factories,
+            final_text="안녕하세요.",
+            late_item_factories=(
+                lambda job_id: DraftDelta(
+                    generation_job_id=job_id,
+                    run_id="run_1",
+                    turn_no=1,
+                    draft_id="draft_a",
+                    seq=1,
+                    text="늦은 조각",
+                    published_at_unix_ms=1_001,
+                ),
+            ),
+        ),
     )
 
     response = client.post(
@@ -445,6 +515,293 @@ def test_live_draft_has_no_sse_id_and_output_ready_is_the_last_durable_frame(
     assert ready["id"].isdigit()
     assert hub.last_subscription is not None
     assert hub.last_subscription.closed is True
+
+
+def test_message_stream_suppresses_duplicate_stale_and_replaced_draft_deltas(
+    client, headers, store, monkeypatch
+) -> None:
+    hub = FakeDraftHub(ready=True)
+    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+
+    def delta(job_id: str, draft_id: str, seq: int, text: str) -> DraftDelta:
+        return DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id=draft_id,
+            seq=seq,
+            text=text,
+            published_at_unix_ms=1_000 + seq,
+        )
+
+    factories = (
+        lambda job_id: delta(job_id, "draft_a", 0, "A0"),
+        lambda job_id: delta(job_id, "draft_a", 0, "A0 duplicate"),
+        lambda job_id: delta(job_id, "draft_a", 1, "A1"),
+        lambda job_id: delta(job_id, "draft_a", 0, "A0 stale"),
+        lambda job_id: delta(job_id, "draft_b", 0, "B0"),
+        lambda job_id: delta(job_id, "draft_a", 2, "A2 late"),
+        lambda job_id: delta(job_id, "draft_b", 1, "B1"),
+    )
+    monkeypatch.setattr(
+        store,
+        "accept_message",
+        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/messages:stream",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+
+    drafts = [
+        frame["data"]["text"]
+        for frame in _parse_sse_frames(response.text)
+        if frame["event"] == "draft_delta"
+    ]
+    assert drafts == ["A0", "A1", "B0", "B1"]
+
+
+def test_explicit_draft_reset_suppresses_late_old_delta_then_accepts_new_draft(
+    client, headers, store, monkeypatch
+) -> None:
+    hub = FakeDraftHub(ready=True)
+    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+    factories = (
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_a",
+            seq=0,
+            text="A0",
+            published_at_unix_ms=1_000,
+        ),
+        lambda job_id: DraftReset(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            discarded_draft_id="draft_a",
+            reason_code=DraftResetReason.GENERATION_RETRY,
+            published_at_unix_ms=1_001,
+        ),
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_a",
+            seq=1,
+            text="late A1",
+            published_at_unix_ms=1_002,
+        ),
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_b",
+            seq=0,
+            text="B0",
+            published_at_unix_ms=1_003,
+        ),
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_b",
+            seq=1,
+            text="B1",
+            published_at_unix_ms=1_004,
+        ),
+    )
+    monkeypatch.setattr(
+        store,
+        "accept_message",
+        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/messages:stream",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    frames = _parse_sse_frames(response.text)
+    drafts = [
+        frame["data"]["text"]
+        for frame in frames
+        if frame["event"] == "draft_delta"
+    ]
+
+    assert drafts == ["A0", "B0", "B1"]
+    assert [frame["event"] for frame in frames] == [
+        "accepted",
+        "draft_delta",
+        "draft_reset",
+        "draft_delta",
+        "draft_delta",
+        "output_ready",
+    ]
+    assert frames[2]["data"]["reasonCode"] == "GENERATION_RETRY"
+
+
+def test_draft_seq_gap_emits_one_stream_reset_and_stops_live_delivery(
+    client, headers, store, monkeypatch
+) -> None:
+    hub = FakeDraftHub(ready=True)
+    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+    factories = (
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_a",
+            seq=0,
+            text="A0",
+            published_at_unix_ms=1_000,
+        ),
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_a",
+            seq=2,
+            text="A2 gap",
+            published_at_unix_ms=1_002,
+        ),
+        lambda job_id: DraftDelta(
+            generation_job_id=job_id,
+            run_id="run_1",
+            turn_no=1,
+            draft_id="draft_a",
+            seq=3,
+            text="A3 late",
+            published_at_unix_ms=1_003,
+        ),
+    )
+    monkeypatch.setattr(
+        store,
+        "accept_message",
+        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/messages:stream",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    frames = _parse_sse_frames(response.text)
+
+    assert [frame["event"] for frame in frames] == [
+        "accepted",
+        "draft_delta",
+        "draft_reset",
+        "output_ready",
+    ]
+    assert frames[2]["data"]["reasonCode"] == "STREAM_GAP"
+
+
+def test_message_stream_emits_matching_failed_terminal_last_and_drops_late_draft(
+    client, headers, store, monkeypatch
+) -> None:
+    hub = FakeDraftHub(ready=True)
+    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+    original = store.accept_message
+
+    def accept_and_fail(*args, **kwargs):
+        assert hub.subscription_count("run_1") == 1
+        accepted = original(*args, **kwargs)
+        job_id = accepted["generationJobId"]
+        hub.publish(
+            "run_1",
+            DraftDelta(
+                generation_job_id=job_id,
+                run_id="run_1",
+                turn_no=1,
+                draft_id="draft_a",
+                seq=0,
+                text="실패 전 조각",
+                published_at_unix_ms=1_000,
+            ),
+        )
+        _fail_job(store, job_id)
+        hub.publish(
+            "run_1",
+            DraftDelta(
+                generation_job_id=job_id,
+                run_id="run_1",
+                turn_no=1,
+                draft_id="draft_a",
+                seq=0,
+                text="실패 뒤 늦은 조각",
+                published_at_unix_ms=1_000,
+            ),
+        )
+        return accepted
+
+    monkeypatch.setattr(store, "accept_message", accept_and_fail)
+
+    response = client.post(
+        "/v1/runs/run_1/messages:stream",
+        json={"userMessage": "안녕", "clientMessageId": "m_1"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    frames = _parse_sse_frames(response.text)
+
+    assert [frame["event"] for frame in frames] == [
+        "accepted",
+        "draft_delta",
+        "failed",
+    ]
+    assert frames[-1]["id"].isdigit()
+    assert hub.last_subscription is not None
+    assert hub.last_subscription.closed is True
+
+
+def test_live_generation_stream_closes_subscription_on_disconnect(store: RunStore) -> None:
+    async def scenario() -> None:
+        subscription = _TrackingSubscription()
+        frames = [
+            frame
+            async for frame in live_generation_stream(
+                request=_FixedDisconnectRequest(True),
+                store=store,
+                subscription=subscription,
+                run_id="run_1",
+                user_id="user_1",
+                accepted_event=_accepted_event(),
+                poll_seconds=60,
+            )
+        ]
+
+        assert len(frames) == 1
+        assert "event: accepted" in frames[0]
+        assert subscription.closed is True
+        assert subscription.get_calls == 0
+
+    asyncio.run(scenario())
+
+
+def test_live_generation_stream_closes_subscription_when_cancelled_after_accepted(
+    store: RunStore,
+) -> None:
+    async def scenario() -> None:
+        subscription = _TrackingSubscription()
+        stream = live_generation_stream(
+            request=_FixedDisconnectRequest(False),
+            store=store,
+            subscription=subscription,
+            run_id="run_1",
+            user_id="user_1",
+            accepted_event=_accepted_event(),
+            poll_seconds=60,
+        )
+
+        first = await anext(stream)
+        assert "event: accepted" in first
+        await stream.aclose()
+        assert subscription.closed is True
+
+    asyncio.run(scenario())
 
 
 def test_stream_gap_resets_draft_then_waits_for_durable_final(

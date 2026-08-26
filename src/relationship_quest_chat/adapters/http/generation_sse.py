@@ -167,6 +167,9 @@ async def live_generation_stream(
     next_poll = loop.time() + poll_seconds
     last_keepalive = loop.time()
     live_enabled = True
+    active_draft_id: str | None = None
+    expected_seq = 0
+    discarded_draft_ids: set[str] = set()
     try:
         yield generation_event_frame(accepted_event)
         while True:
@@ -205,7 +208,56 @@ async def live_generation_stream(
                     subscription.close()
                     yield stream_gap_frame(item, accepted_event)
                 elif item is not None and item.generation_job_id == job_id:
-                    yield draft_event_frame(item)
+                    if isinstance(item, DraftDelta):
+                        if item.draft_id in discarded_draft_ids:
+                            pass
+                        elif active_draft_id is None:
+                            if item.seq != 0:
+                                live_enabled = False
+                                subscription.close()
+                                yield stream_gap_frame(
+                                    DraftStreamGap(discarded_draft_id=item.draft_id),
+                                    accepted_event,
+                                )
+                            else:
+                                active_draft_id = item.draft_id
+                                expected_seq = 1
+                                yield draft_event_frame(item)
+                        elif item.draft_id != active_draft_id:
+                            if item.seq != 0:
+                                live_enabled = False
+                                subscription.close()
+                                yield stream_gap_frame(
+                                    DraftStreamGap(
+                                        discarded_draft_id=active_draft_id or item.draft_id
+                                    ),
+                                    accepted_event,
+                                )
+                            else:
+                                discarded_draft_ids.add(active_draft_id)
+                                active_draft_id = item.draft_id
+                                expected_seq = 1
+                                yield draft_event_frame(item)
+                        elif item.seq < expected_seq:
+                            pass
+                        elif item.seq > expected_seq:
+                            live_enabled = False
+                            subscription.close()
+                            yield stream_gap_frame(
+                                DraftStreamGap(
+                                    discarded_draft_id=active_draft_id or item.draft_id
+                                ),
+                                accepted_event,
+                            )
+                        else:
+                            expected_seq += 1
+                            yield draft_event_frame(item)
+                    else:
+                        discarded_draft_ids.add(item.discarded_draft_id)
+                        if item.discarded_draft_id == active_draft_id:
+                            active_draft_id = None
+                            expected_seq = 0
+                        yield draft_event_frame(item)
             else:
                 await asyncio.sleep(max(0.0, next_poll - loop.time()))
 
