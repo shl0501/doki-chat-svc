@@ -6,14 +6,19 @@ import asyncio
 import json
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.llm.stub import (
+    StubStructuredAuthorClient,
+    StubTextAuthorClient,
+)
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SAFE_BOUNDARY_RESPONSE,
@@ -26,6 +31,9 @@ from relationship_quest_chat.chat_generation_worker.dialogue import (
 )
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,
@@ -39,6 +47,7 @@ from relationship_quest_chat.domain.turn_output import (
     TtsDispatchMode,
     tts_idempotency_key,
 )
+from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
@@ -54,6 +63,8 @@ from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFac
 from tests.test_split_run_repository_contract import _created
 
 _DATA = Path(__file__).resolve().parents[1] / "data"
+_ROUND_TRIP_DIALOGUE = "안녕하세요. 오늘 날씨 좋네요."
+_ROUND_TRIP_SEGMENTS = ("안녕하세요.", "오늘 날씨 좋네요.")
 
 
 def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
@@ -493,6 +504,112 @@ def _repository_with_jobs(
             run_id, f"message_{run_id}", "안녕", tts_client_id=tts_client_id
         )
     return repository
+
+
+class _FixedRoleClientFactory:
+    def __init__(self, clients: RoleClients) -> None:
+        self._clients = clients
+
+    def clients_for(self, _bundle: object) -> RoleClients:
+        return self._clients
+
+
+class _RoundTripPipelineFactory:
+    """Real pipeline factory with a per-test dialogue bundle variant."""
+
+    def __init__(self, dialogue_client: object, *, text_bundle: bool) -> None:
+        clients = RoleClients(
+            dialogue=dialogue_client,
+            assessor=StubStructuredAuthorClient([]),
+            final=StubStructuredAuthorClient([]),
+        )
+        self._delegate = PipelineFactory(
+            _FixedRoleClientFactory(clients),
+            content_source=FileContentSource(_DATA),
+        )
+        self._text_bundle = text_bundle
+
+    @property
+    def user_display_name(self) -> str:
+        return self._delegate.user_display_name
+
+    def persona_for(self, persona_revision: str):
+        return self._delegate.persona_for(persona_revision)
+
+    def make(self, **kwargs):
+        if self._text_bundle:
+            bundle = kwargs["prompt_bundle"]
+            kwargs["prompt_bundle"] = replace(
+                bundle,
+                dialogue=replace(
+                    bundle.dialogue,
+                    response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+                ),
+            )
+        return self._delegate.make(**kwargs)
+
+
+def _run_worker_round_trip(
+    dialogue_client: object, *, text_bundle: bool
+) -> InMemoryChapterRunRepository:
+    repository = _repository_with_job(tts_client_id=None)
+    factory = _RoundTripPipelineFactory(dialogue_client, text_bundle=text_bundle)
+    text = PipelineTextGenerator(repository, factory, FileContentSource(_DATA))
+
+    processed = GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+    ).run_once()
+
+    assert processed == 1
+    return repository
+
+
+def _assert_worker_round_trip_output(repository: InMemoryChapterRunRepository) -> None:
+    persisted = repository.load_run("run_1")
+    turn = persisted.snapshot.dialogue_turns[-1]
+    assert turn.user_message == "안녕"
+    assert turn.character_dialogue == _ROUND_TRIP_DIALOGUE
+
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    assert events[-1].event_type == "output_ready"
+    sentence_events = [event for event in events if event.event_type == "sentence"]
+    assert [event.payload["text"] for event in sentence_events] == list(_ROUND_TRIP_SEGMENTS)
+
+    ready = events[-1]
+    expected_segments = tuple(
+        {"segmentId": f"character-{index}", "text": text}
+        for index, text in enumerate(_ROUND_TRIP_SEGMENTS)
+    )
+    assert ready.payload["segments"] == expected_segments
+    assert " ".join(
+        segment["text"] for segment in ready.payload["segments"]
+    ) == _ROUND_TRIP_DIALOGUE
+
+
+def test_generation_worker_round_trip_text_bundle_persists_validated_sentences() -> None:
+    dialogue_client = StubTextAuthorClient([_ROUND_TRIP_DIALOGUE])
+
+    repository = _run_worker_round_trip(dialogue_client, text_bundle=True)
+
+    _assert_worker_round_trip_output(repository)
+    assert len(dialogue_client.requests) == 1
+    assert dialogue_client.requests[0].operation_name == "generate-character-dialogue"
+
+
+def test_generation_worker_round_trip_legacy_json_bundle_preserves_output() -> None:
+    dialogue_client = StubStructuredAuthorClient(
+        [{"schemaVersion": "character-dialogue-v1", "dialogue": _ROUND_TRIP_DIALOGUE}]
+    )
+
+    repository = _run_worker_round_trip(dialogue_client, text_bundle=False)
+
+    _assert_worker_round_trip_output(repository)
+    assert len(dialogue_client.requests) == 1
+    assert dialogue_client.requests[0].response_schema_version == "character-dialogue-v1"
 
 
 def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> None:
