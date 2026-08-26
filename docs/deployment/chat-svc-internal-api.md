@@ -400,9 +400,15 @@ subscriber before accepting the job so a fast generation worker cannot make the 
 stream sends the stored `accepted` event first, then only live draft events for the returned `generationJobId`,
 then durable generation events for that job.
 
+한 stream에는 terminal event가 정확히 하나만 있다. 아래 wire 예시는 공통 live prefix 뒤의 서로 배타적인
+alternative terminal branch를 각각 보여 준 것이며, 하나의 stream에서 두 terminal event를 연달아 보내는
+순서가 아니다.
+
+#### Common live prefix
+
 ```text
-event: accepted
 id: 41
+event: accepted
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"status":"GENERATING"}
 
 event: draft_delta
@@ -410,14 +416,22 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"draftId":"draft_0
 
 event: draft_reset
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId":"draft_01","reasonCode":"STREAM_GAP"}
+```
 
-id: 43
-event: failed
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_GENERATION_FAILED","retryable":false,"message":"Character response generation failed. Please try again."}
+#### Success terminal branch: `output_ready`
 
+```text
 id: 42
 event: output_ready
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+```
+
+#### Failed terminal branch: `failed`
+
+```text
+id: 43
+event: failed
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_GENERATION_FAILED","retryable":false,"message":"Character response generation failed. Please try again."}
 ```
 
 `draft_delta`와 `draft_reset`은 ephemeral event라서 SSE `id`가 없다. `draft_delta`의 `draftId`는

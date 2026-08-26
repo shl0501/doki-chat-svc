@@ -67,7 +67,7 @@ id다. Platform은 검증 없이 pass-through 한다(그대로 전달). chat-svc
 사용자↔채널 소유 관계를 모른다. 따라서 로그·에러 응답·클라이언트 공유 화면에 남기지 말고 다른
 사용자에게 노출하지 않는다. 소유자 확인(발급한 채널이 인증된 사용자의 것인지)은 tts-svc/GW의 몫이다.
 
-## 신규 POST SSE
+## 신규 POST /v1/runs/{runId}/messages:stream SSE
 
 신규 client는 기존 `POST /messages`와 같은 request body, 인증, safety, idempotency를 사용하면서 다음
 endpoint에 연결한다.

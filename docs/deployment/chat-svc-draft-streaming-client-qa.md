@@ -4,7 +4,7 @@
 정본 Q&A다. 이 기능은 확정 결과를 바꾸지 않고, generation 중인 텍스트 초안을 먼저 보여 주기 위한
 전송 경로를 추가한다. `POST /messages`와 `GET /events`의 기존 계약은 계속 제공한다.
 
-## 한눈에 보는 계약
+## POST /v1/runs/{runId}/messages:stream request
 
 신규 client는 다음 요청으로 메시지를 접수하면서 HTTP response body를 SSE stream으로 읽는다.
 
@@ -240,6 +240,27 @@ async function* parseSseBody(
 function reportIncompleteFrame(raw: string): void {
   console.warn("discarding incomplete SSE frame", { length: raw.length });
 }
+
+```
+
+파서 구현은 다음 두 concrete vector로 CR/LF 정규화와 EOF 동작을 고정한다.
+
+```text
+Vector A (CR/LF split and standalone CR)
+chunks = [
+  "event: draft_delta\r",
+  "\ndata: {}\r\r",
+]
+expectedFrames = ["event: draft_delta\ndata: {}"]
+incompleteEof = 0
+
+Vector B (incomplete EOF; discard)
+chunks = [
+  "event: failed\r\n",
+  "data: {}\r\n",
+]
+expectedFrames = []
+incompleteEof = 1
 ```
 
 `parseSseFrame`은 frame 안의 `event`, `data`, `id` line을 처리한다. 주석인 `: keepalive` frame은
@@ -338,6 +359,10 @@ state.waitingForFinal = false;
 한다.
 
 ## Q10. `failed`가 오면 이미 표시한 draft를 어떻게 처리하는가?
+
+output_ready와 failed는 서로 배타적인 terminal branch다. 하나의 POST stream은 성공 branch 또는 failure
+branch 중 하나만 가지며, 두 terminal event를 한 순서로 연달아 보내지 않는다. 아래 failed frame은
+failure branch의 예시다.
 
 draft는 확정된 대사가 아니므로 즉시 폐기한다. 해당 draft bubble을 지우고 `failed`의 stable failure
 code, `retryable`, user-safe message로 오류 상태를 표시한다. draft text를 conversation history나

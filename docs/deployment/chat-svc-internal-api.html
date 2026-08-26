@@ -96,13 +96,17 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result</pre>
 Accept: text/event-stream
 Content-Type: application/json
 
-{ "userMessage": "안녕하세요.", "clientMessageId": "message-retry-key-01", "ttsClientId": null }</pre><p>정상 순서는 <code>accepted → draft_delta* → sentence/audio/video → output_ready|failed</code>다. <code>draft_delta</code>와 <code>draft_reset</code>은 ephemeral이라 SSE <code>id</code>가 없고, durable <code>accepted</code>/<code>sentence</code>/<code>audio</code>/<code>video</code>/<code>output_ready</code>/<code>failed</code>에는 숫자형 id가 있다.</p><pre>event: draft_delta
+{ "userMessage": "안녕하세요.", "clientMessageId": "message-retry-key-01", "ttsClientId": null }</pre><p>정상 순서는 <code>accepted → draft_delta* → sentence/audio/video → output_ready|failed</code>다. <code>draft_delta</code>와 <code>draft_reset</code>은 ephemeral이라 SSE <code>id</code>가 없고, durable <code>accepted</code>/<code>sentence</code>/<code>audio</code>/<code>video</code>/<code>output_ready</code>/<code>failed</code>에는 숫자형 id가 있다.</p><p>한 stream에는 terminal event가 정확히 하나만 있다. 아래는 공통 live prefix 뒤의 서로 배타적인 alternative terminal branches이며, 하나의 stream에서 두 terminal event를 연달아 보내는 순서가 아니다.</p><h4>Common live prefix</h4><pre>id: 41
+event: accepted
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"status":"GENERATING"}
+
+event: draft_delta
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"draftId":"draft_01","seq":0,"text":"안녕"}
 
 event: draft_reset
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId":"draft_01","reasonCode":"STREAM_GAP"}
-
-id: 43
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId":"draft_01","reasonCode":"STREAM_GAP"}</pre><h4>Success terminal branch: <code>output_ready</code></h4><pre>id: 42
+event: output_ready
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}</pre><h4>Failed terminal branch: <code>failed</code></h4><pre>id: 43
 event: failed
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_GENERATION_FAILED","retryable":false,"message":"Character response generation failed. Please try again."}</pre><p>Client는 network read가 아니라 빈 줄로 끝나는 SSE frame 단위로 파싱한다. 같은 <code>draftId</code>의 <code>seq</code>를 0부터 순서대로 append하고, 첫 seq가 0이 아니거나 중간 seq가 빠지면 draft를 버리고 final을 기다린다. <code>output_ready</code>는 <code>segments.map(segment =&gt; segment.text).join(" ")</code> 결과로 draft를 무조건 교체하며, draft-aware client는 <code>sentence</code>를 중복 append하지 않는다. <code>failed</code>가 오면 draft를 폐기한다. Durable <code>failed</code> frame은 공통 <code>generationJobId</code>, <code>runId</code>, <code>turnNo</code>와 <code>errorCode</code>, <code>retryable</code>, <code>message</code>를 가지며, 이 frame을 받으면 draft를 저장하거나 다시 표시하지 않는다.</p><p>Listener를 사용할 수 없으면 job을 만들기 전에 <code>503 DRAFT_STREAM_UNAVAILABLE</code>을 반환한다.</p><pre>{ "detail": { "error": { "code": "DRAFT_STREAM_UNAVAILABLE", "message": "draft stream is unavailable", "retryable": true, "turnUnchanged": true } } }</pre><p>Disconnect는 generation cancellation이 아니다. <code>GET /v1/runs/{runId}/events</code>에 마지막 숫자형 durable <code>id</code>를 <code>Last-Event-ID</code>로 보내 durable event만 복구한다. GET은 <code>draft_delta</code>/<code>draft_reset</code>을 replay하지 않는다.</p></div></div>
       <div class="endpoint"><header><span class="method post">POST</span><code>/v1/runs/{runId}/finalize</code></header><div class="body"><p>One-click terminal action. Synchronous. Final user message 생성 → required assessment barrier → deterministic settlement → final character dialogue 순서다. Long Platform timeout은 <code>POST /finalize</code>, <code>POST /messages:stream</code>, <code>GET /events</code>에 적용하며 TTS/VOD presentation 완료까지 포함한다. Compatibility <code>POST /messages</code>는 짧게 끝난다.</p><pre>{ "clientActionId": "finalize-retry-key-01", "ttsClientId": "cl_ab12cd" }</pre><p><code>clientActionId</code>는 required 1–128 char idempotency key다. Response는 <code>userFinalMessage</code>와 terminal <code>settlement</code>가 있는 Turn result DTO다.</p><p><code>ttsClientId</code>: optional, <code>POST /messages</code>와 같은 규칙. 최종 대사가 새로 commit되면 그 채널로 문장별 best-effort 발송한다. 응답은 바뀌지 않고 replay는 재발송하지 않는다.</p></div></div>

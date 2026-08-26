@@ -1,5 +1,6 @@
 """Lock the public chat-svc contract docs to POST SSE, legacy GET recovery, and catalog goal."""
 
+import ast
 import json
 import re
 from html import unescape
@@ -75,6 +76,34 @@ def _code_blocks(text: str) -> list[str]:
     return re.findall(r"```[^\n]*\n(.*?)```", text, flags=re.DOTALL)
 
 
+def _heading_section(text: str, heading: str, level: int) -> str:
+    assert text.count(heading) == 1
+    start = text.index(heading)
+    content_start = start + len(heading)
+    next_heading = re.search(rf"(?m)^#{{1,{level}}} (?!#)", text[content_start:])
+    end = content_start + next_heading.start() if next_heading else len(text)
+    return text[start:end]
+
+
+def _html_endpoint(text: str, route: str) -> str:
+    marker = f"<code>{route}</code>"
+    assert text.count(marker) == 1
+    marker_start = text.index(marker)
+    start = text.rfind('<div class="endpoint">', 0, marker_start)
+    assert start >= 0
+    end = text.index("</div></div>", marker_start) + len("</div></div>")
+    return text[start:end]
+
+
+def _html_subsection(text: str, heading: str) -> str:
+    assert text.count(heading) == 1
+    start = text.index(heading)
+    content_start = start + len(heading)
+    next_heading = re.search(r"<h[1-6](?:\s[^>]*)?>", text[content_start:])
+    end = content_start + next_heading.start() if next_heading else len(text)
+    return text[start:end]
+
+
 def _sse_frames(text: str) -> list[str]:
     frames: list[str] = []
     blocks = _code_blocks(text) or [text]
@@ -108,7 +137,9 @@ def _parsed_sse_frames(text: str) -> list[dict[str, object]]:
 def _event_map(text: str) -> dict[str, dict[str, object]]:
     events: dict[str, dict[str, object]] = {}
     for frame in _parsed_sse_frames(text):
-        events.setdefault(str(frame["event"]), frame)
+        event_name = str(frame["event"])
+        assert event_name not in events, f"duplicate {event_name} example"
+        events[event_name] = frame
     return events
 
 
@@ -118,18 +149,72 @@ _MESSAGE_REQUEST = re.compile(
     r'"ttsClientId"\s*:\s*(?:null|"[^"]+")\s*\})',
     flags=re.DOTALL,
 )
+_STREAM_ROUTE = "/v1/runs/{runId}/messages:stream"
 
 
-def _message_request(text: str) -> dict[str, object]:
-    match = _MESSAGE_REQUEST.search(unescape(text))
+def _message_requests(text: str) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for match in _MESSAGE_REQUEST.finditer(unescape(text)):
+        payload = json.loads(match.group(1))
+        assert isinstance(payload, dict)
+        payloads.append(payload)
+    return payloads
+
+
+def _stream_request(section: str) -> dict[str, object]:
+    payloads = _message_requests(section)
+    assert len(payloads) == 1
+    return payloads[0]
+
+
+def _parse_chunk_vector(chunks: list[str]) -> tuple[list[str], list[str]]:
+    buffer = ""
+    pending_cr = False
+    frames: list[str] = []
+    for index, chunk in enumerate(chunks):
+        eof = index == len(chunks) - 1
+        text = ("\r" if pending_cr else "") + chunk
+        pending_cr = not eof and text.endswith("\r")
+        complete = text[:-1] if pending_cr else text
+        buffer += re.sub(r"\r\n?", "\n", complete)
+        boundary = buffer.find("\n\n")
+        while boundary >= 0:
+            frames.append(buffer[:boundary])
+            buffer = buffer[boundary + 2 :]
+            boundary = buffer.find("\n\n")
+    return frames, [buffer] if buffer.strip() else []
+
+
+def _documented_vector_chunks(block: str, label: str, next_label: str | None = None) -> list[str]:
+    start = block.index(label)
+    end = block.index(next_label, start) if next_label else len(block)
+    vector = block[start:end]
+    match = re.search(r"chunks = (\[.*?\])", vector, flags=re.DOTALL)
     assert match is not None
-    payload = json.loads(match.group(1))
-    assert isinstance(payload, dict)
-    return payload
+    chunks = ast.literal_eval(match.group(1))
+    assert isinstance(chunks, list)
+    assert all(isinstance(chunk, str) for chunk in chunks)
+    return chunks
 
 
 def _compact(text: str) -> str:
     return " ".join(text.split())
+
+
+def _markdown_stream_section(text: str) -> str:
+    return _heading_section(text, f"### {chr(96)}POST {_STREAM_ROUTE}{chr(96)}", 3)
+
+
+def _markdown_stream_branch(text: str, heading: str) -> str:
+    return _heading_section(_markdown_stream_section(text), heading, 4)
+
+
+def _html_stream_endpoint(text: str) -> str:
+    return _html_endpoint(text, _STREAM_ROUTE)
+
+
+def _html_stream_branch(text: str, heading: str) -> str:
+    return _html_subsection(_html_stream_endpoint(text), heading)
 
 
 def test_draft_streaming_contract_documents_post_sse_and_get_recovery() -> None:
@@ -157,14 +242,26 @@ def test_stream_docs_parse_exact_request_and_event_payload_fields() -> None:
     internal = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
 
-    for text in (qa, platform, internal, html):
-        assert set(_message_request(text)) == {
+    request_sections = (
+        _heading_section(qa, "## POST " + _STREAM_ROUTE + " request", 2),
+        _heading_section(platform, f"## 신규 POST {_STREAM_ROUTE} SSE", 2),
+        _markdown_stream_section(internal),
+        _html_stream_endpoint(html),
+    )
+    for section in request_sections:
+        assert set(_stream_request(section)) == {
             "userMessage",
             "clientMessageId",
             "ttsClientId",
         }
 
     expected_fields = {
+        "accepted": {
+            "generationJobId",
+            "runId",
+            "turnNo",
+            "status",
+        },
         "draft_delta": {
             "generationJobId",
             "runId",
@@ -200,12 +297,59 @@ def test_stream_docs_parse_exact_request_and_event_payload_fields() -> None:
             "message",
         },
     }
-    for source in (internal, _html_pre_text(html)):
+    common_sections = (
+        _markdown_stream_branch(internal, "#### Common live prefix"),
+        _html_stream_branch(html, "<h4>Common live prefix</h4>"),
+    )
+    for section in common_sections:
+        source = section if chr(96) * 3 in section else _html_pre_text(section)
         events = _event_map(source)
-        for event_name, fields in expected_fields.items():
-            assert event_name in events
-            assert set(events[event_name]["data"]) == fields
-    assert set(_event_map(qa)["failed"]["data"]) == expected_fields["failed"]
+        for event_name in ("accepted", "draft_delta", "draft_reset"):
+            assert set(events[event_name]["data"]) == expected_fields[event_name]
+
+    terminal_sections = (
+        (
+            _markdown_stream_branch(
+                internal,
+                "#### Success terminal branch: " + chr(96) + "output_ready" + chr(96),
+            ),
+            "output_ready",
+        ),
+        (
+            _markdown_stream_branch(
+                internal,
+                "#### Failed terminal branch: " + chr(96) + "failed" + chr(96),
+            ),
+            "failed",
+        ),
+        (
+            _html_stream_branch(
+                html,
+                "<h4>Success terminal branch: <code>output_ready</code></h4>",
+            ),
+            "output_ready",
+        ),
+        (
+            _html_stream_branch(
+                html,
+                "<h4>Failed terminal branch: <code>failed</code></h4>",
+            ),
+            "failed",
+        ),
+    )
+    for section, event_name in terminal_sections:
+        source = section if chr(96) * 3 in section else _html_pre_text(section)
+        events = _event_map(source)
+        assert set(events) == {event_name}
+        assert set(events[event_name]["data"]) == expected_fields[event_name]
+
+    qa_failed_heading = (
+        "## Q10. " + chr(96) + "failed" + chr(96)
+        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+    )
+    assert set(_event_map(_heading_section(qa, qa_failed_heading, 2))["failed"]["data"]) == (
+        expected_fields["failed"]
+    )
 
 
 def test_durable_cursor_and_draft_frames_have_distinct_wire_semantics() -> None:
@@ -213,12 +357,45 @@ def test_durable_cursor_and_draft_frames_have_distinct_wire_semantics() -> None:
     internal = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
 
-    for source in (internal, _html_pre_text(html)):
-        events = _event_map(source)
-        assert events["draft_delta"]["id"] is None
-        assert events["draft_reset"]["id"] is None
-        assert isinstance(events["output_ready"]["id"], int)
-        assert isinstance(events["failed"]["id"], int)
+    md_common = _markdown_stream_branch(internal, "#### Common live prefix")
+    md_success = _markdown_stream_branch(
+        internal,
+        "#### Success terminal branch: " + chr(96) + "output_ready" + chr(96),
+    )
+    md_failed = _markdown_stream_branch(
+        internal,
+        "#### Failed terminal branch: " + chr(96) + "failed" + chr(96),
+    )
+    html_common = _html_stream_branch(html, "<h4>Common live prefix</h4>")
+    html_success = _html_stream_branch(
+        html,
+        "<h4>Success terminal branch: <code>output_ready</code></h4>",
+    )
+    html_failed = _html_stream_branch(
+        html,
+        "<h4>Failed terminal branch: <code>failed</code></h4>",
+    )
+    ordered_examples = (
+        (md_common, md_success, [41, 42], "output_ready", False),
+        (md_common, md_failed, [41, 43], "failed", False),
+        (html_common, html_success, [41, 42], "output_ready", True),
+        (html_common, html_failed, [41, 43], "failed", True),
+    )
+    for common, terminal, expected_ids, event_name, is_html in ordered_examples:
+        source = _html_pre_text(common + terminal) if is_html else common + terminal
+        frames = _parsed_sse_frames(source)
+        ids = [frame["id"] for frame in frames if frame["id"] is not None]
+        assert ids == expected_ids
+        assert ids == sorted(ids)
+        terminal_names = [
+            str(frame["event"])
+            for frame in frames
+            if frame["event"] in {"output_ready", "failed"}
+        ]
+        assert terminal_names == [event_name]
+        for frame in frames:
+            if frame["event"] in {"draft_delta", "draft_reset"}:
+                assert frame["id"] is None
     assert re.search(r"Last-Event-ID:\s*41\b", qa)
     assert "마지막으로 받은 durable event의 숫자형 ID" in qa
     assert "draft frame에는 SSE `id`를 붙이지 않는다" in qa
@@ -233,13 +410,29 @@ def test_failed_frame_is_an_exact_durable_wire_payload_in_all_client_docs() -> N
         "retryable": False,
         "message": "Character response generation failed. Please try again.",
     }
+    qa = _read("chat-svc-draft-streaming-client-qa.md")
+    internal = _read("chat-svc-internal-api.md")
+    html = _read("chat-svc-internal-api.html")
+    qa_failed_heading = (
+        "## Q10. " + chr(96) + "failed" + chr(96)
+        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+    )
     sources = (
-        _read("chat-svc-draft-streaming-client-qa.md"),
-        _read("chat-svc-internal-api.md"),
-        _html_pre_text(_read("chat-svc-internal-api.html")),
+        _heading_section(qa, qa_failed_heading, 2),
+        _markdown_stream_branch(
+            internal,
+            "#### Failed terminal branch: " + chr(96) + "failed" + chr(96),
+        ),
+        _html_stream_branch(
+            html,
+            "<h4>Failed terminal branch: <code>failed</code></h4>",
+        ),
     )
     for source in sources:
-        failed = _event_map(source)["failed"]
+        parsed_source = source if chr(96) * 3 in source else _html_pre_text(source)
+        events = _event_map(parsed_source)
+        assert set(events) == {"failed"}
+        failed = events["failed"]
         assert failed["id"] == 43
         assert failed["data"] == expected
 
@@ -278,12 +471,44 @@ def test_fetch_wrapper_and_reducer_examples_guard_protocol_and_state_boundaries(
     ) in _compact(qa)
 
 
+def test_documented_parser_vectors_pin_crlf_split_and_incomplete_eof() -> None:
+    qa = _read("chat-svc-draft-streaming-client-qa.md")
+    vector = next(
+        (
+            block
+            for block in _code_blocks(qa)
+            if "Vector A (CR/LF split and standalone CR)" in block
+        ),
+        None,
+    )
+    assert vector is not None
+
+    split_chunks = _documented_vector_chunks(
+        vector,
+        "Vector A (CR/LF split and standalone CR)",
+        "Vector B (incomplete EOF; discard)",
+    )
+    eof_chunks = _documented_vector_chunks(vector, "Vector B (incomplete EOF; discard)")
+
+    frames, residual = _parse_chunk_vector(split_chunks)
+    assert frames == ["event: draft_delta\ndata: {}"]
+    assert residual == []
+
+    frames, residual = _parse_chunk_vector(eof_chunks)
+    assert frames == []
+    assert residual == ["event: failed\ndata: {}\n"]
+
+
 def test_notify_capacity_redis_and_rollout_gates_are_pinned() -> None:
     qa = _compact(_read("chat-svc-draft-streaming-client-qa.md"))
     docker = _compact(_read("chat-svc-docker.md"))
     alerts = _compact((REPO / "docs/runbooks/chat-svc-alerts.md").read_text(encoding="utf-8"))
     deploy = _compact(
-        (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+        _heading_section(
+            (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8"),
+            "## Draft streaming rollout and rollback",
+            2,
+        )
     )
 
     assert "7,000 bytes 이하" in docker
@@ -299,16 +524,57 @@ def test_notify_capacity_redis_and_rollout_gates_are_pinned() -> None:
     assert "`draftStreaming.notificationQueueUsage >= 0.25`가 5분 지속" in alerts
     assert "`draftStreaming.notificationQueueUsage >= 0.50`가 2분 지속" in alerts
     assert "`generation.draft.stream_gap`가 5분에 3건 이상" in alerts
-    assert "POST /messages:stream 외부 traffic은 0" in deploy
+    assert (
+        "혼합 fleet와 pre-readiness canary 기간에는 POST /messages:stream "
+        "외부 traffic은 정확히 0으로 "
+        "유지한다"
+    ) in deploy
+    assert "private operations network" in deploy
+    assert "external gateway route/hostname으로 reachable하지 않게" in deploy
     assert "모든 serving API replica가 route를 제공하고 listenerReady=true" in deploy
+    assert "기존 POST /messages와 GET /events는 혼합 fleet 동안 계속 유지한다" in deploy
+    assert "updated API replica" not in deploy
+    assert deploy.index("외부 traffic은 정확히 0으로 유지한다") < deploy.index("traffic을 확대한다")
     assert "혼합 fleet" in deploy
 
 
 def test_markdown_and_html_event_examples_keep_field_parity() -> None:
-    markdown = _event_map(_read("chat-svc-internal-api.md"))
-    html = _event_map(_html_pre_text(_read("chat-svc-internal-api.html")))
-    for event_name in ("draft_delta", "draft_reset", "output_ready", "failed"):
-        assert set(markdown[event_name]["data"]) == set(html[event_name]["data"])
+    markdown_text = _read("chat-svc-internal-api.md")
+    html_text = _read("chat-svc-internal-api.html")
+    branches = (
+        (
+            _markdown_stream_branch(markdown_text, "#### Common live prefix"),
+            _html_stream_branch(html_text, "<h4>Common live prefix</h4>"),
+        ),
+        (
+            _markdown_stream_branch(
+                markdown_text,
+                "#### Success terminal branch: " + chr(96) + "output_ready" + chr(96),
+            ),
+            _html_stream_branch(
+                html_text,
+                "<h4>Success terminal branch: <code>output_ready</code></h4>",
+            ),
+        ),
+        (
+            _markdown_stream_branch(
+                markdown_text,
+                "#### Failed terminal branch: " + chr(96) + "failed" + chr(96),
+            ),
+            _html_stream_branch(
+                html_text,
+                "<h4>Failed terminal branch: <code>failed</code></h4>",
+            ),
+        ),
+    )
+    for markdown, html in branches:
+        markdown_events = _event_map(markdown)
+        html_events = _event_map(_html_pre_text(html))
+        assert set(markdown_events) == set(html_events)
+        for event_name in markdown_events:
+            assert set(markdown_events[event_name]["data"]) == set(
+                html_events[event_name]["data"]
+            )
 
 
 def test_draft_streaming_docs_keep_notify_out_of_the_client_contract() -> None:
