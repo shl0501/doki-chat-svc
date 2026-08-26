@@ -33,8 +33,10 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.operations.events import (
     emit_operational_event,
+    is_operational_token,
     provider_failure_kind,
 )
+from relationship_quest_chat.ports.author import ProviderTextTelemetry
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ChapterRunRepository,
@@ -93,6 +95,7 @@ class _GeneratedAttempt:
     snapshot: object | None = None
     persist_before: object | None = None
     state_version: int | None = None
+    provider_telemetry: ProviderTextTelemetry | None = None
     draft_emitter: DraftDeltaEmitter | None = None
 
 
@@ -584,26 +587,52 @@ class GenerationWorker:
                             on_text_delta=on_text_delta,
                         )
                 except Exception as exc:
-                    emit_operational_event(
-                        LOGGER,
-                        "provider.failed",
-                        role="generation",
-                        failureKind=provider_failure_kind(exc),
-                        latencyMs=max(
+                    fields: dict[str, object] = {
+                        "role": "generation",
+                        "failureKind": provider_failure_kind(exc),
+                        "latencyMs": max(
                             0,
                             round((time.monotonic() - provider_started) * 1000),
                         ),
+                    }
+                    provider = getattr(exc, "provider", None)
+                    endpoint = getattr(exc, "endpoint", None)
+                    if is_operational_token(provider):
+                        fields["provider"] = provider
+                    if is_operational_token(endpoint):
+                        fields["endpoint"] = endpoint
+                    emit_operational_event(
+                        LOGGER,
+                        "provider.failed",
+                        **fields,
                     )
                     raise
+                attempt = replace(self._unpack_generated(produced), draft_emitter=emitter)
+                fields: dict[str, object] = {
+                    "role": "generation",
+                    "latencyMs": max(
+                        0,
+                        round((time.monotonic() - provider_started) * 1000),
+                    ),
+                }
+                if attempt.provider_telemetry is not None:
+                    telemetry = attempt.provider_telemetry
+                    fields.update(
+                        {
+                            "provider": telemetry.provider,
+                            "endpoint": telemetry.endpoint,
+                            "latencyMs": telemetry.latency_ms,
+                            "ttftMs": telemetry.ttft_ms,
+                            "chunkCount": telemetry.chunk_count,
+                        }
+                    )
                 emit_operational_event(
                     LOGGER,
                     "provider.completed",
-                    role="generation",
-                    latencyMs=max(0, round((time.monotonic() - provider_started) * 1000)),
+                    **fields,
                 )
                 if pending_accepts:
                     await asyncio.gather(*pending_accepts)
-                attempt = replace(self._unpack_generated(produced), draft_emitter=emitter)
                 normalized = self._normalize_segments(attempt.segments)
                 streamed = " ".join(segment.text for segment in segments)
                 validated = attempt.dialogue or " ".join(segment.text for segment in normalized)
@@ -651,6 +680,7 @@ class GenerationWorker:
                 snapshot=produced.snapshot,
                 persist_before=produced.persist_before,
                 state_version=produced.state_version,
+                provider_telemetry=produced.provider_telemetry,
             )
         return _GeneratedAttempt(segments=tuple(produced))  # type: ignore[arg-type]
 

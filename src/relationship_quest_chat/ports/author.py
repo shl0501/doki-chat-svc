@@ -92,6 +92,15 @@ class TextAuthorCompletion:
     chunk_count: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderTextTelemetry:
+    provider: str
+    endpoint: str
+    ttft_ms: int
+    latency_ms: int
+    chunk_count: int
+
+
 @runtime_checkable
 class TextStreamingAuthorClient(Protocol):
     """Optional extension for adapters that expose plain-text dialogue deltas.

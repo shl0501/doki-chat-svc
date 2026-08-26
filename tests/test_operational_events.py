@@ -42,6 +42,55 @@ def test_operational_event_emits_only_the_bounded_json_contract(
     }
 
 
+def test_provider_completed_accepts_bounded_native_stream_telemetry(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("tests.provider-telemetry")
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(
+            logger,
+            "provider.completed",
+            role="generation",
+            provider="google-gemini",
+            endpoint="generate-content",
+            latencyMs=1164,
+            ttftMs=975,
+            chunkCount=3,
+        )
+
+    payload = json.loads(caplog.records[-1].message)
+    assert payload["provider"] == "google-gemini"
+    assert payload["endpoint"] == "generate-content"
+    assert payload["ttftMs"] == 975
+    assert payload["chunkCount"] == 3
+    assert "text" not in payload
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("provider", "google gemini"),
+        ("provider", "p" * 129),
+        ("endpoint", "generate content"),
+        ("endpoint", "e" * 129),
+        ("ttftMs", -1),
+        ("chunkCount", 1_000_001),
+    ],
+)
+def test_operational_event_rejects_unbounded_native_stream_telemetry(
+    field: str,
+    value: object,
+) -> None:
+    with pytest.raises(ValueError, match="operational event"):
+        emit_operational_event(
+            logging.getLogger("tests.provider-telemetry"),
+            "provider.completed",
+            role="generation",
+            **{field: value},
+        )
+
+
 @pytest.mark.parametrize("method", ["CONNECT", "OTHER"])
 def test_operational_event_accepts_bounded_http_method_categories(
     method: str,

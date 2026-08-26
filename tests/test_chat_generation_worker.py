@@ -8,10 +8,12 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeAuthorError
 from relationship_quest_chat.adapters.llm.stub import (
     StubStructuredAuthorClient,
     StubTextAuthorClient,
@@ -54,7 +56,7 @@ from relationship_quest_chat.domain.turn_output import (
     TtsDispatchMode,
     tts_idempotency_key,
 )
-from relationship_quest_chat.ports.author import RoleClients
+from relationship_quest_chat.ports.author import RoleClients, TextAuthorCompletion
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
@@ -114,6 +116,45 @@ def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> 
     assert pipeline.assess_prompt_inputs == []
     assert pipeline.dialogue_prompt_inputs
     assert pipeline.dialogue_kwargs[0]["on_sentence"] is not None
+
+
+def test_pipeline_text_generator_carries_native_stream_telemetry() -> None:
+    completion = TextAuthorCompletion(
+        text="검증된 대사예요.",
+        provider="google-gemini",
+        model="gemini-3.6-flash",
+        time_to_first_token_ms=900,
+        provider_latency_ms=1050,
+        endpoint="generate-content",
+        chunk_count=2,
+    )
+    pipeline = ScriptedPipeline(
+        dialogue_script=[
+            NativePipelineDialogue(dialogue=completion.text, completion=completion)
+        ]
+    )
+
+    generated = PipelineTextGenerator(
+        _repository_with_job(),
+        ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
+        FileContentSource(_DATA),
+    ).generate(
+        GenerationJob(
+            job_id="gen_1",
+            run_id="run_1",
+            turn_no=1,
+            client_message_id="m_1",
+            user_text="안녕",
+        )
+    )
+
+    telemetry = getattr(generated, "provider_telemetry", None)
+    assert telemetry is not None
+    assert telemetry.provider == "google-gemini"
+    assert telemetry.endpoint == "generate-content"
+    assert telemetry.ttft_ms == 900
+    assert telemetry.latency_ms == 1050
+    assert telemetry.chunk_count == 2
 
 
 def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None:
@@ -351,6 +392,32 @@ class AuthoritativeText:
             persist_before=persisted.snapshot,
             state_version=persisted.state_version,
         )
+
+
+@dataclass
+class NativeTelemetryText:
+    repository: InMemoryChapterRunRepository
+    telemetry: object
+
+    def generate(self, job: GenerationJob, *, on_sentence=None) -> GeneratedTurnText:
+        persisted = self.repository.load_run(job.run_id)
+        segment = TextSegment("segment-0", "첫 문장.")
+        if on_sentence is not None:
+            on_sentence(segment)
+        return GeneratedTurnText(
+            segments=(segment,),
+            dialogue=segment.text,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+            provider_telemetry=self.telemetry,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class NativePipelineDialogue:
+    dialogue: str
+    completion: TextAuthorCompletion
 
 
 @dataclass
@@ -1088,6 +1155,81 @@ def test_worker_persists_ready_output_after_text_tts_and_media(
     serialized = json.dumps(operational, ensure_ascii=False)
     assert "첫 문장" not in serialized
     assert "둘째 문장" not in serialized
+
+
+def test_worker_propagates_native_stream_telemetry_to_provider_completed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    telemetry = SimpleNamespace(
+        provider="google-gemini",
+        endpoint="generate-content",
+        ttft_ms=900,
+        latency_ms=1050,
+        chunk_count=2,
+    )
+
+    GenerationWorker(
+        repository,
+        text=NativeTelemetryText(repository, telemetry),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+    ).run_once()
+
+    provider_completed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "provider.completed"
+    ]
+    assert provider_completed == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "provider.completed",
+            "role": "generation",
+            "provider": "google-gemini",
+            "endpoint": "generate-content",
+            "latencyMs": 1050,
+            "ttftMs": 900,
+            "chunkCount": 2,
+        }
+    ]
+    assert "text" not in provider_completed[0]
+    assert "responseId" not in provider_completed[0]
+
+
+def test_worker_native_stream_telemetry_failure_includes_bounded_context_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class NativeFailureText:
+        def generate(self, job: GenerationJob, *, on_sentence=None):
+            del job, on_sentence
+            raise GeminiNativeAuthorError(
+                "private",
+                provider="google-gemini",
+                endpoint="generate-content",
+            )
+
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+
+    GenerationWorker(
+        repository,
+        text=NativeFailureText(),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=1,
+    ).run_once()
+
+    provider_failed = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "provider.failed"
+    ][-1]
+    assert provider_failed["provider"] == "google-gemini"
+    assert provider_failed["endpoint"] == "generate-content"
+    assert "private" not in json.dumps(provider_failed)
 
 
 def test_worker_speaks_on_the_channel_as_the_run_character_for_the_run_user() -> None:

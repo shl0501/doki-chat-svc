@@ -12,8 +12,10 @@ SCHEMA_VERSION = "rqc-ops-event-v1"
 _ALLOWED_FIELDS = frozenset(
     {
         "action",
+        "chunkCount",
         "count",
         "direction",
+        "endpoint",
         "failed",
         "failureKind",
         "inFlight",
@@ -23,6 +25,7 @@ _ALLOWED_FIELDS = frozenset(
         "oldestPendingSeconds",
         "pending",
         "policyRevision",
+        "provider",
         "reasonCode",
         "recovered",
         "requestId",
@@ -30,6 +33,7 @@ _ALLOWED_FIELDS = frozenset(
         "route",
         "runId",
         "statusClass",
+        "ttftMs",
         "transportLatencyMs",
     }
 )
@@ -85,15 +89,19 @@ _ENUM_FIELDS = {
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }
 _INTEGER_LIMITS = {
+    "chunkCount": 1_000_000,
     "count": 1_000_000,
     "failed": 1_000_000,
     "inFlight": 10_000,
     "latencyMs": 86_400_000,
     "pending": 1_000_000,
     "recovered": 1_000_000,
+    "ttftMs": 86_400_000,
     "transportLatencyMs": 86_400_000,
 }
-_TOKEN_FIELDS = frozenset({"jobId", "policyRevision", "requestId", "runId"})
+_TOKEN_FIELDS = frozenset(
+    {"endpoint", "jobId", "policyRevision", "provider", "requestId", "runId"}
+)
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
 _ROUTE = re.compile(r"/[A-Za-z0-9_{}./:-]{0,158}\Z")

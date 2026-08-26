@@ -22,6 +22,7 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, segment_dialogue
+from relationship_quest_chat.ports.author import ProviderTextTelemetry
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository, PersistedRun
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -60,6 +61,7 @@ class GeneratedTurnText:
     snapshot: ChapterSnapshot
     persist_before: ChapterSnapshot
     state_version: int
+    provider_telemetry: ProviderTextTelemetry | None = None
 
 
 class PipelineTextGenerator:
@@ -112,6 +114,23 @@ class PipelineTextGenerator:
             on_sentence=emit,
             on_text_delta=on_text_delta,
         )
+        completion = getattr(generated, "completion", None)
+        telemetry_values = (
+            getattr(completion, "provider", None),
+            getattr(completion, "endpoint", None),
+            getattr(completion, "time_to_first_token_ms", None),
+            getattr(completion, "provider_latency_ms", None),
+            getattr(completion, "chunk_count", None),
+        )
+        provider_telemetry = None
+        if all(value is not None for value in telemetry_values):
+            provider_telemetry = ProviderTextTelemetry(
+                provider=telemetry_values[0],
+                endpoint=telemetry_values[1],
+                ttft_ms=telemetry_values[2],
+                latency_ms=telemetry_values[3],
+                chunk_count=telemetry_values[4],
+            )
         validated = generated.dialogue.strip()
         if not segments:
             for segment in _segments_from_dialogue(validated):
@@ -131,6 +150,7 @@ class PipelineTextGenerator:
             snapshot=snapshot,
             persist_before=snapshot,
             state_version=persisted.state_version,
+            provider_telemetry=provider_telemetry,
         )
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
