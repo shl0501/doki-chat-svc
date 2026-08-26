@@ -475,11 +475,32 @@ class GenerationWorker:
         channel: VoiceChannel | None,
     ) -> _GeneratedAttempt:
         loop = asyncio.get_running_loop()
+        first_draft_published = False
+        draft_publish_failed = False
         for retry in range(self._max_attempts):
             attempt_started = time.monotonic()
             pending_accepts: list[asyncio.Task[None]] = []
+
+            def on_publish_failure(_error: Exception) -> None:
+                nonlocal draft_publish_failed
+                if draft_publish_failed:
+                    return
+                draft_publish_failed = True
+                emit_operational_event(
+                    LOGGER,
+                    "generation.draft.publish_failed",
+                    role="generation",
+                    runId=job.run_id,
+                    jobId=job.job_id,
+                    reasonCode="PUBLISH_FAILED",
+                )
+
             emitter = (
-                DraftDeltaEmitter(job, self._draft_publisher)
+                DraftDeltaEmitter(
+                    job,
+                    self._draft_publisher,
+                    on_publish_failure=on_publish_failure,
+                )
                 if self._draft_publisher is not None
                 else None
             )
@@ -511,6 +532,36 @@ class GenerationWorker:
                     lease_seconds=self._lease_seconds,
                 )
                 provider_started = time.monotonic()
+
+                def on_text_delta(
+                    text: str,
+                    *,
+                    emitter_for_attempt: DraftDeltaEmitter = emitter,
+                    provider_started_for_attempt: float = provider_started,
+                ) -> None:
+                    nonlocal first_draft_published
+                    was_published = emitter_for_attempt.has_published
+                    emitter_for_attempt.emit(text)
+                    if (
+                        not first_draft_published
+                        and not was_published
+                        and emitter_for_attempt.has_published
+                    ):
+                        first_draft_published = True
+                        emit_operational_event(
+                            LOGGER,
+                            "generation.draft.first_published",
+                            role="generation",
+                            runId=job.run_id,
+                            jobId=job.job_id,
+                            latencyMs=max(
+                                0,
+                                round(
+                                    (time.monotonic() - provider_started_for_attempt) * 1000
+                                ),
+                            ),
+                        )
+
                 try:
                     if emitter is None:
                         produced = await asyncio.to_thread(
@@ -521,7 +572,7 @@ class GenerationWorker:
                             self._text.generate,
                             job,
                             on_sentence=on_sentence,
-                            on_text_delta=emitter.emit,
+                            on_text_delta=on_text_delta,
                         )
                 except Exception as exc:
                     emit_operational_event(

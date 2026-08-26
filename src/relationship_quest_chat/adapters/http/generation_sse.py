@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import time
 from collections.abc import AsyncIterator, Mapping
 
 from fastapi import Request
@@ -20,6 +22,9 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutputEvent,
     public_generation_status,
 )
+from relationship_quest_chat.operations.events import emit_operational_event
+
+LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.generation_sse")
 
 
 def _json_value(value: object) -> object:
@@ -159,6 +164,7 @@ async def live_generation_stream(
     run_id: str,
     user_id: str,
     accepted_event: TurnOutputEvent,
+    request_started: float,
     poll_seconds: float = 0.25,
 ) -> AsyncIterator[str]:
     job_id = accepted_event.job_id
@@ -170,6 +176,31 @@ async def live_generation_stream(
     active_draft_id: str | None = None
     expected_seq = 0
     discarded_draft_ids: set[str] = set()
+    first_draft_yielded = False
+
+    def first_draft_frame(item: DraftDelta) -> str:
+        nonlocal first_draft_yielded
+        if not first_draft_yielded:
+            first_draft_yielded = True
+            end_to_end_ms = min(
+                86_400_000,
+                max(0, round((time.monotonic() - request_started) * 1000)),
+            )
+            transport_ms = min(
+                86_400_000,
+                max(0, time.time_ns() // 1_000_000 - item.published_at_unix_ms),
+            )
+            emit_operational_event(
+                LOGGER,
+                "generation.draft.first_yielded",
+                role="api",
+                runId=item.run_id,
+                jobId=item.generation_job_id,
+                latencyMs=end_to_end_ms,
+                transportLatencyMs=transport_ms,
+            )
+        return draft_event_frame(item)
+
     try:
         yield generation_event_frame(accepted_event)
         while True:
@@ -222,7 +253,7 @@ async def live_generation_stream(
                             else:
                                 active_draft_id = item.draft_id
                                 expected_seq = 1
-                                yield draft_event_frame(item)
+                                yield first_draft_frame(item)
                         elif item.draft_id != active_draft_id:
                             if item.seq != 0:
                                 live_enabled = False
@@ -237,7 +268,7 @@ async def live_generation_stream(
                                 discarded_draft_ids.add(active_draft_id)
                                 active_draft_id = item.draft_id
                                 expected_seq = 1
-                                yield draft_event_frame(item)
+                                yield first_draft_frame(item)
                         elif item.seq < expected_seq:
                             pass
                         elif item.seq > expected_seq:
@@ -251,7 +282,7 @@ async def live_generation_stream(
                             )
                         else:
                             expected_seq += 1
-                            yield draft_event_frame(item)
+                            yield first_draft_frame(item)
                     else:
                         discarded_draft_ids.add(item.discarded_draft_id)
                         if item.discarded_draft_id == active_draft_id:

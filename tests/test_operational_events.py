@@ -64,6 +64,61 @@ def test_operational_event_accepts_bounded_http_method_categories(
 
 
 @pytest.mark.parametrize(
+    ("event", "fields"),
+    [
+        (
+            "generation.draft.first_published",
+            {"role": "generation", "jobId": "gen_1", "latencyMs": 12},
+        ),
+        (
+            "generation.draft.first_yielded",
+            {
+                "role": "api",
+                "jobId": "gen_1",
+                "latencyMs": 44,
+                "transportLatencyMs": 3,
+            },
+        ),
+        (
+            "generation.draft.publish_failed",
+            {"role": "generation", "jobId": "gen_1", "reasonCode": "PUBLISH_FAILED"},
+        ),
+        (
+            "generation.draft.stream_gap",
+            {"role": "api", "jobId": "gen_1", "reasonCode": "QUEUE_OVERFLOW"},
+        ),
+        (
+            "generation.draft.listener_connected",
+            {"role": "api", "recovered": 1},
+        ),
+    ],
+)
+def test_draft_operational_events_accept_only_bounded_fields(
+    event: str,
+    fields: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("tests.operational-events")
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(logger, event, **fields)
+
+    payload = json.loads(caplog.records[-1].message)
+    assert payload["event"] == event
+    assert payload["schemaVersion"] == "rqc-ops-event-v1"
+
+
+def test_draft_operational_event_rejects_generated_text() -> None:
+    with pytest.raises(ValueError, match="field"):
+        emit_operational_event(
+            logging.getLogger("tests.operational-events"),
+            "generation.draft.first_yielded",
+            role="api",
+            generatedText="private delta",
+        )
+
+
+@pytest.mark.parametrize(
     "field",
     [
         "userText",
@@ -95,6 +150,7 @@ def test_operational_event_rejects_every_non_allow_listed_field(field: str) -> N
         ("generation.completed", {"runId": "r" * 129}),
         ("generation.completed", {"latencyMs": -1}),
         ("generation.completed", {"latencyMs": True}),
+        ("generation.draft.first_yielded", {"transportLatencyMs": 86_400_001}),
         ("generation.claimed", {"inFlight": 10_001}),
         ("worker.backlog", {"oldestPendingSeconds": -0.1}),
         ("safety.decision", {"reasonCode": "lowercase reason"}),

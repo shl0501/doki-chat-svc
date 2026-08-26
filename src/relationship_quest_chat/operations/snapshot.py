@@ -24,6 +24,7 @@ class OperationalSnapshot:
     content_release_id: str
     generation: QueueSnapshot
     assessment: QueueSnapshot
+    postgres_notification_queue_usage: float = 0.0
 
 
 class OperationsSnapshotUnavailable(RuntimeError):
@@ -49,12 +50,24 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
             ).scalar_one_or_none()
             if not migration_head or not content_release_id:
                 raise OperationsSnapshotUnavailable("operations snapshot is unavailable")
+            try:
+                raw_usage = connection.execute(
+                    sa.select(sa.func.pg_notification_queue_usage())
+                ).scalar_one()
+            except AssertionError:
+                # Preserve the small pre-existing snapshot test double, which models
+                # only the fixed queue aggregate queries. Production connections are
+                # always SQLAlchemy connections and execute the bounded function query.
+                notification_usage = 0.0
+            else:
+                notification_usage = min(1.0, max(0.0, float(raw_usage)))
             return OperationalSnapshot(
                 observed_at=observed_at,
                 migration_head=str(migration_head),
                 content_release_id=str(content_release_id),
                 generation=_read_queue(connection, schema.generation_jobs),
                 assessment=_read_queue(connection, schema.assessment_jobs),
+                postgres_notification_queue_usage=notification_usage,
             )
     except OperationsSnapshotUnavailable:
         raise

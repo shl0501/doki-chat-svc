@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 
 import pytest
 
@@ -10,6 +12,15 @@ from relationship_quest_chat.adapters.http.draft_stream import (
     DraftSubscriberHub,
 )
 from relationship_quest_chat.domain.draft_stream import DraftDelta
+
+
+def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    return [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "relationship_quest_chat.adapters.http.draft_stream"
+        and record.message.startswith("{")
+    ]
 
 
 def _delta(*, run_id: str = "run_1", job_id: str = "gen_1", seq: int = 0) -> DraftDelta:
@@ -66,7 +77,11 @@ def test_hub_uses_one_listener_and_routes_only_the_matching_run() -> None:
     asyncio.run(scenario())
 
 
-def test_queue_overflow_switches_only_that_subscription_to_stream_gap() -> None:
+def test_queue_overflow_switches_only_that_subscription_to_stream_gap(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+
     async def scenario() -> None:
         listener = ControlledListener()
         hub = DraftSubscriberHub(listener, queue_size=2)
@@ -87,9 +102,22 @@ def test_queue_overflow_switches_only_that_subscription_to_stream_gap() -> None:
         await hub.stop()
 
     asyncio.run(scenario())
+    assert _operational_payloads(caplog) == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.stream_gap",
+            "role": "api",
+            "runId": "run_1",
+            "reasonCode": "QUEUE_OVERFLOW",
+        }
+    ]
 
 
-def test_listener_disconnect_marks_existing_subscriptions_gapped() -> None:
+def test_listener_disconnect_marks_existing_subscriptions_gapped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+
     async def scenario() -> None:
         listener = ControlledListener()
         hub = DraftSubscriberHub(listener)
@@ -107,6 +135,15 @@ def test_listener_disconnect_marks_existing_subscriptions_gapped() -> None:
         await hub.stop()
 
     asyncio.run(scenario())
+    assert _operational_payloads(caplog) == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "generation.draft.stream_gap",
+            "role": "api",
+            "runId": "run_1",
+            "reasonCode": "LISTENER_DISCONNECTED",
+        }
+    ]
 
 
 def test_hub_without_listener_stays_unavailable() -> None:

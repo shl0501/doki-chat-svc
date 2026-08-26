@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 
 import psycopg
@@ -14,6 +15,9 @@ from relationship_quest_chat.domain.draft_stream import (
     decode_draft_event,
     encode_draft_event,
 )
+from relationship_quest_chat.operations.events import emit_operational_event
+
+LOGGER = logging.getLogger("relationship_quest_chat.adapters.draft_stream.postgres")
 
 
 class PostgresDraftEventListener:
@@ -28,6 +32,7 @@ class PostgresDraftEventListener:
         self._dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
         self._connect_timeout_seconds = connect_timeout_seconds
         self._reconnect_base_seconds = reconnect_base_seconds
+        self._connected_once = False
 
     async def run(
         self,
@@ -46,6 +51,13 @@ class PostgresDraftEventListener:
                     application_name="relationship-quest-chat-draft-listener",
                 )
                 await connection.execute(f"LISTEN {DRAFT_NOTIFY_CHANNEL}")
+                emit_operational_event(
+                    LOGGER,
+                    "generation.draft.listener_connected",
+                    role="api",
+                    recovered=int(self._connected_once),
+                )
+                self._connected_once = True
                 on_availability(True)
                 delay = self._reconnect_base_seconds
                 while not stop.is_set():

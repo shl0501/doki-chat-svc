@@ -30,6 +30,7 @@ _ALLOWED_FIELDS = frozenset(
         "route",
         "runId",
         "statusClass",
+        "transportLatencyMs",
     }
 )
 
@@ -45,6 +46,11 @@ _ALLOWED_EVENTS = frozenset(
         "generation.failed",
         "generation.lease_recovered",
         "generation.retry",
+        "generation.draft.first_published",
+        "generation.draft.first_yielded",
+        "generation.draft.publish_failed",
+        "generation.draft.stream_gap",
+        "generation.draft.listener_connected",
         "http.request.completed",
         "provider.completed",
         "provider.failed",
@@ -85,6 +91,7 @@ _INTEGER_LIMITS = {
     "latencyMs": 86_400_000,
     "pending": 1_000_000,
     "recovered": 1_000_000,
+    "transportLatencyMs": 86_400_000,
 }
 _TOKEN_FIELDS = frozenset({"jobId", "policyRevision", "requestId", "runId"})
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")

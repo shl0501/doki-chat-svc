@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -13,6 +14,9 @@ from relationship_quest_chat.domain.draft_stream import (
     DraftReset,
     DraftResetReason,
 )
+from relationship_quest_chat.operations.events import emit_operational_event
+
+LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.draft_stream")
 
 
 class DraftStreamUnavailable(RuntimeError):
@@ -78,9 +82,9 @@ class DraftSubscription:
         try:
             self._queue.put_nowait(event)
         except asyncio.QueueFull:
-            self._switch_to_gap()
+            self._switch_to_gap(overflow=True)
 
-    def _switch_to_gap(self) -> None:
+    def _switch_to_gap(self, *, overflow: bool) -> None:
         if self._closed or self._gapped:
             return
         self._gapped = True
@@ -90,6 +94,13 @@ class DraftSubscription:
             except asyncio.QueueEmpty:
                 break
         self._queue.put_nowait(DraftStreamGap(self._last_draft_id))
+        emit_operational_event(
+            LOGGER,
+            "generation.draft.stream_gap",
+            role="api",
+            runId=self.run_id,
+            reasonCode="QUEUE_OVERFLOW" if overflow else "LISTENER_DISCONNECTED",
+        )
 
 
 class DraftSubscriberHub:
@@ -165,7 +176,7 @@ class DraftSubscriberHub:
         self._ready = False
         for subscriptions in tuple(self._subscriptions.values()):
             for subscription in tuple(subscriptions):
-                subscription._switch_to_gap()
+                subscription._switch_to_gap(overflow=False)
 
     def _remove(self, subscription: DraftSubscription) -> None:
         subscriptions = self._subscriptions.get(subscription.run_id)

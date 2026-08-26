@@ -411,8 +411,9 @@ def test_message_stream_rejects_before_enqueue_when_listener_is_unavailable(
 
 
 def test_message_stream_subscribes_before_the_job_becomes_claimable(
-    client, headers, store, monkeypatch
+    client, headers, store, monkeypatch, caplog
 ) -> None:
+    caplog.set_level("INFO")
     hub = FakeDraftHub(ready=True)
     monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
     original = store.accept_message
@@ -449,6 +450,22 @@ def test_message_stream_subscribes_before_the_job_becomes_claimable(
     assert response.text.index("event: draft_delta") < response.text.index(
         "event: output_ready"
     )
+    operational = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.message.startswith("{")
+        and json.loads(record.message).get("event") == "generation.draft.first_yielded"
+    ]
+    assert len(operational) == 1
+    assert operational[0]["role"] == "api"
+    assert operational[0]["runId"] == "run_1"
+    accepted = _parse_sse_frames(response.text)[0]
+    assert operational[0]["jobId"] == accepted["data"]["generationJobId"]
+    assert isinstance(operational[0]["latencyMs"], int)
+    assert 0 <= operational[0]["latencyMs"] <= 86_400_000
+    assert isinstance(operational[0]["transportLatencyMs"], int)
+    assert 0 <= operational[0]["transportLatencyMs"] <= 86_400_000
+    assert "첫 delta" not in json.dumps(operational, ensure_ascii=False)
 
 
 def test_live_draft_has_no_sse_id_and_output_ready_is_the_last_durable_frame(
@@ -769,6 +786,7 @@ def test_live_generation_stream_closes_subscription_on_disconnect(store: RunStor
                 run_id="run_1",
                 user_id="user_1",
                 accepted_event=_accepted_event(),
+                request_started=0.0,
                 poll_seconds=60,
             )
         ]
@@ -793,6 +811,7 @@ def test_live_generation_stream_closes_subscription_when_cancelled_after_accepte
             run_id="run_1",
             user_id="user_1",
             accepted_event=_accepted_event(),
+            request_started=0.0,
             poll_seconds=60,
         )
 

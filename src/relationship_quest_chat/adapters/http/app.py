@@ -573,6 +573,11 @@ def internal_operations() -> dict[str, object]:
         "contentReleaseId": snapshot.content_release_id,
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
+        "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": _draft_stream_hub.ready,
+            "notificationQueueUsage": snapshot.postgres_notification_queue_usage,
+        },
     }
 
 
@@ -757,6 +762,7 @@ async def send_message_stream(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
+    request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
     await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
@@ -789,6 +795,7 @@ async def send_message_stream(
                 run_id=run_id,
                 user_id=user_id,
                 accepted_event=accepted_event,
+                request_started=request_started,
             ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

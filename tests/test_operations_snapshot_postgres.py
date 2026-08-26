@@ -126,4 +126,5 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
     assert snapshot.assessment.pending == 1
     assert snapshot.assessment.failed == 1
     assert snapshot.assessment.oldest_pending_seconds == pytest.approx(75, abs=5)
+    assert 0.0 <= snapshot.postgres_notification_queue_usage <= 1.0
     assert observed_near <= snapshot.observed_at <= datetime.now(UTC)

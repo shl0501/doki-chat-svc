@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -199,8 +200,14 @@ def _internal_operations_client(monkeypatch) -> TestClient:
             content_release_id="release-20260824",
             generation=QueueSnapshot(2, 1, 125.5),
             assessment=QueueSnapshot(3, 2, None),
+            postgres_notification_queue_usage=0.0,
         ),
         raising=False,
+    )
+    monkeypatch.setattr(
+        app_module,
+        "_draft_stream_hub",
+        SimpleNamespace(ready=True),
     )
     return TestClient(app_module.app)
 
@@ -249,6 +256,11 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
             "pending": 3,
             "failed": 2,
             "oldestPendingSeconds": None,
+        },
+        "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": True,
+            "notificationQueueUsage": 0.0,
         },
     }
 

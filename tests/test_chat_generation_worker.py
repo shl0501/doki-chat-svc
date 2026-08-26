@@ -708,6 +708,64 @@ def test_worker_publishes_deltas_without_persisting_draft_rows() -> None:
     )
 
 
+def test_worker_emits_one_bounded_first_published_event(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
+    publisher = RecordingDraftPublisher()
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((("안녕", "하세요."),)),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        draft_publisher=publisher,
+    ).run_once()
+
+    first_published = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "generation.draft.first_published"
+    ]
+    assert len(first_published) == 1
+    assert first_published[0]["role"] == "generation"
+    assert first_published[0]["runId"] == "run_1"
+    assert first_published[0]["jobId"] == queued.job_id
+    assert isinstance(first_published[0]["latencyMs"], int)
+    assert 0 <= first_published[0]["latencyMs"] <= 86_400_000
+    assert "안녕" not in json.dumps(first_published, ensure_ascii=False)
+
+
+def test_worker_emits_first_published_once_across_provider_retries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
+    publisher = RecordingDraftPublisher()
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((RuntimeError("provider private detail"), ("정상",))),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=2,
+        draft_publisher=publisher,
+    ).run_once()
+
+    first_published = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "generation.draft.first_published"
+    ]
+    assert len(first_published) == 1
+    assert "provider private detail" not in caplog.text
+
+
 def test_worker_retry_resets_the_old_draft_and_starts_seq_zero_on_a_new_id() -> None:
     repository = _repository_with_job()
     publisher = RecordingDraftPublisher()
@@ -768,6 +826,41 @@ def test_draft_publish_failure_does_not_fail_the_generation_job() -> None:
     assert repository.generation_events_after("run_1", after_event_id=0)[-1].event_type == (
         "output_ready"
     )
+
+
+def test_worker_emits_one_bounded_publish_failure_per_job(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    repository = _repository_with_job()
+    queued = repository.generation_job_for_run("run_1")
+    assert queued is not None
+
+    GenerationWorker(
+        repository,
+        text=DeltaText((RuntimeError("publisher private detail"), ("정상",))),
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        max_attempts=2,
+        draft_publisher=FailingDraftPublisher(),
+    ).run_once()
+
+    publish_failures = [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "generation.draft.publish_failed"
+    ]
+    assert len(publish_failures) == 1
+    assert publish_failures[0] == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "generation.draft.publish_failed",
+        "role": "generation",
+        "runId": "run_1",
+        "jobId": queued.job_id,
+        "reasonCode": "PUBLISH_FAILED",
+    }
+    assert "publisher private detail" not in caplog.text
+    assert "draft publisher unavailable" not in caplog.text
 
 
 def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> None:
