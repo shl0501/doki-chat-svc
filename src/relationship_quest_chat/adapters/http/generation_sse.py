@@ -8,7 +8,12 @@ from collections.abc import AsyncIterator, Mapping
 
 from fastapi import Request
 
+from relationship_quest_chat.adapters.http.draft_stream import (
+    DraftStreamGap,
+    DraftSubscription,
+)
 from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.domain.draft_stream import DraftDelta, DraftEvent
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
@@ -61,6 +66,40 @@ def generation_event_frame(event: TurnOutputEvent) -> str:
     )
 
 
+def draft_event_frame(event: DraftEvent) -> str:
+    if isinstance(event, DraftDelta):
+        payload = {
+            "generationJobId": event.generation_job_id,
+            "runId": event.run_id,
+            "turnNo": event.turn_no,
+            "draftId": event.draft_id,
+            "seq": event.seq,
+            "text": event.text,
+        }
+        return encode_sse("draft_delta", payload)
+    payload = {
+        "generationJobId": event.generation_job_id,
+        "runId": event.run_id,
+        "turnNo": event.turn_no,
+        "discardedDraftId": event.discarded_draft_id,
+        "reasonCode": event.reason_code.value,
+    }
+    return encode_sse("draft_reset", payload)
+
+
+def stream_gap_frame(gap: DraftStreamGap, accepted_event: TurnOutputEvent) -> str:
+    return encode_sse(
+        "draft_reset",
+        {
+            "generationJobId": accepted_event.job_id,
+            "runId": accepted_event.run_id,
+            "turnNo": accepted_event.turn_no,
+            "discardedDraftId": gap.discarded_draft_id,
+            "reasonCode": "STREAM_GAP",
+        },
+    )
+
+
 def closes_generation_stream(
     store: RunStore,
     run_id: str,
@@ -110,3 +149,69 @@ async def durable_generation_stream(
             user_id=user_id,
             after_event_id=cursor,
         )
+
+
+async def live_generation_stream(
+    *,
+    request: Request,
+    store: RunStore,
+    subscription: DraftSubscription,
+    run_id: str,
+    user_id: str,
+    accepted_event: TurnOutputEvent,
+    poll_seconds: float = 0.25,
+) -> AsyncIterator[str]:
+    job_id = accepted_event.job_id
+    cursor = accepted_event.event_id
+    loop = asyncio.get_running_loop()
+    next_poll = loop.time() + poll_seconds
+    last_keepalive = loop.time()
+    live_enabled = True
+    try:
+        yield generation_event_frame(accepted_event)
+        while True:
+            if await request.is_disconnected():
+                return
+            now = loop.time()
+            if now >= next_poll:
+                pending = await asyncio.to_thread(
+                    store.generation_events,
+                    run_id,
+                    user_id=user_id,
+                    after_event_id=cursor,
+                )
+                next_poll = loop.time() + poll_seconds
+                for event in pending:
+                    cursor = event.event_id
+                    if event.job_id != job_id:
+                        continue
+                    if event.event_type in {item.value for item in TERMINAL_GENERATION_EVENTS}:
+                        subscription.close()
+                        yield generation_event_frame(event)
+                        return
+                    yield generation_event_frame(event)
+
+            if live_enabled:
+                item: DraftEvent | DraftStreamGap | None = None
+                try:
+                    item = await asyncio.wait_for(
+                        subscription.get(),
+                        timeout=max(0.0, next_poll - loop.time()),
+                    )
+                except TimeoutError:
+                    pass
+                if isinstance(item, DraftStreamGap):
+                    live_enabled = False
+                    subscription.close()
+                    yield stream_gap_frame(item, accepted_event)
+                elif item is not None and item.generation_job_id == job_id:
+                    yield draft_event_frame(item)
+            else:
+                await asyncio.sleep(max(0.0, next_poll - loop.time()))
+
+            now = loop.time()
+            if now - last_keepalive >= 10:
+                yield ": keepalive\n\n"
+                last_keepalive = now
+    finally:
+        subscription.close()

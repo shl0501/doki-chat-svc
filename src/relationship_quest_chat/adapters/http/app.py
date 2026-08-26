@@ -17,11 +17,13 @@ Persistence is chosen by `RQC_DATABASE_URL`:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 import sqlalchemy as sa
@@ -31,7 +33,15 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.generation_sse import durable_generation_stream
+from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
+from relationship_quest_chat.adapters.http.draft_stream import (
+    DraftStreamUnavailable,
+    DraftSubscriberHub,
+)
+from relationship_quest_chat.adapters.http.generation_sse import (
+    durable_generation_stream,
+    live_generation_stream,
+)
 from relationship_quest_chat.adapters.http.http_errors import (
     LastEventIdInvalid,
     error_response,
@@ -90,9 +100,19 @@ def _cors_origins() -> list[str]:
     return origins
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    await _draft_stream_hub.start()
+    try:
+        yield
+    finally:
+        await _draft_stream_hub.stop()
+
+
 app = FastAPI(
     title="Relationship Quest Chat API",
     version="0.1.0",
+    lifespan=_lifespan,
     openapi_tags=[
         {"name": "Health", "description": "서비스 및 의존성 준비 상태 확인"},
         {"name": "Catalog", "description": "발행된 캐릭터·챕터 콘텐츠 조회"},
@@ -214,6 +234,21 @@ def _database_engine() -> sa.Engine | None:
     return engine if isinstance(engine, sa.Engine) else None
 
 
+def _build_draft_stream_hub() -> DraftSubscriberHub:
+    engine = _database_engine()
+    settings = RuntimeSettings.from_env()
+    if engine is None or settings.database_url is None:
+        return DraftSubscriberHub(None)
+    listener = PostgresDraftEventListener(
+        settings.database_url,
+        connect_timeout_seconds=settings.db_connect_timeout_seconds,
+    )
+    return DraftSubscriberHub(listener)
+
+
+_draft_stream_hub = _build_draft_stream_hub()
+
+
 class CreateRunBody(BaseModel):
     characterId: str = Field(min_length=1, max_length=128)
     chapterId: str = Field(min_length=1, max_length=128)
@@ -267,6 +302,45 @@ def _reject_tts_when_text_only(tts_client_id: str | None) -> None:
         return
     if RuntimeSettings.from_env().text_only_beta:
         raise http_exception(422, "TTS_DISABLED", "TTS is disabled during the text-only beta")
+
+
+def _accept_message(
+    run_id: str,
+    body: SendMessageBody,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    _reject_tts_when_text_only(body.ttsClientId)
+    try:
+        return _store.accept_message(
+            run_id,
+            body.userMessage,
+            user_id=user_id,
+            client_message_id=body.clientMessageId,
+            tts_client_id=body.ttsClientId,
+        )
+    except SafetyPolicyBlocked as exc:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode=exc.reason_code,
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
+    except SafetyEvaluationFailed:
+        emit_operational_event(
+            LOGGER,
+            "safety.decision",
+            direction="input",
+            action="BLOCK",
+            reasonCode="SAFETY_EVALUATION_FAILED",
+            policyRevision=POLICY_REVISION,
+            runId=run_id,
+        )
+        raise
 
 
 class OpenChapterSessionBody(BaseModel):
@@ -664,36 +738,63 @@ def send_message(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ):
-    _reject_tts_when_text_only(body.ttsClientId)
+    return _accept_message(run_id, body, user_id=_resolve_user(x_user_id))
+
+
+@app.post(
+    "/v1/runs/{run_id}/messages:stream",
+    tags=["Dialogue"],
+    summary="일반 대화 발화 접수 및 실시간 출력 스트리밍",
+    description=(
+        "fetch-compatible POST로 대화 발화를 접수하고 accepted, draft_delta, "
+        "draft_reset, sentence, audio, video, output_ready 또는 failed SSE를 전달한다. "
+        "연결이 끊기면 GET /events와 숫자형 Last-Event-ID로 durable 결과를 복구한다."
+    ),
+)
+async def send_message_stream(
+    run_id: str,
+    request: Request,
+    body: SendMessageBody,
+    x_user_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    user_id = _resolve_user(x_user_id)
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
+    if not _draft_stream_hub.ready:
+        raise DraftStreamUnavailable()
+    subscription = _draft_stream_hub.subscribe(run_id)
     try:
-        return _store.accept_message(
+        accepted = await asyncio.to_thread(
+            _accept_message,
             run_id,
-            body.userMessage,
-            user_id=_resolve_user(x_user_id),
-            client_message_id=body.clientMessageId,
-            tts_client_id=body.ttsClientId,
+            body,
+            user_id=user_id,
         )
-    except SafetyPolicyBlocked as exc:
-        emit_operational_event(
-            LOGGER,
-            "safety.decision",
-            direction="input",
-            action="BLOCK",
-            reasonCode=exc.reason_code,
-            policyRevision=POLICY_REVISION,
-            runId=run_id,
+        job_id = str(accepted["generationJobId"])
+        stored = await asyncio.to_thread(
+            _store.generation_events,
+            run_id,
+            user_id=user_id,
+            after_event_id=0,
         )
-        raise
-    except SafetyEvaluationFailed:
-        emit_operational_event(
-            LOGGER,
-            "safety.decision",
-            direction="input",
-            action="BLOCK",
-            reasonCode="SAFETY_EVALUATION_FAILED",
-            policyRevision=POLICY_REVISION,
-            runId=run_id,
+        accepted_event = next(
+            event
+            for event in reversed(stored)
+            if event.job_id == job_id and event.event_type == "accepted"
         )
+        return StreamingResponse(
+            live_generation_stream(
+                request=request,
+                store=_store,
+                subscription=subscription,
+                run_id=run_id,
+                user_id=user_id,
+                accepted_event=accepted_event,
+            ),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        subscription.close()
         raise
 
 

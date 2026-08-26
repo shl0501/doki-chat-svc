@@ -80,6 +80,7 @@ def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch
         "/v1/me/characters/{character_id}/chapters/{chapter_id}/session"
     ]["post"]
     message = schema["paths"]["/v1/runs/{run_id}/messages"]["post"]
+    message_stream = schema["paths"]["/v1/runs/{run_id}/messages:stream"]["post"]
 
     assert session["summary"] == "챕터 세션 생성 또는 재개"
     assert session["tags"] == ["Session"]
@@ -87,6 +88,24 @@ def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch
     assert message["summary"] == "일반 대화 발화 전송"
     assert message["tags"] == ["Dialogue"]
     assert "clientMessageId" in message["description"]
+    assert message_stream["tags"] == ["Dialogue"]
+
+
+def test_stream_route_requires_the_same_production_identity_boundary(monkeypatch) -> None:
+    client = _production_client(monkeypatch)
+    payload = {"userMessage": "hello", "clientMessageId": "cmid-stream-auth"}
+
+    missing = client.post("/v1/runs/run-1/messages:stream", json=payload)
+    bad_token = client.post(
+        "/v1/runs/run-1/messages:stream",
+        json=payload,
+        headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "wrong"},
+    )
+
+    assert missing.status_code == 401
+    assert missing.json()["detail"]["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    assert bad_token.status_code == 401
+    assert bad_token.json()["detail"]["error"]["code"] == "INTERNAL_AUTHENTICATION_REQUIRED"
 
 
 def test_production_rejects_blank_or_overlong_opaque_user_id(monkeypatch) -> None:

@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     BadCursor,
@@ -102,7 +103,7 @@ def _run_id(request: Request) -> str | None:
 
 def _mutating_run(request: Request) -> bool:
     path = request.url.path
-    return path.endswith("/messages") or path.endswith("/finalize")
+    return path.endswith(("/messages", "/messages:stream", "/finalize"))
 
 
 def _run_extras(request: Request) -> dict[str, Any]:
@@ -155,6 +156,18 @@ def _static(
 
 
 HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
+    (
+        DraftStreamUnavailable,
+        HttpMapping(
+            503,
+            _static(
+                "DRAFT_STREAM_UNAVAILABLE",
+                retryable=True,
+                message="draft stream is unavailable",
+                extras=lambda _request, _exc: {"turnUnchanged": True},
+            ),
+        ),
+    ),
     (
         CharacterNotFound,
         HttpMapping(
