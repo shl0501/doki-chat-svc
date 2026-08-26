@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "wang-dagyeong-quest-v10",
+  "characterId": "wang-dagyeong",
+  "display": {
+    "name": "왕다경",
+    "tagline": "겁 없고 직설적인 감사팀 회계사",
+    "order": 2
+  },
+  "personaRevision": "wang-dagyeong-r2",
+  "chapters": [
+    {
+      "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+      "chapterRevision": "wang-first-meeting-night-store-v11",
+      "profileRevision": "wang-dagyeong-first-meeting-night-store-r2"
+    },
+    {
+      "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
+      "chapterRevision": "wang-first-date-photo-booth-v10",
+      "profileRevision": "wang-dagyeong-first-date-photo-booth-r2"
+    },
+    {
+      "chapterId": "WANG_SOME_DATE_POJANG",
+      "chapterRevision": "wang-some-date-pojang-v8",
+      "profileRevision": "wang-dagyeong-some-date-pojang-r2"
+    }
+  ]
+}

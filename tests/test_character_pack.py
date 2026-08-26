@@ -86,17 +86,17 @@ def test_han_pack_closure_has_one_persona_and_three_ordered_chapters(
 ) -> None:
     frame = active_shared_prompt_frame_revision(source)
 
-    closure = resolve_character_pack(source, "han-seoyun-quest-v7", frame)
+    closure = resolve_character_pack(source, "han-seoyun-quest-v9", frame)
 
     assert closure.schema_version == "character-pack-closure-v1"
     assert closure.character_id == "han-seoyun"
-    assert closure.persona_revision == "han-seoyun-musical-r5"
+    assert closure.persona_revision == "han-seoyun-musical-r6"
     assert closure.chapter_ids == (
         "FIRST_MEETING_CAFE",
         "FIRST_DATE_MUSICAL",
         "SOME_DATE_YAJANG",
     )
-    assert closure.prompt_frame_revision == "split-frame-r5-v7"
+    assert closure.prompt_frame_revision == "split-frame-r5-v8"
     assert len(closure.relationship_profile_revisions) == 3
     assert len(closure.chapter_definition_revisions) == 3
 
@@ -106,10 +106,10 @@ def test_closure_digest_is_deterministic_across_source_and_pointer_order(
 ) -> None:
     frame = active_shared_prompt_frame_revision(source)
 
-    normal = resolve_character_pack(source, "han-seoyun-quest-v7", frame)
+    normal = resolve_character_pack(source, "han-seoyun-quest-v9", frame)
     reordered = resolve_character_pack(
         ReorderedSource(source),
-        "han-seoyun-quest-v7",
+        "han-seoyun-quest-v9",
         frame,
     )
 
@@ -122,14 +122,14 @@ def test_wang_pack_has_distinct_chapters_and_same_shared_frame(
 ) -> None:
     frame = active_shared_prompt_frame_revision(source)
 
-    closure = resolve_character_pack(source, "wang-dagyeong-quest-v8", frame)
+    closure = resolve_character_pack(source, "wang-dagyeong-quest-v10", frame)
 
     assert closure.chapter_ids == (
         "WANG_FIRST_MEETING_NIGHT_STORE",
         "WANG_FIRST_DATE_PHOTO_BOOTH",
         "WANG_SOME_DATE_POJANG",
     )
-    assert closure.prompt_frame_revision == frame == "split-frame-r5-v7"
+    assert closure.prompt_frame_revision == frame == "split-frame-r5-v8"
 
 
 def test_pack_rejects_a_different_prompt_frame(source: FileContentSource) -> None:
@@ -276,7 +276,7 @@ def test_pack_rejects_authoring_placeholder_markers_in_dictionary_keys(
 def test_pack_report_contains_no_definition_bodies(source: FileContentSource) -> None:
     closure = resolve_character_pack(
         source,
-        "han-seoyun-quest-v7",
+        "han-seoyun-quest-v9",
         active_shared_prompt_frame_revision(source),
     )
 

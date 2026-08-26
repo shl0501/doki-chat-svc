@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "moon-some-date-yajang-v2",
+  "chapterId": "MOON_SOME_DATE_YAJANG",
+  "display": {
+    "title": "심야 국숫집 야장",
+    "goalSummary": "고백으로 연인 관계를 확정한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "NOODLE_YAJANG_SOME_DATE",
+    "chapterAssetRevision": "moon-some-date-yajang-context-v1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "turnLimit": 15,
+    "initialState": {
+      "familiarity": 55,
+      "trust": 50,
+      "comfort": 55,
+      "attraction": 50
+    },
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": "VULNERABILITY_DISCLOSED",
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_VULNERABILITY_NOT_DISCLOSED",
+      "minPositiveMeaningful": 5,
+      "minDistinctReasons": 3,
+      "requiredReasonCode": "THOUGHTFUL_SELF_DISCLOSURE",
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_USER_CONFESSION",
+        "PASS_VULNERABILITY_DISCLOSED",
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "USER/CONFESS",
+      "CHARACTER/ACCEPT",
+      "RELATIONSHIP_CONFIRMED"
+    ],
+    "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+    "metricCatalogVersion": "some-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "moon-some-date-yajang-r2"
+}

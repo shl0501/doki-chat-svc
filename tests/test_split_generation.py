@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
     SplitOutputValidationError,
 )
@@ -54,6 +55,18 @@ def _pipeline(**kwargs):
     if "prompt_compiler" not in kwargs:
         kwargs["prompt_compiler"] = split_compiler("han-seoyun", chapter_id)
     return ChapterModelPipeline(**kwargs)
+
+
+def _json_bundle_compiler(chapter_id: str = "FIRST_MEETING_CAFE"):
+    content = chapter_content("han-seoyun", chapter_id)
+    json_bundle = replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+        ),
+    )
+    return split_compiler(bundle=json_bundle)
 
 
 def _text_bundle_pipeline(*, dialogue_client: StubTextAuthorClient):
@@ -200,6 +213,7 @@ def test_generate_dialogue_json_path_still_repairs() -> None:
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
+        prompt_compiler=_json_bundle_compiler(),
         r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
     )
 
@@ -458,6 +472,7 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
         contract=contract,
+        prompt_compiler=_json_bundle_compiler(contract.chapter_id),
         r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
     )
 

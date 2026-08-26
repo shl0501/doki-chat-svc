@@ -53,6 +53,31 @@ class StubStructuredAuthorClient:
         on_text_delta(json.dumps(completion.payload, ensure_ascii=False))
         return completion
 
+    def complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> TextAuthorCompletion:
+        self.requests.append(request)  # type: ignore[arg-type]
+        if not self._payloads:
+            raise AuthorClientError("stub has no queued structured payload")
+        payload = self._payloads.pop(0)
+        text = ""
+        if isinstance(payload, dict) and isinstance(payload.get("dialogue"), str):
+            text = payload["dialogue"]
+        elif isinstance(payload, str):
+            text = payload
+        if on_text_delta is not None:
+            on_text_delta(text)
+        return TextAuthorCompletion(
+            text=text,
+            provider="stub",
+            model="stub-writer-v1",
+            streamed=True,
+            time_to_first_token_ms=self._time_to_first_token_ms,
+            provider_latency_ms=self._provider_latency_ms,
+        )
+
 
 class StubTextAuthorClient:
     """Deterministic queued plain-text provider for unit tests."""

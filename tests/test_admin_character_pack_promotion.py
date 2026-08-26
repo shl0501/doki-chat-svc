@@ -41,19 +41,19 @@ OLD_RUN_ID = "run_task10_before_promotion"
 SOURCE_RELEASE_ID = f"release-{'c' * 32}"
 
 EXPECTED_OLD_RUN_PINS = {
-    "quest": "han-seoyun-quest-v8",
+    "quest": "han-seoyun-quest-v9",
     "persona": "han-seoyun-musical-r6",
     "relationship_profile": "han-seoyun-first-meeting-r2",
-    "chapter_definition": "first-meeting-cafe-han-musical-v6",
+    "chapter_definition": "first-meeting-cafe-han-musical-v7",
     "chapter_asset": "first-meeting-cafe-context-v2",
     "scene_activity": "musical-v1",
     "terminal_activity": "musical-v1",
     "prerequisite_activity": "musical-v1",
-    "split_prompt_bundle": "first-meeting-generic-r5-v7",
+    "split_prompt_bundle": "first-meeting-generic-r5-v8",
     "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
     "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
     "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v7",
+    "prompt_frame": "split-frame-r5-v8",
 }
 
 

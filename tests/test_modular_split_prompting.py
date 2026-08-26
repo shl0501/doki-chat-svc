@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
+    CHARACTER_DIALOGUE_SCHEMA_VERSION,
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -158,7 +159,16 @@ def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
 
 
 def test_compile_dialogue_json_bundle_unchanged() -> None:
-    compiled = _compile_ch2_dialogue()
+    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    json_bundle = replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
+        ),
+    )
+
+    compiled = _compile_ch2_dialogue(bundle=json_bundle)
 
     assert compiled.response_schema == CHARACTER_DIALOGUE_JSON_SCHEMA
 

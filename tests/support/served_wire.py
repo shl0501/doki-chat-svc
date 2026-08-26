@@ -162,13 +162,19 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
         if profile.speech_level.value == "CASUAL_KOREAN"
         else "반가워요, 잘 부탁드려요."
     )
-    dialogue_client = StubStructuredAuthorClient(
-        [
+    is_text = dialogue.response_schema is None
+    if is_text:
+        queued_dialogue = [
+            {"dialogue": repair_reply},
+            {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
+        ]
+    else:
+        queued_dialogue = [
             {"schemaVersion": "character-dialogue-v1"},  # dialogue 누락 → 1회 repair
             {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
             {"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."},
         ]
-    )
+    dialogue_client = StubStructuredAuthorClient(queued_dialogue)
     pipeline = ChapterModelPipeline(
         dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
@@ -193,14 +199,21 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str]:
             prior_chapter_transcripts=prior_chapter_transcripts,
         ),
     )
-    repair_messages = dialogue_client.requests[1].messages
+    if is_text:
+        repair_messages = compiler.repair_messages(
+            base_messages=dialogue.messages,
+            invalid_payload={"schemaVersion": "character-dialogue-v1"},
+            validation_details=(("DIALOGUE_REQUIRED", "$.dialogue", "missing"),),
+        )
+    else:
+        repair_messages = dialogue_client.requests[1].messages
     pipeline.generate_user_final_message(
         history=(ChatMessage(ChatRole.USER, _USER_MESSAGE),),
         terminal_action=contract.terminal_action,
         character_display_name=persona.display_name,
         activity_display_name=(content.activity.display_name if content.activity else None),
     )
-    ghost_messages = dialogue_client.requests[2].messages
+    ghost_messages = dialogue_client.requests[-1].messages
 
     return {
         "dialogue": dialogue.prompt_hash,
