@@ -93,3 +93,61 @@ The single warning is the existing Starlette/httpx deprecation warning from `fas
 
 - Unrelated HTTP/SSE work appeared in the shared worktree during this task: modified `src/relationship_quest_chat/adapters/http/app.py`, untracked `src/relationship_quest_chat/adapters/http/generation_sse.py`, and modified `tests/test_async_turn_output_api.py`. These files are outside Task 1, were not touched, and will remain uncommitted/excluded from the Task 1 commit.
 - The full suite reports one pre-existing Starlette/httpx deprecation warning; it is unrelated to these files.
+
+## Fix Round 1
+
+### Scope and implementation
+
+- Covering test file: `tests/test_draft_stream.py`.
+- Changed production file: `src/relationship_quest_chat/chat_generation_worker/draft_stream.py`.
+- The emitter now rejects non-integer, too-small, and over-7,000-byte configured limits with sanitized `ValueError`s.
+- The publication boundary measures every encoded event, including `DraftReset`, against both the configured limit and the global 7,000-byte ceiling before calling the publisher.
+- Added focused coverage for duplicate/extra keys, wrong field types, boolean integers, constructor invariants, empty-delta suppression, `has_published`, limit boundaries, oversized reset identifiers, reset-publish failure, and failure callbacks that raise.
+- No Task 2 adapter or Task 5 HTTP files were changed.
+
+### TDD RED
+
+Exact command:
+
+```text
+uv run pytest -q tests/test_draft_stream.py
+```
+
+Output:
+
+```text
+4 failed, 38 passed in 0.06s
+```
+
+The failures were the expected missing constructor validation for the global/too-small limits and missing configured/global size checks before publishing reset events.
+
+### TDD GREEN and lint
+
+Exact test command:
+
+```text
+uv run pytest -q tests/test_draft_stream.py
+```
+
+Output:
+
+```text
+..........................................                               [100%]
+42 passed in 0.03s
+```
+
+Exact Ruff command:
+
+```text
+uv run ruff check src/relationship_quest_chat/domain/draft_stream.py src/relationship_quest_chat/ports/draft_events.py src/relationship_quest_chat/chat_generation_worker/draft_stream.py tests/test_draft_stream.py
+```
+
+Output:
+
+```text
+All checks passed!
+```
+
+### Fix Round 1 concerns
+
+The shared worktree contains unrelated untracked Task 2 files under `src/relationship_quest_chat/adapters/draft_stream/` and `tests/test_postgres_draft_stream.py`; they were not touched or staged.

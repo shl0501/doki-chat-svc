@@ -29,6 +29,7 @@ class DraftDeltaEmitter:
         clock_ms: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         on_publish_failure: Callable[[Exception], None] | None = None,
     ) -> None:
+        self._validate_payload_limit(max_payload_bytes)
         self.draft_id = draft_id_factory()
         self.enabled = True
         self._job = job
@@ -38,6 +39,25 @@ class DraftDeltaEmitter:
         self._on_publish_failure = on_publish_failure
         self._next_seq = 0
         self._published = False
+
+    @staticmethod
+    def _validate_payload_limit(max_payload_bytes: int) -> None:
+        if isinstance(max_payload_bytes, bool) or not isinstance(max_payload_bytes, int):
+            raise ValueError("draft payload limit must be an integer")
+        if max_payload_bytes > MAX_DRAFT_NOTIFY_PAYLOAD_BYTES:
+            raise ValueError("draft payload limit exceeds maximum")
+        minimum_delta = DraftDelta(
+            generation_job_id="a",
+            run_id="a",
+            turn_no=1,
+            draft_id="a",
+            seq=0,
+            text="a",
+            published_at_unix_ms=0,
+        )
+        minimum_bytes = len(encode_draft_event(minimum_delta).encode("utf-8"))
+        if max_payload_bytes < minimum_bytes:
+            raise ValueError("draft payload limit is too small")
 
     @property
     def has_published(self) -> bool:
@@ -102,6 +122,14 @@ class DraftDeltaEmitter:
 
     def _publish(self, event: DraftEvent) -> bool:
         try:
+            encoded = encode_draft_event(event)
+            payload_bytes = len(encoded.encode("utf-8"))
+            if (
+                payload_bytes > self._max_payload_bytes
+                or payload_bytes > MAX_DRAFT_NOTIFY_PAYLOAD_BYTES
+            ):
+                self._disable(ValueError("draft event payload exceeds configured limit"))
+                return False
             self._publisher.publish(event)
         except Exception as failure:
             self._disable(failure)
