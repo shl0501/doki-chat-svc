@@ -16,7 +16,7 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
 )
-from relationship_quest_chat.ports.author import StructuredAuthorRequest
+from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -96,6 +96,13 @@ def _request(model_config_version: str) -> StructuredAuthorRequest:
         messages=(ChatMessage(ChatRole.USER, "이 턴을 평가해."),),
         response_schema_version="core-turn-proposal-v1",
         response_schema=CORE_TURN_PROPOSAL_JSON_SCHEMA,
+        model_config_version=model_config_version,
+    )
+
+
+def _text_request(model_config_version: str) -> TextAuthorRequest:
+    return TextAuthorRequest(
+        messages=(ChatMessage(ChatRole.USER, "캐릭터의 다음 대사를 써줘."),),
         model_config_version=model_config_version,
     )
 
@@ -203,3 +210,43 @@ def test_openai_adapter_rejects_stream_without_content_token() -> None:
 
     with pytest.raises(OpenAICompatibleChatPermanentAuthorError, match="without structured output"):
         client.complete_structured(_request("assessor-openai-gpt-5-6-luna-low-v1"))
+
+
+def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> None:
+    config = _openai_config()
+    fake = FakeClient(
+        [
+            _chunk("안녕"),
+            _chunk("하세요."),
+            _chunk(None, finish_reason="stop"),
+        ]
+    )
+    client = OpenAICompatibleChatAuthorClient(
+        config=config,
+        client=fake,
+        langfuse_instrumented=True,
+    )
+    deltas: list[str] = []
+
+    completion = client.complete_text_stream(
+        _text_request(config.config_version), on_text_delta=deltas.append
+    )
+
+    assert deltas == ["안녕", "하세요."]
+    assert completion.text == "안녕하세요."
+    assert completion.provider == "openai"
+    assert completion.streamed is True
+    sent_kwargs = fake.chat.completions.calls[0]
+    assert "response_format" not in sent_kwargs
+    assert "responseSchemaVersion" not in sent_kwargs["metadata"]
+
+
+def test_complete_text_stream_rejects_empty_output() -> None:
+    config = _openai_config()
+    client = OpenAICompatibleChatAuthorClient(
+        config=config,
+        client=FakeClient([_chunk(""), _chunk(None, finish_reason="stop")]),
+    )
+
+    with pytest.raises(OpenAICompatibleChatPermanentAuthorError):
+        client.complete_text_stream(_text_request(config.config_version))

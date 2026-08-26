@@ -13,6 +13,8 @@ from relationship_quest_chat.ports.author import (
     AuthorClientError,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
+    TextAuthorCompletion,
+    TextAuthorRequest,
 )
 
 _SUPPORTED_PROVIDERS = frozenset({"openai", "xai"})
@@ -74,75 +76,24 @@ class OpenAICompatibleChatAuthorClient:
         return self._config
 
     def complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
-        if request.model_config_version != self._config.config_version:
-            raise ValueError("request and adapter model config versions differ")
-        kwargs: dict[str, Any] = {
-            "model": self._config.model,
-            "messages": [message.as_dict() for message in request.messages],
-            "max_completion_tokens": self._config.max_output_tokens,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": _schema_name(request.response_schema_version),
-                    "schema": request.response_schema,
-                    "strict": self._config.provider == "openai",
-                },
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": _schema_name(request.response_schema_version),
+                "schema": request.response_schema,
+                "strict": self._config.provider == "openai",
             },
         }
-        if self._config.reasoning_effort != "none":
-            kwargs["reasoning_effort"] = self._config.reasoning_effort
-        if self._config.temperature is not None:
-            kwargs["temperature"] = self._config.temperature
-        if self._langfuse_instrumented:
-            prompt_metadata = {}
-            if self._langfuse_prompt is not None:
-                prompt_metadata = {
-                    "langfusePromptName": getattr(self._langfuse_prompt, "name", None),
-                    "langfusePromptVersion": getattr(self._langfuse_prompt, "version", None),
-                }
-            kwargs.update(
-                {
-                    "name": request.operation_name,
-                    "metadata": {
-                        "modelConfigVersion": request.model_config_version,
-                        "responseSchemaVersion": request.response_schema_version,
-                        **dict(request.metadata),
-                        **prompt_metadata,
-                    },
-                }
-            )
-            if self._langfuse_prompt is not None:
-                kwargs["langfuse_prompt"] = self._langfuse_prompt
-        started_ns = self._monotonic_ns()
-        try:
-            stream = self._client.chat.completions.create(**kwargs)
-            streamed = self._consume_stream(stream, started_ns=started_ns)
-        except openai.OpenAIError as error:
-            error_type = type(error).__name__
-            if _is_permanent(error):
-                raise OpenAICompatibleChatPermanentAuthorError(
-                    f"{self._config.provider} request was rejected: {error_type}"
-                ) from error
-            raise OpenAICompatibleChatAuthorError(
-                f"{self._config.provider} request failed: {error_type}"
-            ) from error
-
-        if streamed.refusal:
-            raise OpenAICompatibleChatPermanentAuthorError(
-                f"{self._config.provider} refused the structured request"
-            )
-        finish_reason = streamed.finish_reason
-        if finish_reason not in {None, "stop"}:
-            raise OpenAICompatibleChatPermanentAuthorError(
-                f"{self._config.provider} response did not complete normally: {finish_reason}"
-            )
-        content = streamed.content
-        if not isinstance(content, str) or not content.strip():
-            raise OpenAICompatibleChatPermanentAuthorError(
-                f"{self._config.provider} completed without structured output text"
-            )
+        streamed = self._complete_stream(
+            request,
+            response_format=response_format,
+            response_schema_version=request.response_schema_version,
+        )
+        content = self._validated_content(
+            streamed,
+            request_kind="structured",
+            output_description="structured output text",
+        )
         try:
             payload = json.loads(content)
         except json.JSONDecodeError as error:
@@ -164,7 +115,122 @@ class OpenAICompatibleChatAuthorClient:
             provider_latency_ms=streamed.provider_latency_ms,
         )
 
-    def _consume_stream(self, stream: Any, *, started_ns: int) -> _StreamedChatCompletion:
+    def complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> TextAuthorCompletion:
+        """Complete a plain-text request while forwarding provider deltas."""
+
+        streamed = self._complete_stream(
+            request,
+            response_format=None,
+            on_text_delta=on_text_delta,
+        )
+        content = self._validated_content(
+            streamed,
+            request_kind="text",
+            output_description="text output",
+        )
+        return TextAuthorCompletion(
+            text=content,
+            provider=self._config.provider,
+            model=streamed.model or self._config.model,
+            usage=_usage_dict(streamed.usage),
+            response_id=streamed.response_id,
+            streamed=True,
+            time_to_first_token_ms=streamed.time_to_first_token_ms,
+            provider_latency_ms=streamed.provider_latency_ms,
+        )
+
+    def _complete_stream(
+        self,
+        request: StructuredAuthorRequest | TextAuthorRequest,
+        *,
+        response_format: dict[str, Any] | None,
+        response_schema_version: str | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> _StreamedChatCompletion:
+        if request.model_config_version != self._config.config_version:
+            raise ValueError("request and adapter model config versions differ")
+        kwargs: dict[str, Any] = {
+            "model": self._config.model,
+            "messages": [message.as_dict() for message in request.messages],
+            "max_completion_tokens": self._config.max_output_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        if self._config.reasoning_effort != "none":
+            kwargs["reasoning_effort"] = self._config.reasoning_effort
+        if self._config.temperature is not None:
+            kwargs["temperature"] = self._config.temperature
+        if self._langfuse_instrumented:
+            prompt_metadata = {}
+            if self._langfuse_prompt is not None:
+                prompt_metadata = {
+                    "langfusePromptName": getattr(self._langfuse_prompt, "name", None),
+                    "langfusePromptVersion": getattr(self._langfuse_prompt, "version", None),
+                }
+            metadata: dict[str, Any] = {
+                "modelConfigVersion": request.model_config_version,
+            }
+            if response_schema_version is not None:
+                metadata["responseSchemaVersion"] = response_schema_version
+            metadata.update(dict(request.metadata))
+            metadata.update(prompt_metadata)
+            kwargs.update({"name": request.operation_name, "metadata": metadata})
+            if self._langfuse_prompt is not None:
+                kwargs["langfuse_prompt"] = self._langfuse_prompt
+        started_ns = self._monotonic_ns()
+        try:
+            stream = self._client.chat.completions.create(**kwargs)
+            return self._consume_stream(
+                stream,
+                started_ns=started_ns,
+                on_text_delta=on_text_delta,
+            )
+        except openai.OpenAIError as error:
+            error_type = type(error).__name__
+            if _is_permanent(error):
+                raise OpenAICompatibleChatPermanentAuthorError(
+                    f"{self._config.provider} request was rejected: {error_type}"
+                ) from error
+            raise OpenAICompatibleChatAuthorError(
+                f"{self._config.provider} request failed: {error_type}"
+            ) from error
+
+    def _validated_content(
+        self,
+        streamed: _StreamedChatCompletion,
+        *,
+        request_kind: str,
+        output_description: str,
+    ) -> str:
+        if streamed.refusal:
+            raise OpenAICompatibleChatPermanentAuthorError(
+                f"{self._config.provider} refused the {request_kind} request"
+            )
+        finish_reason = streamed.finish_reason
+        if finish_reason not in {None, "stop"}:
+            raise OpenAICompatibleChatPermanentAuthorError(
+                f"{self._config.provider} response did not complete normally: {finish_reason}"
+            )
+        content = streamed.content
+        if not isinstance(content, str) or not content.strip():
+            raise OpenAICompatibleChatPermanentAuthorError(
+                f"{self._config.provider} completed without {output_description}"
+            )
+        return content
+
+    def _consume_stream(
+        self,
+        stream: Any,
+        *,
+        started_ns: int,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> _StreamedChatCompletion:
         content_parts: list[str] = []
         refusal_parts: list[str] = []
         finish_reason: str | None = None
@@ -202,6 +268,8 @@ class OpenAICompatibleChatAuthorClient:
                 if first_token_ms is None:
                     first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
                 content_parts.append(content)
+                if on_text_delta is not None:
+                    on_text_delta(content)
 
         return _StreamedChatCompletion(
             content="".join(content_parts),
