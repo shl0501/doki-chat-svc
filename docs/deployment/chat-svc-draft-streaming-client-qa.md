@@ -69,12 +69,129 @@ durable event replay를 계속 제공한다.
 ## Q3. 왜 native `EventSource`가 아니라 `fetch`를 사용하는가?
 
 브라우저의 native `EventSource`는 POST request body를 보낼 수 없고 이 내부 계약에 필요한 POST 요청
-구성을 표현할 수 없다. 따라서 client는 `fetch`로 JSON body를 보내고 `response.body.getReader()`로
+구성을 표현할 수 없다. 따라서 client는 `fetch`로 JSON body를 보내고 response body reader로
 streaming bytes를 읽는다. Platform proxy가 trusted service header를 주입하므로 browser가 internal
 token을 직접 보내서는 안 된다.
 
 `fetch`는 EventSource 객체를 대신 만드는 API가 아니다. client가 SSE wire format을 직접 파싱하되,
 서버가 보내는 `event`, `data`, `id` 의미를 그대로 보존해야 한다.
+
+응답 status와 media type을 먼저 검사해야 한다. `200`이고 Content-Type이 정확히
+`text/event-stream`인 경우에만 `body`를 SSE parser에 넘긴다. 그 밖에는 문서화된
+`{ "detail": { "error": { "code", "message", "retryable", ... } } }` envelope를 파싱한다.
+`503 DRAFT_STREAM_UNAVAILABLE`일 때만 같은 `clientMessageId`를 body에 재사용해 legacy
+`POST /messages`를 한 번 접수하고, 성공한 뒤 `GET /events`로 durable recovery를 연다. `401`이나
+`422` 같은 인증·validation 오류는 이 fallback 조건에 해당하지 않으므로 그대로 실패시킨다.
+
+다음은 response body를 확인하기 전에 dereference하지 않는 최소 wrapper다. `postLegacyThenGetEvents`도
+같은 request object를 직렬화하므로 fallback이 새 idempotency key를 만들지 않는다.
+
+```typescript
+type MessageRequest = {
+  userMessage: string;
+  clientMessageId: string;
+  ttsClientId?: string | null;
+};
+
+type ChatError = {
+  code: string;
+  message: string;
+  retryable: boolean;
+  runId?: string;
+  turnUnchanged?: boolean;
+  stage?: string;
+};
+
+type ChatErrorEnvelope = { detail: { error: ChatError } };
+
+class ChatHttpError extends Error {
+  constructor(readonly status: number, readonly body: unknown) {
+    super(`chat-svc HTTP ${status}`);
+  }
+}
+
+function contentType(response: Response): string {
+  return (response.headers.get("content-type") ?? "")
+    .split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+}
+
+function isChatErrorEnvelope(body: unknown): body is ChatErrorEnvelope {
+  if (!body || typeof body !== "object") return false;
+  const detail = (body as { detail?: unknown }).detail;
+  if (!detail || typeof detail !== "object") return false;
+  const error = (detail as { error?: unknown }).error;
+  if (!error || typeof error !== "object") return false;
+  const value = error as Partial<ChatError>;
+  return typeof value.code === "string"
+    && typeof value.message === "string"
+    && typeof value.retryable === "boolean";
+}
+
+async function readErrorEnvelope(response: Response): Promise<ChatErrorEnvelope> {
+  const body: unknown = await response.json();
+  if (!isChatErrorEnvelope(body)) throw new ChatHttpError(response.status, body);
+  return body;
+}
+
+async function postLegacyThenGetEvents(
+  runId: string,
+  request: MessageRequest,
+  lastDurableId: number | null,
+): Promise<Response> {
+  const legacy = await fetch(`/v1/runs/${runId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (legacy.status !== 202) {
+    const error = await readErrorEnvelope(legacy);
+    throw new ChatHttpError(legacy.status, error);
+  }
+
+  const headers: Record<string, string> = { Accept: "text/event-stream" };
+  if (lastDurableId !== null) headers["Last-Event-ID"] = String(lastDurableId);
+  return fetch(`/v1/runs/${runId}/events`, { headers });
+}
+
+async function* streamMessage(
+  runId: string,
+  request: MessageRequest,
+  lastDurableId: number | null = null,
+): AsyncGenerator<SseFrame> {
+  const response = await fetch(`/v1/runs/${runId}/messages:stream`, {
+    method: "POST",
+    headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const mediaType = contentType(response);
+
+  if (response.status === 200 && mediaType === "text/event-stream") {
+    if (response.body === null) throw new ChatHttpError(200, "missing response body");
+    yield* parseSseBody(response.body, reportIncompleteFrame);
+    return;
+  }
+
+  const error = await readErrorEnvelope(response);
+  if (response.status === 503 && error.detail.error.code === "DRAFT_STREAM_UNAVAILABLE") {
+    const durable = await postLegacyThenGetEvents(runId, request, lastDurableId);
+    if (durable.status !== 200 || contentType(durable) !== "text/event-stream") {
+      const durableError = await readErrorEnvelope(durable);
+      throw new ChatHttpError(durable.status, durableError);
+    }
+    if (durable.body === null) throw new ChatHttpError(200, "missing response body");
+    yield* parseSseBody(durable.body, reportIncompleteFrame);
+    return;
+  }
+  throw new ChatHttpError(response.status, error);
+}
+```
+
+이 wrapper의 fallback은 `DRAFT_STREAM_UNAVAILABLE`라는 한 가지 code와 `503` status의 조합에만
+걸린다. 따라서 auth/validation/state 오류를 legacy POST로 재전송하지 않는다. legacy POST가 성공하지
+않으면 GET을 열지 않고 그 오류를 전달한다. `GET /events`도 `200 text/event-stream`인지 확인한 뒤에만
+SSE parser를 호출한다.
 
 ## Q4. 한 network read와 한 delta는 같은가?
 
@@ -82,34 +199,53 @@ token을 직접 보내서는 안 된다.
 `read()`에는 SSE frame의 앞부분만 들어올 수도 있고, 여러 frame이 한꺼번에 들어올 수도 있다.
 그러므로 read 횟수나 read 결과 하나를 delta 하나로 취급하면 안 된다.
 
-client는 `TextDecoder`를 streaming mode로 사용하고, 누적 buffer에서 CRLF를 LF로 정규화한 뒤 빈 줄
-(`\n\n`)로 끝나는 SSE frame을 반복해서 꺼낸다. 아직 빈 줄이 오지 않은 마지막 조각은 다음 read까지
-buffer에 남긴다. frame을 꺼낸 뒤 `event:` 값을 event type으로, `data:` 값을 JSON payload로 해석한다.
+client는 `TextDecoder`를 streaming mode로 사용하고, 누적 buffer에서 CRLF와 standalone CR을 LF로
+정규화한 뒤 빈 줄 (`\n\n`)로 끝나는 SSE frame을 반복해서 꺼낸다. 아직 빈 줄이 오지 않은 마지막
+조각은 다음 read까지 buffer에 남긴다. frame을 꺼낸 뒤 `event:` 값을 event type으로, `data:` 값을
+JSON payload로 해석한다.
 프록시는 각 frame을 즉시 flush해야 하며, client는 flush가 read 경계와 일치한다고 가정하지 않는다.
 
 ```typescript
-const reader = response.body!.getReader();
-const decoder = new TextDecoder();
-let buffer = "";
+async function* parseSseBody(
+  body: ReadableStream<Uint8Array>,
+  onIncompleteFrame: (raw: string) => void = reportIncompleteFrame,
+): AsyncGenerator<SseFrame> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let pendingCR = false;
 
-for (;;) {
-  const { value, done } = await reader.read();
-  buffer += decoder.decode(value, { stream: !done }).replaceAll("\r\n", "\n");
-  let boundary = buffer.indexOf("\n\n");
-  while (boundary >= 0) {
-    const frame = buffer.slice(0, boundary);
-    buffer = buffer.slice(boundary + 2);
-    consumeSseFrame(frame);
-    boundary = buffer.indexOf("\n\n");
+  const append = (chunk: string, eof: boolean): void => {
+    const text = (pendingCR ? "\r" : "") + chunk;
+    pendingCR = !eof && text.endsWith("\r");
+    const complete = pendingCR ? text.slice(0, -1) : text;
+    buffer += complete.replace(/\r\n?/g, "\n");
+  };
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    append(decoder.decode(value, { stream: !done }), done);
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      yield parseSseFrame(frame);
+      boundary = buffer.indexOf("\n\n");
+    }
+    if (done) break;
   }
-  if (done) break;
+  if (buffer.trim()) onIncompleteFrame(buffer);
 }
-if (buffer.trim()) consumeSseFrame(buffer);
+
+function reportIncompleteFrame(raw: string): void {
+  console.warn("discarding incomplete SSE frame", { length: raw.length });
+}
 ```
 
-`consumeSseFrame`은 frame 안의 `event`, `data`, `id` line을 처리한다. 주석인 `: keepalive` frame은
+`parseSseFrame`은 frame 안의 `event`, `data`, `id` line을 처리한다. 주석인 `: keepalive` frame은
 UI event로 만들지 않는다. `data` JSON의 내부 줄바꿈을 임의로 합치거나, frame을 받기 전에 payload를
-append하지 않는다.
+append하지 않는다. EOF에서 빈 줄 없이 남은 residual은 complete frame으로 dispatch하지 않고 길이만
+report한 뒤 버린다. 이 예제는 read 경계에서 CR과 LF가 갈라지는 경우에도 `pendingCR`로 정규화한다.
 
 ## Q5. `draft_delta`의 `draftId`, `seq`, `text`를 어떻게 처리하는가?
 
@@ -210,6 +346,16 @@ canonical transcript에 저장하지 않는다.
 `failed`는 durable terminal event이고 숫자형 SSE `id`가 있다. 이미 `failed`를 받았다면 같은 job에
 대해 다시 subscribe하지 말고 `GET /v1/runs/{runId}`로 reconcile한다. retryable 오류를 다시 시도할
 때도 기존 오류 정책과 같은 `clientMessageId`를 사용하며, 새로운 ID로 별도 turn을 만들지 않는다.
+
+wire payload는 다음과 같다. `id`가 숫자형이고 `data`에는 공통 `generationJobId`, `runId`, `turnNo`와
+`errorCode`, `retryable`, `message`가 모두 있다. 이 frame을 받으면 이미 보인 draft를 폐기하고
+user-safe message를 오류 상태에 표시한다.
+
+```text
+id: 43
+event: failed
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_GENERATION_FAILED","retryable":false,"message":"Character response generation failed. Please try again."}
+```
 
 ## Q11. 연결이 끊기면 POST를 재시도하는가, GET으로 복구하는가?
 

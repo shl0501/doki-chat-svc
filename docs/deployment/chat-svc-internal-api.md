@@ -411,6 +411,10 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"draftId":"draft_0
 event: draft_reset
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId":"draft_01","reasonCode":"STREAM_GAP"}
 
+id: 43
+event: failed
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_GENERATION_FAILED","retryable":false,"message":"Character response generation failed. Please try again."}
+
 id: 42
 event: output_ready
 data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
@@ -425,6 +429,9 @@ generation attempt 식별자이고 `seq`는 그 draft 안에서 `0`부터 증가
 `output_ready`는 항상 최종 정답이며 `segments.map(segment => segment.text).join(" ")` 결과로 현재
 draft를 무조건 교체한다. draft-aware client는 같은 text를 `sentence`에서 중복 append하지 않는다.
 `failed`가 오면 draft를 폐기하고 stable failure code, retryability, user-safe message를 표시한다.
+다음 `failed` frame은 durable terminal event이므로 숫자형 SSE `id`를 가지며, 이 payload의
+`errorCode`, `retryable`, `message`와 `generationJobId`, `runId`, `turnNo`를 그대로 사용한다. Failed
+뒤에 draft를 다시 표시하거나 저장하지 않는다.
 
 이 route가 listener를 사용할 수 없으면 job을 만들기 전에 HTTP `503`과 다음 envelope를 반환한다.
 

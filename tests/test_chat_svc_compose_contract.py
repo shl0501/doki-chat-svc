@@ -12,6 +12,18 @@ def _compose(name: str) -> dict[str, object]:
     return yaml.safe_load((REPO / name).read_text(encoding="utf-8"))
 
 
+def _scalar_strings(value: object):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _scalar_strings(key)
+            yield from _scalar_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _scalar_strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
 def test_production_runtime_services_inherit_fail_safe_text_only_beta_default() -> None:
     compose = _compose("compose.yaml")
 
@@ -40,7 +52,7 @@ def test_generation_healthcheck_runs_the_non_mutating_worker_dependency_check() 
     ]
 
 
-def test_generation_and_api_share_database_url_without_a_redis_service() -> None:
+def test_generation_and_api_share_database_url_without_a_redis_topology() -> None:
     for name in ("compose.yaml", "compose.local.yaml"):
         compose = _compose(name)
         services = compose["services"]
@@ -48,4 +60,8 @@ def test_generation_and_api_share_database_url_without_a_redis_service() -> None
         generation_url = services["chat-generation-worker"]["environment"]["RQC_DATABASE_URL"]
 
         assert api_url == generation_url
-        assert all("redis" not in service_name.lower() for service_name in services)
+        for service_name, service in services.items():
+            scalar_values = [service_name]
+            for field in ("image", "build", "depends_on", "volumes", "networks", "environment"):
+                scalar_values.extend(_scalar_strings(service.get(field)))
+            assert all("redis" not in value.casefold() for value in scalar_values)

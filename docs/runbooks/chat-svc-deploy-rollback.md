@@ -177,13 +177,21 @@ persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable
 `POST /messages`와 `GET /events`의 durable 경로를 먼저 안정화하고, draft가 없어도 durable final은
 정상이어야 한다. 일반적인 migration, content, safety fence와 worker drain 기준은 이 절보다 우선한다.
 
+혼합 fleet에서 POST /messages:stream 외부 traffic은 0으로 유지하거나 updated API replica로만
+라우팅한다. 모든 serving API replica가 route를 제공하고 listenerReady=true를 보고하는 것이 pass
+condition이다. 모든 serving replica가 이 두 조건을 만족하기 전에는 신규 route를 외부에 열지 않으며,
+기존 POST /messages와 GET /events는 혼합 fleet 동안 계속 유지한다. 구 API replica로 신규 stream을
+보내지 않도록 gateway route와 replica 상태를 함께 확인한다.
+
 ### 호환 rollout 순서
 
-1. 신규 API를 먼저 배포한다. 이 시점에 구 generation worker가 계속 실행 중이어도 draft는 아직
-   publish하지 않지만, 기존 `POST /messages`와 durable `GET /events`의 final은 정상이어야 한다.
-2. 각 API replica의 `/internal/operations`에서 `draftStreaming.listenerReady=true`를 확인한다.
-   API replica마다 LISTEN 전용 connection이 하나씩 있고, `notificationQueueUsage`가 정상 범위인지
-   함께 기록한다.
+1. 신규 API를 먼저 배포하되 위 route fence에 따라 신규 `POST /messages:stream` 외부 traffic은
+   0으로 두거나 updated API replica에만 보낸다. 이 시점에 구 generation worker가 계속 실행 중이어도
+   draft는 아직 publish하지 않지만, 기존 `POST /messages`와 durable `GET /events`의 final은 정상이어야 한다.
+2. 모든 serving API replica의 `/internal/operations`에서 `draftStreaming.listenerReady=true`를
+   확인한다. API replica마다 LISTEN 전용 connection이 하나씩 있고, `notificationQueueUsage`가 정상
+   범위인지 함께 기록한다. 새 route와 listener가 모든 serving replica에서 확인되기 전에는 traffic을
+   확대하지 않는다.
 3. 신규 generation worker를 배포한다. worker는 기존 `RQC_DATABASE_URL`과 engine pool로 짧은
    autocommit `pg_notify()`를 실행하며 held LISTEN connection을 만들지 않는다.
 4. synthetic `POST /v1/runs/{runId}/messages:stream`에서 첫 `draft_delta`가 도착하고, listener
