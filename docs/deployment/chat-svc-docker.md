@@ -91,8 +91,8 @@ Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence
   정확히 하나 추가한다. 모든 API replica는 같은 channel을 listen하지만 각 replica의 local SSE
   subscriber에게만 전달한다. 한 replica의 queue를 다른 replica가 공유하거나 draft를 다른 instance로
   재방송하지 않는다.
-- generation worker는 held listener connection을 만들지 않는다. 기존 engine pool에서 짧은 autocommit
-  `pg_notify()`를 실행한다. worker와 API는 Compose에서 같은 `RQC_DATABASE_URL`을 전달받는다.
+- generation worker는 held listener connection을 만들지 않는다. 기존 engine pool의 짧은 transaction에서
+  `pg_notify()`를 실행하고 즉시 commit한다. worker와 API는 Compose에서 같은 `RQC_DATABASE_URL`을 전달받는다.
 - 직렬화된 UTF-8 NOTIFY payload는 7,000 bytes 이하로 제한한다. emitter가 제한을 넘는 text를
   Unicode 경계를 보존해 나누고 연속 `seq`를 부여한다. API local subscriber queue는 최대 128개
   event를 보관하며 overflow는 `draft_reset(reasonCode=STREAM_GAP)`으로 전환한다.

@@ -91,9 +91,8 @@ class PostgresDraftEventPublisher:
         payload = encode_draft_event(event)
         if len(payload.encode("utf-8")) > MAX_DRAFT_NOTIFY_PAYLOAD_BYTES:
             raise ValueError("draft event exceeds PostgreSQL NOTIFY payload limit")
-        with self._engine.connect() as checked_out:
-            with checked_out.execution_options(isolation_level="AUTOCOMMIT") as connection:
-                connection.execute(
-                    sa.text("SELECT pg_notify(:channel, :payload)"),
-                    {"channel": DRAFT_NOTIFY_CHANNEL, "payload": payload},
-                )
+        with self._engine.begin() as connection:
+            connection.execute(
+                sa.text("SELECT pg_notify(:channel, :payload)"),
+                {"channel": DRAFT_NOTIFY_CHANNEL, "payload": payload},
+            )

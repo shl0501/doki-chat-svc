@@ -194,8 +194,8 @@ route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET
    확인한다. API replica마다 LISTEN 전용 connection이 하나씩 있고, `notificationQueueUsage`가 정상
    범위인지 함께 기록한다. 새 route와 listener가 모든 serving replica에서 확인되기 전에는 traffic을
    확대하지 않는다.
-3. 신규 generation worker를 배포한다. worker는 기존 `RQC_DATABASE_URL`과 engine pool로 짧은
-   autocommit `pg_notify()`를 실행하며 held LISTEN connection을 만들지 않는다.
+3. 신규 generation worker를 배포한다. worker는 기존 `RQC_DATABASE_URL`과 engine pool의 짧은
+   transaction에서 `pg_notify()`를 실행하고 즉시 commit하며 held LISTEN connection을 만들지 않는다.
 4. private internal synthetic POST /v1/runs/{runId}/messages:stream은 external gateway
    route/hostname으로 reachable하지 않은 private operations network에서만 실행한다. 첫 `draft_delta`가
    도착하고, listener gap 또는 disconnect를 가정한 뒤 durable `output_ready` 또는 `failed`로 final reconciliation이

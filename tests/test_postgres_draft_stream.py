@@ -76,22 +76,18 @@ def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, ob
     ]
 
 
-def test_publisher_executes_bound_pg_notify_in_autocommit() -> None:
+def test_publisher_executes_bound_pg_notify_in_a_short_transaction() -> None:
     connection = MagicMock()
-    configured = MagicMock()
-    configured.__enter__.return_value = configured
-    configured.__exit__.return_value = None
-    connection.execution_options.return_value = configured
-    checkout = MagicMock()
-    checkout.__enter__.return_value = connection
-    checkout.__exit__.return_value = None
+    transaction = MagicMock()
+    transaction.__enter__.return_value = connection
+    transaction.__exit__.return_value = None
     engine = MagicMock(spec=sa.Engine)
-    engine.connect.return_value = checkout
+    engine.begin.return_value = transaction
 
     PostgresDraftEventPublisher(engine).publish(_delta())
 
-    connection.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
-    statement, parameters = configured.execute.call_args.args
+    engine.begin.assert_called_once_with()
+    statement, parameters = connection.execute.call_args.args
     assert str(statement) == "SELECT pg_notify(:channel, :payload)"
     assert parameters["channel"] == "rqc_draft_events_v1"
     assert '"event":"draft_delta"' in parameters["payload"]

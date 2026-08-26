@@ -483,8 +483,8 @@ PostgreSQL row로 저장하지 않고 `NOTIFY`의 ephemeral data plane으로 보
   SQLAlchemy application pool과 별개로 유지한다.
 - API의 local subscriber queue는 connection당 최대 128개 event를 보관한다. queue overflow는 오래된
   delta를 임의로 이어 붙이지 않고 `draft_reset(reasonCode=STREAM_GAP)`으로 전환한다.
-- generation worker는 held LISTEN connection을 만들지 않는다. 기존 engine pool에서 짧은 autocommit
-  `pg_notify()`를 실행한다.
+- generation worker는 held LISTEN connection을 만들지 않는다. 기존 engine pool의 짧은 transaction에서
+  `pg_notify()`를 실행하고 즉시 commit한다.
 - DB connection budget에는 `API replicas × 1` LISTEN connection을 기존 API/worker pool 총합에
   추가한다. Compose의 API와 generation worker는 같은 `RQC_DATABASE_URL`을 사용하며 Redis service나
   Redis migration은 필요하지 않다.
