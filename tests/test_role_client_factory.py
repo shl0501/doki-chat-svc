@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,10 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.domain.prompting.bundles import (
     AssessmentPromptDefinition,
     FinalPromptDefinition,
@@ -21,8 +26,32 @@ class _NeverCalledClient:
         raise AssertionError("provider must not be called during client assembly")
 
 
+class _StructuredOnly:
+    def complete_structured(self, request):
+        raise AssertionError("provider must not be called during client assembly")
+
+
+class _TextOnly:
+    def complete_text_stream(self, request, on_text_delta=None):
+        raise AssertionError("provider must not be called during client assembly")
+
+
 def _file_source() -> FileContentSource:
     return FileContentSource(REPO / "data")
+
+
+def _bundle(*, dialogue_schema: str):
+    source = _file_source()
+    content = resolve_quest_chapter(
+        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+    )
+    return replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=dialogue_schema,
+        ),
+    )
 
 
 def test_env_factory_matches_role_client_factory_protocol() -> None:
@@ -123,3 +152,21 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
         "assessor-gemini-3-6-flash-medium-v1",
         "final-dialogue-gemini-3-6-flash-low-v1",
     ]
+
+
+def test_plain_text_bundle_rejects_dialogue_client_without_text_stream(monkeypatch) -> None:
+    bundle = _bundle(dialogue_schema="character-dialogue-text-v1")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(role_clients_mod, "build_author_client", lambda **_: _StructuredOnly())
+
+    with pytest.raises(ValueError, match="dialogue.*TextStreamingAuthorClient"):
+        EnvRoleClientFactory(_file_source()).clients_for(bundle)
+
+
+def test_json_bundle_rejects_dialogue_client_without_structured_completion(monkeypatch) -> None:
+    bundle = _bundle(dialogue_schema="character-dialogue-v1")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(role_clients_mod, "build_author_client", lambda **_: _TextOnly())
+
+    with pytest.raises(ValueError, match="dialogue.*StructuredAuthorClient"):
+        EnvRoleClientFactory(_file_source()).clients_for(bundle)

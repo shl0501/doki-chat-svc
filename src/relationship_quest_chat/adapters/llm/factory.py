@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeTextAuthorClient
 from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
     GeminiOpenAICompatibleAuthorClient,
 )
@@ -13,9 +14,9 @@ from relationship_quest_chat.adapters.llm.openai_responses import (
     OpenAIResponsesAuthorClient,
 )
 from relationship_quest_chat.domain.model_config import WriterModelConfig
-from relationship_quest_chat.ports.author import StructuredAuthorClient
+from relationship_quest_chat.ports.author import AuthorClient
 
-AuthorClientBuilder = Callable[[WriterModelConfig, str, bool, Any | None], StructuredAuthorClient]
+AuthorClientBuilder = Callable[[WriterModelConfig, str, bool, Any | None], AuthorClient]
 
 
 def _openai_responses(
@@ -23,7 +24,7 @@ def _openai_responses(
     api_key: str,
     langfuse_tracing: bool,
     langfuse_prompt: Any | None,
-) -> StructuredAuthorClient:
+) -> AuthorClient:
     return OpenAIResponsesAuthorClient(config=config, api_key=api_key)
 
 
@@ -32,7 +33,7 @@ def _gemini_chat(
     api_key: str,
     langfuse_tracing: bool,
     langfuse_prompt: Any | None,
-) -> StructuredAuthorClient:
+) -> AuthorClient:
     if not langfuse_tracing:
         return GeminiOpenAICompatibleAuthorClient(config=config, api_key=api_key)
     # Imported after dotenv and Langfuse client initialization by the CLI.
@@ -52,12 +53,23 @@ def _gemini_chat(
     )
 
 
+def _gemini_native(
+    config: WriterModelConfig,
+    api_key: str,
+    langfuse_tracing: bool,
+    langfuse_prompt: Any | None,
+) -> AuthorClient:
+    if langfuse_tracing or langfuse_prompt is not None:
+        raise ValueError("Gemini native adapter does not use Langfuse OpenAI instrumentation")
+    return GeminiNativeTextAuthorClient(config=config, api_key=api_key)
+
+
 def _openai_compatible_chat(
     config: WriterModelConfig,
     api_key: str,
     langfuse_tracing: bool,
     langfuse_prompt: Any | None,
-) -> StructuredAuthorClient:
+) -> AuthorClient:
     if not langfuse_tracing:
         return OpenAICompatibleChatAuthorClient(config=config, api_key=api_key)
     # Imported after dotenv and Langfuse client initialization by the CLI.
@@ -80,6 +92,7 @@ def _openai_compatible_chat(
 _AUTHOR_ADAPTERS: dict[tuple[str, str], AuthorClientBuilder] = {
     ("openai", "responses"): _openai_responses,
     ("google-gemini", "openai-chat-completions"): _gemini_chat,
+    ("google-gemini", "generate-content"): _gemini_native,
     ("openai", "openai-chat-completions"): _openai_compatible_chat,
     ("xai", "openai-chat-completions"): _openai_compatible_chat,
 }
@@ -91,7 +104,7 @@ def build_author_client(
     api_key: str,
     langfuse_tracing: bool = False,
     langfuse_prompt: Any | None = None,
-) -> StructuredAuthorClient:
+) -> AuthorClient:
     """Resolve a provider adapter without leaking provider branches into the pipeline."""
 
     key = (config.provider, config.endpoint)

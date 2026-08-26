@@ -8,12 +8,17 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from relationship_quest_chat.adapters.llm.factory import build_author_client
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.ports.author import (
+    AuthorClient,
     ProviderUnconfigured,
     RoleClients,
     StructuredAuthorClient,
+    TextStreamingAuthorClient,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -56,14 +61,25 @@ class EnvRoleClientFactory:
                 FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
             )
         )
-        return RoleClients(
-            dialogue=_role_client(self._source, revisions[0]),
-            assessor=_role_client(self._source, revisions[1]),
-            final=_role_client(self._source, revisions[2]),
-        )
+        dialogue = _role_client(self._source, revisions[0])
+        assessor = _role_client(self._source, revisions[1])
+        final = _role_client(self._source, revisions[2])
+        if (
+            bundle is not None
+            and bundle.dialogue.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
+        ):
+            if not isinstance(dialogue, TextStreamingAuthorClient):
+                raise ValueError("plain-text dialogue requires TextStreamingAuthorClient")
+        elif not isinstance(dialogue, StructuredAuthorClient):
+            raise ValueError("structured dialogue requires StructuredAuthorClient")
+        if not isinstance(assessor, StructuredAuthorClient):
+            raise ValueError("assessment requires StructuredAuthorClient")
+        if not isinstance(final, StructuredAuthorClient):
+            raise ValueError("final dialogue requires StructuredAuthorClient")
+        return RoleClients(dialogue=dialogue, assessor=assessor, final=final)
 
 
-def _role_client(source: ContentDefinitionSource, config_version: str) -> StructuredAuthorClient:
+def _role_client(source: ContentDefinitionSource, config_version: str) -> AuthorClient:
     config = resolve_model_config(source, config_version)
     api_key = os.environ.get(config.api_key_env)
     if not api_key:

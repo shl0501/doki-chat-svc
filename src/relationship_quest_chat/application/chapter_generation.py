@@ -47,12 +47,13 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import (
-    DialogueAuthorClient,
+    AuthorClient,
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
     TextAuthorCompletion,
     TextAuthorRequest,
+    TextStreamingAuthorClient,
 )
 from relationship_quest_chat.ports.managed_prompt import (
     AssessmentManagedPromptVerifier,
@@ -211,7 +212,7 @@ class ChapterModelPipeline:
     def __init__(
         self,
         *,
-        dialogue_client: DialogueAuthorClient,
+        dialogue_client: AuthorClient,
         assessor_client: StructuredAuthorClient,
         final_dialogue_client: StructuredAuthorClient,
         contract: ChapterContract,
@@ -285,7 +286,7 @@ class ChapterModelPipeline:
     @property
     def role_clients(
         self,
-    ) -> tuple[tuple[str, StructuredAuthorClient], ...]:
+    ) -> tuple[tuple[str, AuthorClient], ...]:
         return (
             ("DIALOGUE", self._dialogue_client),
             ("ASSESSOR", self._assessor_client),
@@ -392,6 +393,8 @@ class ChapterModelPipeline:
             else None
         )
         if compiled.response_schema is None:
+            if not isinstance(self._dialogue_client, TextStreamingAuthorClient):
+                raise ValueError("plain-text dialogue requires TextStreamingAuthorClient")
             request = TextAuthorRequest(
                 messages=compiled.messages,
                 model_config_version=compiled.model_config_version,
@@ -426,6 +429,8 @@ class ChapterModelPipeline:
                 attempt_validation_details=((),),
                 attempt_payloads=({"dialogue": dialogue},),
             )
+        if not isinstance(self._dialogue_client, StructuredAuthorClient):
+            raise ValueError("structured dialogue requires StructuredAuthorClient")
         result = self._complete_with_repair(
             client=self._dialogue_client,
             compiled=compiled,

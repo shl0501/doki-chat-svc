@@ -49,6 +49,7 @@ class StructuredAuthorCompletion:
     provider_latency_ms: int | None = None
 
 
+@runtime_checkable
 class StructuredAuthorClient(Protocol):
     def complete_structured(
         self, request: StructuredAuthorRequest
@@ -91,6 +92,7 @@ class TextAuthorCompletion:
     chunk_count: int | None = None
 
 
+@runtime_checkable
 class TextStreamingAuthorClient(Protocol):
     """Optional extension for adapters that expose plain-text dialogue deltas.
 
@@ -104,17 +106,18 @@ class TextStreamingAuthorClient(Protocol):
     ) -> TextAuthorCompletion: ...
 
 
-class DialogueAuthorClient(
-    StructuredAuthorClient, TextStreamingAuthorClient, Protocol
-):
-    """Dialogue role client supporting both legacy JSON and active text bundles."""
+type AuthorClient = StructuredAuthorClient | TextStreamingAuthorClient
+
+# Compatibility alias for callers that used the old name. Dialogue clients now need
+# only the capability selected by the pinned output contract.
+DialogueAuthorClient = AuthorClient
 
 
 @dataclass(frozen=True, slots=True)
 class RoleClients:
     """The three independent split-role provider clients for one run."""
 
-    dialogue: DialogueAuthorClient
+    dialogue: AuthorClient
     assessor: StructuredAuthorClient
     final: StructuredAuthorClient
 

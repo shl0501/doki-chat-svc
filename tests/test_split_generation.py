@@ -89,6 +89,15 @@ def _text_bundle_pipeline(*, dialogue_client: StubTextAuthorClient):
     )
 
 
+class _StructuredOnlyDialogueClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete_structured(self, request):
+        self.calls += 1
+        raise AssertionError("provider must not be called for an incompatible text bundle")
+
+
 def _first_meeting_dialogue_input() -> DialoguePromptInput:
     contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     return DialoguePromptInput(
@@ -181,6 +190,19 @@ def test_generate_dialogue_text_path_streams_sentences_and_skips_repair() -> Non
         ("promptVersion", result.compiled_prompt.prompt_version),
         ("promptHash", result.compiled_prompt.prompt_hash),
     )
+
+
+def test_plain_text_bundle_pipeline_rejects_structured_only_dialogue_before_provider_call() -> None:
+    client = _StructuredOnlyDialogueClient()
+    pipeline = _text_bundle_pipeline(dialogue_client=client)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="plain-text dialogue requires TextStreamingAuthorClient"):
+        pipeline.generate_dialogue(
+            persona=_r5_persona(),
+            prompt_input=_first_meeting_dialogue_input(),
+        )
+
+    assert client.calls == 0
 
 
 def test_plain_text_dialogue_forwards_each_provider_delta_before_final_validation() -> None:
