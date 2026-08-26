@@ -36,17 +36,45 @@ def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-def test_platform_summary_does_not_describe_post_bound_sse() -> None:
+def test_draft_streaming_contract_documents_post_sse_and_get_recovery() -> None:
+    qa = _read("chat-svc-draft-streaming-client-qa.md")
+    platform = _read("platform-api-chat-contract.md")
+    internal = _read("chat-svc-internal-api.md")
+    html = _read("chat-svc-internal-api.html")
+
+    for text in (qa, platform, internal, html):
+        assert "/v1/runs/{runId}/messages:stream" in text
+        assert "draft_delta" in text
+        assert "draft_reset" in text
+        assert "output_ready" in text
+        assert "Last-Event-ID" in text
+    assert "fetch" in qa
+    assert "EventSource" in qa
+    assert "SSE id" in qa
+    assert "Redis Pub/Sub" in qa
+    assert "delta마다 INSERT" in qa
+
+
+def test_draft_streaming_docs_keep_notify_out_of_the_client_contract() -> None:
+    qa = _read("chat-svc-draft-streaming-client-qa.md")
+    assert "클라이언트가 PostgreSQL에 연결" not in qa
+    assert "LISTEN/NOTIFY는 서버 내부 구현" in qa
+
+
+def test_platform_summary_describes_post_stream_and_legacy_get_recovery() -> None:
     text = _read("platform-api-chat-contract.md")
     assert "turn_result" not in text
-    assert "Accept: text/event-stream" not in text
-    assert "Last-Event-ID` 기반 durable stream" not in text or "미지원" not in text
     assert "지원하지 않으므로" not in text
     assert "GET /v1/runs/{runId}/events" in text
     assert "202" in text
     assert "chapters[].goal" in text
+    assert "POST /v1/runs/{runId}/messages:stream → 200 SSE" in text
     assert "POST /v1/runs/{runId}/messages    → 202" in text
     assert "GET  /v1/runs/{runId}/events      + Last-Event-ID" in text
+    assert "draft_delta" in text
+    assert "draft_reset" in text
+    assert "output_ready" in text
+    assert "Accept: text/event-stream" in text
     assert "GENERATING | READY | FAILED" in text
     assert ": keepalive" in text
 

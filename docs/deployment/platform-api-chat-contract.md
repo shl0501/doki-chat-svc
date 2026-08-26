@@ -26,6 +26,11 @@ GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
+신규 client:
+POST /v1/runs/{runId}/messages:stream → 200 SSE
+  accepted → draft_delta* → sentence/audio/video → output_ready|failed
+
+disconnect recovery / 구버전 client:
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
@@ -62,27 +67,66 @@ id다. Platform은 검증 없이 pass-through 한다(그대로 전달). chat-svc
 사용자↔채널 소유 관계를 모른다. 따라서 로그·에러 응답·클라이언트 공유 화면에 남기지 말고 다른
 사용자에게 노출하지 않는다. 소유자 확인(발급한 채널이 인증된 사용자의 것인지)은 tts-svc/GW의 몫이다.
 
+## 신규 POST SSE
+
+신규 client는 기존 `POST /messages`와 같은 request body, 인증, safety, idempotency를 사용하면서 다음
+endpoint에 연결한다.
+
+```http
+POST /v1/runs/{runId}/messages:stream
+Accept: text/event-stream
+Content-Type: application/json
+
+{
+  "userMessage": "오늘은 뭐 했어?",
+  "clientMessageId": "client-msg-123",
+  "ttsClientId": null
+}
+```
+
+성공 응답은 `200 OK`와 `text/event-stream`이다. 정상 순서는 `accepted → draft_delta* →
+sentence/audio/video → output_ready|failed`다. `draft_delta`와 `draft_reset`은 ephemeral event이고
+SSE `id`가 없다. `accepted`, `sentence`, `audio`, `video`, `output_ready`, `failed`는 durable event이고
+숫자형 SSE `id`를 갖는다. draft 순서와 누락은 `draftId + seq`로 판별하며, 숫자형 durable id만
+`Last-Event-ID`에 넣는다.
+
+`draft_reset` 또는 `STREAM_GAP`을 받으면 Platform/client adapter는 현재 draft를 버리고 durable final을
+기다린다. `output_ready`는 `segments.map(segment => segment.text).join(" ")` 결과로 draft를 무조건
+교체하며, draft-aware client는 `sentence`를 text에 중복 append하지 않는다. `failed`는 draft를 폐기하고
+stable error code, retryability, user-safe message를 표시한다.
+
+연결이 끊겨도 generation은 취소되지 않는다. Platform은 `GET /v1/runs/{runId}/events`에 재접속하고
+마지막 숫자형 durable id를 `Last-Event-ID`로 보낸다. GET recovery는 draft event를 replay하지 않고
+`sentence`, `audio`, `video`, `output_ready`, `failed`만 복구한다. stream 요청이 애매하게 접수되었을
+때도 같은 `clientMessageId`를 재사용하며 새 ID를 만들지 않는다.
+
 ## SSE proxy
 
-SSE proxy는 GET /v1/runs/{runId}/events에 붙는다. `POST /messages`는 JSON 202만 반환하며
-그 POST에 SSE Accept header를 붙이지 않는다. Platform proxy는 buffering, response compression,
-body aggregation을 끄고 upstream keepalive comment와 event를 즉시 flush한다.
+Platform proxy는 신규 client의 upstream `POST /v1/runs/{runId}/messages:stream` request body를 전달한
+뒤 response buffering, compression/transformation, body aggregation을 끈다. 각 SSE frame과 keepalive
+comment를 즉시 flush하며 `Cache-Control: no-cache, no-transform`과 `X-Accel-Buffering: no`를
+보존한다. `fetch` client는 network read가 frame과 같다고 가정하지 않고 빈 줄 경계로 frame을 파싱한다.
+
+기존 `POST /v1/runs/{runId}/messages`는 JSON `202` compatibility route로 유지한다. 기존 client는
+그 POST에 SSE `Accept` header를 붙이지 않고, 다음 GET SSE에 연결한다.
 
 ```text
 : keepalive
 event: accepted
+event: draft_delta    (POST /messages:stream only, no SSE id)
+event: draft_reset    (POST /messages:stream only, no SSE id)
 event: sentence       (0..N, persist 이후)
 event: audio
 event: video
 event: output_ready | failed
 ```
 
-스트림 시작 후 error 이벤트는 보내지 않는다. 연결이 끊기면 `GET /v1/runs/{runId}`와 같은
-`clientMessageId`로 맞춘다. `Last-Event-ID`로 replay한다. 이미 `output_ready`/`failed`를 본 뒤에는
-재구독하지 않는다. 그 이후 cursor면 스트림은 keepalive로 남을 수 있다.
+스트림 시작 후 error 이벤트는 보내지 않는다. 이미 `output_ready`/`failed`를 본 뒤에는 재구독하지
+않는다. 그 이후 cursor면 durable GET stream은 keepalive로 남을 수 있다.
 
-GET `/events`와 POST `/finalize`의 read timeout은 provider timeout과 finalization buffer보다 길어야
-한다. POST `/messages`는 짧게 끝난다.
+POST stream과 GET `/events`의 upstream read/idle timeout은 provider timeout뿐 아니라 TTS/VOD
+presentation 완료까지 포함하는 장기 streaming 정책을 사용한다. POST `/messages`는 여전히 짧게
+끝나는 `202` route이고, `POST /finalize`도 기존 장기 timeout 정책을 따른다.
 
 ## 오류 전달
 
@@ -96,4 +140,3 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 - [chat-svc Internal API](chat-svc-internal-api.md)
 - [Docker deployment contract](chat-svc-docker.md)
 - [Incident runbook](../runbooks/chat-svc-incidents.md)
-

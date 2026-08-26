@@ -38,3 +38,14 @@ def test_generation_healthcheck_runs_the_non_mutating_worker_dependency_check() 
         "relationship-quest-generation-worker",
         "--check",
     ]
+
+
+def test_generation_and_api_share_database_url_without_a_redis_service() -> None:
+    for name in ("compose.yaml", "compose.local.yaml"):
+        compose = _compose(name)
+        services = compose["services"]
+        api_url = services["chat-api"]["environment"]["RQC_DATABASE_URL"]
+        generation_url = services["chat-generation-worker"]["environment"]["RQC_DATABASE_URL"]
+
+        assert api_url == generation_url
+        assert all("redis" not in service_name.lower() for service_name in services)

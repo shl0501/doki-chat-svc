@@ -80,6 +80,35 @@ evidence에도 포함하지 않는다. production beta에는 `RQC_TTS_BASE_URL`,
 Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence` 또는 `utterance`)가
 남아 있지만, 이 값은 text-only beta에서 TTS를 허용하거나 readiness evidence가 되지 않는다.
 
+### Draft streaming의 PostgreSQL NOTIFY 계약
+
+신규 `POST /v1/runs/{runId}/messages:stream`의 draft data plane은 현재 PostgreSQL
+`LISTEN/NOTIFY`를 사용한다. 확정 상태와 최종 결과의 `accepted`, `sentence`, `audio`, `video`,
+`output_ready`, `failed`는 기존 durable generation event 저장소를 계속 사용하고,
+`draft_delta`와 `draft_reset`은 DB row로 INSERT하지 않는다.
+
+- chat-api replica마다 SQLAlchemy application pool과 별개인 LISTEN 전용 PostgreSQL connection을
+  정확히 하나 추가한다. 모든 API replica는 같은 channel을 listen하지만 각 replica의 local SSE
+  subscriber에게만 전달한다. 한 replica의 queue를 다른 replica가 공유하거나 draft를 다른 instance로
+  재방송하지 않는다.
+- generation worker는 held listener connection을 만들지 않는다. 기존 engine pool에서 짧은 autocommit
+  `pg_notify()`를 실행한다. worker와 API는 Compose에서 같은 `RQC_DATABASE_URL`을 전달받는다.
+- 직렬화된 UTF-8 NOTIFY payload는 7,000 bytes 이하로 제한한다. emitter가 제한을 넘는 text를
+  Unicode 경계를 보존해 나누고 연속 `seq`를 부여한다. API local subscriber queue는 최대 128개
+  event를 보관하며 overflow는 `draft_reset(reasonCode=STREAM_GAP)`으로 전환한다.
+- DB connection budget은 기존 API/worker pool 총합에 `API replicas × 1` LISTEN connection을
+  더해 계산한다. 별도 Redis service와 Redis migration은 이 rollout에 필요하지 않다.
+- `/internal/operations`의 bounded snapshot은 `draftStreaming.transport=postgres-notify`,
+  `draftStreaming.listenerReady`, `draftStreaming.notificationQueueUsage`를 함께 제공한다.
+  `listenerReady=false`이면 신규 draft stream admission만 중단하고 기존 `POST /messages`와
+  `GET /events`는 유지한다.
+
+Proxy는 POST stream의 response buffering, compression/transformation, body aggregation을 끄고
+각 SSE frame을 즉시 flush해야 한다. upstream read/idle timeout은 provider timeout뿐 아니라
+TTS/VOD presentation과 `output_ready` 또는 `failed` 전달까지 포함하는 기존 장기 GET SSE 정책을
+사용한다. `: keepalive`는 최대 10초 간격으로 전송되므로 proxy idle timeout은 이 keepalive와 전체
+generation 시간을 허용해야 한다.
+
 ## Platform 및 operations network 계약
 
 Platform gateway는 invite된 18세 이상 사용자만 인증하고 user-level rate limit을 적용한다.
@@ -88,7 +117,8 @@ token을 주입한다. chat-svc는 login, age, invite, rate-limit state를 중�
 
 `GET /internal/operations`는 public gateway routing table에 넣지 않는다. private operations
 network에서 `X-RQC-Internal-Token`으로만 호출하고 synthetic `X-User-Id`는 보내지 않는다.
-응답은 bounded queue aggregate와 migration/content head만 포함한다.
+응답은 bounded queue aggregate, migration/content head, 그리고 `draftStreaming` listener/notification
+상태만 포함한다. 사용자 text, draft body, credential, DSN은 포함하지 않는다.
 
 ```bash
 curl --fail --silent \
@@ -270,6 +300,7 @@ production 데이터를 되돌려야 하면 리셋이 아니라
 
 ```text
 API replica × (API pool + overflow)
++ API replica × 1 LISTEN connection
 + assessment replica × (assessment pool + overflow)
 + generation replica × (generation pool + overflow)
 + Admin replica × ((Admin general pool + overflow) + 1 publication + 1 content promotion)

@@ -66,9 +66,9 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
    `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
 10. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
-   DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`)를 기록한다. 권장:
-   generation replica=2, K=8 → 동시 생성 ≈ 16. K를 올리려면 풀(≥ K+2)과
-   generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
+   DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`), `draftStreaming.listenerReady`,
+   `draftStreaming.notificationQueueUsage`를 기록한다. 권장: generation replica=2, K=8 → 동시
+   생성 ≈ 16. K를 올리려면 풀(≥ K+2)과 generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
    이 릴리스의 목표 head는 `0015_admin_control_plane`이다.
 
 ## Platform gateway와 content 운영 계약
@@ -170,6 +170,47 @@ worker를 겹쳐 실행하거나 traffic을 연 채 전환하지 않는다.
 
 이 절차는 일회성 rollout fence다. marker column, migration, committed output rewrite, 별도
 persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable 비종결 행이 없음을 증명한다.
+
+## Draft streaming rollout and rollback
+
+이 절은 PostgreSQL `LISTEN/NOTIFY` draft data plane을 추가하는 호환 rollout 순서다. 기존
+`POST /messages`와 `GET /events`의 durable 경로를 먼저 안정화하고, draft가 없어도 durable final은
+정상이어야 한다. 일반적인 migration, content, safety fence와 worker drain 기준은 이 절보다 우선한다.
+
+### 호환 rollout 순서
+
+1. 신규 API를 먼저 배포한다. 이 시점에 구 generation worker가 계속 실행 중이어도 draft는 아직
+   publish하지 않지만, 기존 `POST /messages`와 durable `GET /events`의 final은 정상이어야 한다.
+2. 각 API replica의 `/internal/operations`에서 `draftStreaming.listenerReady=true`를 확인한다.
+   API replica마다 LISTEN 전용 connection이 하나씩 있고, `notificationQueueUsage`가 정상 범위인지
+   함께 기록한다.
+3. 신규 generation worker를 배포한다. worker는 기존 `RQC_DATABASE_URL`과 engine pool로 짧은
+   autocommit `pg_notify()`를 실행하며 held LISTEN connection을 만들지 않는다.
+4. synthetic `POST /v1/runs/{runId}/messages:stream`에서 첫 `draft_delta`가 도착하고, listener
+   gap 또는 disconnect를 가정한 뒤 durable `output_ready` 또는 `failed`로 final reconciliation이
+   되는지 확인한다. `draft_delta`와 `draft_reset`에는 SSE `id`가 없고 durable event에는 숫자형 id가
+   있어야 한다.
+5. 새 API와 worker가 안정된 뒤에만 Platform traffic을 확대한다. proxy buffering, compression/
+   transformation, body aggregation이 꺼져 있고 POST stream idle timeout이 provider 및 TTS/VOD
+   presentation 완료를 허용하는지 확인한다.
+
+### Draft streaming rollback 순서
+
+1. 신규 generation worker를 먼저 drain하고 이전 digest의 generation worker로 내린다. 구 worker가
+   새 draft event를 만들지 않고, 기존 in-flight job과 durable final 상태를 확인한다.
+2. 이전 worker digest가 안정되고 `/internal/operations`의 generation heartbeat와 failed count를
+   확인한 뒤 API를 이전 digest로 내린다. API 변경과 worker 변경을 한 번에 겹쳐 전환하지 않는다.
+3. 새 worker의 PostgreSQL `NOTIFY`를 구 API가 수신하지 않아도 durable `generation_events`의
+   `sentence`, `output_ready`, `failed`는 유지되므로, 구 API는 기존 `POST /messages`와
+   `GET /events + Last-Event-ID`로 final을 계속 제공한다. 이 경우 draft preview만 없어진다.
+4. rollback 뒤 synthetic legacy POST/GET과 신규 stream admission 상태를 확인한다. listener가 준비되지
+   않은 API는 신규 `POST /messages:stream`에 `503 DRAFT_STREAM_UNAVAILABLE`을 반환할 수 있지만,
+   기존 POST/GET을 draft 경로로 바꾸거나 draft delta를 DB에 INSERT해서 보완하지 않는다.
+
+이 절의 rollback은 DB migration downgrade나 draft replay를 의미하지 않는다. generation cancel API도
+추가하지 않으며, client disconnect는 generation cancellation으로 처리하지 않는다. 완전한 애플리케이션
+rollback은 아래 safety-capable digest, worker zero, generation fence, traffic 차단 조건을 함께 만족해야
+한다.
 
 ## 순서 (일반 추가 배포)
 

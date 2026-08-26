@@ -39,6 +39,8 @@ GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
+POST /v1/runs/{runId}/messages:stream → 200 SSE
+  accepted → draft_delta* → sentence/audio/video → output_ready|failed
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
@@ -132,9 +134,10 @@ Resume returns the same pinned line. Catalog `GET /v1/characters` does not inclu
 
 ### Turn result DTO
 
-`POST /finalize` returns a full canonical transcript plus the current state. `POST /messages` never returns dialogue;
-it returns asynchronous generation acceptance only. Dialogue arrives on `GET /v1/runs/{runId}/events` and on
-`GET /v1/runs/{runId}` `messages`.
+`POST /finalize` returns a full canonical transcript plus the current state. The compatibility
+`POST /messages` never returns dialogue; it returns asynchronous generation acceptance only. The new
+`POST /messages:stream` returns the live SSE contract below. Dialogue arrives on `GET /v1/runs/{runId}/events`
+and on `GET /v1/runs/{runId}` `messages`.
 
 ```json
 {
@@ -374,6 +377,76 @@ per process concurrently. Platform does not change its proxy or client contract 
 Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | GENERATION_IN_PROGRESS`,
 `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
 
+### `POST /v1/runs/{runId}/messages:stream`
+
+Submit one ordinary user chat turn and receive a fetch-compatible `200 text/event-stream` response. The request
+body, required headers, validation, safety behavior, `clientMessageId` idempotency, and optional `ttsClientId`
+rules are the same as `POST /v1/runs/{runId}/messages`.
+
+```http
+POST /v1/runs/{runId}/messages:stream
+Accept: text/event-stream
+Content-Type: application/json
+
+{
+  "userMessage": "안녕하세요. 오늘 이야기 나눌 수 있어서 반가워요.",
+  "clientMessageId": "message-retry-key-01",
+  "ttsClientId": null
+}
+```
+
+The success status is `200`, and the media type is `text/event-stream`. The server registers the local
+subscriber before accepting the job so a fast generation worker cannot make the first draft disappear. The
+stream sends the stored `accepted` event first, then only live draft events for the returned `generationJobId`,
+then durable generation events for that job.
+
+```text
+event: accepted
+id: 41
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"status":"GENERATING"}
+
+event: draft_delta
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"draftId":"draft_01","seq":0,"text":"안녕"}
+
+event: draft_reset
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId":"draft_01","reasonCode":"STREAM_GAP"}
+
+id: 42
+event: output_ready
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+```
+
+`draft_delta`와 `draft_reset`은 ephemeral event라서 SSE `id`가 없다. `draft_delta`의 `draftId`는
+generation attempt 식별자이고 `seq`는 그 draft 안에서 `0`부터 증가한다. client는 HTTP network read가
+아닌 빈 줄로 끝나는 SSE frame 단위로 파싱하며, 같은 `draftId`의 text만 기대한 seq에 맞춰 append한다.
+새 draft의 첫 seq가 0이 아니거나 중간 seq가 빠지면 draft를 버리고 final을 기다린다. `draft_reset`과
+`STREAM_GAP` 뒤에도 durable polling은 계속된다.
+
+`output_ready`는 항상 최종 정답이며 `segments.map(segment => segment.text).join(" ")` 결과로 현재
+draft를 무조건 교체한다. draft-aware client는 같은 text를 `sentence`에서 중복 append하지 않는다.
+`failed`가 오면 draft를 폐기하고 stable failure code, retryability, user-safe message를 표시한다.
+
+이 route가 listener를 사용할 수 없으면 job을 만들기 전에 HTTP `503`과 다음 envelope를 반환한다.
+
+```json
+{
+  "detail": {
+    "error": {
+      "code": "DRAFT_STREAM_UNAVAILABLE",
+      "message": "draft stream is unavailable",
+      "retryable": true,
+      "turnUnchanged": true
+    }
+  }
+}
+```
+
+client disconnect는 generation cancellation이 아니다. POST stream이 끊기면 draft는 replay하지 않고
+`GET /v1/runs/{runId}/events`에 마지막 숫자형 durable `id`를 `Last-Event-ID`로 보내 durable
+`sentence`, `audio`, `video`, `output_ready`, `failed`를 복구한다. durable `id`를 아직 받지 못했으면
+header를 생략한다. 이미 terminal event를 받았다면 resubscribe하지 않고 Run DTO와 같은 `clientMessageId`로
+reconcile한다.
+
 ### `POST /v1/runs/{runId}/finalize`
 
 Executes the one-click terminal action. chat-svc generates the final user message, waits for required assessment
@@ -385,8 +458,9 @@ state, calculates deterministic settlement, then generates the final character d
 
 `clientActionId` is required and 1–128 characters; it is the retry/idempotency key. `/finalize` is synchronous
 and returns the Turn result DTO with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`. Long
-Platform timeouts apply to `POST /finalize` and `GET /events`, not to `POST /messages` (that call returns 202
-quickly).
+Platform long-streaming timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to
+the compatibility `POST /messages` (that call returns 202 quickly). The stream timeout must cover provider
+work and TTS/VOD presentation completion.
 
 `ttsClientId` follows the same optional rule as on `POST /messages`. When present and the final character line
 is newly committed, chat-svc speaks that line sentence by sentence on the channel, best-effort, after the
@@ -398,9 +472,10 @@ Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE 
 
 ### `GET /v1/runs/{runId}/events`
 
-Returns the owner-scoped durable generation event log as `text/event-stream`. Send `Last-Event-ID` to replay only
-events strictly after a previously received cursor. The proxy must disable response buffering,
-compression/transformation, and body aggregation.
+Returns the owner-scoped durable generation event log as `text/event-stream`. Send numeric `Last-Event-ID` to
+replay only events strictly after a previously received cursor. This GET route replays durable events only; it
+does not replay `draft_delta` or `draft_reset` because those events have no SSE `id` and are not stored. The
+proxy must disable response buffering, compression/transformation, and body aggregation.
 
 ```text
 id: 42
@@ -440,7 +515,8 @@ terminal, the stream stays on keepalive and does not close. After you already ha
 Do not emit SSE `error` events. Assessment is enqueued when text commits and runs on `chat-worker` in
 parallel with TTS/media.
 
-Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`.
+Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`. Draft
+frames have no `id`; their order and gaps are determined by `draftId + seq`.
 
 ## 7. Retry and error policy
 
@@ -462,9 +538,11 @@ key before reconciliation.
 1. Authenticate browser traffic and issue/resolve stable opaque user IDs.
 2. Remove browser-provided `X-User-Id`, `X-RQC-Internal-Token`, and `X-Request-Id`; add trusted values itself.
 3. Preserve HTTP status, error code, `retryable`, `turnUnchanged`, and (when present) `X-Request-Id` in its public adapter.
-4. For SSE, attach to `GET /v1/runs/{runId}/events`, pass through bytes immediately, and keep the upstream
-   timeout for `GET /events` and `POST /finalize` longer than provider timeout plus settlement buffer.
-   `POST /messages` is a short 202.
+4. For the new stream, forward `POST /v1/runs/{runId}/messages:stream` with its JSON body and return
+   `text/event-stream` bytes immediately. Disable buffering, compression/transformation, and body aggregation;
+   preserve `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The upstream timeout for
+   `POST /messages:stream`, `GET /events`, and `POST /finalize` must cover provider timeout plus TTS/VOD
+   presentation and finalization buffer. The compatibility `POST /messages` remains a short 202.
 5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
 
 ## Related documents
