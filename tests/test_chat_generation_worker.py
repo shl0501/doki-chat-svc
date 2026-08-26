@@ -612,6 +612,38 @@ def test_generation_worker_round_trip_legacy_json_bundle_preserves_output() -> N
     assert dialogue_client.requests[0].response_schema_version == "character-dialogue-v1"
 
 
+def test_generation_worker_text_path_rejects_json_envelope_without_repair() -> None:
+    invalid = (
+        '안녕하세요. {"schemaVersion": "character-dialogue-v1", '
+        '"dialogue": "반가워요."}'
+    )
+    dialogue_client = StubTextAuthorClient([invalid, invalid])
+    repository = _repository_with_job()
+    factory = _RoundTripPipelineFactory(dialogue_client, text_bundle=True)
+    text = PipelineTextGenerator(repository, factory, FileContentSource(_DATA))
+    tts = FakeTts("audio")
+
+    processed = GenerationWorker(
+        repository,
+        text=text,
+        tts=tts,
+        media=FakeMedia("video/1"),
+        text_only_beta=False,
+        max_attempts=2,
+        backoff_base_seconds=0,
+    ).run_once()
+
+    assert processed == 1
+    failed = repository.generation_events_after("run_1", after_event_id=0)[-1]
+    assert failed.event_type == "failed"
+    assert failed.payload["errorCode"] == "TEXT_GENERATION_FAILED"
+    assert len(dialogue_client.requests) == 2
+    assert tts.calls == []
+    persisted = repository.load_run("run_1")
+    if persisted.snapshot.dialogue_turns:
+        assert persisted.snapshot.dialogue_turns[-1].character_dialogue != invalid
+
+
 def test_worker_starts_tts_on_the_first_sentence_before_later_text_exists() -> None:
     """Catch holding the first sentence until the writer finishes the whole turn."""
     repository = _repository_with_job()

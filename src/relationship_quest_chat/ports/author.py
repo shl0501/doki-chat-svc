@@ -91,11 +91,17 @@ class TextStreamingAuthorClient(Protocol):
     ) -> TextAuthorCompletion: ...
 
 
+class DialogueAuthorClient(
+    StructuredAuthorClient, TextStreamingAuthorClient, Protocol
+):
+    """Dialogue role client supporting both legacy JSON and active text bundles."""
+
+
 @dataclass(frozen=True, slots=True)
 class RoleClients:
     """The three independent split-role provider clients for one run."""
 
-    dialogue: StructuredAuthorClient
+    dialogue: DialogueAuthorClient
     assessor: StructuredAuthorClient
     final: StructuredAuthorClient
 

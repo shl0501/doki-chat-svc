@@ -194,6 +194,18 @@ _DECLINE = re.compile(
 _STRONG_DECLINE = re.compile(
     r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
 )
+_PLAIN_TEXT_JSON_ENVELOPE = re.compile(
+    r'^\s*[\[{]|"(?:schemaVersion|dialogue|requiredCharacterAct)"\s*:'
+)
+_PLAIN_TEXT_ASIDE_LABEL = re.compile(
+    r"^(?:설명|여담|나레이션|참고|출력|JSON|대사|Aside|Note)\s*[:：]",
+    re.IGNORECASE,
+)
+_PLAIN_TEXT_SPEAKER_LABEL = re.compile(
+    r"^(?:[가-힣A-Za-z][가-힣A-Za-z0-9 _-]{0,20})\s*[:：]\s*\S"
+)
+_PLAIN_TEXT_WRAPPED_QUOTES = re.compile(r'^["\'“‘].+["\'”’]$', re.DOTALL)
+_PLAIN_TEXT_STAGE_DIRECTION = re.compile(r"\*|^\s*[\[(]|[\])]+\s*$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +280,7 @@ class CharacterDialogueValidator:
             validator=self._legacy_validator,
             required_speech_level=required_speech_level,
         )
+        validate_plain_text_dialogue_format(validated)
         if forbid_final_proposal and _contains_character_final_proposal(
             validated, future_signal_required=future_signal_required
         ):
@@ -281,6 +294,42 @@ class CharacterDialogueValidator:
                 ),
             )
         return validated
+
+
+def validate_plain_text_dialogue_format(dialogue: str) -> str:
+    """Validate the writer's wire format without applying semantic dialogue rules."""
+    stripped = dialogue.strip()
+    if _PLAIN_TEXT_JSON_ENVELOPE.search(stripped):
+        _fail(
+            "DIALOGUE_FORMAT_INVALID",
+            "$.dialogue",
+            "JSON envelope is not allowed",
+        )
+    if _PLAIN_TEXT_ASIDE_LABEL.match(stripped):
+        _fail(
+            "DIALOGUE_FORMAT_INVALID",
+            "$.dialogue",
+            "aside or explanation is not allowed",
+        )
+    if _PLAIN_TEXT_SPEAKER_LABEL.match(stripped):
+        _fail(
+            "DIALOGUE_FORMAT_INVALID",
+            "$.dialogue",
+            "speaker label is not allowed",
+        )
+    if _PLAIN_TEXT_WRAPPED_QUOTES.match(stripped):
+        _fail(
+            "DIALOGUE_FORMAT_INVALID",
+            "$.dialogue",
+            "must not wrap dialogue in quotes",
+        )
+    if _PLAIN_TEXT_STAGE_DIRECTION.search(stripped):
+        _fail(
+            "DIALOGUE_FORMAT_INVALID",
+            "$.dialogue",
+            "stage directions are not allowed",
+        )
+    return stripped
 
 
 class TurnAssessmentValidator:
@@ -618,4 +667,5 @@ __all__ = [
     "SplitOutputValidationIssue",
     "TurnAssessmentValidator",
     "turn_assessment_json_schema_for",
+    "validate_plain_text_dialogue_format",
 ]

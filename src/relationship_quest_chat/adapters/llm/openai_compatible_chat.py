@@ -8,6 +8,9 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
@@ -125,6 +128,7 @@ class OpenAICompatibleChatAuthorClient:
         streamed = self._complete_stream(
             request,
             response_format=None,
+            response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
             on_text_delta=on_text_delta,
         )
         content = self._validated_content(

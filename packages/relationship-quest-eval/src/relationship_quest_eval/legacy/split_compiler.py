@@ -647,6 +647,8 @@ class LegacySplitPromptCompiler:
         *,
         bundle: SplitPromptBundle | None = None,
         frame: PromptFrame | None = None,
+        legacy_dialogue_bundle: SplitPromptBundle | None = None,
+        legacy_dialogue_frame: PromptFrame | None = None,
         chapter_definition: ChapterDefinition | None = None,
         assessor_prompt_version: str = DEFAULT_ASSESSOR_PROMPT_VERSION,
         first_date_assessor_prompt_version: str = (DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION),
@@ -700,6 +702,8 @@ class LegacySplitPromptCompiler:
         # `SplitPromptCompiler`); read the resolved, always-non-`None` value back off
         # `self._r5` so this attribute is typed non-Optional.
         self._frame: PromptFrame = self._r5.frame
+        self._legacy_dialogue_bundle = legacy_dialogue_bundle or bundle
+        self._legacy_dialogue_frame = legacy_dialogue_frame or self._frame
         # Same fallback rule as serving's ctor: `None` (every real legacy call site's
         # default) falls back to the bundle's published assessment model config.
         self._assessor_model_config_version = (
@@ -747,7 +751,8 @@ class LegacySplitPromptCompiler:
             raise ValueError("chapter assets are required")
         chapter_assets = assets
         resolved_model_config_version = (
-            model_config_version or self._bundle.dialogue.model_config_revision
+            model_config_version
+            or self._legacy_dialogue_bundle.dialogue.model_config_revision
         )
         _validate_legacy_context(
             relationship_profile=relationship_profile,
@@ -775,13 +780,15 @@ class LegacySplitPromptCompiler:
                     )
                 ),
             ),
-            ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
+            ChatMessage(ChatRole.USER, self._legacy_dialogue_bundle.dialogue.contract),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
             ChatMessage(
                 ChatRole.USER,
                 dialogue_output_contract(
-                    self._frame,
-                    schema_version=self._bundle.dialogue.response_schema_version,
+                    self._legacy_dialogue_frame,
+                    schema_version=(
+                        self._legacy_dialogue_bundle.dialogue.response_schema_version
+                    ),
                 ),
             ),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
@@ -789,7 +796,7 @@ class LegacySplitPromptCompiler:
             ChatMessage(
                 ChatRole.SYSTEM,
                 legacy_dialogue_turn_block(
-                    frame=self._frame,
+                    frame=self._legacy_dialogue_frame,
                     persona=persona,
                 ),
             ),
@@ -801,8 +808,8 @@ class LegacySplitPromptCompiler:
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,
             response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
             model_config_version=resolved_model_config_version,
-            prompt_frame_revision=self._frame.revision,
-            prompt_frame_digest=self._frame.source_digest,
+            prompt_frame_revision=self._legacy_dialogue_frame.revision,
+            prompt_frame_digest=self._legacy_dialogue_frame.source_digest,
         )
 
     def compile_assessment(

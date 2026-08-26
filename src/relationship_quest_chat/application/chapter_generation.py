@@ -47,6 +47,7 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import (
+    DialogueAuthorClient,
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
@@ -210,7 +211,7 @@ class ChapterModelPipeline:
     def __init__(
         self,
         *,
-        dialogue_client: StructuredAuthorClient,
+        dialogue_client: DialogueAuthorClient,
         assessor_client: StructuredAuthorClient,
         final_dialogue_client: StructuredAuthorClient,
         contract: ChapterContract,
@@ -394,15 +395,13 @@ class ChapterModelPipeline:
                 messages=compiled.messages,
                 model_config_version=compiled.model_config_version,
                 operation_name="generate-character-dialogue",
-                metadata=_request(
-                    compiled=compiled,
-                    messages=compiled.messages,
-                    operation_name="generate-character-dialogue",
-                ).metadata,
+                metadata=_request_metadata(compiled),
             )
             completion = self._dialogue_client.complete_text_stream(
                 request,
-                on_text_delta=stream.feed_text if stream is not None else None,
+                # Plain-text callbacks are commit-gated: a provider failure or an
+                # invalid suffix must not leak sentences to TTS before validation.
+                on_text_delta=None,
             )
             dialogue = self._dialogue_validator.validate_text(
                 completion.text,
@@ -413,6 +412,7 @@ class ChapterModelPipeline:
                 ),
             )
             if stream is not None:
+                stream.feed_text(dialogue)
                 stream.finish(dialogue)
             return GeneratedDialogue(
                 dialogue=dialogue,
@@ -872,6 +872,20 @@ def _request(
     messages: tuple[ChatMessage, ...],
     operation_name: str,
 ) -> StructuredAuthorRequest:
+    metadata = _request_metadata(compiled)
+    if compiled.response_schema is None:
+        raise ValueError("structured author request requires a response schema")
+    return StructuredAuthorRequest(
+        messages=messages,
+        response_schema_version=compiled.response_schema_version,
+        response_schema=compiled.response_schema,
+        model_config_version=compiled.model_config_version,
+        operation_name=operation_name,
+        metadata=metadata,
+    )
+
+
+def _request_metadata(compiled: SplitCompiledPrompt) -> tuple[tuple[str, str], ...]:
     metadata = [
         ("promptVersion", compiled.prompt_version),
         ("promptHash", compiled.prompt_hash),
@@ -928,14 +942,7 @@ def _request(
                 ),
             )
         )
-    return StructuredAuthorRequest(
-        messages=messages,
-        response_schema_version=compiled.response_schema_version,
-        response_schema=compiled.response_schema,
-        model_config_version=compiled.model_config_version,
-        operation_name=operation_name,
-        metadata=tuple(metadata),
-    )
+    return tuple(metadata)
 
 
 __all__ = [

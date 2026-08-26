@@ -196,6 +196,28 @@ def test_generate_dialogue_text_path_validation_failure_raises_without_second_ca
     assert len(client.requests) == 1
 
 
+def test_generate_dialogue_text_path_rejects_json_envelope_without_repair() -> None:
+    client = StubTextAuthorClient(
+        [
+            '안녕하세요. {"schemaVersion": "character-dialogue-v1", '
+            '"dialogue": "반가워요."}'
+        ]
+    )
+    pipeline = _text_bundle_pipeline(dialogue_client=client)
+    sentences: list[str] = []
+
+    with pytest.raises(SplitOutputValidationError) as exc:
+        pipeline.generate_dialogue(
+            persona=_r5_persona(),
+            prompt_input=_first_meeting_dialogue_input(),
+            on_sentence=sentences.append,
+        )
+
+    assert "DIALOGUE_FORMAT_INVALID" in exc.value.codes
+    assert len(client.requests) == 1
+    assert sentences == []
+
+
 def test_generate_dialogue_json_path_still_repairs() -> None:
     client = StubStructuredAuthorClient(
         [

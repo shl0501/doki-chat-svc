@@ -174,6 +174,31 @@ class TestCharacterDialogueValidatorText:
             )
         assert "CHARACTER_FINAL_PROPOSAL_FORBIDDEN" in exc.value.codes
 
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        (
+            (
+                '{"schemaVersion": "character-dialogue-v1", "dialogue": "안녕하세요."}',
+                "JSON envelope",
+            ),
+            ("한서윤: 안녕하세요.", "speaker label"),
+            ("설명: 이건 대사 해설이다.", "aside or explanation"),
+            ('"안녕하세요."', "wrap dialogue in quotes"),
+            ("*웃으며* 안녕하세요.", "stage directions"),
+        ),
+    )
+    def test_validate_text_rejects_plain_text_format_violations(
+        self, text: str, message: str
+    ) -> None:
+        validator = CharacterDialogueValidator()
+        with pytest.raises(SplitOutputValidationError, match=message) as exc:
+            validator.validate_text(text)
+        assert exc.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+
+    def test_validate_text_accepts_normal_korean_with_multiple_questions(self) -> None:
+        validator = CharacterDialogueValidator()
+        assert validator.validate_text("진짜요? 언제요?") == "진짜요? 언제요?"
+
 
 def test_assessment_is_grounded_and_derives_topic_event() -> None:
     assessment = TurnAssessmentValidator().validate(

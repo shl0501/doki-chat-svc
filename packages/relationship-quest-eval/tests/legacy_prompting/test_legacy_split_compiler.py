@@ -45,6 +45,7 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
 from tests.content_contracts import chapter_content
 
+from relationship_quest_eval.cli import _split_compiler_for
 from relationship_quest_eval.legacy import split_compiler as split_compiler_module
 from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
@@ -73,6 +74,29 @@ def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCom
         content.prompt_frame,
         chapter_definition=content.definition,
     )
+
+
+def test_real_cli_baseline_compiler_uses_matching_structured_bundle_and_frame() -> None:
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    compiled = _split_compiler_for(PROJECT_ROOT, "FIRST_MEETING_CAFE").compile_dialogue(
+        persona=_persona(),
+        prompt_input=DialoguePromptInput(
+            chapter_id=content.contract.chapter_id,
+            scene_key=content.contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            history=(),
+            current_user_message="오늘 만나서 반가워요.",
+        ),
+        contract=content.contract,
+        assets=content.assets,
+    )
+    wire = "\n".join(message.content for message in compiled.messages)
+
+    assert compiled.response_schema_version == "character-dialogue-v1"
+    assert compiled.response_schema is not None
+    assert compiled.prompt_frame_revision == "split-frame-r5-v7"
+    assert "[STRUCTURED_OUTPUT_CONTRACT: character-dialogue-v1]" in wire
+    assert "[TEXT_OUTPUT_CONTRACT:" not in wire
 
 
 def _legacy_r4_prompt_hash_fixture() -> dict[str, object]:

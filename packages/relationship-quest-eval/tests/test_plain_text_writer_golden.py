@@ -4,11 +4,21 @@ import json
 from pathlib import Path
 
 import pytest
+from relationship_quest_chat.adapters.content.local_registries import (
+    LocalPersonaRegistry,
+    LocalRelationshipProfileRegistry,
+)
+from relationship_quest_chat.adapters.llm.stub import (
+    StubStructuredAuthorClient,
+    StubTextAuthorClient,
+)
+from relationship_quest_chat.application.chapter_generation import R5SplitGenerationContext
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
     CharacterDialogueValidator,
+    SplitOutputValidationError,
 )
-from tests.content_contracts import chapter_content
+from tests.content_contracts import chapter_content, model_pipeline
 
 from relationship_quest_eval.chapter_models import GoldenResponseMode
 from relationship_quest_eval.cli import main
@@ -18,6 +28,11 @@ from relationship_quest_eval.golden_conversation import (
     validate_plain_text_writer_output,
 )
 from relationship_quest_eval.paths import repo_root
+from relationship_quest_eval.split_chapter_live import (
+    EvaluationArmRuntimeContext,
+    SplitChapterLiveEvaluationRequest,
+    SplitChapterLiveEvaluationRunner,
+)
 from relationship_quest_eval.split_golden_loader import SplitGoldenDatasetLoader
 
 PROJECT_ROOT = repo_root()
@@ -92,6 +107,73 @@ def test_plain_text_writer_references_pass_output_contract() -> None:
 def test_plain_text_writer_output_rejects_malformed_references(text: str, match: str) -> None:
     with pytest.raises(GoldenConversationContractError, match=match):
         validate_plain_text_writer_output(text)
+
+
+@pytest.mark.parametrize(("text", "match"), _NEGATIVES)
+def test_plain_text_writer_generated_output_uses_domain_format_guard(text: str, match: str) -> None:
+    with pytest.raises(SplitOutputValidationError, match=match) as exc:
+        CharacterDialogueValidator().validate_text(text)
+    assert exc.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+
+
+def test_v57_runner_rejects_generated_json_envelope_without_repair(tmp_path: Path) -> None:
+    snapshot = _load(V57_DIR)
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        "han-seoyun-musical-r5"
+    )
+    profile = LocalRelationshipProfileRegistry(
+        PROJECT_ROOT / "data" / "relationship_profiles"
+    ).resolve("han-seoyun-first-meeting-r1")
+    r5_context = R5SplitGenerationContext(
+        persona=persona,
+        relationship_profile=profile,
+        prior_chapter_transcripts=(),
+        required_predecessors=(),
+    )
+    invalid = '{"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요."}'
+    dialogue_client = StubTextAuthorClient([invalid])
+    pipeline = model_pipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=content.contract,
+        assets=content.assets,
+        r5_context=r5_context,
+    )
+    runner = SplitChapterLiveEvaluationRunner(
+        project_root=PROJECT_ROOT,
+        snapshot=snapshot,
+        pipeline=pipeline,
+        output_directory=tmp_path / "plain-text-invalid",
+        arm_runtime_context=EvaluationArmRuntimeContext(
+            arm="candidate",
+            chapter_id="FIRST_MEETING_CAFE",
+            persona=persona,
+            prompt_versions=(
+                ("DIALOGUE", content.prompt_bundle.dialogue.prompt_version),
+                ("ASSESSOR", content.prompt_bundle.assessment.prompt_version),
+                ("FINAL_DIALOGUE", content.prompt_bundle.final_dialogue.prompt_version),
+            ),
+            model_config_versions=(
+                ("DIALOGUE", content.prompt_bundle.dialogue.model_config_revision),
+                ("ASSESSOR", content.prompt_bundle.assessment.model_config_revision),
+                ("FINAL_DIALOGUE", content.prompt_bundle.final_dialogue.model_config_revision),
+            ),
+            r5_generation_context=r5_context,
+        ),
+    )
+
+    with pytest.raises(SplitOutputValidationError) as exc:
+        runner.run(
+            SplitChapterLiveEvaluationRequest(
+                run_id="plain-text-invalid",
+                scenario_id=PLAIN_TEXT_CASE_ID,
+            )
+        )
+
+    assert "DIALOGUE_FORMAT_INVALID" in exc.value.codes
+    assert len(dialogue_client.requests) == 1
 
 
 def test_validate_split_chapter_dataset_cli_accepts_v57(capsys) -> None:

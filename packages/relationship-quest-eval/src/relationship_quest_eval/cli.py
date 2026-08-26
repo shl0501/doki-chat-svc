@@ -38,7 +38,9 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
+    resolve_prompt_frame,
     resolve_quest_chapter,
+    resolve_split_prompt_bundle,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
@@ -1120,10 +1122,20 @@ def _han_chapter_content(project_root: Path, chapter_id: str):
 def _split_compiler_for(
     project_root: Path, chapter_id: str, **kwargs
 ) -> LegacySplitPromptCompiler:
+    legacy_bundle_revisions = {
+        "FIRST_MEETING_CAFE": "first-meeting-generic-r5-v7",
+        "FIRST_DATE_MUSICAL": "first-date-musical-r5-v6",
+        "SOME_DATE_YAJANG": "some-date-yajang-r5-v6",
+    }
+    source = FileContentSource(project_root / "data")
     content = _han_chapter_content(project_root, chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle,
         content.prompt_frame,
+        legacy_dialogue_bundle=resolve_split_prompt_bundle(
+            source, legacy_bundle_revisions[chapter_id]
+        ),
+        legacy_dialogue_frame=resolve_prompt_frame(source, "split-frame-r5-v7"),
         chapter_definition=content.definition,
         **kwargs,
     )

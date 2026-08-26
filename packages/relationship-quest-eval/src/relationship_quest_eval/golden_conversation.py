@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    SplitOutputValidationError,
+    validate_plain_text_dialogue_format,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
 from relationship_quest_eval.chapter_models import (
@@ -45,16 +48,6 @@ PLAIN_TEXT_WRITER_FORBIDDEN_MEANING_IDS = (
     "do_not_emit_speaker_label",
     "do_not_emit_aside_or_explanation",
 )
-_JSON_ENVELOPE = re.compile('^\\s*[\\[{]|"schemaVersion"|"dialogue"\\s*:|"requiredCharacterAct"')
-_SPEAKER_LABEL = re.compile(
-    "^(?:한서윤(?:\\s*씨)?|서윤|캐릭터|Character|Assistant|Narrator|시스템)\\s*[:：]"
-)
-_ASIDE_OR_EXPLANATION = re.compile(
-    "^(?:설명|여담|나레이션|참고|출력|JSON|대사|Aside|Note)\\s*[:：]"
-)
-_WRAPPED_QUOTES = re.compile("^[\"\\'“‘].+[\"\\'”’]$", re.DOTALL)
-
-
 class GoldenConversationContractError(ValueError):
     """Raised when a v2 Golden round-trip response contract is inconsistent."""
 
@@ -422,23 +415,10 @@ def validate_plain_text_writer_output(value: str, path: str = "referenceMessage"
     Golden reference messages are the authored speaker-visible utterance. The same
     checks are the deterministic output-format gate for the plain-text writer path.
     """
-    stripped = value.strip()
-    if _JSON_ENVELOPE.search(stripped):
-        raise GoldenConversationContractError(
-            f"referenceMessage must not be a JSON envelope at {path}"
-        )
-    if _SPEAKER_LABEL.match(stripped):
-        raise GoldenConversationContractError(
-            f"referenceMessage must not contain a speaker label at {path}"
-        )
-    if _ASIDE_OR_EXPLANATION.match(stripped):
-        raise GoldenConversationContractError(
-            f"referenceMessage must not contain an aside or explanation at {path}"
-        )
-    if len(stripped) >= 2 and _WRAPPED_QUOTES.match(stripped):
-        raise GoldenConversationContractError(
-            f"referenceMessage must not wrap dialogue in quotes at {path}"
-        )
+    try:
+        validate_plain_text_dialogue_format(value)
+    except SplitOutputValidationError as error:
+        raise GoldenConversationContractError(f"{error} at {path}") from error
     if value.count("?") + value.count("？") > 1:
         raise GoldenConversationContractError(
             f"referenceMessage may contain at most one question mark at {path}"

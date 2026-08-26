@@ -242,7 +242,7 @@ def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> Non
     assert completion.streamed is True
     sent_kwargs = fake.chat.completions.calls[0]
     assert "response_format" not in sent_kwargs
-    assert "responseSchemaVersion" not in sent_kwargs["metadata"]
+    assert sent_kwargs["metadata"]["responseSchemaVersion"] == "character-dialogue-text-v1"
 
 
 def test_complete_text_stream_rejects_empty_output() -> None:
