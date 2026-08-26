@@ -777,7 +777,13 @@ class LegacySplitPromptCompiler:
             ),
             ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, dialogue_output_contract(self._frame)),
+            ChatMessage(
+                ChatRole.USER,
+                dialogue_output_contract(
+                    self._frame,
+                    schema_version=self._bundle.dialogue.response_schema_version,
+                ),
+            ),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(

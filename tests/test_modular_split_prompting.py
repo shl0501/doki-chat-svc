@@ -17,7 +17,12 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    CHARACTER_DIALOGUE_JSON_SCHEMA,
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -110,9 +115,13 @@ def _compile_ch2_dialogue(
     profile: ChapterRelationshipProfileSpec | None = None,
     prior: tuple[ChapterDialogueArchive, ...] | None = None,
     history: tuple[ChatMessage, ...] = (),
+    bundle: SplitPromptBundle | None = None,
 ):
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
-    return split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiler_kwargs = {} if bundle is None else {"bundle": bundle}
+    return split_compiler(
+        "han-seoyun", "FIRST_DATE_MUSICAL", **compiler_kwargs
+    ).compile_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
         prompt_input=_dialogue_input(
@@ -126,6 +135,32 @@ def _compile_ch2_dialogue(
         assets=load_chapter_assets(contract.chapter_id),
         required_predecessors=("FIRST_MEETING_CAFE",),
     )
+
+
+def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
+    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    text_bundle = replace(
+        content.prompt_bundle,
+        dialogue=replace(
+            content.prompt_bundle.dialogue,
+            response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+        ),
+    )
+
+    compiled = _compile_ch2_dialogue(bundle=text_bundle)
+
+    assert compiled.response_schema is None
+    assert compiled.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
+    assert any(
+        CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION in message.content
+        for message in compiled.messages
+    )
+
+
+def test_compile_dialogue_json_bundle_unchanged() -> None:
+    compiled = _compile_ch2_dialogue()
+
+    assert compiled.response_schema == CHARACTER_DIALOGUE_JSON_SCHEMA
 
 
 def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> None:

@@ -230,7 +230,12 @@ def build_repository_first_date_prompt_definitions(
         {"role": "system", "content": character_and_scene},
         {"role": "user", "content": _service_contract_for("first-date-v1")},
         {"role": "assistant", "content": service_acceptance},
-        {"role": "user", "content": dialogue_output_contract(frame)},
+        {
+            "role": "user",
+            "content": dialogue_output_contract(
+                frame, schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION
+            ),
+        },
         {"role": "assistant", "content": output_acceptance},
         history,
         {"role": "system", "content": "{{dialogue_turn_block}}"},

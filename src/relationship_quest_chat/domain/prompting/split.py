@@ -28,7 +28,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
-    CHARACTER_DIALOGUE_SCHEMA_VERSION,
+    CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
@@ -186,7 +186,7 @@ class SplitCompiledPrompt:
     messages: tuple[ChatMessage, ...]
     prompt_version: str
     response_schema_version: str
-    response_schema: dict[str, Any]
+    response_schema: dict[str, Any] | None
     model_config_version: str
     prompt_hash: str
     persona_revision: str | None = None
@@ -504,7 +504,13 @@ class SplitPromptCompiler:
                 self._bundle.dialogue.contract + "\n\n" + self._frame.writer.loop_application_rules,
             ),
             ChatMessage(ChatRole.ASSISTANT, service_acceptance),
-            ChatMessage(ChatRole.USER, dialogue_output_contract(self._frame)),
+            ChatMessage(
+                ChatRole.USER,
+                dialogue_output_contract(
+                    self._frame,
+                    schema_version=self._bundle.dialogue.response_schema_version,
+                ),
+            ),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
             *prompt_input.history,
             ChatMessage(
@@ -521,7 +527,12 @@ class SplitPromptCompiler:
             messages=messages,
             prompt_version=self._bundle.dialogue.prompt_version,
             response_schema_version=self._bundle.dialogue.response_schema_version,
-            response_schema=CHARACTER_DIALOGUE_JSON_SCHEMA,
+            response_schema=(
+                None
+                if self._bundle.dialogue.response_schema_version
+                == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
+                else CHARACTER_DIALOGUE_JSON_SCHEMA
+            ),
             model_config_version=model_config_version,
             prompt_frame_revision=self._frame.revision,
             prompt_frame_digest=self._frame.source_digest,
@@ -811,9 +822,9 @@ def _assessment_response_schema(policy_id: str, *, vocabulary: str) -> dict[str,
     raise ValueError(f"unsupported dialogue policy id: {policy_id}")
 
 
-def dialogue_output_contract(frame: PromptFrame) -> str:
+def dialogue_output_contract(frame: PromptFrame, *, schema_version: str) -> str:
     return render_field(
-        frame.writer.dialogue_output_contract, schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION
+        frame.writer.dialogue_output_contract, schema_version=schema_version
     )
 
 
@@ -1072,7 +1083,7 @@ def compiled_prompt(
     messages: tuple[ChatMessage, ...],
     prompt_version: str,
     response_schema_version: str,
-    response_schema: dict[str, Any],
+    response_schema: dict[str, Any] | None,
     model_config_version: str,
     persona_revision: str | None = None,
     persona_digest: str | None = None,
