@@ -109,44 +109,48 @@ PDF에 명시된 컨셉은 박세라의 `호텔에서 생활하는 재벌녀`와
 `ACQUAINTANCE`, 세 번째 슬롯은 `FLIRTING`으로 진입한다. 서지안은 같은 과 동기지만
 로맨스 관계의 시작 단계는 `STRANGER`로 유지한다.
 
+표의 마지막 열은 장면에서 자연스럽게 일어날 수 있는 관계 진전을 설명한다. 이는 정산
+필수조건이 아니다. 사용자가 해당 활동을 직접 제안하거나 연락처·약속을 특정 문장으로
+확정하지 않아도, 7절의 긍정 이벤트 조건을 충족하면 챕터를 통과한다.
+
 ### 5.1 이서연
 
-| 슬롯 | chapterId | 장소와 사건 | 성공 목표 |
+| 슬롯 | chapterId | 장소와 사건 | 서사적 관계 진전 |
 |---|---|---|---|
-| 친해지기 | `LEE_SEOYEON_FIRST_MEETING_CAFE` | 카페 소개팅에서 취향과 대화 속도를 확인한다. | 전시회에 함께 가자는 제안을 받아들인다. |
+| 친해지기 | `LEE_SEOYEON_FIRST_MEETING_CAFE` | 카페 소개팅에서 취향과 대화 속도를 확인한다. | 전시회에서 다시 만날 여지를 남긴다. |
 | 썸타기 | `LEE_SEOYEON_FIRST_DATE_EXHIBITION` | 전시를 함께 보며 해석 차이와 선택권을 존중한다. | 다음에는 더 편한 자리에서 만나자는 상호 호감을 확인한다. |
 | 고백하기 | `LEE_SEOYEON_SOME_DATE_YAJANG` | 야장에서 정돈되지 않은 일상과 감정을 나눈다. | 서연의 속도를 존중하는 고백으로 관계를 확정한다. |
 
 ### 5.2 이하은
 
-| 슬롯 | chapterId | 장소와 사건 | 성공 목표 |
+| 슬롯 | chapterId | 장소와 사건 | 서사적 관계 진전 |
 |---|---|---|---|
-| 친해지기 | `LEE_HAEUN_REUNION_CAFE` | 카페에서 우연히 재회해 과거와 현재의 근황을 나눈다. | 연락처를 교환하고 서점 약속을 잡는다. |
+| 친해지기 | `LEE_HAEUN_REUNION_CAFE` | 카페에서 우연히 재회해 과거와 현재의 근황을 나눈다. | 다시 연락하고 서점에서 만날 여지를 남긴다. |
 | 썸타기 | `LEE_HAEUN_DATE_BOOKSTORE` | 서점에서 공유한 기억과 지금의 취향을 구분한다. | 과거의 친밀감이 아닌 현재의 상호 호감을 확인한다. |
 | 고백하기 | `LEE_HAEUN_DATE_HOME` | 하루 데이트 뒤 하은의 명시적 초대로 집에서 잠시 쉰다. | 현재 선택을 새로 묻는 고백으로 관계를 확정한다. |
 
 ### 5.3 한소민
 
-| 슬롯 | chapterId | 장소와 사건 | 성공 목표 |
+| 슬롯 | chapterId | 장소와 사건 | 서사적 관계 진전 |
 |---|---|---|---|
-| 친해지기 | `HAN_SOMIN_FIRST_MEETING_CAFE` | 카페에서 처음 만나 소민이 호감을 솔직하게 표현한다. | 연락처를 교환하고 공원 데이트를 잡는다. |
+| 친해지기 | `HAN_SOMIN_FIRST_MEETING_CAFE` | 카페에서 처음 만나 소민이 호감을 솔직하게 표현한다. | 공원에서 다시 만날 여지를 남긴다. |
 | 썸타기 | `HAN_SOMIN_DATE_PARK` | 공원을 걸으며 서로 다른 감정 표현 방식을 경험한다. | 같은 반응을 연기하지 않고도 연주실 초대를 받는다. |
 | 고백하기 | `HAN_SOMIN_DATE_REHEARSAL_ROOM` | 연주실에서 공연 준비와 실패까지 함께 나눈다. | 감정 강도 대신 구체적 행동으로 고백을 받아들인다. |
 
 ### 5.4 박세라
 
-| 슬롯 | chapterId | 장소와 사건 | 성공 목표 |
+| 슬롯 | chapterId | 장소와 사건 | 서사적 관계 진전 |
 |---|---|---|---|
-| 친해지기 | `PARK_SERA_FIRST_MEETING_CLUB` | 클럽에서 세라의 사회적 심사와 관심을 받는다. | 주눅 들지 않고 밖에서 다시 만날 약속을 잡는다. |
+| 친해지기 | `PARK_SERA_FIRST_MEETING_CLUB` | 클럽에서 세라의 사회적 심사와 관심을 받는다. | 주눅 들지 않고 다시 만날 여지를 만든다. |
 | 썸타기 | `PARK_SERA_DATE_HOTEL_CAFE` | 호텔 카페에서 재벌가 배경과 특별 대우를 경험한다. | 혜택과 선택권을 분리해 상호 호감을 확인한다. |
 | 고백하기 | `PARK_SERA_DATE_HOTEL_LOUNGE` | 호텔 라운지에서 세라가 공개 체면과 관계를 함께 마주한다. | 통제 조건이 없는 편애와 고백으로 관계를 확정한다. |
 
 ### 5.5 서지안
 
-| 슬롯 | chapterId | 장소와 사건 | 성공 목표 |
+| 슬롯 | chapterId | 장소와 사건 | 서사적 관계 진전 |
 |---|---|---|---|
-| 친해지기 | `SEO_JIAN_STUDY_LIBRARY` | 같은 과 동기로 도서관에서 함께 공부하다 잠시 밖으로 나온다. | 다음 공부 약속을 구체적으로 잡는다. |
-| 썸타기 | `SEO_JIAN_WALK_CAMPUS_STREET` | 공부 뒤 캠퍼스 길을 걸으며 학업 밖의 사적인 대화를 나눈다. | 정식 데이트 약속을 잡고 상호 호감을 확인한다. |
+| 친해지기 | `SEO_JIAN_STUDY_LIBRARY` | 같은 과 동기로 도서관에서 함께 공부하다 잠시 밖으로 나온다. | 다음에도 함께 공부할 수 있는 친밀감을 만든다. |
+| 썸타기 | `SEO_JIAN_WALK_CAMPUS_STREET` | 공부 뒤 캠퍼스 길을 걸으며 학업 밖의 사적인 대화를 나눈다. | 사적인 만남으로 이어질 상호 호감을 확인한다. |
 | 고백하기 | `SEO_JIAN_DATE_WALK_HOME` | 데이트 뒤 집 방향의 거리에서 실수와 불안을 솔직히 나눈다. | 자기비난을 달래는 대신 구체적 책임을 인정하며 고백한다. |
 
 ## 6. 콘텐츠 자산 구조
@@ -160,14 +164,22 @@ PDF에 명시된 컨셉은 박세라의 `호텔에서 생활하는 재벌녀`와
   pin한다.
 - pointer 파일에는 다섯 quest만 활성 캐릭터로 등록한다.
 
-기존 prompt frame과 모델 설정은 재사용한다. 새 관계 단계, terminal action 또는
-router strategy는 추가하지 않는다. 장소와 활동은 scene facts와 prompt bundle에서
-표현하며, 현재 enum에 없는 새 ObjectiveActivity를 도입하지 않는다.
+기존 prompt frame과 모델 설정은 재사용한다. 새 관계 단계나 활동 enum은 추가하지
+않는다. 장소와 활동은 scene facts와 prompt bundle에서만 표현하며 정산 조건으로
+사용하지 않는다.
 
 ## 7. 런타임 동작과 안전 규칙
 
-- 친해지기는 `USER_PROPOSE_ACTIVITY`, 썸타기는 `USER_CONFIRM_MUTUAL_INTEREST`,
-  고백하기는 `USER_CONFESS`를 사용한다.
+- 전체 챕터는 일반 대화 10턴 뒤 `api-server`가 호출하는 settlement-only `/finalize`로
+  종료한다. 일반 대화 중에는 자동 정산하지 않는다.
+- `/finalize`는 활동 제안, 상호 관심 확인이나 고백 문장을 생성하지 않는다. 사용자와
+  캐릭터의 합성 종결 대사도 저장하지 않는다.
+- 모든 새 챕터의 통과 조건은 terminal blocker가 없고, 긍정 meaningful 이벤트가 4개
+  이상이며, 긍정 reason code가 2종류 이상인 것이다.
+- topic-ledger prerequisite, 특정 활동, 특정 제안 문장과 required reason code는 통과
+  조건으로 사용하지 않는다.
+- 연락처 교환, 다음 약속, 초대와 고백은 장면을 자연스럽게 연결하는 서사 요소일 뿐
+  정산 증거를 인위적으로 만드는 필수 대사가 아니다.
 - 이하은의 집 장면은 하은의 명시적 초대와 공용 생활 공간을 전제로 하며, 이동·접촉·
   체류를 강제하지 않는다.
 - 박세라의 재력과 호텔 접근권은 관계 선택을 사거나 거절 비용을 높이는 수단으로 쓰지
@@ -189,10 +201,73 @@ router strategy는 추가하지 않는다. 장소와 활동은 scene facts와 pr
 6. 대표 대화 검증에서 각 캐릭터의 이름, 직업, 장소와 donor 고유 소재가 섞이지 않는다.
 7. 서지안의 첫 장면은 초면이 아니라 같은 과 동기의 공부 약속으로 시작하지만 관계
    stage 계약은 `STRANGER`를 유지한다.
+8. 활동이나 장소를 제안하지 않은 대화도 긍정 이벤트 4개와 reason code 2종류를
+   충족하면 PASS가 된다.
+9. 특정 활동을 제안했더라도 긍정 이벤트 기준을 충족하지 못하면 FAIL이 된다.
+10. settlement-only finalize 전후로 합성 사용자·캐릭터 종결 대사가 추가되지 않는다.
+11. api-server에서 비활성으로 생성한 캐릭터는 공개 목록, 검색, 프로필과 대화 시작에서
+    조회되지 않으며, 활성화 뒤에는 동일한 숫자 ID로 조회된다.
 
-## 9. 범위 밖
+## 9. API 원장과 식별자
+
+`api-server`의 `backend2.character` 테이블이 이름, 공개 프로필, 숫자 ID, voice와 미디어
+연결의 원장이다. `relationship-quest-chat`은 페르소나, 챕터와 퀘스트 revision을 소유한다.
+두 서비스는 DB 외래 키를 만들지 않고 안정적인 슬러그로 연결한다.
+
+| 캐릭터 | api-server handle | chatCharacterId |
+|---|---|---|
+| 이서연 | `lee-seoyeon` | `lee-seoyeon` |
+| 이하은 | `lee-haeun` | `lee-haeun` |
+| 한소민 | `han-somin` | `han-somin` |
+| 박세라 | `park-sera` | `park-sera` |
+| 서지안 | `seo-jian` | `seo-jian` |
+
+숫자 ID는 환경마다 달라질 수 있으므로 chat-svc 콘텐츠에 저장하지 않는다. api-server는
+숫자 ID 또는 handle로 캐릭터를 찾은 뒤 `chat_character_id`를 chat-svc에 전달한다.
+chat-svc는 quest의 `characterId`로 persona revision을 해석한다.
+
+한서윤, 왕다경과 문해원의 기존 원장 행은 숫자 ID, voice와 종속 미디어를 보존한 채 각각
+이서연, 박세라와 서지안으로 교체한다. 이하은과 한소민은 새 원장 행을 생성한다. 기존
+chat-svc revision은 열린 run을 위해 그대로 보존한다.
+
+반복 투입의 최소 안전장치로 `character.is_active` 불리언을 둔다. 기존 운영 행은
+마이그레이션에서 `true`로 보존하고 Admin API 신규 생성은 기본적으로 `false`다. 공개 목록,
+검색, 프로필과 대화 시작은 활성 캐릭터만 허용한다. Admin API는 비활성 원장을 계속 조회하고
+수정할 수 있다. 활성화 요청은 non-null `chatCharacterId`와 운영 chat-svc 카탈로그의 해당
+슬러그를 확인한 뒤에만 성공한다. 별도의 다단계 상태 머신은 추가하지 않는다.
+
+## 10. 현행 운영 투입 방식
+
+현행 정본은 Git 기반 저작과 Admin API 기반 원장 관리다. 별도 온보딩 플랫폼이나 통합
+오케스트레이터를 이번 작업에서 만들지 않는다. Codex 또는 Claude Code가 제작 매뉴얼을
+따라 다음 절차를 수행한다.
+
+1. PDF와 기획 자료에서 캐릭터 원장 필드와 고정 슬러그를 확정한다.
+2. 기존 donor를 복제하여 새 persona, chapter asset, split prompt bundle, chapter
+   definition, relationship profile과 quest revision을 저작한다.
+3. `pack-validate`와 관련 테스트를 통과시키고 Git에서 변경을 검토한다.
+4. 승인된 Git revision의 `data/`를 chat-svc 운영 DB에 `publish`하고 `verify`한다.
+5. api-server Admin API로 비활성 원장 행을 생성하거나 기존 행을 수정하고 숫자 ID를
+   확보한다.
+6. 숫자 ID에 필요한 voice와 미디어를 연결한다.
+7. 운영 chat-svc 카탈로그에서 슬러그와 챕터 3개를 확인한 뒤 `chatCharacterId`를 연결하고
+   원장을 활성화한다.
+8. 공개 캐릭터 조회, 챕터 카탈로그와 시험 세션 생성을 스모크 테스트한다.
+
+api-server의 기존 Admin CRUD와 chat-svc의 draft/validate/review/promotion 제어면을
+재사용한다. backoffice는 나중에 같은 API를 호출하는 UI를 제공하며, 현행 투입 경로의
+정본이 아니다. chat-svc Admin promotion의 운영 권한이나 아티팩트 반입이 준비되지 않은
+환경에서는 Git 배포 뒤 `relationship-quest-content publish && verify`를 정본으로 사용한다.
+
+신규 캐릭터 투입을 위해 매번 데이터 마이그레이션을 만들지 않는다. 이번 PDF 5명은 기준
+데이터 전환이므로 api-server 마이그레이션으로 원장 행을 확보할 수 있지만, 후속 캐릭터는
+Admin API로 반복 등록한다. 직접 SQL은 기준 데이터와 긴급 복구에만 사용한다.
+
+## 11. 범위 밖
 
 - PDF 속 인물 이미지를 프론트엔드에 등록하거나 가공하는 작업은 이번 콘텐츠 팩 범위에
   포함하지 않는다.
-- 새 활동 enum, 관계 단계, 라우터 또는 API를 추가하지 않는다.
+- 새 활동 enum, 관계 단계나 활동 라우터를 추가하지 않는다.
+- backoffice 실행형 프론트엔드와 별도 온보딩 오케스트레이터를 구현하지 않는다.
+- api-server의 숫자 ID를 chat-svc 콘텐츠나 콘텐츠 DB에 복제하지 않는다.
 - 기존 열린 run을 새 캐릭터로 마이그레이션하지 않는다.
