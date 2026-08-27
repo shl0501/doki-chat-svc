@@ -389,7 +389,7 @@ In `turn_intake.py`:
 - remove the inline block after assessment that calls `runtime.settle()` and `record_settlement()`;
 - make `_enqueued_turn_dto()` project and return the dialogue without calling `resume_settlement()`;
 - remove the settlement call at the end of `retry_pending_assessment()`;
-- remove the pre-routing `pending_no_proposal_settlement` recovery branch from `send_message()` so an eleventh message reaches the existing non-`ACTIVE` guard instead of judging;
+- remove the pre-routing `pending_no_proposal_settlement` recovery branch from `send_message()` so an eleventh message reaches the existing non-`ACTIVE` guard instead of judging (the predicate itself is removed too — see the note after this step);
 - retain assessment persistence and `prev_axes` updates.
 
 The resulting exhaustion return is the ordinary DTO path:
@@ -407,7 +407,11 @@ rec.prev_axes = _axes(snap.state)
 return dto
 ```
 
-Update `RunRecord.pending_no_proposal_settlement` documentation to describe a `RESOLVING` run awaiting api-server-owned finalize, not an automatic failure recovery.
+**Superseded by the whole-branch review (ruling D).** This step originally said to keep `RunRecord.pending_no_proposal_settlement` and merely reword its documentation to describe a `RESOLVING` run awaiting api-server-owned finalize. The final reviewed implementation instead **removes** the predicate outright, together with the `ChapterClose.resume_no_proposal_settlement` collaborator and its `ChapterSettlement` protocol entry, after confirming zero remaining callers.
+
+The reason is resurrection risk rather than dead code. `resume_no_proposal_settlement` settles an exhausted, proposal-less chapter on the spot — exactly what an ordinary-turn path would reach for at budget exhaustion — and a predicate named "pending settlement" reads as a state someone still owes recovery for. Left in place, the pair invites a future change to re-wire budget exhaustion to automatic FAIL, which is the behavior this spec removed. An exhausted run waits in `RESOLVING` for the api-server-owned `/finalize` and for nothing else.
+
+`tests/test_application_collaborators.py::test_no_proposal_settlement_recovery_surface_is_gone` pins the removal against both the classes and the module text.
 
 - [ ] **Step 4: Update persistence recovery tests**
 
