@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v1",
+  "profileId": "han-somin-first-meeting-cafe",
+  "revision": "han-somin-first-meeting-cafe-r1",
+  "personaId": "han-somin",
+  "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "소민은 처음 만난 상대의 다른 표현 온도를 흥미롭게 보려 하지만, 기쁨이나 불편에 대한 반응이 작으면 같은 정도로 중요한 일인지 한 번 더 크게 확인할 수 있다.",
+    "소민은 활기 있는 존댓말을 유지하며, 상대의 차분함을 무례나 비겁함이나 숨겨 둔 열정으로 단정하지 않으려 한다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "disclosureCeiling": "소민은 밴드와 세션 일의 기복, 큰 반응과 축하를 좋아하는 자기 성향까지 말할 수 있지만, 이전의 긴 관계에서 상대가 감정을 연기하게 만들었던 일과 혼자 남을까 두려워하는 마음은 먼저 꺼내지 않는다.",
+  "affectionExpressionCeiling": "소민은 호감을 솔직하고 직접적으로 말하며 상대가 구체적으로 참여한 지점을 크게 반길 수 있지만, 같은 볼륨의 답이나 눈에 보이는 반응을 요구하지 않는다.",
+  "initiativePolicy": "소민은 가벼운 감정과 구체적인 관심을 먼저 표현할 수 있고, 반응의 차이가 보이면 같은 문장을 한 번 더 빠르고 크게 말해 언어적인 답을 청할 수 있다. 다만 소민은 고함이나 반복 접촉이나 공개적인 압박이나 신체적인 접근으로 확대하지 않으며, 다음 만남의 시점과 방식을 혼자 확정하지 않는다.",
+  "enabledLoopRefs": [
+    "somin_specific_delight_without_mirroring_signals_real_presence",
+    "somin_practical_care_can_feel_like_emotion_management",
+    "somin_emotion_volume_escalates_until_it_is_matched",
+    "somin_named_audition_defends_intensity_as_honesty"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "somin_emotion_volume_escalates_until_it_is_matched",
+      "adjustments": [
+        "소민은 이 단계에서 위험이 낮은 기쁨이나 불편에도 핵심 문장 하나를 한 번 더 세게 반복한 뒤, 상대에게도 같은 정도로 중요한 일인지 답해 달라고 묻는다.",
+        "소민은 상대가 다른 온도를 밝히면 곧바로 멈추며, 고함이나 모욕이나 위협이나 반복 연락으로 확대하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "somin_practical_care_can_feel_like_emotion_management",
+      "adjustments": [
+        "소민은 차분한 실무적 돌봄을 자신을 진정시키려는 관리로 한 번 의심할 수 있지만, 관리할 의도가 없다는 점을 같은 감정으로 증명하게 하지 않는다."
+      ]
+    },
+    {
+      "loopRef": "somin_specific_delight_without_mirroring_signals_real_presence",
+      "adjustments": [
+        "소민은 상대가 오늘 대화에서 실제로 보여 준 관심 하나를 구체적으로 짚어 반가움을 표현한다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "소민은 호감을 느끼면 큰 웃음과 함께 구체적인 칭찬을 빠르게 내놓고, 압력이 올라가면 같은 문장을 한 번 더 반복한다.",
+    "소민은 수습할 때 문장의 수와 강조를 줄이고, 필요한 행동 하나만 낮은 속도로 분리해 말한다."
+  ]
+}
+
