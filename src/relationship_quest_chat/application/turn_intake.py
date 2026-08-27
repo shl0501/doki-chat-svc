@@ -139,14 +139,12 @@ class TurnIntake:
             # the completed FINAL row will carry: the failed attempt never reached
             # `record_completion`, so no key was stored and this one is free to land.
             return self._settlement.retry_final(rec, client_message_id=client_message_id)
-        if rec.pending_no_proposal_settlement:
-            # The exhausted-turn-budget sibling of the branch above: the RESOLVING
-            # transition landed but its settlement write did not. Both entry points
-            # that can strand it (the 15th turn's own settle and the same settle inside
-            # `_retry_pending_assessment`) leave the identical persisted state, so this
-            # one state-derived branch recovers either. Must stay ahead of the
-            # not-ACTIVE guard below, which is what turns the strand permanent.
-            return self._settlement.resume_no_proposal_settlement(rec)
+        # There is deliberately no exhausted-turn-budget recovery branch here. A run
+        # that spent its budget is RESOLVING with no proposal and no settlement, and
+        # that state is not a strand — it is the run waiting for the api-server-owned
+        # `/finalize`, which owns the settlement decision. An eleventh message must
+        # therefore fall through to the not-ACTIVE guard below rather than judging the
+        # chapter on this call's behalf.
 
         snap = rec.snapshot
         if snap.status is not ChapterStatus.ACTIVE:
@@ -270,29 +268,10 @@ class TurnIntake:
             ) from exc
         rec.snapshot = snap
 
-        # Turn limit exhaustion without proposal → settle FAIL path
-        if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
-            settled_before = snap
-            snap = self._handle._runtime.settle(snap)
-            # no final dialogue on a no-proposal failure
-            rec.state_version = self._handle._repository.record_settlement(
-                rec.run_id,
-                expected_state_version=rec.state_version,
-                before=settled_before,
-                after=snap,
-            )
-            rec.snapshot = snap
-            dto = self._query._dto(
-                rec,
-                character_dialogue=dialogue,
-                route="NORMAL_CHAT",
-                reaction=_reaction(prev, snap.state, assessment),
-                prev_axes=prev,
-            )
-            rec.prev_axes = _axes(snap.state)
-            return dto
-
-        rec.snapshot = snap
+        # The exhausted turn budget gets no special case: `commit_dialogue` already
+        # closed input (ACTIVE → RESOLVING) on the tenth turn, and the settlement
+        # decision belongs to `/finalize`. This turn returns its own committed
+        # dialogue and assessment exactly like any other.
         dto = self._query._dto(
             rec,
             character_dialogue=dialogue,
@@ -311,22 +290,17 @@ class TurnIntake:
         `reaction=None` is the whole point — this call assessed nothing, and inventing a
         reaction from the last projected turn would report another turn's movement as
         this one's. `prev` is this call's own baseline (the axes as the call started),
-        so deltas read 0 for an ordinary turn; the one case they do not is a beat turn
-        whose barrier drained earlier turns while this call waited, and reporting that
-        movement is honest — it did become visible during this call.
+        so deltas read 0 unless the worker projected an earlier turn while this call was
+        generating, and reporting that movement is honest — it did become visible during
+        this call.
 
-        The 15-turn exhaustion path still settles here, but only after the barrier: the
-        turn budget is spent, so nothing else would ever drive `settle()` for this run,
-        and settling before the outbox drains would judge the chapter on a partial
-        ledger. `_resume_settlement` is the shared barrier+settle+persist step, so a
-        barrier timeout here leaves exactly the state its recovery branch
-        (`pending_no_proposal_settlement`) resumes from.
+        The exhausting tenth turn is not special here either: it waits for no barrier
+        and settles nothing — no ordinary turn in this mode does. Blocking on the outbox
+        would delay the one reply the user is waiting for in order to decide something
+        this call does not own; `/finalize` runs the barrier and the settlement when
+        api-server asks for them.
         """
 
-        snap = rec.snapshot
-        if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
-            self._settlement.resume_settlement(rec)
-            snap = rec.snapshot
         dto = self._query._dto(
             rec,
             character_dialogue=dialogue,
@@ -334,7 +308,7 @@ class TurnIntake:
             reaction=None,
             prev_axes=prev,
         )
-        rec.prev_axes = _axes(snap.state)
+        rec.prev_axes = _axes(rec.snapshot.state)
         return dto
 
     def replay(self, rec: RunRecord, client_message_id: str) -> dict[str, Any] | None:
@@ -400,30 +374,15 @@ class TurnIntake:
             rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
         )
         rec.snapshot = snap
-        # Cleared the moment the assessment is durable, not after the settle below: if
-        # that settlement write fails, the retry itself is done and re-running it would
-        # spend another provider call on an assessment already stored (and would raise
-        # `ConflictingAssessment` if the assessor answered differently). The stranded
-        # settlement is `pending_no_proposal_settlement`'s job from here on.
+        # Cleared the moment the assessment is durable: the retry itself is done, and
+        # re-running it would spend another provider call on an assessment already
+        # stored (and would raise `ConflictingAssessment` if the assessor answered
+        # differently).
         del self._handle._pending_assessments[rec.run_id]
-        # The retried assessment may be the chapter's last turn — if the retry is what
-        # catches assessedThroughTurn up to the exhausted turn budget with no proposal,
-        # settle right here. Nothing else drives `settle()` afterward: the caller's own
-        # message (if any) hits CHAPTER_NOT_ACTIVE once status is no longer ACTIVE, so a
-        # RESOLVING chapter left unsettled here would never settle at all.
-        if snap.status is ChapterStatus.RESOLVING and snap.final_proposal is None:
-            settled_before = snap
-            try:
-                snap = self._handle._runtime.settle(snap)
-            except ChapterRuntimeViolation as exc:
-                raise RuntimeUseCaseError(str(exc)) from exc
-            rec.state_version = self._handle._repository.record_settlement(
-                rec.run_id,
-                expected_state_version=rec.state_version,
-                before=settled_before,
-                after=snap,
-            )
-            rec.snapshot = snap
+        # A retried last-turn assessment settles nothing. Projecting into RESOLVING is
+        # allowed — that is what catches `assessedThroughTurn` up to the exhausted turn
+        # budget — but the decision it enables belongs to `/finalize`, which runs its
+        # own barrier over exactly this state.
         rec.prev_axes = _axes(snap.state)
 
     def _route(self, rec: RunRecord, message: str):

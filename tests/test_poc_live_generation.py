@@ -528,13 +528,12 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
     assert dto["debug"]["pendingAssessmentTurns"] == []
 
 
-def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
+def test_assessment_failure_on_last_turn_is_retried_without_settling() -> None:
     """Regression: turn-limit exhaustion sets the chapter RESOLVING at commit time
-    (before assessment runs). If assessment for that exact last turn fails and only
-    catches up on a later retry, nothing else drives `settle()` afterward — the
-    caller's own next message hits CHAPTER_NOT_ACTIVE once status leaves ACTIVE. The
-    retry itself must settle a no-proposal exhausted chapter, or it is stuck in
-    RESOLVING forever."""
+    (before assessment runs). If assessment for that exact last turn fails, a later
+    message must still retry it — the assessment is what `/finalize` will judge — but
+    the retry itself settles nothing. The caller's own new message is then rejected
+    (input closed at exhaustion), and the run stays RESOLVING until finalize."""
     from tests.content_contracts import chapter_contract
 
     turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
@@ -564,27 +563,27 @@ def test_assessment_failure_on_last_turn_settles_on_retry() -> None:
     assert mid["settlement"] is None
 
     with pytest.raises(PermissionError):
-        # The retry (for turn `turn_limit`'s assessment) settles the chapter as part
-        # of this call; this call's own new message is then rejected since the
-        # chapter is no longer ACTIVE.
+        # The retry (for turn `turn_limit`'s assessment) runs as part of this call;
+        # this call's own new message is then rejected since the chapter is no longer
+        # ACTIVE. Nothing here settles.
         store.send_message(run_id, "아무 메시지.")
 
-    settled = store.get(run_id)
-    assert settled["chapter"]["status"] == "COMPLETED"
-    assert settled["settlement"] is not None
+    retried = store.get(run_id)
+    assert retried["chapter"]["status"] == "RESOLVING"
+    assert retried["settlement"] is None
+    # The pushed-back assessment is durable — finalize decides from it later.
+    assert retried["debug"]["assessedThroughTurn"] == turn_limit
 
 
-def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
+def test_assessment_transport_error_on_last_turn_is_retried_without_settling() -> None:
     """C1: same last-turn regression as
-    `test_assessment_failure_on_last_turn_settles_on_retry`, but the failure on
+    `test_assessment_failure_on_last_turn_is_retried_without_settling`, but the failure on
     the exhausted turn is a provider transport error, not a repair-exhaustion
     validation failure. Turn-limit exhaustion sets the chapter RESOLVING at
     commit time (before assessment runs); if the assessment for that exact last
-    turn fails with `AuthorClientError` and only catches up on a later retry,
-    the retry itself must still settle the no-proposal exhausted chapter — the
-    `settle()` call at the turn-limit HOLD path (reached only after a
-    *successful* assess_turn + submit_assessment) is otherwise never reached
-    and the run would be stuck in RESOLVING forever."""
+    turn fails with `AuthorClientError`, a later retry must still catch the
+    assessment up — that projection is what `/finalize` judges — while settling
+    nothing itself. The run stays RESOLVING and unsettled until finalize."""
     from tests.content_contracts import chapter_contract
 
     turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
@@ -616,14 +615,15 @@ def test_assessment_transport_error_on_last_turn_settles_on_retry() -> None:
     assert mid["settlement"] is None
 
     with pytest.raises(PermissionError):
-        # The retry (for turn `turn_limit`'s assessment) settles the chapter as
-        # part of this call; this call's own new message is then rejected since
-        # the chapter is no longer ACTIVE.
+        # The retry (for turn `turn_limit`'s assessment) runs as part of this
+        # call; this call's own new message is then rejected since the chapter is
+        # no longer ACTIVE. Nothing here settles.
         store.send_message(run_id, "아무 메시지.")
 
-    settled = store.get(run_id)
-    assert settled["chapter"]["status"] == "COMPLETED"
-    assert settled["settlement"] is not None
+    retried = store.get(run_id)
+    assert retried["chapter"]["status"] == "RESOLVING"
+    assert retried["settlement"] is None
+    assert retried["debug"]["assessedThroughTurn"] == turn_limit
 
 
 def test_prior_archives_flow_into_prompt_input() -> None:

@@ -213,9 +213,15 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
             first["runId"], f"일반 대화 {turn}.", user_id="oauth-user"
         )
     assert terminal is not None
-    assert terminal["settlement"]["outcome"] == "FAIL"
-    assert terminal["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]
-    assert terminal["evaluation"]["completionAction"] == "RETRY_CHAPTER"
+    # 턴 소진은 입력만 닫는다 — FAIL 판정은 finalize의 것이다.
+    assert terminal["chapter"]["status"] == "RESOLVING"
+    assert terminal["settlement"] is None
+
+    settled = store.finalize(
+        first["runId"], user_id="oauth-user", client_action_id="fail-finalize"
+    )
+    assert settled["settlement"]["outcome"] == "FAIL"
+    assert settled["evaluation"]["completionAction"] == "RETRY_CHAPTER"
 
     replayed = store.resume_or_create_session(
         "han-seoyun",

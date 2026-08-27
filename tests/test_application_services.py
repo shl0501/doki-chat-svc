@@ -25,6 +25,7 @@ from relationship_quest_chat.application.safety import (
     SafetyPolicy,
 )
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, tts_idempotency_key
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VoiceChannel
 from tests.test_poc_live_generation import (
@@ -197,6 +198,41 @@ def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:
     assert missing is None
     assert pipeline.dialogue_prompt_inputs  # send만 소비. replay는 provider를 안 부름
     assert len(pipeline.dialogue_prompt_inputs) == 1
+
+
+def test_inline_turn_budget_waits_for_finalize() -> None:
+    """10턴을 다 써도 인라인 턴 경로는 정산하지 않는다 — 정산 소유자는 `/finalize`다.
+
+    턴 예산이 끝나면 입력만 닫히고(RESOLVING), 열 번째 캐릭터 대사와 그 턴의 assessment는
+    그대로 살아 있어야 한다. 정산이 여기서 일어나면 api-server가 소유해야 할 결정을
+    일반 턴이 가로채는 것이다.
+    """
+
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"{turn_no}번째 캐릭터 응답") for turn_no in range(1, 11)],
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            )
+            for _ in range(10)
+        ],
+    )
+    services = application_services(pipeline)
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+
+    for turn_no in range(1, 10):
+        services.turns.send_message(run_id, f"사용자 메시지 {turn_no}")
+    dto = services.turns.send_message(run_id, "사용자 메시지 10")
+
+    assert dto["characterDialogue"] == "10번째 캐릭터 응답"
+    assert dto["chapter"]["status"] == "RESOLVING"
+    assert dto["turn"] == {"used": 10, "remaining": 0, "maximum": 10}
+    assert dto["settlement"] is None
+    assert dto["debug"]["assessedThroughTurn"] == 10
+    assert services.ctx.repository.load_run(run_id).snapshot.settlement is None
 
 
 def test_finalize_replays_the_same_client_action_id() -> None:
