@@ -27,7 +27,7 @@ from relationship_quest_chat.domain.relationship.errors import RelationshipRuleV
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
-from tests.content_contracts import start_kwargs
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID, start_kwargs
 from tests.test_chat_worker import FakeClock, TurnKeyedPipeline
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -48,9 +48,9 @@ class _StubRoleClients:
 
 def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     source = FileContentSource(DATA)
-    quest = quest_for_character(source, "han-seoyun")
-    binding = quest.binding_for("FIRST_MEETING_CAFE")
-    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    quest = quest_for_character(source, ACTIVE_CHARACTER_ID)
+    binding = quest.binding_for(ACTIVE_CH1)
+    content = resolve_quest_chapter(source, quest, ACTIVE_CH1)
     bundle = replace(
         content.prompt_bundle,
         assessment=replace(
@@ -62,14 +62,14 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     return factory.make(
         persona_revision=quest.persona_revision,
         profile_revision=binding.profile_revision,
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_id=ACTIVE_CH1,
         assets=content.assets,
         prior_archives=(),
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=bundle,
         prompt_frame=content.prompt_frame,
-        required_predecessors=quest.predecessors("FIRST_MEETING_CAFE"),
+        required_predecessors=quest.predecessors(ACTIVE_CH1),
     )
 
 
@@ -150,7 +150,7 @@ def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> No
         relationship_rules=RelationshipRuleSet.v2(),
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
 
     dto = store.send_message(run["runId"], _USER)
 
@@ -172,7 +172,7 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=5.0,
     )
-    run_id = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")["runId"]
+    run_id = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)["runId"]
     before = store.send_message(run_id, _USER)["relationship"]["axes"]["attraction"]
 
     worker = AssessmentWorker(

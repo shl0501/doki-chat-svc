@@ -28,7 +28,6 @@ from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler
 from relationship_quest_chat.domain.quest.models import parse_quest
 from relationship_quest_chat.domain.relationship.models import (
@@ -38,7 +37,12 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     RelationshipState,
 )
-from tests.content_contracts import chapter_contract
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CHARACTER_ID,
+    chapter_contract,
+    quest_spec,
+)
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -105,8 +109,8 @@ def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatc
 def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     created = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         run_id="run_pinless",
         user_id="user_pinless",
     )
@@ -122,7 +126,9 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
     expected_quest_revision = next(
         item["revision"]
         for item in pointer_manifest["pointers"]
-        if item["kind"] == "quest" and item["key"] == "han-seoyun" and item["state"] == "ACTIVE"
+        if item["kind"] == "quest"
+        and item["key"] == ACTIVE_CHARACTER_ID
+        and item["state"] == "ACTIVE"
     )
     assert loaded.content_revisions.get("quest") == expected_quest_revision
     pinless = replace(loaded, content_revisions={})
@@ -211,7 +217,9 @@ def _wang_night_store_pass_snapshot():
 
 
 def test_progression_accepts_wang_night_store_from_quest_array():
-    quest = quest_for_character(FileContentSource(DATA), "wang-dagyeong")
+    # 아카이브된 왕다경 revision을 exact로 해석한다 — 활성 pointer가 아니라 이 고정
+    # revision의 저작 챕터 의미를 그대로 검증하는 backward-compatibility 테스트다.
+    quest = quest_spec("wang-dagyeong")
     store = ChapterProgressionStore()
     snapshot = _wang_night_store_pass_snapshot()
     store.record(snapshot, "quest-wang", quest=quest)

@@ -32,6 +32,7 @@ from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VideoResult
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CH2, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -46,7 +47,7 @@ from tests.test_poc_store_persistence import (
     _ch1_pass_pipeline,
 )
 
-_CREATE_CH1 = {"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"}
+_CREATE_CH1 = {"characterId": ACTIVE_CHARACTER_ID, "chapterId": ACTIVE_CH1}
 
 
 class _ScriptedText:
@@ -483,7 +484,7 @@ def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     ).json()
     assert settled["settlement"]["outcome"] == "PASS"
 
-    params = {"characterId": "han-seoyun", "chapterId": "FIRST_DATE_MUSICAL"}
+    params = {"characterId": ACTIVE_CHARACTER_ID, "chapterId": ACTIVE_CH2}
     owner = client.get("/v1/carryover-options", params=params, headers=headers).json()
     other = client.get(
         "/v1/carryover-options", params=params, headers={"X-User-Id": "user-b"}

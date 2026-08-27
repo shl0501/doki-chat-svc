@@ -35,13 +35,18 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
+from tests.content_contracts import ArchivedDonorContentSource, quest_spec
 
 REPO = Path(__file__).resolve().parents[1]
+
+# 이 스위트는 아카이브된 한서윤 팩의 저작 런타임 의미를 고정한다 — 공개 활성 pointer가
+# 아니라 그 exact revision으로 해석하는 overlay 위에서 돈다.
+_HAN = "han-seoyun"
+_ARCHIVED_HAN_SOURCE = ArchivedDonorContentSource(_HAN)
 
 
 class _FixedRoleClientFactory:
@@ -133,9 +138,21 @@ def _factory(
     return (
         PipelineFactory(
             _FixedRoleClientFactory(clients),
-            content_source=FileContentSource(REPO / "data"),
+            content_source=_ARCHIVED_HAN_SOURCE,
         ),
         clients,
+    )
+
+
+def _acceptance_store(factory: PipelineFactory, **kwargs) -> RunStore:
+    """이 스위트의 3챕터 스크립트는 한서윤 팩의 저작 대사·평가·터미널 발화에 정확히
+    맞춰져 있다(archived donor behavior). 승격 뒤 그 pointer가 내려갔으므로 활성
+    카탈로그가 아니라 아카이브된 exact revision 위에서 run을 연다 — pointer manifest는
+    건드리지 않는다.
+    """
+
+    return RunStore(
+        pipeline_factory=factory, content_source=_ARCHIVED_HAN_SOURCE, **kwargs
     )
 
 
@@ -214,7 +231,7 @@ _CH1_PASS_MESSAGES = (
 
 
 def _run_ch1_pass(store: RunStore) -> dict:
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
     return store.send_message(run["runId"], _CH1_PROPOSAL)
@@ -290,7 +307,7 @@ def _ch2_pass_assess_payloads() -> list[dict]:
 
 def _run_ch2_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
-        character_id="han-seoyun",
+        character_id=_HAN,
         chapter_id="FIRST_DATE_MUSICAL",
         carryover_from_run_id=carryover_from_run_id,
     )
@@ -354,7 +371,7 @@ def _ch3_pass_assess_payloads() -> list[dict]:
 
 def _run_ch3_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
-        character_id="han-seoyun",
+        character_id=_HAN,
         chapter_id="SOME_DATE_YAJANG",
         carryover_from_run_id=carryover_from_run_id,
     )
@@ -386,7 +403,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
             _final("ACCEPT", "저도 좋아해요. 우리 이제 연인이에요."),
         ],
     )
-    store = RunStore(pipeline_factory=factory)
+    store = _acceptance_store(factory)
 
     # --- Scenario 1: ch1 PASS -----------------------------------------
     ch1_dto = _run_ch1_pass(store)
@@ -403,7 +420,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_rec.pass_archive.resulting_stage.value == "ACQUAINTANCE"
 
     # --- Scenario 2: carryover-options lists the ch1 run as eligible ---
-    ch2_options = store.carryover_options("han-seoyun", "FIRST_DATE_MUSICAL")
+    ch2_options = store.carryover_options(_HAN, "FIRST_DATE_MUSICAL")
     eligible = {option["runId"]: option for option in ch2_options["options"]}
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
@@ -478,18 +495,18 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
         assess_payloads=_ch2_pass_assess_payloads(),
         final_payloads=[_final("ACCEPT", "저도 그래요. 앞으로 더 자주 봐요.")],
     )
-    store = RunStore(pipeline_factory=factory)
+    store = _acceptance_store(factory)
 
     # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    seed_chapter_unlock(store, _HAN, "FIRST_DATE_MUSICAL")
+    run = store.create(character_id=_HAN, chapter_id="FIRST_DATE_MUSICAL")
     for message in _CH2_MESSAGES:
         store.send_message(run["runId"], message)
     final = store.send_message(run["runId"], _CH2_CONFIRM)
     assert final["settlement"]["outcome"] == "PASS"
     ch2_run_id = final["runId"]
 
-    ch3_options = store.carryover_options("han-seoyun", "SOME_DATE_YAJANG")
+    ch3_options = store.carryover_options(_HAN, "SOME_DATE_YAJANG")
     ineligible = {entry["runId"]: entry["reason"] for entry in ch3_options["ineligible"]}
     assert ch2_run_id in ineligible
     reason = ineligible[ch2_run_id]
@@ -519,9 +536,9 @@ def test_ch1_proposal_without_preference_disclosure_fails() -> None:
         assess_payloads=assess_payloads,
         final_payloads=[_final("DECLINE", "죄송하지만 그 제안은 아직 어려울 것 같아요.")],
     )
-    store = RunStore(pipeline_factory=factory)
+    store = _acceptance_store(factory)
 
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
     store.send_message(run["runId"], "안녕하세요, 만나서 반가워요.")
     store.send_message(run["runId"], "오늘 하루 어떠셨어요?")
 
@@ -553,7 +570,7 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
         assess_payloads=_ch1_pass_assess_payloads(),
         final_payloads=[_final("ACCEPT_WITH_CONDITION", "좋아요. 작품이랑 일정은 같이 정해요.")],
     )
-    store = RunStore(pipeline_factory=factory)
+    store = _acceptance_store(factory)
 
     dto = _run_ch1_pass(store)
     assert dto["settlement"]["outcome"] == "PASS"
@@ -564,7 +581,7 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     assert "호명" in dialogue_wire
     source = FileContentSource(REPO / "data")
     content = resolve_quest_chapter(
-        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+        source, quest_spec(_HAN), "FIRST_MEETING_CAFE"
     )
     assert (
         dict(dialogue_request.metadata)["promptVersion"]

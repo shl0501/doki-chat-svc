@@ -23,6 +23,7 @@ from relationship_quest_chat.domain.draft_stream import (
     DraftResetReason,
 )
 from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput, TurnOutputEvent
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -30,8 +31,8 @@ from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFac
 def store() -> RunStore:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         run_id="run_1",
         user_id="user_1",
     )

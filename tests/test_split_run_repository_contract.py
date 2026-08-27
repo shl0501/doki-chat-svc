@@ -38,7 +38,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
     UnknownRun,
 )
-from tests.content_contracts import start_kwargs
+from tests.content_contracts import quest_spec_from, start_kwargs
 from tests.support.proposals import impact
 from tests.test_split_serde import (
     _MUSICAL_LINE,
@@ -104,11 +104,13 @@ class _ReleaseBoundRepository:
             _model_config_pins,
         )
         from relationship_quest_chat.domain.content.resolvers import (
-            quest_for_character,
             resolve_quest_chapter,
         )
 
-        quest = quest_for_character(self.content_source, "han-seoyun")
+        # 이 스위트의 스냅샷과 _CONTENT_PINS는 전부 아카이브된 한서윤 revision을 그대로
+        # 고정한다(archived donor behavior) — 활성 pointer가 아니라 그 exact revision으로
+        # 해석해야 저장/재수화 계약이 같은 콘텐츠를 관통한다.
+        quest = quest_spec_from(self.content_source, "han-seoyun")
         chapter = resolve_quest_chapter(
             self.content_source,
             quest,

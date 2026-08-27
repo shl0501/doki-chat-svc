@@ -18,7 +18,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    list_quests,
     resolve_persona_v5,
     resolve_quest_chapter,
     resolve_relationship_profile,
@@ -28,6 +28,12 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.topic.models import TopicEventKind
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CHARACTER_ID,
+    ARCHIVED_QUEST_REVISIONS,
+    quest_spec,
+)
 
 DATA = Path(__file__).parents[1] / "data"
 
@@ -43,8 +49,8 @@ def test_pipeline_requires_a_prompt_compiler() -> None:
 
     content = resolve_quest_chapter(
         FileContentSource(DATA),
-        quest_for_character(FileContentSource(DATA), "han-seoyun"),
-        "FIRST_MEETING_CAFE",
+        quest_spec(ACTIVE_CHARACTER_ID),
+        ACTIVE_CH1,
     )
     with pytest.raises(ValueError, match="prompt compiler"):
         ChapterModelPipeline(
@@ -59,7 +65,7 @@ def test_pipeline_requires_a_prompt_compiler() -> None:
 def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
     source = FileContentSource(DATA)
     factory = PipelineFactory(_UnusedRoleClients(), content_source=source)
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     binding = quest.binding_for("FIRST_MEETING_CAFE")
     content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="prompt bundle"):
@@ -73,12 +79,18 @@ def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
 
 
 def test_all_active_character_chapters_use_the_shared_turn_limit() -> None:
-    """저작된 모든 챕터가 코드 소유 예산 10턴을 쓴다 — 왕다경의 캐릭터 전용
-    chapterId까지 포함해서, 발행본의 `runtime.turnLimit`이 무엇이든 상관없이."""
+    """저작된 모든 챕터가 코드 소유 예산 10턴을 쓴다 — 캐릭터 전용 chapterId까지
+    포함해서, 발행본의 `runtime.turnLimit`이 무엇이든 상관없이.
+
+    대상은 활성 pointer에서 파생한다(정본 5인 × 3챕터). 아카이브된 donor 3인도 같은
+    예산을 지키는지 함께 본다 — 열린 run이 그 revision을 계속 참조하기 때문이다.
+    """
 
     source = FileContentSource(DATA)
-    for character_id in ("han-seoyun", "wang-dagyeong", "moon-haewon"):
-        quest = quest_for_character(source, character_id)
+    active = [quest for quest in list_quests(source)]
+    archived = [quest_spec(character_id) for character_id in ARCHIVED_QUEST_REVISIONS]
+    assert len(active) == 5
+    for quest in [*active, *archived]:
         for binding in quest.chapters:
             content = resolve_quest_chapter(source, quest, binding.chapter_id)
             assert content.definition.turn_limit == 10
@@ -87,11 +99,9 @@ def test_all_active_character_chapters_use_the_shared_turn_limit() -> None:
 
 def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> None:
     source = FileContentSource(DATA)
-    han = resolve_quest_chapter(
-        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
-    )
+    han = resolve_quest_chapter(source, quest_spec("han-seoyun"), "FIRST_MEETING_CAFE")
     wang = resolve_quest_chapter(
-        source, quest_for_character(source, "wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
+        source, quest_spec("wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
     )
 
     assert han.contract.gate_table.prerequisite_kind is TopicEventKind.PREFERENCE_DISCLOSED
@@ -102,7 +112,7 @@ def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> No
 
 def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> None:
     source = FileContentSource(DATA)
-    quest = quest_for_character(source, "wang-dagyeong")
+    quest = quest_spec("wang-dagyeong")
     content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     compiler = SplitPromptCompiler(
         writer_register=content.prompt_bundle.writer_register,
@@ -138,7 +148,7 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
 
 def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_context() -> None:
     source = FileContentSource(DATA)
-    quest = quest_for_character(source, "wang-dagyeong")
+    quest = quest_spec("wang-dagyeong")
     content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     compiler = SplitPromptCompiler(
         writer_register=content.prompt_bundle.writer_register,
@@ -173,7 +183,7 @@ def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_conte
 def test_v2_routers_receive_activity_and_character_identity_as_data() -> None:
     source = FileContentSource(DATA)
     wang = resolve_quest_chapter(
-        source, quest_for_character(source, "wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
+        source, quest_spec("wang-dagyeong"), "WANG_FIRST_MEETING_NIGHT_STORE"
     )
     invitation = FinalProposalRouter(wang.activity)
     mutual_interest = MutualInterestConfirmRouter(character_display_name="왕다경")

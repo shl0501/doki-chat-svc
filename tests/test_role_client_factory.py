@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
 )
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -43,7 +44,7 @@ def _file_source() -> FileContentSource:
 def _bundle(*, dialogue_schema: str):
     source = _file_source()
     content = resolve_quest_chapter(
-        source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+        source, quest_for_character(source, ACTIVE_CHARACTER_ID), ACTIVE_CH1
     )
     return replace(
         content.prompt_bundle,

@@ -23,7 +23,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import (
@@ -39,7 +38,6 @@ from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.assessment_worker import loop as assessment_loop
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import AuthorClientError
@@ -48,6 +46,13 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConflictingAssessment,
     PersistedRun,
     StaleAssessmentClaim,
+)
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH2,
+    ACTIVE_CHARACTER_ID,
+    chapter_content,
+    quest_spec,
 )
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
@@ -187,7 +192,7 @@ def _worker(
 
 
 def _open_run(store: RunStore) -> str:
-    created = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    created = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
     return created["runId"]
 
 
@@ -851,8 +856,8 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
         },
     )
     by_chapter = {
-        "FIRST_MEETING_CAFE": ch1_pipeline,
-        "FIRST_DATE_MUSICAL": ch2_pipeline,
+        ACTIVE_CH1: ch1_pipeline,
+        ACTIVE_CH2: ch2_pipeline,
     }
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
@@ -872,15 +877,15 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     assert store.send_message(ch1_run_id, _PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     ch2 = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_DATE_MUSICAL",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH2,
         carryover_from_run_id=ch1_run_id,
     )
     store.send_message(ch2["runId"], "오늘 공연 정말 좋았어요.")
     assert worker.run_once() == 1
 
     prior = ch2_pipeline.assess_calls[0].prior_chapter_transcripts
-    assert [archive.chapter_id for archive in prior] == ["FIRST_MEETING_CAFE"]
+    assert [archive.chapter_id for archive in prior] == [ACTIVE_CH1]
     assert prior[0].messages[-1].content == _FINAL_LINE
     assert store.get(ch2["runId"])["debug"]["assessedThroughTurn"] == 1
 
@@ -1072,19 +1077,21 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
 def _persisted_run(
     *,
     run_id: str = "run_pin_test",
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    character_id: str = ACTIVE_CHARACTER_ID,
+    chapter_id: str = ACTIVE_CH1,
     content_revisions: dict[str, str] | None = None,
 ) -> PersistedRun:
     """턴 1이 이미 커밋된 최소 `PersistedRun` — `_pins`가 읽을 pin을 자유롭게 override한다."""
 
-    module = chapter_module(chapter_id)
+    # 계약/자산은 발행된 chapter_definition에서 얻는다. in-code `chapter_module` 레지스트리는
+    # 레거시 3개 chapterId만 알고 있어 승격된 팩에는 쓸 수 없고, 서빙도 이 경로를 쓴다.
+    content = chapter_content(character_id, chapter_id)
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=module.contract_factory(assets=load_chapter_assets(chapter_id)),
-        initial_state=module.initial_state,
-        assets=load_chapter_assets(chapter_id),
+        contract=content.contract,
+        initial_state=content.definition.initial_state,
+        assets=content.assets,
     )
     snapshot = runtime.commit_dialogue(
         snapshot, user_message=_TURNS[0][0], character_dialogue=_TURNS[0][1]
@@ -1152,7 +1159,7 @@ def _repository_with(persisted: PersistedRun) -> _SingleJobRepository:
 def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
     """§14-5 — pointer가 옮겨져도 진행 중 run의 assessment는 pin된 프로필로 만든다.
 
-    `relationship_profile` pin을 **현재 `FIRST_MEETING_CAFE`의 실제 pointer 값과 다른**
+    `relationship_profile` pin을 **현재 ch1의 실제 pointer 값과 다른**
     (그러나 실존하는) revision으로 고정한다 — `quest`/`chapter_asset`은 실제 콘텐츠
     source로 해석돼야 하므로 진짜 값을 쓴다. pin이 같은 값이었다면 `_pins`가 pin을
     무시하고 quest에서 매번 새로 계산해도 값이 우연히 같아 테스트가 통과했을 것이다 —
@@ -1160,12 +1167,17 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
     """
 
     factory = ScriptedPipelineFactory()
+    # 같은 활성 팩 안의 ch2 프로필 — 실존하지만 ch1의 현행 값과는 다르다.
+    quest = quest_spec(ACTIVE_CHARACTER_ID)
+    content = chapter_content(ACTIVE_CHARACTER_ID, ACTIVE_CH1)
+    other_profile_revision = quest.binding_for(ACTIVE_CH2).profile_revision
+    assert other_profile_revision != content.binding.profile_revision
     persisted = _persisted_run(
         content_revisions={
-            "quest": "han-seoyun-quest-v6",
-            "chapter_definition": "first-meeting-cafe-han-musical-v5",
-            "relationship_profile": "han-seoyun-first-date-r1",
-            "chapter_asset": "first-meeting-cafe-context-v2",
+            "quest": quest.quest_revision,
+            "chapter_definition": content.content_revisions["chapter_definition"],
+            "relationship_profile": other_profile_revision,
+            "chapter_asset": content.content_revisions["chapter_asset"],
         }
     )
     worker = AssessmentWorker(
@@ -1177,7 +1189,7 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
 
     worker.run_once()
 
-    assert factory.make_calls[0]["profile_revision"] == "han-seoyun-first-date-r1"
+    assert factory.make_calls[0]["profile_revision"] == other_profile_revision
 
 
 def test_chat_worker_alias_package_is_gone() -> None:

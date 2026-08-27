@@ -15,17 +15,21 @@ from relationship_quest_chat.adapters.http.service import (
     RunRecord,
     RunStore,
 )
-from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.content.resolvers import resolve_quest_chapter
 from tests.support.archives import make_pass_archive
 
-_RESULTING_STAGE = {
-    "FIRST_MEETING_CAFE": Stage.ACQUAINTANCE,
-    "FIRST_DATE_MUSICAL": Stage.FLIRTING,
-    "SOME_DATE_YAJANG": Stage.DATING,
-    "WANG_FIRST_MEETING_NIGHT_STORE": Stage.ACQUAINTANCE,
-    "WANG_FIRST_DATE_PHOTO_BOOTH": Stage.FLIRTING,
-    "WANG_SOME_DATE_POJANG": Stage.DATING,
-}
+
+def _resulting_stage(store: RunStore, quest, chapter_id: str):
+    """선행 챕터를 PASS 완주했을 때의 도달 stage를 저작 정의에서 읽는다.
+
+    챕터별 리터럴 표를 두면 새 활성 캐릭터가 늘 때마다 헬퍼를 다시 저작해야 하고,
+    표와 실제 정의가 어긋나도 아무도 못 잡는다. 정의의 target_stage가 SSOT다.
+
+    해석은 **store 자신의 content source**로 한다 — 파일 로더를 막아 둔 테스트에서도
+    이 헬퍼가 디스크를 새로 열지 않게 하기 위해서다.
+    """
+
+    return resolve_quest_chapter(store._content_source, quest, chapter_id).definition.target_stage
 
 
 def seed_chapter_unlock(
@@ -52,7 +56,7 @@ def seed_chapter_unlock(
     prior_archives = tuple(
         make_pass_archive(
             chapter_id=predecessor_id,
-            resulting_stage=_RESULTING_STAGE[predecessor_id],
+            resulting_stage=_resulting_stage(store, quest, predecessor_id),
             quest_session_id=session_id,
         )
         for predecessor_id in required[:-1]
@@ -70,7 +74,7 @@ def seed_chapter_unlock(
         prior_archives=prior_archives,
         pass_archive=make_pass_archive(
             chapter_id=own_chapter,
-            resulting_stage=_RESULTING_STAGE[own_chapter],
+            resulting_stage=_resulting_stage(store, quest, own_chapter),
             quest_session_id=session_id,
         ),
     )

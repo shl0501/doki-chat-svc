@@ -35,7 +35,10 @@ from relationship_quest_chat.application.pipeline import (
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
-from relationship_quest_chat.domain.content.resolvers import chapter_assets_for_chapter
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from relationship_quest_chat.domain.prompting import split as split_prompting
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import (
@@ -43,6 +46,14 @@ from relationship_quest_chat.ports.content_registry import (
     UnknownContentRevision,
 )
 from tests.chapter_unlock import seed_chapter_unlock
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH2,
+    ACTIVE_CH3,
+    ACTIVE_CHARACTER_ID,
+    ACTIVE_CHARACTER_IDS,
+    quest_spec,
+)
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -50,6 +61,10 @@ from tests.test_poc_live_generation import (
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "data"
+
+# pointer 이동 한 번을 재현하는 픽스처 revision 이름 — 실 revision과 충돌하지 않는다.
+_FIXTURE_PROFILE_REVISION = "fixture-active-first-meeting-r2"
+_FIXTURE_QUEST_REVISION = "fixture-active-quest-v2"
 
 
 class _FixedRoleClientFactory:
@@ -128,7 +143,7 @@ def test_default_content_source_reads_git_data_tree() -> None:
     """
 
     keys = {key for key, _revision in default_content_source().list_pointers("quest")}
-    assert {"han-seoyun", "wang-dagyeong"} <= keys
+    assert set(ACTIVE_CHARACTER_IDS) <= keys
 
 
 def _raw_json(relative_path: str) -> dict[str, Any]:
@@ -140,8 +155,8 @@ def test_create_pins_every_resolved_content_revision() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
 
     persisted = store._repository.load_run(run["runId"])
     # 기대값은 resolver 모듈(quest_for_character/resolve_quest_chapter)을 거치지 않고
@@ -153,13 +168,15 @@ def test_create_pins_every_resolved_content_revision() -> None:
     quest_revision = next(
         item["revision"]
         for item in pointer_manifest["pointers"]
-        if item["kind"] == "quest" and item["key"] == "han-seoyun" and item["state"] == "ACTIVE"
+        if item["kind"] == "quest"
+        and item["key"] == ACTIVE_CHARACTER_ID
+        and item["state"] == "ACTIVE"
     )
     quest_payload = _raw_json(f"quests/{quest_revision}.json")
     binding = next(
         chapter
         for chapter in quest_payload["chapters"]
-        if chapter["chapterId"] == "FIRST_DATE_MUSICAL"
+        if chapter["chapterId"] == ACTIVE_CH2
     )
     chapter_definition = _raw_json(f"chapter_definitions/{binding['chapterRevision']}.json")
     bundle_revision = chapter_definition["splitPromptBundleRevision"]
@@ -198,15 +215,17 @@ def test_create_passes_quest_revisions_to_the_factory() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
-    seed_chapter_unlock(store, "wang-dagyeong", "WANG_SOME_DATE_POJANG")
-    store.create(character_id="wang-dagyeong", chapter_id="WANG_SOME_DATE_POJANG")
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH3)
+    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
 
-    assert factory.make_calls[0]["persona_revision"] == "wang-dagyeong-r2"
-    assert factory.make_calls[0]["profile_revision"] == (
-        "wang-dagyeong-some-date-pojang-r2"
-    )
-    assert factory.make_calls[0]["chapter_id"] == "WANG_SOME_DATE_POJANG"
-    assert factory.make_calls[0]["assets"].chapter_id == "WANG_SOME_DATE_POJANG"
+    # 기대 revision은 활성 quest 원문에서 읽는다 — 리터럴을 박으면 다음 재발급마다
+    # 테스트를 다시 저작해야 하고, store가 실제로 넘긴 값과 무관하게 굳는다.
+    quest = quest_spec(ACTIVE_CHARACTER_ID)
+    binding = quest.binding_for(ACTIVE_CH3)
+    assert factory.make_calls[0]["persona_revision"] == quest.persona_revision
+    assert factory.make_calls[0]["profile_revision"] == binding.profile_revision
+    assert factory.make_calls[0]["chapter_id"] == ACTIVE_CH3
+    assert factory.make_calls[0]["assets"].chapter_id == ACTIVE_CH3
 
 
 def test_unknown_character_is_not_found() -> None:
@@ -214,24 +233,25 @@ def test_unknown_character_is_not_found() -> None:
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
     with pytest.raises(KeyError, match="unknown characterId"):
-        store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")
+        store.create(character_id="not-a-character", chapter_id=ACTIVE_CH1)
 
 
 def test_chapter_outside_the_quest_is_a_bad_request() -> None:
     source = dict_source_from_data()
-    quest, digest = source.raw("quest", "han-seoyun-quest-v6")
+    quest_revision = quest_spec(ACTIVE_CHARACTER_ID).quest_revision
+    quest, digest = source.raw("quest", quest_revision)
     trimmed = {
         **quest,
-        "questRevision": "fixture-han-seoyun-quest-ch1-only",
+        "questRevision": "fixture-active-quest-ch1-only",
         "chapters": quest["chapters"][:1],
     }
     source = source.with_definition(
-        "quest", "fixture-han-seoyun-quest-ch1-only", trimmed, digest
-    ).with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-ch1-only")
+        "quest", "fixture-active-quest-ch1-only", trimmed, digest
+    ).with_pointer("quest", ACTIVE_CHARACTER_ID, "fixture-active-quest-ch1-only")
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
     with pytest.raises(ValueError, match="chapter is not in this character's quest"):
-        store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
 
 
 class _CallRecordingSource:
@@ -348,22 +368,23 @@ def test_factory_sees_a_persona_published_after_construction() -> None:
 
 
 def _quest_v2_source(source: DictContentSource) -> DictContentSource:
-    """한서윤 quest의 ch1 프로필만 픽스처 revision으로 바꾼 v2를 발행하고
+    """활성 대표 quest의 ch1 프로필만 픽스처 revision으로 바꾼 다음 revision을 발행하고
     pointer를 옮긴다 — publish 한 번을 그대로 재현한 단일 변수다."""
 
+    quest_spec_now = quest_spec(ACTIVE_CHARACTER_ID)
+    binding = quest_spec_now.binding_for(ACTIVE_CH1)
     profile, profile_digest = source.raw(
-        "relationship_profile", "han-seoyun-first-meeting-r2"
+        "relationship_profile", binding.profile_revision
     )
-    fixture_profile = {**profile, "revision": "fixture-han-seoyun-first-meeting-r2"}
-    quest, quest_digest = source.raw("quest", "han-seoyun-quest-v6")
+    fixture_profile = {**profile, "revision": _FIXTURE_PROFILE_REVISION}
+    quest, quest_digest = source.raw("quest", quest_spec_now.quest_revision)
     fixture_quest = {
         **quest,
-        "questRevision": "fixture-han-seoyun-quest-v6",
+        "questRevision": _FIXTURE_QUEST_REVISION,
         "chapters": [
             {
-                "chapterId": "FIRST_MEETING_CAFE",
-                "chapterRevision": "first-meeting-cafe-han-musical-v5",
-                "profileRevision": "fixture-han-seoyun-first-meeting-r2",
+                **quest["chapters"][0],
+                "profileRevision": _FIXTURE_PROFILE_REVISION,
             },
             *quest["chapters"][1:],
         ],
@@ -371,14 +392,12 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
     return (
         source.with_definition(
             "relationship_profile",
-            "fixture-han-seoyun-first-meeting-r2",
+            _FIXTURE_PROFILE_REVISION,
             fixture_profile,
             profile_digest,
         )
-        .with_definition(
-            "quest", "fixture-han-seoyun-quest-v6", fixture_quest, quest_digest
-        )
-        .with_pointer("quest", "han-seoyun", "fixture-han-seoyun-quest-v6")
+        .with_definition("quest", _FIXTURE_QUEST_REVISION, fixture_quest, quest_digest)
+        .with_pointer("quest", ACTIVE_CHARACTER_ID, _FIXTURE_QUEST_REVISION)
     )
 
 
@@ -391,17 +410,17 @@ def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
     store.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="revision-r1"
+        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r1"
     )
 
     store._content_source = _quest_v2_source(source)
     store.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="revision-r2"
+        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r2"
     )
 
     assert [call["profile_revision"] for call in factory.make_calls] == [
-        "han-seoyun-first-meeting-r2",
-        "fixture-han-seoyun-first-meeting-r2",
+        quest_spec(ACTIVE_CHARACTER_ID).binding_for(ACTIVE_CH1).profile_revision,
+        _FIXTURE_PROFILE_REVISION,
     ]
 
 
@@ -411,14 +430,16 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
 
     store._content_source = _quest_v2_source(source)
     store._runs.clear()          # 프로세스 재시작과 같은 조건 — 캐시 없이 재수화한다
     store._pipelines.clear()
     store.get(run["runId"])
 
-    assert factory.make_calls[-1]["profile_revision"] == "han-seoyun-first-meeting-r2"
+    assert factory.make_calls[-1]["profile_revision"] == (
+        quest_spec(ACTIVE_CHARACTER_ID).binding_for(ACTIVE_CH1).profile_revision
+    )
 
 
 _DIALOGUE_PAYLOAD = {
@@ -445,8 +466,11 @@ _ASSESSMENT_PAYLOAD = {
 # outcome이 아니라 "정산까지 도달하는 동안 파일이 열리지 않는가"다.
 _FINAL_PAYLOAD = {
     "schemaVersion": "final-chapter-dialogue-v1",
-    "requiredCharacterAct": "DECLINE",
-    "dialogue": "죄송하지만 오늘은 여기까지만 할게요. 마음 써 주신 건 고마워요.",
+    # 활성 ch1은 topic 전제 게이트가 없으므로, 1턴짜리 제안은 전제 미공개(DECLINE)가
+    # 아니라 관계 준비도 미달(DEFER)로 정산된다. 최종 작가는 엔진이 정한 act를 바꿀 수
+    # 없으므로(FINAL_ACT_MISMATCH) 스텁 페이로드도 그 act와 같아야 한다.
+    "requiredCharacterAct": "DEFER",
+    "dialogue": "아직은 조금 더 이야기해 보고 싶어요. 마음 써 주신 건 고마워요.",
 }
 
 
@@ -524,8 +548,8 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     store = RunStore(pipeline_factory=factory, content_source=source)
 
     run = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         meeting_context="ARRANGED_INTRODUCTION",
     )
     store.send_message(run["runId"], "안녕하세요, 오늘 날씨가 좋네요.")
@@ -533,9 +557,9 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     reloaded = store.get(run["runId"])
 
     assert settled["settlement"]["outcome"] == "FAIL"
-    assert settled["settlement"]["requiredCharacterAct"] == "DECLINE"
+    assert settled["settlement"]["requiredCharacterAct"] == "DEFER"
     assert reloaded["chapter"]["status"] == "COMPLETED"
-    assert reloaded["debug"]["contractChapterId"] == "FIRST_MEETING_CAFE"
+    assert reloaded["debug"]["contractChapterId"] == ACTIVE_CH1
 
 
 def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
@@ -546,7 +570,7 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
     독스트링 정정 참고). `assets.relationship_canon`을 실제로 읽는 것은 `first_date_contract`
     (ch2)·`some_date_contract`(ch3)뿐이다.
 
-    이 테스트는 `FIRST_DATE_MUSICAL`로 run을 만들어 그 seam을 실제로 건넌다. beat
+    이 테스트는 활성 대표 캐릭터의 ch2로 run을 만들어 그 seam을 실제로 건넌다. beat
     트리거나 정산은 이 seam과 무관하므로 `create()` 한 번으로 범위를 좁혔다 —
     `RunStore.create()`가 `module.contract_factory(assets=assets)`를 호출하는
     순간 계약 빌더 seam을 통과하고, 결과 계약의 `starting_relationship_canon`이
@@ -554,14 +578,19 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
     """
 
     source = dict_source_from_data()
-    expected_assets, _ = chapter_assets_for_chapter(source, "FIRST_DATE_MUSICAL")
+    # 새 팩의 chapter_asset은 pointer가 아니라 chapter_definition의
+    # `scene.chapterAssetRevision`으로 고정된다 — quest 체인을 그대로 타고 내려가
+    # 서빙이 쓰는 것과 같은 assets를 얻는다.
+    expected_assets = resolve_quest_chapter(
+        source, quest_for_character(source, ACTIVE_CHARACTER_ID), ACTIVE_CH2
+    ).assets
     _forbid_file_content(monkeypatch)
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
-    seed_chapter_unlock(store, "han-seoyun", "FIRST_DATE_MUSICAL")
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
 
-    assert run["chapterId"] == "FIRST_DATE_MUSICAL"
+    assert run["chapterId"] == ACTIVE_CH2
     resolved_contract = store._runs[run["runId"]].snapshot.contract
     assert resolved_contract.starting_relationship_canon == expected_assets.relationship_canon
     assert resolved_contract.starting_relationship_canon != ()

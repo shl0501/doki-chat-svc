@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -160,8 +161,8 @@ def test_production_store_payload_omits_debug() -> None:
     )
 
     payload = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )
 
     assert "debug" not in payload

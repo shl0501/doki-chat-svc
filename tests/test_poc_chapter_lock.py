@@ -12,6 +12,12 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED, RunStore
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH2,
+    ACTIVE_CH3,
+    ACTIVE_CHARACTER_ID,
+)
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -20,22 +26,22 @@ def test_create_rejects_later_chapter_when_predecessors_are_not_cleared() -> Non
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
-        store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
 
 
 def test_create_rejects_chapter_two_without_a_cleared_chapter_one() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
-        store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
 
 
 def test_create_allows_chapter_one_with_no_history() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
-    run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
 
-    assert run["chapterId"] == "FIRST_MEETING_CAFE"
+    assert run["chapterId"] == ACTIVE_CH1
     assert run["chapter"]["status"] == "ACTIVE"
 
 
@@ -43,11 +49,11 @@ def test_create_joins_canonical_playthrough_once_unlocked() -> None:
     store = _store_for_ch1_pass()
     ch1 = _pass_ch1_run(store)
 
-    ch2 = store.create(character_id="han-seoyun", chapter_id="FIRST_DATE_MUSICAL")
+    ch2 = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
 
     rec = store._runs[ch2["runId"]]
     assert [archive.chapter_id for archive in rec.prior_archives] == [
-        "FIRST_MEETING_CAFE"
+        ACTIVE_CH1
     ]
     assert rec.quest_session_id == store._runs[ch1["runId"]].quest_session_id
     assert rec.carryover_from_run_id is None
@@ -60,7 +66,7 @@ def test_http_create_rejects_locked_chapter(monkeypatch) -> None:
 
     response = client.post(
         "/v1/runs",
-        json={"characterId": "han-seoyun", "chapterId": "SOME_DATE_YAJANG"},
+        json={"characterId": ACTIVE_CHARACTER_ID, "chapterId": ACTIVE_CH3},
     )
 
     assert response.status_code == 400

@@ -86,7 +86,13 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
             if item["kind"] == "quest" and item["state"] == "ACTIVE"
         )
     )
-    assert [key for key, _ in expected] == ["han-seoyun", "moon-haewon", "wang-dagyeong"]
+    assert [key for key, _ in expected] == [
+        "han-somin",
+        "lee-haeun",
+        "lee-seoyeon",
+        "park-sera",
+        "seo-jian",
+    ]
     assert source.list_pointers("quest") == expected
 
 

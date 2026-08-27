@@ -9,6 +9,12 @@ from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH2,
+    ACTIVE_CHARACTER_ID,
+    ArchivedDonorContentSource,
+)
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -24,22 +30,40 @@ from tests.test_poc_store_persistence import (
     _ch1_pass_pipeline,
 )
 
+# 승격 뒤 활성 pointer에서 내려간 donor — 그 팩이 저작한 게이트 의미를 고정하는
+# 테스트만 이 id를 쓴다.
+_ARCHIVED_HAN = "han-seoyun"
 
-def _ch1_failed_attempt(pipeline: ScriptedPipeline, messages: tuple[str, ...]) -> dict:
+
+def _ch1_failed_attempt(
+    pipeline: ScriptedPipeline,
+    messages: tuple[str, ...],
+    *,
+    character_id: str = ACTIVE_CHARACTER_ID,
+    chapter_id: str = ACTIVE_CH1,
+    content_source=None,
+) -> dict:
     """Run ch1 to a terminal proposal under `pipeline` and return the journey card."""
 
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=InMemoryChapterRunRepository(),
+        **({} if content_source is None else {"content_source": content_source}),
     )
     created = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="oauth-user"
+        character_id=character_id, chapter_id=chapter_id, user_id="oauth-user"
     )
     for message in messages:
         store.send_message(created["runId"], message, user_id="oauth-user")
     terminal = store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
-    journey = store.character_journey("han-seoyun", user_id="oauth-user")
-    return {"terminal": terminal, "journey": journey, "store": store}
+    journey = store.character_journey(character_id, user_id="oauth-user")
+    return {
+        "terminal": terminal,
+        "journey": journey,
+        "store": store,
+        "characterId": character_id,
+        "chapterId": chapter_id,
+    }
 
 
 def test_readiness_failure_defers_and_stays_retryable() -> None:
@@ -75,8 +99,8 @@ def test_readiness_failure_defers_and_stays_retryable() -> None:
     assert chapter_card["latestOutcome"] == "FAIL"
 
     retried = result["store"].resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="retry-after-defer",
     )
@@ -85,7 +109,13 @@ def test_readiness_failure_defers_and_stays_retryable() -> None:
 
 def test_prerequisite_failure_declines_and_stays_retryable() -> None:
     """A proposal with no musical disclosure fails the prerequisite gate: the
-    character declines, and the chapter is still retryable."""
+    character declines, and the chapter is still retryable.
+
+    `FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED`는 한서윤 ch1이 저작한 topic 전제 게이트다
+    (archived donor behavior). 승격된 5인 ch1은 `prerequisiteKind`가 없으므로 이
+    실패 코드 자체가 존재하지 않는다 — 따라서 이 테스트는 활성 카탈로그가 아니라
+    아카이브된 한서윤 revision 위에서 그 저작 의미를 그대로 고정한다.
+    """
 
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("오늘 날씨가 좋네요.")],
@@ -97,7 +127,13 @@ def test_prerequisite_failure_declines_and_stays_retryable() -> None:
         user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
         final_script=[StubDialogue("미안해요, 아직은 어려울 것 같아요.")],
     )
-    result = _ch1_failed_attempt(pipeline, ("이 동네 자주 오세요?",))
+    result = _ch1_failed_attempt(
+        pipeline,
+        ("이 동네 자주 오세요?",),
+        character_id=_ARCHIVED_HAN,
+        chapter_id="FIRST_MEETING_CAFE",
+        content_source=ArchivedDonorContentSource(_ARCHIVED_HAN),
+    )
     run_dto = result["terminal"]
     chapter_card = result["journey"]["chapters"][0]
 
@@ -112,8 +148,8 @@ def test_prerequisite_failure_declines_and_stays_retryable() -> None:
     assert chapter_card["latestOutcome"] == "FAIL"
 
     retried = result["store"].resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        result["characterId"],
+        result["chapterId"],
         user_id="oauth-user",
         idempotency_key="retry-after-decline",
     )
@@ -128,7 +164,7 @@ def _store() -> RunStore:
 
 
 def test_new_journey_has_first_chapter_available_and_free_chat_locked() -> None:
-    journey = _store().character_journey("han-seoyun", user_id="oauth-user")
+    journey = _store().character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
 
     assert journey["playthroughId"] is None
     assert journey["journeyStatus"] == "NOT_STARTED"
@@ -147,18 +183,18 @@ def test_session_command_resumes_existing_open_run() -> None:
     store = _store()
 
     first = store.resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="card-click-1",
     )
     resumed = store.resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="card-click-2",
     )
-    journey = store.character_journey("han-seoyun", user_id="oauth-user")
+    journey = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
 
     assert resumed["runId"] == first["runId"]
     assert journey["journeyStatus"] == "IN_PROGRESS"
@@ -171,8 +207,8 @@ def test_session_command_rejects_locked_chapter() -> None:
 
     with pytest.raises(PermissionError, match="chapter is locked"):
         store.resume_or_create_session(
-            "han-seoyun",
-            "FIRST_DATE_MUSICAL",
+            ACTIVE_CHARACTER_ID,
+            ACTIVE_CH2,
             user_id="oauth-user",
             idempotency_key="locked-card-click",
         )
@@ -181,8 +217,8 @@ def test_session_command_rejects_locked_chapter() -> None:
 def test_session_command_requires_nonempty_idempotency_key() -> None:
     with pytest.raises(ValueError, match="Idempotency-Key"):
         _store().resume_or_create_session(
-            "han-seoyun",
-            "FIRST_MEETING_CAFE",
+            ACTIVE_CHARACTER_ID,
+            ACTIVE_CH1,
             user_id="oauth-user",
             idempotency_key="   ",
         )
@@ -191,7 +227,7 @@ def test_session_command_requires_nonempty_idempotency_key() -> None:
 def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     from tests.content_contracts import chapter_contract
 
-    turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
+    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(
             ScriptedPipeline(
@@ -202,8 +238,8 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
         repository=InMemoryChapterRunRepository(),
     )
     first = store.resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="first-attempt",
     )
@@ -224,17 +260,17 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     assert settled["evaluation"]["completionAction"] == "RETRY_CHAPTER"
 
     replayed = store.resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="first-attempt",
     )
     assert replayed["runId"] == first["runId"]
 
-    before_retry = store.character_journey("han-seoyun", user_id="oauth-user")
+    before_retry = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
     retried = store.resume_or_create_session(
-        "han-seoyun",
-        "FIRST_MEETING_CAFE",
+        ACTIVE_CHARACTER_ID,
+        ACTIVE_CH1,
         user_id="oauth-user",
         idempotency_key="retry-after-fail",
     )
@@ -251,13 +287,13 @@ def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
         repository=InMemoryChapterRunRepository(),
     )
     created = store.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE", user_id="oauth-user"
+        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="oauth-user"
     )
     for message in _CH1_PASS_MESSAGES:
         store.send_message(created["runId"], message, user_id="oauth-user")
     store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
 
-    journey = store.character_journey("han-seoyun", user_id="oauth-user")
+    journey = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
 
     assert journey["chapters"][0]["status"] == "PASSED"
     assert journey["chapters"][0]["latestOutcome"] == "PASS"
@@ -265,7 +301,11 @@ def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
 
 
 def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
+    # 3챕터 완주 스크립트를 인수 스위트에서 그대로 빌려오므로, 그 스위트와 같은
+    # 아카이브 한서윤 overlay 위에서 돌려야 한다(archived donor behavior).
     from tests.test_poc_live_play_acceptance import (
+        _HAN,
+        _acceptance_store,
         _ch1_pass_assess_payloads,
         _ch1_pass_dialogue_payloads,
         _ch2_pass_assess_payloads,
@@ -297,16 +337,16 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
         ],
     )
     repository = InMemoryChapterRunRepository()
-    store = RunStore(pipeline_factory=factory, repository=repository)
+    store = _acceptance_store(factory, repository=repository)
     ch1 = _run_ch1_pass(store)
     ch2, ch2_run_id = _run_ch2_pass(store, carryover_from_run_id=ch1["runId"])
     ch3, _ = _run_ch3_pass(store, carryover_from_run_id=ch2_run_id)
     assert ch2["settlement"]["outcome"] == "PASS"
     assert ch3["settlement"]["outcome"] == "PASS"
 
-    journey = store.character_journey("han-seoyun")
+    journey = store.character_journey(_HAN)
     completed = repository.find_latest_completed_playthrough(
-        user_id="local-dev-user", character_id="han-seoyun"
+        user_id="local-dev-user", character_id=_HAN
     )
 
     assert journey["journeyStatus"] == "COMPLETED"
@@ -322,8 +362,8 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
 
     # A later active journey owns card state, while the earned capability remains
     # derived from completed history.
-    new_run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    active_journey = store.character_journey("han-seoyun")
+    new_run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
+    active_journey = store.character_journey(_HAN)
     assert active_journey["journeyStatus"] == "IN_PROGRESS"
     assert active_journey["chapters"][0]["activeRunId"] == new_run["runId"]
     assert active_journey["capabilities"]["freeChat"]["unlocked"] is True

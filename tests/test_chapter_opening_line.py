@@ -1,5 +1,6 @@
 from relationship_quest_chat.adapters.http.service import RunStore, opening_line_for
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 OPENING = {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
@@ -8,6 +9,7 @@ OPENING = {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
 def test_opening_line_without_a_module_uses_the_shared_greeting() -> None:
     assert opening_line_for("WANG_FIRST_MEETING_NIGHT_STORE") == CHAPTER_OPENING_LINE
     assert opening_line_for("FIRST_MEETING_CAFE") == CHAPTER_OPENING_LINE
+    assert opening_line_for(ACTIVE_CH1) == CHAPTER_OPENING_LINE
 
 
 def _store() -> RunStore:
@@ -18,8 +20,8 @@ def _store() -> RunStore:
 def test_new_session_starts_with_pinned_character_opening() -> None:
     store = _store()
     created = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         run_id="run_open",
         user_id="user_1",
     )
@@ -36,8 +38,8 @@ def test_new_session_starts_with_pinned_character_opening() -> None:
 def test_resumed_session_does_not_duplicate_the_opening() -> None:
     store = _store()
     store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         run_id="run_open",
         user_id="user_1",
     )
@@ -50,8 +52,8 @@ def test_committed_turn_follows_the_opening() -> None:
     """Catch an opening that is dropped when dialogue_turns become non-empty."""
     store = _store()
     store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         run_id="run_open",
         user_id="user_1",
     )

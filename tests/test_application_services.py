@@ -31,6 +31,11 @@ from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CHARACTER_ID,
+    ACTIVE_CHARACTER_IDS,
+)
 from tests.test_poc_live_generation import (
     _CH1_PASS_ASSESS_SCRIPT,
     _CH1_PASS_DIALOGUE_SCRIPT,
@@ -109,7 +114,7 @@ class _FinalOutputSafety:
 def test_turn_intake_blocks_prohibited_input_before_enqueue() -> None:
     services = application_services(safety_policy=_BlockingSafety())
     run_id = services.journey.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
     )["runId"]
 
     with pytest.raises(SafetyPolicyBlocked) as caught:
@@ -126,7 +131,7 @@ def test_turn_intake_blocks_prohibited_input_before_enqueue() -> None:
 def test_turn_intake_fails_closed_when_input_safety_evaluation_raises() -> None:
     services = application_services(safety_policy=_RaisingSafety())
     run_id = services.journey.create(
-        character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
+        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
     )["runId"]
 
     with pytest.raises(SafetyEvaluationFailed) as caught:
@@ -149,18 +154,18 @@ def test_safety_policy_blocked_rejects_unbounded_public_reason_codes(reason_code
 def test_catalog_lists_published_packs_without_poc_run_store() -> None:
     services = application_services()
     ids = [row["characterId"] for row in services.catalog.list_characters()]
-    assert ids == ["han-seoyun", "wang-dagyeong", "moon-haewon"]
+    assert ids == list(ACTIVE_CHARACTER_IDS)
 
 
 def test_journey_create_returns_chapter_dto() -> None:
     services = application_services()
     created = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         meeting_context="ARRANGED_INTRODUCTION",
     )
-    assert created["characterId"] == "han-seoyun"
-    assert created["chapterId"] == "FIRST_MEETING_CAFE"
+    assert created["characterId"] == ACTIVE_CHARACTER_ID
+    assert created["chapterId"] == ACTIVE_CH1
     assert created["runId"]
 
 
@@ -169,7 +174,7 @@ def test_journey_unknown_character_is_character_not_found() -> None:
     try:
         services.journey.create(
             character_id="no-such-character",
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_id=ACTIVE_CH1,
         )
     except CharacterNotFound as exc:
         assert "no-such-character" in str(exc)
@@ -184,8 +189,8 @@ def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:
     )
     services = application_services(pipeline)
     created = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )
     run_id = created["runId"]
     sent = services.turns.send_message(
@@ -226,8 +231,8 @@ def test_inline_turn_budget_waits_for_finalize() -> None:
     )
     services = application_services(pipeline)
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     for turn_no in range(1, 10):
@@ -254,8 +259,8 @@ def test_finalize_settles_without_terminal_generation_or_tts() -> None:
     policy = _FinalOutputSafety("must-not-be-evaluated")
     services = application_services(pipeline, tts=tts, safety_policy=policy)
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     first = services.close.finalize(
@@ -305,8 +310,8 @@ def test_finalize_logs_the_settlement_decision_once_and_nothing_generated(
 
     services = application_services(ScriptedPipeline())
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     with caplog.at_level(logging.INFO, logger=_CLOSE_LOGGER):
@@ -334,8 +339,8 @@ def test_finalize_replay_does_not_log_a_second_settlement(
 
     services = application_services(ScriptedPipeline())
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     with caplog.at_level(logging.INFO, logger=_CLOSE_LOGGER):
@@ -368,8 +373,8 @@ def test_finalize_rejects_an_abandoned_run_as_chapter_not_active() -> None:
 
     services = application_services(ScriptedPipeline())
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     # 저장된 상태를 직접 ABANDONED로 바꾼다 — `require`가 매 요청 저장소에서 다시
     # 읽으므로 프로세스 로컬 레코드만 고쳐서는 재현되지 않는다.
@@ -395,8 +400,8 @@ def test_finalize_replay_of_a_legacy_terminal_completion_returns_its_stored_dial
     )
     services = application_services(pipeline)
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
@@ -425,8 +430,8 @@ def _legacy_pending_final_run(services) -> str:
     """
 
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
@@ -510,8 +515,8 @@ def test_finalize_reports_a_completed_run_without_a_settlement_as_a_runtime_erro
 
     services = application_services(ScriptedPipeline())
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     _force_status(services, run_id, ChapterStatus.COMPLETED)
 
@@ -534,8 +539,8 @@ def test_finalize_reports_a_half_applied_terminal_pair_as_a_runtime_error() -> N
     )
     services = application_services(pipeline)
     run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     services.turns.send_message(run_id, "안녕하세요, 만나서 반가워요.")
     with pytest.raises(GenerationFailure):
@@ -635,8 +640,8 @@ def test_concurrent_finalize_converges_when_the_winner_completed_the_run() -> No
 
     loser, winner, racing = _racing_services(at="record_settlement")
     run_id = winner.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     racing.arm(lambda: winner.close.finalize(run_id, client_action_id="winner"))
 
@@ -662,8 +667,8 @@ def test_concurrent_finalize_completes_a_run_the_winner_settled_but_left_resolvi
     # 정산 쓰기까지만 하고 완료 직전에 멈추는 "이긴 쪽"을 만든다.
     loser, winner, racing = _racing_services(at="record_settlement")
     run_id = winner.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     def settle_only() -> None:
@@ -702,8 +707,8 @@ def test_concurrent_finalize_still_reports_an_unrelated_mutation_as_a_conflict()
 
     loser, winner, racing = _racing_services(at="record_settlement")
     run_id = winner.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
 
     def unrelated_abandon() -> None:
@@ -737,8 +742,8 @@ def test_begin_finalization_cas_rejects_a_turn_committed_after_the_job_guard() -
 
     loser, winner, racing = _racing_services(at="begin_final", turns=2)
     run_id = winner.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
     )["runId"]
     winner.turns.send_message(run_id, "첫 번째 메시지")
 

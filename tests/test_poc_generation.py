@@ -36,14 +36,13 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
-from tests.content_contracts import split_compiler
+from tests.content_contracts import quest_spec, split_compiler
 from tests.support.archives import make_pass_archive
 
 REPO = Path(__file__).resolve().parents[1]
@@ -141,7 +140,7 @@ def _make(factory, quest, chapter_id, **kwargs):
 
 def test_factory_builds_pipeline_for_each_chapter():
     factory = _factory()
-    quest = quest_for_character(FileContentSource(REPO / "data"), "han-seoyun")
+    quest = quest_spec("han-seoyun")
     for binding in quest.chapters:
         pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
         assert isinstance(pipeline, ChapterModelPipeline)
@@ -167,7 +166,7 @@ def test_wang_runtime_assets_are_exact_authoring_bytes(
 def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
     source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_for_character(source, "wang-dagyeong")
+    quest = quest_spec("wang-dagyeong")
 
     assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r2"
     for binding in quest.chapters:
@@ -197,7 +196,7 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
 def test_wang_prompt_contains_only_the_selected_character_wire():
     source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_for_character(source, "wang-dagyeong")
+    quest = quest_spec("wang-dagyeong")
     content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
     pipeline = factory.make(
         persona_revision=quest.persona_revision,
@@ -248,9 +247,8 @@ def test_factory_rejects_unknown_persona_revision():
 
 
 def test_memoryless_pipeline_forbids_archives():
-    source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     binding = quest.binding_for("FIRST_DATE_MUSICAL")
     pipeline = _make(factory, quest, "FIRST_DATE_MUSICAL", prior_archives=())
     assert pipeline.r5_context is not None
@@ -271,9 +269,8 @@ def test_memoryless_pipeline_forbids_archives():
 
 
 def test_carryover_pipeline_accepts_matching_chain():
-    source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
 
     ch2_pipeline = _make(
         factory,
@@ -306,9 +303,8 @@ def test_carryover_pipeline_accepts_matching_chain():
 
 
 def test_carryover_pipeline_rejects_wrong_chain():
-    source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     with pytest.raises(ValueError):
         _make(
             factory,
@@ -359,7 +355,7 @@ def test_pipeline_factory_wires_user_final_client_and_model_config() -> None:
         _FixedRoleClientFactory(clients), content_source=FileContentSource(REPO / "data")
     )
     source = FileContentSource(REPO / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
     pipeline = factory.make(
         persona_revision=quest.persona_revision,

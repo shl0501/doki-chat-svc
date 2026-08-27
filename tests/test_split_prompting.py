@@ -17,7 +17,7 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
-from tests.content_contracts import chapter_content, split_compiler
+from tests.content_contracts import chapter_content, quest_spec, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -139,12 +139,11 @@ def test_compile_dialogue_rejects_a_missing_relationship_profile() -> None:
     던진다). 서빙 자체 테스트로도 고정한다."""
     from relationship_quest_chat.adapters.content.file_source import FileContentSource
     from relationship_quest_chat.domain.content.resolvers import (
-        quest_for_character,
         resolve_persona_v5,
     )
 
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="requires a relationship profile"):
@@ -179,13 +178,12 @@ def test_compiler_requires_a_frame_matching_the_bundle() -> None:
 def test_compiled_prompt_carries_the_frame_pin() -> None:
     from relationship_quest_chat.adapters.content.file_source import FileContentSource
     from relationship_quest_chat.domain.content.resolvers import (
-        quest_for_character,
         resolve_persona_v5,
         resolve_relationship_profile,
     )
 
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = quest_spec("han-seoyun")
     content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
     compiler = split_compiler("han-seoyun", "FIRST_MEETING_CAFE")
     compiled = compiler.compile_assessment(

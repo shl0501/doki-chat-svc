@@ -18,7 +18,15 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import chapter_content, chapter_contract
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH3,
+    ACTIVE_CHARACTER_ID,
+    OTHER_ACTIVE_CHARACTER_ID,
+    chapter_content,
+    chapter_contract,
+    quest_spec,
+)
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -26,6 +34,9 @@ from tests.test_poc_live_generation import (
     StubDialogue,
     simple_assessment,
 )
+
+# 두 번째 활성 캐릭터의 ch1 — persona 격리를 활성 카탈로그 안에서 본다.
+_OTHER_ACTIVE_CH1 = "LEE_HAEUN_REUNION_CAFE"
 
 
 def _settled_run() -> dict:
@@ -36,8 +47,8 @@ def _settled_run() -> dict:
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id=ACTIVE_CHARACTER_ID,
+        chapter_id=ACTIVE_CH1,
         meeting_context="ARRANGED_INTRODUCTION",
     )
     store.send_message(run["runId"], "뮤지컬 좋아하세요? 어떤 작품 보셨어요?")
@@ -55,7 +66,11 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
 def test_chapter_ids_match_the_live_contracts() -> None:
     """DTO title/goalSummary come from the pinned chapter definition, so a
     contract rename that misses a published definition must fail here instead
-    of silently describing a chapter that no longer exists."""
+    of silently describing a chapter that no longer exists.
+
+    `first_date_contract`/`some_date_contract`는 레거시 in-code 빌더라 아카이브된
+    한서윤 챕터만 안다 — 그 exact revision으로 대조한다(archived donor behavior).
+    """
     for contract in (
         first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
         some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
@@ -71,10 +86,10 @@ def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     the pinned chapter definition display — a single catalog source."""
     pipeline = ScriptedPipeline()
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    seed_chapter_unlock(store, "han-seoyun", "SOME_DATE_YAJANG")
-    run = store.create(character_id="han-seoyun", chapter_id="SOME_DATE_YAJANG")
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH3)
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
 
-    display = chapter_content("han-seoyun", "SOME_DATE_YAJANG").definition.display
+    display = chapter_content(ACTIVE_CHARACTER_ID, ACTIVE_CH3).definition.display
     assert run["chapter"]["title"] == display.title
     assert run["chapter"]["goalSummary"] == display.goal_summary
     assert "POC 미배선" not in run["chapter"]["goalSummary"]
@@ -89,9 +104,9 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    chapter_id = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")).chapter_id
-    seed_chapter_unlock(store, "han-seoyun", chapter_id)
-    run = store.create(character_id="han-seoyun", chapter_id=chapter_id)
+    chapter_id = ACTIVE_CH3
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, chapter_id)
+    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=chapter_id)
 
     dto = store.send_message(run["runId"], "오늘 여기 분위기 좋네요.")
 
@@ -112,32 +127,38 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     )
     factory = ScriptedPipelineFactory(
         pipeline,
-        persona="HAN_PERSONA",
-        personas_by_revision={"wang-dagyeong-r2": "WANG_PERSONA"},
+        persona="FIRST_PERSONA",
+        personas_by_revision={
+            quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision: "SECOND_PERSONA"
+        },
     )
     store = RunStore(pipeline_factory=factory)
-    han = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    wang = store.create(
-        character_id="wang-dagyeong", chapter_id="WANG_FIRST_MEETING_NIGHT_STORE"
+    first = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    second = store.create(
+        character_id=OTHER_ACTIVE_CHARACTER_ID, chapter_id=_OTHER_ACTIVE_CH1
     )
 
-    store.send_message(han["runId"], "한서윤에게 보내는 말")
-    store.send_message(wang["runId"], "왕다경에게 보내는 말")
+    store.send_message(first["runId"], "첫 번째 캐릭터에게 보내는 말")
+    store.send_message(second["runId"], "두 번째 캐릭터에게 보내는 말")
 
-    assert pipeline.dialogue_personas == ["HAN_PERSONA", "WANG_PERSONA"]
-    assert pipeline.assess_personas == ["HAN_PERSONA", "WANG_PERSONA"]
-    assert store._runs[han["runId"]].persona == "HAN_PERSONA"
-    assert store._runs[wang["runId"]].persona == "WANG_PERSONA"
+    assert pipeline.dialogue_personas == ["FIRST_PERSONA", "SECOND_PERSONA"]
+    assert pipeline.assess_personas == ["FIRST_PERSONA", "SECOND_PERSONA"]
+    assert store._runs[first["runId"]].persona == "FIRST_PERSONA"
+    assert store._runs[second["runId"]].persona == "SECOND_PERSONA"
     assert [call["chapter_id"] for call in factory.make_calls] == [
-        "FIRST_MEETING_CAFE",
-        "WANG_FIRST_MEETING_NIGHT_STORE",
+        ACTIVE_CH1,
+        _OTHER_ACTIVE_CH1,
     ]
-    assert factory.make_calls[0]["persona_revision"] == "han-seoyun-musical-r6"
-    assert factory.make_calls[1]["persona_revision"] == "wang-dagyeong-r2"
+    assert factory.make_calls[0]["persona_revision"] == (
+        quest_spec(ACTIVE_CHARACTER_ID).persona_revision
+    )
+    assert factory.make_calls[1]["persona_revision"] == (
+        quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision
+    )
 
 
 def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(KeyError, match="unknown characterId"):
-        store.create(character_id="not-a-character", chapter_id="FIRST_MEETING_CAFE")
+        store.create(character_id="not-a-character", chapter_id=ACTIVE_CH1)
