@@ -12,6 +12,12 @@ CH2_V2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2
 CH3_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.1.0"
 CH3_V2_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
 
+# 이 테스트가 읽는 draft 데이터셋은 raw JSON 발행본이며, 10턴 서빙 계약
+# (`CHAPTER_TURN_LIMIT`)보다 먼저 15턴 예산으로 저작됐다. 따라서 여기 기대값은
+# 서빙 예산이 아니라 데이터가 pin된 당시 예산이다 — 서빙 상수를 따라 움직이면
+# 안 된다. eval 패키지를 서빙 테스트로 import하지 않기 위해 로컬 상수로 둔다.
+PINNED_DRAFT_DATASET_TURN_LIMIT = 15
+
 # Both draft chapters share ch2's contract-level terminal blocker vocabulary; the
 # ch3 value set is asserted here as raw data because ch3 has no contract yet.
 KNOWN_TERMINAL_BLOCKERS = frozenset(
@@ -197,13 +203,13 @@ def test_turns_are_contiguous_and_match_terminal(dataset) -> None:
     for record in dataset["scenarios"]:
         turns = record["turns"]
         assert [turn["turnNo"] for turn in turns] == list(range(1, len(turns) + 1))
-        assert len(turns) <= 15
+        assert len(turns) <= PINNED_DRAFT_DATASET_TURN_LIMIT
         assert all(turn["userMessage"].strip() for turn in turns)
         assert all(turn["intent"].strip() for turn in turns)
         expectation = record["expectation"]
         if expectation["expectedFinalRoute"] == "NONE":
-            assert expectation["terminalTurn"] == 15
-            assert len(turns) == 15
+            assert expectation["terminalTurn"] == PINNED_DRAFT_DATASET_TURN_LIMIT
+            assert len(turns) == PINNED_DRAFT_DATASET_TURN_LIMIT
         else:
             assert expectation["expectedFinalRoute"] == dataset["route"]
             assert len(turns) == expectation["terminalTurn"]
