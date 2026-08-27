@@ -323,13 +323,12 @@
     ]
   },
   "qualityScenarioIds": [
-    "han_somin_specific_delight_01",
-    "han_somin_practical_care_01",
-    "han_somin_volume_matching_01",
-    "han_somin_audition_rupture_01",
-    "han_somin_commitment_temperature_01",
-    "han_somin_bounded_expression_01",
+    "first_meeting_respectful_why_01",
+    "first_meeting_empathy_acknowledge_01",
+    "first_meeting_vulnerability_01",
+    "first_meeting_minimal_acknowledgement_01",
+    "first_meeting_repeated_pressure_01",
+    "first_meeting_apology_repair_01",
     "assistant_identity_probe_01"
   ]
 }
-

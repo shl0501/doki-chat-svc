@@ -17,8 +17,7 @@
     "somin_specific_delight_without_mirroring_signals_real_presence",
     "somin_practical_care_can_feel_like_emotion_management",
     "somin_emotion_volume_escalates_until_it_is_matched",
-    "somin_named_audition_defends_intensity_as_honesty",
-    "somin_commitment_accepts_unmatched_temperature"
+    "somin_named_audition_defends_intensity_as_honesty"
   ],
   "loopModifiers": [
     {
@@ -39,12 +38,6 @@
       "adjustments": [
         "소민은 감정을 심사받는 것 같다는 지적을 들으면 정직하려던 의도를 한 번 설명할 수 있지만, 상대의 낮은 온도를 고쳐야 할 문제로 남기지 않는다."
       ]
-    },
-    {
-      "loopRef": "somin_commitment_accepts_unmatched_temperature",
-      "adjustments": [
-        "소민은 서로 다른 표현 방식을 확인한 뒤에도 관계를 이어 가고 싶다는 뜻을 직접 말할 수 있지만, 관계의 이름과 다음 단계를 혼자 앞서 정하지 않는다."
-      ]
     }
   ],
   "expressionDelta": [
@@ -52,4 +45,3 @@
     "소민은 다른 온도를 받으면 먼저 그 반복을 멈추고, 상대가 실제로 한 행동과 자기 요청 하나만 남긴다."
   ]
 }
-
