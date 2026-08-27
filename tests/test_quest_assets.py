@@ -1,11 +1,14 @@
-"""`data/quests/`의 현행 quest 자산 2종 — pin 문자열과 교차 참조 정본.
+"""`data/quests/`의 quest 자산 — 활성 카탈로그 정본과 아카이브 가독성.
 
 이 파일이 고정하는 것은 두 가지다.
 
-1. 두 quest가 실제 존재하는 persona/relationship profile revision과 챕터 모듈을 지목한다
-   (`validate_tree`가 §6.2 검증 7개를 한 번에 돌린다).
-2. pin 문자열 자체 — 서빙 arm(`poc_api`)과 평가 arm(`evaluation/cli.py`)이 이후
-   태스크에서 이 값을 유일한 정본으로 읽으므로, 오타가 여기서 먼저 걸려야 한다.
+1. 활성 카탈로그에는 PDF 정본 5인만 노출된다(설계 §8-4).
+2. 한서윤·왕다경·문해원의 이전 quest revision은 활성 pointer 없이도 **그대로 읽힌다** —
+   열린 run이 exact pin으로 참조하므로 삭제·수정하지 않는다(설계 §3.2·§8-5).
+
+`validate_tree`가 §6.2 검증 7개(챕터 모듈 존재, profile validate_for, PersonaSpecV5 강제,
+스테이지 체인 연속, next_chapter_id 정합, 캐릭터당 quest 1개, chapterId 유일)를 실제
+트리에 한 번에 돌린다.
 """
 
 from __future__ import annotations
@@ -14,45 +17,45 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
 from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
-    quest_for_character,
+    resolve_quest,
 )
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "data"
+
+# 활성 pointer에서 내려간 뒤에도 직접 읽어야 하는 아카이브 revision. 리터럴을 여기 박는
+# 것이 의도다 — pointer가 더 이상 이 값을 가리키지 않으므로 트리에서 유도할 수 없고,
+# 열린 run이 pin한 값이 바뀌지 않았음을 증명하는 것이 이 테스트의 목적이다.
+LEGACY_QUEST_REVISIONS = {
+    "han-seoyun": "han-seoyun-quest-v10",
+    "wang-dagyeong": "wang-dagyeong-quest-v11",
+    "moon-haewon": "moon-haewon-quest-v3",
+}
 
 
 def _source() -> FileContentSource:
     return FileContentSource(DATA)
 
 
-def _pointer_current_quest_payload(character_id: str) -> dict[str, Any]:
-    """pointer-현행 quest revision과 그 원문 JSON을, 코드가 아니라 트리에서 직접 읽는다.
+def _archived_quest_payload(revision: str) -> dict[str, Any]:
+    """아카이브 quest의 원문 JSON — `source.raw("quest", revision)`과 같은 파일을 읽는다."""
 
-    `tests/test_file_content_source.py::test_quest_pointers_come_from_the_authored_tree`와
-    같은 raw-JSON 패턴이다 — revision 리터럴을 테스트에 박으면 다음 재발급(`bump`)마다
-    이 파일을 다시 고쳐야 한다.
-    """
-
-    manifest = json.loads(
-        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
-    )
-    quest_revision = next(
-        item["revision"]
-        for item in manifest["pointers"]
-        if item["kind"] == "quest" and item["key"] == character_id and item["state"] == "ACTIVE"
-    )
-    return json.loads((DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8"))
+    return json.loads((DATA / "quests" / f"{revision}.json").read_text(encoding="utf-8"))
 
 
-def test_han_seoyun_quest_pins_the_r5_wire() -> None:
-    quest = quest_for_character(_source(), "han-seoyun")
-    payload = _pointer_current_quest_payload("han-seoyun")
+def test_han_seoyun_quest_revision_stays_directly_readable() -> None:
+    revision = LEGACY_QUEST_REVISIONS["han-seoyun"]
+    payload, _ = _source().raw("quest", revision)
+    quest = resolve_quest(_source(), revision)
 
-    assert quest.quest_revision == payload["questRevision"]
+    assert payload == _archived_quest_payload(revision)
+    assert quest.quest_revision == payload["questRevision"] == revision
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "han-seoyun"
     assert quest.display_name == "한서윤"
@@ -70,11 +73,13 @@ def test_han_seoyun_quest_pins_the_r5_wire() -> None:
     ]
 
 
-def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
-    quest = quest_for_character(_source(), "wang-dagyeong")
-    payload = _pointer_current_quest_payload("wang-dagyeong")
+def test_wang_dagyeong_quest_revision_stays_directly_readable() -> None:
+    revision = LEGACY_QUEST_REVISIONS["wang-dagyeong"]
+    payload, _ = _source().raw("quest", revision)
+    quest = resolve_quest(_source(), revision)
 
-    assert quest.quest_revision == payload["questRevision"]
+    assert payload == _archived_quest_payload(revision)
+    assert quest.quest_revision == payload["questRevision"] == revision
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "wang-dagyeong"
     assert quest.display_name == "왕다경"
@@ -91,16 +96,54 @@ def test_wang_dagyeong_quest_pins_its_own_persona_and_profiles() -> None:
     ]
 
 
-def test_catalog_order_is_deterministic() -> None:
-    assert [quest.character_id for quest in list_quests(_source())] == [
-        "han-seoyun",
-        "wang-dagyeong",
-        "moon-haewon",
+def test_moon_haewon_quest_revision_stays_directly_readable() -> None:
+    revision = LEGACY_QUEST_REVISIONS["moon-haewon"]
+    payload, _ = _source().raw("quest", revision)
+    quest = resolve_quest(_source(), revision)
+
+    assert payload == _archived_quest_payload(revision)
+    assert quest.quest_revision == payload["questRevision"] == revision
+    assert quest.schema_version == "character-quest-v2"
+    assert quest.character_id == "moon-haewon"
+    assert quest.display_name == "문해원"
+    assert quest.display_order == 3
+    assert quest.persona_revision == "moon-haewon-r2"
+    assert [b.chapter_id for b in quest.chapters] == [
+        "MOON_FIRST_MEETING_CAFE",
+        "MOON_FIRST_DATE_MUSICAL",
+        "MOON_SOME_DATE_YAJANG",
+    ]
+    assert [b.chapter_revision for b in quest.chapters] == [
+        binding["chapterRevision"] for binding in payload["chapters"]
     ]
 
 
+@pytest.mark.parametrize("revision", sorted(LEGACY_QUEST_REVISIONS.values()))
+def test_legacy_quest_files_are_not_deleted(revision: str) -> None:
+    """§8-5: 열린 run이 참조할 이전 revision 파일은 삭제하지 않는다."""
+
+    assert (DATA / "quests" / f"{revision}.json").is_file()
+
+
+def test_catalog_order_is_deterministic() -> None:
+    assert [quest.character_id for quest in list_quests(_source())] == [
+        "lee-seoyeon",
+        "lee-haeun",
+        "han-somin",
+        "park-sera",
+        "seo-jian",
+    ]
+
+
+def test_legacy_characters_are_no_longer_active() -> None:
+    """§3.2: pointer 승격 뒤 세 donor 캐릭터는 활성 카탈로그에서 사라진다."""
+
+    active = {quest.character_id for quest in list_quests(_source())}
+    assert active.isdisjoint(LEGACY_QUEST_REVISIONS)
+
+
 def test_chapter_numbers_and_predecessors_come_from_the_array() -> None:
-    quest = quest_for_character(_source(), "han-seoyun")
+    quest = resolve_quest(_source(), LEGACY_QUEST_REVISIONS["han-seoyun"])
 
     assert quest.chapter_number("FIRST_MEETING_CAFE") == 1
     assert quest.chapter_number("SOME_DATE_YAJANG") == 3
@@ -112,9 +155,7 @@ def test_chapter_numbers_and_predecessors_come_from_the_array() -> None:
 
 
 def test_real_data_tree_passes_every_cross_reference_rule() -> None:
-    """§6.2 검증 7개(챕터 모듈 존재, profile validate_for, PersonaSpecV5 강제,
-    스테이지 체인 연속, next_chapter_id 정합, 캐릭터당 quest 1개, chapterId 유일)를
-    실제 `data/` 트리에 그대로 돌린다."""
+    """§6.2 검증 7개를 실제 `data/` 트리에 그대로 돌린다."""
 
     validate_tree(load_data_tree(DATA))
 
@@ -131,7 +172,7 @@ def test_quest_sequences_agree_with_the_legacy_predecessor_table() -> None:
         required_predecessor_chapter_ids,
     )
 
-    quest = quest_for_character(_source(), "han-seoyun")
+    quest = resolve_quest(_source(), LEGACY_QUEST_REVISIONS["han-seoyun"])
     for binding in quest.chapters:
         assert quest.predecessors(binding.chapter_id) == (
             required_predecessor_chapter_ids(binding.chapter_id)
