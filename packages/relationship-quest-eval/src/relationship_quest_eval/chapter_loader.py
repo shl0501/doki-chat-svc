@@ -34,6 +34,7 @@ from relationship_quest_eval.chapter_models import (
     GoldenChapterScenario,
     GoldenChapterTurn,
 )
+from relationship_quest_eval.historical_budgets import historical_eval_turn_limit
 from relationship_quest_eval.models import GoldenSplit
 
 CHAPTER_SCENARIO_SCHEMA_VERSION = "golden-chapter-scenario-v1"
@@ -431,7 +432,7 @@ class GoldenChapterDatasetLoader:
         self._exact_fields(payload, _PASS_TURN_RANGE_FIELDS, path)
         minimum = self._positive_int(payload["min"], f"{path}.min")
         maximum = self._positive_int(payload["max"], f"{path}.max")
-        if minimum > maximum or maximum > CoreChapterTemplate.bootstrap().turn_limit:
+        if minimum > maximum or maximum > historical_eval_turn_limit():
             self._fail(f"invalid pass turn range at {path}")
         return minimum, maximum
 
@@ -446,6 +447,11 @@ class GoldenChapterDatasetLoader:
         if len(ids) != len(set(ids)):
             self._fail("chapter Golden scenario IDs must be unique")
         template = CoreChapterTemplate.bootstrap()
+        # Pinned historical dataset: validate turn counts against the budget it
+        # was authored under, not the live serving limit.
+        historical_turn_limit = historical_eval_turn_limit(
+            manifest.chapter_template_version
+        )
         rules = JudgeRuleSet.for_evaluator_version(
             manifest.chapter_outcome_evaluator_version
         )
@@ -467,10 +473,13 @@ class GoldenChapterDatasetLoader:
                 or scenario.initial_state.stage is not template.entry_stage
             ):
                 self._fail("chapter Golden scenario must use the Core chapter entry contract")
-            if len(scenario.turns) != template.turn_limit:
-                self._fail(f"scenario {scenario.scenario_id} must contain 15 turns")
+            if len(scenario.turns) != historical_turn_limit:
+                self._fail(
+                    f"scenario {scenario.scenario_id} must contain "
+                    f"{historical_turn_limit} turns"
+                )
             if tuple(turn.turn_no for turn in scenario.turns) != tuple(
-                range(1, template.turn_limit + 1)
+                range(1, historical_turn_limit + 1)
             ):
                 self._fail(f"scenario {scenario.scenario_id} turns must be contiguous")
             expectation = scenario.expectation

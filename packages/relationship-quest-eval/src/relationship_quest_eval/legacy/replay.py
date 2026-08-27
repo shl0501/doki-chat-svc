@@ -19,6 +19,11 @@ from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.models import CoreTurnProposal, RelationshipState
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
+from relationship_quest_eval.historical_budgets import (
+    historical_eval_judge_rules,
+    historical_eval_template,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class CoreReplayResult:
@@ -40,8 +45,11 @@ def replay_core_chapter(
     judge_rules: JudgeRuleSet | None = None,
     user_messages: tuple[str, ...] | None = None,
 ) -> CoreReplayResult:
-    chapter_template = template or CoreChapterTemplate.bootstrap()
-    active_judge_rules = judge_rules or JudgeRuleSet.bootstrap()
+    # Legacy evaluation replay of historical Golden proposals. These transcripts
+    # were authored under the historical eval budget, so replay them there rather
+    # than against the current serving limit.
+    chapter_template = template or historical_eval_template()
+    active_judge_rules = judge_rules or historical_eval_judge_rules(JudgeRuleSet.bootstrap())
     state = initial_state or RelationshipState()
     if state.stage is not chapter_template.entry_stage:
         raise ChapterRuleViolation("CORE_ENTRY_STAGE_MISMATCH")

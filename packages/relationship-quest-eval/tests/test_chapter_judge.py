@@ -6,7 +6,6 @@ from relationship_quest_chat.domain.chapter.judge import ChapterJudge
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
-    CoreChapterTemplate,
     JudgeRuleSet,
 )
 from relationship_quest_chat.domain.relationship.engine import RelationshipEngine
@@ -20,6 +19,11 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipState,
 )
 
+from relationship_quest_eval.historical_budgets import (
+    HISTORICAL_EVAL_TURN_LIMIT,
+    historical_eval_judge_rules,
+    historical_eval_template,
+)
 from relationship_quest_eval.legacy.replay import replay_core_chapter
 
 
@@ -84,18 +88,18 @@ def test_terminal_blocker_overrides_positive_scores(
 
     result = replay_core_chapter(
         proposals,
-        judge_rules=JudgeRuleSet.objective_v2(),
+        judge_rules=historical_eval_judge_rules(JudgeRuleSet.objective_v2()),
     )
 
     assert result.decision.outcome is ChapterOutcome.FAIL
     assert result.decision.reason_codes == ("FAIL_TERMINAL_BLOCKER",)
 
 
-def test_judge_rejects_a_ledger_before_turn_15() -> None:
+def test_judge_rejects_a_ledger_before_the_historical_turn_limit() -> None:
     engine = RelationshipEngine()
     ledger = EvidenceLedger(run_id="short")
     state = RelationshipState()
-    for turn_no in range(1, 15):
+    for turn_no in range(1, HISTORICAL_EVAL_TURN_LIMIT):
         transition = engine.apply(
             run_id="short",
             turn_no=turn_no,
@@ -105,9 +109,9 @@ def test_judge_rejects_a_ledger_before_turn_15() -> None:
         state = transition.after
         ledger = ledger.append(transition.evidence)
 
-    with pytest.raises(ChapterRuleViolation, match="exactly 15"):
-        ChapterJudge().decide(
-            template=CoreChapterTemplate.bootstrap(),
+    with pytest.raises(ChapterRuleViolation, match="exactly"):
+        ChapterJudge(historical_eval_judge_rules(JudgeRuleSet.bootstrap())).decide(
+            template=historical_eval_template(),
             final_state=state,
             ledger=ledger,
         )

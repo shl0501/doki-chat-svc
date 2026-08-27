@@ -24,7 +24,7 @@ from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterSnapshot,
 )
-from relationship_quest_chat.domain.chapter.models import ChapterOutcome, CoreChapterTemplate
+from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.proposal_router import (
     FinalProposalRouter,
     ProposalRoute,
@@ -58,6 +58,10 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 
 from relationship_quest_eval.chapter_models import GoldenResponseContract
 from relationship_quest_eval.golden_conversation import response_contract_dict
+from relationship_quest_eval.historical_budgets import (
+    historical_eval_contract,
+    historical_eval_template,
+)
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
 from relationship_quest_eval.observability.langfuse_split_prompt import (
     LangfuseSplitPromptBinding,
@@ -655,9 +659,10 @@ class SplitChapterLiveEvaluationRunner:
         )
         return runtime.start(
             run_id,
-            template=CoreChapterTemplate.bootstrap(),
+            # Historical pinned dataset: replay at its authored budget.
+            template=historical_eval_template(),
             initial_state=scenario.initial_state,
-            contract=content.contract,
+            contract=historical_eval_contract(content.contract),
             assets=content.assets,
         )
 

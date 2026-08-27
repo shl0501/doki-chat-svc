@@ -7,6 +7,7 @@ import pytest
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
 
+from relationship_quest_eval.historical_budgets import HISTORICAL_EVAL_TURN_LIMIT
 from relationship_quest_eval.legacy.frames import (
     render_canonical_facts,
     render_output_contract,
@@ -61,7 +62,7 @@ def test_service_contract_v2_keeps_meta_probe_out_of_relationship_assessment() -
 def test_early_clear_frame_encourages_but_does_not_force_a_late_offer() -> None:
     text = render_turn_instruction(
         turn_no=12,
-        turn_limit=15,
+        turn_limit=HISTORICAL_EVAL_TURN_LIMIT,
         frame_version="relationship-author-frames-v4",
         objective_offer_directive=ObjectiveOfferDirective.OFFER_ENCOURAGED,
     )
@@ -211,7 +212,7 @@ def test_author_frame_v3_uses_english_section_keys_with_unchanged_korean_body() 
     output_text = render_output_contract(frame_version=frame_version)
     turn_text = render_turn_instruction(
         turn_no=1,
-        turn_limit=15,
+        turn_limit=HISTORICAL_EVAL_TURN_LIMIT,
         frame_version=frame_version,
     )
     repair_text = render_repair_instruction(

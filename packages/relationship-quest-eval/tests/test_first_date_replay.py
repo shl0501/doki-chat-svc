@@ -48,13 +48,18 @@ from relationship_quest_eval.first_date_golden_loader import (
     FirstDateGoldenScenario,
     load_first_date_golden,
 )
+from relationship_quest_eval.historical_budgets import (
+    HISTORICAL_EVAL_TURN_LIMIT,
+    historical_eval_contract,
+)
 from relationship_quest_eval.paths import repo_root
 
 PROJECT_ROOT = repo_root()
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-first-date-golden-v0.2.0"
 
 _ASSETS = load_chapter_assets("FIRST_DATE_MUSICAL")
-_CONTRACT = first_date_contract(assets=_ASSETS)
+# Historical pinned dataset: replay it at the budget it was authored under.
+_CONTRACT = historical_eval_contract(first_date_contract(assets=_ASSETS))
 _SNAPSHOT = load_first_date_golden(DATASET_DIR)
 _SCENARIOS = _SNAPSHOT.scenario_map()
 
@@ -321,20 +326,20 @@ def test_early_proposal_without_readiness_fails_at_proposal_turn_four() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_no_proposal_scenario_exhausts_fifteen_turns_and_holds_after_settlement() -> None:
-    """`first_date_no_proposal_fail_09`: all 15 turns route NORMAL_CHAT (the last turn is
+def test_no_proposal_scenario_exhausts_the_historical_budget_after_settlement() -> None:
+    """`first_date_no_proposal_fail_09`: every turn routes NORMAL_CHAT (the last turn is
     a plain goodbye, not an intent trigger). Without a user proposal, the character is
     never forced to confirm mutual interest — settlement after the assessment barrier is
     FAIL/`FAIL_NO_USER_PROPOSAL`, not a forced completion."""
     scenario = _SCENARIOS["first_date_no_proposal_fail_09"]
     runtime, snapshot, routes = _run_scenario(scenario)
 
-    assert len(routes) == 15
+    assert len(routes) == HISTORICAL_EVAL_TURN_LIMIT
     assert all(route is ProposalRoute.NORMAL_CHAT for route in routes.values())
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.final_proposal is None
-    assert snapshot.settlement_cutoff_turn == 15
-    assert snapshot.assessed_through_turn == 15
+    assert snapshot.settlement_cutoff_turn == HISTORICAL_EVAL_TURN_LIMIT
+    assert snapshot.assessed_through_turn == HISTORICAL_EVAL_TURN_LIMIT
 
     snapshot = runtime.settle(snapshot)
 
