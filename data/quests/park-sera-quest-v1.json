@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "park-sera-quest-v1",
+  "characterId": "park-sera",
+  "display": {
+    "name": "박세라",
+    "tagline": "분위기를 이끄는 호텔가의 후계 교육생",
+    "order": 4
+  },
+  "personaRevision": "park-sera-r2",
+  "chapters": [
+    {
+      "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+      "chapterRevision": "park-sera-first-meeting-club-v1",
+      "profileRevision": "park-sera-first-meeting-club-r1"
+    },
+    {
+      "chapterId": "PARK_SERA_DATE_HOTEL_CAFE",
+      "chapterRevision": "park-sera-date-hotel-cafe-v1",
+      "profileRevision": "park-sera-date-hotel-cafe-r1"
+    },
+    {
+      "chapterId": "PARK_SERA_DATE_HOTEL_LOUNGE",
+      "chapterRevision": "park-sera-date-hotel-lounge-v1",
+      "profileRevision": "park-sera-date-hotel-lounge-r1"
+    }
+  ]
+}
