@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -268,6 +270,75 @@ def test_finalize_settles_without_terminal_generation_or_tts() -> None:
     assert pipeline.final_prompt_inputs == []
     assert policy.seen_outputs == []
     assert tts.utterances == []
+
+
+_CLOSE_LOGGER = "relationship_quest_chat.application.chapter_close"
+
+
+def _finalize_events(caplog: pytest.LogCaptureFixture) -> list[dict]:
+    """The `chapter.finalized` payloads emitted on this logger, decoded."""
+
+    events = []
+    for record in caplog.records:
+        try:
+            payload = json.loads(record.message)
+        except ValueError:
+            continue
+        if payload.get("event") == "chapter.finalized":
+            events.append(payload)
+    return events
+
+
+def test_finalize_logs_the_settlement_decision_once_and_nothing_generated(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """정산이 durable해진 뒤 운영 이벤트 한 줄 — 그 줄이 결정의 전부다.
+
+    outcome·reasonCodes·cutoffTurn은 저장된 settlement에서 읽고, 대사·evidence·프롬프트·
+    사용자 식별자는 담지 않는다. 이 경로는 provider를 부르지 않으므로 provider/latency
+    필드도 없어야 한다 — 있으면 없는 생성 호출을 있는 것처럼 보고하는 셈이다.
+    """
+
+    services = application_services(ScriptedPipeline())
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+
+    with caplog.at_level(logging.INFO, logger=_CLOSE_LOGGER):
+        dto = services.close.finalize(run_id, client_action_id="action-1")
+
+    events = _finalize_events(caplog)
+    assert len(events) == 1
+    assert events[0] == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "chapter.finalized",
+        "runId": run_id,
+        "outcome": dto["settlement"]["outcome"],
+        "reasonCodes": dto["settlement"]["reasonCodes"],
+        "cutoffTurn": 0,
+    }
+    assert "provider" not in events[0]
+    assert "latencyMs" not in events[0]
+
+
+def test_finalize_replay_does_not_log_a_second_settlement(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """재생은 아무것도 정산하지 않는다 — 이벤트가 한 번 더 찍히면 운영에서 두 번
+    끝난 챕터로 읽힌다. 로그는 상태 전이의 기록이지 요청 수의 기록이 아니다."""
+
+    services = application_services(ScriptedPipeline())
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+
+    with caplog.at_level(logging.INFO, logger=_CLOSE_LOGGER):
+        services.close.finalize(run_id, client_action_id="action-1")
+        services.close.finalize(run_id, client_action_id="action-2")
+
+    assert len(_finalize_events(caplog)) == 1
 
 
 def _abandon(services, run_id: str) -> None:

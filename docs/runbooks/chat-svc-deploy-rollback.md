@@ -324,6 +324,11 @@ rollback은 아래 safety-capable digest, worker zero, generation fence, traffic
 
 ## 순서 (일반 추가 배포)
 
+chat-svc를 먼저 배포하고 api-server를 나중에 배포한다. api-server가 먼저 올라가면 아직
+옛 finalize 구현을 부르게 되고, 그 구현은 종단 대사를 생성한다. rollback은 역순이다 —
+api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 DB migration을 요구하지
+않는다.
+
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
 2. migration 성공 뒤 같은 digest의 one-shot `chat-admin-grant`에서
    `relationship-quest-admin-grant`를 실행한다. runtime/migration/content/Admin 네 DSN이 decoded
@@ -361,8 +366,11 @@ rollback은 아래 safety-capable digest, worker zero, generation fence, traffic
    시간 90s를 받아 in-flight job을 정리한다. 용량은 `replica × K`다.
 9. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
    별도 승인된 canary에서만 한다.
+   챕터당 일반 턴 예산이 10이고, 예산을 다 쓴 run이 스스로 정산하지 않고 `RESOLVING`으로
+   남아 `/finalize`를 기다리는지도 함께 확인한다. `/finalize`는 정산만 반환한다 — 종단
+   대사가 없으므로 그 호출에서 provider call과 TTS 발송은 0이어야 한다.
 10. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
-   종료한다.
+    종료한다.
 
 ## 정확한 rollout 중단 기준
 
@@ -390,8 +398,12 @@ rollback은 아래 safety-capable digest, worker zero, generation fence, traffic
 rollback을 시작하기 전에 Platform→chat traffic을 완전히 멈추고, 절차가 끝날 때까지 새 message와
 finalize 요청이 들어오지 않음을 확인한다. **generated-output safety 첫 릴리스부터는 pre-safety
 API 또는 generation-worker digest로 traffic을 절대 재개하지 않는다.** 목표 digest가 generation
-worker의 full-output gate와 API finalization의 user-final/character-final gate를 모두 포함한
-`safety-capable` digest라는 빌드·테스트 증거를 배포 기록에서 확인한다. 그런 이전 digest가 없으면
+worker의 full-output gate를 포함한 `safety-capable` digest라는 빌드·테스트 증거를 배포 기록에서
+확인한다. API finalization의 user-final/character-final gate는 더 이상 판정 대상이 아니다 —
+정산 전용 `/finalize`는 종단 대사를 생성하지 않으므로 그 경로에는 안전 평가를 걸 생성 출력
+자체가 없다. 다만 **rollback 대상 digest에는 있을 수 있다**: 옛 finalize는 종단 대사를
+생성했으므로, 종단 대사를 만드는 digest로 되돌린다면 그 digest는 finalize gate까지 갖춘
+safety-capable digest여야 한다. 그런 이전 digest가 없으면
 rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 roll-forward하거나 traffic을
 멈춘 채 incident 대응을 계속한다.
 

@@ -90,6 +90,18 @@ class ChapterClose:
         assessed turns *is* the answer, and the run completes carrying only the ordinary
         dialogue it actually produced.
 
+        Nothing on this path reaches a provider. No dialogue or final-writer call is
+        made, so there is no generated output to evaluate and no output-safety pass, and
+        no voice is dispatched. That is why the only operational record this command
+        leaves is the settlement itself (`chapter.finalized`), with no latency, provider,
+        or generated text to report — a finalize that appeared in provider telemetry
+        would mean this contract had been broken.
+
+        The caller is api-server, which owns the decision to finalize; chat-svc does not
+        settle a chapter on its own. Ordinary turns stop at the ten-turn budget by
+        leaving the run `RESOLVING` with input closed, and it stays there until this
+        command arrives.
+
         Idempotency is a property of **state**, not of a stored action key. A COMPLETED
         run replays its settled result for any `clientActionId` — the same one or a
         different one — because a settled chapter has exactly one answer and a client
@@ -188,6 +200,24 @@ class ChapterClose:
             complete_playthrough=completing_playthrough,
         )
         rec.snapshot = completed
+        # After `record_completion` only: this line is the operational record of a
+        # settlement that is now durable, so a failed write must not leave one behind.
+        # Replay returns above without reaching here, which keeps the event a record of
+        # the transition rather than of how many times the command was called.
+        #
+        # The decision is read off the stored settlement — outcome, its bounded reason
+        # codes, and the cutoff turn it judged. Nothing generated appears because
+        # nothing was generated: this path calls no provider, writes no dialogue, and
+        # dispatches no voice, so there is no latency, provider, or text to report.
+        assert completed.settlement is not None
+        emit_operational_event(
+            LOGGER,
+            "chapter.finalized",
+            runId=rec.run_id,
+            outcome=completed.settlement.outcome.value,
+            reasonCodes=list(completed.settlement.reason_codes),
+            cutoffTurn=completed.settlement.metrics.settlement_cutoff_turn,
+        )
         # A settlement-only PASS archives its ordinary turns: this command writes no
         # terminal pair, and the archive keeps only what the run actually said. Such a
         # run is a carryover source like any other completed PASS.
