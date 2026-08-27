@@ -32,7 +32,13 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.content_contracts import chapter_content, chapter_contract
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CHARACTER_ID,
+    chapter_assets,
+    chapter_content,
+    chapter_contract,
+)
 
 _HAN_CH1 = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
 
@@ -660,3 +666,127 @@ def test_start_requires_explicit_initial_state_after_first_chapter(
             contract=contract,
             assets=load_chapter_assets(contract.chapter_id),
         )
+
+
+# ---------------------------------------------------------------------------
+# 증거 전용 챕터의 런타임 통합 경로. 위의 계약 단위 판정과 달리, 원장을 손으로
+# 만들지 않고 실제 대화 커밋과 평가 제출을 거쳐 쌓인 원장으로 정산한다.
+# ---------------------------------------------------------------------------
+
+
+def _evidence_only_run(turns: int, *, propose_activity: bool):
+    """활성 ch1을 실제 런타임으로 주어진 턴 수만큼 진행한 뒤 정산한다.
+
+    propose_activity가 참이면 매 턴 활동 선호 공개 topic event 후보를 함께 올린다.
+    이 챕터에는 선행조건도 objective activity도 없으므로, 후보가 원장에 쌓이든
+    말든 정산 결과는 달라지면 안 된다.
+    """
+
+    runtime = ChapterRuntime()
+    contract = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1)
+    snapshot = runtime.start(
+        f"evidence-only-{turns}-{propose_activity}",
+        contract=contract,
+        assets=chapter_assets(ACTIVE_CHARACTER_ID, ACTIVE_CH1),
+        initial_state=RelationshipState(stage=contract.entry_stage),
+    )
+    for turn_no in range(1, turns + 1):
+        dialogue = (
+            "저는 공연 보러 다니는 걸 좋아해요."
+            if propose_activity
+            else f"캐릭터 대사 {turn_no}"
+        )
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=dialogue,
+        )
+        assessment = _positive_assessment(turn_no)
+        if propose_activity:
+            assessment = replace(
+                assessment,
+                topic_event_candidates=(
+                    TopicEventCandidate(
+                        activity=TopicActivity.MUSICAL,
+                        kind=TopicEventKind.PREFERENCE_DISCLOSED,
+                        actor=TopicActor.CHARACTER,
+                        evidence="공연 보러 다니는 걸 좋아해요",
+                    ),
+                ),
+            )
+        snapshot = runtime.submit_assessment(
+            snapshot, turn_no=turn_no, assessment=assessment
+        )
+    snapshot = runtime.begin_final_proposal(
+        snapshot,
+        user_message="다음에 또 뵙고 싶어요. 시간 괜찮으실 때 연락드려도 될까요?",
+        evidence="연락드려도 될까요?",
+    )
+    return runtime, runtime.settle(snapshot)
+
+
+def test_evidence_only_chapter_passes_without_any_topic_event() -> None:
+    """활동 제안도 topic event도 없이, 긍정 4건과 reason 2종만으로 PASS한다.
+
+    topic 원장이 실제로 비어 있음을 함께 고정한다. 선행조건이 None이라 공허하게
+    충족되는 것이지, 어딘가에서 topic event가 만들어져 게이트를 연 것이 아니다.
+    """
+
+    _, snapshot = _evidence_only_run(4, propose_activity=False)
+
+    assert snapshot.topic_ledger.records == ()
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    assert snapshot.settlement.metrics.prerequisite_disclosed is True
+    assert snapshot.settlement.metrics.positive_meaningful_turns == 4
+    assert len(snapshot.settlement.metrics.distinct_positive_reasons) == 2
+    assert snapshot.settlement.reason_codes == (
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+    )
+    assert snapshot.settlement.target_stage is Stage.ACQUAINTANCE
+
+
+def test_evidence_only_chapter_fails_one_positive_turn_below_threshold() -> None:
+    """같은 경로에서 긍정이 3건이면 readiness에서 막힌다. 임계치가 실제로 살아 있다."""
+
+    _, snapshot = _evidence_only_run(3, propose_activity=False)
+
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
+    assert snapshot.settlement.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert snapshot.settlement.required_character_act is ObjectiveAct.DEFER
+    assert snapshot.settlement.metrics.positive_meaningful_turns == 3
+    assert snapshot.settlement.target_stage is None
+
+
+def test_evidence_only_chapter_activity_disclosure_does_not_change_either_outcome() -> None:
+    """활동 선호 공개가 원장에 실제로 쌓여도 PASS와 FAIL은 증거 임계치만 따라간다."""
+
+    _, failing = _evidence_only_run(3, propose_activity=True)
+    _, passing = _evidence_only_run(4, propose_activity=True)
+
+    # 후보가 실제로 기록되었는지 먼저 확인한다. 기록되지 않았다면 이 테스트는
+    # 아무것도 증명하지 못한다.
+    assert MUSICAL_PREFERENCE_DISCLOSED in failing.topic_ledger.topic_keys
+    assert MUSICAL_PREFERENCE_DISCLOSED in passing.topic_ledger.topic_keys
+
+    assert failing.settlement is not None
+    assert failing.settlement.outcome is ChapterOutcome.FAIL
+    assert failing.settlement.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert passing.settlement is not None
+    assert passing.settlement.outcome is ChapterOutcome.PASS
+    assert passing.settlement.reason_codes == (
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+    )
+    # 활동 후보 유무로 갈리지 않는다는 것이 요점이므로, 후보 없는 같은 턴 수의
+    # 판정과 결과가 일치해야 한다.
+    _, failing_without = _evidence_only_run(3, propose_activity=False)
+    _, passing_without = _evidence_only_run(4, propose_activity=False)
+    assert failing_without.settlement is not None
+    assert passing_without.settlement is not None
+    assert failing.settlement.outcome is failing_without.settlement.outcome
+    assert failing.settlement.reason_codes == failing_without.settlement.reason_codes
+    assert passing.settlement.outcome is passing_without.settlement.outcome
+    assert passing.settlement.reason_codes == passing_without.settlement.reason_codes

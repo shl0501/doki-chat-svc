@@ -20,12 +20,30 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+from relationship_quest_chat.domain.chapter.models import (
+    ChapterCompletionAction,
+    ChapterOutcome,
+)
+from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_persona_v5,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
+from relationship_quest_chat.domain.relationship.models import (
+    RelationshipState,
+    Stage,
+    TurnEvidenceRecord,
+)
+from relationship_quest_chat.domain.topic.models import (
+    TopicActivity,
+    TopicActor,
+    TopicEventKind,
+    TopicEventLedger,
+    TopicEventRecord,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "data"
@@ -124,9 +142,21 @@ FORBIDDEN_DONOR_COPY = {
 
 CHARACTER_IDS = tuple(character.character_id for character in PDF_CHARACTERS)
 
+# 15개 챕터를 (캐릭터, 챕터) 쌍으로 펼친다. 정산 회귀는 다섯 팩 중 하나만 통과해도
+# 의미가 없다 — "증거 전용"은 활성 챕터 전부에서 성립해야 하는 불변식이다(§7).
+ALL_CHAPTERS: tuple[tuple[PdfCharacter, str], ...] = tuple(
+    (character, chapter_id)
+    for character in PDF_CHARACTERS
+    for chapter_id in character.chapter_ids
+)
+
 
 def _ids(character: PdfCharacter) -> str:
     return character.character_id
+
+
+def _chapter_ids(case: tuple[PdfCharacter, str]) -> str:
+    return case[1]
 
 
 def _raw_text(kind: str, revision: str) -> str:
@@ -224,3 +254,272 @@ def test_pdf_five_character_tree_passes_every_cross_reference_rule() -> None:
         for binding in quest.chapters:
             assert binding.chapter_id not in seen_chapter_ids, binding.chapter_id
             seen_chapter_ids.add(binding.chapter_id)
+
+
+# ---------------------------------------------------------------------------
+# §7 증거 전용 정산: 실제 ChapterSettlementJudge로 15개 챕터를 모두 판정한다.
+# ---------------------------------------------------------------------------
+
+
+def _evidence_ledger(
+    run_id: str, positives: tuple[bool, ...], reasons: tuple[str, ...]
+) -> EvidenceLedger:
+    """턴별 긍정 여부와 reason code를 손으로 지정해 증거 원장을 만든다.
+
+    긍정이 아닌 턴을 섞어 두는 이유는, 정산이 원장 길이가 아니라 긍정 레코드 수를
+    세는지 구분하기 위해서다. 두 값이 같으면 그 둘을 바꿔치기해도 테스트가 통과한다.
+    """
+
+    ledger = EvidenceLedger(run_id=run_id)
+    for index, (positive, reason) in enumerate(
+        zip(positives, reasons, strict=True), start=1
+    ):
+        ledger = ledger.append(
+            TurnEvidenceRecord(
+                run_id=run_id,
+                turn_no=index,
+                rule_set_version="synthetic-relationship-rules-v1",
+                proposal_digest=f"digest-{index}",
+                applied_impacts=(),
+                reason_codes=frozenset({reason}),
+                flags_added=frozenset(),
+                blockers_added=frozenset(),
+                meaningful=True,
+                positive=positive,
+                state_version_before=index - 1,
+                state_version_after=index,
+            )
+        )
+    return ledger
+
+
+def _empty_topic_ledger(run_id: str, processed_turns: int) -> TopicEventLedger:
+    return TopicEventLedger(run_id=run_id, processed_turns=processed_turns, records=())
+
+
+def _activity_topic_ledger(run_id: str, processed_turns: int) -> TopicEventLedger:
+    """활동 선호 공개와 활동 옵션 선택이 모두 기록된 topic 원장.
+
+    legacy 챕터라면 이 레코드들이 선행조건 게이트를 열어 주는 열쇠였다. 새 팩에서는
+    정산 입력으로 들어오되 결과를 바꾸지 못해야 한다.
+    """
+
+    def record(
+        turn_no: int, kind: TopicEventKind, actor: TopicActor, evidence: str
+    ) -> TopicEventRecord:
+        return TopicEventRecord(
+            run_id=run_id,
+            turn_no=turn_no,
+            rule_set_version=TopicEventLedger(run_id=run_id).rule_set_version,
+            activity=TopicActivity.MUSICAL,
+            kind=kind,
+            actor=actor,
+            evidence=evidence,
+            source_message_digest=f"source-digest-{turn_no}-{kind.value}",
+        )
+
+    return TopicEventLedger(
+        run_id=run_id,
+        processed_turns=processed_turns,
+        records=(
+            record(
+                1,
+                TopicEventKind.PREFERENCE_DISCLOSED,
+                TopicActor.CHARACTER,
+                "그 공연을 좋아해요",
+            ),
+            record(
+                1,
+                TopicEventKind.OPTION_SELECTED,
+                TopicActor.USER,
+                "그럼 그걸로 해요",
+            ),
+        ),
+    )
+
+
+def _decide(
+    character: PdfCharacter,
+    chapter_id: str,
+    *,
+    run_id: str,
+    evidence_ledger: EvidenceLedger,
+    topic_ledger: TopicEventLedger,
+    cutoff: int,
+):
+    contract = resolve_quest_chapter(
+        SOURCE, quest_for_character(SOURCE, character.character_id), chapter_id
+    ).contract
+    return ChapterSettlementJudge().decide(
+        contract=contract,
+        state_before_proposal=RelationshipState(
+            stage=contract.entry_stage, version=cutoff
+        ),
+        evidence_ledger=evidence_ledger,
+        topic_ledger=topic_ledger,
+        assessed_through_turn=cutoff,
+        settlement_cutoff_turn=cutoff,
+        proposal_present=True,
+    )
+
+
+@pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
+def test_every_chapter_passes_on_evidence_alone(case: tuple[PdfCharacter, str]) -> None:
+    """긍정 meaningful 4건과 reason 2종이면, topic 원장이 비어 있어도 PASS한다(§7).
+
+    topic 원장이 비었는데도 prerequisite_disclosed가 True인 것은 선행조건이 None이라
+    공허하게 충족되기 때문이다. 이 팩에는 충족시킬 topic event 자체가 없다.
+    """
+
+    character, chapter_id = case
+    run_id = f"evidence-only-pass-{chapter_id}"
+    # 5턴 중 1턴은 긍정이 아니다. 긍정으로 세어지는 것은 정확히 4건이어야 한다.
+    evidence_ledger = _evidence_ledger(
+        run_id,
+        positives=(True, True, False, True, True),
+        reasons=(
+            "RESPECTFUL_CURIOSITY",
+            "RESPECTFUL_CURIOSITY",
+            "IGNORED_NEGATIVE_REASON",
+            "THOUGHTFUL_SELF_DISCLOSURE",
+            "RESPECTFUL_CURIOSITY",
+        ),
+    )
+
+    decision = _decide(
+        character,
+        chapter_id,
+        run_id=run_id,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=_empty_topic_ledger(run_id, 5),
+        cutoff=5,
+    )
+
+    assert decision.outcome is ChapterOutcome.PASS
+    assert decision.metrics.prerequisite_disclosed is True
+    assert decision.metrics.positive_meaningful_turns == 4
+    assert len(decision.metrics.distinct_positive_reasons) >= 2
+    assert decision.reason_codes == (
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET",
+    )
+    # 긍정이 아닌 턴의 reason code는 다양성 계산에 들어오면 안 된다.
+    assert decision.metrics.distinct_positive_reasons == (
+        "RESPECTFUL_CURIOSITY",
+        "THOUGHTFUL_SELF_DISCLOSURE",
+    )
+    assert decision.completion_action is ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
+    assert decision.target_stage is TARGET_STAGES[character.chapter_ids.index(chapter_id)]
+
+
+@pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
+def test_every_chapter_fails_readiness_with_three_positive_turns(
+    case: tuple[PdfCharacter, str],
+) -> None:
+    """긍정 3건이면 reason이 2종이어도 임계치 미달로 readiness FAIL이다."""
+
+    character, chapter_id = case
+    run_id = f"evidence-only-short-{chapter_id}"
+    evidence_ledger = _evidence_ledger(
+        run_id,
+        positives=(True, True, False, True),
+        reasons=(
+            "RESPECTFUL_CURIOSITY",
+            "THOUGHTFUL_SELF_DISCLOSURE",
+            "IGNORED_NEGATIVE_REASON",
+            "RESPECTFUL_CURIOSITY",
+        ),
+    )
+
+    decision = _decide(
+        character,
+        chapter_id,
+        run_id=run_id,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=_empty_topic_ledger(run_id, 4),
+        cutoff=4,
+    )
+
+    assert decision.outcome is ChapterOutcome.FAIL
+    assert decision.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert decision.required_character_act is ObjectiveAct.DEFER
+    assert decision.metrics.positive_meaningful_turns == 3
+    # 선행조건이 없어 공허하게 충족되므로, 실패 원인은 오직 증거 임계치다.
+    assert decision.metrics.prerequisite_disclosed is True
+    assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
+    assert decision.target_stage is None
+
+
+@pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
+def test_every_chapter_fails_readiness_with_a_single_reason_code(
+    case: tuple[PdfCharacter, str],
+) -> None:
+    """긍정 4건이어도 reason이 1종뿐이면 다양성 임계치에서 막힌다."""
+
+    character, chapter_id = case
+    run_id = f"evidence-only-monotone-{chapter_id}"
+    evidence_ledger = _evidence_ledger(
+        run_id,
+        positives=(True, True, True, True),
+        reasons=("RESPECTFUL_CURIOSITY",) * 4,
+    )
+
+    decision = _decide(
+        character,
+        chapter_id,
+        run_id=run_id,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=_empty_topic_ledger(run_id, 4),
+        cutoff=4,
+    )
+
+    assert decision.outcome is ChapterOutcome.FAIL
+    assert decision.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert decision.metrics.positive_meaningful_turns == 4
+    assert decision.metrics.distinct_positive_reasons == ("RESPECTFUL_CURIOSITY",)
+    assert decision.metrics.prerequisite_disclosed is True
+
+
+@pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
+def test_activity_topic_events_cannot_rescue_a_below_threshold_ledger(
+    case: tuple[PdfCharacter, str],
+) -> None:
+    """활동 선호 공개와 옵션 선택을 모두 넣어도 미달 판정은 그대로 FAIL이다."""
+
+    character, chapter_id = case
+    run_id = f"activity-noise-{chapter_id}"
+    evidence_ledger = _evidence_ledger(
+        run_id,
+        positives=(True, True, False, True),
+        reasons=(
+            "RESPECTFUL_CURIOSITY",
+            "THOUGHTFUL_SELF_DISCLOSURE",
+            "IGNORED_NEGATIVE_REASON",
+            "RESPECTFUL_CURIOSITY",
+        ),
+    )
+
+    baseline = _decide(
+        character,
+        chapter_id,
+        run_id=run_id,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=_empty_topic_ledger(run_id, 4),
+        cutoff=4,
+    )
+    with_activity = _decide(
+        character,
+        chapter_id,
+        run_id=run_id,
+        evidence_ledger=evidence_ledger,
+        topic_ledger=_activity_topic_ledger(run_id, 4),
+        cutoff=4,
+    )
+
+    assert with_activity.outcome is ChapterOutcome.FAIL
+    assert with_activity.outcome is baseline.outcome
+    assert with_activity.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
+    assert with_activity.reason_codes == baseline.reason_codes
+    assert with_activity.required_character_act is baseline.required_character_act
+    assert with_activity.metrics.positive_meaningful_turns == 3
+    assert with_activity.target_stage is None
