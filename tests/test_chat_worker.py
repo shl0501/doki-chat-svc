@@ -911,11 +911,13 @@ def _production_env(monkeypatch) -> None:
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
 
 
-def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
+def test_production_without_tts_base_url_warns_that_legacy_terminal_line_sends_nothing(
     monkeypatch, caplog
 ) -> None:
-    """finalize는 API 프로세스에서 직접 발송한다 — worker에만 TTS 환경을 준 배포는
-    최종 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야 한다."""
+    """레거시 종단 대사는 worker가 아니라 API 프로세스가 발송한다 — worker에만 TTS
+    환경을 준 배포는 그 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야
+    한다. 여기서 말하는 종단 대사는 `POST /messages`의 명시 제안 경로가 쓰는 것이며,
+    정산 전용 `/finalize`는 애초에 발송할 대사를 만들지 않는다."""
 
     _production_env(monkeypatch)
     monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
@@ -927,8 +929,9 @@ def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
 
 
 def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch) -> None:
-    """finalize speaks from the API process, so the mode must reach RunStore too —
-    otherwise the worker and finalize would disagree on how the channel is fed."""
+    """A legacy terminal line is spoken from the API process, so the mode must reach
+    RunStore too — otherwise the worker and that in-process dispatch would disagree on
+    how the channel is fed. (`/finalize` speaks nothing and is not the reason here.)"""
     from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
     monkeypatch.setenv("RQC_ENV", "development")

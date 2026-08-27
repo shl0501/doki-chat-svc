@@ -194,12 +194,15 @@ def _build_default_store() -> RunStore:
             "RQC_DATABASE_URL, or run the API in inline mode."
         )
     if settings.tts_base_url is None and settings.environment == "production":
-        # The finalize path speaks from this process, so an unset URL is not just a
-        # worker concern: production would silently ship a chapter ending with no voice.
-        # A warning (not a refusal) because audio is a courtesy — the text still commits.
+        # A legacy terminal line — one written when an explicit user proposal routes
+        # terminal on `POST /messages` — is spoken from this process, not the worker,
+        # so an unset URL is not only a worker concern: such an ending would silently
+        # ship with no voice. (`/finalize` is settlement only and speaks nothing, so it
+        # is not what this warning is about.) A warning, not a refusal, because audio is
+        # a courtesy — the text still commits.
         LOGGER.warning(
-            "RQC_TTS_BASE_URL is unset; finalize voice dispatch uses the in-process "
-            "stub and sends nothing"
+            "RQC_TTS_BASE_URL is unset; in-process voice dispatch for a legacy terminal "
+            "line uses the stub and sends nothing"
         )
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.

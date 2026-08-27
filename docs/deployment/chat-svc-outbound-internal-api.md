@@ -6,15 +6,21 @@
 Inbound Platform→chat routes stay in `chat-svc-internal-api.md`. This file is the
 matching table for **chat-svc calling other services**. The app never sees these
 paths. Two chat-svc processes open these requests and wait for the response:
-chat-generation-worker for ordinary turns, and chat-api for the final chapter
-line committed by `POST /finalize` (best-effort, in the synchronous request —
+chat-generation-worker for ordinary turns, and chat-api for a **legacy terminal
+chapter line** — the one written when an explicit user proposal routes terminal on
+`POST /messages` (best-effort, in the synchronous request —
 `application/voice_dispatch.py`). tts-svc must not webhook chat-svc.
+
+**`POST /finalize` opens none of these connections.** It is settlement only: it
+calls no writer, commits no character line, and therefore has nothing to speak and
+nothing to render. It accepts `ttsClientId` for wire compatibility and ignores it.
+No outbound request in this document originates from that route.
 
 ## Trust boundary
 
 ```text
 chat-generation-worker  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
-chat-api (POST /finalize)  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
+chat-api (legacy terminal line on POST /messages)  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
 chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 ```
 
@@ -43,9 +49,10 @@ the gateway attaches to voice-service (`WS /api/v1/tts/delivery/gateway`) under 
 same `client_id`, and voice-service pushes the audio down that line.
 
 Text for the app's **voice channel**. The app opens that channel on the streaming
-gateway and passes its identifier to chat-svc as `ttsClientId` on `POST /messages`
-/ `POST /finalize`; chat-svc forwards it as the `{client_id}` **path segment**
-(percent-encoded) without interpreting it.
+gateway and passes its identifier to chat-svc as `ttsClientId` on `POST /messages`;
+chat-svc forwards it as the `{client_id}` **path segment** (percent-encoded) without
+interpreting it. `POST /finalize` also accepts the field, but ignores it — that route
+dispatches no utterance, so the value never reaches this path.
 
 **How much text per request, and when, is `RQC_TTS_DISPATCH_MODE`** (same value on
 `chat-api` and `chat-generation-worker`; default `sentence`):
@@ -59,7 +66,9 @@ gateway and passes its identifier to chat-svc as `ttsClientId` on `POST /message
 already spoken (see the spec's "수용한 결함"). `utterance` never voices anything the
 transcript did not commit and waits for the full generation before the single
 request; a worker reclaim after commit resends that one request with the same key.
-The final line of `POST /finalize` follows the same mode (`turnNo` = `final`).
+A legacy terminal line follows the same mode (`turnNo` = `final`). That line is
+written only by the explicit-proposal route on `POST /messages`; a settlement-only
+`POST /finalize` writes no terminal line and dispatches nothing.
 
 ```http
 POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/cl_ab12cd/utterances
@@ -94,7 +103,7 @@ Content-Type: application/json
   the same `seq` from being mistaken for a duplicate. **run / turn / seq travel only
   inside this key** — voice-service drops unknown body fields silently, so they are
   not sent as separate fields. `turnNo` is an integer for ordinary turns and the
-  string `final` for the chapter's last line.
+  string `final` for a legacy terminal line written by the explicit-proposal route.
 - Failure codes voice-service defines and what chat-svc does with each: `400`
   (bad text / no voice for that character / value out of range), `404` (**no
   gateway attached for that `client_id`** — the app's channel is not open),

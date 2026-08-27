@@ -491,10 +491,13 @@ stored action key: once the run is `COMPLETED`, any `clientActionId` — the sam
 stored settlement. A run completed earlier through the legacy proposal path replays the terminal line it
 actually stored.
 
-Long Platform long-streaming timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`,
-not to the compatibility `POST /messages` (that call returns 202 quickly). Finalize waits for the assessment
-barrier rather than for generation, so its timeout must cover outstanding assessment work; the streaming
-timeouts remain the ones that cover provider and TTS/VOD presentation completion.
+Long Platform timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to the
+compatibility `POST /messages` (that call returns 202 quickly). The two budgets are different in kind.
+`POST /messages:stream` and `GET /events` must cover provider work plus TTS/VOD presentation completion.
+`POST /finalize` must cover **only** the assessment barrier — the wait for outstanding assessment jobs to
+reach the settlement cutoff, which chat-svc itself bounds and answers with `503 FINAL_BARRIER_TIMEOUT`. It
+calls no provider, dispatches no voice, and renders no media, so no provider, TTS, VOD, or finalization
+buffer belongs in its budget.
 
 `ttsClientId` is deprecated and ignored on this route. It is accepted for wire compatibility only: a
 settlement-only finalize writes no character line, so there is nothing to speak and chat-svc dispatches no
@@ -574,8 +577,10 @@ key before reconciliation.
 4. For the new stream, forward `POST /v1/runs/{runId}/messages:stream` with its JSON body and return
    `text/event-stream` bytes immediately. Disable buffering, compression/transformation, and body aggregation;
    preserve `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The upstream timeout for
-   `POST /messages:stream`, `GET /events`, and `POST /finalize` must cover provider timeout plus TTS/VOD
-   presentation and finalization buffer. The compatibility `POST /messages` remains a short 202.
+   `POST /messages:stream` and `GET /events` must cover provider timeout plus TTS/VOD presentation. The
+   upstream timeout for `POST /finalize` must cover the assessment barrier only; that route calls no provider
+   and dispatches no voice, so it needs no provider, TTS/VOD, or finalization buffer. The compatibility
+   `POST /messages` remains a short 202.
 5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
 
 ## Related documents

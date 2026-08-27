@@ -234,3 +234,84 @@ def test_chapter_definition_v2_rejects_a_hold_phase_gate_field() -> None:
 
     with pytest.raises(ChapterDefinitionError, match="fields differ"):
         parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+# 저작된 사유 코드는 정산 뒤 `chapter.finalized` 운영 이벤트로 그대로 흘러간다. 그
+# 이벤트는 bounded 스키마라서 코드 모양이나 개수가 어긋나면 emit이 `ValueError`를 낸다.
+# 완료 쓰기 **뒤에** emit하므로 그때 터지면 이미 정산된 finalize가 500이 된다. 따라서
+# 파서가 콘텐츠를 활성화하기 전에 같은 규칙으로 거절해야 한다 — 운영 이벤트와 같은
+# primitive를 공유해 두 정규식이 갈라지지 않게 한다.
+@pytest.mark.parametrize(
+    "code",
+    [
+        "lowercase_code",
+        "HAS SPACE",
+        "1LEADING_DIGIT",
+        "TRAILING-DASH",
+        "코드",
+        "C" * 65,
+    ],
+)
+def test_chapter_definition_rejects_reason_codes_the_ops_event_cannot_carry(
+    code: str,
+) -> None:
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["gate"]["passCodes"] = [code]
+
+    with pytest.raises(ChapterDefinitionError, match="reason code"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "failBlockerCode",
+        "failPrerequisiteCode",
+        "readinessFailureCode",
+        "noProposalFailureCode",
+        "requiredReasonCode",
+    ],
+)
+def test_chapter_definition_rejects_a_malformed_code_in_every_reason_field(
+    field: str,
+) -> None:
+    """`passCodes`만 검사하면 FAIL 경로의 코드가 그대로 새어 나간다 — 정산은 실패
+    사유도 같은 이벤트에 싣는다."""
+
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["gate"][field] = "not a code"
+
+    with pytest.raises(ChapterDefinitionError, match="reason code"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+def test_chapter_definition_rejects_a_malformed_phase_gate_reason_code() -> None:
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["gate"]["phaseGate"] = {
+        "maxProposalTurn": 5,
+        "failureReasonCode": "not a code",
+    }
+
+    with pytest.raises(ChapterDefinitionError, match="reason code"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+def test_chapter_definition_rejects_more_pass_codes_than_the_event_carries() -> None:
+    """개수 상한도 같은 이유로 파서가 막는다 — 이벤트가 17개째에서 거절한다."""
+
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["gate"]["passCodes"] = [f"CODE_{index}" for index in range(17)]
+
+    with pytest.raises(ChapterDefinitionError, match="reason code"):
+        parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+
+def test_authored_pass_codes_stay_within_the_event_bound() -> None:
+    """현행 저작 콘텐츠는 이미 규칙을 만족한다 — 이 검사는 새 게이트가 기존 팩을
+    거절하지 않음을 고정한다."""
+
+    payload = chapter_definition_payload_v2()
+
+    parsed = parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+    assert 0 < len(parsed.gate.pass_codes) <= 16

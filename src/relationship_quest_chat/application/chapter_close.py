@@ -175,7 +175,14 @@ class ChapterClose:
         """
 
         settled = rec.snapshot
-        assert settled.settlement is not None
+        settlement = settled.settlement
+        if settlement is None:
+            # `complete_without_dialogue` rejects this too, but state the invariant here
+            # and **before** the write: the settlement read below feeds the operational
+            # event after the completion is durable, and an `assert` would be stripped
+            # under `python -O` — leaving an already-settled chapter to fail on a
+            # `None` attribute instead of reporting what it decided.
+            raise RuntimeUseCaseError("completion requires a settlement")
         try:
             completed = self._handle._runtime.complete_without_dialogue(settled)
         except ChapterRuntimeViolation as exc:
@@ -209,14 +216,16 @@ class ChapterClose:
         # codes, and the cutoff turn it judged. Nothing generated appears because
         # nothing was generated: this path calls no provider, writes no dialogue, and
         # dispatches no voice, so there is no latency, provider, or text to report.
-        assert completed.settlement is not None
+        #
+        # `settlement` is the one bound above: completing only changes `status`, so the
+        # decision this reports is the same object the write persisted.
         emit_operational_event(
             LOGGER,
             "chapter.finalized",
             runId=rec.run_id,
-            outcome=completed.settlement.outcome.value,
-            reasonCodes=list(completed.settlement.reason_codes),
-            cutoffTurn=completed.settlement.metrics.settlement_cutoff_turn,
+            outcome=settlement.outcome.value,
+            reasonCodes=list(settlement.reason_codes),
+            cutoffTurn=settlement.metrics.settlement_cutoff_turn,
         )
         # A settlement-only PASS archives its ordinary turns: this command writes no
         # terminal pair, and the archive keeps only what the run actually said. Such a

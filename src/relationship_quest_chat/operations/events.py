@@ -7,6 +7,12 @@ import logging
 import math
 import re
 
+from relationship_quest_chat.domain.chapter.reason_codes import (
+    MAX_REASON_CODES,
+    REASON_CODE_PATTERN,
+    is_reason_code,
+)
+
 SCHEMA_VERSION = "rqc-ops-event-v1"
 
 _ALLOWED_FIELDS = frozenset(
@@ -109,11 +115,13 @@ _TOKEN_FIELDS = frozenset(
     {"endpoint", "jobId", "policyRevision", "provider", "requestId", "runId"}
 )
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
-_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
+# Shared with the content parser so authored codes and emitted codes cannot diverge.
+_REASON_CODE = REASON_CODE_PATTERN
 _ROUTE = re.compile(r"/[A-Za-z0-9_{}./:-]{0,158}\Z")
 # A settlement names a handful of gate outcomes, never a transcript. The cap is the
-# one place a list-valued field could otherwise grow without bound.
-_MAX_REASON_CODES = 16
+# one place a list-valued field could otherwise grow without bound, and the content
+# parser enforces the same bound before such content can go active.
+_MAX_REASON_CODES = MAX_REASON_CODES
 
 
 def is_operational_token(value: object) -> bool:
@@ -156,7 +164,7 @@ def _validate_field(name: str, value: object) -> None:
         if not isinstance(value, (list, tuple)) or len(value) > _MAX_REASON_CODES:
             raise ValueError(f"invalid operational event value for {name}")
         for code in value:
-            if not isinstance(code, str) or _REASON_CODE.fullmatch(code) is None:
+            if not is_reason_code(code):
                 raise ValueError(f"invalid operational event value for {name}")
         return
     if name == "route":
