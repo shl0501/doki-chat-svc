@@ -11,10 +11,28 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character,
+    resolve_quest_chapter,
+)
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 REPO = Path(__file__).resolve().parents[1]
+
+# 활성 카탈로그 정본(설계 §8-4). 첫 슬롯 이서연이 '카탈로그 = quest가 pin한 정의'를
+# 검증하는 대표 팩이다.
+ACTIVE_CHARACTER_IDS = [
+    "lee-seoyeon",
+    "lee-haeun",
+    "han-somin",
+    "park-sera",
+    "seo-jian",
+]
+LEE_SEOYEON_CHAPTER_IDS = [
+    "LEE_SEOYEON_FIRST_MEETING_CAFE",
+    "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+    "LEE_SEOYEON_SOME_DATE_YAJANG",
+]
 
 
 def _store() -> RunStore:
@@ -31,12 +49,14 @@ def test_catalog_lists_authored_characters_in_deterministic_order() -> None:
 
     # 정렬 정본은 quest `display.order` 오름차순(없으면 characterId 사전순) —
     # `list_quests()`가 이미 그 순서로 돌려주고 `list_characters()`는 재정렬하지 않는다.
-    assert [entry["characterId"] for entry in catalog] == [
-        "han-seoyun",
-        "wang-dagyeong",
-        "moon-haewon",
+    assert [entry["characterId"] for entry in catalog] == ACTIVE_CHARACTER_IDS
+    assert [entry["name"] for entry in catalog] == [
+        "이서연",
+        "이하은",
+        "한소민",
+        "박세라",
+        "서지안",
     ]
-    assert [entry["name"] for entry in catalog] == ["한서윤", "왕다경", "문해원"]
     assert all(entry["tagline"] for entry in catalog)
 
 
@@ -44,36 +64,41 @@ def test_catalog_chapter_order_and_number_come_from_the_quest_array() -> None:
     catalog = _store().list_characters()
     chapters = catalog[0]["chapters"]
 
-    assert [chapter["chapterId"] for chapter in chapters] == [
-        "FIRST_MEETING_CAFE",
-        "FIRST_DATE_MUSICAL",
-        "SOME_DATE_YAJANG",
-    ]
+    assert [chapter["chapterId"] for chapter in chapters] == LEE_SEOYEON_CHAPTER_IDS
     assert [chapter["number"] for chapter in chapters] == [1, 2, 3]
 
 
 def test_catalog_chapter_meta_is_the_backend_canon() -> None:
     """문구 정본은 quest가 pin한 DB chapter definition이다."""
 
-    catalog = _store().list_characters()
+    store = _store()
+    catalog = store.list_characters()
     chapters = catalog[0]["chapters"]
 
     assert chapters[0] == {
-        "chapterId": "FIRST_MEETING_CAFE",
+        "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
         "number": 1,
-        "title": "카페 첫 만남",
-        "goal": "뮤지컬 취향을 나눈 뒤 애프터를 제안하고 수락받는다",
+        "title": "친해지기",
+        "goal": "대화 속도와 취향을 확인하며 서로를 알아 간다",
         "turnLimit": 10,
         "entryStage": "STRANGER",
         "kernelReady": True,
     }
     assert {chapter["chapterId"]: chapter["turnLimit"] for chapter in chapters} == {
-        "FIRST_MEETING_CAFE": 10,
-        "FIRST_DATE_MUSICAL": 10,
-        "SOME_DATE_YAJANG": 10,
+        chapter_id: 10 for chapter_id in LEE_SEOYEON_CHAPTER_IDS
     }
-    assert chapters[1]["title"] == chapter_module("FIRST_DATE_MUSICAL").title
-    assert chapters[1]["goal"] == chapter_module("FIRST_DATE_MUSICAL").goal_summary
+    # 표시 문구가 카탈로그 코드에 박히지 않고 pin된 definition에서만 온다는 것을
+    # 세 챕터 전부에 대해 다시 확인한다. 새 팩의 chapterId는 코드 registry에 없으므로
+    # (registry는 legacy 3챕터만 소유) 정본은 quest → definition 경로 하나뿐이다.
+    source = FileContentSource(REPO / "data")
+    quest = quest_for_character(source, "lee-seoyeon")
+    for chapter, chapter_id in zip(chapters, LEE_SEOYEON_CHAPTER_IDS, strict=True):
+        definition = resolve_quest_chapter(source, quest, chapter_id).definition
+        assert chapter["title"] == definition.display.title
+        assert chapter["goal"] == definition.display.goal_summary
+        assert chapter["turnLimit"] == definition.turn_limit
+        assert chapter["entryStage"] == definition.entry_stage.value
+        assert chapter["kernelReady"] == definition.display.kernel_ready
     assert chapters[2]["entryStage"] == "FLIRTING"
 
 
@@ -81,10 +106,12 @@ def test_catalog_chapter_meta_matches_the_run_dto_strings() -> None:
     """§12.3 — 카탈로그와 run DTO가 같은 문자열을 쓴다(D5: run DTO 문자열 불변)."""
 
     store = _store()
-    created = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
-    entry = next(e for e in store.list_characters() if e["characterId"] == "han-seoyun")
+    created = store.create(
+        character_id="lee-seoyeon", chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE"
+    )
+    entry = next(e for e in store.list_characters() if e["characterId"] == "lee-seoyeon")
     chapter = next(
-        c for c in entry["chapters"] if c["chapterId"] == "FIRST_MEETING_CAFE"
+        c for c in entry["chapters"] if c["chapterId"] == "LEE_SEOYEON_FIRST_MEETING_CAFE"
     )
 
     assert created["chapter"]["title"] == chapter["title"]
@@ -201,11 +228,7 @@ def test_catalog_route_never_builds_provider_clients(monkeypatch) -> None:
     response = TestClient(app_module.app).get("/v1/characters")
 
     assert response.status_code == 200
-    assert [entry["characterId"] for entry in response.json()] == [
-        "han-seoyun",
-        "wang-dagyeong",
-        "moon-haewon",
-    ]
+    assert [entry["characterId"] for entry in response.json()] == ACTIVE_CHARACTER_IDS
     assert lazy._factory is None
 
 
@@ -233,7 +256,11 @@ def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
     assert client.get("/v1/characters").json() == []
 
     created = client.post(
-        "/v1/runs", json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"}
+        "/v1/runs",
+        json={
+            "characterId": "lee-seoyeon",
+            "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+        },
     )
 
     assert created.status_code == 404
@@ -244,15 +271,11 @@ def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
 
 
 def test_character_catalog_returns_one_pack() -> None:
-    body = _store().character_catalog("han-seoyun")
-    assert body["characterId"] == "han-seoyun"
-    assert [c["chapterId"] for c in body["chapters"]] == [
-        "FIRST_MEETING_CAFE",
-        "FIRST_DATE_MUSICAL",
-        "SOME_DATE_YAJANG",
-    ]
+    body = _store().character_catalog("lee-seoyeon")
+    assert body["characterId"] == "lee-seoyeon"
+    assert [c["chapterId"] for c in body["chapters"]] == LEE_SEOYEON_CHAPTER_IDS
     catalog = _store().list_characters()
-    assert body == next(e for e in catalog if e["characterId"] == "han-seoyun")
+    assert body == next(e for e in catalog if e["characterId"] == "lee-seoyeon")
 
 
 def test_character_catalog_unknown_id_is_key_error() -> None:

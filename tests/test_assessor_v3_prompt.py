@@ -9,7 +9,6 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_persona_v5,
     resolve_relationship_profile,
 )
@@ -21,7 +20,7 @@ from relationship_quest_chat.domain.prompting.split import (
     reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import chapter_content, split_compiler
+from tests.content_contracts import chapter_content, quest_spec, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -189,7 +188,7 @@ def _assessment_system_blobs(
     `frame.assessment` alone.
     """
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, character_id)
+    quest = quest_spec(character_id)
     content = chapter_content(character_id, chapter_id)
     # Only first-meeting scenes declare meeting contexts; later chapters reject one.
     meeting_context = (

@@ -11,6 +11,36 @@ from relationship_quest_chat.domain.chapter.template_assets import parse_chapter
 REPO = Path(__file__).resolve().parents[1]
 _UNUSED_DIGEST = "0" * 64
 
+# 출하되는 chapter asset 전량의 `chapterId -> chapterAssetId` 매트릭스. 개수만 세면
+# 파일을 지우고 다른 파일을 추가해도 통과하므로, 어떤 자산이 어떤 챕터를 소유하는지를
+# 명시한다. legacy 9개(공용 3 + 문해원 3 + 왕다경 3)와 PDF 정본 5인의 15개로 24개다.
+SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
+    "FIRST_DATE_MUSICAL": "first-date-musical-context-v1",
+    "FIRST_MEETING_CAFE": "first-meeting-cafe-context-v2",
+    "SOME_DATE_YAJANG": "some-date-yajang-context-v1",
+    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-context-v1",
+    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-context-v1",
+    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-context-v1",
+    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-context-r2",
+    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-context-r2",
+    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-context-r2",
+    "LEE_SEOYEON_FIRST_MEETING_CAFE": "lee-seoyeon-first-meeting-cafe-context-r1",
+    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": "lee-seoyeon-first-date-exhibition-context-r1",
+    "LEE_SEOYEON_SOME_DATE_YAJANG": "lee-seoyeon-some-date-yajang-context-r1",
+    "LEE_HAEUN_REUNION_CAFE": "lee-haeun-reunion-cafe-context-r1",
+    "LEE_HAEUN_DATE_BOOKSTORE": "lee-haeun-date-bookstore-context-r1",
+    "LEE_HAEUN_DATE_HOME": "lee-haeun-date-home-context-r1",
+    "HAN_SOMIN_FIRST_MEETING_CAFE": "han-somin-first-meeting-cafe-context-r1",
+    "HAN_SOMIN_DATE_PARK": "han-somin-date-park-context-r1",
+    "HAN_SOMIN_DATE_REHEARSAL_ROOM": "han-somin-date-rehearsal-room-context-r1",
+    "PARK_SERA_FIRST_MEETING_CLUB": "park-sera-first-meeting-club-context-r1",
+    "PARK_SERA_DATE_HOTEL_CAFE": "park-sera-date-hotel-cafe-context-r1",
+    "PARK_SERA_DATE_HOTEL_LOUNGE": "park-sera-date-hotel-lounge-context-r1",
+    "SEO_JIAN_STUDY_LIBRARY": "seo-jian-study-library-context-r1",
+    "SEO_JIAN_WALK_CAMPUS_STREET": "seo-jian-walk-campus-street-context-r1",
+    "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-context-r1",
+}
+
 
 def test_load_chapter_assets_raises_for_unknown_chapter_id(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no chapter asset file found"):
@@ -94,11 +124,17 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
 
     paths = sorted((REPO / "data" / "chapters").glob("*.json"))
-    assert len(paths) == 9
+    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) == 24
+    seen: dict[str, str] = {}
     for path in paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
         parsed = parse_chapter_assets(payload["chapterAssetId"], payload, _UNUSED_DIGEST)
         assert parsed == load_chapter_assets(payload["chapterId"])
+        # chapterId는 자산 파일 사이에서 유일하다 — 로더가 chapterId로 매칭하므로
+        # 중복이 생기면 조용히 다른 자산이 선택될 수 있다.
+        assert payload["chapterId"] not in seen, payload["chapterId"]
+        seen[payload["chapterId"]] = payload["chapterAssetId"]
+    assert seen == SHIPPED_CHAPTER_ASSETS
 
 
 def test_parse_chapter_assets_rejects_a_key_that_is_not_the_chapter_asset_id() -> None:

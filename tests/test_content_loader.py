@@ -25,9 +25,13 @@ from tests.content_fixtures import (
 
 _SOURCE = FileContentSource(REAL_DATA)
 
+# 승격 뒤의 활성 캐릭터 카탈로그와, revision 없이 명시적으로 내려간 donor 캐릭터.
+ACTIVE_CHARACTER_IDS = ("lee-seoyeon", "lee-haeun", "han-somin", "park-sera", "seo-jian")
+RETIRED_CHARACTER_IDS = ("han-seoyun", "wang-dagyeong", "moon-haewon")
+
 
 def test_loads_the_repository_data_tree_and_validates_it() -> None:
-    # `data/quests/`는 Phase 3에서 저작됐다 — quest 2개가 이제 정의 집합에 들어온다.
+    # `data/quests/`는 Phase 3에서 저작됐다 — PDF 정본 5인 quest가 정의 집합에 들어온다.
     tree = load_data_tree(REAL_DATA)
     validate_tree(tree)
 
@@ -46,10 +50,14 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
     assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
     # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
     # 다시 건드리지 않아도 되게 한다.
-    han_seoyun_quest_revision = quest_for_character(_SOURCE, "han-seoyun").quest_revision
-    wang_dagyeong_quest_revision = quest_for_character(_SOURCE, "wang-dagyeong").quest_revision
-    assert ("quest", "han-seoyun", han_seoyun_quest_revision) in tree.pointers
-    assert ("quest", "wang-dagyeong", wang_dagyeong_quest_revision) in tree.pointers
+    for character_id in ACTIVE_CHARACTER_IDS:
+        revision = quest_for_character(_SOURCE, character_id).quest_revision
+        assert ("quest", character_id, revision) in tree.pointers
+    # 내려간 donor 캐릭터는 manifest에서 사라지는 것이 아니라 RETIRED로 남는다 —
+    # publish가 조용한 pointer 삭제를 거부하기 때문이다.
+    for character_id in RETIRED_CHARACTER_IDS:
+        assert ("quest", character_id) in tree.retired_pointers
+        assert all(pointer[1] != character_id for pointer in tree.pointers if pointer[0] == "quest")
 
 
 def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None:
@@ -69,8 +77,8 @@ def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None
 
     quest_revisions = {d.revision for d in tree.definitions if d.kind == "quest"}
     assert {
-        quest_for_character(_SOURCE, "han-seoyun").quest_revision,
-        quest_for_character(_SOURCE, "wang-dagyeong").quest_revision,
+        quest_for_character(_SOURCE, character_id).quest_revision
+        for character_id in ACTIVE_CHARACTER_IDS
     } <= quest_revisions
     assert all(
         definition.payload["schemaVersion"] == "character-quest-v2"

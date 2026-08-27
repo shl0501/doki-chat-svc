@@ -4,14 +4,44 @@
     {
       "kind": "quest",
       "key": "han-seoyun",
-      "state": "ACTIVE",
-      "revision": "han-seoyun-quest-v10"
+      "state": "RETIRED",
+      "revision": null
     },
     {
       "kind": "quest",
       "key": "wang-dagyeong",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
+      "key": "lee-seoyeon",
       "state": "ACTIVE",
-      "revision": "wang-dagyeong-quest-v11"
+      "revision": "lee-seoyeon-quest-v1"
+    },
+    {
+      "kind": "quest",
+      "key": "lee-haeun",
+      "state": "ACTIVE",
+      "revision": "lee-haeun-quest-v1"
+    },
+    {
+      "kind": "quest",
+      "key": "han-somin",
+      "state": "ACTIVE",
+      "revision": "han-somin-quest-v1"
+    },
+    {
+      "kind": "quest",
+      "key": "park-sera",
+      "state": "ACTIVE",
+      "revision": "park-sera-quest-v1"
+    },
+    {
+      "kind": "quest",
+      "key": "seo-jian",
+      "state": "ACTIVE",
+      "revision": "seo-jian-quest-v1"
     },
     {
       "kind": "chapter_asset",
@@ -34,8 +64,8 @@
     {
       "kind": "quest",
       "key": "moon-haewon",
-      "state": "ACTIVE",
-      "revision": "moon-haewon-quest-v3"
+      "state": "RETIRED",
+      "revision": null
     }
   ]
 }

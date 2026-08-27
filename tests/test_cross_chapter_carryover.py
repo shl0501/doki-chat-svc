@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
@@ -45,7 +44,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
@@ -70,11 +68,13 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.content_contracts import split_compiler
+from tests.content_contracts import quest_spec, split_compiler
 
 PROJECT_ROOT = Path(__file__).parents[1]
 QUEST_SESSION_ID = "quest-three-chapter-acceptance"
-HAN_QUEST = quest_for_character(FileContentSource(PROJECT_ROOT / "data"), "han-seoyun")
+# 한서윤은 PDF 정본 승격으로 활성 pointer에서 내려갔다. 이 파일은 그 아카이브
+# revision의 런타임 동작을 계속 고정하므로 pointer 대신 고정 revision으로 해석한다.
+HAN_QUEST = quest_spec("han-seoyun")
 
 
 def _first_date_contract() -> ChapterContract:

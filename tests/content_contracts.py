@@ -15,18 +15,36 @@ from relationship_quest_chat.domain.chapter.template_assets import ChapterPrompt
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
     quest_for_character,
+    resolve_quest,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler, compiler_for_bundle
+from relationship_quest_chat.domain.quest.models import QuestSpec
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 _SOURCE = FileContentSource(DATA)
 
+# PDF 정본 5인 승격 뒤 활성 pointer에서 내려간 donor 캐릭터. 열린 run이 exact pin으로
+# 참조하므로 이 revision들은 그대로 읽혀야 하고, 레거시 런타임 테스트는 활성 카탈로그가
+# 아니라 이 고정 revision을 검증 대상으로 삼는다(설계 §3.2·§8-5).
+ARCHIVED_QUEST_REVISIONS = {
+    "han-seoyun": "han-seoyun-quest-v10",
+    "wang-dagyeong": "wang-dagyeong-quest-v11",
+    "moon-haewon": "moon-haewon-quest-v3",
+}
+
+
+def quest_spec(character_id: str) -> QuestSpec:
+    """활성 캐릭터는 pointer로, 내려간 donor 캐릭터는 아카이브 revision으로 해석한다."""
+
+    archived = ARCHIVED_QUEST_REVISIONS.get(character_id)
+    if archived is not None:
+        return resolve_quest(_SOURCE, archived)
+    return quest_for_character(_SOURCE, character_id)
+
 
 def chapter_content(character_id: str, chapter_id: str) -> ResolvedChapterContent:
-    return resolve_quest_chapter(
-        _SOURCE, quest_for_character(_SOURCE, character_id), chapter_id
-    )
+    return resolve_quest_chapter(_SOURCE, quest_spec(character_id), chapter_id)
 
 
 def chapter_contract(character_id: str, chapter_id: str) -> ChapterContract:
