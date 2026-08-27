@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "seo-jian-quest-v1",
+  "characterId": "seo-jian",
+  "display": {
+    "name": "서지안",
+    "tagline": "계획을 빈틈없이 세우는 같은 과 동기",
+    "order": 5
+  },
+  "personaRevision": "seo-jian-r2",
+  "chapters": [
+    {
+      "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+      "chapterRevision": "seo-jian-study-library-v1",
+      "profileRevision": "seo-jian-study-library-r1"
+    },
+    {
+      "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+      "chapterRevision": "seo-jian-walk-campus-street-v1",
+      "profileRevision": "seo-jian-walk-campus-street-r1"
+    },
+    {
+      "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+      "chapterRevision": "seo-jian-date-walk-home-v1",
+      "profileRevision": "seo-jian-date-walk-home-r1"
+    }
+  ]
+}
