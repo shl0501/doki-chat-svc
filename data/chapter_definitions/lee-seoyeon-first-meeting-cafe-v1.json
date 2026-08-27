@@ -31,7 +31,7 @@
     "terminalAction": {
       "type": "USER_PROPOSE_ACTIVITY",
       "routerStrategy": "ACTIVITY_INVITATION",
-      "routerVersion": "activity-invitation-router-v2",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
       "activityRevision": null
     },
     "gate": {
