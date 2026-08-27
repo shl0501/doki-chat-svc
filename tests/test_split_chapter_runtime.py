@@ -410,6 +410,11 @@ def test_terminal_command_on_an_exhausted_run_passes_from_the_existing_ledgers()
     assert completed.final_character_dialogue is None
     # No terminal dialogue means no honest objective evidence to record.
     assert NEXT_DATE_CONFIRMED_MUSICAL not in completed.objective_ledger.objective_keys
+    # ch1's contract events describe a user proposal and the character's reply to it
+    # (`USER/PROPOSE:MUSICAL`, ...). Neither happened here, so both ledgers of "what
+    # fired" stay empty rather than claiming evidence this path never produced.
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
 
 
 def test_terminal_command_on_an_exhausted_run_fails_when_the_ledgers_fall_short() -> None:
@@ -430,6 +435,8 @@ def test_terminal_command_on_an_exhausted_run_fails_when_the_ledgers_fall_short(
 
     assert completed.status is ChapterStatus.COMPLETED
     assert completed.final_character_dialogue is None
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
 
 
 def test_terminal_command_settles_and_completes_without_dialogue() -> None:
@@ -458,6 +465,8 @@ def test_terminal_command_settles_and_completes_without_dialogue() -> None:
     assert settled.settlement.metrics.proposal_present is True
     assert completed.status is ChapterStatus.COMPLETED
     assert completed.final_character_dialogue is None
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
 
 
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:

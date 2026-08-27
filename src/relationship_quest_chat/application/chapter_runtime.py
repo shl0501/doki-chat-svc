@@ -312,6 +312,14 @@ class ChapterRuntime:
         the user's proposal. A finalize command has neither, so this path records no
         objective event at all rather than fabricating evidence for one: the ledger
         keeps only what the assessed turns actually produced.
+
+        `completion_events` is left empty for the same reason. A contract's events
+        describe the terminal exchange itself (ch1's are `USER/PROPOSE:MUSICAL` and the
+        character's reply to it); copying them here would assert a user proposal that
+        never happened. It would also make the snapshot unrepresentable in storage,
+        whose derivation rule is "events only when a final dialogue exists". The
+        settlement — its outcome, target stage, and reason codes — remains the
+        authority on what the chapter decided.
         """
         if snapshot.status is not ChapterStatus.RESOLVING:
             raise ChapterRuntimeViolation("completion requires a RESOLVING chapter")
@@ -324,11 +332,7 @@ class ChapterRuntime:
             raise ChapterRuntimeViolation(
                 "dialogue completion uses the proposal completion path"
             )
-        return replace(
-            snapshot,
-            status=ChapterStatus.COMPLETED,
-            completion_events=snapshot.contract.completion_events,
-        )
+        return replace(snapshot, status=ChapterStatus.COMPLETED)
 
     def _project_contiguous(
         self,

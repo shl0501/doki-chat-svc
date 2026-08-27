@@ -381,6 +381,29 @@ def scenario_no_proposal_fail() -> ChapterSnapshot:
     return snapshot
 
 
+def scenario_settlement_only_completed() -> ChapterSnapshot:
+    """⑧ 종결 커맨드로만 끝난 run — proposal도 final 대사도 없는 COMPLETED.
+
+    `/finalize`가 대사를 만들지 않고 정산만으로 챕터를 닫는 경로다. 사용자 제안 발화가
+    없었으므로 `final_proposal`/`final_character_dialogue`가 모두 None이고, 그 둘을
+    증거로 삼는 objective record도 completion event도 생기지 않는다. 저장 표현은 이
+    상태를 그대로 왕복할 수 있어야 한다 — 파생 규칙이 최종 대사 유무로만 갈리면 이
+    스냅샷은 표현 불가능해진다.
+    """
+
+    runtime, snapshot = _ch1_ready("run_serde0008")
+    snapshot = runtime.settle(
+        runtime.begin_finalization(snapshot), terminal_action_present=True
+    )
+    snapshot = runtime.complete_without_dialogue(snapshot)
+    assert snapshot.status is ChapterStatus.COMPLETED
+    assert snapshot.final_proposal is None
+    assert snapshot.final_character_dialogue is None
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    return snapshot
+
+
 def scenario_ch2_completed_fail() -> ChapterSnapshot:
     """⑦ ch2 FAIL 완주 — objective record 0건인데 processed_turns는 proposal 턴.
 
@@ -491,6 +514,7 @@ SCENARIOS = {
     "completed_pass": scenario_completed_pass,
     "no_proposal_fail": scenario_no_proposal_fail,
     "ch2_completed_fail": scenario_ch2_completed_fail,
+    "settlement_only_completed": scenario_settlement_only_completed,
 }
 
 
@@ -821,6 +845,24 @@ def test_completed_run_without_final_dialogue_replays_empty_completion_events() 
     rebuilt = _from_rows(snapshot)
     assert snapshot.completion_events == ()
     assert rebuilt.completion_events == ()
+
+
+def test_settlement_only_completion_round_trips_without_completion_events() -> None:
+    """종결 커맨드로만 끝난 COMPLETED run이 저장 표현으로 왕복되는지.
+
+    `completion_events`의 파생 규칙은 "최종 대사가 있는 COMPLETED run이면
+    `contract.completion_events`, 아니면 ()"다. 대사 없이 끝난 이 run에 계약의 이벤트를
+    실어두면 재수화가 ()를 돌려주므로 왕복이 깨지고 `ChapterSerdeError`가 난다 — 그
+    이벤트들이 애초에 *일어나지 않은* 사용자 제안 증거를 서술하기 때문이다.
+    """
+    snapshot = scenario_settlement_only_completed()
+
+    assert snapshot.completion_events == ()
+    rows = assert_roundtrip(snapshot)
+
+    assert rows.final_proposal is None
+    assert rows.run_fields["status"] == "COMPLETED"
+    assert _from_rows(snapshot, rows).completion_events == ()
 
 
 # ---------------------------------------------------------------------------
