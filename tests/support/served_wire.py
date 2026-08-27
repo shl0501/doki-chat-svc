@@ -37,6 +37,7 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.quest.models import QuestSpec
+from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from tests.support.archives import make_pass_archive
 
@@ -48,31 +49,17 @@ _SOURCE = FileContentSource(DATA)
 _USER_MESSAGE = "오늘 만나서 반가워요."
 _CHARACTER_DIALOGUE = "저도 반가워요."
 _PROPOSALS = {
-    "USER_PROPOSE_ACTIVITY": "다음에 같이 뮤지컬 보러 가실래요?",
-    "USER_CONFIRM_MUTUAL_INTEREST": "저도 서윤 씨가 좋아졌어요. 앞으로도 계속 만나고 싶어요.",
-    "USER_CONFESS": "저는 서윤 씨를 좋아해요. 우리 사귈래요?",
+    "USER_PROPOSE_ACTIVITY": "다음에 시간 괜찮으시면 같이 한번 만나요.",
+    "USER_CONFIRM_MUTUAL_INTEREST": "저도 같은 마음이에요. 앞으로도 계속 만나고 싶어요.",
+    "USER_CONFESS": "좋아하는 마음이 점점 커졌어요. 우리 사귀면 좋겠어요.",
 }
-_LEGACY_JSON_BUNDLE_BY_CHAPTER_ID = {
-    "FIRST_MEETING_CAFE": "first-meeting-generic-r5-v7",
-    "FIRST_DATE_MUSICAL": "first-date-musical-r5-v6",
-    "SOME_DATE_YAJANG": "some-date-yajang-r5-v6",
-    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-r9",
-    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-r8",
-    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-r6",
-    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-r1",
-    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-r1",
-    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-r1",
-}
-_LEGACY_CHAPTER_DEFINITION_BY_CHAPTER_ID = {
-    "FIRST_MEETING_CAFE": "first-meeting-cafe-han-musical-v6",
-    "FIRST_DATE_MUSICAL": "first-date-musical-v6",
-    "SOME_DATE_YAJANG": "some-date-yajang-v6",
-    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-v10",
-    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-v9",
-    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-v7",
-    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-v1",
-    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-v1",
-    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-v1",
+# 활성 챕터는 전부 신규 revision이라 대응되는 과거 legacy JSON bundle이 존재하지 않는다.
+# 따라서 이 probe는 "이 챕터의 옛 버전"을 흉내내는 것이 아니라, entry stage별로 남아 있는
+# legacy JSON 계약이 여전히 repair 경로를 태우는지 확인하는 호환성 probe다.
+_LEGACY_JSON_PROBE_BY_ENTRY_STAGE = {
+    Stage.STRANGER: ("first-meeting-generic-r5-v7", "first-meeting-cafe-han-musical-v6"),
+    Stage.ACQUAINTANCE: ("first-date-musical-r5-v6", "first-date-musical-v6"),
+    Stage.FLIRTING: ("some-date-yajang-r5-v6", "some-date-yajang-v6"),
 }
 
 
@@ -89,6 +76,16 @@ def _build_compiler(content):
     return compiler_for_bundle(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
+
+
+def legacy_json_probe_for_entry_stage(
+    character_id: str, chapter_id: str
+) -> tuple[str, tuple[str, str]]:
+    """이 챕터의 entry stage와, 그 stage에 대응되는 legacy JSON probe revision 쌍을 돌려준다."""
+
+    quest = quest_for_character(_SOURCE, character_id)
+    entry_stage = resolve_quest_chapter(_SOURCE, quest, chapter_id).contract.entry_stage
+    return entry_stage.value, _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[entry_stage]
 
 
 def _prior_chapter_transcripts(
@@ -226,12 +223,11 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
     assert len(active_text_requests) == 1
     assert isinstance(active_text_requests[0], TextAuthorRequest)
 
-    legacy_bundle = resolve_split_prompt_bundle(
-        _SOURCE, _LEGACY_JSON_BUNDLE_BY_CHAPTER_ID[chapter_id]
-    )
-    legacy_definition = resolve_chapter_definition(
-        _SOURCE, _LEGACY_CHAPTER_DEFINITION_BY_CHAPTER_ID[chapter_id]
-    )
+    legacy_bundle_revision, legacy_definition_revision = _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[
+        contract.entry_stage
+    ]
+    legacy_bundle = resolve_split_prompt_bundle(_SOURCE, legacy_bundle_revision)
+    legacy_definition = resolve_chapter_definition(_SOURCE, legacy_definition_revision)
     legacy_frame = resolve_prompt_frame(_SOURCE, legacy_bundle.effective_frame_revision)
     legacy_compiler = compiler_for_bundle(
         legacy_bundle,
