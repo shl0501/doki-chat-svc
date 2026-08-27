@@ -170,32 +170,6 @@ class RunRecord:
             and snapshot.final_character_dialogue is None
         )
 
-    @property
-    def pending_no_proposal_settlement(self) -> bool:
-        """Whether a proposal-less RESOLVING run is still waiting to be settled.
-
-        This is the ordinary resting state of a run whose turn budget ran out, not a
-        failure: `commit_dialogue` closes input on the tenth turn, and no ordinary turn
-        path settles. Settlement is owned by the api-server-driven `/finalize`, which
-        waits for the assessment barrier and then decides from committed state alone
-        (ledgers, cutoff = the exhausted turn budget) — no user proposal and no final
-        dialogue are involved.
-
-        The same predicate also covers a finalize whose `record_settlement` write was
-        lost after input had already closed: the persisted state is identical, so a
-        later finalize resumes it without a special case. Ordinary `send_message` must
-        NOT recover from it — an eleventh message belongs at `CHAPTER_NOT_ACTIVE`.
-        """
-
-        snapshot = self.snapshot
-        if snapshot is None:  # carryover-bookkeeping-only record
-            return False
-        return (
-            snapshot.status is ChapterStatus.RESOLVING
-            and snapshot.final_proposal is None
-            and snapshot.settlement is None
-        )
-
 
 def opening_line_for(chapter_id: str) -> str:
     """Session-start greeting for a chapter.

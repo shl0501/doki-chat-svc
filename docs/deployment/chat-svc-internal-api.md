@@ -503,6 +503,17 @@ buffer belongs in its budget.
 settlement-only finalize writes no character line, so there is nothing to speak and chat-svc dispatches no
 voice here. Production text-only beta still rejects a supplied value with `TTS_DISABLED`; omit it.
 
+A run left mid-completion by the retired explicit-proposal path — a committed final proposal whose character
+line was never generated — is refused with `409 CHAPTER_NOT_ACTIVE` (`retryable=false`). Settlement-only
+finalize generates no dialogue, so it cannot finish such a run; this is a compatibility quarantine, not a
+recovery. The refusal changes no stored state, and the run stays completable through the legacy path that
+created it. Product traffic does not produce this shape: `POST /messages` is asynchronous acceptance and
+treats proposal-like text as an ordinary turn, so only pre-existing legacy runs can be in it.
+
+Two `/finalize` calls racing on the same run converge rather than conflict: the settlement is deterministic,
+so the caller that loses the write re-reads the run once and returns the settled result. `409
+RUN_CONCURRENTLY_MODIFIED` is still returned when the competing write was something other than a finalize.
+
 Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
 

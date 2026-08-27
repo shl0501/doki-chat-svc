@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID, RunStore
+from relationship_quest_chat.application.errors import GenerationFailure
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -36,10 +37,12 @@ from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
+    final_dialogue_stage_failure,
     simple_assessment,
 )
 from tests.test_poc_store_persistence import (
     _CH1_PASS_MESSAGES,
+    _CH1_PROPOSAL,
     _ch1_pass_pipeline,
 )
 
@@ -177,6 +180,100 @@ def test_finalize_of_an_abandoned_run_is_409_chapter_not_active(
     error = response.json()["detail"]["error"]
     assert error["code"] == "CHAPTER_NOT_ACTIVE"
     assert error["retryable"] is False
+
+
+def test_finalize_of_a_legacy_pending_final_run_is_409_chapter_not_active(
+    monkeypatch, repository
+) -> None:
+    """레거시 pending_final run의 finalize도 409 CHAPTER_NOT_ACTIVE/retryable=false다.
+
+    proposal은 커밋됐고 종단 대사만 없는 run이다. 정산 전용 finalize는 대사를 만들지
+    않으므로 이 run을 끝낼 수 없다 — 400 RUNTIME_ERROR/retryable=true로 새면 절대
+    성공할 수 없는 재시도를 client가 계속 하게 된다. 호환 격리이지 복구가 아니며,
+    이 상태의 소유자는 레거시 send_message 재시도 경로 그대로다.
+
+    이 상태는 제품 HTTP 경로로는 만들 수 없다 — POST /messages는 비동기 접수라
+    제안형 문장도 일반 턴으로 처리한다. 그래서 레거시 동기 경로(store.send_message)로
+    저장소에 그 shape을 만들어 두고, HTTP /finalize가 그것을 어떻게 답하는지만 본다.
+    """
+
+    pipeline = _ch1_pass_pipeline()
+    # 종단 대사 생성만 실패시킨다 — 이 shape은 레거시 명시 제안 경로에서만 나온다.
+    pipeline._final_script = [final_dialogue_stage_failure()]
+    store = RunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
+    )
+    monkeypatch.setattr(app_module, "_store", store)
+    client = TestClient(app_module.app)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        store.send_message(run_id, message, user_id="user-a")
+    with pytest.raises(GenerationFailure):
+        store.send_message(run_id, _CH1_PROPOSAL, user_id="user-a")
+    stranded = repository.load_run(run_id, user_id="user-a").snapshot
+    assert stranded.final_proposal is not None
+    assert stranded.final_character_dialogue is None
+
+    response = client.post(
+        f"/v1/runs/{run_id}/finalize",
+        json={"clientActionId": "legacy-pending-action"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    error = response.json()["detail"]["error"]
+    assert error["code"] == "CHAPTER_NOT_ACTIVE"
+    assert error["retryable"] is False
+
+
+def test_product_messages_treat_proposal_like_text_as_an_ordinary_turn(
+    monkeypatch, repository
+) -> None:
+    """제품 HTTP 경로는 제안형 문장도 그냥 일반 턴으로 처리한다 — pending_final을 못 만든다.
+
+    POST /messages는 비동기 접수(202)이고 실제 대사는 generation worker가 만든다. 그
+    워커에는 종단 라우팅도, begin_final_proposal도, 종단 대사 생성도 없다. 그래서
+    "다음에 같이 뮤지컬 보러 가실래요?"처럼 레거시 라우터라면 FINAL_PROPOSAL로 갈
+    문장을 보내도 run은 일반 턴 하나를 얻을 뿐이고, final_proposal은 끝까지 None이다.
+
+    이것이 앞선 격리 테스트의 짝이다: 격리해야 하는 상태를 **제품 트래픽은 새로 만들지
+    않는다**. 여기서 pending_final이 생긴다면 정산 전용 finalize가 영구히 끝낼 수 없는
+    run을 제품이 매일 찍어내는 셈이 된다.
+    """
+
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("뮤지컬이라니, 생각만 해도 좋네요.")],
+        assess_script=[StubAssessment(simple_assessment())],
+        # 종단 생성은 한 번도 일어나면 안 된다 — 스크립트가 비어 있으므로 호출되면
+        # ScriptedPipeline이 즉시 AssertionError를 낸다.
+        final_script=[],
+    )
+    client = _client(monkeypatch, repository, pipeline)
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+
+    accepted = client.post(
+        f"/v1/runs/{run_id}/messages",
+        json={"userMessage": _CH1_PROPOSAL, "clientMessageId": "m-proposal"},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    _drain_async_turn(repository, pipeline)
+
+    body = client.get(f"/v1/runs/{run_id}", headers=headers).json()
+    assert body["chapter"]["status"] == "ACTIVE"
+    assert body["turn"]["used"] == 1
+    assert body["settlement"] is None
+    assert "userFinalMessage" not in body
+    stored = repository.load_run(run_id, user_id="user-a").snapshot
+    # pending_final의 정의 그대로: RESOLVING + proposal 있음 + 최종 대사 없음.
+    assert stored.final_proposal is None
+    assert stored.final_character_dialogue is None
+    assert stored.status is ChapterStatus.ACTIVE
+    # 종단 생성도, 사용자 종단 발화 생성도 없었다.
+    assert pipeline.final_prompt_inputs == []
+    assert pipeline.user_final_calls == []
 
 
 def test_playthrough_history_is_owner_scoped(monkeypatch, repository) -> None:
