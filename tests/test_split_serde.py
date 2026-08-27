@@ -352,7 +352,7 @@ def scenario_completed_pass() -> ChapterSnapshot:
 
 
 def scenario_no_proposal_fail() -> ChapterSnapshot:
-    """⑥ 15턴 무제안 FAIL(COMPLETED, final_proposal 없음)."""
+    """⑥ 10턴 무제안 FAIL(COMPLETED, final_proposal 없음)."""
 
     runtime, snapshot = _start("run_serde0006", "FIRST_MEETING_CAFE")
     axis = RelationshipAxis
@@ -361,7 +361,7 @@ def scenario_no_proposal_fail() -> ChapterSnapshot:
         (axis.TRUST, "RESPECTFUL_CURIOSITY"),
         (axis.COMFORT, "EMPATHETIC_RESPONSE"),
     )
-    for turn_no in range(1, 16):
+    for turn_no in range(1, 11):
         target_axis, reason = cycle[(turn_no - 1) % len(cycle)]
         snapshot = _turn(
             runtime,
@@ -723,7 +723,7 @@ def test_recent_turn_reasons_window_is_stored_truncated() -> None:
     rows = snapshot_to_rows(snapshot)
 
     stored = rows.aggregate["recent_turn_reasons"]
-    # 엔진의 novelty 창은 5턴이다 — 15턴 run이어도 5개만 남는다.
+    # 엔진의 novelty 창은 5턴이다 — 10턴 run이어도 5개만 남는다.
     assert len(snapshot.state.recent_turn_reasons) == 5
     assert stored == [sorted(reasons) for reasons in snapshot.state.recent_turn_reasons]
     rebuilt = _from_rows(snapshot, rows)

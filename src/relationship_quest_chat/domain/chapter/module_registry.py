@@ -29,6 +29,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 
 # 세션 시작 고정 인사. 콘텐츠 revision이 아니라 모듈 표시 메타다 — 발행본을 고치면
@@ -73,7 +74,7 @@ _MODULES: dict[str, ChapterModule] = {
         initial_state=RelationshipState(),
         title="카페 첫 만남",
         goal_summary="사용자가 뮤지컬 애프터를 신청하고 수락받는다",
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         entry_stage=Stage.STRANGER,
         kernel_ready=True,
         opening_line=CHAPTER_OPENING_LINE,
@@ -86,7 +87,7 @@ _MODULES: dict[str, ChapterModule] = {
         ),
         title="뮤지컬 첫 데이트",
         goal_summary="상호 호감을 확인하고 썸 단계로 진입한다",
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         entry_stage=Stage.ACQUAINTANCE,
         kernel_ready=True,
         opening_line=CHAPTER_OPENING_LINE,
@@ -99,7 +100,7 @@ _MODULES: dict[str, ChapterModule] = {
         ),
         title="야장 술자리",
         goal_summary="고백으로 연인 관계를 확정한다",
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         entry_stage=Stage.FLIRTING,
         kernel_ready=True,
         opening_line=CHAPTER_OPENING_LINE,

@@ -76,11 +76,13 @@ def test_v3_ready_chapter_allows_offer_immediately_after_readiness() -> None:
     assert directive is ObjectiveOfferDirective.OFFER_ALLOWED
 
 
-def test_v3_ready_chapter_encourages_offer_from_turn_12() -> None:
-    state, evidence, objectives = _ready_state(11)
+def test_v3_ready_chapter_encourages_offer_from_turn_7() -> None:
+    """권장 창은 예산의 마지막 네 턴이다 — 10턴 예산에서는 7턴부터."""
+
+    state, evidence, objectives = _ready_state(6)
 
     directive = ObjectiveOfferPacingPolicy().directive(
-        turn_no=12,
+        turn_no=7,
         state=state,
         ledger=evidence,
         objective_ledger=objectives,
@@ -89,7 +91,7 @@ def test_v3_ready_chapter_encourages_offer_from_turn_12() -> None:
     assert directive is ObjectiveOfferDirective.OFFER_ENCOURAGED
 
 
-def test_v2_keeps_offer_window_closed_before_turn_12() -> None:
+def test_v2_keeps_offer_window_closed_before_the_late_window() -> None:
     state, evidence, objectives = _ready_state(4)
 
     directive = ObjectiveOfferPacingPolicy(JudgeRuleSet.objective_v2()).directive(
@@ -102,11 +104,11 @@ def test_v2_keeps_offer_window_closed_before_turn_12() -> None:
     assert directive is ObjectiveOfferDirective.NONE
 
 
-def test_ready_chapter_requires_offer_on_turn_15() -> None:
-    state, evidence, objectives = _ready_state(14)
+def test_ready_chapter_requires_offer_on_the_final_turn() -> None:
+    state, evidence, objectives = _ready_state(9)
 
     directive = ObjectiveOfferPacingPolicy().directive(
-        turn_no=15,
+        turn_no=10,
         state=state,
         ledger=evidence,
         objective_ledger=objectives,

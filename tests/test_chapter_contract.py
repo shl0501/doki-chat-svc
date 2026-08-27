@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     first_meeting_contract,
     some_date_contract,
 )
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.chapter.models import ChapterCompletionAction, ChapterOutcome
 from relationship_quest_chat.domain.chapter.settlement import (
     FINAL_SETTLEMENT_METRIC_CATALOG_VERSION,
@@ -34,6 +35,10 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventRecord,
 )
 from tests.content_contracts import chapter_contract
+
+
+def test_serving_turn_limit_is_fixed_at_ten() -> None:
+    assert CHAPTER_TURN_LIMIT == 10
 
 
 def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
@@ -64,7 +69,7 @@ def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
     assert contract.chapter_id == "FIRST_DATE_MUSICAL"
     assert contract.scene_key == "MUSICAL_VENUE_FIRST_DATE"
     assert contract.entry_stage is Stage.ACQUAINTANCE
-    assert contract.turn_limit == 15
+    assert contract.turn_limit == 10
     assert contract.dialogue_policy_id == "first-date-v1"
     assert contract.terminal_action is TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST
 
@@ -113,7 +118,7 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
     assert contract.chapter_id == "SOME_DATE_YAJANG"
     assert contract.scene_key == "YAJANG_SOME_DATE"
     assert contract.entry_stage is Stage.FLIRTING
-    assert contract.turn_limit == 15
+    assert contract.turn_limit == 10
     assert contract.dialogue_policy_id == "some-date-v1"
     assert contract.terminal_action is TerminalActionType.USER_CONFESS
 

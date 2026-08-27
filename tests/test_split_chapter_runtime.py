@@ -318,7 +318,7 @@ def test_terminal_blocker_overrides_ready_relationship() -> None:
 def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barrier() -> None:
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-turn-limit")
-    for turn_no in range(1, 16):
+    for turn_no in range(1, 11):
         snapshot = runtime.commit_dialogue(
             snapshot,
             user_message=f"일반 대화 {turn_no}",
@@ -327,11 +327,11 @@ def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barr
 
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.final_proposal is None
-    assert snapshot.settlement_cutoff_turn == 15
+    assert snapshot.settlement_cutoff_turn == 10
     with pytest.raises(SettlementNotReady):
         runtime.settle(snapshot)
 
-    for turn_no in range(1, 16):
+    for turn_no in range(1, 11):
         snapshot = runtime.submit_assessment(
             snapshot,
             turn_no=turn_no,
@@ -427,10 +427,10 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
 
 
 def test_turn_limit_reads_contract_not_legacy_template() -> None:
-    """ch1/ch2 both happen to declare 15 turns on `ChapterContract` *and* on the legacy
+    """ch1/ch2 both happen to declare 10 turns on `ChapterContract` *and* on the legacy
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
-    template's default (15) makes the single source observable: the contract must win."""
+    template's default (10) makes the single source observable: the contract must win."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)

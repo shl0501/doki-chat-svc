@@ -185,6 +185,18 @@ def test_chapter_definition_v2_parses_the_reissued_document() -> None:
     assert parsed.gate.phase_gate is None
 
 
+def test_chapter_definition_legacy_turn_limit_does_not_control_serving() -> None:
+    """`runtime.turnLimit`은 호환 필드일 뿐 서빙 권위가 아니다 — 발행본이 999를
+    선언해도 서빙 예산은 코드가 소유하는 10턴이다."""
+
+    payload = chapter_definition_payload_v2()
+    payload["runtime"]["turnLimit"] = 999
+
+    parsed = parse_chapter_definition(payload["chapterRevision"], payload, "digest")
+
+    assert parsed.turn_limit == 10
+
+
 def test_chapter_definition_ignores_nonempty_legacy_beats() -> None:
     payload = chapter_definition_payload_v2()
     payload["runtime"]["beats"] = [

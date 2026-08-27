@@ -726,16 +726,16 @@ def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
 
 
 def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
-    """15턴 무제안 경로도 barrier 뒤에 정산한다 — 그리고 timeout은 복구 갈래로 이어진다.
+    """10턴 무제안 경로도 barrier 뒤에 정산한다 — 그리고 timeout은 복구 갈래로 이어진다.
 
     이 경로가 인라인 모드의 파생 복구(`pending_no_proposal_settlement`)와 enqueue 모드의
-    barrier가 만나는 지점이다: 15번째 턴에서 워커가 못 따라오면 RESOLVING·미정산으로 남고,
+    barrier가 만나는 지점이다: 10번째 턴에서 워커가 못 따라오면 RESOLVING·미정산으로 남고,
     다음 메시지가 그 상태를 그대로 이어받아 barrier부터 재개한다.
     """
 
     turns = tuple(
         (f"{index}번째 이야기를 들려드릴게요.", f"{index}번째 대답이에요.")
-        for index in range(1, 16)
+        for index in range(1, 11)
     )
     pipeline = TurnKeyedPipeline(
         dialogue={user: line for user, line in turns},
@@ -747,17 +747,17 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
     repository = InMemoryChapterRunRepository(clock=FakeClock())
     store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     run_id = _open_run(store)
-    for user_message, _ in turns[:14]:
+    for user_message, _ in turns[:9]:
         store.send_message(run_id, user_message)
 
     worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=16))
     with pytest.raises(AssessmentBarrierTimeout):
-        store.send_message(run_id, turns[14][0])  # 15번째 턴 — 잡이 아직 안 돌았다
+        store.send_message(run_id, turns[9][0])  # 10번째 턴 — 잡이 아직 안 돌았다
 
     stranded = store.get(run_id)
     assert stranded["chapter"]["status"] == ChapterStatus.RESOLVING.value
     assert stranded["settlement"] is None
-    assert stranded["turn"]["used"] == 15  # 대사는 커밋됐다(턴은 소비됐다)
+    assert stranded["turn"]["used"] == 10  # 대사는 커밋됐다(턴은 소비됐다)
 
     worker.run_once()
     resumed = store.send_message(run_id, "그러면 오늘은 여기까지 할까요?")
@@ -765,7 +765,7 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
     assert resumed["chapter"]["status"] == "COMPLETED"
     assert resumed["settlement"]["outcome"] == "FAIL"
     assert "FAIL_NO_USER_PROPOSAL" in resumed["settlement"]["reasonCodes"]
-    assert resumed["debug"]["assessedThroughTurn"] == 15
+    assert resumed["debug"]["assessedThroughTurn"] == 10
 
 
 class _BarrierTimeoutStore:

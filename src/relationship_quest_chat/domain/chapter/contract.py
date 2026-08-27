@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import Stage
@@ -79,7 +80,7 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
         chapter_id="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
         entry_stage=Stage.STRANGER,
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         starting_relationship_canon=(),
         dialogue_policy_id="first-meeting-v1",
         terminal_action=TerminalActionType.USER_PROPOSE_ACTIVITY,
@@ -124,7 +125,7 @@ def first_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
         chapter_id="FIRST_DATE_MUSICAL",
         scene_key="MUSICAL_VENUE_FIRST_DATE",
         entry_stage=Stage.ACQUAINTANCE,
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="first-date-v1",
         terminal_action=TerminalActionType.USER_CONFIRM_MUTUAL_INTEREST,
@@ -189,7 +190,7 @@ def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
         chapter_id="SOME_DATE_YAJANG",
         scene_key="YAJANG_SOME_DATE",
         entry_stage=Stage.FLIRTING,
-        turn_limit=15,
+        turn_limit=CHAPTER_TURN_LIMIT,
         starting_relationship_canon=chapter_assets.relationship_canon,
         dialogue_policy_id="some-date-v1",
         terminal_action=TerminalActionType.USER_CONFESS,

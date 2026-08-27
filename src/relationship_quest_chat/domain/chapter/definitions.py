@@ -21,6 +21,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     PhaseGate,
     TerminalActionType,
 )
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
@@ -249,10 +250,15 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
         attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
     )
+    chapter_id = _text(payload["chapterId"], "chapterId")
+    # `runtime.turnLimit`은 호환 필드다 — 형식은 계속 검증하지만 서빙 예산은
+    # 코드가 소유하는 `CHAPTER_TURN_LIMIT`이며 발행본 값이 이를 바꾸지 못한다.
+    legacy_turn_limit = _positive_int(runtime["turnLimit"], "runtime.turnLimit")
+    del legacy_turn_limit
     return ChapterDefinition(
         schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
         chapter_revision=revision,
-        chapter_id=_text(payload["chapterId"], "chapterId"),
+        chapter_id=chapter_id,
         display=ChapterDisplay(
             title=_text(display["title"], "display.title"),
             goal_summary=_text(display["goalSummary"], "display.goalSummary"),
@@ -269,7 +275,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         ),
         entry_stage=entry_stage,
         target_stage=target_stage,
-        turn_limit=_positive_int(runtime["turnLimit"], "runtime.turnLimit"),
+        turn_limit=CHAPTER_TURN_LIMIT,
         initial_state=initial_state,
         dialogue_policy_id=_text(runtime["dialoguePolicyId"], "runtime.dialoguePolicyId"),
         terminal=TerminalDefinition(
