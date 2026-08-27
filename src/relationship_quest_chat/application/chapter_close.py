@@ -11,6 +11,7 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeVi
 from relationship_quest_chat.application.collaborators import TurnRecovery
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
+    ChapterNotActive,
     GenerationFailure,
     RuntimeUseCaseError,
 )
@@ -110,6 +111,13 @@ class ChapterClose:
             raise GenerationInProgress(f"generation already active for run: {run_id}")
         if rec.snapshot.status is ChapterStatus.COMPLETED:
             return self._finalize_dto(rec, route="FINALIZE_REPLAY")
+        if rec.snapshot.status is ChapterStatus.ABANDONED:
+            # Not a settlement candidate, and not a transient condition either. Raised
+            # here rather than left to `begin_finalization`'s runtime violation, which
+            # would surface as 400 RUNTIME_ERROR/retryable=true and invite a retry that
+            # can never succeed. The pre-rewrite contract was 409 CHAPTER_NOT_ACTIVE
+            # with retryable=false, and an abandoned run still means exactly that.
+            raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
         prev = _axes(rec.snapshot.state)
         if (
             self._handle._assessment_mode == ASSESSMENT_MODE_INLINE
@@ -196,22 +204,39 @@ class ChapterClose:
         route: str,
         prev_axes: dict[str, int] | None = None,
     ) -> dict[str, Any]:
-        """The terminal run body for a settlement-only finalize.
+        """The terminal run body for a finalize, shaped by **the stored run**.
 
-        Carries no `characterDialogue` and no `userFinalMessage`: this command wrote
-        neither, and `messages` therefore holds only the ordinary turns the run really
-        played. The reaction reports the settlement — the outcome and its reason codes
-        are what this call produced — and is read off the stored decision, so a replay
-        reproduces it byte for byte. A replay also pins its baseline to the current
-        axes, since a call that decided nothing new moved nothing.
+        A settlement-only completion carries no `characterDialogue` and no
+        `userFinalMessage`: this command wrote neither, so `messages` holds only the
+        ordinary turns the run really played, and an assertion below pins that.
+
+        A run completed through the legacy proposal path is a different stored shape,
+        and replaying it must return the terminal line it actually has. Forcing the
+        settlement-only shape onto it would make a client that already received its
+        final dialogue lose it on any retry — the response describes what the run is,
+        not which command was invoked.
+
+        The reaction reports the settlement — outcome and reason codes — read off the
+        stored decision, so a replay reproduces it byte for byte. A replay pins its
+        baseline to the current axes, since a call that decided nothing moved nothing.
         """
 
         snap = rec.snapshot
         settlement = snap.settlement
         assert settlement is not None
+        legacy_dialogue = snap.final_character_dialogue
+        if legacy_dialogue is None:
+            # Settlement-only: neither half of the terminal pair may exist. A run
+            # holding one without the other is a half-applied completion, and building
+            # a body from it would publish that inconsistency as if it were a chapter
+            # that simply had no closing line.
+            assert snap.final_proposal is None, (
+                f"run {rec.run_id} has a final proposal without a final dialogue; "
+                "settlement-only completion writes neither"
+            )
         return self._query._dto(
             rec,
-            character_dialogue=None,
+            character_dialogue=legacy_dialogue,
             route=route,
             reaction={
                 "polarity": (

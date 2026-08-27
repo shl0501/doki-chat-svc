@@ -28,6 +28,7 @@ from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID, RunStore
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VideoResult
 from tests.test_poc_live_generation import (
@@ -148,6 +149,34 @@ def test_other_users_run_is_hidden(monkeypatch, repository) -> None:
     assert hidden.status_code == 404
     assert hidden.json()["detail"]["error"]["code"] == "RUN_NOT_FOUND"
     assert client.get(f"/v1/runs/{run_id}", headers={"X-User-Id": "user-a"}).status_code == 200
+
+
+def test_finalize_of_an_abandoned_run_is_409_chapter_not_active(
+    monkeypatch, repository
+) -> None:
+    """포기된 run의 finalize는 HTTP 409 CHAPTER_NOT_ACTIVE/retryable=false를 유지한다.
+
+    정산 전용 재작성 전의 계약이 그랬고, 상태 자체가 되돌릴 수 없으므로 400
+    RUNTIME_ERROR/retryable=true로 새는 것은 클라이언트에게 무의미한 재시도를 시킨다.
+    """
+
+    client = _client(monkeypatch, repository, _one_turn_pipeline())
+    headers = {"X-User-Id": "user-a"}
+    run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
+    # 저장된 상태를 직접 바꾼다 — 매 요청이 저장소에서 run을 다시 읽는다.
+    stored = repository._runs[run_id]
+    stored.run_fields = dict(stored.run_fields, status=ChapterStatus.ABANDONED.value)
+
+    response = client.post(
+        f"/v1/runs/{run_id}/finalize",
+        json={"clientActionId": "abandoned-action"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    error = response.json()["detail"]["error"]
+    assert error["code"] == "CHAPTER_NOT_ACTIVE"
+    assert error["retryable"] is False
 
 
 def test_playthrough_history_is_owner_scoped(monkeypatch, repository) -> None:

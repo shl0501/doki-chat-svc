@@ -11,6 +11,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import (
+    ChapterNotActive,
     CharacterNotFound,
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
@@ -21,10 +22,15 @@ from relationship_quest_chat.application.safety import (
     SafetyDecision,
     SafetyPolicy,
 )
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.test_poc_live_generation import (
+    _CH1_PASS_ASSESS_SCRIPT,
+    _CH1_PASS_DIALOGUE_SCRIPT,
+    _CH1_PASS_MESSAGES,
+    _CH1_PASS_PROPOSAL,
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
@@ -262,6 +268,76 @@ def test_finalize_settles_without_terminal_generation_or_tts() -> None:
     assert pipeline.final_prompt_inputs == []
     assert policy.seen_outputs == []
     assert tts.utterances == []
+
+
+def _abandon(services, run_id: str) -> None:
+    """Force the **persisted** run to ABANDONED.
+
+    There is no abandon command on the store today, and every request re-reads the run
+    from the repository, so mutating only the process-local record proves nothing. This
+    writes the stored status the same way a future abandon transition would leave it.
+    """
+
+    stored = services.ctx.repository._runs[run_id]
+    stored.run_fields = dict(stored.run_fields, status=ChapterStatus.ABANDONED.value)
+
+
+def test_finalize_rejects_an_abandoned_run_as_chapter_not_active() -> None:
+    """포기된 run은 정산 대상이 아니다 — 409 CHAPTER_NOT_ACTIVE(재시도 불가)를 유지한다.
+
+    `begin_finalization`은 ABANDONED를 `ChapterRuntimeViolation`으로 거절하는데, 그것을
+    그대로 `RuntimeUseCaseError`로 감싸면 HTTP에서 400 RUNTIME_ERROR/retryable=true가
+    되어 옛 계약(409/retryable=false)과 어긋난다. 사용자에게 "다시 해보라"고 말하면
+    안 되는 상태다.
+    """
+
+    services = application_services(ScriptedPipeline())
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+    # 저장된 상태를 직접 ABANDONED로 바꾼다 — `require`가 매 요청 저장소에서 다시
+    # 읽으므로 프로세스 로컬 레코드만 고쳐서는 재현되지 않는다.
+    _abandon(services, run_id)
+
+    with pytest.raises(ChapterNotActive):
+        services.close.finalize(run_id, client_action_id="action-abandoned")
+
+
+def test_finalize_replay_of_a_legacy_terminal_completion_returns_its_stored_dialogue() -> None:
+    """레거시 종단 쌍이 있는 COMPLETED run은 그 저장된 대사를 그대로 돌려준다.
+
+    정산 전용 응답 모양(대사 없음)을 이런 run에까지 강요하면, 이미 최종 대사를 받은
+    클라이언트가 재요청에서 그것을 잃는다. 응답 모양은 명령의 종류가 아니라 **저장된
+    run의 모양**을 따라야 한다.
+    """
+
+    final_line = "좋아요. 작품이랑 일정은 맞춰 봐요."
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue(final_line)],
+    )
+    services = application_services(pipeline)
+    run_id = services.journey.create(
+        character_id="han-seoyun",
+        chapter_id="FIRST_MEETING_CAFE",
+    )["runId"]
+    for message in _CH1_PASS_MESSAGES:
+        services.turns.send_message(run_id, message)
+    # 레거시 경로 그대로: 명시적 제안이 종단 턴을 만들고 최종 대사를 남긴다.
+    completed = services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
+    assert completed["characterDialogue"] == final_line
+
+    replayed = services.close.finalize(run_id, client_action_id="action-legacy")
+
+    assert replayed["chapter"]["status"] == "COMPLETED"
+    assert replayed["characterDialogue"] == final_line
+    assert replayed["userFinalMessage"] == _CH1_PASS_PROPOSAL
+    assert replayed["messages"] == completed["messages"]
+    assert replayed["settlement"] == completed["settlement"]
+    # 재생은 아무것도 새로 만들지 않는다.
+    assert len(pipeline.final_prompt_inputs) == 1
 
 
 @dataclass
