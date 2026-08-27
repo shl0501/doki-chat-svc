@@ -55,6 +55,18 @@ def pass_archive_of(
 
     A pure projection of the run's transcript, so it is rebuilt on rehydration rather
     than stored — the archive can never disagree with the dialogue rows it comes from.
+
+    Both completed shapes project. A legacy run carries its terminal proposal and the
+    character's reply; a settlement-only run, closed by the finalize command, carries
+    only the ordinary turns it really played. `None` therefore means exactly one
+    thing — this run did not complete with PASS — and a durable settlement-only
+    completion is a full carryover source rather than a run with no memory.
+
+    `ChapterTranscriptViolation` propagates. A half-written terminal pair,
+    non-contiguous turn numbers, a PASS with no dialogue at all, or a settlement whose
+    target stage disagrees with the contract are corruption, not an expected shape;
+    swallowing them here would convert a loud storage bug into a silently missing
+    archive — precisely the visibility this projection exists to provide.
     """
 
     if snapshot.status is not ChapterStatus.COMPLETED:

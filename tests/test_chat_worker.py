@@ -725,17 +725,17 @@ def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
     assert resumed["characterDialogue"] == _FINAL_LINE
 
 
-def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
-    """15턴 무제안 경로도 barrier 뒤에 정산한다 — 그리고 timeout은 복구 갈래로 이어진다.
+def test_turn_budget_exhaustion_waits_for_finalize_after_assessment() -> None:
+    """enqueue 경로도 턴 소진만으로는 정산하지 않는다 — barrier도 정산도 여기 없다.
 
-    이 경로가 인라인 모드의 파생 복구(`pending_no_proposal_settlement`)와 enqueue 모드의
-    barrier가 만나는 지점이다: 15번째 턴에서 워커가 못 따라오면 RESOLVING·미정산으로 남고,
-    다음 메시지가 그 상태를 그대로 이어받아 barrier부터 재개한다.
+    10번째 턴은 대사를 즉시 돌려주고(잡은 아직 안 돌았다) 입력만 닫는다. 워커가 그 턴까지
+    project해도 상태는 RESOLVING·미정산으로 남아야 한다: 정산 결정은 api-server가 부르는
+    `/finalize`의 것이고, 일반 턴은 그 앞에서 barrier를 기다리지도 않는다.
     """
 
     turns = tuple(
         (f"{index}번째 이야기를 들려드릴게요.", f"{index}번째 대답이에요.")
-        for index in range(1, 16)
+        for index in range(1, 11)
     )
     pipeline = TurnKeyedPipeline(
         dialogue={user: line for user, line in turns},
@@ -747,25 +747,24 @@ def test_turn_budget_exhaustion_settles_behind_the_same_barrier() -> None:
     repository = InMemoryChapterRunRepository(clock=FakeClock())
     store = _store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     run_id = _open_run(store)
-    for user_message, _ in turns[:14]:
+    worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=16))
+    for user_message, _ in turns[:9]:
         store.send_message(run_id, user_message)
 
-    worker = _worker(repository, pipeline, config=WorkerConfig(batch_size=16))
-    with pytest.raises(AssessmentBarrierTimeout):
-        store.send_message(run_id, turns[14][0])  # 15번째 턴 — 잡이 아직 안 돌았다
+    # 10번째 턴은 잡이 하나도 안 돈 상태에서도 barrier 없이 즉시 대사를 돌려준다.
+    tenth = store.send_message(run_id, turns[9][0])
 
-    stranded = store.get(run_id)
-    assert stranded["chapter"]["status"] == ChapterStatus.RESOLVING.value
-    assert stranded["settlement"] is None
-    assert stranded["turn"]["used"] == 15  # 대사는 커밋됐다(턴은 소비됐다)
+    assert tenth["characterDialogue"] == turns[9][1]
+    assert tenth["chapter"]["status"] == ChapterStatus.RESOLVING.value
+    assert tenth["settlement"] is None
 
     worker.run_once()
-    resumed = store.send_message(run_id, "그러면 오늘은 여기까지 할까요?")
 
-    assert resumed["chapter"]["status"] == "COMPLETED"
-    assert resumed["settlement"]["outcome"] == "FAIL"
-    assert "FAIL_NO_USER_PROPOSAL" in resumed["settlement"]["reasonCodes"]
-    assert resumed["debug"]["assessedThroughTurn"] == 15
+    snapshot = store.get(run_id)
+    assert snapshot["chapter"]["status"] == "RESOLVING"
+    assert snapshot["turn"] == {"used": 10, "remaining": 0, "maximum": 10}
+    assert snapshot["settlement"] is None
+    assert snapshot["debug"]["assessedThroughTurn"] == 10
 
 
 class _BarrierTimeoutStore:
@@ -912,11 +911,13 @@ def _production_env(monkeypatch) -> None:
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
 
 
-def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
+def test_production_without_tts_base_url_warns_that_legacy_terminal_line_sends_nothing(
     monkeypatch, caplog
 ) -> None:
-    """finalize는 API 프로세스에서 직접 발송한다 — worker에만 TTS 환경을 준 배포는
-    최종 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야 한다."""
+    """레거시 종단 대사는 worker가 아니라 API 프로세스가 발송한다 — worker에만 TTS
+    환경을 준 배포는 그 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야
+    한다. 여기서 말하는 종단 대사는 `POST /messages`의 명시 제안 경로가 쓰는 것이며,
+    정산 전용 `/finalize`는 애초에 발송할 대사를 만들지 않는다."""
 
     _production_env(monkeypatch)
     monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
@@ -928,8 +929,9 @@ def test_production_without_tts_base_url_warns_that_finalize_sends_nothing(
 
 
 def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch) -> None:
-    """finalize speaks from the API process, so the mode must reach RunStore too —
-    otherwise the worker and finalize would disagree on how the channel is fed."""
+    """A legacy terminal line is spoken from the API process, so the mode must reach
+    RunStore too — otherwise the worker and that in-process dispatch would disagree on
+    how the channel is fed. (`/finalize` speaks nothing and is not the reason here.)"""
     from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
     monkeypatch.setenv("RQC_ENV", "development")

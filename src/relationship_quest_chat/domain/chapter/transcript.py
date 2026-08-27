@@ -161,6 +161,15 @@ def build_successful_chapter_archive(
 
     This is a pure projection. Persisting the returned archive belongs to the
     application-level progression store, not to settlement or runtime completion.
+
+    Two completed shapes are canonical. A legacy run closes through the terminal
+    proposal path and carries a final user proposal plus the character's reply to
+    it; a settlement-only run is closed by the finalize command, which writes no
+    terminal pair at all. The archive keeps whatever the run actually said, so the
+    settlement-only shape projects its ordinary turns and nothing more.
+
+    The pair remains *atomic*: one half without the other means a completion write
+    landed halfway, which is corruption rather than a supported shape.
     """
 
     if snapshot.status is not ChapterStatus.COMPLETED:
@@ -170,10 +179,16 @@ def build_successful_chapter_archive(
         raise ChapterTranscriptViolation("archive requires a PASS settlement")
     proposal = snapshot.final_proposal
     final_dialogue = snapshot.final_character_dialogue
-    if proposal is None or final_dialogue is None or not final_dialogue.strip():
+    if (proposal is None) != (final_dialogue is None):
+        raise ChapterTranscriptViolation(
+            "archive terminal proposal and dialogue must either both exist or both be absent"
+        )
+    if final_dialogue is not None and not final_dialogue.strip():
         raise ChapterTranscriptViolation(
             "archive requires a complete terminal proposal/dialogue pair"
         )
+    if not snapshot.dialogue_turns:
+        raise ChapterTranscriptViolation("archive requires ordinary dialogue")
     target_stage = snapshot.contract.target_stage
     if target_stage is None or settlement.target_stage is not target_stage:
         raise ChapterTranscriptViolation(
@@ -184,10 +199,6 @@ def build_successful_chapter_archive(
     actual_turn_numbers = tuple(turn.turn_no for turn in snapshot.dialogue_turns)
     if actual_turn_numbers != expected_turn_numbers:
         raise ChapterTranscriptViolation("committed dialogue turns are not contiguous")
-    if proposal.turn_no != len(snapshot.dialogue_turns) + 1:
-        raise ChapterTranscriptViolation(
-            "terminal proposal must follow the committed dialogue turns"
-        )
 
     messages: list[ChatMessage] = []
     for turn in snapshot.dialogue_turns:
@@ -197,12 +208,17 @@ def build_successful_chapter_archive(
                 ChatMessage(role=ChatRole.ASSISTANT, content=turn.character_dialogue),
             )
         )
-    messages.extend(
-        (
-            ChatMessage(role=ChatRole.USER, content=proposal.user_message),
-            ChatMessage(role=ChatRole.ASSISTANT, content=final_dialogue),
+    if proposal is not None and final_dialogue is not None:
+        if proposal.turn_no != len(snapshot.dialogue_turns) + 1:
+            raise ChapterTranscriptViolation(
+                "terminal proposal must follow the committed dialogue turns"
+            )
+        messages.extend(
+            (
+                ChatMessage(role=ChatRole.USER, content=proposal.user_message),
+                ChatMessage(role=ChatRole.ASSISTANT, content=final_dialogue),
+            )
         )
-    )
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id=quest_session_id,

@@ -164,7 +164,48 @@ class ChapterRuntime:
             settlement_cutoff_turn=proposal_turn - 1,
         )
 
-    def settle(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
+    def begin_finalization(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
+        """Close input for a terminal *command* — a finalize with no user proposal text.
+
+        Unlike `begin_final_proposal`, this consumes no turn and records no
+        `FinalProposal`: the terminal action is the command itself, so there is no
+        user utterance to attribute and nothing to append to the transcript. A run
+        already closed by turn exhaustion is accepted unchanged (idempotent), which
+        is what lets a finalize arrive after the budget ran out.
+        """
+        if snapshot.status is ChapterStatus.RESOLVING:
+            if snapshot.settlement_cutoff_turn is None:
+                raise ChapterRuntimeViolation(
+                    "resolving finalization requires a cutoff turn"
+                )
+            if snapshot.final_proposal is not None:
+                raise ChapterRuntimeViolation(
+                    "dialogue proposal uses the proposal completion path"
+                )
+            return snapshot
+        if snapshot.status is not ChapterStatus.ACTIVE:
+            raise ChapterRuntimeViolation(
+                "finalization requires an ACTIVE or RESOLVING chapter"
+            )
+        return replace(
+            snapshot,
+            status=ChapterStatus.RESOLVING,
+            settlement_cutoff_turn=len(snapshot.dialogue_turns),
+        )
+
+    def settle(
+        self,
+        snapshot: ChapterSnapshot,
+        *,
+        terminal_action_present: bool | None = None,
+    ) -> ChapterSnapshot:
+        """`terminal_action_present` names the terminal action in the general case.
+
+        A dialogue proposal is one such action, and it stays the default: when the
+        caller says nothing, presence is read off `final_proposal` exactly as before,
+        so every legacy and evaluation caller keeps its behavior. A finalize command
+        carries no `FinalProposal`, so it passes `True` explicitly.
+        """
         if (
             snapshot.status is ChapterStatus.COMPLETED
             and snapshot.settlement is not None
@@ -174,13 +215,14 @@ class ChapterRuntime:
             raise ChapterRuntimeViolation("settlement requires a RESOLVING chapter")
         if snapshot.settlement_cutoff_turn is None:
             raise ChapterRuntimeViolation("settlement requires a cutoff turn")
-        proposal_present = snapshot.final_proposal is not None
-        if not proposal_present and (
+        if terminal_action_present is None:
+            terminal_action_present = snapshot.final_proposal is not None
+        if not terminal_action_present and (
             len(snapshot.dialogue_turns) != snapshot.contract.turn_limit
             or snapshot.settlement_cutoff_turn != snapshot.contract.turn_limit
         ):
             raise ChapterRuntimeViolation(
-                "settlement without a proposal requires exhausted turn budget"
+                "settlement without a terminal action requires exhausted turn budget"
             )
         if snapshot.settlement is not None:
             return snapshot
@@ -191,13 +233,13 @@ class ChapterRuntime:
             topic_ledger=snapshot.topic_ledger,
             assessed_through_turn=snapshot.assessed_through_turn,
             settlement_cutoff_turn=snapshot.settlement_cutoff_turn,
-            proposal_present=proposal_present,
+            proposal_present=terminal_action_present,
         )
         return replace(
             snapshot,
             status=(
                 ChapterStatus.RESOLVING
-                if proposal_present
+                if terminal_action_present
                 else ChapterStatus.COMPLETED
             ),
             settlement=decision,
@@ -262,6 +304,35 @@ class ChapterRuntime:
             final_character_dialogue=dialogue,
             completion_events=snapshot.contract.completion_events,
         )
+
+    def complete_without_dialogue(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
+        """Close a command-settled chapter without inventing a final character line.
+
+        `complete()` writes objective records whose evidence is the final dialogue and
+        the user's proposal. A finalize command has neither, so this path records no
+        objective event at all rather than fabricating evidence for one: the ledger
+        keeps only what the assessed turns actually produced.
+
+        `completion_events` is left empty for the same reason. A contract's events
+        describe the terminal exchange itself (ch1's are `USER/PROPOSE:MUSICAL` and the
+        character's reply to it); copying them here would assert a user proposal that
+        never happened. It would also make the snapshot unrepresentable in storage,
+        whose derivation rule is "events only when a final dialogue exists". The
+        settlement — its outcome, target stage, and reason codes — remains the
+        authority on what the chapter decided.
+        """
+        if snapshot.status is not ChapterStatus.RESOLVING:
+            raise ChapterRuntimeViolation("completion requires a RESOLVING chapter")
+        if snapshot.settlement is None:
+            raise ChapterRuntimeViolation("completion requires a settlement")
+        if (
+            snapshot.final_proposal is not None
+            or snapshot.final_character_dialogue is not None
+        ):
+            raise ChapterRuntimeViolation(
+                "dialogue completion uses the proposal completion path"
+            )
+        return replace(snapshot, status=ChapterStatus.COMPLETED)
 
     def _project_contiguous(
         self,

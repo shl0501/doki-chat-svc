@@ -16,7 +16,6 @@ from relationship_quest_chat.domain.chapter.models import (
     CHAPTER_OUTCOME_EVALUATOR_VERSION_V2,
     CHAPTER_OUTCOME_EVALUATOR_VERSION_V3,
     ChapterOutcome,
-    CoreChapterTemplate,
     JudgeDecision,
     JudgeRuleSet,
     ObjectiveOfferDirective,
@@ -43,6 +42,11 @@ from relationship_quest_chat.ports.author import StructuredAuthorClient
 from relationship_quest_eval.chapter_models import (
     GoldenChapterDatasetSnapshot,
     GoldenChapterScenario,
+)
+from relationship_quest_eval.historical_budgets import (
+    historical_eval_judge_rules,
+    historical_eval_template,
+    historical_eval_turn_limit,
 )
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
 from relationship_quest_eval.legacy.author_turn import AuthorTurnGenerator
@@ -407,7 +411,8 @@ class ChapterLiveEvaluationRunner:
         ObjectiveEventLedger,
         JudgeDecision,
     ]:
-        template = CoreChapterTemplate.bootstrap()
+        # Historical pinned dataset replay: use the budget it was authored under.
+        template = historical_eval_template()
         state = scenario.initial_state
         ledger = EvidenceLedger(run_id=request.run_id)
         objective_ledger = ObjectiveEventLedger(run_id=request.run_id)
@@ -415,8 +420,12 @@ class ChapterLiveEvaluationRunner:
         results: list[dict[str, Any]] = []
         engine = RelationshipEngine()
         objective_engine = ObjectiveEventEngine()
-        judge_rules = JudgeRuleSet.for_evaluator_version(
-            self._snapshot.manifest.chapter_outcome_evaluator_version
+        # Paired with the historical template above: ChapterJudge requires the
+        # template and rule-set budgets to agree.
+        judge_rules = historical_eval_judge_rules(
+            JudgeRuleSet.for_evaluator_version(
+                self._snapshot.manifest.chapter_outcome_evaluator_version
+            )
         )
         pacing_policy = ObjectiveOfferPacingPolicy(judge_rules)
         judge = ChapterJudge(judge_rules)
@@ -784,7 +793,7 @@ def _evaluate_expectation(
         "goldenStatus": "PASS" if golden_pass else "FAIL",
         "outcomeMatch": outcome_match,
         "completionTurn": completion_turn,
-        "earlyCompletion": completion_turn < CoreChapterTemplate.bootstrap().turn_limit,
+        "earlyCompletion": completion_turn < historical_eval_turn_limit(),
         "passTurn": {
             "actual": completion_turn if decision.outcome is ChapterOutcome.PASS else None,
             "minimum": (

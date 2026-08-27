@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDec
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
+from relationship_quest_eval.historical_budgets import historical_eval_contract
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
@@ -92,7 +93,10 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
                 contract.chapter_id if contract is not None else "SOME_DATE_YAJANG"
             )
         self._assets = assets
-        self._contract = contract if contract is not None else some_date_contract(assets=assets)
+        # Historical pinned dataset replay: budget comes from the dataset's era.
+        self._contract = historical_eval_contract(
+            contract if contract is not None else some_date_contract(assets=assets)
+        )
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
         if self._arm_runtime_context is not None:

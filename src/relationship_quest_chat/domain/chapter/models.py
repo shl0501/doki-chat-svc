@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.objective.models import NEXT_DATE_CONFIRMED_MUSICAL
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
 
@@ -61,7 +62,7 @@ class CoreChapterTemplate:
         return cls(
             chapter_id="FIRST_MEETING_CAFE",
             scene_id="CAFE_FIRST_MEETING",
-            turn_limit=15,
+            turn_limit=CHAPTER_TURN_LIMIT,
             entry_stage=Stage.STRANGER,
             objective_key=NEXT_DATE_CONFIRMED_MUSICAL,
             pass_target_stage=Stage.ACQUAINTANCE,
@@ -124,7 +125,7 @@ class JudgeRuleSet:
             version=JUDGE_RULE_SET_VERSION_V3,
             metric_catalog_version=METRIC_CATALOG_VERSION_V3,
             chapter_outcome_evaluator_version=CHAPTER_OUTCOME_EVALUATOR_VERSION_V3,
-            turn_limit=15,
+            turn_limit=CHAPTER_TURN_LIMIT,
             minimum_scores=(
                 (axis.FAMILIARITY, 25),
                 (axis.TRUST, 20),

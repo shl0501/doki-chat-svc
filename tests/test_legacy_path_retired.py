@@ -78,7 +78,7 @@ def test_compiler_requires_a_prompt_bundle():
 
 def test_han_first_meeting_contract_matches_chapter_definition():
     contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
-    assert contract.turn_limit == 15
+    assert contract.turn_limit == 10
     assert contract.gate_table.min_positive_meaningful == 4
     assert contract.gate_table.min_distinct_reasons == 2
 

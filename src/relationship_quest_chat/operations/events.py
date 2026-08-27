@@ -7,6 +7,12 @@ import logging
 import math
 import re
 
+from relationship_quest_chat.domain.chapter.reason_codes import (
+    MAX_REASON_CODES,
+    REASON_CODE_PATTERN,
+    is_reason_code,
+)
+
 SCHEMA_VERSION = "rqc-ops-event-v1"
 
 _ALLOWED_FIELDS = frozenset(
@@ -14,6 +20,7 @@ _ALLOWED_FIELDS = frozenset(
         "action",
         "chunkCount",
         "count",
+        "cutoffTurn",
         "direction",
         "endpoint",
         "failed",
@@ -23,10 +30,12 @@ _ALLOWED_FIELDS = frozenset(
         "latencyMs",
         "method",
         "oldestPendingSeconds",
+        "outcome",
         "pending",
         "policyRevision",
         "provider",
         "reasonCode",
+        "reasonCodes",
         "recovered",
         "requestId",
         "role",
@@ -45,6 +54,7 @@ _ALLOWED_EVENTS = frozenset(
         "assessment.failed",
         "assessment.lease_recovered",
         "assessment.retry",
+        "chapter.finalized",
         "generation.claimed",
         "generation.completed",
         "generation.failed",
@@ -85,12 +95,14 @@ _ENUM_FIELDS = {
             "TRACE",
         }
     ),
+    "outcome": frozenset({"FAIL", "PASS"}),
     "role": frozenset({"api", "assessment", "generation"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }
 _INTEGER_LIMITS = {
     "chunkCount": 1_000_000,
     "count": 1_000_000,
+    "cutoffTurn": 1_000,
     "failed": 1_000_000,
     "inFlight": 10_000,
     "latencyMs": 86_400_000,
@@ -103,8 +115,13 @@ _TOKEN_FIELDS = frozenset(
     {"endpoint", "jobId", "policyRevision", "provider", "requestId", "runId"}
 )
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
-_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
+# Shared with the content parser so authored codes and emitted codes cannot diverge.
+_REASON_CODE = REASON_CODE_PATTERN
 _ROUTE = re.compile(r"/[A-Za-z0-9_{}./:-]{0,158}\Z")
+# A settlement names a handful of gate outcomes, never a transcript. The cap is the
+# one place a list-valued field could otherwise grow without bound, and the content
+# parser enforces the same bound before such content can go active.
+_MAX_REASON_CODES = MAX_REASON_CODES
 
 
 def is_operational_token(value: object) -> bool:
@@ -140,6 +157,15 @@ def _validate_field(name: str, value: object) -> None:
     if name == "reasonCode":
         if not isinstance(value, str) or _REASON_CODE.fullmatch(value) is None:
             raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name == "reasonCodes":
+        # A list, not a joined string: the consumer filters on codes, and joining
+        # would make an injected separator indistinguishable from a real code.
+        if not isinstance(value, (list, tuple)) or len(value) > _MAX_REASON_CODES:
+            raise ValueError(f"invalid operational event value for {name}")
+        for code in value:
+            if not is_reason_code(code):
+                raise ValueError(f"invalid operational event value for {name}")
         return
     if name == "route":
         if not isinstance(value, str) or (

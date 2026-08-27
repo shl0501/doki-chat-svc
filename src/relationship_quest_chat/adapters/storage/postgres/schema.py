@@ -340,7 +340,12 @@ final_proposals = sa.Table(
     _created_at(),
 )
 
-# 15턴 무제안 FAIL은 settlements만 있고 final_proposals가 없는 상태로 표현된다.
+# 턴 예산을 소진한 무제안 FAIL은 settlements만 있고 final_proposals가 없는 상태로
+# 표현된다(예산은 코드 소유 `CHAPTER_TURN_LIMIT`이며 여기 고정된 수가 아니다).
+# 정산 전용 finalize로 완료된 PASS도 같은 모양이다 — settlements 싱글턴은 있고
+# final_proposals 행도 FINAL 대사 행도 없으며, run 상태만 COMPLETED다. 종단 쌍을
+# 위한 새 컬럼은 필요 없다: 그런 run의 아카이브는 평범한 dialogue 행들로만 투영된다
+# (`build_successful_chapter_archive`).
 settlements = sa.Table(
     "settlements",
     metadata,

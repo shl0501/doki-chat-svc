@@ -102,9 +102,9 @@ operation-specific additions. Unknown fields must be ignored by callers.
     "title": "카페 첫 만남",
     "goalSummary": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
     "entryStage": "STRANGER",
-    "turnLimit": 15
+    "turnLimit": 10
   },
-  "turn": { "used": 0, "remaining": 15, "maximum": 15 },
+  "turn": { "used": 0, "remaining": 10, "maximum": 10 },
   "relationship": {
     "stage": "STRANGER",
     "axes": { "familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5 },
@@ -144,7 +144,7 @@ and on `GET /v1/runs/{runId}` `messages`.
   "runId": "run_01",
   "characterDialogue": "저도 반가워요.",
   "userFinalMessage": "혹시 다음에 같이 보러 가실래요?",
-  "turn": { "used": 1, "remaining": 14, "maximum": 15 },
+  "turn": { "used": 1, "remaining": 9, "maximum": 10 },
   "relationship": { "stage": "STRANGER", "axes": {}, "deltas": {}, "blockers": [] },
   "chapter": { "status": "ACTIVE" },
   "messages": [],
@@ -155,7 +155,9 @@ and on `GET /v1/runs/{runId}` `messages`.
 }
 ```
 
-`userFinalMessage` appears only for `POST /finalize`. `reaction` is present when an assessment is available.
+`characterDialogue` and `userFinalMessage` are the legacy terminal pair: they appear only when the stored run
+actually has one, which today means a run completed through the older proposal path. A settlement-only
+`POST /finalize` completion omits both. `reaction` is present when an assessment is available.
 
 ## 3. Health endpoints
 
@@ -186,7 +188,7 @@ request.
       "number": 1,
       "title": "친해지기",
       "goal": "...",
-      "turnLimit": 15,
+      "turnLimit": 10,
       "entryStage": "STRANGER"
     }
   ]
@@ -218,7 +220,7 @@ It is not user-state-specific but still requires the internal service headers.
         "number": 1,
         "title": "카페 첫 만남",
         "goal": "...",
-        "turnLimit": 15,
+        "turnLimit": 10,
         "entryStage": "STRANGER"
       }
     ]
@@ -473,23 +475,44 @@ reconcile한다.
 
 ### `POST /v1/runs/{runId}/finalize`
 
-Executes the one-click terminal action. chat-svc generates the final user message, waits for required assessment
-state, calculates deterministic settlement, then generates the final character dialogue.
+Executes the one-click terminal action. chat-svc waits for required assessment state and returns the
+deterministic settlement. It is settlement only: no terminal user message and no final character dialogue are
+generated, so no provider is called on this path and `messages` holds only the ordinary turns the run played.
+api-server owns this call; the app reaches it through api-server rather than calling chat-svc directly.
 
 ```json
 { "clientActionId": "finalize-retry-key-01", "ttsClientId": "cl_ab12cd" }
 ```
 
 `clientActionId` is required and 1–128 characters; it is the retry/idempotency key. `/finalize` is synchronous
-and returns the Turn result DTO with `userFinalMessage`, `evaluation.outcome`, and terminal `settlement`. Long
-Platform long-streaming timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to
-the compatibility `POST /messages` (that call returns 202 quickly). The stream timeout must cover provider
-work and TTS/VOD presentation completion.
+and returns the Turn result DTO with `evaluation.outcome` and terminal `settlement`; `characterDialogue` and
+`userFinalMessage` are absent for a settlement-only completion. Idempotency is a property of state, not of a
+stored action key: once the run is `COMPLETED`, any `clientActionId` — the same one or a new one — replays the
+stored settlement. A run completed earlier through the legacy proposal path replays the terminal line it
+actually stored.
 
-`ttsClientId` follows the same optional rule as on `POST /messages`. When present and the final character line
-is newly committed, chat-svc speaks that line sentence by sentence on the channel, best-effort, after the
-completion is written; the result never changes the response, and a replayed `clientActionId` does not speak
-again.
+Long Platform timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to the
+compatibility `POST /messages` (that call returns 202 quickly). The two budgets are different in kind.
+`POST /messages:stream` and `GET /events` must cover provider work plus TTS/VOD presentation completion.
+`POST /finalize` must cover **only** the assessment barrier — the wait for outstanding assessment jobs to
+reach the settlement cutoff, which chat-svc itself bounds and answers with `503 FINAL_BARRIER_TIMEOUT`. It
+calls no provider, dispatches no voice, and renders no media, so no provider, TTS, VOD, or finalization
+buffer belongs in its budget.
+
+`ttsClientId` is deprecated and ignored on this route. It is accepted for wire compatibility only: a
+settlement-only finalize writes no character line, so there is nothing to speak and chat-svc dispatches no
+voice here. Production text-only beta still rejects a supplied value with `TTS_DISABLED`; omit it.
+
+A run left mid-completion by the retired explicit-proposal path — a committed final proposal whose character
+line was never generated — is refused with `409 CHAPTER_NOT_ACTIVE` (`retryable=false`). Settlement-only
+finalize generates no dialogue, so it cannot finish such a run; this is a compatibility quarantine, not a
+recovery. The refusal changes no stored state, and the run stays completable through the legacy path that
+created it. Product traffic does not produce this shape: `POST /messages` is asynchronous acceptance and
+treats proposal-like text as an ordinary turn, so only pre-existing legacy runs can be in it.
+
+Two `/finalize` calls racing on the same run converge rather than conflict: the settlement is deterministic,
+so the caller that loses the write re-reads the run once and returns the settled result. `409
+RUN_CONCURRENTLY_MODIFIED` is still returned when the competing write was something other than a finalize.
 
 Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
@@ -565,8 +588,10 @@ key before reconciliation.
 4. For the new stream, forward `POST /v1/runs/{runId}/messages:stream` with its JSON body and return
    `text/event-stream` bytes immediately. Disable buffering, compression/transformation, and body aggregation;
    preserve `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The upstream timeout for
-   `POST /messages:stream`, `GET /events`, and `POST /finalize` must cover provider timeout plus TTS/VOD
-   presentation and finalization buffer. The compatibility `POST /messages` remains a short 202.
+   `POST /messages:stream` and `GET /events` must cover provider timeout plus TTS/VOD presentation. The
+   upstream timeout for `POST /finalize` must cover the assessment barrier only; that route calls no provider
+   and dispatches no voice, so it needs no provider, TTS/VOD, or finalization buffer. The compatibility
+   `POST /messages` remains a short 202.
 5. Never expose the internal token, provider credentials, or chat-svc's private hostname to browsers.
 
 ## Related documents

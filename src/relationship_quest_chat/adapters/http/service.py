@@ -69,8 +69,9 @@ class RunStore:
     | 일반 턴 대사 커밋 (`commit_dialogue`) | `commit_turn` |
     | assessment projection (`submit_assessment`) | `record_assessment` |
     | proposal (`begin_final_proposal`) | `begin_final` |
-    | 정산 (`settle`) — proposal 경로·15턴 무제안 경로 모두 | `record_settlement` |
-    | 완료 (`complete`) | `record_completion` |
+    | 종단 커맨드 입력 마감 (`begin_finalization`) | `begin_final` |
+    | 정산 (`settle`) — 레거시 proposal 경로·`/finalize` 커맨드 경로 모두 | `record_settlement` |
+    | 완료 (`complete` / `complete_without_dialogue`) | `record_completion` |
 
     `repository=None` builds an `InMemoryChapterRunRepository`, so a store constructed
     the old way behaves exactly as before (state lives only in this process).
@@ -85,8 +86,9 @@ class RunStore:
       `reaction`** (nothing was assessed in this call) and its `relationship` block is
       as of the last projected turn, which may lag the turn just committed
       (`debug.pendingAssessmentTurns` names the gap). A separate `assessment_worker` process
-      drains the jobs; the terminal proposal waits for it at the assessment barrier
-      (`_await_assessment_barrier`).
+      drains the jobs; settlement waits for it at the assessment barrier
+      (`ChapterClose.await_assessment_barrier`), whether it was reached by `/finalize`
+      or by the legacy dialogue proposal.
     """
 
     def __init__(

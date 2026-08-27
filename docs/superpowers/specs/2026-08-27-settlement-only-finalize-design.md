@@ -303,6 +303,29 @@ Rollback in reverse dependency order:
 
 No database migration or new infrastructure is required by this design.
 
+### Accepted ambiguity from having no migration
+
+A settlement-only completion is stored as a `COMPLETED` run with a settlement row and
+no `final_proposals` row and no FINAL dialogue row. The pre-existing representation of
+a turn-exhausted no-proposal FAIL is the same shape, and no column distinguishes the
+two. Nothing durable therefore records *which* command completed a run; only what the
+run contains.
+
+This is accepted rather than fixed, for two reasons. Adding a discriminator column would
+be a migration whose only consumer is a historical question the product does not ask,
+and it would still need a backfill that guesses the answer for every run already stored.
+Reading the settlement is sufficient for every decision the code actually makes: the
+outcome drives progression, and the archive projection reads the dialogue rows that
+exist rather than inferring which path wrote them.
+
+The cost is real and bounded. A legacy record missing both terminal fields cannot be
+told apart from a settlement-only completion, so any future analysis that wants to
+count "chapters closed by the finalize command" cannot answer it from storage alone and
+must use the `chapter.finalized` operational event, which is retained on log terms
+rather than durably. If that question ever becomes a product requirement, it needs its
+own migration and an explicit decision about unresolvable historical rows — not an
+inference layered on this shape.
+
 ## 15. Acceptance criteria
 
 The change is complete when:

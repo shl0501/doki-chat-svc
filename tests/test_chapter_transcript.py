@@ -253,6 +253,79 @@ def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
         build_successful_chapter_archive(snapshot, "quest-1")
 
 
+def test_pass_archive_accepts_settlement_only_completion() -> None:
+    """정산 전용 PASS는 종단 쌍 없이 평범한 턴만으로 아카이브가 된다.
+
+    finalize 커맨드는 사용자 제안도 최종 캐릭터 대사도 쓰지 않는다. 그런 완료는
+    손상이 아니라 정상 종결이므로, 아카이브는 실제로 오간 턴만 그대로 보존한다.
+    """
+
+    snapshot = _completed_pass_snapshot(
+        first_meeting_contract(),
+        run_id="run-settlement-only",
+    )
+    snapshot = replace(
+        snapshot,
+        final_proposal=None,
+        final_character_dialogue=None,
+    )
+
+    archive = build_successful_chapter_archive(snapshot, "playthrough-1")
+
+    assert len(archive.messages) == len(snapshot.dialogue_turns) * 2
+    assert archive.messages[-2].content == snapshot.dialogue_turns[-1].user_message
+    assert archive.messages[-1].content == snapshot.dialogue_turns[-1].character_dialogue
+    assert archive.run_id == "run-settlement-only"
+    assert archive.quest_session_id == "playthrough-1"
+    assert archive.resulting_stage is Stage.ACQUAINTANCE
+
+
+def test_archive_builder_rejects_a_settlement_only_snapshot_without_dialogue() -> None:
+    """종단 쌍도 평범한 턴도 없으면 남길 대화가 하나도 없다 — 손상이다."""
+
+    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-empty")
+    snapshot = replace(
+        snapshot,
+        dialogue_turns=(),
+        final_proposal=None,
+        final_character_dialogue=None,
+    )
+
+    with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
+        build_successful_chapter_archive(snapshot, "quest-1")
+
+
+def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
+    """종단 쌍이 없어도 턴 번호 불연속은 여전히 손상이다."""
+
+    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-gap")
+    snapshot = replace(
+        snapshot,
+        dialogue_turns=snapshot.dialogue_turns[1:],
+        final_proposal=None,
+        final_character_dialogue=None,
+    )
+
+    with pytest.raises(ChapterTranscriptViolation, match="contiguous"):
+        build_successful_chapter_archive(snapshot, "quest-1")
+
+
+def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
+    """계약과 어긋난 정산 target stage는 종단 쌍 유무와 무관하게 손상이다."""
+
+    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-so-stage")
+    assert snapshot.settlement is not None
+    snapshot = replace(
+        snapshot,
+        settlement=replace(snapshot.settlement, target_stage=Stage.FLIRTING),
+        final_proposal=None,
+        final_character_dialogue=None,
+    )
+
+    with pytest.raises(ChapterTranscriptViolation, match="target stage"):
+        build_successful_chapter_archive(snapshot, "quest-1")
+
+
 def test_required_predecessor_ids_are_the_shared_canonical_chapter_order() -> None:
     assert required_predecessor_chapter_ids("FIRST_MEETING_CAFE") == ()
     assert required_predecessor_chapter_ids("FIRST_DATE_MUSICAL") == (

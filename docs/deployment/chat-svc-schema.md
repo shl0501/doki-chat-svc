@@ -213,9 +213,12 @@ id 포맷을 바꾸면 DTO·프론트·전 테스트가 움직인다. uuid 전�
 API
   POST /session     → quest_playthroughs, chapter_runs, run_*_pins, opening_dialogue
   POST /messages    → generation_jobs (PENDING) + 202
+                      (레거시 명시 제안이 종단 라우팅되면 그 동기 경로에서
+                       final_proposals + settlements + 최종 대사 행)
   GET  /events      → generation_events replay
-  POST /finalize    → final_proposals + settlements + 최종 대사
-                      (assessment barrier는 aggregate 커서를 기다림)
+  POST /finalize    → settlements + chapter_runs 완료 상태
+                      (정산 전용: final_proposals도 최종 대사 행도 쓰지 않는다.
+                       assessment barrier는 aggregate 커서를 기다림)
 
 generation-worker
   claim generation_jobs
@@ -392,8 +395,13 @@ NULL을 허용하는 이유: 오프닝/구 행/내부 경로. HTTP `POST /messag
 - `final_proposals` — 무엇으로 닫았는가(사용자 최종 문장, 라우터 근거)
 - `settlements` — 엔진이 무엇을 확정했는가(`PASS`/`FAIL`, act, digest, 규칙 버전)
 
-15턴 무제안 FAIL은 **settlements만 있고 final_proposals가 없다**. “닫힘”과
+턴 예산을 소진한 무제안 FAIL은 **settlements만 있고 final_proposals가 없다**. “닫힘”과
 “사용자가 신청함”을 한 테이블에 넣으면 그 경로를 NULL 더미로 표현하게 된다.
+
+정산 전용 `/finalize`로 닫힌 run도 같은 모양이다 — `settlements` 행과 완료 상태만
+있고 `final_proposals` 행도 최종 대사 행도 없다. `final_proposals`를 쓰는 것은
+`POST /messages`의 레거시 명시 제안 경로뿐이다. 두 모양이 저장 표현으로 구별되지
+않는다는 점은 의도적으로 수용한 절충이다(설계 문서 §14).
 
 결과는 두 값뿐이다. `0013_binary_chapter_outcome`이 체크 제약
 `ck_settlements_outcome`을 `outcome IN ('PASS','FAIL')`로 좁히고, 옛
@@ -404,7 +412,8 @@ NULL을 허용하는 이유: 오프닝/구 행/내부 경로. HTTP `POST /messag
 
 `axes_snapshot` + `decision_digest` + `rules_version` + `metrics_version` +
 전체 `payload`(D3): 나중에 규칙이 바뀌어도 “그때 왜 그 판정이었는지”를 재현한다.
-final writer는 이 act를 다시 판단하지 않고 문장만 쓴다.
+레거시 종단 경로의 final writer는 이 act를 다시 판단하지 않고 문장만 쓴다. 정산 전용
+`/finalize`에는 그 writer 단계가 아예 없다.
 
 ### `assessment_jobs`
 

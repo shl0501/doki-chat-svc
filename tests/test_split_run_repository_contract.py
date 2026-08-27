@@ -24,6 +24,9 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.transcript import (
+    build_successful_chapter_archive,
+)
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
@@ -653,6 +656,72 @@ def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> 
     persisted = repository.load_run(run_id)
     assert persisted.started_at is not None
     assert persisted.completed_at is not None
+
+
+def test_settlement_only_completion_survives_a_repository_restart(repository) -> None:
+    """정산 전용 완료는 재기동 후에도 아카이브를 만들 수 있는 상태로 남는다.
+
+    finalize 커맨드는 종단 제안도 최종 대사도 쓰지 않는다. 저장 표현에 새 컬럼을 더하지
+    않고도 정산 싱글턴과 run 상태만으로 그 완료가 복원되어야, 재기동한 프로세스가 같은
+    run을 계보 원천으로 다시 제시할 수 있다.
+    """
+
+    run_id = "run_settleonly1"
+    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+
+    # 턴 예산을 모두 소진해 RESOLVING으로 닫는다 — 정산 전용 finalize가 도착하는 상태.
+    turn_limit = snapshot.contract.turn_limit
+    for turn_no in range(len(snapshot.dialogue_turns) + 1, turn_limit + 1):
+        snapshot, version = _commit(
+            repository,
+            runtime,
+            run_id,
+            snapshot,
+            version,
+            user_message=f"이야기를 조금 더 나눠요 {turn_no}",
+            character_dialogue=f"좋아요, 저도 더 듣고 싶어요 {turn_no}",
+            client_message_id=f"cm-extra-{turn_no}",
+            enqueue=False,
+        )
+        before = snapshot
+        snapshot = runtime.submit_assessment(
+            before,
+            turn_no=turn_no,
+            assessment=_assessment(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),
+        )
+        repository.record_assessment(run_id, turn_no=turn_no, before=before, after=snapshot)
+    assert len(snapshot.dialogue_turns) == turn_limit
+    assert snapshot.status is ChapterStatus.RESOLVING
+
+    before = snapshot
+    snapshot = runtime.settle(before, terminal_action_present=True)
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    version = repository.record_settlement(
+        run_id, expected_state_version=version, before=before, after=snapshot
+    )
+
+    before = snapshot
+    snapshot = runtime.complete_without_dialogue(before)
+    repository.record_completion(
+        run_id,
+        expected_state_version=version,
+        before=before,
+        after=snapshot,
+        client_message_id=None,
+    )
+
+    persisted = repository.load_run(run_id)
+    assert persisted.snapshot == snapshot
+    assert persisted.snapshot.status is ChapterStatus.COMPLETED
+    assert persisted.snapshot.settlement is not None
+    assert persisted.snapshot.final_proposal is None
+    assert persisted.snapshot.final_character_dialogue is None
+    assert persisted.snapshot.settlement.metrics.proposal_present is True
+    assert len(persisted.snapshot.dialogue_turns) == turn_limit
+
+    archive = build_successful_chapter_archive(persisted.snapshot, f"quest_{run_id}")
+    assert len(archive.messages) == turn_limit * 2
 
 
 def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository) -> None:

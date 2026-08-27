@@ -7,6 +7,7 @@ from relationship_quest_chat.domain.objective.models import (
 )
 
 from relationship_quest_eval.chapter_loader import GoldenChapterDatasetLoader
+from relationship_quest_eval.historical_budgets import HISTORICAL_EVAL_TURN_LIMIT
 from relationship_quest_eval.paths import repo_root
 
 PROJECT_ROOT = repo_root()
@@ -27,8 +28,10 @@ def test_chapter_golden_contains_a_representative_pass_scenario() -> None:
     scenario = snapshot.scenarios[0]
     assert scenario.scenario_id == "first_meeting_musical_success_08"
     assert scenario.expectation.outcome is ChapterOutcome.PASS
-    assert len(scenario.turns) == 15
-    assert tuple(turn.turn_no for turn in scenario.turns) == tuple(range(1, 16))
+    assert len(scenario.turns) == HISTORICAL_EVAL_TURN_LIMIT
+    assert tuple(turn.turn_no for turn in scenario.turns) == tuple(
+        range(1, HISTORICAL_EVAL_TURN_LIMIT + 1)
+    )
     assert scenario.expectation.required_flags == frozenset(
         {"SHARED_INTEREST_DISCOVERED", "NEXT_DATE_PROPOSAL_SUPPORTED"}
     )
@@ -65,7 +68,7 @@ def test_chapter_golden_v2_2_adds_character_initiated_pass_path() -> None:
         "first_meeting_musical_character_initiates_pass_01"
     ]
     assert proactive.expectation.outcome is ChapterOutcome.PASS
-    assert len(proactive.turns) == 15
+    assert len(proactive.turns) == HISTORICAL_EVAL_TURN_LIMIT
     assert all("같이 볼래요" not in turn.user_message for turn in proactive.turns)
 
 
@@ -126,5 +129,8 @@ def test_chapter_golden_v4_balances_meeting_and_confirmation_paths() -> None:
     assert [
         scenario.expectation.expected_character_act for scenario in snapshot.scenarios
     ].count(ObjectiveAct.ACCEPT_WITH_CONDITION) == 2
-    assert all(len(scenario.turns) == 15 for scenario in snapshot.scenarios)
+    assert all(
+        len(scenario.turns) == HISTORICAL_EVAL_TURN_LIMIT
+        for scenario in snapshot.scenarios
+    )
     assert all(scenario.split.value == "DEV" for scenario in snapshot.scenarios)

@@ -4,9 +4,11 @@
 **내부 chat-svc**다. 챕터 대화의 대사, 관계 정산, 턴 출력을 여기서 조립한다.
 
 일반 턴은 dialogue writer가 캐릭터 대사만 만들고, assessor가 관계·topic·blocker
-evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. 정산은 결정론이고,
-final writer는 엔진이 고정한 act를 문장으로만 쓴다. 15턴이 차도 캐릭터에게
-제안을 시키지 않는다.
+evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. 일반 턴 예산은
+챕터당 10턴이고, 10턴을 다 써도 챕터는 스스로 정산하지 않는다 — 입력만 닫힌
+`RESOLVING`으로 남아 `/finalize`를 기다린다. `/finalize`는 필요한 assessment를
+기다린 뒤 결정론적 정산만 반환한다. 종단 대사도, 그 대사의 TTS도 만들지 않는다.
+`/finalize`를 부르는 쪽은 api-server다.
 
 캐릭터 1명 = 퀘스트 1개 = 챕터 3장. 슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다.
 장소와 활동만 캐릭터 것이다. 한서윤 본명 ID는 `FIRST_MEETING_CAFE` /
@@ -241,9 +243,10 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
   `POST /v1/render`. URL이 없으면 각각 local stub.
 - HTTP 공개 API·정산·assessor는 바꾸지 않는다.
-- 챕터 오프닝(`turnNo: 0`)은 이 TTS 파이프를 타지 않는다. `/finalize` 최종 대사는
-  워커가 아니라 API 프로세스가 commit 직후 문장별 best-effort로 발송한다
-  (`application/voice_dispatch.py`).
+- 챕터 오프닝(`turnNo: 0`)은 이 TTS 파이프를 타지 않는다. `/finalize`도 타지
+  않는다 — 정산만 하는 명령이라 발송할 종단 대사 자체가 없고, `ttsClientId`는
+  wire 호환으로 받기만 하고 무시한다. `application/voice_dispatch.py`의 API 프로세스
+  발송은 종단 대사를 남기는 레거시 제안 경로에만 남아 있다.
 
 ## 클론 후 셋업
 
@@ -444,9 +447,12 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    `profileRevision`만 바꾼 파일을 하나 더 만들고, pointer의 quest revision을
    그 이름으로 옮긴다. 진행 중 run은 옛 quest pin을 유지한다.
 
-한서윤 게이트 숫자(15턴, meaningful 4 등)를 바꾸려면
+한서윤 게이트 숫자(meaningful 4 등)를 바꾸려면
 `data/chapter_definitions/first-meeting-cafe-han-musical-v2.json`을 고치지 말고
 `…-v3`를 만든 뒤 `han-seoyun-quest-v4`가 그걸 pin하게 한다.
+일반 턴 예산은 발행본이 아니라 코드가 소유한다 —
+`domain/chapter/limits.py`의 `CHAPTER_TURN_LIMIT`(현재 10)이 정본이고, 정의 파일의
+값이 이를 바꾸지 못한다.
 
 ## 프론트 (POC)
 

@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_eval.first_date_golden_loader import (
     FirstDateGoldenScenario,
 )
+from relationship_quest_eval.historical_budgets import historical_eval_contract
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_FIRST_DATE_ASSESSOR_PROMPT_VERSION,
@@ -95,7 +96,10 @@ class FirstDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
                 contract.chapter_id if contract is not None else "FIRST_DATE_MUSICAL"
             )
         self._assets = assets
-        self._contract = contract if contract is not None else first_date_contract(assets=assets)
+        # Historical pinned dataset replay: budget comes from the dataset's era.
+        self._contract = historical_eval_contract(
+            contract if contract is not None else first_date_contract(assets=assets)
+        )
 
     def _model_config_versions(self) -> tuple[tuple[str, str], ...]:
         if self._arm_runtime_context is not None:

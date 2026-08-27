@@ -315,10 +315,45 @@ def test_terminal_blocker_overrides_ready_relationship() -> None:
     assert "FAIL_TERMINAL_BLOCKER" in snapshot.settlement.reason_codes
 
 
-def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barrier() -> None:
+def _exhausted_snapshot(*, disclose_musical: bool):
+    """Ten ordinary turns, every one assessed. No proposal, no finalize yet."""
+
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-turn-limit")
-    for turn_no in range(1, 16):
+    for turn_no in range(1, 11):
+        dialogue = (
+            "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있어요."
+            if disclose_musical and turn_no == 1
+            else f"일반 응답 {turn_no}"
+        )
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=f"일반 대화 {turn_no}",
+            character_dialogue=dialogue,
+        )
+    for turn_no in range(1, 11):
+        snapshot = runtime.submit_assessment(
+            snapshot,
+            turn_no=turn_no,
+            assessment=_positive_assessment(
+                turn_no,
+                disclose_musical=disclose_musical and turn_no == 1,
+            ),
+        )
+    return runtime, snapshot
+
+
+def test_turn_limit_closes_input_without_settling_and_waits_for_the_command() -> None:
+    """Exhausting the budget only closes input; it never judges the chapter.
+
+    Before this change the runtime treated an exhausted budget as its own terminal
+    action and settled it straight to a `FAIL_NO_USER_PROPOSAL` COMPLETED. Settlement
+    is now owned by an explicit terminal command, so a fully assessed exhausted run
+    must sit at RESOLVING with no settlement until that command arrives.
+    """
+    runtime = ChapterRuntime()
+    snapshot = _start(runtime, "split-turn-limit")
+    for turn_no in range(1, 11):
         snapshot = runtime.commit_dialogue(
             snapshot,
             user_message=f"일반 대화 {turn_no}",
@@ -327,24 +362,111 @@ def test_turn_limit_without_user_proposal_resolves_to_fail_after_assessment_barr
 
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.final_proposal is None
-    assert snapshot.settlement_cutoff_turn == 15
+    assert snapshot.settlement_cutoff_turn == 10
+    # The assessment barrier still holds: settlement cannot run ahead of assessment.
     with pytest.raises(SettlementNotReady):
-        runtime.settle(snapshot)
+        runtime.settle(snapshot, terminal_action_present=True)
 
-    for turn_no in range(1, 16):
+    for turn_no in range(1, 11):
         snapshot = runtime.submit_assessment(
             snapshot,
             turn_no=turn_no,
             assessment=_positive_assessment(turn_no),
         )
-    snapshot = runtime.settle(snapshot)
 
-    assert snapshot.status is ChapterStatus.COMPLETED
-    assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.FAIL
-    assert snapshot.settlement.required_character_act is None
-    assert snapshot.settlement.reason_codes == ("FAIL_NO_USER_PROPOSAL",)
-    assert NEXT_DATE_CONFIRMED_MUSICAL not in snapshot.objective_ledger.objective_keys
+    assert snapshot.assessed_through_turn == 10
+    assert snapshot.status is ChapterStatus.RESOLVING
+    assert snapshot.settlement is None
+
+
+def test_terminal_command_on_an_exhausted_run_passes_from_the_existing_ledgers() -> None:
+    """The command supplies no evidence of its own — the outcome is whatever the ten
+    assessed ordinary turns already earned. Here they cleared ch1's readiness and
+    disclosed the musical preference, so the same ledgers that would have been forced
+    to `FAIL_NO_USER_PROPOSAL` now yield a genuine PASS."""
+    runtime, snapshot = _exhausted_snapshot(disclose_musical=True)
+
+    settled = runtime.settle(
+        runtime.begin_finalization(snapshot), terminal_action_present=True
+    )
+
+    assert settled.settlement is not None
+    assert settled.settlement.outcome is ChapterOutcome.PASS
+    # Ten turns were assessed, but novelty decay zeroes the delta of a reason code
+    # already seen in the recent window, so only 4 of them count as positive — exactly
+    # ch1's `min_positive_meaningful`. The PASS is earned at the threshold, not by
+    # crediting every turn.
+    assert settled.settlement.metrics.positive_meaningful_turns == 4
+    assert (
+        settled.settlement.metrics.positive_meaningful_turns
+        >= _HAN_CH1.contract.gate_table.min_positive_meaningful
+    )
+    assert settled.status is ChapterStatus.RESOLVING
+
+    completed = runtime.complete_without_dialogue(settled)
+
+    assert completed.status is ChapterStatus.COMPLETED
+    assert completed.final_proposal is None
+    assert completed.final_character_dialogue is None
+    # No terminal dialogue means no honest objective evidence to record.
+    assert NEXT_DATE_CONFIRMED_MUSICAL not in completed.objective_ledger.objective_keys
+    # ch1's contract events describe a user proposal and the character's reply to it
+    # (`USER/PROPOSE:MUSICAL`, ...). Neither happened here, so both ledgers of "what
+    # fired" stay empty rather than claiming evidence this path never produced.
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
+
+
+def test_terminal_command_on_an_exhausted_run_fails_when_the_ledgers_fall_short() -> None:
+    """Same command, unmet ch1 prerequisite: the failure is the chapter's own gate
+    (`FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED`), not a structural missing-proposal code."""
+    runtime, snapshot = _exhausted_snapshot(disclose_musical=False)
+
+    settled = runtime.settle(
+        runtime.begin_finalization(snapshot), terminal_action_present=True
+    )
+
+    assert settled.settlement is not None
+    assert settled.settlement.outcome is ChapterOutcome.FAIL
+    assert "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED" in settled.settlement.reason_codes
+    assert "FAIL_NO_USER_PROPOSAL" not in settled.settlement.reason_codes
+
+    completed = runtime.complete_without_dialogue(settled)
+
+    assert completed.status is ChapterStatus.COMPLETED
+    assert completed.final_character_dialogue is None
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
+
+
+def test_terminal_command_settles_and_completes_without_dialogue() -> None:
+    runtime = ChapterRuntime()
+    snapshot = _start(runtime, "settlement-only-finalize")
+    for turn_no in range(1, 5):
+        snapshot = runtime.commit_dialogue(
+            snapshot,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=f"캐릭터 응답 {turn_no}",
+        )
+        snapshot = runtime.submit_assessment(
+            snapshot,
+            turn_no=turn_no,
+            assessment=_positive_assessment(turn_no),
+        )
+
+    resolving = runtime.begin_finalization(snapshot)
+    settled = runtime.settle(resolving, terminal_action_present=True)
+    completed = runtime.complete_without_dialogue(settled)
+
+    assert resolving.status is ChapterStatus.RESOLVING
+    assert resolving.settlement_cutoff_turn == 4
+    assert resolving.final_proposal is None
+    assert settled.settlement is not None
+    assert settled.settlement.metrics.proposal_present is True
+    assert completed.status is ChapterStatus.COMPLETED
+    assert completed.final_character_dialogue is None
+    assert completed.objective_ledger.records == ()
+    assert completed.completion_events == ()
 
 
 def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judge() -> None:
@@ -427,10 +549,10 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
 
 
 def test_turn_limit_reads_contract_not_legacy_template() -> None:
-    """ch1/ch2 both happen to declare 15 turns on `ChapterContract` *and* on the legacy
+    """ch1/ch2 both happen to declare 10 turns on `ChapterContract` *and* on the legacy
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
-    template's default (15) makes the single source observable: the contract must win."""
+    template's default (10) makes the single source observable: the contract must win."""
     contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)

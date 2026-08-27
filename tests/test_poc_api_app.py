@@ -771,16 +771,27 @@ def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
     components = schema["components"]["schemas"]
     paths = schema["paths"]
 
-    descriptions = [
+    message_descriptions = [
         components["SendMessageBody"]["properties"]["ttsClientId"]["description"],
-        components["FinalizeRunBody"]["properties"]["ttsClientId"]["description"],
         paths["/v1/runs/{run_id}/messages"]["post"]["description"],
-        paths["/v1/runs/{run_id}/finalize"]["post"]["description"],
     ]
-    for description in descriptions:
+    for description in message_descriptions:
         normalized = description.lower()
         assert "legacy" in normalized
         assert "non-beta" in normalized
+        assert "production text-only" in normalized
+        assert "reject" in normalized
+
+    # Finalize settles only: it generates no terminal dialogue and speaks nothing, so
+    # its `ttsClientId` is documented as accepted-but-ignored rather than merely legacy.
+    finalize_descriptions = [
+        components["FinalizeRunBody"]["properties"]["ttsClientId"]["description"],
+        paths["/v1/runs/{run_id}/finalize"]["post"]["description"],
+    ]
+    for description in finalize_descriptions:
+        normalized = description.lower()
+        assert "deprecated" in normalized
+        assert "ignored" in normalized
         assert "production text-only" in normalized
         assert "reject" in normalized
 

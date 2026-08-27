@@ -67,6 +67,75 @@ def test_provider_completed_accepts_bounded_native_stream_telemetry(
     assert "text" not in payload
 
 
+def test_chapter_finalized_carries_only_the_stored_settlement_decision(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """정산 전용 finalize의 유일한 운영 이벤트 — 결정 자체만 담는다.
+
+    outcome/reasonCodes/cutoffTurn은 저장된 settlement에서 그대로 읽는 값이라
+    대사·evidence·프롬프트가 섞일 자리가 없다. 이 경로는 provider를 부르지 않으므로
+    생성 계열 필드도 붙지 않는다.
+    """
+
+    logger = logging.getLogger("tests.operational-events")
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(
+            logger,
+            "chapter.finalized",
+            runId="run-1",
+            outcome="PASS",
+            reasonCodes=["READY_TO_ADVANCE", "PREREQUISITE_DISCLOSED"],
+            cutoffTurn=10,
+        )
+
+    assert json.loads(caplog.records[-1].message) == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": "chapter.finalized",
+        "runId": "run-1",
+        "outcome": "PASS",
+        "reasonCodes": ["READY_TO_ADVANCE", "PREREQUISITE_DISCLOSED"],
+        "cutoffTurn": 10,
+    }
+
+
+def test_chapter_finalized_accepts_an_empty_reason_code_list(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """사유 코드가 하나도 없는 정산 계약도 있다 — 빈 배열은 유효한 값이다."""
+
+    logger = logging.getLogger("tests.operational-events")
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(logger, "chapter.finalized", reasonCodes=[])
+
+    assert json.loads(caplog.records[-1].message)["reasonCodes"] == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "READY_TO_ADVANCE",
+        ["lowercase reason"],
+        ["OK", "private user text"],
+        [b"READY"],
+        ["R" * 65],
+        ["CODE"] * 17,
+    ],
+)
+def test_chapter_finalized_rejects_unbounded_or_non_code_reason_lists(
+    value: object,
+) -> None:
+    """사유 코드 배열은 갯수도 모양도 묶여 있다 — 자유 텍스트가 샐 유일한 통로다."""
+
+    with pytest.raises(ValueError, match="operational event"):
+        emit_operational_event(
+            logging.getLogger("tests.operational-events"),
+            "chapter.finalized",
+            reasonCodes=value,
+        )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

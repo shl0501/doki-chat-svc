@@ -44,6 +44,7 @@ from relationship_quest_eval.golden_conversation import (
     parse_response_contract,
     validate_conversation_turns,
 )
+from relationship_quest_eval.historical_budgets import historical_eval_turn_limit
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DEFAULT_ASSESSOR_PROMPT_VERSION,
@@ -464,6 +465,9 @@ class SplitGoldenDatasetLoader:
         if len(ids) != len(set(ids)):
             self._fail("split Golden scenario IDs must be unique")
         template = CoreChapterTemplate.bootstrap()
+        # Pinned datasets are historical evidence: validate their turn counts
+        # against the budget they were authored under, not the live serving one.
+        historical_turn_limit = historical_eval_turn_limit(manifest.chapter_template_version)
         router = FinalProposalRouter()
         judge = FinalSettlementJudge(_han_first_meeting_contract())
         allowed_blockers = judge.terminal_blockers
@@ -474,7 +478,7 @@ class SplitGoldenDatasetLoader:
                 or scenario.initial_state.stage is not template.entry_stage
             ):
                 self._fail("split Golden scenario differs from chapter entry contract")
-            if not 1 <= len(scenario.turns) <= template.turn_limit:
+            if not 1 <= len(scenario.turns) <= historical_turn_limit:
                 self._fail(f"scenario {scenario.scenario_id} has invalid turn count")
             if tuple(turn.turn_no for turn in scenario.turns) != tuple(
                 range(1, len(scenario.turns) + 1)
@@ -505,7 +509,7 @@ class SplitGoldenDatasetLoader:
                 except GoldenConversationContractError as error:
                     raise SplitGoldenDatasetError(str(error)) from error
             if expectation.expected_final_route is ProposalRoute.NORMAL_CHAT:
-                if len(scenario.turns) != template.turn_limit:
+                if len(scenario.turns) != historical_turn_limit:
                     self._fail("no-proposal scenario must exhaust the turn limit")
                 if expectation.outcome is not ChapterOutcome.FAIL:
                     self._fail("no-proposal timeout must expect FAIL")

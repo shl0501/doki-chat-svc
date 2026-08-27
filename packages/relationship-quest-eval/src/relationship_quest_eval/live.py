@@ -19,6 +19,7 @@ from relationship_quest_chat.ports.author import (
 )
 
 from relationship_quest_eval.evaluator import DeterministicTurnEvaluator
+from relationship_quest_eval.historical_budgets import HISTORICAL_EVAL_TURN_LIMIT
 from relationship_quest_eval.langfuse_gateway import LangfuseEvaluationGateway
 from relationship_quest_eval.legacy.author_turn import (
     AuthorOutputInvalidAfterRepair,
@@ -530,6 +531,9 @@ class LiveEvaluationRunner:
             recent_history=case.recent_history,
             current_user_message=case.user_message,
             turn_no=turn_no,
+            # Legacy Golden replay: these cases were authored under the historical
+            # eval budget, so state it rather than inheriting a default.
+            turn_limit=HISTORICAL_EVAL_TURN_LIMIT,
         )
         started_ns = self._monotonic_ns()
         try:

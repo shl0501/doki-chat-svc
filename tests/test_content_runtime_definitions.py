@@ -72,6 +72,19 @@ def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
         )
 
 
+def test_all_active_character_chapters_use_the_shared_turn_limit() -> None:
+    """저작된 모든 챕터가 코드 소유 예산 10턴을 쓴다 — 왕다경의 캐릭터 전용
+    chapterId까지 포함해서, 발행본의 `runtime.turnLimit`이 무엇이든 상관없이."""
+
+    source = FileContentSource(DATA)
+    for character_id in ("han-seoyun", "wang-dagyeong", "moon-haewon"):
+        quest = quest_for_character(source, character_id)
+        for binding in quest.chapters:
+            content = resolve_quest_chapter(source, quest, binding.chapter_id)
+            assert content.definition.turn_limit == 10
+            assert content.contract.turn_limit == 10
+
+
 def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> None:
     source = FileContentSource(DATA)
     han = resolve_quest_chapter(

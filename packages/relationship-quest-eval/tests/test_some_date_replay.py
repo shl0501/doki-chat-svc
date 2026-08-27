@@ -55,6 +55,10 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 
+from relationship_quest_eval.historical_budgets import (
+    HISTORICAL_EVAL_TURN_LIMIT,
+    historical_eval_contract,
+)
 from relationship_quest_eval.paths import repo_root
 from relationship_quest_eval.some_date_golden_loader import (
     SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION,
@@ -67,7 +71,8 @@ PROJECT_ROOT = repo_root()
 DATASET_DIR = PROJECT_ROOT / "data" / "evaluation" / "core-some-date-golden-v0.2.0"
 
 _ASSETS = load_chapter_assets("SOME_DATE_YAJANG")
-_CONTRACT = some_date_contract(assets=_ASSETS)
+# Historical pinned dataset: replay it at the budget it was authored under.
+_CONTRACT = historical_eval_contract(some_date_contract(assets=_ASSETS))
 _SNAPSHOT = load_some_date_golden(DATASET_DIR)
 _SCENARIOS = _SNAPSHOT.scenario_map()
 
@@ -519,16 +524,16 @@ def test_low_meaningful_and_low_diversity_holds_miss_different_thresholds() -> N
     assert diversity_metrics.prerequisite_disclosed is True
 
 
-def test_no_confession_scenario_exhausts_fifteen_turns_and_holds() -> None:
+def test_no_confession_scenario_exhausts_the_historical_budget_and_holds() -> None:
     scenario = _SCENARIOS["yajang_no_confession_fail_10"]
     runtime, snapshot, routes = _run_scenario(scenario)
 
-    assert len(routes) == 15
+    assert len(routes) == HISTORICAL_EVAL_TURN_LIMIT
     assert all(route is ProposalRoute.NORMAL_CHAT for route in routes.values())
     assert snapshot.status is ChapterStatus.RESOLVING
     assert snapshot.final_proposal is None
-    assert snapshot.settlement_cutoff_turn == 15
-    assert snapshot.assessed_through_turn == 15
+    assert snapshot.settlement_cutoff_turn == HISTORICAL_EVAL_TURN_LIMIT
+    assert snapshot.assessed_through_turn == HISTORICAL_EVAL_TURN_LIMIT
 
     settled = runtime.settle(snapshot)
 

@@ -15,19 +15,26 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.application.errors import GenerationFailure
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    RunStore,
+)
+from relationship_quest_chat.application.errors import (
+    AssessmentBarrierTimeout,
+    ChapterNotActive,
+)
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import chapter_content
+from tests.content_contracts import DATA, chapter_content
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     StubUserFinalMessage,
-    assessment_stage_failure,
     musical_preference_disclosed,
     simple_assessment,
 )
@@ -392,16 +399,16 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
     assert reread["chapter"]["status"] == "COMPLETED"
 
 
-def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
+def test_finalize_recovers_exhausted_run_after_settlement_write_failure(
     repository,
 ) -> None:
-    """15턴 무제안 경로의 같은 2-write 창도 영구 409로 굳지 않는다.
+    """정산 write가 실패한 소진 run은 다음 `/finalize`가 복구한다 — 메시지가 아니라.
 
-    `commit_turn`이 턴 한도 `ACTIVE → RESOLVING` 전이를 먼저 커밋하고 `record_settlement`이
-    두 번째 write다. 두 번째가 실패하면 proposal도 정산도 없는 RESOLVING이 남는데,
-    `pending_final`은 proposal을 요구하므로 False이고 run은 ACTIVE가 아니라 이후 모든
-    메시지가 CHAPTER_NOT_ACTIVE를 받는다. `_complete_final`은 `final_proposal`을 단언하므로
-    `pending_final`을 넓히는 것으로는 덮을 수 없고 별도 복구 갈래가 필요하다.
+    턴 예산이 끝나면 `commit_turn`이 `ACTIVE → RESOLVING`을 커밋하고 입력이 닫힌다.
+    정산은 `/finalize`의 것이고 `record_settlement`은 그 안의 별도 write다. 그 write가
+    실패하면 proposal도 정산도 없는 RESOLVING이 남는데, 이 상태의 소유자는 여전히
+    finalize다: 11번째 메시지는 CHAPTER_NOT_ACTIVE여야 하고(일반 턴이 정산을 가로채면
+    안 된다), 다시 부른 finalize가 같은 커밋 상태에서 정산을 마쳐야 한다.
     """
 
     from tests.content_contracts import chapter_contract
@@ -423,90 +430,99 @@ def test_turn_limit_without_a_settlement_write_recovers_on_the_next_message(
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
     )["runId"]
-    for n in range(1, turn_limit):
-        store.send_message(run_id, f"메시지 {n}.")
+    for turn_no in range(1, turn_limit + 1):
+        store.send_message(run_id, f"메시지 {turn_no}.")
+
+    # 턴을 다 써도 정산은 없다 — 입력만 닫힌 채 finalize를 기다린다.
+    exhausted = store.get(run_id)
+    assert exhausted["chapter"]["status"] == "RESOLVING"
+    assert exhausted["settlement"] is None
+    assert exhausted["turn"]["used"] == turn_limit
 
     flaky.fail_record_settlement_once = True
     with pytest.raises(ChapterRepositoryError):
-        store.send_message(run_id, f"메시지 {turn_limit}.")
+        store.finalize(run_id, client_action_id="failed-finalize")
 
-    # 좌초 상태: 턴은 다 썼고 상태는 RESOLVING인데 proposal도 정산도 없다.
+    # 좌초 상태는 소진 직후와 구별되지 않는다 — 그래서 복구도 같은 소유자가 한다.
     stranded = store.get(run_id)
     assert stranded["chapter"]["status"] == "RESOLVING"
     assert stranded["settlement"] is None
-    assert stranded["turn"]["used"] == turn_limit
 
-    # 수정 전에는 이 호출이 PermissionError(409 CHAPTER_NOT_ACTIVE)였다 — 영구히.
-    dto = store.send_message(run_id, "아무 메시지.")
+    # 11번째 메시지는 정산을 대신하지 않는다 — 입력은 이미 닫혔다.
+    with pytest.raises(ChapterNotActive):
+        store.send_message(run_id, "11번째 메시지")
 
-    assert dto["chapter"]["status"] == "COMPLETED"
-    assert dto["settlement"]["outcome"] == "FAIL"
-    assert dto["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]
+    settled = store.finalize(run_id, client_action_id="finalize-after-exhaustion")
+
+    assert settled["chapter"]["status"] == "COMPLETED"
+    assert settled["settlement"] is not None
     # 이 호출은 턴을 소비하지 않는다 — 대사를 새로 만들지 않았으므로 지어내지도 않는다.
-    assert dto["turn"]["used"] == turn_limit
-    assert "characterDialogue" not in dto
+    assert settled["turn"]["used"] == turn_limit
 
     reread = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     ).get(run_id)
-    assert reread["settlement"] == dto["settlement"]
+    assert reread["settlement"] == settled["settlement"]
     assert reread["chapter"]["status"] == "COMPLETED"
 
 
-def test_turn_limit_strand_via_the_pending_assessment_retry_recovers_too(
+def test_finalize_recovers_exhausted_run_after_a_barrier_timeout(
     repository,
 ) -> None:
-    """두 번째 진입점(`_retry_pending_assessment` 안의 같은 정산)도 같은 갈래로 복구된다.
+    """두 번째 좌초 진입점 — enqueue 모드에서 워커보다 finalize가 먼저 오는 경우.
 
-    마지막 턴 assessment가 provider 실패로 밀린 뒤 재시도에서 정산 write가 실패하는 경로다.
-    복구가 상태 파생이라 `send_message`의 한 갈래가 둘 다 덮는지 실제로 확인한다. 재시도의
-    pending 항목은 assessment가 durable해진 시점에 지워지므로, 복구 호출이 assessor를
-    다시 부르지 않는다(스크립트가 정확히 소진되는 것으로 증명된다).
+    소진된 run에 워커가 아직 못 따라온 채로 finalize가 들어오면 정산을 **추정하지 않고**
+    barrier에서 timeout해야 한다(그 사이 run은 그대로 재시도 가능해야 한다). 워커가
+    비운 뒤 같은 finalize를 다시 부르면 그때 정산이 끝난다. 복구 창을 소유자 경계에서
+    확인하는 것이라, 11번째 임의 메시지로 정산을 유도하던 예전 갈래를 대체한다.
     """
 
     from tests.content_contracts import chapter_contract
 
     turn_limit = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE").turn_limit
-    assess_script: list[object] = [
-        StubAssessment(
-            simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-        )
-        for _ in range(turn_limit - 1)
-    ]
-    assess_script.append(assessment_stage_failure())  # 마지막 턴 assessment 실패
-    assess_script.append(
-        StubAssessment(
-            simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
-        )
-    )
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
-        assess_script=assess_script,
+        assess_script=[
+            StubAssessment(
+                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
+            )
+            for _ in range(turn_limit)
+        ],
     )
-    flaky = _FlakySettlementRepository(repository)
+    content_source = FileContentSource(DATA)
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=content_source,
+        repository=repository,
+        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
+        final_barrier_timeout_seconds=0.5,
     )
     run_id = store.create(
         character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE"
     )["runId"]
-    for n in range(1, turn_limit):
-        store.send_message(run_id, f"메시지 {n}.")
-    with pytest.raises(GenerationFailure):
-        store.send_message(run_id, f"메시지 {turn_limit}.")
+    for turn_no in range(1, turn_limit + 1):
+        store.send_message(run_id, f"메시지 {turn_no}.")
 
-    # 다음 메시지가 밀린 assessment를 재시도하고, 그 안의 정산 write가 실패한다.
-    flaky.fail_record_settlement_once = True
-    with pytest.raises(ChapterRepositoryError):
-        store.send_message(run_id, "재시도를 유발하는 메시지.")
+    # 워커가 아직 한 잡도 안 돌았다 — finalize는 추정 대신 timeout한다.
+    with pytest.raises(AssessmentBarrierTimeout):
+        store.finalize(run_id, client_action_id="finalize-before-worker")
 
     stranded = store.get(run_id)
     assert stranded["chapter"]["status"] == "RESOLVING"
     assert stranded["settlement"] is None
-    assert stranded["debug"]["assessedThroughTurn"] == turn_limit  # assessment는 durable
+    assert stranded["turn"]["used"] == turn_limit
 
-    dto = store.send_message(run_id, "아무 메시지.")
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=ScriptedPipelineFactory(pipeline),
+        content_source=content_source,
+        config=WorkerConfig(batch_size=turn_limit),
+    )
+    while worker.run_once():
+        pass
 
-    assert dto["chapter"]["status"] == "COMPLETED"
-    assert dto["settlement"]["outcome"] == "FAIL"
-    assert dto["settlement"]["reasonCodes"] == ["FAIL_NO_USER_PROPOSAL"]
+    settled = store.finalize(run_id, client_action_id="finalize-after-worker")
+
+    assert settled["chapter"]["status"] == "COMPLETED"
+    assert settled["settlement"] is not None
+    assert settled["debug"]["assessedThroughTurn"] == turn_limit

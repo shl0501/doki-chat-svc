@@ -71,6 +71,7 @@ def test_turn_limit_and_entry_stage_literals_match_the_contract() -> None:
     for chapter_id in chapter_module_ids():
         module = chapter_module(chapter_id)
         contract = module.contract_factory(assets=load_chapter_assets(chapter_id))
+        assert module.turn_limit == 10
         assert module.turn_limit == contract.turn_limit
         assert module.entry_stage is contract.entry_stage
 

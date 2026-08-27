@@ -7,6 +7,8 @@ from relationship_quest_chat.domain.chapter.models import MeetingContext, Object
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 
+from relationship_quest_eval.historical_budgets import HISTORICAL_EVAL_TURN_LIMIT
+
 
 @dataclass(frozen=True, slots=True)
 class PromptBundle:
@@ -30,7 +32,11 @@ class PromptBuildInput:
     recent_history: tuple[ChatMessage, ...]
     current_user_message: str
     turn_no: int
-    turn_limit: int = 15
+    # Legacy evaluation prompt input. Every caller is a historical evaluation
+    # path (`live.py` legacy Golden replay, `chapter_live.py` which passes the
+    # dataset's own template budget explicitly), so the default is the historical
+    # eval budget — deliberately *not* the current serving `CHAPTER_TURN_LIMIT`.
+    turn_limit: int = HISTORICAL_EVAL_TURN_LIMIT
     objective_offer_directive: ObjectiveOfferDirective = ObjectiveOfferDirective.NONE
     meeting_context: MeetingContext | None = None
 

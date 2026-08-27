@@ -170,31 +170,6 @@ class RunRecord:
             and snapshot.final_character_dialogue is None
         )
 
-    @property
-    def pending_no_proposal_settlement(self) -> bool:
-        """Whether an exhausted, proposal-less chapter is still missing its settlement.
-
-        The sibling of `pending_final` for the 15-turn path: `commit_turn` persists the
-        turn-limit `ACTIVE → RESOLVING` transition, and `record_settlement` is a second
-        write. If that second write fails, the run is RESOLVING with neither a proposal
-        nor a settlement — `pending_final` is False (it needs a proposal) and the run is
-        no longer ACTIVE, so without this every later message answers
-        `CHAPTER_NOT_ACTIVE` forever.
-
-        Recovery is deterministic: the no-proposal `settle` reads only committed state
-        (ledgers, cutoff = the exhausted turn budget) and sets COMPLETED directly — no
-        final dialogue is involved.
-        """
-
-        snapshot = self.snapshot
-        if snapshot is None:  # carryover-bookkeeping-only record
-            return False
-        return (
-            snapshot.status is ChapterStatus.RESOLVING
-            and snapshot.final_proposal is None
-            and snapshot.settlement is None
-        )
-
 
 def opening_line_for(chapter_id: str) -> str:
     """Session-start greeting for a chapter.

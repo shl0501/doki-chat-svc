@@ -25,6 +25,7 @@ from relationship_quest_eval.golden_conversation import (
     parse_response_contract,
     validate_conversation_turns,
 )
+from relationship_quest_eval.historical_budgets import historical_eval_turn_limit
 from relationship_quest_eval.models import GoldenSplit
 from relationship_quest_eval.modular_golden import (
     MODULAR_GOLDEN_MANIFEST_FIELDS,
@@ -481,10 +482,13 @@ def _validate_scenarios(
             range(1, len(scenario.turns) + 1)
         ):
             _fail(f"scenario {scenario.scenario_id} turns must be contiguous")
-        if len(scenario.turns) > contract.turn_limit:
+        # Historical pinned dataset: its turn counts belong to the budget it was
+        # authored under, not to the current serving limit.
+        historical_turn_limit = historical_eval_turn_limit()
+        if len(scenario.turns) > historical_turn_limit:
             _fail(
                 f"scenario {scenario.scenario_id} exceeds the chapter turn limit "
-                f"({contract.turn_limit})"
+                f"({historical_turn_limit})"
             )
         if scenario.expectation.terminal_turn != len(scenario.turns):
             _fail(f"scenario {scenario.scenario_id} terminal turn differs from turn count")
@@ -516,7 +520,7 @@ def _validate_scenarios(
             except GoldenConversationContractError as error:
                 raise SomeDateGoldenDatasetError(str(error)) from error
         if scenario.expectation.expected_final_route == "NONE":
-            if len(scenario.turns) != contract.turn_limit:
+            if len(scenario.turns) != historical_turn_limit:
                 _fail("no-proposal scenario must exhaust the turn limit")
             if scenario.expectation.outcome is not ChapterOutcome.FAIL:
                 _fail("no-proposal timeout must expect FAIL")

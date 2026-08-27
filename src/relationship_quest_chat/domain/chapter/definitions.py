@@ -21,6 +21,11 @@ from relationship_quest_chat.domain.chapter.contract import (
     PhaseGate,
     TerminalActionType,
 )
+from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
+from relationship_quest_chat.domain.chapter.reason_codes import (
+    MAX_REASON_CODES,
+    is_reason_code,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
@@ -249,10 +254,15 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
         attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
     )
+    chapter_id = _text(payload["chapterId"], "chapterId")
+    # `runtime.turnLimit`은 호환 필드다 — 형식은 계속 검증하지만 서빙 예산은
+    # 코드가 소유하는 `CHAPTER_TURN_LIMIT`이며 발행본 값이 이를 바꾸지 못한다.
+    legacy_turn_limit = _positive_int(runtime["turnLimit"], "runtime.turnLimit")
+    del legacy_turn_limit
     return ChapterDefinition(
         schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
         chapter_revision=revision,
-        chapter_id=_text(payload["chapterId"], "chapterId"),
+        chapter_id=chapter_id,
         display=ChapterDisplay(
             title=_text(display["title"], "display.title"),
             goal_summary=_text(display["goalSummary"], "display.goalSummary"),
@@ -269,7 +279,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         ),
         entry_stage=entry_stage,
         target_stage=target_stage,
-        turn_limit=_positive_int(runtime["turnLimit"], "runtime.turnLimit"),
+        turn_limit=CHAPTER_TURN_LIMIT,
         initial_state=initial_state,
         dialogue_policy_id=_text(runtime["dialoguePolicyId"], "runtime.dialoguePolicyId"),
         terminal=TerminalDefinition(
@@ -284,11 +294,13 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             terminal_blockers=frozenset(
                 _text_tuple(gate["terminalBlockers"], "runtime.gate.terminalBlockers")
             ),
-            fail_blocker_code=_text(gate["failBlockerCode"], "runtime.gate.failBlockerCode"),
+            fail_blocker_code=_reason_code(
+                gate["failBlockerCode"], "runtime.gate.failBlockerCode"
+            ),
             phase_gate=_phase_gate(gate["phaseGate"]),
             prerequisite_kind=prerequisite_kind,
             prerequisite_activity_revision=prerequisite_activity_revision,
-            fail_prerequisite_code=_text(
+            fail_prerequisite_code=_reason_code(
                 gate["failPrerequisiteCode"], "runtime.gate.failPrerequisiteCode"
             ),
             min_positive_meaningful=_non_negative_int(
@@ -297,16 +309,16 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             min_distinct_reasons=_non_negative_int(
                 gate["minDistinctReasons"], "runtime.gate.minDistinctReasons"
             ),
-            required_reason_code=_optional_text(
+            required_reason_code=_optional_reason_code(
                 gate["requiredReasonCode"], "runtime.gate.requiredReasonCode"
             ),
-            readiness_failure_code=_text(
+            readiness_failure_code=_reason_code(
                 gate["readinessFailureCode"], "runtime.gate.readinessFailureCode"
             ),
-            no_proposal_failure_code=_text(
+            no_proposal_failure_code=_reason_code(
                 gate["noProposalFailureCode"], "runtime.gate.noProposalFailureCode"
             ),
-            pass_codes=_text_tuple(gate["passCodes"], "runtime.gate.passCodes"),
+            pass_codes=_reason_code_tuple(gate["passCodes"], "runtime.gate.passCodes"),
             pass_act=_enum(ObjectiveAct, gate["passAct"], "runtime.gate.passAct"),
         ),
         completion_events=_text_tuple(runtime["completionEvents"], "runtime.completionEvents"),
@@ -332,7 +344,7 @@ def _phase_gate(value: object) -> PhaseGate | None:
         max_proposal_turn=_positive_int(
             payload["maxProposalTurn"], "runtime.gate.phaseGate.maxProposalTurn"
         ),
-        failure_reason_code=_text(
+        failure_reason_code=_reason_code(
             payload["failureReasonCode"], "runtime.gate.phaseGate.failureReasonCode"
         ),
     )
@@ -409,6 +421,39 @@ def _text(value: object, path: str) -> str:
 
 def _optional_text(value: object, path: str) -> str | None:
     return None if value is None else _text(value, path)
+
+
+def _reason_code(value: object, path: str) -> str:
+    """An authored settlement reason code, held to the operational-event rule.
+
+    Validated here rather than only at emit time: this code reaches the
+    `chapter.finalized` event *after* the completion write, so a code the event cannot
+    carry would fail an already-settled finalize instead of failing the content that
+    introduced it.
+    """
+
+    text = _text(value, path)
+    if not is_reason_code(text):
+        raise ChapterDefinitionError(
+            f"{path} must be an uppercase settlement reason code "
+            "([A-Z][A-Z0-9_]{0,63})"
+        )
+    return text
+
+
+def _optional_reason_code(value: object, path: str) -> str | None:
+    return None if value is None else _reason_code(value, path)
+
+
+def _reason_code_tuple(value: object, path: str) -> tuple[str, ...]:
+    codes = _text_tuple(value, path)
+    if len(codes) > MAX_REASON_CODES:
+        raise ChapterDefinitionError(
+            f"{path} must not name more than {MAX_REASON_CODES} settlement reason codes"
+        )
+    for index, code in enumerate(codes):
+        _reason_code(code, f"{path}[{index}]")
+    return codes
 
 
 def _boolean(value: object, path: str) -> bool:
