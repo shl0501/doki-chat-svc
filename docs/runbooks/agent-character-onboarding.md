@@ -8,6 +8,9 @@
 Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자체를 어떻게 쓰는지는
 [R5 저작 템플릿 README](../character-authoring/r5-templates/README.md)와 저작 방법론 문서가 소유한다.
 
+이 절차를 처음 적용한 PDF 정본 5인의 변경 범위, 프로젝트별 커밋과 일회용 리허설 결과는
+[PDF 정본 5인 캐릭터 전환 기록](../deployment/pdf-five-character-rollout-20260828.md)에 정리되어 있다.
+
 ## 서비스 경계
 
 두 서비스는 서로 다른 식별자를 소유하며, 그 경계를 넘는 값은 하나뿐이다.
