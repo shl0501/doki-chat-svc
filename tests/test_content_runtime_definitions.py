@@ -87,7 +87,7 @@ def test_all_active_character_chapters_use_the_shared_turn_limit() -> None:
     """
 
     source = FileContentSource(DATA)
-    active = [quest for quest in list_quests(source)]
+    active = list(list_quests(source))
     archived = [quest_spec(character_id) for character_id in ARCHIVED_QUEST_REVISIONS]
     assert len(active) == 5
     for quest in [*active, *archived]:

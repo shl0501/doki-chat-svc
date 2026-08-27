@@ -18,6 +18,7 @@ from tests.content_contracts import (
     ACTIVE_CH2,
     ACTIVE_CH3,
     ACTIVE_CHARACTER_ID,
+    OTHER_ACTIVE_CH2,
     OTHER_ACTIVE_CHARACTER_ID,
     quest_spec,
 )
@@ -46,11 +47,6 @@ _CH1_PASS_MESSAGES = (
 )
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
-
-
-# 두 번째 활성 캐릭터의 ch2 — "다른 캐릭터의 PASS run은 받지 않는다"를 활성 카탈로그
-# 안에서 검증하기 위한 대상.
-_OTHER_ACTIVE_CH2 = "LEE_HAEUN_DATE_BOOKSTORE"
 
 
 def _ch1_pass_pipeline() -> ScriptedPipeline:
@@ -184,11 +180,11 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
     with pytest.raises(ValueError, match="different characterId"):
         store.create(
             character_id=OTHER_ACTIVE_CHARACTER_ID,
-            chapter_id=_OTHER_ACTIVE_CH2,
+            chapter_id=OTHER_ACTIVE_CH2,
             carryover_from_run_id=han_run_id,
         )
 
-    other_options = store.carryover_options(OTHER_ACTIVE_CHARACTER_ID, _OTHER_ACTIVE_CH2)
+    other_options = store.carryover_options(OTHER_ACTIVE_CHARACTER_ID, OTHER_ACTIVE_CH2)
     assert all(option["runId"] != han_run_id for option in other_options["options"])
     assert all(entry["runId"] != han_run_id for entry in other_options["ineligible"])
 

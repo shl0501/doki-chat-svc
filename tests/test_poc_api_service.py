@@ -22,6 +22,7 @@ from tests.content_contracts import (
     ACTIVE_CH1,
     ACTIVE_CH3,
     ACTIVE_CHARACTER_ID,
+    OTHER_ACTIVE_CH1,
     OTHER_ACTIVE_CHARACTER_ID,
     chapter_content,
     chapter_contract,
@@ -34,9 +35,6 @@ from tests.test_poc_live_generation import (
     StubDialogue,
     simple_assessment,
 )
-
-# 두 번째 활성 캐릭터의 ch1 — persona 격리를 활성 카탈로그 안에서 본다.
-_OTHER_ACTIVE_CH1 = "LEE_HAEUN_REUNION_CAFE"
 
 
 def _settled_run() -> dict:
@@ -135,7 +133,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     store = RunStore(pipeline_factory=factory)
     first = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
     second = store.create(
-        character_id=OTHER_ACTIVE_CHARACTER_ID, chapter_id=_OTHER_ACTIVE_CH1
+        character_id=OTHER_ACTIVE_CHARACTER_ID, chapter_id=OTHER_ACTIVE_CH1
     )
 
     store.send_message(first["runId"], "첫 번째 캐릭터에게 보내는 말")
@@ -147,8 +145,14 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     assert store._runs[second["runId"]].persona == "SECOND_PERSONA"
     assert [call["chapter_id"] for call in factory.make_calls] == [
         ACTIVE_CH1,
-        _OTHER_ACTIVE_CH1,
+        OTHER_ACTIVE_CH1,
     ]
+    # 두 캐릭터의 persona revision이 실제로 다를 때만 FIRST/SECOND 구분이 의미를
+    # 가진다. 우연히 같아지면 격리 단언이 조용히 공허해지므로 전제를 못 박는다.
+    assert (
+        quest_spec(ACTIVE_CHARACTER_ID).persona_revision
+        != quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision
+    )
     assert factory.make_calls[0]["persona_revision"] == (
         quest_spec(ACTIVE_CHARACTER_ID).persona_revision
     )

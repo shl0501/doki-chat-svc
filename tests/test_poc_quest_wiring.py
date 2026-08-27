@@ -462,13 +462,13 @@ _ASSESSMENT_PAYLOAD = {
     "topicEventCandidates": [],
     "meaningful": True,
 }
-# 뮤지컬 취향 공개가 없으므로 정산은 FAIL/DECLINE이다 — 이 테스트가 보는 것은
-# outcome이 아니라 "정산까지 도달하는 동안 파일이 열리지 않는가"다.
 _FINAL_PAYLOAD = {
     "schemaVersion": "final-chapter-dialogue-v1",
-    # 활성 ch1은 topic 전제 게이트가 없으므로, 1턴짜리 제안은 전제 미공개(DECLINE)가
-    # 아니라 관계 준비도 미달(DEFER)로 정산된다. 최종 작가는 엔진이 정한 act를 바꿀 수
-    # 없으므로(FINAL_ACT_MISMATCH) 스텁 페이로드도 그 act와 같아야 한다.
+    # 활성 ch1은 topic 전제 게이트가 없는 evidence-only 챕터라, 1턴짜리 제안은 전제
+    # 미공개(DECLINE)가 아니라 관계 준비도 미달(DEFER)로 정산된다. 최종 작가는 엔진이
+    # 정한 act를 바꿀 수 없으므로(FINAL_ACT_MISMATCH) 스텁 페이로드도 그 act와 같아야
+    # 한다. 이 테스트가 보는 것은 정산 outcome이 아니라 "정산까지 도달하는 동안
+    # 콘텐츠 파일이 열리지 않는가"다.
     "requiredCharacterAct": "DEFER",
     "dialogue": "아직은 조금 더 이야기해 보고 싶어요. 마음 써 주신 건 고마워요.",
 }
