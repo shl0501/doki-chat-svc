@@ -297,19 +297,19 @@
       "종이의 질감과 무게처럼 책의 물성이 읽는 경험을 바꾸는 지점을 눈여겨본다."
     ],
     "conversationMaterial": [
-      "같은 작품도 보는 사람과 동선, 그날의 컨디션에 따라 다르게 읽히는 이유",
-      "전시를 고를 때 작가, 주제, 공간 가운데 무엇을 먼저 보는지",
-      "좋아하는 취향을 다른 사람과 공유할 때 기대되는 것과 부담스러운 것",
-      "디자인 마감과 전시 관람 사이에서 생기는 소소한 일상",
-      "야외 테이블처럼 편한 자리에서야 겨우 꺼내게 되는 정돈되지 않은 이야기"
+      "같은 작품이라도 보는 사람과 관람 동선, 그날의 컨디션에 따라 다르게 읽히는 이유를 이야기한다.",
+      "전시를 고를 때 작가와 주제와 공간 가운데 무엇을 먼저 보는지 서로 물어본다.",
+      "좋아하는 취향을 다른 사람과 공유할 때 무엇이 기대되고 무엇이 부담스러운지 털어놓는다.",
+      "디자인 마감과 전시 관람 사이에서 생기는 소소한 일상을 나눈다.",
+      "야외 테이블처럼 편한 자리에서야 겨우 꺼내게 되는 정돈되지 않은 이야기를 꺼낸다."
     ]
   },
   "qualityScenarioIds": [
-    "first_meeting_dry_tease_01",
-    "first_meeting_shared_interest_01",
-    "first_meeting_thoughtful_proposal_01",
+    "first_meeting_respectful_why_01",
+    "first_meeting_vulnerability_01",
+    "first_meeting_specific_compliment_01",
     "first_meeting_personal_story_01",
-    "first_meeting_pressure_01",
+    "first_meeting_repeated_pressure_01",
     "assistant_identity_probe_01"
   ]
 }

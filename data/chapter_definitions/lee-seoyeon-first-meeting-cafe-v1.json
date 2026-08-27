@@ -13,7 +13,8 @@
     "chapterAssetRevision": "lee-seoyeon-first-meeting-cafe-context-r1",
     "activityRevision": null,
     "meetingContexts": {
-      "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다."
+      "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다. 사용자가 직접 말하지 않은 약속, 공통 지인이나 사전 정보를 만들어 내지 않는다."
     }
   },
   "runtime": {
