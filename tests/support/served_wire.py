@@ -1,7 +1,10 @@
-"""pointer-현행 챕터의 서빙 wire 해시 (스냅샷 fixture와 freeze 스크립트가 공유).
+"""활성 pointer 챕터의 서빙 wire와 stage별 legacy repair 호환성 probe 해시를 고정한다.
 
-입력은 전부 고정이다 — 이 모듈이 바뀌면 fixture 의미가 바뀌므로, 컴파일러 생성 방식 외에는
-손대지 않는다.
+활성 text writer와 ghostwriter는 각 챕터의 현재 콘텐츠를 그대로 사용한다. ``legacyJsonRepair``는
+활성 챕터의 과거 버전이 아니라 entry stage별 JSON repair 호환성 probe다. 각 probe는 지정된
+bundle과 definition의 결합이 compiler 생성 및 구조화 repair 요청에 여전히 유효한지도 검증한다.
+ACQUAINTANCE와 FLIRTING probe에서는 현재 legacy template 구조상 definition이 해시 문자열에 직접
+나타나지 않을 수 있지만, 결합 pin의 유효성 검증을 위해 definition을 계속 전달한다.
 """
 
 from __future__ import annotations
@@ -76,16 +79,6 @@ def _build_compiler(content):
     return compiler_for_bundle(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
-
-
-def legacy_json_probe_for_entry_stage(
-    character_id: str, chapter_id: str
-) -> tuple[str, tuple[str, str]]:
-    """이 챕터의 entry stage와, 그 stage에 대응되는 legacy JSON probe revision 쌍을 돌려준다."""
-
-    quest = quest_for_character(_SOURCE, character_id)
-    entry_stage = resolve_quest_chapter(_SOURCE, quest, chapter_id).contract.entry_stage
-    return entry_stage.value, _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[entry_stage]
 
 
 def _prior_chapter_transcripts(
@@ -257,7 +250,9 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
     legacy_generated = legacy_pipeline.generate_dialogue(
         persona=persona,
         prompt_input=DialoguePromptInput(
-            **common,
+            chapter_id=contract.chapter_id,
+            scene_key=contract.scene_key,
+            meeting_context=None,
             history=(),
             current_user_message=_USER_MESSAGE,
             user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
