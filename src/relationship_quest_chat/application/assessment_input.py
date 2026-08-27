@@ -56,29 +56,21 @@ def pass_archive_of(
     A pure projection of the run's transcript, so it is rebuilt on rehydration rather
     than stored — the archive can never disagree with the dialogue rows it comes from.
 
-    A settlement-only PASS run has no terminal pair at all, which the archive builder
-    still requires, so **that one shape** projects to `None` rather than raising — the
-    same "no archive available" answer the non-PASS branches above give. It must stay
-    an answer rather than an error because `pass_archive_of` runs on every run load
-    (`RunHandle.sync`/`rehydrate`): raising would make an already-settled chapter
-    unreadable, and its completion is durable. Teaching the archive to project an
-    ordinary-dialogue-only transcript, and letting such a run serve as a carryover
-    source, is Task 5's subject.
+    Both completed shapes project. A legacy run carries its terminal proposal and the
+    character's reply; a settlement-only run, closed by the finalize command, carries
+    only the ordinary turns it really played. `None` therefore means exactly one
+    thing — this run did not complete with PASS — and a durable settlement-only
+    completion is a full carryover source rather than a run with no memory.
 
-    Every **other** `ChapterTranscriptViolation` still propagates. A half-written
-    terminal pair, non-contiguous turn numbers, or a settlement whose target stage
-    disagrees with the contract are corruption, not an expected shape; swallowing them
-    here would convert a loud storage bug into a silently missing archive — precisely
-    the visibility this projection exists to provide.
+    `ChapterTranscriptViolation` propagates. A half-written terminal pair,
+    non-contiguous turn numbers, a PASS with no dialogue at all, or a settlement whose
+    target stage disagrees with the contract are corruption, not an expected shape;
+    swallowing them here would convert a loud storage bug into a silently missing
+    archive — precisely the visibility this projection exists to provide.
     """
 
     if snapshot.status is not ChapterStatus.COMPLETED:
         return None
     if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
-        return None
-    if snapshot.final_proposal is None and snapshot.final_character_dialogue is None:
-        # Settlement-only completion: no terminal pair was ever written. Checked by
-        # shape rather than by catching the builder's error, so a violation raised for
-        # any other reason cannot be mistaken for this case.
         return None
     return build_successful_chapter_archive(snapshot, quest_session_id)

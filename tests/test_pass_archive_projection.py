@@ -1,10 +1,9 @@
-"""`pass_archive_of` — 정산 전용 PASS의 "아카이브 없음"과 전사 손상을 구분한다.
+"""`pass_archive_of` — 완료된 PASS를 아카이브로 투영하고 전사 손상은 드러낸다.
 
-Task 4 리뷰 지적: 설정 전용 finalize가 종단 쌍을 남기지 않으므로 아카이브를 만들 수
-없는 것은 **예상된 모양**이다. 그러나 그 하나를 위해 `ChapterTranscriptViolation`을
-통째로 삼키면, 손상된 레거시 전사(턴 번호 불연속, 계약과 어긋난 target stage 등)까지
-조용히 `None`이 되어 관측성을 잃는다. 예상된 부재만 `None`이고 나머지는 그대로
-올라와야 한다.
+정산 전용 finalize는 종단 쌍을 남기지 않지만, 그것도 정상적으로 완료된 PASS다
+(Task 5). 따라서 두 완료 모양 모두 아카이브를 만들어야 하고, `None`은 "PASS로
+완료되지 않았다"는 뜻으로만 남는다. 손상된 전사(반쯤 쓰인 종단 쌍, 턴 번호 불연속,
+계약과 어긋난 target stage)는 조용히 `None`이 되지 않고 그대로 올라와야 한다.
 """
 
 from __future__ import annotations
@@ -40,10 +39,16 @@ def test_legacy_terminal_pair_still_projects_an_archive() -> None:
     assert archive.chapter_id == "FIRST_MEETING_CAFE"
 
 
-def test_settlement_only_pass_projects_no_archive_instead_of_raising() -> None:
-    """예상된 부재 — 종단 쌍이 애초에 없는 정산 전용 완료."""
+def test_settlement_only_pass_projects_its_ordinary_dialogue_archive() -> None:
+    """정산 전용 완료도 계보 원천이다 — 평범한 턴만으로 아카이브가 만들어진다."""
 
-    assert pass_archive_of(_settlement_only_completed_pass(), "quest-1") is None
+    snapshot = _settlement_only_completed_pass()
+
+    archive = pass_archive_of(snapshot, "quest-1")
+
+    assert archive is not None
+    assert archive.chapter_id == "FIRST_MEETING_CAFE"
+    assert len(archive.messages) == len(snapshot.dialogue_turns) * 2
 
 
 def test_half_written_terminal_pair_is_corruption_not_expected_absence() -> None:

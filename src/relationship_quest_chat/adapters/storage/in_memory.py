@@ -676,6 +676,10 @@ class InMemoryChapterRunRepository:
     ) -> int:
         """정산 행 기록."""
 
+        # 정산 전용 finalize는 `final_proposal` 없이 여기 도착하고, 그 run은 종단 대사
+        # 없이 COMPLETED가 된다. 재수화는 정산 싱글턴과 run 상태만으로 그 완료를 복원한다
+        # — 종단 쌍 전용 저장 필드는 없다.
+
         return self._transition(run_id, expected_state_version, before, after)
 
     def record_completion(

@@ -188,10 +188,9 @@ class ChapterClose:
             complete_playthrough=completing_playthrough,
         )
         rec.snapshot = completed
-        # `None` for a settlement-only PASS: the archive builder still needs a terminal
-        # proposal/final-dialogue pair this command never writes. `pass_archive_of`
-        # answers `None` instead of raising precisely so a durable completion stays
-        # reportable; making such a run carryover-capable is Task 5's subject.
+        # A settlement-only PASS archives its ordinary turns: this command writes no
+        # terminal pair, and the archive keeps only what the run actually said. Such a
+        # run is a carryover source like any other completed PASS.
         rec.pass_archive = pass_archive_of(completed, rec.quest_session_id)
         dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
         rec.prev_axes = _axes(completed.state)

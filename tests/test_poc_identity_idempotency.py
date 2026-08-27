@@ -357,17 +357,6 @@ def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repos
     assert pipeline.final_prompt_inputs == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Task 5 owns settlement-only PASS carryover. A finalize-settled run now "
-        "completes with ordinary dialogue only, and "
-        "`build_successful_chapter_archive` still requires a terminal "
-        "proposal/final-dialogue pair, so such a run projects no PASS archive and "
-        "cannot yet be offered as a carryover source. The ownership-hiding contract "
-        "this test pins is unchanged; only the archive projection is missing."
-    ),
-)
 def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     """계보 후보 목록은 호출자 소유의 run만 본다 — 남의 PASS run은 `options`에도
     `ineligible`에도 나타나지 않는다(runId 자체가 존재 은닉 대상)."""
