@@ -22,6 +22,38 @@
 앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. 검증·승인 뒤 production
 pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
 
+캐릭터 한 명을 실제로 서비스에 투입하는 전체 절차는
+[에이전트 주도 캐릭터 온보딩 런북](../../runbooks/agent-character-onboarding.md)이 소유한다. 이 README는
+파일 구조와 저작 규칙을 다루고, 런북은 서비스 경계와 발행·활성화 순서를 다룬다.
+
+## Evidence-only 챕터
+
+공유 활동 자산을 참조하지 않는 챕터를 evidence-only 챕터라고 부른다. 장면 산문에는 클럽이나 도서관 같은
+구체적인 활동이 등장해도 되지만, 그 활동은 런타임 계약의 대상이 아니다. 따라서 다음 네 값을 모두 `null`로
+유지한다.
+
+```text
+scene.activityRevision                    = null
+runtime.terminalAction.activityRevision   = null
+runtime.gate.prerequisiteActivityRevision = null
+runtime.gate.prerequisiteKind             = null
+```
+
+이때 라우터 pin을 활동 템플릿에서 복사하면 안 된다. 활동 템플릿의 `activity-invitation-router-v2`는 활동
+revision이 존재하는 정의에만 유효한 pin이다. `activityRevision`이 `null`이면 런타임은 활동이 없는 라우터를
+고르므로, `USER_PROPOSE_ACTIVITY` 터미널을 가진 evidence-only 챕터는 다음 pin을 써야 한다.
+
+```text
+runtime.terminalAction.routerVersion = "first-meeting-final-proposal-router-v1"
+```
+
+pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지부터 버전 불일치로 실패한다.
+
+정산 정책은 evidence-only 여부와 무관하게 동일하다. 통과 판정은 터미널 blocker가 없고, 긍정적이고 유의미한
+이벤트가 4건 이상이며, 그 reason code가 서로 다른 종류로 2가지 이상일 때에만 성립한다. 사용자가 특정 활동을
+제안하는지 여부는 통과 조건이 아니므로, 신규 저작에서도 `minPositiveMeaningful`은 4, `minDistinctReasons`는
+2, `requiredReasonCode`는 `null`을 유지한다.
+
 ## 파일
 
 - [PersonaSpecV5 template](personas/authoring-template-r1.json)
@@ -246,6 +278,26 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify --data-dir data
 ```
 
+PDF 정본에서 파생된 다섯 캐릭터를 함께 검증할 때는 다음 순서를 그대로 쓴다. 다섯 건이 모두 통과한 뒤에만
+`publish`를 실행한다.
+
+```bash
+uv run relationship-quest-content pack-validate --data-dir data --quest lee-seoyeon-quest-v1
+uv run relationship-quest-content pack-validate --data-dir data --quest lee-haeun-quest-v1
+uv run relationship-quest-content pack-validate --data-dir data --quest han-somin-quest-v1
+uv run relationship-quest-content pack-validate --data-dir data --quest park-sera-quest-v1
+uv run relationship-quest-content pack-validate --data-dir data --quest seo-jian-quest-v1
+uv run relationship-quest-content publish --data-dir data
+uv run relationship-quest-content verify --data-dir data
+```
+
+Admin control plane의 draft·review·promotion 절차는 마지막 두 명령을 대체할 수 있다. 다만 아티팩트 반입
+경로가 동작하고, 콘텐츠 데이터베이스 권한이 `content` 스키마까지 부여되어 있으며, release head 선행 조건이
+충족된 환경에서만 대체를 허용한다. 그렇지 않은 환경에서는 위의 CLI 두 명령을 그대로 사용한다.
+
+발행 리허설은 일회용 또는 로컬 PostgreSQL 인스턴스에서만 수행하고, 운영 데이터베이스와 운영 API에는 쓰지
+않는다.
+
 새 quest pointer는 별도 manifest를 만들지 않고 production
 `data/pointers/content-pointers-v1.json`의 기존 `pointers` 배열에 다음 **entry 하나**를
 추가한다.
@@ -282,4 +334,6 @@ uv run relationship-quest-content verify --data-dir data
 - [ ] 각 profile의 `validate_for(persona, actual_contract)`가 closure 안에서 통과한다.
 - [ ] 새 quest entry가 기존 pointer manifest에 추가됐다.
 - [ ] 승인 뒤 `publish`, `verify`가 순서대로 통과했다.
+- [ ] evidence-only 챕터라면 활동·선행조건 네 값이 `null`이고 라우터 pin이 활동 없는 버전이다.
+- [ ] api-server 원장 행을 비활성으로 먼저 만들고, chat-svc 발행·검증 뒤에 활성화했다.
 - [ ] human semantic red-team과 출력 안전 평가를 통과했다.
