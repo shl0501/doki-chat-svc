@@ -15,25 +15,20 @@ from relationship_quest_chat.application.errors import (
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
-from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
-    SAFE_BOUNDARY_RESPONSE,
-    SAFE_USER_FINAL_MESSAGES,
     SafetyAction,
     SafetyDecision,
     SafetyPolicy,
 )
-from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.domain.turn_output import TtsDispatchMode, tts_idempotency_key
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance, VoiceChannel
+from relationship_quest_chat.domain.turn_output import TtsDispatchMode
+from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
-    StubUserFinalMessage,
     simple_assessment,
 )
 
@@ -235,97 +230,38 @@ def test_inline_turn_budget_waits_for_finalize() -> None:
     assert services.ctx.repository.load_run(run_id).snapshot.settlement is None
 
 
-def test_finalize_replays_the_same_client_action_id() -> None:
-    pipeline = ScriptedPipeline(
-        user_final_script=[StubUserFinalMessage("다음에 같이 뮤지컬 보러 가실래요?")],
-        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
-    )
-    services = application_services(pipeline)
-    created = services.journey.create(
+def test_finalize_settles_without_terminal_generation_or_tts() -> None:
+    """`/finalize`는 정산만 한다 — 종단 생성도, 최종 출력 안전 평가도, TTS도 없다.
+
+    같은 run에 서로 다른 clientActionId로 두 번 들어와도 두 번째는 저장된 결과를
+    그대로 돌려준다: 멱등의 근거가 action-key 조회가 아니라 COMPLETED 상태이기 때문이다.
+    """
+
+    pipeline = ScriptedPipeline()
+    tts = _RecordingTts()
+    policy = _FinalOutputSafety("must-not-be-evaluated")
+    services = application_services(pipeline, tts=tts, safety_policy=policy)
+    run_id = services.journey.create(
         character_id="han-seoyun",
         chapter_id="FIRST_MEETING_CAFE",
-    )
-    run_id = created["runId"]
-    first = services.close.finalize(run_id, client_action_id="action-1")
-    second = services.close.finalize(run_id, client_action_id="action-1")
+    )["runId"]
 
-    assert first["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
-    assert second["characterDialogue"] == first["characterDialogue"]
+    first = services.close.finalize(
+        run_id,
+        client_action_id="action-1",
+        tts_client_id="legacy-channel",
+    )
+    second = services.close.finalize(run_id, client_action_id="action-2")
+
+    assert first["chapter"]["status"] == "COMPLETED"
     assert first["settlement"] is not None
+    assert "userFinalMessage" not in first
+    assert "characterDialogue" not in first
     assert second["settlement"]["digest"] == first["settlement"]["digest"]
-    assert len(pipeline.user_final_calls) == 1
-    assert len(pipeline.final_prompt_inputs) == 1
-
-
-@pytest.mark.parametrize("raises", [False, True], ids=["block", "evaluator-failure"])
-def test_finalize_replaces_unsafe_generated_user_final_before_persistence_and_logs(
-    raises: bool,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    prohibited = "PROHIBITED-USER-FINAL-TEXT"
-    safe_user_final = SAFE_USER_FINAL_MESSAGES[TerminalActionType.USER_PROPOSE_ACTIVITY]
-    pipeline = ScriptedPipeline(
-        user_final_script=[StubUserFinalMessage(prohibited)],
-        final_script=[StubDialogue("그 제안은 정중히 거절할게요.")],
-    )
-    policy = _FinalOutputSafety(prohibited, raises=raises)
-    services = application_services(pipeline, safety_policy=policy)
-    run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
-    )["runId"]
-
-    with caplog.at_level("INFO"):
-        result = services.close.finalize(run_id, client_action_id="safe-final-action")
-        replay = services.close.finalize(run_id, client_action_id="safe-final-action")
-
-    persisted = services.ctx.repository.load_run(run_id).snapshot
-    serialized = repr(result)
-    assert result["userFinalMessage"] == safe_user_final
-    assert replay["userFinalMessage"] == safe_user_final
-    assert persisted.final_proposal is not None
-    assert persisted.final_proposal.user_message == safe_user_final
-    assert pipeline.final_prompt_inputs[0].user_proposal == safe_user_final
-    assert prohibited not in serialized
-    assert prohibited not in caplog.text
-    assert "CHAINED-FINAL-SAFETY-SECRET" not in caplog.text
-    assert policy.seen_outputs == [prohibited, "그 제안은 정중히 거절할게요."]
-    assert len(pipeline.user_final_calls) == 1
-    assert len(pipeline.final_prompt_inputs) == 1
-
-
-@pytest.mark.parametrize("raises", [False, True], ids=["block", "evaluator-failure"])
-def test_finalize_replaces_unsafe_generated_character_final_before_persistence_and_logs(
-    raises: bool,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    prohibited = "PROHIBITED-CHARACTER-FINAL-TEXT"
-    pipeline = ScriptedPipeline(
-        user_final_script=[StubUserFinalMessage("다음에 우리 같이 시간 보낼래요?")],
-        final_script=[StubDialogue(prohibited)],
-    )
-    policy = _FinalOutputSafety(prohibited, raises=raises)
-    services = application_services(pipeline, safety_policy=policy)
-    run_id = services.journey.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
-    )["runId"]
-
-    with caplog.at_level("INFO"):
-        result = services.close.finalize(run_id, client_action_id="safe-final-action")
-        replay = services.close.finalize(run_id, client_action_id="safe-final-action")
-
-    persisted = services.ctx.repository.load_run(run_id).snapshot
-    serialized = repr(result)
-    assert result["characterDialogue"] == SAFE_BOUNDARY_RESPONSE
-    assert replay["characterDialogue"] == SAFE_BOUNDARY_RESPONSE
-    assert persisted.final_character_dialogue == SAFE_BOUNDARY_RESPONSE
-    assert prohibited not in serialized
-    assert prohibited not in caplog.text
-    assert "CHAINED-FINAL-SAFETY-SECRET" not in caplog.text
-    assert policy.seen_outputs == ["다음에 우리 같이 시간 보낼래요?", prohibited]
-    assert len(pipeline.user_final_calls) == 1
-    assert len(pipeline.final_prompt_inputs) == 1
+    assert pipeline.user_final_calls == []
+    assert pipeline.final_prompt_inputs == []
+    assert policy.seen_outputs == []
+    assert tts.utterances == []
 
 
 @dataclass
@@ -338,87 +274,3 @@ class _RecordingTts:
             raise RuntimeError("tts down")
         self.utterances.append(utterance)
         return AudioResult(f"tts:{utterance.idempotency_key}")
-
-
-def _final_pipeline() -> ScriptedPipeline:
-    return ScriptedPipeline(
-        user_final_script=[StubUserFinalMessage("다음에 같이 뮤지컬 보러 가실래요?")],
-        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요.")],
-    )
-
-
-def test_finalize_speaks_the_final_line_sentence_by_sentence_on_the_channel() -> None:
-    tts = _RecordingTts()
-    services = application_services(_final_pipeline(), tts=tts)
-    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
-        "runId"
-    ]
-
-    result = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
-
-    assert result["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요."
-    assert [(u.run_id, u.turn_ref, u.seq, u.text) for u in tts.utterances] == [
-        (run_id, "final", 0, "좋아요."),
-        (run_id, "final", 1, "작품이랑 일정은 맞춰 봐요."),
-        (run_id, "final", 2, "연락 주세요."),
-    ]
-    assert [u.segment_id for u in tts.utterances] == ["final-0", "final-1", "final-2"]
-    # tts-svc picks the voice from the run's character (+ user override), so the
-    # channel carries the run identity, not just the app's channel id.
-    assert {u.channel for u in tts.utterances} == {
-        VoiceChannel(client_id="cl_1", character_id="han-seoyun", user_id=DEFAULT_LOCAL_USER_ID)
-    }
-
-
-def test_finalize_in_utterance_mode_speaks_the_whole_final_line_once() -> None:
-    """RQC_TTS_DISPATCH_MODE=utterance applies to the chapter's last line too: one
-    request after the completion write, text = the committed final dialogue."""
-    tts = _RecordingTts()
-    services = application_services(
-        _final_pipeline(), tts=tts, tts_dispatch_mode=TtsDispatchMode.UTTERANCE
-    )
-    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
-        "runId"
-    ]
-
-    result = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
-
-    line = "좋아요. 작품이랑 일정은 맞춰 봐요. 연락 주세요."
-    assert result["characterDialogue"] == line
-    assert [(u.run_id, u.turn_ref, u.seq, u.segment_id, u.text) for u in tts.utterances] == [
-        (run_id, "final", 0, "final", line)
-    ]
-    assert tts.utterances[0].idempotency_key == tts_idempotency_key(run_id, "final", 0, line)
-    assert tts.utterances[0].channel == VoiceChannel(
-        client_id="cl_1", character_id="han-seoyun", user_id=DEFAULT_LOCAL_USER_ID
-    )
-
-
-def test_finalize_without_channel_id_does_not_call_tts() -> None:
-    tts = _RecordingTts()
-    services = application_services(_final_pipeline(), tts=tts)
-    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
-        "runId"
-    ]
-
-    services.close.finalize(run_id, client_action_id="action-1")
-
-    assert tts.utterances == []
-
-
-def test_finalize_replay_does_not_speak_again_and_tts_failure_does_not_fail_finalize() -> None:
-    """Catch a resent clientActionId re-speaking the line, and a tts outage turning
-    a settled chapter into an error."""
-    tts = _RecordingTts(fail_seq=1)
-    services = application_services(_final_pipeline(), tts=tts)
-    run_id = services.journey.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")[
-        "runId"
-    ]
-
-    first = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
-    second = services.close.finalize(run_id, client_action_id="action-1", tts_client_id="cl_1")
-
-    assert first["settlement"] is not None
-    assert second["characterDialogue"] == first["characterDialogue"]
-    # seq 1 failed and was skipped; seq 0 and 2 went out exactly once.
-    assert [u.seq for u in tts.utterances] == [0, 2]

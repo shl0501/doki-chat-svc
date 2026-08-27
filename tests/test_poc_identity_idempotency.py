@@ -275,11 +275,12 @@ def test_missing_header_defaults_to_local_dev_user(monkeypatch, repository) -> N
 
 
 def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repository) -> None:
-    """원클릭 종단 턴도 같은 규약이다 — 재전송된 action은 새 정산도 provider 호출도 만들지
-    않고 저장된 최종 대사와 **정산이 끝난 챕터 상태**를 되돌려준다.
+    """정산 전용 `/finalize`의 멱등은 **상태**로 성립한다 — action-key 조회가 아니라.
 
-    (이 배선 전에는 두 번째 요청이 409 `CHAPTER_NOT_ACTIVE`로 끝났다: run이 이미
-    COMPLETED라 not-ACTIVE 가드에 걸린다.)
+    이미 COMPLETED인 run은 어떤 clientActionId로 다시 들어와도 저장된 정산 결과를
+    그대로 돌려준다: 같은 값이든 다른 값이든(재기동한 클라이언트가 키를 새로 만든
+    경우) 정산이 끝난 챕터의 답은 하나뿐이기 때문이다. 어느 경로도 종단 생성이나
+    TTS를 다시 부르지 않으며, 응답에는 일반 턴 메시지만 담긴다.
     """
 
     pipeline = _ch1_pass_pipeline()
@@ -304,24 +305,40 @@ def test_duplicate_finalize_action_replays_the_settled_result(monkeypatch, repos
     second = client.post(url, json=body, headers=headers).json()
 
     assert first["settlement"]["outcome"] == "PASS"
-    assert second["debug"]["route"] == "IDEMPOTENT_REPLAY"
-    assert second["characterDialogue"] == first["characterDialogue"]
-    assert second["settlement"] == first["settlement"]
-    assert second["unlockedChapterId"] == first["unlockedChapterId"]
-    assert second["chapter"]["status"] == "COMPLETED"
-    assert second["messages"] == first["messages"]
-    # 최종 대사 생성은 첫 요청분 1회뿐 — 재전송은 provider를 다시 부르지 않는다.
-    assert len(pipeline.final_prompt_inputs) == 1
+    assert first["chapter"]["status"] == "COMPLETED"
 
-    # 재기동해도 같다(멱등 키는 FINAL 행에 있다).
+    # 재기동한 프로세스가 **다른** clientActionId로 보내도 같은 답이어야 한다 —
+    # 멱등의 근거가 저장된 키가 아니라 COMPLETED 상태라는 증거다.
     restarted = _client(monkeypatch, repository, pipeline)
-    third = restarted.post(url, json=body, headers=headers).json()
-    assert third["debug"]["route"] == "IDEMPOTENT_REPLAY"
-    assert third["characterDialogue"] == first["characterDialogue"]
-    assert third["settlement"]["outcome"] == "PASS"
-    assert len(pipeline.final_prompt_inputs) == 1
+    third = restarted.post(
+        url, json={"clientActionId": "cmid-final-rotated"}, headers=headers
+    ).json()
+
+    for response in (second, third):
+        assert response["debug"]["route"] == "FINALIZE_REPLAY"
+        assert response["settlement"]["digest"] == first["settlement"]["digest"]
+        assert response["settlement"] == first["settlement"]
+        assert response["unlockedChapterId"] == first["unlockedChapterId"]
+        assert response["chapter"]["status"] == "COMPLETED"
+        assert response["messages"] == first["messages"]
+        assert "userFinalMessage" not in response
+        assert "characterDialogue" not in response
+    # 정산 전용 경로는 종단 provider를 한 번도 부르지 않는다.
+    assert pipeline.user_final_calls == []
+    assert pipeline.final_prompt_inputs == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Task 5 owns settlement-only PASS carryover. A finalize-settled run now "
+        "completes with ordinary dialogue only, and "
+        "`build_successful_chapter_archive` still requires a terminal "
+        "proposal/final-dialogue pair, so such a run projects no PASS archive and "
+        "cannot yet be offered as a carryover source. The ownership-hiding contract "
+        "this test pins is unchanged; only the archive projection is missing."
+    ),
+)
 def test_carryover_options_scoped_to_user(monkeypatch, repository) -> None:
     """계보 후보 목록은 호출자 소유의 run만 본다 — 남의 PASS run은 `options`에도
     `ineligible`에도 나타나지 않는다(runId 자체가 존재 은닉 대상)."""

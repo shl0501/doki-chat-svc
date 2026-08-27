@@ -9,6 +9,7 @@ from relationship_quest_chat.domain.chapter.models import (
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
+    ChapterTranscriptViolation,
     build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
@@ -55,10 +56,22 @@ def pass_archive_of(
 
     A pure projection of the run's transcript, so it is rebuilt on rehydration rather
     than stored — the archive can never disagree with the dialogue rows it comes from.
+
+    A settlement-only PASS run has no terminal proposal/final-dialogue pair, which the
+    archive builder still requires, so it projects to `None` here rather than raising.
+    This is the same "no archive available" answer the non-PASS branches above give,
+    and it must stay an answer rather than an error: `pass_archive_of` runs on every
+    run load (`RunHandle.sync`/`rehydrate`), so raising would make an already-settled
+    chapter unreadable — its completion is durable, and reporting it is not optional.
+    Teaching the archive to project an ordinary-dialogue-only transcript, and letting
+    such a run serve as a carryover source, is Task 5's subject.
     """
 
     if snapshot.status is not ChapterStatus.COMPLETED:
         return None
     if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
         return None
-    return build_successful_chapter_archive(snapshot, quest_session_id)
+    try:
+        return build_successful_chapter_archive(snapshot, quest_session_id)
+    except ChapterTranscriptViolation:
+        return None

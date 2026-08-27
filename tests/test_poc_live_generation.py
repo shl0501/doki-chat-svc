@@ -850,13 +850,17 @@ def test_product_message_path_keeps_terminal_sounding_text_as_streamed_chat() ->
     assert sentences == ["그 제안은 조금 더 이야기해 보고 싶어요."]
 
 
-def test_one_click_finalize_authors_user_line_then_settles_and_replies() -> None:
-    generated_user_line = "혹시 다음 주에 저와 뮤지컬 같이 보러 가실래요?"
+def test_one_click_finalize_settles_from_the_ordinary_transcript_alone() -> None:
+    """`/finalize`는 일반 턴 기록만으로 정산하고 끝낸다 — 종단 대사를 짓지 않는다.
+
+    ACTIVE인 run이 들어오면 지금까지 커밋된 턴에서 cutoff를 얼려 RESOLVING으로 닫고
+    정산한다. 응답의 `messages`에는 실제로 오간 일반 턴만 남고, 종단 user/character
+    쌍은 아예 존재하지 않는다.
+    """
+
     pipeline = ScriptedPipeline(
         dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
         assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
-        user_final_script=[StubUserFinalMessage(generated_user_line)],
-        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_id="han-seoyun", chapter_id="FIRST_MEETING_CAFE")
@@ -865,23 +869,23 @@ def test_one_click_finalize_authors_user_line_then_settles_and_replies() -> None
 
     dto = store.finalize(run["runId"], client_action_id="final-action-1")
 
-    assert dto["userFinalMessage"] == generated_user_line
-    assert dto["messages"][-2:] == [
-        {"turnNo": 5, "role": "user", "text": generated_user_line},
-        {
-            "turnNo": 5,
-            "role": "character",
-            "text": "좋아요. 작품이랑 일정은 맞춰 봐요.",
-        },
-    ]
+    assert dto["chapter"]["status"] == "COMPLETED"
     assert dto["settlement"]["outcome"] == "PASS"
-    assert pipeline.user_final_calls[0]["terminal_action"].value == "USER_PROPOSE_ACTIVITY"
+    assert "userFinalMessage" not in dto
+    assert "characterDialogue" not in dto
+    # 마지막 메시지 쌍은 종단 제안이 아니라 평범한 다섯 번째… 즉 마지막 일반 턴이다.
+    assert {message["role"] for message in dto["messages"][-2:]} == {"user", "character"}
+    assert dto["messages"][-2]["turnNo"] == len(_CH1_PASS_MESSAGES)
+    assert dto["turn"]["used"] == len(_CH1_PASS_MESSAGES)
     assert len(pipeline.assess_prompt_inputs) == len(_CH1_PASS_MESSAGES)
+    assert pipeline.user_final_calls == []
+    assert pipeline.final_prompt_inputs == []
 
-    replay = store.finalize(run["runId"], client_action_id="final-action-1")
-    assert replay["userFinalMessage"] == generated_user_line
-    assert len(pipeline.user_final_calls) == 1
-    assert len(pipeline.final_prompt_inputs) == 1
+    replay = store.finalize(run["runId"], client_action_id="final-action-rotated")
+    assert replay["settlement"] == dto["settlement"]
+    assert replay["messages"] == dto["messages"]
+    assert pipeline.user_final_calls == []
+    assert pipeline.final_prompt_inputs == []
 
 
 def test_final_pass_uses_engine_pinned_act() -> None:

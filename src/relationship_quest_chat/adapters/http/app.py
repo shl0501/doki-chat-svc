@@ -261,6 +261,12 @@ _LEGACY_TTS_OPENAPI_DESCRIPTION = (
     "ttsClientId with TTS_DISABLED; omit it."
 )
 
+_FINALIZE_TTS_OPENAPI_DESCRIPTION = (
+    "Deprecated and ignored. Settlement-only finalize generates no terminal "
+    "dialogue and dispatches no voice, so this field has no effect. Production "
+    "text-only beta still rejects any supplied ttsClientId with TTS_DISABLED; omit it."
+)
+
 
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
@@ -286,7 +292,7 @@ class FinalizeRunBody(BaseModel):
         default=None,
         min_length=1,
         max_length=128,
-        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+        description=_FINALIZE_TTS_OPENAPI_DESCRIPTION,
     )
 
     @field_validator("clientActionId", "ttsClientId", mode="before")
@@ -844,9 +850,11 @@ async def generation_events(
     tags=["Dialogue"],
     summary="챕터 종료 및 결과 정산",
     description=(
-        "챕터 실행을 종료하고 결과를 정산한다. clientActionId는 필수이며, "
-        "재시도에도 같은 값을 사용한다. "
-        + _LEGACY_TTS_OPENAPI_DESCRIPTION
+        "챕터 실행을 종료하고 결과를 정산한다. 정산만 수행하며 종단 대사를 생성하지 "
+        "않으므로 응답에는 일반 턴 메시지만 담긴다(userFinalMessage/characterDialogue 없음). "
+        "clientActionId는 필수다. 이미 정산이 끝난 run은 어떤 clientActionId로 다시 "
+        "호출해도 저장된 결과를 그대로 반환한다. "
+        + _FINALIZE_TTS_OPENAPI_DESCRIPTION
     ),
 )
 def finalize_run(

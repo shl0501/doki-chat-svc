@@ -11,7 +11,6 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeVi
 from relationship_quest_chat.application.collaborators import TurnRecovery
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
-    ChapterNotActive,
     GenerationFailure,
     RuntimeUseCaseError,
 )
@@ -30,7 +29,6 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.application.safety import (
     POLICY_REVISION,
     SAFE_BOUNDARY_RESPONSE,
-    SAFE_USER_FINAL_MESSAGES,
     SafetyAction,
     SafetyPolicy,
 )
@@ -83,67 +81,146 @@ class ChapterClose:
         client_action_id: str,
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
-        """Execute the chapter's terminal action as one explicit, idempotent command.
+        """Settle the chapter as one terminal command — no generation, no dialogue.
 
-        The model only authors the player's surface utterance. The contract's pinned
-        terminal action remains authoritative, and the existing deterministic
-        settlement decides the outcome before the final-character writer runs.
+        `/finalize` decides the chapter and nothing else. The contract's pinned terminal
+        action is authoritative on its own, so no model authors a closing user utterance
+        and no character line is written: the deterministic settlement over the already
+        assessed turns *is* the answer, and the run completes carrying only the ordinary
+        dialogue it actually produced.
+
+        Idempotency is a property of **state**, not of a stored action key. A COMPLETED
+        run replays its settled result for any `clientActionId` — the same one or a
+        different one — because a settled chapter has exactly one answer and a client
+        that retries with a fresh id (a new process, a lost response, a rotated key)
+        must still get it rather than a 409. `clientActionId` stays required as the
+        caller's own request identity; `tts_client_id` is accepted for wire
+        compatibility and deliberately ignored, since this path never speaks.
         """
 
+        del tts_client_id  # legacy wire field: settlement-only finalize dispatches no voice
         action_id = client_action_id.strip()
         if not action_id:
             raise RuntimeUseCaseError("clientActionId must not be empty")
         rec = self._handle.require(run_id, user_id=user_id)
         job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None and job.status in _ACTIVE_GENERATION_STATUSES:
+            # Ahead of every transition below: an in-flight ordinary turn may still
+            # commit a turn this settlement would have to judge.
             raise GenerationInProgress(f"generation already active for run: {run_id}")
-        replay = self._recovery.replay(rec, action_id)
-        if replay is not None:
-            return replay
+        if rec.snapshot.status is ChapterStatus.COMPLETED:
+            return self._finalize_dto(rec, route="FINALIZE_REPLAY")
+        prev = _axes(rec.snapshot.state)
         if (
             self._handle._assessment_mode == ASSESSMENT_MODE_INLINE
             and run_id in self._handle._pending_assessments
         ):
+            # Inline mode's only remaining recovery window. Input is already closed on
+            # an exhausted run, so `send_message` answers CHAPTER_NOT_ACTIVE and cannot
+            # drain this; without the retry the barrier below would judge a run whose
+            # last turn was never projected. This is an ordinary-turn assessment, not
+            # terminal generation.
             self._recovery.retry_pending_assessment(rec)
-        if rec.pending_final:
-            return self.retry_final(
-                rec, client_message_id=action_id, tts_client_id=tts_client_id
+
+        before = rec.snapshot
+        try:
+            resolving = self._handle._runtime.begin_finalization(before)
+        except ChapterRuntimeViolation as exc:
+            raise RuntimeUseCaseError(str(exc)) from exc
+        if resolving is not before:
+            # ACTIVE → RESOLVING freezes the ordinary cutoff at the turns committed
+            # right now, and does so durably **before** the barrier wait: the cutoff a
+            # retry reuses must be the one this attempt froze, not one recomputed from
+            # whatever the transcript looks like later.
+            rec.state_version = self._handle._repository.begin_final(
+                rec.run_id,
+                expected_state_version=rec.state_version,
+                before=before,
+                after=resolving,
             )
-        if rec.pending_no_proposal_settlement:
-            return self.resume_no_proposal_settlement(rec)
+            rec.snapshot = resolving
+
+        self.resume_settlement(rec, terminal_action_present=True)
+        return self._complete_without_dialogue(rec, prev)
+
+    def _complete_without_dialogue(
+        self, rec: RunRecord, prev: dict[str, int]
+    ) -> dict[str, Any]:
+        """Complete a command-settled chapter and persist it — no line, no key.
+
+        `client_message_id=None` is passed deliberately: the completion writes no
+        dialogue row, and the adapters reject a key with nothing to attach it to.
+        Replay does not need one anyway — the COMPLETED state is what this command
+        replays from.
+        """
+
+        settled = rec.snapshot
+        assert settled.settlement is not None
+        try:
+            completed = self._handle._runtime.complete_without_dialogue(settled)
+        except ChapterRuntimeViolation as exc:
+            raise RuntimeUseCaseError(str(exc)) from exc
+
+        quest = self._handle.quest(rec.character_id)
+        completing_playthrough = (
+            completed.settlement is not None
+            and completed.settlement.outcome is ChapterOutcome.PASS
+            and quest.chapters[-1].chapter_id == rec.chapter_id
+            and all(
+                predecessor in {archive.chapter_id for archive in rec.prior_archives}
+                for predecessor in quest.predecessors(rec.chapter_id)
+            )
+        )
+        rec.state_version = self._handle._repository.record_completion(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=settled,
+            after=completed,
+            client_message_id=None,
+            complete_playthrough=completing_playthrough,
+        )
+        rec.snapshot = completed
+        # `None` for a settlement-only PASS: the archive builder still needs a terminal
+        # proposal/final-dialogue pair this command never writes. `pass_archive_of`
+        # answers `None` instead of raising precisely so a durable completion stays
+        # reportable; making such a run carryover-capable is Task 5's subject.
+        rec.pass_archive = pass_archive_of(completed, rec.quest_session_id)
+        dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
+        rec.prev_axes = _axes(completed.state)
+        return dto
+
+    def _finalize_dto(
+        self,
+        rec: RunRecord,
+        *,
+        route: str,
+        prev_axes: dict[str, int] | None = None,
+    ) -> dict[str, Any]:
+        """The terminal run body for a settlement-only finalize.
+
+        Carries no `characterDialogue` and no `userFinalMessage`: this command wrote
+        neither, and `messages` therefore holds only the ordinary turns the run really
+        played. The reaction reports the settlement — the outcome and its reason codes
+        are what this call produced — and is read off the stored decision, so a replay
+        reproduces it byte for byte. A replay also pins its baseline to the current
+        axes, since a call that decided nothing new moved nothing.
+        """
 
         snap = rec.snapshot
-        if snap.status is not ChapterStatus.ACTIVE:
-            raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
-        assert rec.pipeline is not None
-        activity_display_name = (
-            rec.chapter_content.activity.display_name
-            if rec.chapter_content is not None and rec.chapter_content.activity is not None
-            else None
-        )
-        try:
-            generated = rec.pipeline.generate_user_final_message(
-                history=_history_from_turns(snap.dialogue_turns),
-                terminal_action=snap.contract.terminal_action,
-                character_display_name=rec.character_display_name or "상대",
-                activity_display_name=activity_display_name,
-            )
-        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
-            raise GenerationFailure(stage="USER_FINAL_MESSAGE", turn_unchanged=True) from exc
-
-        message = self._safe_model_output(
+        settlement = snap.settlement
+        assert settlement is not None
+        return self._query._dto(
             rec,
-            generated.message,
-            fallback=SAFE_USER_FINAL_MESSAGES[snap.contract.terminal_action],
-        )
-        prev = _axes(snap.state)
-        return self.handle_final(
-            rec,
-            message,
-            message,
-            prev,
-            client_message_id=action_id,
-            tts_client_id=tts_client_id,
+            character_dialogue=None,
+            route=route,
+            reaction={
+                "polarity": (
+                    "POSITIVE" if settlement.outcome is ChapterOutcome.PASS else "NEUTRAL"
+                ),
+                "label": "정산이 완료되었습니다.",
+                "reasonCodes": list(settlement.reason_codes),
+            },
+            prev_axes=prev_axes if prev_axes is not None else _axes(snap.state),
         )
 
     def handle_final(
@@ -267,10 +344,12 @@ class ChapterClose:
     def resume_no_proposal_settlement(self, rec: RunRecord) -> dict[str, Any]:
         """Settle an exhausted, proposal-less chapter whose settlement write was lost.
 
-        Returns the same failure-shaped body the original 15-turn completion returns, minus
-        this call's own dialogue/reaction: no turn was consumed and nothing was
-        generated, so inventing either would misreport what happened. The settled
-        chapter — status, outcome, reason codes — is what the caller is missing.
+        Legacy recovery helper, kept for callers that still settle an exhausted run
+        without naming a terminal action; `/finalize` no longer routes through it.
+        Returns a body with no dialogue and no reaction of its own: no turn was
+        consumed and nothing was generated, so inventing either would misreport what
+        happened. The settled chapter — status, outcome, reason codes — is what the
+        caller is missing.
         """
 
         prev = _axes(rec.snapshot.state)
@@ -320,19 +399,27 @@ class ChapterClose:
                 )
             time.sleep(min(FINAL_BARRIER_POLL_SECONDS, deadline - now))
 
-    def resume_settlement(self, rec: RunRecord) -> None:
+    def resume_settlement(
+        self, rec: RunRecord, *, terminal_action_present: bool = False
+    ) -> None:
         """Settle a RESOLVING run from committed state — after the barrier, if any.
 
         The barrier belongs here rather than at each caller because every path that
         settles goes through this one method: the proposal turn itself
-        (`_handle_final_enqueued`), the 15-turn exhaustion turn, and both derived
-        recovery branches (`retry_final` with a missing settlement,
-        `resume_no_proposal_settlement`). In enqueue mode all four must wait for the
+        (`_handle_final_enqueued`), the settlement-only `finalize` command, and both
+        derived recovery branches (`retry_final` with a missing settlement,
+        `resume_no_proposal_settlement`). In enqueue mode each of them must wait for the
         same cutoff, and a resumed run has no other way to learn it is still waiting —
-        `RESOLVING + proposal + settlement is None` is both the stranded-write state
-        those branches recover and the ordinary state of a run parked at the barrier.
-        In inline mode `await_assessment_barrier` returns without doing anything, so
-        this method behaves exactly as it did before enqueue mode existed.
+        `RESOLVING + settlement is None` is both the stranded-write state those branches
+        recover and the ordinary state of a run parked at the barrier. In inline mode
+        `await_assessment_barrier` returns without doing anything, so this method
+        behaves exactly as it did before enqueue mode existed.
+
+        `terminal_action_present` names the chapter's terminal action for the judge.
+        A `/finalize` command passes `True`: the command itself **is** the terminal
+        action, even though it records no `FinalProposal`. The default `False` keeps
+        the legacy dialogue-proposal callers reading presence off the snapshot, which
+        is what `settle(terminal_action_present=None)` does.
         """
 
         cutoff = rec.snapshot.settlement_cutoff_turn
@@ -340,9 +427,17 @@ class ChapterClose:
             self.await_assessment_barrier(rec, cutoff=cutoff)
         before = rec.snapshot
         try:
-            settled = self._handle._runtime.settle(before)
+            settled = self._handle._runtime.settle(
+                before,
+                terminal_action_present=True if terminal_action_present else None,
+            )
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
+        if settled is before:
+            # Already settled (a recovered run whose settlement write did land, or a
+            # replayed command): nothing to persist, and `record_settlement` would be
+            # a no-op diff the adapters reject.
+            return
         rec.state_version = self._handle._repository.record_settlement(
             rec.run_id,
             expected_state_version=rec.state_version,
