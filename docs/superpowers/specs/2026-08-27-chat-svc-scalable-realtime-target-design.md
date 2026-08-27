@@ -118,8 +118,10 @@ Redis: session lease, rate limit, 짧은 SSE replay window
 ### 4.3 Session Coordinator
 
 - 같은 session의 turn 순서를 직렬화한다.
-- session당 active generation을 하나로 제한한다.
-- 새 사용자 발화가 들어오면 이전 generation과 media 작업에 cancellation을 전파한다.
+- client는 `output_ready` 또는 terminal failure 전까지 다음 입력을 잠근다.
+- 서버도 client를 신뢰하지 않고 session당 active turn을 하나로 제한한다.
+- 같은 `client_request_id` 재전송은 기존 turn을 반환하고, 다른 발화가 active turn과
+  겹치면 `409 GENERATION_IN_PROGRESS`로 거절한다.
 - 서로 다른 session은 완전히 병렬 처리한다.
 
 ### 4.4 Generation Workers
@@ -141,7 +143,7 @@ Redis: session lease, rate limit, 짧은 SSE replay window
 
 - 확정된 `utterance.ready`를 api-service에 전달한다.
 - `utterance_id`를 멱등키로 사용한다.
-- retry, TTL, cancellation, playback ack를 관리한다.
+- retry, TTL, session 종료 시 cancellation, playback ack를 관리한다.
 - generation worker는 outbox에 확정 발화를 기록한 뒤 media 전달 책임에서 벗어난다.
 
 ## 5. SSE 결정
@@ -199,7 +201,7 @@ token delta를 PostgreSQL row로 저장하지 않는다.
 - `utterance.ready`
 - `turn.completed`
 - `turn.failed`
-- `turn.cancelled`
+- `turn.cancelled` (session 종료, 운영 취소, timeout 같은 system cancellation에만 사용)
 - `assessment.requested/completed/failed`
 - `media.playback.ack`
 
@@ -268,7 +270,7 @@ chat-svc/SSE 한계를 먼저 측정하고, 실제 provider 시험으로 quota�
 - 문장 단위 `utterance.ready`
 - Delivery Outbox
 - api-service 멱등 처리
-- barge-in cancellation 전파
+- active turn lock과 `output_ready` 기반 unlock 수명주기
 - playback ack와 TTL
 
 ### Phase 3. 10,000 활성 세션 — 6~9인주
@@ -315,4 +317,5 @@ provider quota, load test 결과를 통과한 범위로 제한한다.
 - 단일 EC2에서 10,000 세션 가용성을 보장하지 않는다.
 - load test 전에 SSE 상한을 10,000으로 단순 변경하지 않는다.
 - generation worker 수만 늘려 provider quota 문제를 숨기지 않는다.
-
+- 사용자 barge-in은 지원하지 않는다. active turn 동안 client 입력을 잠그고 서버도 중복
+  발화를 거절한다.
