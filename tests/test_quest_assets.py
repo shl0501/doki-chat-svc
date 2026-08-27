@@ -106,6 +106,7 @@ def test_moon_haewon_quest_revision_stays_directly_readable() -> None:
     assert quest.schema_version == "character-quest-v2"
     assert quest.character_id == "moon-haewon"
     assert quest.display_name == "문해원"
+    assert quest.tagline == "중고 만화책 낙서를 모으는 동물병원 야간 접수보조"
     assert quest.display_order == 3
     assert quest.persona_revision == "moon-haewon-r2"
     assert [b.chapter_id for b in quest.chapters] == [
@@ -139,7 +140,7 @@ def test_legacy_characters_are_no_longer_active() -> None:
     """§3.2: pointer 승격 뒤 세 donor 캐릭터는 활성 카탈로그에서 사라진다."""
 
     active = {quest.character_id for quest in list_quests(_source())}
-    assert active.isdisjoint(LEGACY_QUEST_REVISIONS)
+    assert active.isdisjoint(LEGACY_QUEST_REVISIONS.keys())
 
 
 def test_chapter_numbers_and_predecessors_come_from_the_array() -> None:

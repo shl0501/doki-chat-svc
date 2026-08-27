@@ -157,6 +157,12 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
         assert gate.min_distinct_reasons == 2
         assert gate.required_reason_code is None
         assert content.contract.objective_activity is None
+        # `objective_activity`는 terminal activity만 반영한다. scene 쪽 활동은 계약
+        # 표면에 나타나지 않으므로 저작 원문에서 직접 확인해야 장소·활동이 정산
+        # 조건으로 새어 들어오지 않는다(§6·§7).
+        assert content.definition.scene.activity_revision is None
+        payload, _ = SOURCE.raw("chapter_definition", content.definition.chapter_revision)
+        assert payload["scene"]["activityRevision"] is None
 
 
 @pytest.mark.parametrize("character", PDF_CHARACTERS, ids=_ids)
@@ -180,6 +186,9 @@ def test_pdf_pack_text_carries_no_donor_only_copy(character: PdfCharacter) -> No
     documents: list[tuple[str, str]] = [
         (character.persona_revision, _raw_text("persona", character.persona_revision))
     ]
+    # quest 자체도 검사 대상이다 — `display.tagline`이 donor 소재를 그대로 물려받기
+    # 가장 쉬운 자리이고(예: "뮤지컬을 좋아하는 북 디자이너"), 카탈로그에 그대로 노출된다.
+    documents.append((quest.quest_revision, _raw_text("quest", quest.quest_revision)))
     for binding in quest.chapters:
         assert binding.chapter_revision is not None, binding.chapter_id
         documents.append(
