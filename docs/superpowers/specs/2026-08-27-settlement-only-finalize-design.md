@@ -13,7 +13,7 @@ Make `POST /v1/runs/{runId}/finalize` a settlement-only internal operation:
 - it does not generate or persist a synthetic user terminal utterance;
 - it does not generate, persist, or dispatch a final character utterance;
 - it is called by `api-server` after the tenth ordinary turn becomes visible;
-- the three canonical chapters use code-owned turn limits of ten.
+- every authored chapter in the three-slot journey uses a code-owned limit of ten.
 
 This is a two-service change, but implementation is deliberately phased. Chat-svc is implemented and verified first. Api-server work starts only after its currently active worktree is available.
 
@@ -21,10 +21,8 @@ This is a two-service change, but implementation is deliberately phased. Chat-sv
 
 ### 2.1 In scope
 
-- A code-owned ten-turn limit for:
-  - `FIRST_MEETING_CAFE`;
-  - `FIRST_DATE_MUSICAL`;
-  - `SOME_DATE_YAJANG`.
+- A code-owned ten-turn limit shared by every authored character chapter in the
+  three-slot journey.
 - Settlement-only `/finalize` behavior in chat-svc.
 - Removal of turn-limit-triggered automatic settlement from ordinary-turn paths.
 - State-based finalize retry and recovery without a new queue or webhook.
@@ -50,17 +48,17 @@ This is a two-service change, but implementation is deliberately phased. Chat-sv
 
 ### 3.2 Turn-limit source of truth
 
-Chat-svc owns an exhaustive mapping:
+Chat-svc owns one limit because all three journey slots use the same budget even when
+characters author different chapter IDs:
 
 ```python
-CHAPTER_TURN_LIMITS = {
-    "FIRST_MEETING_CAFE": 10,
-    "FIRST_DATE_MUSICAL": 10,
-    "SOME_DATE_YAJANG": 10,
-}
+CHAPTER_TURN_LIMIT = 10
 ```
 
-Runtime contracts, catalog projections, and run DTOs resolve turn limits from this mapping. Unknown chapter IDs fail closed rather than receiving a default.
+Runtime contracts, parsed chapter definitions, catalog projections, and run DTOs use
+this constant. This is intentionally not keyed by chapter ID: character packs such as
+Wang Dagyeong use authored IDs including `WANG_FIRST_MEETING_NIGHT_STORE`, while still
+occupying the same three journey slots.
 
 The existing chapter-definition `runtime.turnLimit` field remains readable for schema compatibility but is not authoritative and does not determine serving behavior. This release does not publish replacement content revisions. A later schema cleanup may remove the compatibility field after all producers stop writing it.
 
@@ -251,7 +249,8 @@ Existing alerting for assessment backlog and `FINAL_BARRIER_TIMEOUT` remains app
 
 Tests must cover:
 
-- all three canonical chapter IDs resolve to a ten-turn code constant;
+- all authored chapters for Han Seoyun, Wang Dagyeong, and Moon Haewon resolve to the
+  shared ten-turn code constant;
 - contracts, catalog DTOs, and run DTOs ignore authored compatibility values for serving;
 - the tenth ordinary turn commits dialogue and enters `RESOLVING` without settlement;
 - no-proposal automatic settlement is absent in inline and enqueue paths;
@@ -308,7 +307,8 @@ No database migration or new infrastructure is required by this design.
 
 The change is complete when:
 
-1. new runs expose a maximum of ten ordinary turns for all three canonical chapters;
+1. new runs expose a maximum of ten ordinary turns for every authored chapter in the
+   three-slot journey;
 2. the tenth character reply reaches the user;
 3. no automatic turn-limit settlement occurs before `/finalize`;
 4. `/finalize` waits for assessment and returns a deterministic settlement without any generated terminal dialogue;
