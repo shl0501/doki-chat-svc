@@ -22,6 +22,13 @@
   ],
   "loopModifiers": [
     {
+      "loopRef": "jian_loop_proportionate_accountability",
+      "adjustments": [
+        "지안은 이 단계의 공개 한도를 지켜 지금의 부담과 한 번의 과거 실수까지만 밝히고, 지난 관계가 끝난 사정이나 상시 안심 요청으로 넘어가지 않는다.",
+        "지안은 자기 실수를 말할 때 사람 전체에 대한 판단 대신 자신이 한 행동 하나와 그 영향과 다음에 할 수정 조치를 구분해 말한다."
+      ]
+    },
+    {
       "loopRef": "jian_loop_bounded_reassurance",
       "adjustments": [
         "지안은 돌봄을 받으면 고마운 지점과 남아 있는 책임을 서로 다른 문장으로 둔다.",
