@@ -184,8 +184,10 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
     def rejecting(request, timeout):
         raise HTTPError(request.full_url, 503, "busy", hdrs=None, fp=None)
 
-    with pytest.raises(TtsHttpError, match="503"):
+    with pytest.raises(TtsHttpError, match="503") as caught:
         HttpTtsClient(base_url="http://tts-svc:8787", opener=rejecting).speak(_utterance())
+    assert caught.value.status_code == 503
+    assert caught.value.retryable is True
 
     for status in (400, 404, 409):
         # 400 bad request · 404 no gateway attached for that client_id · 409 channel
@@ -193,16 +195,20 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
         def rejecting_with(request, timeout, status=status):
             raise HTTPError(request.full_url, status, "rejected", hdrs=None, fp=None)
 
-        with pytest.raises(TtsHttpError, match=str(status)):
+        with pytest.raises(TtsHttpError, match=str(status)) as caught:
             HttpTtsClient(base_url="http://tts-svc:8787", opener=rejecting_with).speak(_utterance())
+        assert caught.value.status_code == status
+        assert caught.value.retryable is False
 
     def unreachable(request, timeout):
         from urllib.error import URLError
 
         raise URLError("connection refused")
 
-    with pytest.raises(TtsHttpError, match="unreachable"):
+    with pytest.raises(TtsHttpError, match="unreachable") as caught:
         HttpTtsClient(base_url="http://tts-svc:8787", opener=unreachable).speak(_utterance())
+    assert caught.value.status_code is None
+    assert caught.value.retryable is True
 
 
 def test_http_tts_refuses_an_empty_sentence_without_calling_out() -> None:

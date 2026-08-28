@@ -44,25 +44,36 @@ from relationship_quest_chat.domain.content.run_pins import (
     validate_run_pin_contract,
 )
 from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptDisposition,
+    GenerationAttemptStart,
+    GenerationEventType,
+    GenerationExecutionMode,
     GenerationJob,
     GenerationStatus,
+    GenerationTextCommit,
+    PresentationJob,
+    PresentationStatus,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
+    generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ActivePlaythroughExists,
+    AssessmentBacklog,
     AssessmentJob,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     GenerationInProgress,
+    IdempotencyKeyReused,
     NewRun,
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
     StaleAssessmentClaim,
     StaleGenerationClaim,
+    TurnSuperseded,
     UnknownRun,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -201,6 +212,29 @@ class _GenerationJob:
     committed_turn_no: int | None = None
     committed_segments: tuple[TextSegment, ...] = ()
     tts_client_id: str | None = None
+    context_ref: str | None = None
+    preset_id: str | None = None
+    execution_mode: GenerationExecutionMode = GenerationExecutionMode.WORKER
+    last_error_code: str | None = None
+    last_error_retryable: bool | None = None
+
+
+@dataclass(slots=True)
+class _PresentationJob:
+    job_id: str
+    run_id: str
+    turn_no: int
+    generation_attempt: int
+    segments: tuple[TextSegment, ...]
+    tts_client_id: str | None
+    preset_id: str | None
+    status: PresentationStatus = PresentationStatus.PENDING
+    attempts: int = 0
+    claim_version: int = 0
+    next_retry_at: float | None = None
+    lease_expires_at: float | None = None
+    last_error_code: str | None = None
+    created_at: float = 0.0
 
 
 @dataclass(slots=True)
@@ -307,6 +341,7 @@ class InMemoryChapterRunRepository:
         self._generation_terminal_events: dict[str, TurnOutputEvent] = {}
         self._generation_event_id = 0
         self._generation_seq = 0
+        self._presentation_jobs: dict[str, _PresentationJob] = {}
 
     def bind_content_source(self, source: ContentDefinitionSource) -> None:
         """Supply the rehydration source when the repository was built independently."""
@@ -720,17 +755,114 @@ class InMemoryChapterRunRepository:
         *,
         tts_client_id: str | None = None,
     ) -> GenerationJob:
+        return self.enqueue_generation_attempt(
+            run_id,
+            client_message_id,
+            user_text,
+            tts_client_id=tts_client_id,
+        ).job
+
+    def enqueue_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> GenerationAttemptStart:
+        return self.start_generation_attempt(
+            run_id,
+            client_message_id,
+            user_text,
+            execution_mode=GenerationExecutionMode.WORKER,
+            tts_client_id=tts_client_id,
+            lease_seconds=0,
+        )
+
+    def generation_job_for_message(
+        self, run_id: str, client_message_id: str
+    ) -> GenerationJob | None:
+        with self._lock:
+            key = (run_id, client_message_id)
+            existing_id = self._generation_by_client_message.get(key)
+            return (
+                self._generation_job(self._generation_jobs[existing_id])
+                if existing_id is not None
+                else None
+            )
+
+    def start_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart:
         with self._lock:
             run = self._require_run(run_id)
             key = (run_id, client_message_id)
             existing_id = self._generation_by_client_message.get(key)
             if existing_id is not None:
-                return self._generation_job(self._generation_jobs[existing_id])
+                job = self._generation_jobs[existing_id]
+                if not generation_user_text_equal(job.user_text, user_text):
+                    raise IdempotencyKeyReused("client message id was reused")
+                if job.status is GenerationStatus.READY:
+                    return GenerationAttemptStart(
+                        self._generation_job(job),
+                        GenerationAttemptDisposition.READY_REPLAY,
+                        terminal=self._generation_terminal_events[job.job_id],
+                    )
+                if job.status is not GenerationStatus.FAILED:
+                    raise GenerationInProgress(f"generation already active for run: {run_id}")
+                if not job.last_error_retryable:
+                    return GenerationAttemptStart(
+                        self._generation_job(job),
+                        GenerationAttemptDisposition.FAILED_REPLAY,
+                        terminal=self._generation_terminal_events[job.job_id],
+                    )
+                if self.pending_assessment_count(run_id) >= 2:
+                    raise AssessmentBacklog("assessment backlog is full")
+                if job.turn_no != int(run.run_fields["current_turn_no"]) + 1:
+                    raise TurnSuperseded("generation turn was superseded")
+                job.attempts += 1
+                job.execution_mode = execution_mode
+                job.tts_client_id = tts_client_id
+                job.status = (
+                    GenerationStatus.PENDING
+                    if execution_mode is GenerationExecutionMode.WORKER
+                    else GenerationStatus.GENERATING_TEXT
+                )
+                job.lease_expires_at = (
+                    None
+                    if execution_mode is GenerationExecutionMode.WORKER
+                    else self._clock() + lease_seconds
+                )
+                job.last_error_code = None
+                job.last_error_retryable = None
+                accepted = self._append_generation_event(
+                    job,
+                    "accepted",
+                    {
+                        "status": "GENERATING",
+                        "attempt": job.attempts,
+                        "executionMode": execution_mode.value,
+                    },
+                )
+                return GenerationAttemptStart(
+                    self._generation_job(job),
+                    GenerationAttemptDisposition.STARTED,
+                    accepted=accepted,
+                )
             if any(
                 job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
+            if self.pending_assessment_count(run_id) >= 2:
+                raise AssessmentBacklog("assessment backlog is full")
             self._generation_seq += 1
             job = _GenerationJob(
                 job_id=f"gen_{uuid4().hex}",
@@ -740,16 +872,35 @@ class InMemoryChapterRunRepository:
                 user_text=user_text,
                 created_seq=self._generation_seq,
                 tts_client_id=tts_client_id,
+                attempts=1,
+                execution_mode=execution_mode,
+                status=(
+                    GenerationStatus.PENDING
+                    if execution_mode is GenerationExecutionMode.WORKER
+                    else GenerationStatus.GENERATING_TEXT
+                ),
+                lease_expires_at=(
+                    None
+                    if execution_mode is GenerationExecutionMode.WORKER
+                    else self._clock() + lease_seconds
+                ),
             )
             self._generation_jobs[job.job_id] = job
             self._generation_by_client_message[key] = job.job_id
-            return_event = self._append_generation_event(
+            accepted = self._append_generation_event(
                 job,
                 "accepted",
-                {"generationJobId": job.job_id, "status": job.status.value},
+                {
+                    "status": "GENERATING",
+                    "attempt": 1,
+                    "executionMode": execution_mode.value,
+                },
             )
-            assert return_event.event_type == "accepted"
-            return self._generation_job(job)
+            return GenerationAttemptStart(
+                self._generation_job(job),
+                GenerationAttemptDisposition.STARTED,
+                accepted=accepted,
+            )
 
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
         with self._lock:
@@ -769,13 +920,13 @@ class InMemoryChapterRunRepository:
                 (
                     job
                     for job in self._generation_jobs.values()
-                    if job.status in {GenerationStatus.PENDING, GenerationStatus.TEXT_COMMITTED}
+                    if job.execution_mode is GenerationExecutionMode.WORKER
+                    and job.status in {GenerationStatus.PENDING, GenerationStatus.TEXT_COMMITTED}
                     and (job.lease_expires_at is None or job.lease_expires_at <= now)
                 ),
                 key=lambda job: job.created_seq,
             )[:batch]
             for job in claimed:
-                job.attempts += 1
                 job.status = (
                     GenerationStatus.GENERATING_TEXT
                     if job.status is GenerationStatus.PENDING
@@ -853,6 +1004,7 @@ class InMemoryChapterRunRepository:
                 job,
                 "output_ready",
                 {
+                    "attempt": claim_attempt,
                     "turnOutputId": job.job_id,
                     "segments": [
                         {"segmentId": segment.segment_id, "text": segment.text}
@@ -867,6 +1019,120 @@ class InMemoryChapterRunRepository:
             self._generation_terminal_events[job_id] = event
             return event
 
+    def commit_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationTextCommit:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            if job.status is GenerationStatus.READY:
+                terminal = self._generation_terminal_events[job_id]
+                sentence_events = tuple(
+                    event
+                    for event in self._generation_events
+                    if event.job_id == job_id
+                    and event.event_type == GenerationEventType.SENTENCE.value
+                    and event.payload.get("attempt") == claim_attempt
+                )
+                return GenerationTextCommit(self._generation_job(job), sentence_events, terminal)
+            self._require_active_generation_claim(job, claim_attempt)
+            run = self._require_run(job.run_id)
+            if run.state_version != expected_state_version:
+                raise ConcurrentRunUpdate("relationship state version changed")
+            before_rows, after_rows = snapshot_to_rows(before), snapshot_to_rows(after)
+            plan = _plan_appends(run, before_rows, after_rows)
+            added = plan["dialogue_turns"]
+            if len(added) != 1 or int(added[0]["turn_no"]) != job.turn_no:
+                raise ChapterRepositoryError("generation commit must append its claimed turn")
+            _apply(run, plan, after_rows)
+            _write_transition_fields(run, after_rows)
+            run.client_message_turns[job.client_message_id] = job.turn_no
+            self._enqueue(job.run_id, job.turn_no)
+            run.state_version += 1
+            self._touch_playthrough(run)
+            job.status = GenerationStatus.READY
+            job.committed_turn_no = job.turn_no
+            job.committed_segments = segments
+            job.lease_expires_at = None
+            job.last_error_code = None
+            job.last_error_retryable = None
+            self._presentation_jobs[job_id] = _PresentationJob(
+                job_id=job_id,
+                run_id=job.run_id,
+                turn_no=job.turn_no,
+                generation_attempt=claim_attempt,
+                segments=segments,
+                tts_client_id=job.tts_client_id,
+                preset_id=job.preset_id,
+                created_at=self._clock(),
+            )
+            sentence_events = tuple(
+                self._append_generation_event(
+                    job,
+                    GenerationEventType.SENTENCE.value,
+                    {
+                        "attempt": claim_attempt,
+                        "seq": seq,
+                        "segmentId": segment.segment_id,
+                        "text": segment.text,
+                    },
+                )
+                for seq, segment in enumerate(segments)
+            )
+            terminal = self._append_generation_event(
+                job,
+                GenerationEventType.OUTPUT_READY.value,
+                {
+                    "attempt": claim_attempt,
+                    "turnNo": job.turn_no,
+                    "segments": [
+                        {"segmentId": item.segment_id, "text": item.text} for item in segments
+                    ],
+                },
+            )
+            self._generation_terminal_events[job_id] = terminal
+            return GenerationTextCommit(self._generation_job(job), sentence_events, terminal)
+
+    def generation_terminal_event(
+        self, job_id: str, *, claim_attempt: int
+    ) -> TurnOutputEvent | None:
+        with self._lock:
+            event = self._generation_terminal_events.get(job_id)
+            if event is None:
+                job = self._require_generation_job(job_id)
+                if job.status is not GenerationStatus.READY or job.attempts != claim_attempt:
+                    return None
+                event = TurnOutputEvent(
+                    event_id=max((item.event_id for item in self._generation_events), default=0),
+                    job_id=job.job_id,
+                    run_id=job.run_id,
+                    turn_no=job.turn_no,
+                    event_type=GenerationEventType.OUTPUT_READY.value,
+                    payload={
+                        "attempt": claim_attempt,
+                        "turnNo": job.turn_no,
+                        "segments": [
+                            {"segmentId": item.segment_id, "text": item.text}
+                            for item in job.committed_segments
+                        ],
+                    },
+                )
+            if event.payload.get("attempt") != claim_attempt:
+                return None
+            return event
+
+    def pending_assessment_count(self, run_id: str) -> int:
+        with self._lock:
+            return sum(
+                1 for job in self._jobs.values() if job.run_id == run_id and job.status != JOB_DONE
+            )
+
     def fail_generation(
         self,
         job_id: str,
@@ -879,16 +1145,18 @@ class InMemoryChapterRunRepository:
         with self._lock:
             job = self._require_generation_job(job_id)
             if job.status is GenerationStatus.READY:
-                raise ChapterRepositoryError(f"generation job already ready: {job_id}")
+                return self._generation_terminal_events[job_id]
             if job.status is GenerationStatus.FAILED:
                 return self._generation_terminal_events[job_id]
             self._require_active_generation_claim(job, claim_attempt)
             job.status = GenerationStatus.FAILED
             job.lease_expires_at = None
+            job.last_error_code = error_code
+            job.last_error_retryable = retryable
             event = self._append_generation_event(
                 job,
                 "failed",
-                {"errorCode": error_code, "retryable": retryable, "message": message},
+                {"errorCode": error_code, "retryable": retryable, "attempt": claim_attempt},
             )
             self._generation_terminal_events[job_id] = event
             return event
@@ -904,7 +1172,9 @@ class InMemoryChapterRunRepository:
         with self._lock:
             job = self._require_generation_job(job_id)
             self._require_active_generation_claim(job, claim_attempt)
-            return self._append_generation_event(job, event_type, payload)
+            return self._append_generation_event(
+                job, event_type, {"attempt": claim_attempt, **dict(payload)}
+            )
 
     def recover_expired_generation_leases(self) -> int:
         with self._lock:
@@ -921,9 +1191,24 @@ class InMemoryChapterRunRepository:
                     and job.lease_expires_at is not None
                     and job.lease_expires_at <= now
                 ):
-                    if job.status is not GenerationStatus.TEXT_COMMITTED:
-                        job.status = GenerationStatus.PENDING
+                    job.status = GenerationStatus.FAILED
                     job.lease_expires_at = None
+                    job.last_error_code = (
+                        "INLINE_LEASE_EXPIRED"
+                        if job.execution_mode is GenerationExecutionMode.INLINE
+                        else "GENERATION_LEASE_EXPIRED"
+                    )
+                    job.last_error_retryable = True
+                    event = self._append_generation_event(
+                        job,
+                        "failed",
+                        {
+                            "errorCode": job.last_error_code,
+                            "retryable": True,
+                            "attempt": job.attempts,
+                        },
+                    )
+                    self._generation_terminal_events[job.job_id] = event
                     recovered += 1
             return recovered
 
@@ -934,8 +1219,154 @@ class InMemoryChapterRunRepository:
             return tuple(
                 event
                 for event in self._generation_events
-                if event.run_id == run_id and event.event_id > after_event_id
+                if event.run_id == run_id
+                and event.event_id > after_event_id
+                and (
+                    event.payload.get("attempt") is None
+                    or event.payload.get("attempt") == self._generation_jobs[event.job_id].attempts
+                )
             )
+
+    def claim_presentation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[PresentationJob, ...]:
+        if batch <= 0:
+            return ()
+        with self._lock:
+            now = self._clock()
+            ready = sorted(
+                (
+                    job
+                    for job in self._presentation_jobs.values()
+                    if job.status in {PresentationStatus.PENDING, PresentationStatus.FAILED}
+                    and (job.status is PresentationStatus.PENDING or job.next_retry_at is not None)
+                    and (job.next_retry_at is None or job.next_retry_at <= now)
+                ),
+                key=lambda item: (item.turn_no, item.job_id),
+            )[:batch]
+            for job in ready:
+                job.status = PresentationStatus.RUNNING
+                job.attempts += 1
+                job.claim_version += 1
+                job.lease_expires_at = now + lease_seconds
+            return tuple(self._presentation_job(job) for job in ready)
+
+    def renew_presentation_lease(
+        self, job_id: str, *, claim_version: int, lease_seconds: float
+    ) -> PresentationJob:
+        with self._lock:
+            job = self._require_presentation_claim(job_id, claim_version)
+            job.lease_expires_at = self._clock() + lease_seconds
+            return self._presentation_job(job)
+
+    def complete_presentation(
+        self, job_id: str, output: TurnOutput, *, claim_version: int
+    ) -> tuple[TurnOutputEvent, ...]:
+        with self._lock:
+            job = self._presentation_jobs[job_id]
+            if job.status is PresentationStatus.DONE:
+                return tuple(
+                    event
+                    for event in self._generation_events
+                    if event.job_id == job_id
+                    and event.event_type
+                    in {GenerationEventType.AUDIO.value, GenerationEventType.VIDEO.value}
+                    and event.payload.get("attempt") == job.generation_attempt
+                )
+            self._require_presentation_claim(job_id, claim_version)
+            if output.run_id != job.run_id or output.turn_no != job.turn_no:
+                raise ChapterRepositoryError("presentation output belongs to another turn")
+            self._generation_outputs.setdefault(job_id, output)
+            generation = self._require_generation_job(job_id)
+            events = tuple(
+                self._append_generation_event(
+                    generation,
+                    GenerationEventType.AUDIO.value,
+                    {
+                        "attempt": job.generation_attempt,
+                        "seq": seq,
+                        "segmentId": segment.segment_id,
+                        "audioRef": output.audio_refs[seq],
+                    },
+                )
+                for seq, segment in enumerate(output.segments)
+            ) + (
+                self._append_generation_event(
+                    generation,
+                    GenerationEventType.VIDEO.value,
+                    {
+                        "attempt": job.generation_attempt,
+                        "videoRef": output.video_ref,
+                        "presetRef": output.preset_ref,
+                    },
+                ),
+            )
+            job.status = PresentationStatus.DONE
+            job.lease_expires_at = None
+            job.next_retry_at = None
+            return events
+
+    def fail_presentation_job(
+        self,
+        job_id: str,
+        *,
+        claim_version: int,
+        error_code: str,
+        retry_delay_seconds: float | None,
+    ) -> None:
+        with self._lock:
+            job = self._require_presentation_claim(job_id, claim_version)
+            job.status = PresentationStatus.FAILED
+            job.lease_expires_at = None
+            job.last_error_code = error_code
+            job.next_retry_at = (
+                None if retry_delay_seconds is None else self._clock() + retry_delay_seconds
+            )
+
+    def recover_expired_presentation_leases(self) -> int:
+        with self._lock:
+            now = self._clock()
+            recovered = 0
+            for job in self._presentation_jobs.values():
+                if (
+                    job.status is PresentationStatus.RUNNING
+                    and job.lease_expires_at is not None
+                    and job.lease_expires_at <= now
+                ):
+                    job.status = PresentationStatus.PENDING
+                    job.lease_expires_at = None
+                    recovered += 1
+            return recovered
+
+    def _require_presentation_claim(self, job_id: str, claim_version: int) -> _PresentationJob:
+        try:
+            job = self._presentation_jobs[job_id]
+        except KeyError as error:
+            raise ChapterRepositoryError(f"unknown presentation job: {job_id}") from error
+        if (
+            job.status is not PresentationStatus.RUNNING
+            or job.claim_version != claim_version
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= self._clock()
+        ):
+            raise StaleGenerationClaim(f"stale presentation claim: {job_id}")
+        return job
+
+    @staticmethod
+    def _presentation_job(job: _PresentationJob) -> PresentationJob:
+        return PresentationJob(
+            job_id=job.job_id,
+            run_id=job.run_id,
+            turn_no=job.turn_no,
+            generation_attempt=job.generation_attempt,
+            segments=job.segments,
+            tts_client_id=job.tts_client_id,
+            preset_id=job.preset_id,
+            status=job.status,
+            attempts=job.attempts,
+            claim_version=job.claim_version,
+            created_at=job.created_at,
+        )
 
     def _generation_job(self, job: _GenerationJob) -> GenerationJob:
         return GenerationJob(
@@ -949,6 +1380,10 @@ class InMemoryChapterRunRepository:
             tts_client_id=job.tts_client_id,
             committed_turn_no=job.committed_turn_no,
             committed_segments=job.committed_segments,
+            execution_mode=job.execution_mode,
+            last_error_code=job.last_error_code,
+            last_error_retryable=job.last_error_retryable,
+            lease_expires_at=job.lease_expires_at,
         )
 
     def _append_generation_event(

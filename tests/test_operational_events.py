@@ -237,6 +237,52 @@ def test_draft_operational_event_rejects_generated_text() -> None:
 
 
 @pytest.mark.parametrize(
+    ("event", "fields"),
+    [
+        ("generation.admission", {"active": 2, "waiters": 1, "rejections": 3}),
+        ("generation.accepted", {"executionMode": "inline", "attempt": 2}),
+        ("generation.replayed", {"executionMode": "inline", "resolution": "ready"}),
+        ("generation.lease_renewal_failed", {"executionMode": "inline", "attempt": 1}),
+        ("generation.disconnect_cancelled", {"executionMode": "inline", "attempt": 1}),
+        ("generation.provider_closed", {"executionMode": "inline", "latencyMs": 4}),
+        ("generation.commit", {"executionMode": "inline", "latencyMs": 8}),
+        ("generation.commit_race", {"executionMode": "inline", "resolution": "output_ready"}),
+        ("assessment.backlog_rejected", {"depth": 2}),
+        ("presentation.lease_recovered", {"recovered": 1}),
+        ("presentation.retry", {"attempt": 2, "latencyMs": 7}),
+        ("presentation.failed", {"failureKind": "permanent", "attempt": 3}),
+    ],
+)
+def test_chat_svc_observability_events_accept_only_bounded_dimensions(
+    event: str,
+    fields: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("tests.chat-svc-observability")
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        emit_operational_event(logger, event, **fields)
+    assert json.loads(caplog.records[-1].message) == {
+        "schemaVersion": "rqc-ops-event-v1",
+        "event": event,
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["message", "draft", "dialogue", "providerBody", "token", "secret"],
+)
+def test_chat_svc_observability_rejects_text_and_secret_fields(field: str) -> None:
+    with pytest.raises(ValueError, match="field"):
+        emit_operational_event(
+            logging.getLogger("tests.chat-svc-observability"),
+            "generation.accepted",
+            executionMode="inline",
+            **{field: "private payload"},
+        )
+
+
+@pytest.mark.parametrize(
     "field",
     [
         "userText",

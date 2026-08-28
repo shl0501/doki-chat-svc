@@ -1,5 +1,84 @@
 # Platform API → chat-svc contract
 
+## Attempt-aware inline SSE
+
+The existing POST stream and GET replay paths remain. Durable `accepted`, `sentence`,
+`output_ready`, and `failed` carry the current attempt; accepted also carries execution mode.
+Inline `draft_delta` and `draft_reset` are id-less, memory-only provisional UI data and must never
+be persisted, logged as text, assessed, spoken, or rendered.
+
+Admission errors happen before SSE 200 and preserve `Retry-After: 1` for
+`GENERATION_CAPACITY_EXCEEDED`, `GENERATION_IN_PROGRESS`, and `ASSESSMENT_BACKLOG`.
+`IDEMPOTENCY_KEY_REUSED` and `TURN_SUPERSEDED` are non-retryable. `output_ready` closes POST after
+the atomic text commit; presentation audio/video may appear later through GET, and `turn_outputs`
+may be absent at text terminal. Worker mode remains the default rollback switch; inline production
+activation and load-capacity claims are outside this phase.
+
+`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default.
+
+inline POST sequence:
+accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed
+POST closes immediately after output_ready or failed.
+audio/video are later presentation events available through GET; they never precede output_ready.
+
+Before commit, disconnect cancels and closes the provider stream and records CLIENT_DISCONNECTED with retryable=true; no dialogue, assessment job, or presentation job is committed.
+After the atomic READY/output_ready commit, committed success wins the cleanup race and is replayed; cleanup must not overwrite it with CLIENT_DISCONNECTED.
+
+The POST read/idle timeout covers provider generation through output_ready or failed and excludes assessment, TTS, video, and other presentation completion.
+
+Exact SSE payloads (the HTTP adapter also adds `runId` to durable events):
+
+```text
+accepted      {generationJobId,runId,turnNo,attempt,executionMode,status}
+draft_delta   {generationJobId,turnNo,attempt,draftId,seq,text}
+draft_reset   {generationJobId,turnNo,attempt,discardedDraftId,reasonCode}
+sentence      {generationJobId,runId,turnNo,attempt,segment}
+output_ready  {generationJobId,runId,turnNo,attempt,segments}
+failed        {generationJobId,runId,turnNo,attempt,errorCode,retryable}
+audio/video   {generationJobId,runId,turnNo,attempt,presentation payload}
+```
+
+Provider timeout, transport, 429, and 5xx failures are retryable. Permanent request/configuration,
+refusal, invalid-output, and policy failures are not. POST closes at current-attempt
+`output_ready`/`failed`; old-attempt terminal events remain audit data but are not publicly replayed
+or used to close a retry.
+The stable public provider codes are retryable `PROVIDER_TIMEOUT`, `PROVIDER_RATE_LIMITED`, and
+`PROVIDER_UNAVAILABLE`, plus permanent `PROVIDER_UNCONFIGURED`,
+`PROVIDER_REQUEST_REJECTED`, and `DIALOGUE_RESPONSE_INVALID`. Presentation retries transient
+transport/429/5xx failures with bounded backoff. Other 4xx/configuration failures do not retry;
+voice falls back to null audio and media falls back to the committed static preset.
+
+```text
+PROVIDER_UNCONFIGURED retryable=false
+PROVIDER_REQUEST_REJECTED retryable=false
+PROVIDER_TIMEOUT retryable=true
+PROVIDER_RATE_LIMITED retryable=true
+PROVIDER_UNAVAILABLE retryable=true
+CLIENT_DISCONNECTED retryable=true
+INLINE_LEASE_EXPIRED retryable=true
+```
+
+Deployment environment:
+
+```dotenv
+GENERATION_EXECUTION_MODE=worker
+RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
+RQC_INLINE_GENERATION_MAX_WAITERS=16
+RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
+RQC_INLINE_DB_MAX_CONCURRENCY=8
+RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30
+```
+
+The generation/provider lease must be longer than the provider deadline. Presentation retries use
+the bounded worker attempt/backoff settings, renew their lease during downstream calls, and use
+stable TTS/video idempotency keys. Operations expose mode counts, retryable generation failures,
+assessment/presentation queue depth and age, and process-local inline active/waiter/rejection
+counters without message or generated text. Rollback changes only new attempts to `worker`; keep the
+generation worker, draft listener/publisher, durable GET replay, and
+`chat-presentation-worker` running.
+The explicit `assessmentBacklogDepth` count includes every assessment job whose status is not
+`DONE`, including leased `RUNNING` jobs.
+
 전제: Platform API가 OAuth 로그인과 browser session 검증을 끝낸 뒤 chat-svc를 호출한다.
 chat-svc `/v1/*`는 public/browser API가 아니며 Platform API가 public DTO와 internal DTO 사이의
 adapter를 소유한다.
@@ -28,7 +107,7 @@ POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
 신규 client:
 POST /v1/runs/{runId}/messages:stream → 200 SSE
-  accepted → draft_delta* → sentence/audio/video → output_ready|failed
+  accepted → draft_delta* → draft_reset? → sentence* → output_ready|failed
 
 disconnect recovery / 구버전 client:
 POST /v1/runs/{runId}/messages    → 202
@@ -84,9 +163,10 @@ Content-Type: application/json
 }
 ```
 
-성공 응답은 `200 OK`와 `text/event-stream`이다. 정상 순서는 `accepted → draft_delta* →
-sentence/audio/video → output_ready|failed`다. `draft_delta`와 `draft_reset`은 ephemeral event이고
-SSE `id`가 없다. `accepted`, `sentence`, `audio`, `video`, `output_ready`, `failed`는 durable event이고
+성공 응답은 `200 OK`와 `text/event-stream`이다. inline POST 정상 순서는 `accepted →
+draft_delta* → draft_reset? → sentence* → output_ready|failed`이며 terminal 직후 닫힌다.
+`draft_delta`와 `draft_reset`은 ephemeral event이고 SSE `id`가 없다. `accepted`, `sentence`,
+`output_ready`, `failed`는 durable event이고
 숫자형 SSE `id`를 갖는다. draft 순서와 누락은 `draftId + seq`로 판별하며, 숫자형 durable id만
 `Last-Event-ID`에 넣는다.
 
@@ -95,10 +175,11 @@ SSE `id`가 없다. `accepted`, `sentence`, `audio`, `video`, `output_ready`, `f
 교체하며, draft-aware client는 `sentence`를 text에 중복 append하지 않는다. `failed`는 draft를 폐기하고
 stable error code, retryability, user-safe message를 표시한다.
 
-연결이 끊겨도 generation은 취소되지 않는다. Platform은 `GET /v1/runs/{runId}/events`에 재접속하고
-마지막 숫자형 durable id를 `Last-Event-ID`로 보낸다. GET recovery는 draft event를 replay하지 않고
-`sentence`, `audio`, `video`, `output_ready`, `failed`만 복구한다. stream 요청이 애매하게 접수되었을
-때도 같은 `clientMessageId`를 재사용하며 새 ID를 만들지 않는다.
+최종 commit 전 연결이 끊기면 Platform은 upstream을 닫고 chat-svc는 provider를 취소한 뒤 현재
+attempt를 retryable `CLIENT_DISCONNECTED`로 기록한다. dialogue와 assessment/presentation job은
+커밋하지 않는다. READY와 `output_ready`가 이미 원자 커밋됐다면 성공이 cleanup race에서 이기며,
+실패로 덮어쓰지 않는다. 같은 `clientMessageId`의 POST retry 또는 GET recovery는 커밋된 terminal을
+replay한다. GET recovery는 draft event를 replay하지 않고 현재 attempt의 durable event만 복구한다.
 
 ## SSE proxy
 
@@ -110,23 +191,20 @@ comment를 즉시 flush하며 `Cache-Control: no-cache, no-transform`과 `X-Acce
 기존 `POST /v1/runs/{runId}/messages`는 JSON `202` compatibility route로 유지한다. 기존 client는
 그 POST에 SSE `Accept` header를 붙이지 않고, 다음 GET SSE에 연결한다.
 
-```text
-: keepalive
-event: accepted
-event: draft_delta    (POST /messages:stream only, no SSE id)
-event: draft_reset    (POST /messages:stream only, no SSE id)
-event: sentence       (0..N, persist 이후)
-event: audio
-event: video
-event: output_ready | failed
-```
+Inline POST ordering is the inline POST sequence above. It never waits for presentation.
+`GET /v1/runs/{runId}/events` remains the durable recovery and later-presentation replay route.
+Both streaming routes relay `: keepalive` comments without treating them as business events.
+
+Worker rollback sequence (legacy GET presentation timing):
+sentence* → audio* → video? → output_ready | failed
+This worker-only sequence is not the inline POST ordering contract.
 
 스트림 시작 후 error 이벤트는 보내지 않는다. 이미 `output_ready`/`failed`를 본 뒤에는 재구독하지
 않는다. 그 이후 cursor면 durable GET stream은 keepalive로 남을 수 있다.
 
-POST stream과 GET `/events`의 upstream read/idle timeout은 provider timeout뿐 아니라 TTS/VOD
-presentation 완료까지 포함하는 장기 streaming 정책을 사용한다. POST `/messages`는 여전히 짧게
-끝나는 `202` route이고, `POST /finalize`도 기존 장기 timeout 정책을 따른다.
+POST stream의 upstream read/idle timeout은 provider generation과 text terminal까지만 포함하며
+assessment/TTS/VOD presentation 완료는 제외한다. GET `/events`와 `POST /finalize`는 각자의 기존
+장기 timeout 정책을 유지하고, JSON `POST /messages`는 짧게 끝나는 `202` route다.
 
 ## 오류 전달
 

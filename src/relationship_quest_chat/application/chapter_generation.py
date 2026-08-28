@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
 from typing import TypeVar
 
@@ -47,11 +47,14 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import (
+    AsyncTextStreamingAuthorClient,
     AuthorClient,
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
+    TextAuthorCompleted,
     TextAuthorCompletion,
+    TextAuthorDelta,
     TextAuthorRequest,
     TextStreamingAuthorClient,
 )
@@ -76,9 +79,7 @@ class R5SplitGenerationContext:
     def __post_init__(self) -> None:
         if not isinstance(self.persona, PersonaSpecV5):
             raise ValueError("r5 generation context requires a PersonaSpecV5")
-        if not isinstance(
-            self.relationship_profile, ChapterRelationshipProfileSpec
-        ):
+        if not isinstance(self.relationship_profile, ChapterRelationshipProfileSpec):
             raise ValueError("r5 generation context requires a relationship profile")
         if not isinstance(self.prior_chapter_transcripts, tuple) or any(
             not isinstance(archive, ChapterDialogueArchive)
@@ -86,16 +87,12 @@ class R5SplitGenerationContext:
         ):
             raise ValueError("r5 generation context requires an archive tuple")
         if self.carryover_policy not in CARRYOVER_POLICIES:
-            raise ValueError(
-                f"unsupported carryover policy: {self.carryover_policy}"
-            )
+            raise ValueError(f"unsupported carryover policy: {self.carryover_policy}")
         if (
             self.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
             and self.prior_chapter_transcripts
         ):
-            raise ValueError(
-                "no-carryover evaluation policy forbids prior archives"
-            )
+            raise ValueError("no-carryover evaluation policy forbids prior archives")
 
 
 class SplitOutputInvalidAfterRepair(RuntimeError):
@@ -129,6 +126,16 @@ class GeneratedDialogue:
     @property
     def completion(self) -> StructuredAuthorCompletion | TextAuthorCompletion:
         return self.completions[-1]
+
+
+@dataclass(frozen=True, slots=True)
+class DialogueDraft:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class DialogueCompleted:
+    generated: GeneratedDialogue
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +213,7 @@ class _ValidatedCompletion[T]:
 
 T = TypeVar("T")
 
+
 class ChapterModelPipeline:
     """Provider-neutral invocation boundary for the three split model responsibilities."""
 
@@ -256,9 +264,7 @@ class ChapterModelPipeline:
         self._user_final_model_config_version = user_final_model_config_version
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
         self._assessment_validator = assessment_validator or TurnAssessmentValidator()
-        self._final_dialogue_validator = (
-            final_dialogue_validator or FinalChapterDialogueValidator()
-        )
+        self._final_dialogue_validator = final_dialogue_validator or FinalChapterDialogueValidator()
         self._dialogue_prompt_verifier = dialogue_prompt_verifier
         self._assessment_prompt_verifier = assessment_prompt_verifier
         self._final_dialogue_prompt_verifier = final_dialogue_prompt_verifier
@@ -324,33 +330,10 @@ class ChapterModelPipeline:
         on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
         (
-            resolved_persona,
-            relationship_profile,
-            authoritative_prior,
+            prompt_input,
+            compiled,
             speech_level,
-        ) = self._resolve_call_context(
-            persona=persona,
-            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
-        )
-        if relationship_profile is not None:
-            prompt_input = replace(
-                prompt_input,
-                prior_chapter_transcripts=authoritative_prior,
-            )
-        compiled = self._prompt_compiler.compile_dialogue(
-            persona=resolved_persona,
-            prompt_input=prompt_input,
-            relationship_profile=relationship_profile,
-            contract=self._contract,
-            assets=self._assets,
-            carryover_policy=self._carryover_policy(),
-            required_predecessors=self._required_predecessors(),
-        )
-        if self._dialogue_prompt_verifier is not None:
-            self._dialogue_prompt_verifier.verify_dialogue(
-                prompt_input=prompt_input,
-                compiled_prompt=compiled,
-            )
+        ) = self._prepare_dialogue(persona=persona, prompt_input=prompt_input)
 
         def _validate(payload: object) -> str:
             dialogue = self._dialogue_validator.validate(
@@ -360,9 +343,7 @@ class ChapterModelPipeline:
                 # Chapters that are themselves a date (ch2+) legitimately talk about
                 # watching today's show together; only future-dated invitations are
                 # proposals there (live fail_11 abort, 2026-08-06).
-                future_signal_required=(
-                    self._contract.dialogue_policy_id != "first-meeting-v1"
-                ),
+                future_signal_required=(self._contract.dialogue_policy_id != "first-meeting-v1"),
             )
             return dialogue
 
@@ -417,9 +398,7 @@ class ChapterModelPipeline:
                 completion.text,
                 required_speech_level=speech_level,
                 forbid_final_proposal=True,
-                future_signal_required=(
-                    self._contract.dialogue_policy_id != "first-meeting-v1"
-                ),
+                future_signal_required=(self._contract.dialogue_policy_id != "first-meeting-v1"),
             )
             if stream is not None:
                 stream.feed_text(dialogue)
@@ -457,6 +436,91 @@ class ChapterModelPipeline:
             attempt_validation_details=result.attempt_validation_details,
             attempt_payloads=result.attempt_payloads,
         )
+
+    async def stream_dialogue(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: DialoguePromptInput,
+    ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
+        prompt_input, compiled, speech_level = self._prepare_dialogue(
+            persona=persona,
+            prompt_input=prompt_input,
+        )
+        if compiled.response_schema is not None:
+            raise ValueError("inline streaming supports plain-text dialogue only")
+        if not isinstance(self._dialogue_client, AsyncTextStreamingAuthorClient):
+            raise ValueError("plain-text inline dialogue requires async streaming capability")
+        request = TextAuthorRequest(
+            messages=compiled.messages,
+            model_config_version=compiled.model_config_version,
+            operation_name="generate-character-dialogue",
+            metadata=_request_metadata(compiled),
+        )
+        completion: TextAuthorCompletion | None = None
+        async for event in self._dialogue_client.stream_text(request):
+            if isinstance(event, TextAuthorDelta):
+                yield DialogueDraft(event.text)
+                continue
+            if isinstance(event, TextAuthorCompleted):
+                completion = event.completion
+        if completion is None:
+            raise ValueError("async dialogue provider ended without completion")
+        dialogue = self._dialogue_validator.validate_text(
+            completion.text,
+            required_speech_level=speech_level,
+            forbid_final_proposal=True,
+            future_signal_required=self._contract.dialogue_policy_id != "first-meeting-v1",
+        )
+        yield DialogueCompleted(
+            GeneratedDialogue(
+                dialogue=dialogue,
+                compiled_prompt=compiled,
+                completions=(completion,),
+                attempt_count=1,
+                repaired=False,
+                attempt_prompt_hashes=(compiled.prompt_hash,),
+                attempt_validation_codes=((),),
+                attempt_validation_details=((),),
+                attempt_payloads=({"dialogue": dialogue},),
+            )
+        )
+
+    def _prepare_dialogue(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: DialoguePromptInput,
+    ) -> tuple[DialoguePromptInput, SplitCompiledPrompt, SpeechLevel]:
+        (
+            resolved_persona,
+            relationship_profile,
+            authoritative_prior,
+            speech_level,
+        ) = self._resolve_call_context(
+            persona=persona,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
+        if relationship_profile is not None:
+            prompt_input = replace(
+                prompt_input,
+                prior_chapter_transcripts=authoritative_prior,
+            )
+        compiled = self._prompt_compiler.compile_dialogue(
+            persona=resolved_persona,
+            prompt_input=prompt_input,
+            relationship_profile=relationship_profile,
+            contract=self._contract,
+            assets=self._assets,
+            carryover_policy=self._carryover_policy(),
+            required_predecessors=self._required_predecessors(),
+        )
+        if self._dialogue_prompt_verifier is not None:
+            self._dialogue_prompt_verifier.verify_dialogue(
+                prompt_input=prompt_input,
+                compiled_prompt=compiled,
+            )
+        return prompt_input, compiled, speech_level
 
     def generate_user_final_message(
         self,
@@ -675,9 +739,7 @@ class ChapterModelPipeline:
             if actual_signature != expected_signature:
                 raise ValueError("r5 call persona differs from the generation context")
             if prior_chapter_transcripts != context.prior_chapter_transcripts:
-                raise ValueError(
-                    "r5 call prior archives differ from the generation context"
-                )
+                raise ValueError("r5 call prior archives differ from the generation context")
             return (
                 expected_persona,
                 context.relationship_profile,
@@ -812,9 +874,7 @@ class _DialogueSentenceStream:
         self._drain_sentences()
 
     def _drain_sentences(self) -> None:
-        while not self._blocked and (
-            match := self._COMPLETE_SENTENCE.match(self._pending)
-        ):
+        while not self._blocked and (match := self._COMPLETE_SENTENCE.match(self._pending)):
             sentence = match.group(0)
             self._pending = self._pending[len(sentence) :]
             if not self._is_safe_prefix(self._emitted + sentence):
@@ -850,7 +910,7 @@ def _partial_json_string_field(raw: str, field: str) -> str | None:
     index = match.end()
     decoded: list[str] = []
     escapes = {
-        "\"": "\"",
+        '"': '"',
         "\\": "\\",
         "/": "/",
         "b": "\b",
@@ -965,6 +1025,8 @@ def _request_metadata(compiled: SplitCompiledPrompt) -> tuple[tuple[str, str], .
 
 __all__ = [
     "ChapterModelPipeline",
+    "DialogueCompleted",
+    "DialogueDraft",
     "GeneratedAssessment",
     "GeneratedDialogue",
     "GeneratedFinalDialogue",

@@ -14,6 +14,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.ports.author import (
+    AsyncTextStreamingAuthorClient,
     AuthorClient,
     ProviderUnconfigured,
     RoleClients,
@@ -38,9 +39,11 @@ class EnvRoleClientFactory:
         source: ContentDefinitionSource,
         *,
         langfuse_tracing: bool = False,
+        require_async_dialogue: bool = False,
     ) -> None:
         self._source = source
         self._langfuse_tracing = langfuse_tracing
+        self._require_async_dialogue = require_async_dialogue
 
     def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
         """세 역할 클라이언트를 콘텐츠 registry의 모델 설정으로 만든다.
@@ -67,15 +70,9 @@ class EnvRoleClientFactory:
                 FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
             )
         )
-        dialogue = _role_client(
-            self._source, revisions[0], langfuse_tracing=self._langfuse_tracing
-        )
-        assessor = _role_client(
-            self._source, revisions[1], langfuse_tracing=self._langfuse_tracing
-        )
-        final = _role_client(
-            self._source, revisions[2], langfuse_tracing=self._langfuse_tracing
-        )
+        dialogue = _role_client(self._source, revisions[0], langfuse_tracing=self._langfuse_tracing)
+        assessor = _role_client(self._source, revisions[1], langfuse_tracing=self._langfuse_tracing)
+        final = _role_client(self._source, revisions[2], langfuse_tracing=self._langfuse_tracing)
         user_final = _role_client(
             self._source,
             DIALOGUE_MODEL_CONFIG_VERSION,
@@ -87,6 +84,12 @@ class EnvRoleClientFactory:
         ):
             if not isinstance(dialogue, TextStreamingAuthorClient):
                 raise ValueError("plain-text dialogue requires TextStreamingAuthorClient")
+            if self._require_async_dialogue and not isinstance(
+                dialogue, AsyncTextStreamingAuthorClient
+            ):
+                raise ProviderUnconfigured(
+                    "inline plain-text dialogue requires async provider streaming"
+                )
         elif not isinstance(dialogue, StructuredAuthorClient):
             raise ValueError("structured dialogue requires StructuredAuthorClient")
         if not isinstance(assessor, StructuredAuthorClient):

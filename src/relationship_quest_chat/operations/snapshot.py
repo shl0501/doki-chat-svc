@@ -25,6 +25,11 @@ class OperationalSnapshot:
     content_release_id: str
     generation: QueueSnapshot
     assessment: QueueSnapshot
+    presentation: QueueSnapshot = QueueSnapshot(0, 0, None)
+    generation_worker: int = 0
+    generation_inline: int = 0
+    generation_retryable_failed: int = 0
+    assessment_backlog_depth: int = 0
     postgres_notification_queue_usage: float = 0.0
 
 
@@ -67,6 +72,9 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
                 content_release_id=str(content_release_id),
                 generation=_read_queue(connection, schema.generation_jobs),
                 assessment=_read_queue(connection, schema.assessment_jobs),
+                presentation=_read_queue(connection, schema.presentation_jobs),
+                assessment_backlog_depth=_read_assessment_backlog(connection),
+                **_read_generation_modes(connection),
                 postgres_notification_queue_usage=notification_usage,
             )
     except OperationsSnapshotUnavailable:
@@ -93,4 +101,31 @@ def _read_queue(connection: sa.Connection, jobs: sa.Table) -> QueueSnapshot:
         pending=int(pending_count),
         failed=int(failed_count),
         oldest_pending_seconds=age,
+    )
+
+
+def _read_generation_modes(connection: sa.Connection) -> dict[str, int]:
+    jobs = schema.generation_jobs
+    worker, inline, retryable = connection.execute(
+        sa.select(
+            sa.func.count().filter(jobs.c.execution_mode == "worker"),
+            sa.func.count().filter(jobs.c.execution_mode == "inline"),
+            sa.func.count().filter(
+                sa.and_(jobs.c.status == "FAILED", jobs.c.last_error_retryable.is_(True))
+            ),
+        ).select_from(jobs)
+    ).one()
+    return {
+        "generation_worker": int(worker),
+        "generation_inline": int(inline),
+        "generation_retryable_failed": int(retryable),
+    }
+
+
+def _read_assessment_backlog(connection: sa.Connection) -> int:
+    jobs = schema.assessment_jobs
+    return int(
+        connection.execute(
+            sa.select(sa.func.count()).select_from(jobs).where(jobs.c.status != "DONE")
+        ).scalar_one()
     )

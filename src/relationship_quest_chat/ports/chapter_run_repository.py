@@ -13,7 +13,11 @@ from typing import Any, Protocol
 
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptStart,
+    GenerationExecutionMode,
     GenerationJob,
+    GenerationTextCommit,
+    PresentationJob,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
@@ -54,6 +58,22 @@ class ActivePlaythroughExists(ChapterRepositoryError):
 
 class GenerationInProgress(ChapterRepositoryError):
     """A different client message already has active generation work for this run."""
+
+    retry_after_seconds = 1
+
+
+class AssessmentBacklog(ChapterRepositoryError):
+    """Starting another generation attempt would exceed the assessment backlog limit."""
+
+    retry_after_seconds = 1
+
+
+class IdempotencyKeyReused(ChapterRepositoryError):
+    """A client message id was reused with different normalized text."""
+
+
+class TurnSuperseded(ChapterRepositoryError):
+    """A failed attempt's reserved turn was overtaken by another committed turn."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +187,42 @@ class ChapterRunRepository(Protocol):
         *,
         tts_client_id: str | None = None,
     ) -> GenerationJob: ...
+    def enqueue_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> GenerationAttemptStart: ...
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None: ...
+    def generation_job_for_message(
+        self, run_id: str, client_message_id: str
+    ) -> GenerationJob | None: ...
+    def start_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        user_text: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart: ...
+    def commit_generation_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationTextCommit: ...
+    def generation_terminal_event(
+        self, job_id: str, *, claim_attempt: int
+    ) -> TurnOutputEvent | None: ...
+    def pending_assessment_count(self, run_id: str) -> int: ...
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[GenerationJob, ...]: ...
@@ -208,6 +263,24 @@ class ChapterRunRepository(Protocol):
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
     ) -> tuple[TurnOutputEvent, ...]: ...
+    def claim_presentation_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[PresentationJob, ...]: ...
+    def renew_presentation_lease(
+        self, job_id: str, *, claim_version: int, lease_seconds: float
+    ) -> PresentationJob: ...
+    def complete_presentation(
+        self, job_id: str, output: TurnOutput, *, claim_version: int
+    ) -> tuple[TurnOutputEvent, ...]: ...
+    def fail_presentation_job(
+        self,
+        job_id: str,
+        *,
+        claim_version: int,
+        error_code: str,
+        retry_delay_seconds: float | None,
+    ) -> None: ...
+    def recover_expired_presentation_leases(self) -> int: ...
 
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
     def commit_turn(

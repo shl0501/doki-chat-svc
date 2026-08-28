@@ -1,4 +1,5 @@
 """Adapter boundaries for asynchronous turn generation."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -100,4 +101,5 @@ class MediaClient(Protocol):
         character_text: str,
         *,
         history: tuple[Mapping[str, str], ...] = (),
+        idempotency_key: str | None = None,
     ) -> VideoResult: ...

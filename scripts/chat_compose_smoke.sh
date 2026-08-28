@@ -40,7 +40,7 @@ docker build \
   -t "$RQC_CHAT_IMAGE" \
   .
 
-"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker
+"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker chat-presentation-worker
 
 RQC_SMOKE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do

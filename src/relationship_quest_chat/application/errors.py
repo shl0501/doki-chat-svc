@@ -3,10 +3,16 @@ from __future__ import annotations
 import re
 
 from relationship_quest_chat.ports.author import ProviderUnconfigured
+from relationship_quest_chat.ports.chapter_run_repository import (
+    AssessmentBacklog,
+    IdempotencyKeyReused,
+    TurnSuperseded,
+)
 
 __all__ = [
     "ApplicationError",
     "AssessmentBarrierTimeout",
+    "AssessmentBacklog",
     "BadCursor",
     "BadRequest",
     "CatalogUnresolvable",
@@ -14,6 +20,8 @@ __all__ = [
     "ChapterNotAvailable",
     "CharacterNotFound",
     "GenerationFailure",
+    "GenerationCapacityExceeded",
+    "IdempotencyKeyReused",
     "PlaythroughNotFound",
     "ProviderUnconfigured",
     "RunNotFound",
@@ -21,6 +29,7 @@ __all__ = [
     "SafetyEvaluationFailed",
     "SafetyPolicyBlocked",
     "SessionCreateFailed",
+    "TurnSuperseded",
 ]
 
 
@@ -70,6 +79,10 @@ class SessionCreateFailed(ApplicationError, RuntimeError):
 
 class RuntimeUseCaseError(ApplicationError, RuntimeError):
     """Turn/finalize operational failure. Maps to HTTP 400 RUNTIME_ERROR."""
+
+
+class GenerationCapacityExceeded(ApplicationError):
+    retry_after_seconds = 1
 
 
 _PUBLIC_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")

@@ -34,12 +34,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
+from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.draft_stream import (
     DraftStreamUnavailable,
     DraftSubscriberHub,
 )
 from relationship_quest_chat.adapters.http.generation_sse import (
     durable_generation_stream,
+    inline_generation_stream,
     live_generation_stream,
 )
 from relationship_quest_chat.adapters.http.http_errors import (
@@ -48,6 +50,7 @@ from relationship_quest_chat.adapters.http.http_errors import (
     http_exception,
     register_exception_handlers,
 )
+from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
     ASSESSMENT_MODE_INLINE,
@@ -66,9 +69,12 @@ from relationship_quest_chat.application.errors import (
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
+from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.pipeline import PipelineFactory
-from relationship_quest_chat.application.safety import POLICY_REVISION
+from relationship_quest_chat.application.safety import POLICY_REVISION, SafetyAction
+from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -102,10 +108,13 @@ def _cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    await _draft_stream_hub.start()
+    if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
+        await _draft_stream_hub.start()
     try:
         yield
     finally:
+        await _inline_capacity.close()
+        await _inline_calls.close()
         await _draft_stream_hub.stop()
 
 
@@ -152,7 +161,13 @@ class _LazyPipelineFactory:
     def _ensure(self) -> PipelineFactory:
         if self._factory is None:
             self._factory = PipelineFactory(
-                EnvRoleClientFactory(self._content_source),
+                EnvRoleClientFactory(
+                    self._content_source,
+                    require_async_dialogue=(
+                        RuntimeSettings.from_env().generation_execution_mode
+                        is GenerationExecutionMode.INLINE
+                    ),
+                ),
                 content_source=self._content_source,
             )
         return self._factory
@@ -250,6 +265,27 @@ def _build_draft_stream_hub() -> DraftSubscriberHub:
 
 
 _draft_stream_hub = _build_draft_stream_hub()
+_inline_settings = RuntimeSettings.from_env()
+_inline_capacity = InlineGenerationCapacity(
+    max_in_flight=_inline_settings.inline_generation_max_in_flight,
+    max_waiters=_inline_settings.inline_generation_max_waiters,
+    wait_timeout=_inline_settings.inline_generation_wait_timeout_seconds,
+)
+_inline_calls = BoundedCallRunner(_inline_settings.inline_db_max_concurrency)
+_inline_text = PipelineTextGenerator(
+    _store._repository,
+    _store._pipeline_factory,
+    _store._content_source,
+    call_runner=_inline_calls,
+)
+_inline_generation = InlineGenerationService(
+    _store._repository,
+    text=_inline_text,
+    capacity=_inline_capacity,
+    calls=_inline_calls,
+    lease_seconds=_inline_settings.worker_lease_seconds,
+    provider_timeout_seconds=_inline_settings.provider_timeout_seconds,
+)
 
 
 class CreateRunBody(BaseModel):
@@ -350,6 +386,16 @@ def _accept_message(
             runId=run_id,
         )
         raise
+
+
+def _validate_inline_input(message: str) -> None:
+    try:
+        decision = _store._turns._safety_policy.evaluate_input(message)
+    except Exception as exc:
+        raise SafetyEvaluationFailed() from exc
+    if decision.action is SafetyAction.BLOCK:
+        assert decision.reason_code is not None
+        raise SafetyPolicyBlocked(decision.reason_code)
 
 
 class OpenChapterSessionBody(BaseModel):
@@ -491,9 +537,7 @@ def _resolve_user(x_user_id: str | None) -> str:
         return user_id
     if mode == "local":
         return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_LOCAL_USER_ID).strip()
-    raise http_exception(
-        500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}"
-    )
+    raise http_exception(500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}")
 
 
 @app.get(
@@ -582,6 +626,18 @@ def internal_operations() -> dict[str, object]:
         "contentReleaseId": snapshot.content_release_id,
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
+        "assessmentBacklogDepth": snapshot.assessment_backlog_depth,
+        "presentation": _serialize_queue_snapshot(snapshot.presentation),
+        "generationModes": {
+            "worker": snapshot.generation_worker,
+            "inline": snapshot.generation_inline,
+            "retryableFailed": snapshot.generation_retryable_failed,
+        },
+        "inlineAdmission": {
+            "active": _inline_capacity.active,
+            "waiting": _inline_capacity.waiting,
+            "rejections": _inline_capacity.rejections,
+        },
         "draftStreaming": {
             "transport": "postgres-notify",
             "listenerReady": _draft_stream_hub.ready,
@@ -642,9 +698,7 @@ def carryover_options(
     character_id = characterId.strip()
     if not character_id:
         raise http_exception(422, "BAD_REQUEST", "characterId is required")
-    return _store.carryover_options(
-        character_id, chapterId, user_id=_resolve_user(x_user_id)
-    )
+    return _store.carryover_options(character_id, chapterId, user_id=_resolve_user(x_user_id))
 
 
 @app.get(
@@ -695,9 +749,7 @@ def open_chapter_session(
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     if not idempotency_key or not idempotency_key.strip():
-        raise http_exception(
-            400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required"
-        )
+        raise http_exception(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required")
     return _store.resume_or_create_session(
         character_id,
         chapter_id,
@@ -774,6 +826,18 @@ async def send_message_stream(
     request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
     await asyncio.to_thread(_store.get, run_id, user_id=user_id)
+    settings = RuntimeSettings.from_env()
+    if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        _reject_tts_when_text_only(body.ttsClientId)
+        _validate_inline_input(body.userMessage)
+        session = await _inline_generation.open(
+            run_id, body.clientMessageId, body.userMessage, tts_client_id=body.ttsClientId
+        )
+        return StreamingResponse(
+            inline_generation_stream(request=request, session=session),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
     subscription = _draft_stream_hub.subscribe(run_id)
@@ -856,8 +920,7 @@ async def generation_events(
         "챕터 실행을 종료하고 결과를 정산한다. 정산만 수행하며 종단 대사를 생성하지 "
         "않으므로 응답에는 일반 턴 메시지만 담긴다(userFinalMessage/characterDialogue 없음). "
         "clientActionId는 필수다. 이미 정산이 끝난 run은 어떤 clientActionId로 다시 "
-        "호출해도 저장된 결과를 그대로 반환한다. "
-        + _FINALIZE_TTS_OPENAPI_DESCRIPTION
+        "호출해도 저장된 결과를 그대로 반환한다. " + _FINALIZE_TTS_OPENAPI_DESCRIPTION
     ),
 )
 def finalize_run(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -101,6 +101,24 @@ class ProviderTextTelemetry:
     chunk_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class TextAuthorDelta:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TextAuthorCompleted:
+    completion: TextAuthorCompletion
+
+
+type TextAuthorStreamEvent = TextAuthorDelta | TextAuthorCompleted
+
+
+@runtime_checkable
+class AsyncTextStreamingAuthorClient(Protocol):
+    def stream_text(self, request: TextAuthorRequest) -> AsyncIterator[TextAuthorStreamEvent]: ...
+
+
 @runtime_checkable
 class TextStreamingAuthorClient(Protocol):
     """Optional extension for adapters that expose plain-text dialogue deltas.
@@ -115,7 +133,9 @@ class TextStreamingAuthorClient(Protocol):
     ) -> TextAuthorCompletion: ...
 
 
-type AuthorClient = StructuredAuthorClient | TextStreamingAuthorClient
+type AuthorClient = (
+    StructuredAuthorClient | TextStreamingAuthorClient | AsyncTextStreamingAuthorClient
+)
 
 # Compatibility alias for callers that used the old name. Dialogue clients now need
 # only the capability selected by the pinned output contract.

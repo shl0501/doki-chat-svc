@@ -6,12 +6,19 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…~\n])\s+")
 _MIN_TTS_CHARS = 4
+
+
+def generation_user_text_equal(left: str, right: str) -> bool:
+    """Canonical idempotency comparison used before and inside attempt creation."""
+
+    return " ".join(left.split()) == " ".join(right.split())
 
 
 def segment_dialogue(text: str) -> tuple[str, ...]:
@@ -68,6 +75,24 @@ class GenerationStatus(StrEnum):
     PREPARING_TURN_OUTPUT = "PREPARING_TURN_OUTPUT"
     READY = "READY"
     FAILED = "FAILED"
+
+
+class GenerationExecutionMode(StrEnum):
+    WORKER = "worker"
+    INLINE = "inline"
+
+
+class PresentationStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
+class GenerationAttemptDisposition(StrEnum):
+    STARTED = "STARTED"
+    READY_REPLAY = "READY_REPLAY"
+    FAILED_REPLAY = "FAILED_REPLAY"
 
 
 _PUBLIC_IN_FLIGHT = frozenset(
@@ -147,6 +172,40 @@ class GenerationJob:
     tts_client_id: str | None = None
     committed_turn_no: int | None = None
     committed_segments: tuple[TextSegment, ...] = ()
+    execution_mode: GenerationExecutionMode = GenerationExecutionMode.WORKER
+    last_error_code: str | None = None
+    last_error_retryable: bool | None = None
+    lease_expires_at: datetime | float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationAttemptStart:
+    job: GenerationJob
+    disposition: GenerationAttemptDisposition
+    accepted: TurnOutputEvent | None = None
+    terminal: TurnOutputEvent | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PresentationJob:
+    job_id: str
+    run_id: str
+    turn_no: int
+    generation_attempt: int
+    segments: tuple[TextSegment, ...]
+    tts_client_id: str | None
+    preset_id: str | None
+    status: PresentationStatus
+    attempts: int
+    claim_version: int
+    created_at: datetime | float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationTextCommit:
+    job: GenerationJob
+    sentence_events: tuple[TurnOutputEvent, ...]
+    output_ready: TurnOutputEvent
 
 
 @dataclass(frozen=True, slots=True)

@@ -601,6 +601,177 @@ def test_platform_summary_describes_post_stream_and_legacy_get_recovery() -> Non
     assert ": keepalive" in text
 
 
+def test_inline_contract_docs_pin_payload_env_defaults_and_failure_matrix() -> None:
+    platform = _read("platform-api-chat-contract.md")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    exact_contract = """accepted      {generationJobId,runId,turnNo,attempt,executionMode,status}
+draft_delta   {generationJobId,turnNo,attempt,draftId,seq,text}
+draft_reset   {generationJobId,turnNo,attempt,discardedDraftId,reasonCode}
+sentence      {generationJobId,runId,turnNo,attempt,segment}
+output_ready  {generationJobId,runId,turnNo,attempt,segments}
+failed        {generationJobId,runId,turnNo,attempt,errorCode,retryable}
+audio/video   {generationJobId,runId,turnNo,attempt,presentation payload}"""
+    exact_env = """GENERATION_EXECUTION_MODE=worker
+RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
+RQC_INLINE_GENERATION_MAX_WAITERS=16
+RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25"""
+    exact_failures = """PROVIDER_UNCONFIGURED retryable=false
+PROVIDER_REQUEST_REJECTED retryable=false
+PROVIDER_TIMEOUT retryable=true
+PROVIDER_RATE_LIMITED retryable=true
+PROVIDER_UNAVAILABLE retryable=true
+CLIENT_DISCONNECTED retryable=true
+INLINE_LEASE_EXPIRED retryable=true"""
+    for text in (platform, readme):
+        assert exact_env in text
+        assert exact_failures in text
+    assert exact_contract in platform
+    assert "including leased `RUNNING` jobs" in platform
+
+
+def test_inline_contract_docs_reject_legacy_terminal_disconnect_and_timeout_claims() -> None:
+    platform = _read("platform-api-chat-contract.md")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+
+    stale_orderings = (
+        "accepted → draft_delta* → sentence/audio/video → output_ready|failed",
+        "accepted` → `sentence*` → `audio*` → `video` → `output_ready`",
+    )
+    for text in (platform, readme):
+        assert all(ordering not in text for ordering in stale_orderings)
+        assert "연결이 끊겨도 generation은 취소되지 않는다" not in text
+        assert "presentation 완료까지 포함하는 장기 streaming 정책" not in text
+
+    exact_inline_lifecycle = """inline POST sequence:
+accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed
+POST closes immediately after output_ready or failed.
+audio/video are later presentation events available through GET; they never precede output_ready."""
+    exact_disconnect = (
+        "Before commit, disconnect cancels and closes the provider stream and records "
+        "CLIENT_DISCONNECTED with retryable=true; no dialogue, assessment job, or "
+        "presentation job is committed.\n"
+        "After the atomic READY/output_ready commit, committed success wins the cleanup "
+        "race and is replayed; cleanup must not overwrite it with CLIENT_DISCONNECTED."
+    )
+    exact_timeout = (
+        "The POST read/idle timeout covers provider generation through output_ready or "
+        "failed and excludes assessment, TTS, video, and other presentation completion."
+    )
+    for contract in (exact_inline_lifecycle, exact_disconnect, exact_timeout):
+        assert contract in platform
+
+
+def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_explicit() -> None:
+    platform = _read("platform-api-chat-contract.md")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+
+    worker_default = (
+        "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
+    )
+    assert worker_default in platform
+    assert "Worker rollback sequence (legacy GET presentation timing):" in platform
+    assert "sentence* → audio* → video? → output_ready | failed" in platform
+    assert "This worker-only sequence is not the inline POST ordering contract." in platform
+    assert "chat-presentation-worker" in platform
+    assert (
+        "| presentation-worker | `relationship-quest-chat-presentation-worker` |"
+        in readme
+    )
+
+
+def test_readme_deployment_inventory_is_eight_roles_at_migration_0016() -> None:
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+
+    stale_role_claim = re.compile(
+        r"(?<![\w])(?:7|seven)[\s\u2010-\u2015-]+"
+        r"(?:deployment[\s\u2010-\u2015-]+)?roles?(?![\w])"
+        r"|(?:일곱|7)\s*역할",
+        flags=re.IGNORECASE,
+    )
+    stale_migration_claim = re.compile(
+        r"(?:\b(?:alembic|migration|schema)[\s\u2010-\u2015-]+)?"
+        r"(?<![A-Za-z0-9_])head(?![A-Za-z0-9_])"
+        r"[\s`*_:\u2010-\u2015-]*(?:is|at|equals?|=|는|은|가)?"
+        r"[\s`*_:\u2010-\u2015-]*"
+        r"00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?"
+        r"|`?0001`?\s*(?:…|\.{2,3}|[\u2010-\u2015~/-]|to|through)"
+        r"\s*`?00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?",
+        flags=re.IGNORECASE,
+    )
+    stale_role_examples = (
+        "7 roles",
+        "7\troles",
+        "7-roles",
+        "seven roles",
+        "SEVEN ROLES",
+        "seven-role",
+        "seven   deployment roles",
+        "Seven-deployment-roles",
+    )
+    stale_migration_examples = (
+        "migration head 0015_admin_control_plane",
+        "Migration-Head: `0015_admin_control_plane`",
+        "alembic head = 0014_previous",
+        "head가 `0015_admin_control_plane`",
+        "schema head is 0015",
+        "`0001`…`0015`",
+        "0001-0015",
+        "0001 – 0015",
+        "0001 through 0015",
+        "migration range: 0001..0015",
+    )
+    current_contract_examples = (
+        "eight roles",
+        "17 roles",
+        "migration head 0016_inline_generation",
+        "head가 `0016_inline_generation`에 닿지 않는다",
+        "`0001`…`0016`",
+    )
+    assert all(stale_role_claim.search(example) for example in stale_role_examples)
+    assert all(
+        stale_migration_claim.search(example) for example in stale_migration_examples
+    )
+    assert all(stale_role_claim.search(example) is None for example in current_contract_examples)
+    assert all(
+        stale_migration_claim.search(example) is None
+        for example in current_contract_examples
+    )
+    assert stale_role_claim.search(readme) is None
+    assert stale_migration_claim.search(readme) is None
+
+    exact_inventory = (
+        "이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.\n\n"
+        "| 역할 | 커맨드 | 하는 일 |\n"
+        "|---|---|---|\n"
+        "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
+        "`0016_inline_generation` |\n"
+        "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
+        "Admin DML/default privilege를 멱등 부여 |\n"
+        "| content | `relationship-quest-content publish && verify` | "
+        "git `data/` → DB pointer |\n"
+        "| private Admin API | `relationship-quest-admin-api` | "
+        "Draft·review·promotion·RBAC·audit |\n"
+        "| API | `relationship-quest-chat-api` | "
+        "카탈로그·세션·202 접수·SSE replay·동기 finalize |\n"
+        "| assessment-worker | `relationship-quest-assessment-worker` | "
+        "`assessment_jobs` outbox |\n"
+        "| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → "
+        "output safety → durable text events. limited beta에서는 TTS/media 제외 |\n"
+        "| presentation-worker | `relationship-quest-chat-presentation-worker` | "
+        "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
+    )
+    exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0016`. 손 DDL 없음 |"""
+    assert exact_inventory in readme
+    assert exact_evidence in readme
+    assert "digest와 여덟 역할의 digest 일치" in readme
+    assert "head가 `0016_inline_generation`에 닿지 않는다" in readme
+    assert (
+        "chat-api chat-worker chat-generation-worker chat-presentation-worker"
+        in readme
+    )
+
+
 def test_internal_api_drops_legacy_turn_result_story() -> None:
     md = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
@@ -680,8 +851,9 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
     assert "pass-through" in platform or "그대로 전달" in platform
 
 
-# The operational story — current Alembic head and the three distinct reset
-# postures — must stay identical across README, schema docs, and the runbooks.
+# The operational story and three distinct reset postures span README, schema
+# docs, and runbooks. The deployment inventory and current head are pinned in
+# README by the focused executable contract above.
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
     REPO / "docs/deployment/chat-svc-schema.md",
@@ -698,12 +870,11 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 
 def test_operational_docs_identify_current_migration_head() -> None:
-    for path in CURRENT_OPERATIONAL_DOCS[:3]:
-        text = path.read_text(encoding="utf-8")
-        assert "0015_admin_control_plane" in text
-        assert "head 0010" not in text
-        assert "0010_opening_dialogue`다" not in text
-    assert "`0001`…`0015`" in CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
+    readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
+    assert "`0016_inline_generation`" in readme
+    assert "`0001`…`0016`" in readme
+    assert "0015_admin_control_plane" not in readme
+    assert "`0001`…`0015`" not in readme
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
@@ -732,9 +903,10 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
-def test_readme_requires_one_digest_across_all_seven_deployment_roles() -> None:
+def test_readme_requires_one_digest_across_all_eight_deployment_roles() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert "일곱 역할의" in readme
+    assert "digest와 여덟 역할의 digest 일치" in readme
+    assert "일곱 역할의" not in readme
     assert "다섯 역할의" not in readme
 
 

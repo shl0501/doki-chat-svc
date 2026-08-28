@@ -21,6 +21,13 @@ from relationship_quest_chat.ports.turn_output import AudioResult, TtsClient, Tt
 class TtsHttpError(RuntimeError):
     """tts-svc rejected the dispatch or was unreachable."""
 
+    def __init__(
+        self, message: str, *, status_code: int | None = None, retryable: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+
 
 def _accepted(utterance: TtsUtterance) -> AudioResult:
     return AudioResult(f"tts:{utterance.idempotency_key}")
@@ -85,9 +92,13 @@ class HttpTtsClient:
             # 400 bad input · 404 no gateway attached for client_id · 409 line queue full.
             # All one failed attempt for the caller (caption fallback); the code is kept
             # for the log line only. The client id is a capability: never echo it.
-            raise TtsHttpError(f"tts-svc speak failed with HTTP {exc.code}") from exc
+            raise TtsHttpError(
+                f"tts-svc speak failed with HTTP {exc.code}",
+                status_code=exc.code,
+                retryable=exc.code == 429 or exc.code >= 500,
+            ) from exc
         except URLError as exc:
-            raise TtsHttpError("tts-svc speak is unreachable") from exc
+            raise TtsHttpError("tts-svc speak is unreachable", retryable=True) from exc
         return _accepted(utterance)
 
 

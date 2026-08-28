@@ -415,6 +415,9 @@ generation_jobs = sa.Table(
     sa.Column("committed_segments", JSONB),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("execution_mode", sa.Text, nullable=False, server_default=sa.text("'worker'")),
+    sa.Column("last_error_code", sa.Text),
+    sa.Column("last_error_retryable", sa.Boolean),
     sa.Column(
         "available_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
     ),
@@ -428,6 +431,9 @@ generation_jobs = sa.Table(
         "'PREPARING_TURN_OUTPUT','READY','FAILED')",
         name="ck_generation_jobs_status",
     ),
+    sa.CheckConstraint(
+        "execution_mode IN ('worker','inline')", name="ck_generation_jobs_execution_mode"
+    ),
     sa.UniqueConstraint("run_id", "client_message_id", name="uq_generation_jobs_client_message"),
     sa.Index(
         "uq_generation_jobs_active_run",
@@ -437,7 +443,51 @@ generation_jobs = sa.Table(
             "status IN ('PENDING','GENERATING_TEXT','TEXT_COMMITTED','PREPARING_TURN_OUTPUT')"
         ),
     ),
-    sa.Index("idx_generation_jobs_claim", "status", "available_at"),
+    sa.Index(
+        "idx_generation_jobs_claim",
+        "status",
+        "available_at",
+        "created_at",
+        "job_id",
+        postgresql_where=sa.text("execution_mode = 'worker'"),
+    ),
+)
+
+presentation_jobs = sa.Table(
+    "presentation_jobs",
+    metadata,
+    sa.Column(
+        "job_id",
+        sa.Text,
+        sa.ForeignKey("runtime.generation_jobs.job_id"),
+        primary_key=True,
+    ),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("generation_attempt", sa.Integer, nullable=False),
+    sa.Column("tts_client_id", sa.Text),
+    sa.Column("preset_id", sa.Text),
+    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
+    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("last_error_code", sa.Text),
+    _created_at(),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING','RUNNING','DONE','FAILED')",
+        name="ck_presentation_jobs_status",
+    ),
+    sa.Index(
+        "idx_presentation_jobs_sweep",
+        "status",
+        "next_retry_at",
+        "created_at",
+        postgresql_where=sa.text("status <> 'DONE'"),
+    ),
 )
 
 turn_outputs = sa.Table(

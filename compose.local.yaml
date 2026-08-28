@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    restart: unless-stopped
     environment:
       POSTGRES_USER: rqc
       POSTGRES_PASSWORD: rqc-local-only
@@ -62,6 +63,15 @@ services:
       RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
+
+  chat-presentation-worker:
+    environment:
+      RQC_ENV: development
+      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
+      RQC_AUTH_MODE: trusted-header
+      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
+      RQC_ASSESSMENT_MODE: enqueue
+      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
 
   # 로컬 Admin control plane. image/command/networks는 compose.yaml 정의를 그대로 쓰고,
   # 여기선 4-role DSN·토큰·호스트 포트만 덮어쓴다. 아티팩트는 업로드 API 없이

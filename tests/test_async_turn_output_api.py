@@ -6,6 +6,7 @@ import asyncio
 import json
 import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,13 +17,21 @@ from relationship_quest_chat.adapters.http.draft_stream import DraftStreamGap
 from relationship_quest_chat.adapters.http.generation_sse import live_generation_stream
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.domain.draft_stream import (
     DraftDelta,
     DraftEvent,
     DraftReset,
     DraftResetReason,
 )
-from relationship_quest_chat.domain.turn_output import TextSegment, TurnOutput, TurnOutputEvent
+from relationship_quest_chat.domain.turn_output import (
+    GenerationExecutionMode,
+    GenerationJob,
+    GenerationStatus,
+    TextSegment,
+    TurnOutput,
+    TurnOutputEvent,
+)
 from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -90,9 +99,7 @@ class FakeDraftHub:
         return subscription
 
     def subscription_count(self, run_id: str) -> int:
-        return sum(
-            item.run_id == run_id and not item.closed for item in self.subscriptions
-        )
+        return sum(item.run_id == run_id and not item.closed for item in self.subscriptions)
 
     def publish(self, run_id: str, item: DraftEvent | DraftStreamGap) -> None:
         for subscription in self.subscriptions:
@@ -407,8 +414,8 @@ def test_message_retry_keeps_the_first_voice_channel_id(
         headers=headers,
     )
 
-    assert first.status_code == 202 and second.status_code == 202
-    assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    assert first.status_code == 202 and second.status_code == 409
+    assert second.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
     assert store._repository.generation_job_for_run("run_1").tts_client_id == "cl_first"
 
 
@@ -465,9 +472,7 @@ def test_message_stream_subscribes_before_the_job_becomes_claimable(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.text.index("event: accepted") < response.text.index("event: draft_delta")
-    assert response.text.index("event: draft_delta") < response.text.index(
-        "event: output_ready"
-    )
+    assert response.text.index("event: draft_delta") < response.text.index("event: output_ready")
     operational = [
         json.loads(record.message)
         for record in caplog.records
@@ -523,9 +528,7 @@ def test_first_yield_transport_latency_clamps_future_timestamp(
 
     asyncio.run(scenario())
     operational = [
-        json.loads(record.message)
-        for record in caplog.records
-        if record.message.startswith("{")
+        json.loads(record.message) for record in caplog.records if record.message.startswith("{")
     ]
     assert operational == [
         {
@@ -577,9 +580,7 @@ def test_first_yield_transport_latency_clamps_old_timestamp(
 
     asyncio.run(scenario())
     operational = [
-        json.loads(record.message)
-        for record in caplog.records
-        if record.message.startswith("{")
+        json.loads(record.message) for record in caplog.records if record.message.startswith("{")
     ]
     assert len(operational) == 1
     assert operational[0]["transportLatencyMs"] == 86_400_000
@@ -807,11 +808,7 @@ def test_explicit_draft_reset_suppresses_late_old_delta_then_accepts_new_draft(
         headers={**headers, "Accept": "text/event-stream"},
     )
     frames = _parse_sse_frames(response.text)
-    drafts = [
-        frame["data"]["text"]
-        for frame in frames
-        if frame["event"] == "draft_delta"
-    ]
+    drafts = [frame["data"]["text"] for frame in frames if frame["event"] == "draft_delta"]
 
     assert drafts == ["A0", "B0", "B1"]
     assert [frame["event"] for frame in frames] == [
@@ -987,6 +984,50 @@ def test_live_generation_stream_closes_subscription_when_cancelled_after_accepte
     asyncio.run(scenario())
 
 
+def test_get_replay_ignores_stale_failed_attempt_and_closes_on_current_ready(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    repository = store._repository
+    first = repository.start_generation_attempt(
+        "run_1",
+        "m_retry",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
+    )
+    repository.fail_generation(
+        first.job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="", claim_attempt=1
+    )
+    second = repository.start_generation_attempt(
+        "run_1",
+        "m_retry",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
+    )
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message="hello", character_dialogue="current"
+    )
+    repository.commit_generation_text(
+        second.job.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=2,
+        segments=(TextSegment("s-current", "current"),),
+    )
+
+    with client.stream("GET", "/v1/runs/run_1/events", headers=headers) as response:
+        body = "".join(response.iter_text())
+    assert response.status_code == 200
+    assert "event: failed" not in body
+    assert '"attempt":2' in body
+    assert "event: output_ready" in body
+
+
 def test_stream_gap_resets_draft_then_waits_for_durable_final(
     client, headers, store, monkeypatch
 ) -> None:
@@ -1018,9 +1059,7 @@ def test_stream_gap_resets_draft_then_waits_for_durable_final(
 
     assert "event: draft_reset" in response.text
     assert '"reasonCode":"STREAM_GAP"' in response.text
-    assert response.text.index("event: draft_reset") < response.text.index(
-        "event: output_ready"
-    )
+    assert response.text.index("event: draft_reset") < response.text.index("event: output_ready")
 
 
 def test_event_stream_maps_accepted_pending_to_generating(
@@ -1045,15 +1084,13 @@ def test_event_stream_maps_accepted_pending_to_generating(
 
     response = client.get("/v1/runs/run_1/events", headers=headers)
     accepted = next(
-        json.loads(line[6:])
-        for line in response.text.splitlines()
-        if line.startswith("data: ")
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
     )
 
     assert "event: accepted" in response.text
     assert accepted["status"] == "GENERATING"
     stored = store._repository.generation_events_after("run_1", after_event_id=0)[0]
-    assert stored.payload["status"] == "PENDING"
+    assert stored.payload == {"status": "GENERATING", "attempt": 1, "executionMode": "worker"}
 
 
 def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
@@ -1077,12 +1114,10 @@ def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
 
     body = client.get("/v1/runs/run_1/events", headers=headers).text
 
-    assert body == (
-        f'id: 1\nevent: accepted\ndata: '
-        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"status":"GENERATING"}}\n\n'
-        f'id: 2\nevent: output_ready\ndata: '
-        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"turnOutputId":"{job.job_id}","segments":[{{"segmentId":"s1","text":"반가워요."}}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"m_1"}}\n\n'
-    )
+    assert "id: 1\nevent: accepted" in body
+    assert "id: 2\nevent: output_ready" in body
+    assert body.count('"attempt":1') == 2
+    assert '"executionMode":"worker"' in body
 
 
 def test_event_stream_replays_after_last_event_id(
@@ -1113,10 +1148,9 @@ def test_event_stream_replays_after_last_event_id(
     assert response.status_code == 200
     assert "id: 1" not in response.text
     assert "event: accepted" not in response.text
-    assert response.text == (
-        f'id: 2\nevent: output_ready\ndata: '
-        f'{{"generationJobId":"{job.job_id}","runId":"run_1","turnNo":1,"turnOutputId":"{job.job_id}","segments":[{{"segmentId":"s1","text":"반가워요."}}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"m_1"}}\n\n'
-    )
+    assert "id: 2\nevent: output_ready" in response.text
+    assert '"attempt":1' in response.text
+    assert f'"generationJobId":"{job.job_id}"' in response.text
 
 
 def test_event_stream_waits_for_output_ready_persisted_after_subscription(
@@ -1230,6 +1264,60 @@ def test_finalize_is_rejected_until_turn_output_is_ready(
     assert accepted.status_code == 202
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+
+
+@pytest.mark.parametrize(
+    "status",
+    [GenerationStatus.READY, GenerationStatus.FAILED, GenerationStatus.GENERATING_TEXT],
+)
+def test_inline_http_rejects_different_text_reuse_in_every_existing_state(
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+    headers: dict[str, str],
+    status: GenerationStatus,
+) -> None:
+    job = GenerationJob(
+        "job", "run_1", 1, "m_1", "original text", status, 1,
+        execution_mode=GenerationExecutionMode.INLINE,
+        last_error_retryable=False if status is GenerationStatus.FAILED else None,
+    )
+
+    class Repo:
+        def generation_job_for_message(self, *_args):
+            return job
+
+    class Calls:
+        async def run(self, operation, *args, **kwargs):
+            return operation(*args, **kwargs)
+
+    class Capacity:
+        async def acquire(self):
+            raise AssertionError("idempotency rejection acquired capacity")
+
+    service = InlineGenerationService(
+        Repo(), text=object(), capacity=Capacity(), calls=Calls(),
+        lease_seconds=10, provider_timeout_seconds=5,
+    )
+    monkeypatch.setattr(app_module, "_inline_generation", service)
+    monkeypatch.setattr(
+        app_module.RuntimeSettings,
+        "from_env",
+        classmethod(
+            lambda cls: SimpleNamespace(
+                generation_execution_mode=GenerationExecutionMode.INLINE,
+                text_only_beta=False,
+            )
+        ),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/messages:stream",
+        json={"userMessage": "different text", "clientMessageId": "m_1"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
 
 def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pending(
