@@ -26,6 +26,7 @@ from relationship_quest_chat.domain.draft_stream import DraftResetReason
 from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
     GenerationJob,
+    GenerationStatus,
     TextSegment,
     TtsDispatchMode,
     TurnOutput,
@@ -79,11 +80,7 @@ def chapter_session_history(
         messages.append({"role": "user", "text": turn.user_message})
         messages.append({"role": "character", "text": turn.character_dialogue})
     spoken = _spoken(generated_text)
-    if (
-        messages
-        and messages[-1]["role"] == "character"
-        and _spoken(messages[-1]["text"]) == spoken
-    ):
+    if messages and messages[-1]["role"] == "character" and _spoken(messages[-1]["text"]) == spoken:
         messages.pop()
     return tuple(messages)
 
@@ -201,6 +198,7 @@ class GenerationWorker:
                 "generation.lease_recovered",
                 role="generation",
                 count=recovered,
+                executionMode="worker",
             )
         slots = self._max_in_flight - len(self._in_flight)
         if slots < 1:
@@ -219,18 +217,22 @@ class GenerationWorker:
                 role="generation",
                 count=len(jobs),
                 inFlight=len(self._in_flight),
+                executionMode="worker",
             )
         return len(jobs)
 
     async def _process(self, job: GenerationJob) -> None:
         started = time.monotonic()
+        legacy_presentation = job.committed_turn_no is not None
         segments: list[TextSegment] = []
         tts_tasks: dict[int, asyncio.Task[str | None]] = {}
         repo_lock = threading.Lock()
         heartbeat = asyncio.create_task(self._lease_heartbeat(job, repo_lock))
         try:
             try:
-                channel = await self._voice_channel(job, repo_lock)
+                channel = (
+                    await self._voice_channel(job, repo_lock) if legacy_presentation else None
+                )
                 job = await self._generate_and_commit(
                     job, segments, tts_tasks, repo_lock, channel=channel
                 )
@@ -265,11 +267,23 @@ class GenerationWorker:
                         LOGGER,
                         "generation.failed",
                         role="generation",
+                        executionMode="worker",
+                        attempt=job.attempts,
                         failureKind=provider_failure_kind(exc),
                         latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                     )
                 return
 
+            if not legacy_presentation:
+                emit_operational_event(
+                    LOGGER,
+                    "generation.completed",
+                    role="generation",
+                    executionMode="worker",
+                    attempt=job.attempts,
+                    latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+                )
+                return
             try:
                 await self._finish_presentation(job, segments, tts_tasks, repo_lock)
             except ChapterRepositoryError:
@@ -282,6 +296,8 @@ class GenerationWorker:
                     LOGGER,
                     "generation.completed",
                     role="generation",
+                    executionMode="worker",
+                    attempt=job.attempts,
                     latencyMs=max(0, round((time.monotonic() - started) * 1000)),
                 )
         finally:
@@ -310,6 +326,12 @@ class GenerationWorker:
                     )
                     return
                 except Exception as exc:
+                    emit_operational_event(
+                        LOGGER,
+                        "generation.lease_renewal_failed",
+                        executionMode="worker",
+                        attempt=job.attempts,
+                    )
                     LOGGER.warning(
                         "generation lease heartbeat renewal failed: "
                         "role=generation failure_kind=%s",
@@ -383,9 +405,9 @@ class GenerationWorker:
                 character_dialogue=produced.dialogue
                 or " ".join(segment.text for segment in segments),
             )
-            job = await self._repo(
+            committed = await self._repo(
                 repo_lock,
-                self._repository.project_generation_text,
+                self._repository.commit_generation_text,
                 job.job_id,
                 before=persist_before,
                 after=after,
@@ -393,6 +415,10 @@ class GenerationWorker:
                 claim_attempt=job.attempts,
                 segments=tuple(segments),
             )
+            job = committed.job
+            await self._abandon_attempt([], segments, tts_tasks)
+            segments.extend(job.committed_segments)
+            return job
         else:
             for segment in self._normalize_segments(job.committed_segments):
                 await self._accept_sentence(
@@ -403,7 +429,8 @@ class GenerationWorker:
             # reclaimed committed job), so this is the earliest point at which every
             # word about to be voiced is already the run's truth.
             self._speak_utterance(job, segments, tts_tasks, repo_lock, channel=channel)
-        await self._emit_sentence_events(job, segments, repo_lock)
+        if job.status is not GenerationStatus.READY:
+            await self._emit_sentence_events(job, segments, repo_lock)
         return job
 
     async def _apply_output_safety(
@@ -563,8 +590,7 @@ class GenerationWorker:
                                     max(
                                         0,
                                         round(
-                                            (time.monotonic() - provider_started_for_attempt)
-                                            * 1000
+                                            (time.monotonic() - provider_started_for_attempt) * 1000
                                         ),
                                     ),
                                 ),
@@ -636,9 +662,7 @@ class GenerationWorker:
                 normalized = self._normalize_segments(attempt.segments)
                 streamed = " ".join(segment.text for segment in segments)
                 validated = attempt.dialogue or " ".join(segment.text for segment in normalized)
-                if normalized and (
-                    not segments or _spoken(streamed) != _spoken(validated)
-                ):
+                if normalized and (not segments or _spoken(streamed) != _spoken(validated)):
                     if segments:
                         await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                     for segment in normalized:
@@ -664,6 +688,8 @@ class GenerationWorker:
                     LOGGER,
                     "generation.retry",
                     role="generation",
+                    executionMode="worker",
+                    attempt=job.attempts,
                     failureKind=provider_failure_kind(exc),
                     latencyMs=max(0, round((time.monotonic() - attempt_started) * 1000)),
                 )
@@ -830,9 +856,7 @@ class GenerationWorker:
         """
         if not segments:
             return
-        whole = TextSegment(
-            UTTERANCE_SEGMENT_ID, " ".join(segment.text for segment in segments)
-        )
+        whole = TextSegment(UTTERANCE_SEGMENT_ID, " ".join(segment.text for segment in segments))
         task = asyncio.create_task(self._speak_whole(job, whole, repo_lock, channel=channel))
         for seq in range(len(segments)):
             tts_tasks[seq] = task
@@ -975,11 +999,10 @@ class GenerationWorker:
         repo_lock: threading.Lock,
     ) -> str | None:
         try:
+
             def _call() -> str:
                 persisted = self._repository.load_run(job.run_id)
-                history = chapter_session_history(
-                    persisted.snapshot, generated_text=character_text
-                )
+                history = chapter_session_history(persisted.snapshot, generated_text=character_text)
                 return self._media.render_turn(
                     job.run_id,
                     job.turn_no,

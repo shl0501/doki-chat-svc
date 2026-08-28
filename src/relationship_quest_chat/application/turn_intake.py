@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -35,9 +36,15 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 )
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
-from relationship_quest_chat.domain.turn_output import public_generation_status
+from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptDisposition,
+    public_generation_status,
+)
+from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
+
+LOGGER = logging.getLogger(__name__)
 
 
 class TurnIntake:
@@ -87,9 +94,40 @@ class TurnIntake:
         if safety_decision.action is SafetyAction.BLOCK:
             assert safety_decision.reason_code is not None
             raise SafetyPolicyBlocked(safety_decision.reason_code)
-        job = self._handle._repository.enqueue_generation(
+        started = self._handle._repository.enqueue_generation_attempt(
             run_id, message_id, message, tts_client_id=channel or None
         )
+        job = started.job
+        if started.disposition is GenerationAttemptDisposition.READY_REPLAY:
+            emit_operational_event(
+                LOGGER,
+                "generation.replayed",
+                executionMode="worker",
+                resolution="ready",
+                attempt=job.attempts,
+            )
+        elif started.disposition is GenerationAttemptDisposition.FAILED_REPLAY:
+            emit_operational_event(
+                LOGGER,
+                "generation.replayed",
+                executionMode="worker",
+                resolution="failed",
+                attempt=job.attempts,
+            )
+        elif job.attempts > 1:
+            emit_operational_event(
+                LOGGER,
+                "generation.retry",
+                executionMode="worker",
+                attempt=job.attempts,
+            )
+        else:
+            emit_operational_event(
+                LOGGER,
+                "generation.accepted",
+                executionMode="worker",
+                attempt=job.attempts,
+            )
         return {
             "runId": run_id,
             "generationJobId": job.job_id,

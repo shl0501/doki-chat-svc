@@ -1,5 +1,46 @@
 # Relationship Quest Chat
 
+## Inline dialogue generation rollout
+
+`GENERATION_EXECUTION_MODE=worker` remains the default; production inline activation is off.
+`inline` couples new normal-dialogue attempts to the POST SSE request with process-local defaults of
+8 active generations, 16 waiters, and a 250 ms wait. `output_ready` means validated text plus the
+assessment and presentation outboxes committed atomically; audio, video, and `turn_outputs` may
+arrive later through the presentation worker. Keep the generation worker and PostgreSQL draft path
+for rollback. This phase makes no load-capacity claim.
+
+Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
+`RQC_INLINE_GENERATION_MAX_WAITERS=16`,
+`RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25`, and
+`RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
+`RQC_PROVIDER_TIMEOUT_SECONDS`. Presentation uses the existing bounded worker attempt/backoff
+settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after migration 0016,
+worker-mode claim fencing, presentation-worker readiness, and focused canary checks. Roll back by
+setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
+Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
+`PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
+`PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Presentation retries only
+transient transport/429/5xx failures; other 4xx/configuration failures use null-audio/static-preset
+fallbacks. Operations expose `assessmentBacklogDepth` as every assessment job not in `DONE`,
+including `RUNNING`.
+
+```dotenv
+GENERATION_EXECUTION_MODE=worker
+RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
+RQC_INLINE_GENERATION_MAX_WAITERS=16
+RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
+```
+
+```text
+PROVIDER_UNCONFIGURED retryable=false
+PROVIDER_REQUEST_REJECTED retryable=false
+PROVIDER_TIMEOUT retryable=true
+PROVIDER_RATE_LIMITED retryable=true
+PROVIDER_UNAVAILABLE retryable=true
+CLIENT_DISCONNECTED retryable=true
+INLINE_LEASE_EXPIRED retryable=true
+```
+
 브라우저가 부르는 API가 아니다. Platform이 OAuth를 끝낸 뒤 뒤에서 도는
 **내부 chat-svc**다. 챕터 대화의 대사, 관계 정산, 턴 출력을 여기서 조립한다.
 
@@ -23,7 +64,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 일곱 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여덟 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -33,17 +74,18 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 역할 일곱. 운영에서는 같은 digest를 쓴다.
+이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0015_admin_control_plane` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0016_inline_generation` |
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
+| presentation-worker | `relationship-quest-chat-presentation-worker` | 확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
@@ -77,7 +119,10 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 - `POST /messages`는 **항상 JSON 202**다. 그 POST에 `Accept: text/event-stream`을 붙이지 않는다.
 - `clientMessageId`는 필수(없으면 422). 202 `status`는 `GENERATING | READY | FAILED`.
   같은 키 재요청은 같은 job의 **현재** 공개 상태다.
-- SSE: `accepted` → `sentence*` → `audio*` → `video` → `output_ready` | `failed`.
+- inline POST SSE: `accepted` → `draft_delta*` → `draft_reset?` → `sentence*` →
+  `output_ready` | `failed`. terminal 직후 닫고 audio/video presentation을 기다리지 않는다.
+- worker rollback의 legacy GET sequence만 `sentence* → audio* → video? → output_ready | failed`를
+  유지할 수 있다. 이 순서는 inline POST ordering이 아니다.
   프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush한다.
 - `output_ready`/`failed`를 이미 봤으면 재구독하지 말고 `GET /run`으로 맞춘다.
 - `/finalize`만 동기다. 긴 타임아웃은 finalize와 `GET /events`에만 둔다.
@@ -135,8 +180,8 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 일곱 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0015`. 손 DDL 없음 |
+| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0016`. 손 DDL 없음 |
 | 그다음 `publish && verify` | git `data/` → pointer. 한서윤 v8(r6) · 왕다경 v9(r2) · 문해원 v1 |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
@@ -172,8 +217,8 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 일곱 역할의
-   digest 일치, disposable deployed environment의 deterministic 20-run load timing을 배포
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여덟 역할의 digest 일치,
+   disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
    `ttsClientId`를 거절한다. TTS/media를 이 beta에서 시험하거나 완료로 판정하지 않으며,
@@ -288,7 +333,7 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
 ```
 
-운영과 같이 enqueue면 워커 두 개가 필요하다.
+운영과 같이 enqueue면 워커 세 개가 필요하다.
 
 ```bash
 export RQC_ASSESSMENT_MODE=enqueue
@@ -296,6 +341,7 @@ export RQC_AUTH_MODE=local
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
 uv run relationship-quest-generation-worker
+uv run relationship-quest-chat-presentation-worker
 ```
 
 워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
@@ -306,18 +352,22 @@ URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 
 고치면 전체 중단한다. 내용을 바꾸려면 새 revision을 만든다. 반영은 카탈로그와
 **이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
 
+재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에 고정되어 있다. 실제 provider
+키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 운영값을 확정한다.
+
 ```bash
-export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
-export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
-export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/rqc}"
-export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/rqc}"
-export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
-export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
-docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
-docker compose -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker
-./scripts/chat_compose_smoke.sh
+docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml up -d \
+  chat-api chat-worker chat-generation-worker chat-presentation-worker
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml restart \
+  chat-api chat-worker chat-generation-worker chat-presentation-worker
 ```
+
+상시 서비스와 로컬 PostgreSQL은 모두 `restart: unless-stopped`를 사용하므로 Docker daemon이
+재기동되어도 같은 컨테이너 설정으로 복구된다. `down`은 컨테이너만 내리고, `down -v`만 DB
+볼륨을 삭제한다.
 
 운영 compose는 `migrate` → `Admin grant`/`publish && verify` → API/워커 순이다. 이미지에 `data/`가
 들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
@@ -326,14 +376,16 @@ docker compose -f compose.yaml -f compose.local.yaml up -d \
 
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
-**먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에
-옛 이미지의 `alembic upgrade head`가 붙어 head가 `0015_admin_control_plane`에
-닿지 않는다.
+**먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
+`alembic upgrade head`가 붙어 head가 `0016_inline_generation`에 닿지 않는다.
 
 ```bash
-docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
-docker compose -f compose.yaml -f compose.local.yaml down -v
-docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
+docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml down -v
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml up -d \
+  chat-api chat-worker chat-generation-worker chat-presentation-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 

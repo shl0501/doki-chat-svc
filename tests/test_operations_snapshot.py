@@ -60,10 +60,16 @@ class _Connection(AbstractContextManager["_Connection"]):
             if self.notification_queue_usage_error is not None:
                 raise self.notification_queue_usage_error
             return _Result(scalar=self.notification_queue_usage)
+        if "execution_mode" in sql:
+            return _Result(row=(4, 2, 1))
         if "generation_jobs" in sql:
             return _Result(row=(2, 1, 125.5))
         if "assessment_jobs" in sql:
+            if "!=" in sql:
+                return _Result(scalar=7)
             return _Result(row=(3, 2, None))
+        if "presentation_jobs" in sql:
+            return _Result(row=(5, 1, 10.0))
         if "CURRENT_TIMESTAMP" in sql or "now()" in sql:
             return _Result(scalar=datetime(2026, 8, 24, 12, 0, tzinfo=UTC))
         raise AssertionError(f"unexpected bounded statement: {sql}")
@@ -88,15 +94,22 @@ def test_read_operational_snapshot_uses_one_bounded_aggregate_per_queue() -> Non
         content_release_id="release-20260824",
         generation=QueueSnapshot(pending=2, failed=1, oldest_pending_seconds=125.5),
         assessment=QueueSnapshot(pending=3, failed=2, oldest_pending_seconds=None),
+        presentation=QueueSnapshot(pending=5, failed=1, oldest_pending_seconds=10.0),
+        generation_worker=4,
+        generation_inline=2,
+        generation_retryable_failed=1,
+        assessment_backlog_depth=7,
     )
     compiled = [
         str(statement.compile(dialect=sa.dialects.postgresql.dialect()))
         for statement in connection.statements
     ]
-    for table in ("generation_jobs", "assessment_jobs"):
+    for table in ("generation_jobs", "assessment_jobs", "presentation_jobs"):
         queue_queries = [sql for sql in compiled if table in sql]
-        assert len(queue_queries) == 1
-        selected = queue_queries[0].partition("FROM")[0].lower()
+        assert len(queue_queries) == (
+            2 if table in {"generation_jobs", "assessment_jobs"} else 1
+        )
+        selected = " ".join(query.partition("FROM")[0].lower() for query in queue_queries)
         for sensitive_column in {
             "user_id",
             "user_text",
@@ -117,9 +130,7 @@ def test_read_operational_snapshot_uses_one_bounded_aggregate_per_queue() -> Non
         (1.25, 1.0),
     ],
 )
-def test_notification_queue_usage_is_bounded(
-    raw_usage: object, expected_usage: float
-) -> None:
+def test_notification_queue_usage_is_bounded(raw_usage: object, expected_usage: float) -> None:
     connection = _Connection(notification_queue_usage=raw_usage)
 
     snapshot = read_operational_snapshot(_Engine(connection))  # type: ignore[arg-type]

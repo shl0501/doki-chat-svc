@@ -17,7 +17,7 @@ from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
 )
-from relationship_quest_chat.domain.turn_output import TtsDispatchMode
+from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
 DatabaseRole = Literal["runtime", "migration", "content", "admin"]
@@ -88,6 +88,14 @@ def _tts_dispatch_mode(env: Mapping[str, str]) -> TtsDispatchMode:
         raise SettingsError(f"RQC_TTS_DISPATCH_MODE must be one of: {allowed}") from error
 
 
+def _generation_execution_mode(env: Mapping[str, str]) -> GenerationExecutionMode:
+    raw = _optional(env, "GENERATION_EXECUTION_MODE") or GenerationExecutionMode.WORKER.value
+    try:
+        return GenerationExecutionMode(raw)
+    except ValueError as error:
+        raise SettingsError("GENERATION_EXECUTION_MODE must be worker or inline") from error
+
+
 def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
     raw = _optional(env, name)
     if raw is None:
@@ -134,6 +142,12 @@ class RuntimeSettings:
     worker_max_attempts: int
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
+    generation_execution_mode: GenerationExecutionMode
+    inline_generation_max_in_flight: int
+    inline_generation_max_waiters: int
+    inline_generation_wait_timeout_seconds: float
+    inline_db_max_concurrency: int
+    presentation_live_channel_ttl_seconds: float
     text_only_beta: bool
     tts_base_url: str | None
     tts_internal_token: str | None
@@ -151,7 +165,7 @@ class RuntimeSettings:
         if raw_environment not in {"development", "test", "production"}:
             raise SettingsError("RQC_ENV must be development, test, or production")
         raw_cors = _optional(env, "RQC_CORS_ORIGINS")
-        return cls(
+        settings = cls(
             environment=raw_environment,
             database_url=_optional(env, "RQC_DATABASE_URL"),
             migration_database_url=_optional(env, "RQC_MIGRATION_DATABASE_URL"),
@@ -189,6 +203,20 @@ class RuntimeSettings:
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
             generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
+            generation_execution_mode=_generation_execution_mode(env),
+            inline_generation_max_in_flight=_positive_int(
+                env, "RQC_INLINE_GENERATION_MAX_IN_FLIGHT", 8
+            ),
+            inline_generation_max_waiters=_positive_int(
+                env, "RQC_INLINE_GENERATION_MAX_WAITERS", 16
+            ),
+            inline_generation_wait_timeout_seconds=_positive_float(
+                env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS", 0.25
+            ),
+            inline_db_max_concurrency=_positive_int(env, "RQC_INLINE_DB_MAX_CONCURRENCY", 8),
+            presentation_live_channel_ttl_seconds=_positive_float(
+                env, "RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS", 30.0
+            ),
             text_only_beta=_boolean(env, "RQC_TEXT_ONLY_BETA", False),
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
@@ -201,6 +229,11 @@ class RuntimeSettings:
             if raw_cors
             else (),
         )
+        if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
+            raise SettingsError(
+                "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
+            )
+        return settings
 
     def _require(self, name: str, value: str | None, expected: str | None = None) -> None:
         if value is None:
@@ -229,6 +262,13 @@ class RuntimeSettings:
             raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
         if self.assessment_mode == "enqueue" and self.database_url is None:
             raise SettingsError("RQC_DATABASE_URL is required when RQC_ASSESSMENT_MODE=enqueue")
+        if (
+            self.generation_execution_mode is GenerationExecutionMode.INLINE
+            and self.worker_lease_seconds <= self.provider_timeout_seconds
+        ):
+            raise SettingsError(
+                "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
+            )
 
     def validate_worker(self) -> None:
         self._validate_production_runtime()

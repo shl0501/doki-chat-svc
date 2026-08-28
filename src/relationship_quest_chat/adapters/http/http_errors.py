@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
 from relationship_quest_chat.application.errors import (
+    AssessmentBacklog,
     AssessmentBarrierTimeout,
     BadCursor,
     BadRequest,
@@ -25,7 +26,9 @@ from relationship_quest_chat.application.errors import (
     ChapterNotActive,
     ChapterNotAvailable,
     CharacterNotFound,
+    GenerationCapacityExceeded,
     GenerationFailure,
+    IdempotencyKeyReused,
     PlaythroughNotFound,
     ProviderUnconfigured,
     RunNotFound,
@@ -33,6 +36,7 @@ from relationship_quest_chat.application.errors import (
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
     SessionCreateFailed,
+    TurnSuperseded,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
@@ -71,9 +75,7 @@ def error_response(
     request_id: str | None = None,
     **extra: Any,
 ) -> JSONResponse:
-    payload: dict[str, Any] = {
-        "detail": error_detail(code, message, retryable=retryable, **extra)
-    }
+    payload: dict[str, Any] = {"detail": error_detail(code, message, retryable=retryable, **extra)}
     if request_id is not None:
         payload["requestId"] = request_id
     response = JSONResponse(status_code=status_code, content=payload)
@@ -214,15 +216,31 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
         HttpMapping(409, _static("CHAPTER_NOT_AVAILABLE", retryable=False)),
     ),
     (
+        GenerationCapacityExceeded,
+        HttpMapping(429, _static("GENERATION_CAPACITY_EXCEEDED", retryable=True)),
+    ),
+    (
         GenerationInProgress,
         HttpMapping(
             409,
             _static(
                 "GENERATION_IN_PROGRESS",
-                retryable=False,
+                retryable=True,
                 extras=lambda request, _exc: _run_extras(request),
             ),
         ),
+    ),
+    (
+        AssessmentBacklog,
+        HttpMapping(409, _static("ASSESSMENT_BACKLOG", retryable=True)),
+    ),
+    (
+        IdempotencyKeyReused,
+        HttpMapping(409, _static("IDEMPOTENCY_KEY_REUSED", retryable=False)),
+    ),
+    (
+        TurnSuperseded,
+        HttpMapping(409, _static("TURN_SUPERSEDED", retryable=False)),
     ),
     (
         ConcurrentRunUpdate,
@@ -336,10 +354,14 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
 
 def _handler_for(mapping: HttpMapping):
     async def handle(request: Request, exc: BaseException) -> JSONResponse:
-        return JSONResponse(
+        response = JSONResponse(
             status_code=mapping.status_code,
             content={"detail": mapping.envelope(request, exc)},
         )
+        retry_after = getattr(exc, "retry_after_seconds", None)
+        if isinstance(retry_after, (int, float)) and retry_after > 0:
+            response.headers["Retry-After"] = str(max(1, int(retry_after)))
+        return response
 
     return handle
 

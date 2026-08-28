@@ -14,6 +14,13 @@ from relationship_quest_chat.ports.turn_output import MediaClient, VideoResult
 class VodHttpError(RuntimeError):
     """vod-svc rejected the render call or returned an unusable body."""
 
+    def __init__(
+        self, message: str, *, status_code: int | None = None, retryable: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+
 
 class LocalVodClient:
     """In-process stand-in. Used when `RQC_VOD_BASE_URL` is unset."""
@@ -26,8 +33,9 @@ class LocalVodClient:
         character_text: str,
         *,
         history: tuple[Mapping[str, str], ...] = (),
+        idempotency_key: str | None = None,
     ) -> VideoResult:
-        del preset_id, character_text, history
+        del preset_id, character_text, history, idempotency_key
         return VideoResult(f"local-video://{run_id}/{turn_no}")
 
 
@@ -55,6 +63,7 @@ class HttpVodClient:
         character_text: str,
         *,
         history: tuple[Mapping[str, str], ...] = (),
+        idempotency_key: str | None = None,
     ) -> VideoResult:
         del run_id, turn_no, preset_id
         spoken = character_text.strip()
@@ -76,13 +85,19 @@ class HttpVodClient:
         request.add_header("Accept", "application/json")
         if self._internal_token:
             request.add_header("X-RQC-Internal-Token", self._internal_token)
+        if idempotency_key:
+            request.add_header("Idempotency-Key", idempotency_key)
         try:
             with self._opener(request, timeout=self._timeout_seconds) as response:
                 raw = response.read()
         except HTTPError as exc:
-            raise VodHttpError(f"vod-svc render failed with HTTP {exc.code}") from exc
+            raise VodHttpError(
+                f"vod-svc render failed with HTTP {exc.code}",
+                status_code=exc.code,
+                retryable=exc.code == 429 or exc.code >= 500,
+            ) from exc
         except URLError as exc:
-            raise VodHttpError("vod-svc render is unreachable") from exc
+            raise VodHttpError("vod-svc render is unreachable", retryable=True) from exc
         try:
             body = json.loads(raw)
         except json.JSONDecodeError as exc:

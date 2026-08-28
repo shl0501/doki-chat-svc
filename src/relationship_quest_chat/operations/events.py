@@ -18,11 +18,15 @@ SCHEMA_VERSION = "rqc-ops-event-v1"
 _ALLOWED_FIELDS = frozenset(
     {
         "action",
+        "active",
+        "attempt",
         "chunkCount",
         "count",
         "cutoffTurn",
         "direction",
+        "depth",
         "endpoint",
+        "executionMode",
         "failed",
         "failureKind",
         "inFlight",
@@ -37,13 +41,16 @@ _ALLOWED_FIELDS = frozenset(
         "reasonCode",
         "reasonCodes",
         "recovered",
+        "rejections",
         "requestId",
+        "resolution",
         "role",
         "route",
         "runId",
         "statusClass",
         "ttftMs",
         "transportLatencyMs",
+        "waiters",
     }
 )
 
@@ -56,9 +63,17 @@ _ALLOWED_EVENTS = frozenset(
         "assessment.retry",
         "chapter.finalized",
         "generation.claimed",
+        "generation.accepted",
+        "generation.admission",
+        "generation.commit",
+        "generation.commit_race",
         "generation.completed",
+        "generation.disconnect_cancelled",
         "generation.failed",
         "generation.lease_recovered",
+        "generation.lease_renewal_failed",
+        "generation.provider_closed",
+        "generation.replayed",
         "generation.retry",
         "generation.draft.first_published",
         "generation.draft.first_yielded",
@@ -66,6 +81,10 @@ _ALLOWED_EVENTS = frozenset(
         "generation.draft.stream_gap",
         "generation.draft.listener_connected",
         "http.request.completed",
+        "assessment.backlog_rejected",
+        "presentation.failed",
+        "presentation.lease_recovered",
+        "presentation.retry",
         "provider.completed",
         "provider.failed",
         "safety.decision",
@@ -78,8 +97,9 @@ _ALLOWED_EVENTS = frozenset(
 _ENUM_FIELDS = {
     "action": frozenset({"ALLOW", "BLOCK", "OBSERVE"}),
     "direction": frozenset({"input", "output"}),
+    "executionMode": frozenset({"inline", "worker"}),
     "failureKind": frozenset(
-        {"client_4xx", "provider_5xx", "rate_limited", "timeout", "unknown"}
+        {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown"}
     ),
     "method": frozenset(
         {
@@ -96,20 +116,26 @@ _ENUM_FIELDS = {
         }
     ),
     "outcome": frozenset({"FAIL", "PASS"}),
+    "resolution": frozenset({"failed", "output_ready", "ready", "retryable_failed"}),
     "role": frozenset({"api", "assessment", "generation"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }
 _INTEGER_LIMITS = {
+    "active": 10_000,
+    "attempt": 1_000_000,
     "chunkCount": 1_000_000,
     "count": 1_000_000,
     "cutoffTurn": 1_000,
+    "depth": 1_000_000,
     "failed": 1_000_000,
     "inFlight": 10_000,
     "latencyMs": 86_400_000,
     "pending": 1_000_000,
     "recovered": 1_000_000,
+    "rejections": 1_000_000,
     "ttftMs": 86_400_000,
     "transportLatencyMs": 86_400_000,
+    "waiters": 10_000,
 }
 _TOKEN_FIELDS = frozenset(
     {"endpoint", "jobId", "policyRevision", "provider", "requestId", "runId"}

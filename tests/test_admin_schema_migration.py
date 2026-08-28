@@ -229,12 +229,14 @@ def test_admin_downgrade_removes_only_admin_and_reupgrade_is_isolated(
 ) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     content_before = _schema_signature(pg_engine, "content")
-    runtime_before = _schema_signature(pg_engine, "runtime")
+    runtime_at_admin_head: tuple[tuple[str, int], ...] = ()
     admin_exists_after_downgrade = True
     content_after_downgrade: tuple[tuple[str, int], ...] = ()
     runtime_after_downgrade: tuple[tuple[str, int], ...] = ()
 
     try:
+        command.downgrade(config, "0015_admin_control_plane")
+        runtime_at_admin_head = _schema_signature(pg_engine, "runtime")
         command.downgrade(config, "0014_assessment_lease_fencing")
         admin_exists_after_downgrade = sa.inspect(pg_engine).has_schema("admin")
         content_after_downgrade = _schema_signature(pg_engine, "content")
@@ -244,5 +246,5 @@ def test_admin_downgrade_removes_only_admin_and_reupgrade_is_isolated(
 
     assert admin_exists_after_downgrade is False
     assert content_after_downgrade == content_before
-    assert runtime_after_downgrade == runtime_before
+    assert runtime_after_downgrade == runtime_at_admin_head
     assert set(sa.inspect(pg_engine).get_table_names(schema="admin")) == EXPECTED_ADMIN_TABLES

@@ -15,6 +15,7 @@ from relationship_quest_chat.adapters.http.draft_stream import (
     DraftSubscription,
 )
 from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.application.inline_generation import InlineGenerationSession
 from relationship_quest_chat.domain.draft_stream import DraftDelta, DraftEvent
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
@@ -43,8 +44,7 @@ def encode_sse(event: str, payload: object, *, event_id: str | None = None) -> s
         parts.append(f"id: {event_id}")
     parts.append(f"event: {event}")
     parts.append(
-        "data: "
-        + json.dumps(_json_value(payload), ensure_ascii=False, separators=(",", ":"))
+        "data: " + json.dumps(_json_value(payload), ensure_ascii=False, separators=(",", ":"))
     )
     return "\n".join(parts) + "\n\n"
 
@@ -69,6 +69,20 @@ def generation_event_frame(event: TurnOutputEvent) -> str:
         generation_event_payload(event),
         event_id=str(event.event_id),
     )
+
+
+async def inline_generation_stream(
+    *, request: Request, session: InlineGenerationSession
+) -> AsyncIterator[str]:
+    async for item in session.events():
+        if await request.is_disconnected():
+            return
+        if item.comment is not None:
+            yield f": {item.comment}\n\n"
+        elif item.durable is not None:
+            yield generation_event_frame(item.durable)
+        elif item.event is not None:
+            yield encode_sse(item.event, item.payload or {})
 
 
 def draft_event_frame(event: DraftEvent) -> str:
@@ -117,10 +131,15 @@ def closes_generation_stream(
     latest = store.latest_generation_job(run_id, user_id=user_id)
     if latest is None:
         return True
-    return event.job_id == latest.job_id and latest.status in {
-        GenerationStatus.READY,
-        GenerationStatus.FAILED,
-    }
+    return (
+        event.job_id == latest.job_id
+        and event.payload.get("attempt") == latest.attempts
+        and latest.status
+        in {
+            GenerationStatus.READY,
+            GenerationStatus.FAILED,
+        }
+    )
 
 
 async def durable_generation_stream(
@@ -275,9 +294,7 @@ async def live_generation_stream(
                             live_enabled = False
                             subscription.close()
                             yield stream_gap_frame(
-                                DraftStreamGap(
-                                    discarded_draft_id=active_draft_id or item.draft_id
-                                ),
+                                DraftStreamGap(discarded_draft_id=active_draft_id or item.draft_id),
                                 accepted_event,
                             )
                         else:

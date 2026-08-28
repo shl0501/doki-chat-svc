@@ -349,8 +349,12 @@ def test_duplicate_client_message_id_returns_the_same_async_job(monkeypatch, rep
     first = client.post(url, json=body, headers=headers)
     second = client.post(url, json=body, headers=headers)
 
-    assert first.status_code == second.status_code == 202
-    assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    assert first.status_code == 202
+    assert second.status_code == 409
+    assert second.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+    assert repository.generation_job_for_message(run_id, "cmid-1").job_id == first.json()[
+        "generationJobId"
+    ]
     _drain_async_turn(repository, pipeline)
     other = client.post(
         url,
@@ -377,8 +381,11 @@ def test_async_job_retry_survives_a_store_restart(monkeypatch, repository) -> No
     restarted = _client(monkeypatch, repository, pipeline)  # ← 재기동
     second = restarted.post(url, json=body, headers=headers)
 
-    assert second.status_code == 202
-    assert second.json()["generationJobId"] == first.json()["generationJobId"]
+    assert second.status_code == 409
+    assert second.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+    assert repository.generation_job_for_message(run_id, "cmid-1").job_id == first.json()[
+        "generationJobId"
+    ]
     _drain_async_turn(repository, pipeline)
     assert restarted.get(f"/v1/runs/{run_id}", headers=headers).json()["turn"]["used"] == 1
 

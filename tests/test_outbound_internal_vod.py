@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -95,6 +96,20 @@ def test_http_vod_rejects_a_body_without_video_url() -> None:
     )
     with pytest.raises(VodHttpError, match="videoUrl"):
         client.render_turn("run_1", 1, "preset/cafe", "안녕하세요.")
+
+
+@pytest.mark.parametrize("status", [400, 404, 409, 429, 503])
+def test_http_vod_preserves_status_and_retryability(status: int) -> None:
+    def rejecting(request, timeout):
+        raise HTTPError(request.full_url, status, "rejected", hdrs=None, fp=None)
+
+    with pytest.raises(VodHttpError) as caught:
+        HttpVodClient(base_url="http://vod-svc:8080", opener=rejecting).render_turn(
+            "run_1", 1, "preset/cafe", "안녕하세요."
+        )
+
+    assert caught.value.status_code == status
+    assert caught.value.retryable is (status == 429 or status >= 500)
 
 
 def test_factory_uses_local_stub_until_a_base_url_is_set() -> None:

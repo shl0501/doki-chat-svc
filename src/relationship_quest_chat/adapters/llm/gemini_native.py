@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
 
 import httpx
@@ -14,8 +15,11 @@ from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
+    TextAuthorCompleted,
     TextAuthorCompletion,
+    TextAuthorDelta,
     TextAuthorRequest,
+    TextAuthorStreamEvent,
 )
 
 _PROVIDER = "google-gemini"
@@ -131,13 +135,129 @@ class GeminiNativeTextAuthorClient:
             )
             return completion
 
-    def _complete_text_stream(
-        self,
-        request: TextAuthorRequest,
-        on_text_delta: Callable[[str], None] | None,
-    ) -> TextAuthorCompletion:
+    async def stream_text(self, request: TextAuthorRequest) -> AsyncIterator[TextAuthorStreamEvent]:
+        """Yield native Gemini text chunks without a thread or intermediate queue."""
+
+        self._require_matching_config_version(request)
+        generation = None
+        context = None
+        if self._langfuse_client is not None:
+            context = self._langfuse_client.start_as_current_observation(
+                name="generate-character-dialogue",
+                as_type="generation",
+                input=None,
+                model=self._config.model,
+                model_parameters={
+                    "max_output_tokens": self._config.max_output_tokens,
+                    "reasoning_effort": self._config.reasoning_effort,
+                },
+                metadata={
+                    "provider": _PROVIDER,
+                    "endpoint": _ENDPOINT,
+                    "modelConfigVersion": self._config.config_version,
+                },
+            )
+            generation = context.__enter__()
+        completed: TextAuthorCompletion | None = None
+        cancelled = False
+        try:
+            async for event in self._stream_text_native(request):
+                if isinstance(event, TextAuthorCompleted):
+                    completed = event.completion
+                yield event
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        finally:
+            if generation is not None:
+                metadata: dict[str, object] = {"cancelled": cancelled}
+                if completed is not None:
+                    metadata.update(
+                        {
+                            "streamed": True,
+                            "chunkCount": completed.chunk_count,
+                            "timeToFirstTokenMs": completed.time_to_first_token_ms,
+                            "providerLatencyMs": completed.provider_latency_ms,
+                        }
+                    )
+                generation.update(
+                    usage_details=completed.usage if completed is not None else None,
+                    metadata=metadata,
+                )
+            if context is not None:
+                context.__exit__(None, None, None)
+
+    async def _stream_text_native(
+        self, request: TextAuthorRequest
+    ) -> AsyncIterator[TextAuthorStreamEvent]:
         system_instruction, contents = _native_messages(request.messages)
-        native_config = types.GenerateContentConfig(
+        native_config = self._native_config(system_instruction)
+        started_ns = self._monotonic_ns()
+        parts: list[str] = []
+        first_token_ms: int | None = None
+        chunk_count = 0
+        usage: object | None = None
+        finish_reason: object | None = None
+        stream: object | None = None
+        try:
+            try:
+                stream = await self._client.aio.models.generate_content_stream(
+                    model=self._config.model,
+                    contents=contents,
+                    config=native_config,
+                )
+            except _NATIVE_STREAM_ERRORS as error:
+                raise _mapped_native_error(error) from error
+            try:
+                async for chunk in stream:  # type: ignore[union-attr]
+                    chunk_usage = getattr(chunk, "usage_metadata", None)
+                    if chunk_usage is not None:
+                        usage = chunk_usage
+                    for candidate in getattr(chunk, "candidates", None) or ():
+                        candidate_finish_reason = getattr(candidate, "finish_reason", None)
+                        if candidate_finish_reason is not None:
+                            finish_reason = candidate_finish_reason
+                        content = getattr(candidate, "content", None)
+                        for part in getattr(content, "parts", None) or ():
+                            text = getattr(part, "text", None)
+                            if (
+                                getattr(part, "thought", False)
+                                or not isinstance(text, str)
+                                or not text
+                            ):
+                                continue
+                            if first_token_ms is None:
+                                first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
+                            parts.append(text)
+                            chunk_count += 1
+                            yield TextAuthorDelta(text)
+            except asyncio.CancelledError:
+                raise
+            except _NATIVE_STREAM_ERRORS as error:
+                raise _mapped_native_error(error) from error
+            latency_ms = _elapsed_ms(started_ns, self._monotonic_ns())
+            text = "".join(parts)
+            _require_normal_finish(finish_reason, text)
+            yield TextAuthorCompleted(
+                TextAuthorCompletion(
+                    text=text,
+                    provider=_PROVIDER,
+                    model=self._config.model,
+                    usage=_native_usage(usage),
+                    streamed=True,
+                    time_to_first_token_ms=first_token_ms,
+                    provider_latency_ms=latency_ms,
+                    endpoint=_ENDPOINT,
+                    chunk_count=chunk_count,
+                )
+            )
+        finally:
+            closer = getattr(stream, "aclose", None)
+            if callable(closer):
+                await closer()
+
+    def _native_config(self, system_instruction: str | None) -> types.GenerateContentConfig:
+        return types.GenerateContentConfig(
             system_instruction=system_instruction,
             max_output_tokens=self._config.max_output_tokens,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
@@ -145,6 +265,14 @@ class GeminiNativeTextAuthorClient:
                 thinking_level=_THINKING_LEVELS[self._config.reasoning_effort]
             ),
         )
+
+    def _complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None,
+    ) -> TextAuthorCompletion:
+        system_instruction, contents = _native_messages(request.messages)
+        native_config = self._native_config(system_instruction)
         started_ns = self._monotonic_ns()
         parts: list[str] = []
         first_token_ms: int | None = None
