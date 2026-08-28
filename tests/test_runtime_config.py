@@ -258,6 +258,7 @@ def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-secret")
     monkeypatch.setenv("GEMINI_API_KEY", "provider-secret")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
     monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
 
