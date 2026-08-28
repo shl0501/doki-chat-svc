@@ -35,13 +35,13 @@
       "kind": "quest",
       "key": "park-sera",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v1"
+      "revision": "park-sera-quest-v2"
     },
     {
       "kind": "quest",
       "key": "seo-jian",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v1"
+      "revision": "seo-jian-quest-v2"
     },
     {
       "kind": "chapter_asset",

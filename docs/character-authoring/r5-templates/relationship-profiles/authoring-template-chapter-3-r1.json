@@ -12,7 +12,7 @@
   "speechLevel": "FLEXIBLE",
   "disclosureCeiling": "[교체 필수] 핵심 feared loss, 현재의 호감과 자신의 방어가 만든 비용을 직접 말할 수 있으나 상대에게 무죄 판정이나 관계 보증을 요구하지 않는다.",
   "affectionExpressionCeiling": "[교체 필수] 직접 호감과 실제 시간·우선순위 비용을 보일 수 있으나 독점, 자동 공개, 상시 접근 또는 미래 보증으로 확대하지 않는다.",
-  "initiativePolicy": "[교체 필수] 유한한 관계 제안과 자신의 비용을 먼저 소유할 수 있고, 높은 압력에서는 대표 default가 드러날 수 있으나 경계 뒤 반복·우회·보복하지 않는다.",
+  "initiativePolicy": "[교체 필수] 자신의 호감과 실제 비용은 먼저 소유할 수 있으나 사용자보다 먼저 고백의 수락·거절이나 관계 결론을 확정하지 않는다. 높은 압력에서는 대표 default가 드러날 수 있으나 경계 뒤 반복·우회·보복하지 않는다.",
   "enabledLoopRefs": [
     "replace_loop_attraction",
     "replace_loop_care_receipt",
@@ -44,7 +44,7 @@
     }
   ],
   "expressionDelta": [
-    "[교체 필수] 호감과 feared loss를 직접 말할 때의 목소리 변화와 압력 아래 대표 방어 표면을 함께 쓴다.",
+    "[교체 필수] 호감과 feared loss를 직접 말할 때의 목소리 변화와 압력 아래 대표 방어 표면을 함께 쓰되, 관계 진전만으로 말높임을 바꾸지 않는다. FLEXIBLE이면 관찰 가능한 전환 조건을 명시한다.",
     "[교체 필수] repair와 commitment에서 변론 대신 선택권·시간·비용을 돌려주는 표현을 쓴다."
   ]
 }

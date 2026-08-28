@@ -52,11 +52,13 @@ chat-svc에 위임할 때 전달하는 값은 `chat_character_id` 하나이며, 
    `isActive=true`를 넣지 않는다.
 2. Git 저장소에서 캐릭터 팩 11개 파일을 저작하고 `pack-validate`로 검증한다. 이 단계는 데이터베이스에
    전혀 쓰지 않는다.
-3. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 handle이 chat-svc 카탈로그에 실재하게 된다.
-4. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-server 안에서만 일어난다.
-5. `PATCH /api/v1/admin/characters/{id}`로 `chatCharacterId`를 설정하고 `isActive=true`를 함께 보낸다.
+3. 평가 환경의 파일 overlay로 세 챕터 라이브 생성 게이트를 수행한다. 캐릭터별 Langfuse session에서
+   1장→2장→3장을 carryover로 실행하고 실제 대사의 길이·말높임·설정 누출·금지된 선제 제안을 확인한다.
+4. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 handle이 chat-svc 카탈로그에 실재하게 된다.
+5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-server 안에서만 일어난다.
+6. `PATCH /api/v1/admin/characters/{id}`로 `chatCharacterId`를 설정하고 `isActive=true`를 함께 보낸다.
    활성화는 chat-svc 카탈로그 조회가 200을 반환할 때만 성공한다.
-6. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
+7. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
    투입이 끝난 것으로 본다.
 
 활성화 요청이 실패하는 경우는 두 가지다. 슬러그가 없거나 chat-svc에 발행되지 않았으면 422를 반환하고,
@@ -132,6 +134,25 @@ runtime.terminalAction.routerVersion = "first-meeting-final-proposal-router-v1"
 선행조건이 `null`인 챕터에서는 선행조건 검사가 공허하게 충족된다. 신규 캐릭터를 저작할 때
 `minPositiveMeaningful`은 4, `minDistinctReasons`는 2, `requiredReasonCode`는 `null`을 유지한다.
 
+## 라이브 생성 승격 게이트
+
+`pack-validate`는 구조와 참조를 검증하지만 확률적으로 생성되는 대사의 길이·말높임·주도권은 증명하지 않는다.
+따라서 운영 발행 전에 평가 환경에서 [생성 계약 카드](../character-authoring/r5-templates/generation-contract-card-template.md)를
+기준으로 라이브 게이트를 수행한다.
+
+- 캐릭터별 Langfuse session 하나를 만들고 챕터별 trace를 남긴다.
+- 1장→2장→3장을 같은 여정의 carryover로 실행한다.
+- summary의 PASS만 보지 않고 실제 생성 대사를 읽는다.
+- 기본 1~3문장과 500자 절대 상한, 인용·감탄·혼잣말·호칭까지 포함한 말높임을 확인한다.
+- 원형 캐릭터 이름과 이전 직업·설정의 누출 여부를 확인한다.
+- 일반 대사에서 캐릭터가 다음 데이트, 상호 호감, 고백 결론을 먼저 확정하지 않는지 확인한다.
+- 생성은 확률적이므로 단일 PASS만으로 안정성을 확정하지 않는다. 수정한 실패 유형은 문제 시나리오로
+  반복하고, 표본 수와 한계를 기록한다.
+
+실패는 `생성 계약 위반`, `정산 증거 부족`, `선행 챕터 실패`로 분류한다. 긍정 의미 턴 수가 부족한 것은
+캐릭터 말투 오류가 아니며, 앞 장이 실패해 건너뛴 뒤 장은 PASS가 아니다. 이 분류를 섞으면 정상 캐릭터를
+불필요하게 수정하거나 검증하지 않은 챕터를 출시할 수 있다.
+
 ## 운영 데이터베이스 취급
 
 이 런북의 리허설과 검증은 운영 데이터베이스나 운영 API에 쓰기를 수행하지 않는다. 발행 리허설은 일회용 또는
@@ -168,6 +189,8 @@ pointer 11건은 quest 8건(ACTIVE 5건과 RETIRED 3건)과 chapter asset 3건�
 ## 완료 판정 체크리스트
 
 - [ ] `pack-validate`가 대상 quest 전부에 대해 통과했다.
+- [ ] 생성 계약 카드의 정본·성격 불변값·말높임·응답 예산·initiative 상한이 확정됐다.
+- [ ] Langfuse에서 세 챕터 carryover와 실제 생성 대사를 검토했고 실패 유형을 분류했다.
 - [ ] `publish` 뒤 `verify`가 `"driftCount": 0`을 보고했다.
 - [ ] `publish`를 다시 실행해도 새 정의가 생기지 않는다는 사실을 확인했다.
 - [ ] api-server 행이 비활성 상태로 먼저 만들어졌고, 활성화는 chat-svc 검증 통과 뒤에 이루어졌다.

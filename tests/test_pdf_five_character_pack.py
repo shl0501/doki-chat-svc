@@ -24,11 +24,19 @@ from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
 )
+from relationship_quest_chat.domain.chapter.transcript import (
+    NO_CARRYOVER_EVALUATION_POLICY,
+)
 from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character,
     resolve_persona_v5,
     resolve_quest_chapter,
+    resolve_relationship_profile,
+)
+from relationship_quest_chat.domain.prompting.split import (
+    DialoguePromptInput,
+    SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
@@ -107,7 +115,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
     PdfCharacter(
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r2",
+        persona_revision="park-sera-r3",
         age=26,
         occupation="호텔 계열사를 보유한 재벌가의 후계 교육을 받는 구성원",
         chapter_ids=(
@@ -119,7 +127,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
     PdfCharacter(
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r2",
+        persona_revision="seo-jian-r3",
         age=23,
         occupation="문헌정보학과 4학년",
         chapter_ids=(
@@ -254,6 +262,104 @@ def test_pdf_five_character_tree_passes_every_cross_reference_rule() -> None:
         for binding in quest.chapters:
             assert binding.chapter_id not in seen_chapter_ids, binding.chapter_id
             seen_chapter_ids.add(binding.chapter_id)
+
+
+def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> None:
+    """서지안의 결함 표현이 한 턴의 장문 독백으로 번지지 않아야 한다.
+
+    이 테스트는 원본 JSON 문구가 아니라 런타임이 모델에 실제로 전달하는 컴파일
+    프롬프트를 검사한다. 활성 pointer나 quest/bundle pin이 옛 revision으로 돌아가도
+    실패하므로, 새 규칙이 저작 파일에만 남고 운영 경로에서 빠지는 사고를 잡는다.
+    """
+
+    quest = quest_for_character(SOURCE, "seo-jian")
+    assert quest.quest_revision == "seo-jian-quest-v2"
+    assert quest.persona_revision == "seo-jian-r3"
+
+    persona = resolve_persona_v5(SOURCE, quest.persona_revision)
+    for binding in quest.chapters:
+        content = resolve_quest_chapter(SOURCE, quest, binding.chapter_id)
+        compiler = SplitPromptCompiler(
+            writer_register=content.prompt_bundle.writer_register,
+            assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
+            bundle=content.prompt_bundle,
+            frame=content.prompt_frame,
+            chapter_definition=content.definition,
+        )
+        compiled = compiler.compile_dialogue(
+            persona=persona,
+            relationship_profile=resolve_relationship_profile(
+                SOURCE, binding.profile_revision
+            ),
+            contract=content.contract,
+            assets=content.assets,
+            prompt_input=DialoguePromptInput(
+                chapter_id=binding.chapter_id,
+                scene_key=content.contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="그때 네가 실수했던 일은 어떻게 생각해?",
+                prior_chapter_transcripts=(),
+                user_display_name="차성우",
+            ),
+            carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+        )
+        wire = "\n".join(message.content for message in compiled.messages)
+
+        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r2")
+        assert "1~3문장" in wire
+        assert "180~300자" in wire
+        assert "500자" in wire
+        assert "주된 반응 하나와 구체적인 사실·경험·선택 하나" in wire
+        assert "직전 턴에서 이미 말한 실수·불안·수습 설명을 다시 요약하지 않는다" in wire
+        assert "여러 문장으로 번지는 변화를 보인다" not in wire
+
+
+def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() -> None:
+    """박세라는 관계가 깊어져도 왕다경 원형의 반말을 존댓말로 바꾸지 않는다.
+
+    활성 pointer부터 실제 writer 입력까지 확인해, 새 프로필만 작성하고 운영 quest가
+    예전 존댓말 프로필이나 bundle을 계속 참조하는 배포 누락도 함께 잡는다.
+    """
+
+    quest = quest_for_character(SOURCE, "park-sera")
+    assert quest.quest_revision == "park-sera-quest-v2"
+    assert quest.persona_revision == "park-sera-r3"
+
+    persona = resolve_persona_v5(SOURCE, quest.persona_revision)
+    for binding in quest.chapters:
+        profile = resolve_relationship_profile(SOURCE, binding.profile_revision)
+        content = resolve_quest_chapter(SOURCE, quest, binding.chapter_id)
+        compiler = SplitPromptCompiler(
+            writer_register=content.prompt_bundle.writer_register,
+            assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
+            bundle=content.prompt_bundle,
+            frame=content.prompt_frame,
+            chapter_definition=content.definition,
+        )
+        compiled = compiler.compile_dialogue(
+            persona=persona,
+            relationship_profile=profile,
+            contract=content.contract,
+            assets=content.assets,
+            prompt_input=DialoguePromptInput(
+                chapter_id=binding.chapter_id,
+                scene_key=content.contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="말투는 편하게 해도 돼요.",
+                prior_chapter_transcripts=(),
+                user_display_name="차성우",
+            ),
+            carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+        )
+        wire = "\n".join(message.content for message in compiled.messages)
+
+        assert binding.profile_revision.endswith("-r2")
+        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r2")
+        assert profile.speech_level.value == "CASUAL_KOREAN"
+        assert "speech_level=CASUAL_KOREAN" in wire
+        assert "첫 만남부터 관계가 깊어진 뒤까지 반말을 유지한다" in wire
 
 
 # ---------------------------------------------------------------------------

@@ -41,6 +41,50 @@ def test_pack_template_contains_no_copied_shared_definitions() -> None:
     assert copied_shared_definitions == set()
 
 
+def test_generation_contract_card_preserves_live_authoring_guardrails() -> None:
+    card = (TEMPLATE_ROOT / "generation-contract-card-template.md").read_text(
+        encoding="utf-8"
+    )
+
+    required_rules = (
+        "1~3문장",
+        "500자",
+        "하한을 채우지 않는다",
+        "관계 단계가 올랐다는 이유만으로",
+        "다음 데이트를 먼저 제안하거나 확정하지 않는다",
+        "원형 캐릭터 이름",
+        "생성 계약 위반",
+        "정산 증거 부족",
+        "선행 챕터 실패",
+    )
+
+    assert all(rule in card for rule in required_rules)
+
+
+def test_persona_and_profiles_carry_generation_contract_hints() -> None:
+    rendered = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (
+            TEMPLATE_ROOT / "personas" / "authoring-template-r1.json",
+            TEMPLATE_ROOT
+            / "relationship-profiles"
+            / "authoring-template-chapter-1-r1.json",
+            TEMPLATE_ROOT
+            / "relationship-profiles"
+            / "authoring-template-chapter-2-r1.json",
+            TEMPLATE_ROOT
+            / "relationship-profiles"
+            / "authoring-template-chapter-3-r1.json",
+        )
+    )
+
+    assert "기본 1~3문장" in rendered
+    assert "관계 단계 상승만으로 말높임을 바꾸지 않는다" in rendered
+    assert "다음 만남은 사용자가 제안해야" in rendered
+    assert "다음 데이트나 상호 호감은 사용자가 먼저 확인해야" in rendered
+    assert "사용자보다 먼저 고백의 수락·거절" in rendered
+
+
 def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Path) -> None:
     from tests.support.character_pack_template import (
         TemplateCharacterIds,

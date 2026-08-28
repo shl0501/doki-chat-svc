@@ -4,7 +4,8 @@
 
 이 디렉터리의 JSON은 현재 R5 정본의 exact-field 구조와 일치한다.
 
-- persona·profile·chapter asset·chapter definition·quest의 11개 파일이 한 캐릭터 팩이다.
+- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일이 한 캐릭터 팩이다.
+- 저작 전에는 비런타임 [생성 계약 카드](generation-contract-card-template.md)를 함께 작성해 말투·길이·주도권 불변값을 고정한다.
 - 완성본은 production `load_data_tree`와 `validate_tree`로 exact-field·교차 참조를 검증한다.
 - 세 profile은 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과해야 한다.
 - 모든 profile loop ref는 같은 팩 persona의 실제 loop ID로 해소되어야 한다.
@@ -56,6 +57,7 @@ pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지�
 
 ## 파일
 
+- [캐릭터 생성 계약 카드](generation-contract-card-template.md) — 에이전트 제작용 비런타임 sidecar
 - [PersonaSpecV5 template](personas/authoring-template-r1.json)
 - [FIRST_MEETING_CAFE / STRANGER profile](relationship-profiles/authoring-template-chapter-1-r1.json)
 - [FIRST_DATE_MUSICAL / ACQUAINTANCE profile](relationship-profiles/authoring-template-chapter-2-r1.json)
@@ -89,6 +91,63 @@ final-dialogue-gemini-3-6-flash-minimal-v1
 ```
 
 이 디렉터리에 `split_prompt_bundles`, `prompt_frames`, `models`를 복사하지 않는다.
+
+다만 라이브 테스트에서 캐릭터 고유의 말투·길이·주도권 계약이 공용 bundle만으로 안정적으로 지켜지지
+않으면, 이미 사용한 bundle을 수정하지 않고 해당 챕터의 **후속 bundle revision**을 `data/`에 만든다.
+후속 bundle은 활성 bundle의 exact shape와 장면 계약을 보존하고, 생성 계약 카드에서 확정한 규칙만
+dialogue contract에 추가한다. 캐릭터별 수정 때문에 공용 prompt frame까지 새로 만들지 않으며, 공용 frame
+자체가 바뀌지 않았다면 현행 frame revision을 그대로 pin한다.
+
+## 생성 계약 카드와 런타임 자산의 경계
+
+생성 계약 카드는 Codex나 Claude Code 같은 제작 에이전트가 먼저 채우는 authoring worksheet다. 원형
+캐릭터 이름, PDF 정본, 변환 근거처럼 런타임에 필요 없는 제작 메타데이터는 카드에만 둔다. 실제 persona,
+profile, bundle에는 결과 규칙만 자연어로 옮긴다.
+
+예를 들어 `왕다경 성격을 유지한다`는 런타임 문장이 아니다. 다음처럼 분해해서 옮긴다.
+
+- 관계 단계가 올라가도 끝까지 반말한다.
+- 날카롭고 주도적으로 말하지만 상대가 경계를 밝히면 조건을 철회한다.
+- 가까워짐은 질문 증가, 경청, 기다림, 선택적 배려와 실제 비용 부담으로 표현한다.
+
+원형 이름이나 이전 직업·설정이 런타임 자산에 남으면 정체성 누출로 판정한다.
+
+## 라이브 실행에서 확정된 생성 가드레일
+
+2026-08-28 PDF 정본 5인 라이브 테스트에서 길이와 말높임이 스키마·정적 검증만으로 안정화되지 않는다는
+사실을 확인했다. 신규 캐릭터의 dialogue contract와 persona/profile 표현 규칙에는 다음 기본값을 적용한다.
+
+### 한 턴 길이
+
+- 기본은 1~3문장이다.
+- 공백과 줄바꿈을 포함해 180~300자를 권장하되, 자연스럽게 더 짧게 끝나면 하한을 채우지 않는다.
+- 공백과 줄바꿈을 포함한 500자는 절대 상한이다.
+- 한 턴에는 핵심 반응 하나와 구체적인 사실·경험·선택 하나만 담고 멈춘다.
+- 같은 실수, 불안, 사과, 안심 질문을 표현만 바꿔 반복하거나 이전 턴을 다시 요약하지 않는다.
+- 자기비난·과잉 사과 같은 결함은 한 개의 짧은 절로 드러낸다. 결함을 여러 문장으로 재진술하지 않는다.
+- “말이 많다”는 한 응답이 길다는 뜻이 아니다. 질문, 반응, 화제 전환의 빈도로 표현한다.
+
+서지안의 수정 전 라이브 출력은 불안과 자기비난을 풀어 쓰며 500자를 반복해서 넘었다. 위 정지 규칙을
+적용한 후에는 세 챕터에서 길이 오류가 재발하지 않았으므로 이 규칙을 신규 저작 기본값으로 둔다.
+
+### 말높임
+
+- `speechLevel`은 문장 끝뿐 아니라 감탄, 인용, 혼잣말, 자기진술과 호칭까지 적용한다.
+- 관계 단계 상승만으로 말높임을 바꾸지 않는다. `FLEXIBLE`은 실제 전환 조건이 있을 때만 사용한다.
+- 말높임이 성격 원형의 불변값이면 세 profile과 모든 후속 bundle에서 같은 값으로 고정한다.
+- 사용자의 호칭을 교정할 때 문제가 된 존칭을 그대로 인용하지 않는다. 반말 캐릭터라면
+  `박세라 씨 말고 세라`보다 `세라라고 불러`처럼 쓴다.
+
+박세라는 왕다경의 성격적 요소를 가져오면서도 초기 profile에서 존댓말과 `FLEXIBLE`로 바뀌어 원형의 핵심
+말투가 사라졌다. 세 profile을 `CASUAL_KOREAN`으로 고정한 뒤에는 전 챕터에서 반말을 유지했다. 따라서
+이름·직업·콘셉트를 바꾸는 revision에서도 승인된 성격 원형의 말투를 자동으로 재해석하지 않는다.
+
+### 일반 대사의 주도권
+
+- 캐릭터는 현재 장면 안의 작은 선택지를 제시할 수 있지만 다음 데이트를 먼저 제안·확정하지 않는다.
+- 상호 호감 확인과 고백의 수락·거절은 사용자 발화와 별도 terminal/final 경로가 소유한다.
+- 관계가 가까워졌다는 사실은 말높임 변경이나 미래 약속 선점이 아니라 질문 증가, 경청, 조건 철회,
+  기다림, 자기 공개, 선택적 배려와 실제 비용 부담으로 표현한다.
 
 ## 저작 슬롯과 runtime contract
 
@@ -229,7 +288,9 @@ sidecar가 소유한다.
    `ACQUAINTANCE` / `USER_CONFIRM_MUTUAL_INTEREST`,
    `FLIRTING` / `USER_CONFESS`로 고정한다. 다른 슬롯의 schema-valid terminal 블록도
    허용되지 않는다.
-4. `splitPromptBundleRevision`은 현행 공유 bundle pin을 유지한다. bundle/frame/model JSON은 복사하지 않는다.
+4. `splitPromptBundleRevision`은 우선 현행 공유 bundle pin을 유지한다. 라이브 테스트에서 캐릭터 고유 생성
+   계약이 필요하다고 확인된 경우에만 활성 bundle을 바탕으로 후속 revision을 만들고 definition에 pin한다.
+   공용 frame/model이 바뀌지 않았다면 그 revision은 그대로 유지한다.
 
 ### 5. quest 복사
 
@@ -337,3 +398,8 @@ Admin control plane의 draft·review·promotion 절차는 마지막 두 명령�
 - [ ] evidence-only 챕터라면 활동·선행조건 네 값이 `null`이고 라우터 pin이 활동 없는 버전이다.
 - [ ] api-server 원장 행을 비활성으로 먼저 만들고, chat-svc 발행·검증 뒤에 활성화했다.
 - [ ] human semantic red-team과 출력 안전 평가를 통과했다.
+- [ ] 생성 계약 카드에서 정본·성격 불변값·세 장 말높임·응답 예산·initiative 상한을 확정했다.
+- [ ] 런타임 자산에 성격 원형의 이름이나 이전 직업·설정이 남지 않았다.
+- [ ] 실제 생성 대사가 1~3문장, 500자 이하이며 인용·감탄·혼잣말까지 말높임을 지켰다.
+- [ ] 캐릭터가 일반 대사에서 다음 데이트나 terminal 관계 결론을 먼저 확정하지 않았다.
+- [ ] 캐릭터별 Langfuse session에서 세 챕터 carryover와 실제 transcript를 검토했다.
