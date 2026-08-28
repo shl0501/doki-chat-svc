@@ -19,6 +19,13 @@ from relationship_quest_chat.ports.author import AuthorClient
 AuthorClientBuilder = Callable[[WriterModelConfig, str, bool, Any | None], AuthorClient]
 
 
+def _langfuse_client() -> Any:
+    # Imported only after dotenv and Langfuse client initialization by an opt-in caller.
+    from langfuse import get_client
+
+    return get_client()
+
+
 def _openai_responses(
     config: WriterModelConfig,
     api_key: str,
@@ -59,9 +66,16 @@ def _gemini_native(
     langfuse_tracing: bool,
     langfuse_prompt: Any | None,
 ) -> AuthorClient:
-    if langfuse_tracing or langfuse_prompt is not None:
-        raise ValueError("Gemini native adapter does not use Langfuse OpenAI instrumentation")
-    return GeminiNativeTextAuthorClient(config=config, api_key=api_key)
+    if langfuse_prompt is not None:
+        raise ValueError("Gemini native adapter does not support Langfuse prompt linking")
+    langfuse_client = None
+    if langfuse_tracing:
+        langfuse_client = _langfuse_client()
+    return GeminiNativeTextAuthorClient(
+        config=config,
+        api_key=api_key,
+        langfuse_client=langfuse_client,
+    )
 
 
 def _openai_compatible_chat(

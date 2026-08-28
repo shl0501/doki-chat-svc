@@ -66,6 +66,7 @@ class GeminiNativeTextAuthorClient:
         config: WriterModelConfig,
         api_key: str | None = None,
         client: Any | None = None,
+        langfuse_client: Any | None = None,
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
     ) -> None:
         if config.provider != _PROVIDER or config.endpoint != _ENDPOINT:
@@ -73,6 +74,7 @@ class GeminiNativeTextAuthorClient:
         if client is None and not api_key:
             raise ValueError("Gemini native API key is required")
         self._config = config
+        self._langfuse_client = langfuse_client
         self._monotonic_ns = monotonic_ns
         if client is not None:
             self._client = client
@@ -96,6 +98,44 @@ class GeminiNativeTextAuthorClient:
         on_text_delta: Callable[[str], None] | None = None,
     ) -> TextAuthorCompletion:
         self._require_matching_config_version(request)
+        if self._langfuse_client is None:
+            return self._complete_text_stream(request, on_text_delta)
+        with self._langfuse_client.start_as_current_observation(
+            name="generate-character-dialogue",
+            as_type="generation",
+            input=[
+                {"role": message.role.value, "content": message.content}
+                for message in request.messages
+            ],
+            model=self._config.model,
+            model_parameters={
+                "max_output_tokens": self._config.max_output_tokens,
+                "reasoning_effort": self._config.reasoning_effort,
+            },
+            metadata={
+                "provider": _PROVIDER,
+                "endpoint": _ENDPOINT,
+                "modelConfigVersion": self._config.config_version,
+            },
+        ) as generation:
+            completion = self._complete_text_stream(request, on_text_delta)
+            generation.update(
+                output=completion.text,
+                usage_details=completion.usage,
+                metadata={
+                    "streamed": completion.streamed,
+                    "chunkCount": completion.chunk_count,
+                    "timeToFirstTokenMs": completion.time_to_first_token_ms,
+                    "providerLatencyMs": completion.provider_latency_ms,
+                },
+            )
+            return completion
+
+    def _complete_text_stream(
+        self,
+        request: TextAuthorRequest,
+        on_text_delta: Callable[[str], None] | None,
+    ) -> TextAuthorCompletion:
         system_instruction, contents = _native_messages(request.messages)
         native_config = types.GenerateContentConfig(
             system_instruction=system_instruction,

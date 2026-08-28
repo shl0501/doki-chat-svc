@@ -38,6 +38,30 @@ class FakeClient:
         self.models = FakeModels(chunks, error=error)
 
 
+class FakeGeneration:
+    def __init__(self) -> None:
+        self.updates: list[dict[str, object]] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        return False
+
+    def update(self, **kwargs) -> None:
+        self.updates.append(kwargs)
+
+
+class FakeLangfuseClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+        self.generation = FakeGeneration()
+
+    def start_as_current_observation(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.generation
+
+
 class _IterationFailure:
     def __init__(self, error: Exception) -> None:
         self._error = error
@@ -154,6 +178,55 @@ def test_native_adapter_forwards_only_answer_parts_in_provider_order() -> None:
         "output_tokens": 5,
         "total_tokens": 25,
     }
+
+
+def test_native_adapter_records_manual_langfuse_generation() -> None:
+    fake_provider = FakeClient(
+        [_chunk(_part("반가워요."), usage=_usage(20, 5, 25), finish_reason="STOP")]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    client = GeminiNativeTextAuthorClient(
+        config=_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+    )
+
+    completion = client.complete_text_stream(_request())
+
+    assert completion.text == "반가워요."
+    assert fake_langfuse.calls == [
+        {
+            "name": "generate-character-dialogue",
+            "as_type": "generation",
+            "input": [{"role": "user", "content": "오늘은 어때요?"}],
+            "model": "gemini-3.6-flash",
+            "model_parameters": {
+                "max_output_tokens": 600,
+                "reasoning_effort": "minimal",
+            },
+            "metadata": {
+                "provider": "google-gemini",
+                "endpoint": "generate-content",
+                "modelConfigVersion": "dialogue-gemini-3-6-flash-native-minimal-v1",
+            },
+        }
+    ]
+    assert fake_langfuse.generation.updates == [
+        {
+            "output": "반가워요.",
+            "usage_details": {
+                "input_tokens": 20,
+                "output_tokens": 5,
+                "total_tokens": 25,
+            },
+            "metadata": {
+                "streamed": True,
+                "chunkCount": 1,
+                "timeToFirstTokenMs": 0,
+                "providerLatencyMs": 0,
+            },
+        }
+    ]
 
 
 @pytest.mark.parametrize("finish_reason", ["MAX_TOKENS", "SAFETY", "BLOCKLIST"])

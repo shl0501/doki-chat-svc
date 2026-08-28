@@ -33,8 +33,14 @@ FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v
 class EnvRoleClientFactory:
     """Assemble dialogue / assessor / final clients from content + process env."""
 
-    def __init__(self, source: ContentDefinitionSource) -> None:
+    def __init__(
+        self,
+        source: ContentDefinitionSource,
+        *,
+        langfuse_tracing: bool = False,
+    ) -> None:
         self._source = source
+        self._langfuse_tracing = langfuse_tracing
 
     def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
         """세 역할 클라이언트를 콘텐츠 registry의 모델 설정으로 만든다.
@@ -61,10 +67,20 @@ class EnvRoleClientFactory:
                 FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
             )
         )
-        dialogue = _role_client(self._source, revisions[0])
-        assessor = _role_client(self._source, revisions[1])
-        final = _role_client(self._source, revisions[2])
-        user_final = _role_client(self._source, DIALOGUE_MODEL_CONFIG_VERSION)
+        dialogue = _role_client(
+            self._source, revisions[0], langfuse_tracing=self._langfuse_tracing
+        )
+        assessor = _role_client(
+            self._source, revisions[1], langfuse_tracing=self._langfuse_tracing
+        )
+        final = _role_client(
+            self._source, revisions[2], langfuse_tracing=self._langfuse_tracing
+        )
+        user_final = _role_client(
+            self._source,
+            DIALOGUE_MODEL_CONFIG_VERSION,
+            langfuse_tracing=self._langfuse_tracing,
+        )
         if (
             bundle is not None
             and bundle.dialogue.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
@@ -88,7 +104,12 @@ class EnvRoleClientFactory:
         )
 
 
-def _role_client(source: ContentDefinitionSource, config_version: str) -> AuthorClient:
+def _role_client(
+    source: ContentDefinitionSource,
+    config_version: str,
+    *,
+    langfuse_tracing: bool,
+) -> AuthorClient:
     config = resolve_model_config(source, config_version)
     api_key = os.environ.get(config.api_key_env)
     if not api_key:
@@ -96,4 +117,8 @@ def _role_client(source: ContentDefinitionSource, config_version: str) -> Author
             f"model config {config.config_version} requires environment variable "
             f"{config.api_key_env}; copy .env.example to .env and set it"
         )
-    return build_author_client(config=config, api_key=api_key, langfuse_tracing=False)
+    return build_author_client(
+        config=config,
+        api_key=api_key,
+        langfuse_tracing=langfuse_tracing,
+    )

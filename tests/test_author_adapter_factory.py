@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
+from relationship_quest_chat.adapters.llm import factory as factory_mod
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeTextAuthorClient
 from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
@@ -79,20 +80,27 @@ def test_native_model_config_selects_native_text_adapter() -> None:
     assert not isinstance(client, StructuredAuthorClient)
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    (
-        {"langfuse_tracing": True},
-        {"langfuse_prompt": object()},
-    ),
-)
-def test_native_model_rejects_langfuse_openai_instrumentation(kwargs) -> None:
+def test_native_model_supports_manual_langfuse_instrumentation(monkeypatch) -> None:
+    config = LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
+        "dialogue-gemini-3-6-flash-native-minimal-v1"
+    )
+    langfuse_client = object()
+    monkeypatch.setattr(factory_mod, "_langfuse_client", lambda: langfuse_client)
+
+    client = build_author_client(
+        config=config,
+        api_key="test-key",
+        langfuse_tracing=True,
+    )
+
+    assert isinstance(client, GeminiNativeTextAuthorClient)
+    assert client._langfuse_client is langfuse_client
+
+
+def test_native_model_rejects_langfuse_prompt_linking() -> None:
     config = LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
         "dialogue-gemini-3-6-flash-native-minimal-v1"
     )
 
-    with pytest.raises(
-        ValueError,
-        match="Gemini native adapter does not use Langfuse OpenAI instrumentation",
-    ):
-        build_author_client(config=config, api_key="test-key", **kwargs)
+    with pytest.raises(ValueError, match="does not support Langfuse prompt linking"):
+        build_author_client(config=config, api_key="test-key", langfuse_prompt=object())

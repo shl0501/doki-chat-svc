@@ -97,6 +97,23 @@ def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> Non
     ]
 
 
+def test_clients_for_can_enable_langfuse_tracing_explicitly(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    seen: list[bool] = []
+
+    def _fake_build(*, config, api_key, langfuse_tracing, langfuse_prompt=None):
+        del config, api_key, langfuse_prompt
+        seen.append(langfuse_tracing)
+        return _NeverCalledClient()
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+
+    EnvRoleClientFactory(_file_source(), langfuse_tracing=True).clients_for(None)
+
+    assert seen == [True, True, True, True]
+
+
 def test_clients_for_names_the_missing_variable(monkeypatch) -> None:
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
