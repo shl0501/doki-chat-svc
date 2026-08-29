@@ -116,6 +116,37 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
+## 캐릭터 카탈로그 UID
+
+`GET /v1/characters/{characterId}`와 `GET /v1/characters`의 v3 퀘스트 응답은 다음과 같이
+캐릭터와 각 챕터의 UID를 포함한다.
+
+```json
+{
+  "characterId": "han-somin",
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "name": "한소민",
+  "tagline": "표현이 크고 밝은 인디 밴드 키보디스트",
+  "chapters": [
+    {
+      "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+      "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "number": 1,
+      "title": "친해지기",
+      "goal": "서로의 관심사와 대화 리듬을 확인하며 다음 약속의 계기를 만든다",
+      "turnLimit": 10,
+      "entryStage": "STRANGER",
+      "kernelReady": true
+    }
+  ]
+}
+```
+
+`characterUid`와 `chapters[].chapterUid`의 정본은 api-server 원장이며, chat-svc는 퀘스트
+v3에 기입된 사본을 카탈로그로 그대로 서빙한다. v3 이전 퀘스트에서는 두 필드가 존재하지
+않는다. api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로그 응답으로 캐릭터를
+활성화하거나 챕터를 재동기화하려는 요청이 거부된다.
+
 챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 챕터 선택 계약이 아니다. 전체 목록은 비권장이다. journey는 잠금·진행만
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.

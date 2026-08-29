@@ -83,8 +83,18 @@ api-server의 챕터 사본을 현재 발행본에 맞춘다. 이 호출은 `num
 
 ## Git-우선 발행 절차
 
-다섯 캐릭터를 기준으로 한 정확한 명령 순서는 다음과 같다. `pack-validate` 다섯 건이 모두 통과한 뒤에만
-`publish`를 실행하고, `publish` 직후에 반드시 `verify`를 실행한다.
+신규 캐릭터의 저작·발행 정본 경로는 chat admin API의 Draft 반입→검증→승인→발행 절차다.
+전체 순서의 정본은 backoffice의 `docs/runbooks/character-onboarding.md`다. 저작을 시작하기 전에
+platform admin에서 `characterUid` 1개와 챕터 슬롯의 `chapterUid` 3개를 발급받고, 그 값을
+`character-quest-v3` 퀘스트에 기입해야 한다.
+
+git `data/` 커밋과 CLI 발행은 기존 다섯 캐릭터의 이력 보존용으로 동결한다. 활성 다섯
+캐릭터를 UID가 포함된 v3 퀘스트로 재발급한 작업이 이 경로의 마지막 발행이다. 아래 명령은
+동결된 Git-우선 경로의 이력과 검증 원칙을 설명하기 위해서만 남겨 두며, 신규 캐릭터나 기존
+캐릭터의 후속 콘텐츠를 발행하는 데 사용하지 않는다.
+
+다섯 캐릭터를 기준으로 한 동결 당시의 명령 순서는 다음과 같다. `pack-validate` 다섯 건이 모두
+통과한 뒤에만 `publish`를 실행하고, `publish` 직후에 반드시 `verify`를 실행했다.
 
 ```bash
 uv run relationship-quest-content pack-validate --data-dir data --quest lee-seoyeon-quest-v1
@@ -103,10 +113,10 @@ quest들과 비교해, 같은 캐릭터의 기존 revision은 교체 후보로 �
 않고 기존 정의를 그대로 재사용한다. `verify`는 발행된 내용과 소스가 어긋나지 않았음을 `"driftCount": 0`으로
 보고한다.
 
-Admin control plane의 draft, review, promotion 절차가 위 `publish`와 `verify` 두 명령을 대체할 수 있다.
-다만 대체가 허용되는 조건은 세 가지가 모두 갖추어진 환경으로 한정한다. 아티팩트 반입 경로가 동작해야 하고,
-콘텐츠 데이터베이스 권한이 `content` 스키마까지 부여되어 있어야 하며, release head 선행 조건이 충족되어
-있어야 한다. 셋 중 하나라도 갖추어지지 않은 환경에서는 위의 CLI 두 명령을 그대로 사용한다.
+Admin control plane의 Draft, 검증, 승인, 발행 절차가 신규 콘텐츠의 유일한 발행 경로다. 아티팩트
+반입 경로, `content` 스키마 데이터베이스 권한, release head 선행 조건 중 하나라도 준비되지 않은
+환경에서는 신규 발행을 중단하고 환경을 먼저 준비한다. 준비되지 않은 admin 환경을 이유로 동결된
+CLI 발행 경로로 우회하면 안 된다.
 
 ## Evidence-only 챕터 규칙
 
