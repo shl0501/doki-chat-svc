@@ -17,7 +17,11 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
-from relationship_quest_chat.domain.quest.models import QuestSpec
+from relationship_quest_chat.domain.quest.models import (
+    QUEST_SCHEMA_VERSION_V2,
+    QUEST_SCHEMA_VERSION_V3,
+    QuestSpec,
+)
 from relationship_quest_chat.domain.relationship.models import Stage
 
 _FIXED_SLOTS = (
@@ -89,7 +93,7 @@ def resolve_character_pack(
 ) -> CharacterPackClosure:
     try:
         quest = resolve_quest(source, quest_revision)
-        if quest.schema_version != "character-quest-v2":
+        if quest.schema_version not in {QUEST_SCHEMA_VERSION_V2, QUEST_SCHEMA_VERSION_V3}:
             _invalid(quest_revision, "schemaVersion")
         if len(quest.chapters) != 3:
             _invalid(quest_revision, "three chapters")

@@ -20,6 +20,7 @@ from relationship_quest_chat.content_cli.publish import (
 )
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.content.character_pack import (
+    CharacterPackValidationError,
     active_shared_prompt_frame_revision,
     resolve_character_pack,
 )
@@ -61,6 +62,12 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
         "fixture-z-first-date-asset-r1",
         "fixture-z-some-date-asset-r1",
     ),
+)
+V3_CHARACTER_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
+V3_CHAPTER_UIDS = (
+    "495aea8d-fd46-474b-a1b3-62d718020e03",
+    "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+    "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
 )
 
 OLD_RUN_PINS = {
@@ -114,6 +121,18 @@ def _write_json(path: Path, payload: dict) -> None:
     )
 
 
+def _materialize_v3_pack(tmp_path: Path) -> tuple[FileContentSource, Path]:
+    data_root = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
+    quest_path = data_root / "quests" / f"{THIRD_CHARACTER_IDS.quest_revision}.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    quest["schemaVersion"] = "character-quest-v3"
+    quest["characterUid"] = V3_CHARACTER_UID
+    for binding, chapter_uid in zip(quest["chapters"], V3_CHAPTER_UIDS, strict=True):
+        binding["chapterUid"] = chapter_uid
+    _write_json(quest_path, quest)
+    return FileContentSource(data_root), quest_path
+
+
 @pytest.fixture()
 def pg_character_pack_clean(pg_content_clean):
     """Nest runtime cleanup inside content cleanup to preserve release-pin FKs."""
@@ -126,6 +145,33 @@ def pg_character_pack_clean(pg_content_clean):
     yield pg_content_clean
     with pg_content_clean.begin() as conn:
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
+
+
+def test_pack_accepts_quest_v3(tmp_path: Path) -> None:
+    source, _ = _materialize_v3_pack(tmp_path)
+
+    closure = resolve_character_pack(
+        source,
+        THIRD_CHARACTER_IDS.quest_revision,
+        active_shared_prompt_frame_revision(source),
+    )
+
+    assert closure.character_id == THIRD_CHARACTER_IDS.character_id
+    assert closure.quest_revision == THIRD_CHARACTER_IDS.quest_revision
+
+
+def test_pack_rejects_quest_v3_without_character_uid(tmp_path: Path) -> None:
+    source, quest_path = _materialize_v3_pack(tmp_path)
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    del quest["characterUid"]
+    _write_json(quest_path, quest)
+
+    with pytest.raises(CharacterPackValidationError):
+        resolve_character_pack(
+            source,
+            THIRD_CHARACTER_IDS.quest_revision,
+            "split-frame-r5-v9",
+        )
 
 
 def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
