@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "lee-seoyeon-quest-v3",
+  "characterId": "lee-seoyeon",
+  "display": {
+    "name": "이서연",
+    "tagline": "차분하게 속도를 맞추는 편집 디자이너",
+    "order": 1
+  },
+  "personaRevision": "lee-seoyeon-r6",
+  "chapters": [
+    {
+      "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v3",
+      "profileRevision": "lee-seoyeon-first-meeting-cafe-r1"
+    },
+    {
+      "chapterId": "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+      "chapterRevision": "lee-seoyeon-first-date-exhibition-v3",
+      "profileRevision": "lee-seoyeon-first-date-exhibition-r1"
+    },
+    {
+      "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+      "chapterRevision": "lee-seoyeon-some-date-yajang-v3",
+      "profileRevision": "lee-seoyeon-some-date-yajang-r1"
+    }
+  ]
+}
