@@ -185,9 +185,52 @@ def test_chapter_definition_v2_parses_the_reissued_document() -> None:
     assert parsed.gate.phase_gate is None
 
 
-def test_chapter_definition_legacy_turn_limit_does_not_control_serving() -> None:
-    """`runtime.turnLimit`은 호환 필드일 뿐 서빙 권위가 아니다 — 발행본이 999를
-    선언해도 서빙 예산은 코드가 소유하는 10턴이다."""
+def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
+    """현재 서빙되는 저작 문서는 턴 예산과 고정 beat를 선언하지 않는다.
+
+    두 값의 정본은 코드이므로, 문서가 이를 다시 선언하면 저작자가 서빙 동작을
+    바꿀 수 있다고 오해하게 된다. 은퇴한 옛 revision은 발행된 원본 그대로
+    보존되므로 검사 대상이 아니다.
+    """
+
+    pointers = json.loads(
+        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    active_quests = [
+        pointer["revision"]
+        for pointer in pointers["pointers"]
+        if pointer["kind"] == "quest" and pointer["state"] == "ACTIVE"
+    ]
+    assert active_quests
+
+    checked = 0
+    for quest_revision in active_quests:
+        quest = json.loads(
+            (DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8")
+        )
+        for binding in quest["chapters"]:
+            revision = binding["chapterRevision"]
+            payload = json.loads(
+                (DATA / "chapter_definitions" / f"{revision}.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            runtime = payload["runtime"]
+            assert "turnLimit" not in runtime, revision
+            assert "beats" not in runtime, revision
+
+            parsed = parse_chapter_definition(revision, payload, "digest")
+
+            assert parsed.turn_limit == 10
+            checked += 1
+
+    assert checked == 15
+
+
+def test_chapter_definition_legacy_turn_limit_is_ignored() -> None:
+    """이미 발행된 옛 문서는 `runtime.turnLimit`을 남긴 채로도 계속 읽힌다.
+
+    999를 선언해도 서빙 예산은 코드가 소유하는 10턴이다."""
 
     payload = chapter_definition_payload_v2()
     payload["runtime"]["turnLimit"] = 999
@@ -198,6 +241,8 @@ def test_chapter_definition_legacy_turn_limit_does_not_control_serving() -> None
 
 
 def test_chapter_definition_ignores_nonempty_legacy_beats() -> None:
+    """이미 발행된 옛 문서가 남긴 beat는 도메인으로 들어오지 않는다."""
+
     payload = chapter_definition_payload_v2()
     payload["runtime"]["beats"] = [
         {"beatId": "SHOW_BEGINS", "triggerResponseNo": 5, "fallbackCandidateId": "old"}

@@ -51,7 +51,6 @@ _RUNTIME_FIELDS = frozenset(
     {
         "entryStage",
         "targetStage",
-        "turnLimit",
         "initialState",
         "dialoguePolicyId",
         "terminalAction",
@@ -219,12 +218,15 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
     runtime = _object(payload["runtime"], "runtime")
     _exact(display, _DISPLAY_FIELDS, "display")
     _exact(scene, _SCENE_FIELDS, "scene")
-    if "beats" in runtime:
-        # Migration compatibility only: fixed beats are accepted from older
-        # content files but are intentionally not parsed into the domain.
-        _exact(runtime, _RUNTIME_FIELDS | {"beats"}, "runtime")
-    else:
-        _exact(runtime, _RUNTIME_FIELDS, "runtime")
+    # Migration compatibility only: fixed beats and the retired turn budget are
+    # accepted from already-published content documents but are intentionally
+    # never parsed into the domain. No authored document declares either field
+    # anymore, so these names exist solely so that revisions published before
+    # their removal keep resolving.
+    legacy_runtime_fields = {
+        name for name in ("beats", "turnLimit") if name in runtime
+    }
+    _exact(runtime, _RUNTIME_FIELDS | legacy_runtime_fields, "runtime")
     state = _object(runtime["initialState"], "runtime.initialState")
     terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
     gate = _object(runtime["gate"], "runtime.gate")
@@ -255,10 +257,9 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
     )
     chapter_id = _text(payload["chapterId"], "chapterId")
-    # `runtime.turnLimit`은 호환 필드다 — 형식은 계속 검증하지만 서빙 예산은
-    # 코드가 소유하는 `CHAPTER_TURN_LIMIT`이며 발행본 값이 이를 바꾸지 못한다.
-    legacy_turn_limit = _positive_int(runtime["turnLimit"], "runtime.turnLimit")
-    del legacy_turn_limit
+    # 턴 예산은 코드가 소유하는 `CHAPTER_TURN_LIMIT`이다. 새 문서는
+    # `runtime.turnLimit`을 선언하지 않으며, 이미 발행된 옛 문서가 남긴 값은
+    # 읽지 않고 무시한다 — 발행본이 서빙 예산을 바꾸지 못한다.
     return ChapterDefinition(
         schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
         chapter_revision=revision,

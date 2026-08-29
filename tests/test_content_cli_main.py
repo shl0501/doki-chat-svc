@@ -83,7 +83,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
     candidate_body = f"candidate-{definition_kind}-body-must-not-escape"
     if definition_kind == "chapter":
         payload["display"]["title"] = candidate_body
-        payload["runtime"]["turnLimit"] = 0
+        # 턴 예산은 더 이상 문서가 소유하지 않으므로 오염 대상이 될 수 없다.
+        # 여전히 문서가 소유하는 값으로 형식 위반을 만든다.
+        payload["runtime"]["initialState"]["familiarity"] = -1
     elif definition_kind == "persona":
         payload["displayName"] = candidate_body
         payload["qualityScenarioIds"] = None
