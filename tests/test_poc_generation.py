@@ -38,6 +38,9 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.prompting.models import (
+    DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION as USER_FINAL_MODEL_CONFIG_VERSION,
+)
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import RoleClients
@@ -336,7 +339,7 @@ def test_build_role_clients_reads_the_key_named_by_the_model_config(monkeypatch)
         (DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
         (ASSESSOR_MODEL_CONFIG_VERSION, "test-key"),
         (FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
-        (DIALOGUE_MODEL_CONFIG_VERSION, "test-key"),
+        (USER_FINAL_MODEL_CONFIG_VERSION, "test-key"),
     ]
 
 

@@ -16,6 +16,7 @@ from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
 )
+from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -32,9 +33,9 @@ from relationship_quest_chat.domain.content.resolvers import (
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import (
-    ASSESSOR_MODEL_CONFIG_VERSION,
-    DIALOGUE_MODEL_CONFIG_VERSION,
-    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -45,9 +46,13 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
-# 역할별 모델 pin은 `adapters.llm.role_clients`가 소유한다. provider client를 만드는 쪽과
-# 컴파일된 프롬프트에 pin을 찍는 쪽이 같은 상수를 봐야 기록과 실제 호출이 갈리지 않는다.
-# 여기서는 기존 import 경로를 유지하기 위해 다시 export 한다.
+# 역할별 모델 pin 기본값은 `domain.prompting.models` 가 소유하고, 실제 사용값은
+# `RuntimeSettings` 가 환경변수 override 를 얹어 정한다. 아래 세 이름은 기존 import
+# 경로를 쓰는 호출부(`run_support.MODEL_CONFIGS` 등)를 위한 기본값 alias 다 — override 가
+# 적용된 값이 필요하면 `RuntimeSettings.from_env()` 를 읽어야 한다.
+DIALOGUE_MODEL_CONFIG_VERSION = DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION
+ASSESSOR_MODEL_CONFIG_VERSION = DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION
+FINAL_DIALOGUE_MODEL_CONFIG_VERSION = DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION
 
 # writer-spoken-register-username design spec (2026-08-11): POC always compiles the r5
 # dialogue/final writer in its v2 register (spoken-register norm — see
@@ -139,7 +144,7 @@ class PipelineFactory:
             # 모델 선택은 코드가 소유한다(§9.6). 번들의 `modelConfigRevision`은 읽지 않으며,
             # 컴파일된 프롬프트에 찍히는 pin도 provider client를 만든 것과 같은 코드 상수여야
             # 한다 — 둘이 갈리면 기록은 A 모델, 호출은 B 모델이 된다.
-            assessor_model_config_version=ASSESSOR_MODEL_CONFIG_VERSION,
+            assessor_model_config_version=RuntimeSettings.from_env().assessor_model_config_version,
             bundle=prompt_bundle,
             frame=prompt_frame,
             chapter_definition=chapter_definition,

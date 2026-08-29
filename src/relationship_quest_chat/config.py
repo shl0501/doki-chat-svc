@@ -17,6 +17,12 @@ from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
 )
+from relationship_quest_chat.domain.prompting.models import (
+    DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
+)
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
@@ -141,6 +147,10 @@ class RuntimeSettings:
     worker_lease_seconds: float
     worker_max_attempts: int
     worker_backoff_base_seconds: float
+    dialogue_model_config_version: str
+    assessor_model_config_version: str
+    final_dialogue_model_config_version: str
+    user_final_model_config_version: str
     generation_max_in_flight: int
     generation_execution_mode: GenerationExecutionMode
     generated_session_opening_enabled: bool
@@ -203,6 +213,19 @@ class RuntimeSettings:
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
+            # 모델 pin override (§9.6). 기본값은 코드가 갖고, 운영에서 vendor·reasoning
+            # 단계를 갈아끼울 때만 환경변수로 덮는다. 콘텐츠 재발급 없이 되돌릴 수 있어야
+            # 하는 종류의 변경이라 배포 설정에 둔다.
+            dialogue_model_config_version=_optional(env, "RQC_DIALOGUE_MODEL_CONFIG_VERSION")
+            or DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+            assessor_model_config_version=_optional(env, "RQC_ASSESSOR_MODEL_CONFIG_VERSION")
+            or DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+            final_dialogue_model_config_version=_optional(
+                env, "RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION"
+            )
+            or DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+            user_final_model_config_version=_optional(env, "RQC_USER_FINAL_MODEL_CONFIG_VERSION")
+            or DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
             generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
             generation_execution_mode=_generation_execution_mode(env),
             generated_session_opening_enabled=_boolean(

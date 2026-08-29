@@ -93,7 +93,7 @@ def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> Non
         (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
         (role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION, "test-key", False),
         (role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
-        (role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION, "test-key", False),
+        (role_clients_mod.USER_FINAL_MODEL_CONFIG_VERSION, "test-key", False),
     ]
 
 
@@ -177,7 +177,7 @@ def test_clients_for_ignores_bundle_model_revisions(monkeypatch) -> None:
         role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
         role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION,
         role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
+        role_clients_mod.USER_FINAL_MODEL_CONFIG_VERSION,
     ]
     # 번들은 일부러 다른 값을 들고 있다 — 무시된다는 사실 자체가 이 테스트의 요점이다.
     assert bundle.assessment.model_config_revision == "assessor-gemini-3-6-flash-medium-v1"

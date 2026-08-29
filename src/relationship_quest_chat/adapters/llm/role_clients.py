@@ -8,16 +8,17 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from relationship_quest_chat.adapters.llm.factory import build_author_client
+from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import (
-    ASSESSOR_MODEL_CONFIG_VERSION,
-    DIALOGUE_MODEL_CONFIG_VERSION,
-    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-    USER_FINAL_MODEL_CONFIG_VERSION,
+    DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
 )
 from relationship_quest_chat.ports.author import (
     AsyncTextStreamingAuthorClient,
@@ -32,8 +33,14 @@ from relationship_quest_chat.ports.content_registry import ContentDefinitionSour
 # adapters/llm/role_clients.py → repo root (one level deeper than application/pipeline.py).
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
-# 역할별 모델 pin 은 `domain.prompting.models` 가 소유한다(§9.6). 여기서는 기존 import
-# 경로를 유지하기 위해 다시 export 한다.
+# 역할별 모델 pin 기본값은 `domain.prompting.models` 가 소유하고(§9.6), 실제 사용값은
+# `RuntimeSettings` 가 환경변수 override 를 얹어 정한다. 아래 네 이름은 기존 import 경로를
+# 쓰는 호출부를 위한 기본값 alias 다 — override 가 적용된 값이 필요하면
+# `RuntimeSettings.from_env()` 를 읽어야 한다.
+DIALOGUE_MODEL_CONFIG_VERSION = DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION
+ASSESSOR_MODEL_CONFIG_VERSION = DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION
+FINAL_DIALOGUE_MODEL_CONFIG_VERSION = DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION
+USER_FINAL_MODEL_CONFIG_VERSION = DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION
 
 
 class EnvRoleClientFactory:
@@ -72,20 +79,26 @@ class EnvRoleClientFactory:
         """
 
         load_dotenv(_REPO_ROOT / ".env")
+        # `.env` 를 읽은 뒤에 해석해야 override 가 반영된다.
+        pins = RuntimeSettings.from_env()
         dialogue = _role_client(
-            self._source, DIALOGUE_MODEL_CONFIG_VERSION, langfuse_tracing=self._langfuse_tracing
+            self._source,
+            pins.dialogue_model_config_version,
+            langfuse_tracing=self._langfuse_tracing,
         )
         assessor = _role_client(
-            self._source, ASSESSOR_MODEL_CONFIG_VERSION, langfuse_tracing=self._langfuse_tracing
+            self._source,
+            pins.assessor_model_config_version,
+            langfuse_tracing=self._langfuse_tracing,
         )
         final = _role_client(
             self._source,
-            FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+            pins.final_dialogue_model_config_version,
             langfuse_tracing=self._langfuse_tracing,
         )
         user_final = _role_client(
             self._source,
-            USER_FINAL_MODEL_CONFIG_VERSION,
+            pins.user_final_model_config_version,
             langfuse_tracing=self._langfuse_tracing,
         )
         if (
@@ -113,7 +126,7 @@ class EnvRoleClientFactory:
             assessor=assessor,
             final=final,
             user_final=user_final,
-            user_final_model_config_version=USER_FINAL_MODEL_CONFIG_VERSION,
+            user_final_model_config_version=pins.user_final_model_config_version,
         )
 
 

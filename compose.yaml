@@ -32,6 +32,12 @@ x-runtime-environment: &runtime-environment
   RQC_WORKER_LEASE_SECONDS: ${RQC_WORKER_LEASE_SECONDS:-120}
   RQC_WORKER_MAX_ATTEMPTS: ${RQC_WORKER_MAX_ATTEMPTS:-3}
   RQC_WORKER_BACKOFF_BASE_SECONDS: ${RQC_WORKER_BACKOFF_BASE_SECONDS:-2}
+  # 역할별 모델 pin override. 비워 두면 코드 기본값을 쓴다(§9.6 — 모델 선택은 코드 소유).
+  # vendor·reasoning 단계를 콘텐츠 재발급 없이 갈아끼우거나 되돌릴 때만 채운다.
+  RQC_DIALOGUE_MODEL_CONFIG_VERSION: ${RQC_DIALOGUE_MODEL_CONFIG_VERSION:-}
+  RQC_ASSESSOR_MODEL_CONFIG_VERSION: ${RQC_ASSESSOR_MODEL_CONFIG_VERSION:-}
+  RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION: ${RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION:-}
+  RQC_USER_FINAL_MODEL_CONFIG_VERSION: ${RQC_USER_FINAL_MODEL_CONFIG_VERSION:-}
   # tts-svc is called from two processes: chat-generation-worker (streamed sentences)
   # and chat-api (the finalize path's best-effort dispatch). Unset base URL = stub.
   RQC_TTS_BASE_URL: ${RQC_TTS_BASE_URL:-}

@@ -3,24 +3,31 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-# 역할별 모델 pin (§9.6). 어느 모델로 호출할지는 운영 결정이지 캐릭터 콘텐츠가 아니다 —
-# 캐릭터마다 다른 모델을 쓸 이유가 없고, 모델 하나를 바꾸려고 캐릭터 번들 전부를
+# 역할별 모델 pin 의 기본값 (§9.6). 어느 모델로 호출할지는 운영 결정이지 캐릭터 콘텐츠가
+# 아니다 — 캐릭터마다 다른 모델을 쓸 이유가 없고, 모델 하나를 바꾸려고 캐릭터 번들 전부를
 # 재발급해야 한다면 그 자체가 소유가 잘못됐다는 신호다. 콘텐츠는 프롬프트 본문과 모델
 # 설정의 **내용**(baseUrl·apiKeyEnv·토큰 상한)만 갖고, 어느 revision 을 쓸지는 코드가 고른다.
 #
 # provider client 를 만드는 `adapters.llm.role_clients` 와 컴파일된 프롬프트에 pin 을 찍는
 # `application.pipeline` 이 같은 값을 봐야 기록과 실제 호출이 갈리지 않는다. application 은
 # adapters 를 import 할 수 없으므로(계층 규칙) 공용 상위인 domain 에 둔다.
-DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
-ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
-FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
+#
+# DIALOGUE 기본값이 `native-minimal` 인 것은 취향이 아니라 요구사항이다. inline SSE 의
+# 평문 스트리밍은 async provider streaming 을 요구하는데 openai 호환 엔드포인트를 쓰는
+# `minimal` 은 그것을 만족하지 못하고 `PROVIDER_UNCONFIGURED` 로 떨어진다. 발행된 활성
+# 챕터 15개가 모두 이 값을 쓰고 있었고, 코드는 그 운영값을 그대로 승계한다.
+#
+# 실제 사용하는 pin 은 `RuntimeSettings` 가 환경변수 override 를 얹어 정한다. 여기 값은
+# override 가 없을 때의 기본값이다.
+DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-minimal-v1"
+DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-minimal-v1"
+DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
 
-# 최종 행동 대필(user final message)은 DIALOGUE 와 값이 같지만 별도 pin 이다.
-# 이 역할은 structured 응답을 요구하는데 DIALOGUE 는 평문 스트리밍 모델로 갈 수 있다
-# (`f55bf0f` 이 둘을 분리한 이유). 번들이 모델을 고르던 시절에는 DIALOGUE 상수가 우연히
-# 안전지대였지만, 이제 pin 을 코드가 고르므로 DIALOGUE 를 평문 모델로 바꾸면 대필까지
-# 끌려간다. 같은 값을 공유하더라도 이름을 나눠 두어야 그 변경이 여기서 멈춘다.
-USER_FINAL_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
+# 최종 행동 대필(user final message)은 별도 pin 이다. 이 역할은 structured 응답을 요구하는데
+# DIALOGUE 는 평문 스트리밍 모델을 쓴다(`f55bf0f` 이 둘을 분리한 이유). 실제로 기본값이
+# 서로 다르다 — DIALOGUE 를 native 스트리밍으로 올려도 대필은 openai 호환 구조화 모델에
+# 남아야 한다.
+DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
 
 
 class ChatRole(StrEnum):
