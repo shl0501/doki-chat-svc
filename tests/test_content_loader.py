@@ -63,8 +63,8 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
 def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None:
     """Publish must not need chapter_module (Task 10 deletes it).
 
-    The binary-outcome reset removed quest-v1 payloads. Immutable quest-v2 revisions
-    may accumulate as content pointers advance.
+    The binary-outcome reset removed quest-v1 payloads. Immutable quest-v2/v3
+    revisions may accumulate as content pointers advance.
     """
 
     import relationship_quest_chat.content_cli.loader as loader_mod
@@ -81,7 +81,8 @@ def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None
         for character_id in ACTIVE_CHARACTER_IDS
     } <= quest_revisions
     assert all(
-        definition.payload["schemaVersion"] == "character-quest-v2"
+        definition.payload["schemaVersion"]
+        in {"character-quest-v2", "character-quest-v3"}
         for definition in tree.definitions
         if definition.kind == "quest"
     )
