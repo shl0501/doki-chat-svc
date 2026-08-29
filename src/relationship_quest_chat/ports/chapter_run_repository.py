@@ -69,6 +69,24 @@ class AssessmentBacklog(ChapterRepositoryError):
     retry_after_seconds = 1
 
 
+# How many of a run's assessments may still be pending when a new turn starts.
+#
+# The inline SSE design set this to 2 so a new turn is generated from a relationship
+# state at most one turn stale. Live measurement showed users hit the limit on the 4th
+# consecutive turn: an assessment takes ~3.5s (median) while a user reading a reply and
+# typing a short answer comes back in about the same time, so a fast typist never lets
+# the queue drain. 3 buys one more turn — enough for the common "short reply burst" —
+# and caps staleness at two turns, which still keeps the next prompt's relationship
+# state recent.
+#
+# This is a stopgap, not a fix. The queue drains at ~17 assessments/minute per worker
+# (sequential provider calls), so a determined typist still reaches the limit; the
+# client is expected to retry after `retry_after_seconds` with the same
+# `client_message_id`. Raising this further trades settlement latency for typing
+# comfort and should wait for the worker concurrency work in the scalability plan.
+MAX_PENDING_ASSESSMENTS = 3
+
+
 class IdempotencyKeyReused(ChapterRepositoryError):
     """A client message id was reused with different normalized text."""
 
@@ -399,6 +417,7 @@ __all__ = [
     "ConcurrentRunUpdate",
     "ConflictingAssessment",
     "GenerationInProgress",
+    "MAX_PENDING_ASSESSMENTS",
     "NewRun",
     "OpenRunExists",
     "OpeningWindowClosed",

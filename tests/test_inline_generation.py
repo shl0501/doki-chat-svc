@@ -38,7 +38,10 @@ from relationship_quest_chat.domain.turn_output import (
     character_text_segments,
 )
 from relationship_quest_chat.ports.author import ProviderUnconfigured
-from relationship_quest_chat.ports.chapter_run_repository import IdempotencyKeyReused
+from relationship_quest_chat.ports.chapter_run_repository import (
+    MAX_PENDING_ASSESSMENTS,
+    IdempotencyKeyReused,
+)
 from tests.test_split_run_repository_contract import _created
 
 _DATA = Path(__file__).resolve().parents[1] / "data"
@@ -389,7 +392,7 @@ def test_retryable_failed_attempt_checks_backlog_before_capacity() -> None:
             return failed
 
         def pending_assessment_count(self, *_args):
-            return 2
+            return MAX_PENDING_ASSESSMENTS
 
     class ForbiddenCapacity:
         async def acquire(self):

@@ -66,6 +66,7 @@ from relationship_quest_chat.domain.turn_output import (
     generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
+    MAX_PENDING_ASSESSMENTS,
     ActivePlaythroughExists,
     AssessmentBacklog,
     AssessmentJob,
@@ -1954,7 +1955,7 @@ class PostgresChapterRunRepository:
                 schema.assessment_jobs.c.status != JOB_DONE,
             )
         ).scalar_one()
-        if int(depth) >= 2:
+        if int(depth) >= MAX_PENDING_ASSESSMENTS:
             raise AssessmentBacklog("assessment backlog is full")
 
     def fail_generation(

@@ -45,6 +45,7 @@ from relationship_quest_chat.operations.events import (
 )
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
+    MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
     ChapterRunRepository,
     GenerationInProgress,
@@ -166,7 +167,7 @@ class InlineGenerationService:
             if existing.status.value != "FAILED":
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
         depth = await self._calls.run(self._repository.pending_assessment_count, run_id)
-        if depth >= 2:
+        if depth >= MAX_PENDING_ASSESSMENTS:
             emit_operational_event(LOGGER, "assessment.backlog_rejected", depth=depth)
             raise AssessmentBacklog("assessment backlog is full")
         lease = await self._capacity.acquire()

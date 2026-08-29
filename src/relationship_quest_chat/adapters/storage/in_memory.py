@@ -61,6 +61,7 @@ from relationship_quest_chat.domain.turn_output import (
     generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
+    MAX_PENDING_ASSESSMENTS,
     ActivePlaythroughExists,
     AssessmentBacklog,
     AssessmentJob,
@@ -826,7 +827,7 @@ class InMemoryChapterRunRepository:
                         GenerationAttemptDisposition.FAILED_REPLAY,
                         terminal=self._generation_terminal_events[job.job_id],
                     )
-                if self.pending_assessment_count(run_id) >= 2:
+                if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
                     raise AssessmentBacklog("assessment backlog is full")
                 if job.turn_no != int(run.run_fields["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
@@ -864,7 +865,7 @@ class InMemoryChapterRunRepository:
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            if self.pending_assessment_count(run_id) >= 2:
+            if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
                 raise AssessmentBacklog("assessment backlog is full")
             self._generation_seq += 1
             job = _GenerationJob(

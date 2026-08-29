@@ -26,6 +26,7 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutputEvent,
 )
 from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.ports.chapter_run_repository import MAX_PENDING_ASSESSMENTS
 from relationship_quest_chat.presentation_worker.loop import PresentationWorker
 from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_application_services import application_services
@@ -33,9 +34,7 @@ from tests.test_application_services import application_services
 
 def _payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
     return [
-        json.loads(record.message)
-        for record in caplog.records
-        if record.message.startswith("{")
+        json.loads(record.message) for record in caplog.records if record.message.startswith("{")
     ]
 
 
@@ -402,9 +401,7 @@ def test_inline_cleanup_ordinary_failure_is_not_reported_as_commit_race(
 
     with caplog.at_level(logging.INFO):
         asyncio.run(asyncio.wait_for(scenario(), timeout=5))
-    assert not any(
-        item["event"] == "generation.commit_race" for item in _payloads(caplog)
-    )
+    assert not any(item["event"] == "generation.commit_race" for item in _payloads(caplog))
     assert "private ordinary message" not in caplog.text
     assert "private ordinary draft" not in caplog.text
 
@@ -439,6 +436,7 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     ready = _job()
+
     class Repo:
         mode = "ready"
 
@@ -463,7 +461,7 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
             return (TurnOutputEvent(1, "job", "run", 1, "accepted", {"attempt": 1}),)
 
         def pending_assessment_count(self, *_args):
-            return 2
+            return MAX_PENDING_ASSESSMENTS
 
     class Capacity:
         async def acquire(self):
@@ -488,7 +486,10 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
         asyncio.run(asyncio.wait_for(scenario(), timeout=5))
     payloads = _payloads(caplog)
     assert any(x["event"] == "generation.replayed" and x["resolution"] == "ready" for x in payloads)
-    assert any(x["event"] == "assessment.backlog_rejected" and x["depth"] == 2 for x in payloads)
+    assert any(
+        x["event"] == "assessment.backlog_rejected" and x["depth"] == MAX_PENDING_ASSESSMENTS
+        for x in payloads
+    )
     assert "private user message" not in caplog.text
     assert "another private message" not in caplog.text
 
@@ -544,8 +545,7 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
     assert any(x["event"] == "provider.completed" and x["ttftMs"] == 3 for x in payloads)
     assert any(x["event"] == "generation.commit" for x in payloads)
     assert any(
-        x["event"] == "generation.completed" and x["executionMode"] == "inline"
-        for x in payloads
+        x["event"] == "generation.completed" and x["executionMode"] == "inline" for x in payloads
     )
     for private in ("private user message", "private draft", "private committed dialogue"):
         assert private not in caplog.text
@@ -632,8 +632,7 @@ def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
     payloads = _payloads(caplog)
     assert any(x["event"] == "presentation.retry" for x in payloads)
     assert any(
-        x["event"] == "presentation.failed" and x["failureKind"] == "permanent"
-        for x in payloads
+        x["event"] == "presentation.failed" and x["failureKind"] == "permanent" for x in payloads
     )
     for private in (
         "private provider body",
