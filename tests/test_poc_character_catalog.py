@@ -7,7 +7,9 @@ quest 정의(콘텐츠)가 캐릭터 표시 문구와 챕터 **순서·number**�
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import RunStore
@@ -33,6 +35,35 @@ LEE_SEOYEON_CHAPTER_IDS = [
     "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
     "LEE_SEOYEON_SOME_DATE_YAJANG",
 ]
+HAN_SOMIN_CHARACTER_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
+HAN_SOMIN_CHAPTER_UIDS = (
+    "495aea8d-fd46-474b-a1b3-62d718020e03",
+    "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+    "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+)
+
+
+class _QuestOverlaySource:
+    def __init__(
+        self,
+        base: FileContentSource,
+        revision: str,
+        payload: dict[str, Any],
+    ) -> None:
+        self._base = base
+        self._revision = revision
+        self._payload = payload
+
+    def raw(self, kind: str, revision: str) -> tuple[dict[str, Any], str]:
+        if kind == "quest" and revision == self._revision:
+            return deepcopy(self._payload), "v3-quest-overlay"
+        return self._base.raw(kind, revision)
+
+    def pointer(self, kind: str, key: str) -> str:
+        return self._base.pointer(kind, key)
+
+    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        return self._base.list_pointers(kind)
 
 
 def _store() -> RunStore:
@@ -41,6 +72,23 @@ def _store() -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         content_source=FileContentSource(REPO / "data"),
+    )
+
+
+def _v3_store() -> RunStore:
+    base = FileContentSource(REPO / "data")
+    revision = base.pointer("quest", "han-somin")
+    payload, _ = base.raw("quest", revision)
+    payload = deepcopy(payload)
+    payload["schemaVersion"] = "character-quest-v3"
+    payload["characterUid"] = HAN_SOMIN_CHARACTER_UID
+    for binding, chapter_uid in zip(
+        payload["chapters"], HAN_SOMIN_CHAPTER_UIDS, strict=True
+    ):
+        binding["chapterUid"] = chapter_uid
+    return RunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_source=_QuestOverlaySource(base, revision, payload),
     )
 
 
@@ -118,6 +166,22 @@ def test_catalog_chapter_meta_matches_the_run_dto_strings() -> None:
     assert created["chapter"]["goalSummary"] == chapter["goal"]
     assert created["chapter"]["turnLimit"] == chapter["turnLimit"]
     assert created["chapter"]["entryStage"] == chapter["entryStage"]
+
+
+def test_catalog_serves_uids_for_v3_quest() -> None:
+    entry = _v3_store().character_catalog("han-somin")
+
+    assert entry["characterUid"] == HAN_SOMIN_CHARACTER_UID
+    assert tuple(chapter["chapterUid"] for chapter in entry["chapters"]) == (
+        HAN_SOMIN_CHAPTER_UIDS
+    )
+
+
+def test_catalog_omits_uids_for_v2_quest() -> None:
+    entry = _store().character_catalog("han-somin")
+
+    assert "characterUid" not in entry
+    assert all("chapterUid" not in chapter for chapter in entry["chapters"])
 
 
 # --- 라우트 계약 (§10.1, §10.3) ---------------------------------------------

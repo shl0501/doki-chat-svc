@@ -58,20 +58,24 @@ class CatalogService:
                 self._handle._content_source, quest, binding.chapter_id
             )
             definition = resolved.definition
-            chapters.append(
-                {
-                    "chapterId": binding.chapter_id,
-                    "number": number,
-                    "title": definition.display.title,
-                    "goal": definition.display.goal_summary,
-                    "turnLimit": definition.turn_limit,
-                    "entryStage": definition.entry_stage.value,
-                    "kernelReady": definition.display.kernel_ready,
-                }
-            )
-        return {
+            chapter_entry = {
+                "chapterId": binding.chapter_id,
+                "number": number,
+                "title": definition.display.title,
+                "goal": definition.display.goal_summary,
+                "turnLimit": definition.turn_limit,
+                "entryStage": definition.entry_stage.value,
+                "kernelReady": definition.display.kernel_ready,
+            }
+            if binding.chapter_uid is not None:
+                chapter_entry["chapterUid"] = binding.chapter_uid
+            chapters.append(chapter_entry)
+        entry = {
             "characterId": quest.character_id,
             "name": quest.display_name,
             "tagline": quest.tagline,
             "chapters": chapters,
         }
+        if quest.character_uid is not None:
+            entry["characterUid"] = quest.character_uid
+        return entry
