@@ -1,3 +1,4 @@
+# PR에서는 검증만, main에서는 같은 검증을 통과한 커밋만 이미지로 발행한다.
 name: backend
 
 on:
@@ -53,3 +54,73 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - run: scripts/gate_postgres.sh
+
+  publish:
+    # PR은 검증으로 끝난다. main에서도 두 gate가 모두 성공한 경우에만 AWS와 배포 레포를 건드린다.
+    if: >-
+      github.event_name == 'push' &&
+      needs.backend-fast.result == 'success' &&
+      needs.backend-postgres.result == 'success'
+    needs: [backend-fast, backend-postgres]
+    permissions:
+      contents: read
+      id-token: write # OIDC — 장기 AWS 액세스 키를 두지 않는다
+    # ECS 태스크가 ARM64(Graviton)다. x86 러너를 선택하면 QEMU 교차 빌드 설정도 필요하다.
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    env:
+      SERVICE: chat-svc
+      ECR_PATH: influencer/chat-svc
+      AWS_REGION: ap-northeast-2
+      AWS_ACCOUNT_ID: "000000000001"
+      DEPLOYMENT_REPO: deployments
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: AWS 자격증명 (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::000000000001:role/gha-publish-chat-svc
+          aws-region: ap-northeast-2
+
+      - name: 이미지 주소 조립
+        run: echo "ECR_REPOSITORY=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_PATH" >> "$GITHUB_ENV"
+
+      - name: ECR 로그인
+        run: |
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPOSITORY%%/*}"
+
+      - name: 빌드 + push
+        id: image
+        run: |
+          set -euo pipefail
+          lookup() {
+            aws ecr describe-images --repository-name "$ECR_PATH" --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null
+          }
+
+          # ECR 태그가 IMMUTABLE이므로 재실행은 같은 커밋의 기존 이미지를 재사용한다.
+          if digest=$(lookup); then
+            echo "이미 push된 커밋이다. 빌드를 건너뛴다: $digest"
+          else
+            docker build --platform linux/arm64 --build-arg VCS_REF="$GITHUB_SHA" --build-arg IMAGE_VERSION="$GITHUB_SHA" --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -f docker/chat-svc.Dockerfile -t "$ECR_REPOSITORY:$GITHUB_SHA" .
+            docker push "$ECR_REPOSITORY:$GITHUB_SHA"
+            digest=$(lookup)
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: 배포 레포 토큰
+        id: token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: deployments
+
+      - name: 배포 후보 알림
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          gh api "repos/$OWNER/$DEPLOYMENT_REPO/dispatches" -f event_type=artifact-published -f "client_payload[service]=$SERVICE" -f "client_payload[revision]=$GITHUB_SHA" -f "client_payload[digest]=$DIGEST" -f "client_payload[repository]=$ECR_REPOSITORY" -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
