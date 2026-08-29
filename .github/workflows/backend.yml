@@ -88,29 +88,21 @@ jobs:
 
       - name: ECR 로그인
         run: |
-          aws ecr get-login-password --region "$AWS_REGION" \
-            | docker login --username AWS --password-stdin "${ECR_REPOSITORY%%/*}"
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPOSITORY%%/*}"
 
       - name: 빌드 + push
         id: image
         run: |
           set -euo pipefail
           lookup() {
-            aws ecr describe-images --repository-name "$ECR_PATH" \
-              --image-ids imageTag="$GITHUB_SHA" \
-              --query 'imageDetails[0].imageDigest' --output text 2>/dev/null
+            aws ecr describe-images --repository-name "$ECR_PATH" --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null
           }
 
           # ECR 태그가 IMMUTABLE이므로 재실행은 같은 커밋의 기존 이미지를 재사용한다.
           if digest=$(lookup); then
             echo "이미 push된 커밋이다. 빌드를 건너뛴다: $digest"
           else
-            docker build --platform linux/arm64 \
-              --build-arg VCS_REF="$GITHUB_SHA" \
-              --build-arg IMAGE_VERSION="$GITHUB_SHA" \
-              --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-              -f docker/chat-svc.Dockerfile \
-              -t "$ECR_REPOSITORY:$GITHUB_SHA" .
+            docker build --platform linux/arm64 --build-arg VCS_REF="$GITHUB_SHA" --build-arg IMAGE_VERSION="$GITHUB_SHA" --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -f docker/chat-svc.Dockerfile -t "$ECR_REPOSITORY:$GITHUB_SHA" .
             docker push "$ECR_REPOSITORY:$GITHUB_SHA"
             digest=$(lookup)
           fi
@@ -131,10 +123,4 @@ jobs:
           DIGEST: ${{ steps.image.outputs.digest }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          gh api "repos/$OWNER/$DEPLOYMENT_REPO/dispatches" \
-            -f event_type=artifact-published \
-            -f "client_payload[service]=$SERVICE" \
-            -f "client_payload[revision]=$GITHUB_SHA" \
-            -f "client_payload[digest]=$DIGEST" \
-            -f "client_payload[repository]=$ECR_REPOSITORY" \
-            -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$OWNER/$DEPLOYMENT_REPO/dispatches" -f event_type=artifact-published -f "client_payload[service]=$SERVICE" -f "client_payload[revision]=$GITHUB_SHA" -f "client_payload[digest]=$DIGEST" -f "client_payload[repository]=$ECR_REPOSITORY" -f "client_payload[run_url]=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
