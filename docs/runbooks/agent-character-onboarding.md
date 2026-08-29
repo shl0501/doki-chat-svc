@@ -20,6 +20,7 @@ Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자
 | api-server (`backend2.character`) | 숫자 캐릭터 ID | 환경마다 값이 달라지는 로컬 기본키다. 프로필, voice, 미디어, 팔로우, 대화 이력이 이 ID에 붙는다. |
 | 두 서비스가 공유 | `chat_character_id` (= chat-svc handle) | 환경을 넘어 안정적으로 유지되는 유일한 교차 서비스 키다. |
 | chat-svc | quest·persona·chapter revision | 위 handle을 키로 페르소나와 챕터를 저장하고 서빙한다. |
+| chat-svc(정본) → api-server `character_chapter`(사본) | 챕터 ID와 순서, 표시 문구·턴 수 | 발행 카탈로그가 정본이고, api-server는 활성화·재동기화 시점에 그 값을 복사해 앱에 서빙한다. |
 
 숫자 ID는 chat-svc의 콘텐츠 JSON에도, 콘텐츠 데이터베이스 행에도 절대 들어가지 않는다. api-server가
 chat-svc에 위임할 때 전달하는 값은 `chat_character_id` 하나이며, chat-svc는 숫자 ID를 요구하지도,
@@ -57,13 +58,21 @@ chat-svc에 위임할 때 전달하는 값은 `chat_character_id` 하나이며, 
 4. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 handle이 chat-svc 카탈로그에 실재하게 된다.
 5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-server 안에서만 일어난다.
 6. `PATCH /api/v1/admin/characters/{id}`로 `chatCharacterId`를 설정하고 `isActive=true`를 함께 보낸다.
-   활성화는 chat-svc 카탈로그 조회가 200을 반환할 때만 성공한다.
+   활성화는 chat-svc 카탈로그 조회가 200을 반환할 때만 성공하며, api-server는 그 응답의 챕터를
+   `character_chapter`에 함께 저장한다. 앱은 `GET /api/v1/characters/{characterId}/chapters`로 읽는다.
 7. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
    투입이 끝난 것으로 본다.
 
-활성화 요청이 실패하는 경우는 두 가지다. 슬러그가 없거나 chat-svc에 발행되지 않았으면 422를 반환하고,
-카탈로그 검증 자체가 불가능하면 503을 반환한다. 두 경우 모두 예외가 커밋 이전에 발생하므로 변경이 저장되지
-않으며, 행은 기존 상태 그대로 남는다. 따라서 사용자에게 절반만 완성된 캐릭터가 노출되지 않는다.
+콘텐츠를 재발행한 뒤에는 `POST /api/v1/admin/characters/{characterId}/chapters/sync`를 한 번 호출해
+api-server의 챕터 사본을 현재 발행본에 맞춘다. 이 호출은 `number` 기준 upsert라서 여러 번 보내도 행이
+늘지 않으며, 응답의 `created`·`updated`·`deleted`로 무엇이 바뀌었는지 확인한다. 온보딩 7단계 자체는
+늘지 않는다.
+
+활성화 요청이 실패하는 경우는 네 가지다. 슬러그가 없거나 chat-svc에 발행되지 않았으면 422를 반환하고,
+카탈로그에 챕터가 0건이거나 챕터의 `entryStage`가 `number` 기대값(1=STRANGER, 2=ACQUAINTANCE,
+3=FLIRTING)과 어긋나도 422를 반환하며, 카탈로그 검증 자체가 불가능하면 503을 반환한다. 모든 경우에
+예외가 커밋 이전에 발생하므로 변경이 저장되지 않으며, 행은 기존 상태 그대로 남는다. 따라서 사용자에게
+절반만 완성된 캐릭터가 노출되지 않는다.
 
 이미 활성화된 행에서 `chatCharacterId`를 지우거나 다른 값으로 바꾸는 요청도 같은 검증을 거친다. 최종 상태가
 활성인데 슬러그가 비어 있으면 422로 거부되므로, 활성 상태와 슬러그 부재가 동시에 성립하는 조합은 만들어지지
