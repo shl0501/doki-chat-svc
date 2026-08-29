@@ -31,6 +31,11 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
+from relationship_quest_chat.domain.prompting.models import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+)
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -40,9 +45,9 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
-DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
-ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
-FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
+# 역할별 모델 pin은 `adapters.llm.role_clients`가 소유한다. provider client를 만드는 쪽과
+# 컴파일된 프롬프트에 pin을 찍는 쪽이 같은 상수를 봐야 기록과 실제 호출이 갈리지 않는다.
+# 여기서는 기존 import 경로를 유지하기 위해 다시 export 한다.
 
 # writer-spoken-register-username design spec (2026-08-11): POC always compiles the r5
 # dialogue/final writer in its v2 register (spoken-register norm — see
@@ -131,7 +136,10 @@ class PipelineFactory:
         compiler = SplitPromptCompiler(
             writer_register=prompt_bundle.writer_register,
             assessor_vocabulary=prompt_bundle.assessor_vocabulary,
-            assessor_model_config_version=(prompt_bundle.assessment.model_config_revision),
+            # 모델 선택은 코드가 소유한다(§9.6). 번들의 `modelConfigRevision`은 읽지 않으며,
+            # 컴파일된 프롬프트에 찍히는 pin도 provider client를 만든 것과 같은 코드 상수여야
+            # 한다 — 둘이 갈리면 기록은 A 모델, 호출은 B 모델이 된다.
+            assessor_model_config_version=ASSESSOR_MODEL_CONFIG_VERSION,
             bundle=prompt_bundle,
             frame=prompt_frame,
             chapter_definition=chapter_definition,

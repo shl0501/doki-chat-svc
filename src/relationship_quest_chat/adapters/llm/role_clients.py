@@ -13,6 +13,12 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
+from relationship_quest_chat.domain.prompting.models import (
+    ASSESSOR_MODEL_CONFIG_VERSION,
+    DIALOGUE_MODEL_CONFIG_VERSION,
+    FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    USER_FINAL_MODEL_CONFIG_VERSION,
+)
 from relationship_quest_chat.ports.author import (
     AsyncTextStreamingAuthorClient,
     AuthorClient,
@@ -26,9 +32,8 @@ from relationship_quest_chat.ports.content_registry import ContentDefinitionSour
 # adapters/llm/role_clients.py → repo root (one level deeper than application/pipeline.py).
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
-DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-minimal-v1"
-ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
-FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
+# 역할별 모델 pin 은 `domain.prompting.models` 가 소유한다(§9.6). 여기서는 기존 import
+# 경로를 유지하기 위해 다시 export 한다.
 
 
 class EnvRoleClientFactory:
@@ -46,36 +51,41 @@ class EnvRoleClientFactory:
         self._require_async_dialogue = require_async_dialogue
 
     def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
-        """세 역할 클라이언트를 콘텐츠 registry의 모델 설정으로 만든다.
+        """세 역할 클라이언트를 코드가 고른 모델 설정으로 만든다.
 
         §9.6: revision 문자열은 코드 상수로 남고(quest는 모델을 소유하지 않는다) 본문만
-        콘텐츠에서 온다. 키도 더 이상 `GEMINI_API_KEY` 하나가 아니다 — 각 설정의
-        `apiKeyEnv`가 지목하는 변수를 읽으므로, 콘텐츠만으로 vendor를 갈아끼워도
-        잘못된 키로 호출되지 않는다.
+        콘텐츠에서 온다. 어느 모델로 호출할지는 운영 결정이지 캐릭터 콘텐츠가 아니다 —
+        박세라와 이서연이 다른 모델을 쓸 이유가 없고, 모델을 하나 바꾸려고 캐릭터 번들
+        전부를 재발급해야 한다면 그 자체가 소유가 잘못됐다는 신호다.
+
+        번들에도 `modelConfigRevision`이 있지만 읽지 않는다. 그 필드는 2026-08-12
+        assessor vendor A/B 때 번들별로 다른 vendor를 물리려고 들어왔고, 실험이 끝난
+        뒤에도 남아 사실상 코드 상수를 덮고 있었다. A/B가 다시 필요하면 콘텐츠가 아니라
+        프로세스 환경으로 라우팅한다(§9.6의 원래 방향).
+
+        설정 **본문**은 여전히 콘텐츠 registry에서 온다. 코드는 어느 revision을 쓸지만
+        고르고, baseUrl·apiKeyEnv·토큰 상한 같은 값은 그 revision의 내용이 정한다.
+        키도 `GEMINI_API_KEY` 하나가 아니다 — 각 설정의 `apiKeyEnv`가 지목하는 변수를
+        읽으므로 콘텐츠만으로 vendor를 갈아끼워도 잘못된 키로 호출되지 않는다.
 
         `.env` 적재는 여기서(호출 시점에) 한다. import는 환경을 건드리지 않는다.
         """
 
         load_dotenv(_REPO_ROOT / ".env")
-        revisions = (
-            (
-                bundle.dialogue.model_config_revision,
-                bundle.assessment.model_config_revision,
-                bundle.final_dialogue.model_config_revision,
-            )
-            if bundle is not None
-            else (
-                DIALOGUE_MODEL_CONFIG_VERSION,
-                ASSESSOR_MODEL_CONFIG_VERSION,
-                FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
-            )
+        dialogue = _role_client(
+            self._source, DIALOGUE_MODEL_CONFIG_VERSION, langfuse_tracing=self._langfuse_tracing
         )
-        dialogue = _role_client(self._source, revisions[0], langfuse_tracing=self._langfuse_tracing)
-        assessor = _role_client(self._source, revisions[1], langfuse_tracing=self._langfuse_tracing)
-        final = _role_client(self._source, revisions[2], langfuse_tracing=self._langfuse_tracing)
+        assessor = _role_client(
+            self._source, ASSESSOR_MODEL_CONFIG_VERSION, langfuse_tracing=self._langfuse_tracing
+        )
+        final = _role_client(
+            self._source,
+            FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+            langfuse_tracing=self._langfuse_tracing,
+        )
         user_final = _role_client(
             self._source,
-            DIALOGUE_MODEL_CONFIG_VERSION,
+            USER_FINAL_MODEL_CONFIG_VERSION,
             langfuse_tracing=self._langfuse_tracing,
         )
         if (
@@ -103,7 +113,7 @@ class EnvRoleClientFactory:
             assessor=assessor,
             final=final,
             user_final=user_final,
-            user_final_model_config_version=DIALOGUE_MODEL_CONFIG_VERSION,
+            user_final_model_config_version=USER_FINAL_MODEL_CONFIG_VERSION,
         )
 
 

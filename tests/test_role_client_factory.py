@@ -122,7 +122,14 @@ def test_clients_for_names_the_missing_variable(monkeypatch) -> None:
         EnvRoleClientFactory(_file_source()).clients_for(None)
 
 
-def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
+def test_clients_for_ignores_bundle_model_revisions(monkeypatch) -> None:
+    """모델 선택은 코드가 소유한다(§9.6).
+
+    번들에 남아 있는 `modelConfigRevision` 은 2026-08-12 assessor vendor A/B 의 잔재다.
+    그 값을 읽으면 모델 하나를 바꾸는 데 캐릭터 번들 전부를 재발급해야 하므로, 번들이
+    무엇을 들고 있든 코드 상수로 client 를 만든다.
+    """
+
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     seen: list[str] = []
@@ -167,22 +174,23 @@ def test_clients_for_uses_bundle_model_revisions(monkeypatch) -> None:
 
     assert isinstance(clients, RoleClients)
     assert seen == [
-        "dialogue-gemini-3-6-flash-low-v1",
-        "assessor-gemini-3-6-flash-medium-v1",
-        "final-dialogue-gemini-3-6-flash-low-v1",
+        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
+        role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION,
+        role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
         role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
     ]
+    # 번들은 일부러 다른 값을 들고 있다 — 무시된다는 사실 자체가 이 테스트의 요점이다.
+    assert bundle.assessment.model_config_revision == "assessor-gemini-3-6-flash-medium-v1"
 
 
 def test_clients_for_keeps_user_final_on_compatibility_model(monkeypatch) -> None:
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     native_version = "dialogue-gemini-3-6-flash-native-minimal-v1"
+    # DIALOGUE 역할이 native streaming 모델에 고정된 상황을 만든다. 모델 선택은 코드가
+    # 소유하므로 pin 자체를 바꿔야 한다 — 번들에 값을 넣어도 더 이상 읽지 않는다.
+    monkeypatch.setattr(role_clients_mod, "DIALOGUE_MODEL_CONFIG_VERSION", native_version)
     bundle = _bundle(dialogue_schema="character-dialogue-text-v1")
-    bundle = replace(
-        bundle,
-        dialogue=replace(bundle.dialogue, model_config_revision=native_version),
-    )
     seen: list[str] = []
     built: dict[str, object] = {}
 
@@ -200,13 +208,14 @@ def test_clients_for_keeps_user_final_on_compatibility_model(monkeypatch) -> Non
 
     assert seen == [
         native_version,
-        bundle.assessment.model_config_revision,
-        bundle.final_dialogue.model_config_revision,
-        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION,
+        role_clients_mod.ASSESSOR_MODEL_CONFIG_VERSION,
+        role_clients_mod.FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+        # 대필은 DIALOGUE 를 따라가지 않는다 — 그것이 이 테스트의 요점이다.
+        role_clients_mod.USER_FINAL_MODEL_CONFIG_VERSION,
     ]
-    assert clients.user_final is built[role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION]
+    assert clients.user_final is built[role_clients_mod.USER_FINAL_MODEL_CONFIG_VERSION]
     assert clients.user_final_model_config_version == (
-        role_clients_mod.DIALOGUE_MODEL_CONFIG_VERSION
+        role_clients_mod.USER_FINAL_MODEL_CONFIG_VERSION
     )
 
 
