@@ -18,6 +18,12 @@ from relationship_quest_chat.domain.quest.models import (
 
 DIGEST = "0" * 64
 REVISION = "fixture-quest-v1"
+V3_CHAR_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
+V3_CHAPTER_UIDS = (
+    "495aea8d-fd46-474b-a1b3-62d718020e03",
+    "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+    "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+)
 
 
 def _payload(**overrides: Any) -> dict[str, Any]:
@@ -34,6 +40,22 @@ def _payload(**overrides: Any) -> dict[str, Any]:
         ],
     }
     payload.update(overrides)
+    return payload
+
+
+def _v2_payload() -> dict[str, Any]:
+    payload = _payload(schemaVersion="character-quest-v2")
+    for index, binding in enumerate(payload["chapters"], start=1):
+        binding["chapterRevision"] = f"fixture-chapter-v{index}"
+    return payload
+
+
+def _v3_payload() -> dict[str, Any]:
+    payload = _v2_payload()
+    payload["schemaVersion"] = "character-quest-v3"
+    payload["characterUid"] = V3_CHAR_UID
+    for binding, uid in zip(payload["chapters"], V3_CHAPTER_UIDS, strict=True):
+        binding["chapterUid"] = uid
     return payload
 
 
@@ -135,4 +157,50 @@ def test_rejects_a_non_integer_display_order() -> None:
     payload = _payload(display={"name": "픽스처", "tagline": "테스트 전용", "order": "2"})
 
     with pytest.raises(QuestSpecError, match="display.order must be null or an integer"):
+        parse_quest(REVISION, payload, DIGEST)
+
+
+def test_v3_quest_parses_uids() -> None:
+    quest = parse_quest(REVISION, _v3_payload(), DIGEST)
+
+    assert quest.character_uid == V3_CHAR_UID
+    assert tuple(binding.chapter_uid for binding in quest.chapters) == V3_CHAPTER_UIDS
+
+
+def test_v2_quest_uid_accessors_are_none() -> None:
+    quest = parse_quest(REVISION, _v2_payload(), DIGEST)
+
+    assert quest.character_uid is None
+    assert all(binding.chapter_uid is None for binding in quest.chapters)
+
+
+def test_v3_requires_character_uid() -> None:
+    payload = _v3_payload()
+    del payload["characterUid"]
+
+    with pytest.raises(QuestSpecError):
+        parse_quest(REVISION, payload, DIGEST)
+
+
+def test_v3_rejects_malformed_uuid() -> None:
+    payload = _v3_payload()
+    payload["characterUid"] = "B505A441-2F48-4616-9C87-D6A16589D7B5"
+
+    with pytest.raises(QuestSpecError):
+        parse_quest(REVISION, payload, DIGEST)
+
+
+def test_v3_rejects_duplicate_chapter_uid() -> None:
+    payload = _v3_payload()
+    payload["chapters"][1]["chapterUid"] = payload["chapters"][0]["chapterUid"]
+
+    with pytest.raises(QuestSpecError):
+        parse_quest(REVISION, payload, DIGEST)
+
+
+def test_v2_rejects_uid_fields() -> None:
+    payload = _v2_payload()
+    payload["characterUid"] = V3_CHAR_UID
+
+    with pytest.raises(QuestSpecError):
         parse_quest(REVISION, payload, DIGEST)
