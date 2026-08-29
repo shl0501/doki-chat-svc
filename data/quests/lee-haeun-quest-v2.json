@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "character-quest-v2",
+  "questRevision": "lee-haeun-quest-v2",
+  "characterId": "lee-haeun",
+  "display": {
+    "name": "이하은",
+    "tagline": "기억을 오래 간직하는 독립서점 직원",
+    "order": 2
+  },
+  "personaRevision": "lee-haeun-r2",
+  "chapters": [
+    {
+      "chapterId": "LEE_HAEUN_REUNION_CAFE",
+      "chapterRevision": "lee-haeun-reunion-cafe-v2",
+      "profileRevision": "lee-haeun-reunion-cafe-r1"
+    },
+    {
+      "chapterId": "LEE_HAEUN_DATE_BOOKSTORE",
+      "chapterRevision": "lee-haeun-date-bookstore-v2",
+      "profileRevision": "lee-haeun-date-bookstore-r1"
+    },
+    {
+      "chapterId": "LEE_HAEUN_DATE_HOME",
+      "chapterRevision": "lee-haeun-date-home-v2",
+      "profileRevision": "lee-haeun-date-home-r1"
+    }
+  ]
+}

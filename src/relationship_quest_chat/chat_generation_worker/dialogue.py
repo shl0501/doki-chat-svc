@@ -16,15 +16,19 @@ from relationship_quest_chat.application.chapter_generation import DialogueCompl
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
-from relationship_quest_chat.application.run_support import history_from_turns
+from relationship_quest_chat.application.run_support import history_with_opening
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
-from relationship_quest_chat.domain.turn_output import GenerationJob, TextSegment, segment_dialogue
+from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, OpeningPromptInput
+from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
+    TextSegment,
+    character_text_segments,
+)
 from relationship_quest_chat.ports.author import ProviderTextTelemetry
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository, PersistedRun
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
@@ -43,20 +47,16 @@ def _spoken(text: str) -> str:
     return " ".join(text.split())
 
 
-def _segments_from_dialogue(dialogue: str) -> tuple[TextSegment, ...]:
-    parts = segment_dialogue(dialogue)
-    if not parts:
-        text = dialogue.strip()
-        return (TextSegment("character-0", text),) if text else ()
-    return tuple(TextSegment(f"character-{index}", part) for index, part in enumerate(parts))
-
-
 @dataclass(frozen=True, slots=True)
 class GeneratedTurnText:
-    """Validated spoken text plus the snapshot `commit_dialogue` must receive.
+    """Validated spoken text plus the snapshot the repository must receive.
 
     `persist_before` and `snapshot` are identical here; both names make the repository
-    diff boundary explicit to `project_generation_text`.
+    diff boundary explicit to the normal-turn and opening projection methods.
+
+    `draft_reconciliation_required` is true when validation repaired or otherwise
+    replaced text that may already have been published as a draft. Callers must then
+    reset the draft before exposing the authoritative committed text.
     """
 
     segments: tuple[TextSegment, ...]
@@ -65,6 +65,7 @@ class GeneratedTurnText:
     persist_before: ChapterSnapshot
     state_version: int
     provider_telemetry: ProviderTextTelemetry | None = None
+    draft_reconciliation_required: bool = False
 
 
 class _AsyncCallRunner(Protocol):
@@ -96,7 +97,7 @@ class PipelineTextGenerator:
                 chapter_id=snapshot.contract.chapter_id,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
-                history=history_from_turns(snapshot.dialogue_turns),
+                history=history_with_opening(snapshot),
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
                 user_display_name=self._pipeline_factory.user_display_name,
@@ -110,12 +111,41 @@ class PipelineTextGenerator:
             raise ValueError("dialogue pipeline ended without a completed result")
         dialogue = completed.dialogue.strip()
         yield GeneratedTurnText(
-            segments=_segments_from_dialogue(dialogue),
+            segments=character_text_segments(dialogue),
             dialogue=dialogue,
             snapshot=snapshot,
             persist_before=snapshot,
             state_version=persisted.state_version,
             provider_telemetry=_provider_telemetry(completed.completion),
+        )
+
+    async def stream_opening(
+        self, job: GenerationJob
+    ) -> AsyncIterator[str | GeneratedTurnText]:
+        """Stream a validated turn-zero opening without fabricating a user message."""
+
+        persisted, archives, pipeline, persona = await self._prepare_async(job)
+        snapshot = persisted.snapshot
+        completed = None
+        async for event in pipeline.stream_opening(
+            persona=persona,
+            prompt_input=self._opening_prompt_input(persisted, archives),
+        ):
+            if isinstance(event, DialogueDraft):
+                yield event.text
+            elif isinstance(event, DialogueCompleted):
+                completed = event.generated
+        if completed is None:
+            raise ValueError("opening pipeline ended without a completed result")
+        dialogue = completed.dialogue.strip()
+        yield GeneratedTurnText(
+            segments=character_text_segments(dialogue),
+            dialogue=dialogue,
+            snapshot=snapshot,
+            persist_before=snapshot,
+            state_version=persisted.state_version,
+            provider_telemetry=_provider_telemetry(completed.completion),
+            draft_reconciliation_required=bool(getattr(completed, "repaired", False)),
         )
 
     async def _prepare_async(self, job: GenerationJob):
@@ -156,7 +186,7 @@ class PipelineTextGenerator:
                 chapter_id=snapshot.contract.chapter_id,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
-                history=history_from_turns(snapshot.dialogue_turns),
+                history=history_with_opening(snapshot),
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
                 user_display_name=self._pipeline_factory.user_display_name,
@@ -167,7 +197,7 @@ class PipelineTextGenerator:
         provider_telemetry = _provider_telemetry(getattr(generated, "completion", None))
         validated = generated.dialogue.strip()
         if not segments:
-            for segment in _segments_from_dialogue(validated):
+            for segment in character_text_segments(validated):
                 segments.append(segment)
                 if on_sentence is not None:
                     on_sentence(segment)
@@ -177,7 +207,7 @@ class PipelineTextGenerator:
         else:
             # Inner writer repair discarded the streamed prefix. TTS may already have
             # started on those accepts; the worker reconciles against this return value.
-            spoken_segments = _segments_from_dialogue(validated)
+            spoken_segments = character_text_segments(validated)
         return GeneratedTurnText(
             segments=spoken_segments,
             dialogue=validated,
@@ -185,6 +215,52 @@ class PipelineTextGenerator:
             persist_before=snapshot,
             state_version=persisted.state_version,
             provider_telemetry=provider_telemetry,
+        )
+
+    def generate_opening(
+        self,
+        job: GenerationJob,
+        *,
+        on_sentence: Callable[[TextSegment], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> GeneratedTurnText:
+        """Generate a validated turn-zero opening from chapter context only."""
+
+        persisted, archives, pipeline, persona = self._prepare(job)
+        snapshot = persisted.snapshot
+        generated = pipeline.generate_opening(
+            persona=persona,
+            prompt_input=self._opening_prompt_input(persisted, archives),
+            on_sentence=(
+                None
+                if on_sentence is None
+                else lambda sentence: on_sentence(TextSegment("character-0", sentence.strip()))
+            ),
+            on_text_delta=on_text_delta,
+        )
+        dialogue = generated.dialogue.strip()
+        return GeneratedTurnText(
+            segments=character_text_segments(dialogue),
+            dialogue=dialogue,
+            snapshot=snapshot,
+            persist_before=snapshot,
+            state_version=persisted.state_version,
+            provider_telemetry=_provider_telemetry(getattr(generated, "completion", None)),
+            draft_reconciliation_required=bool(getattr(generated, "repaired", False)),
+        )
+
+    def _opening_prompt_input(
+        self,
+        persisted: PersistedRun,
+        archives: tuple[ChapterDialogueArchive, ...],
+    ) -> OpeningPromptInput:
+        snapshot = persisted.snapshot
+        return OpeningPromptInput(
+            chapter_id=snapshot.contract.chapter_id,
+            scene_key=snapshot.contract.scene_key,
+            meeting_context=_meeting_context(persisted.meeting_context),
+            prior_chapter_transcripts=archives,
+            user_display_name=self._pipeline_factory.user_display_name,
         )
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):

@@ -115,6 +115,7 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
         max_attempts=settings.worker_max_attempts,
         backoff_base_seconds=settings.worker_backoff_base_seconds,
         poll_seconds=poll_seconds,
+        generated_session_opening_enabled=settings.generated_session_opening_enabled,
     )
     if args.once:
         await worker._drain_claimed()

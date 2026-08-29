@@ -28,9 +28,7 @@ CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION: str = "character-dialogue-text-v1"
 TURN_ASSESSMENT_SCHEMA_VERSION = "turn-assessment-v1"
 FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION = "final-chapter-dialogue-v1"
 
-_ASSESSMENT_PROPERTIES = CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"][
-    "properties"
-]
+_ASSESSMENT_PROPERTIES = CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"]["properties"]
 
 CHARACTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -129,8 +127,8 @@ def turn_assessment_json_schema_for(
 TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = turn_assessment_json_schema_for(
     RelationshipRuleSet.v2()
 )
-FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = (
-    turn_assessment_json_schema_for(RelationshipRuleSet.v2(), include_candidate_id=True)
+FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = turn_assessment_json_schema_for(
+    RelationshipRuleSet.v2(), include_candidate_id=True
 )
 
 FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
@@ -164,15 +162,19 @@ _ASSESSMENT_FIELDS = frozenset(
 )
 _TOPIC_EVENT_FIELDS = frozenset({"activity", "kind", "actor", "evidence"})
 _TOPIC_EVENT_FIELDS_WITH_CANDIDATE = _TOPIC_EVENT_FIELDS | {"candidateId"}
-_FINAL_DIALOGUE_FIELDS = frozenset(
-    {"schemaVersion", "requiredCharacterAct", "dialogue"}
-)
+_FINAL_DIALOGUE_FIELDS = frozenset({"schemaVersion", "requiredCharacterAct", "dialogue"})
 _SENTENCE = re.compile(r"[^.!?…]+[.!?…]?")
+# `~` is deliberately NOT a boundary: the spoken-register norm asks for trailing,
+# non-final utterances, where `~` marks a lengthened word ending rather than a
+# sentence end. Counting it as a boundary punished exactly the style the norm asks for.
+_OPENING_SENTENCE_BOUNDARY = re.compile(r"[.!?…\n]+")
+# Runaway guard only. The spoken-register norm owns opening length ("turn-constructional
+# unit or two, then yield the floor"); this ceiling exists solely to catch a model that
+# ignores the norm entirely and monologues. Observed healthy openings run 1-3 sentences.
+OPENING_SENTENCE_CEILING = 5
 _FUTURE = re.compile(r"(?:다음|나중|언제\s*한번|주말|이번\s*주|다음\s*주)")
 _TOGETHER = re.compile(r"(?:같이|함께|저랑|우리\s*둘)")
-_DATE_ACTIVITY = re.compile(
-    r"(?:뮤지컬|공연|연극|영화|전시|콘서트|식사|밥|커피|데이트)"
-)
+_DATE_ACTIVITY = re.compile(r"(?:뮤지컬|공연|연극|영화|전시|콘서트|식사|밥|커피|데이트)")
 _INVITATION = re.compile(
     r"(?:보러\s*가|가실래|갈래|볼래|보실래|볼까요|봐요|봅시다|"
     r"먹으러\s*가|먹어요|마셔요|만나요|만날까요|어때요|하실래|할까요|가요|갑시다)"
@@ -191,9 +193,7 @@ _DECLINE = re.compile(
     r"(?:어려울\s*것\s*같|곤란|죄송하지만|함께.{0,20}(?:못|않)|"
     r"가고\s*싶지|보고\s*싶지|거절할게|그만할게|사양하|사양할)"
 )
-_STRONG_DECLINE = re.compile(
-    r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)"
-)
+_STRONG_DECLINE = re.compile(r"(?:가고\s*싶지|보고\s*싶지|거절할게|그만할게)")
 _PLAIN_TEXT_JSON_ENVELOPE = re.compile(
     r'^\s*[\[{]|"(?:schemaVersion|dialogue|requiredCharacterAct)"\s*:'
 )
@@ -201,9 +201,7 @@ _PLAIN_TEXT_ASIDE_LABEL = re.compile(
     r"^(?:설명|여담|나레이션|참고|출력|JSON|대사|Aside|Note)\s*[:：]",
     re.IGNORECASE,
 )
-_PLAIN_TEXT_SPEAKER_LABEL = re.compile(
-    r"^(?:[가-힣A-Za-z][가-힣A-Za-z0-9 _-]{0,20})\s*[:：]\s*\S"
-)
+_PLAIN_TEXT_SPEAKER_LABEL = re.compile(r"^(?:[가-힣A-Za-z][가-힣A-Za-z0-9 _-]{0,20})\s*[:：]\s*\S")
 _PLAIN_TEXT_WRAPPED_QUOTES = re.compile(r'^["\'“‘].+["\'”’]$', re.DOTALL)
 _PLAIN_TEXT_STAGE_DIRECTION = re.compile(r"\*|^\s*[\[(]|[\])]+\s*$")
 
@@ -296,6 +294,68 @@ class CharacterDialogueValidator:
         return validated
 
 
+class OpeningDialogueValidator:
+    """Normal dialogue rules plus a runaway-length ceiling for session openings.
+
+    Opening brevity is a prompt-side norm, not a hard gate: the writer frame asks for
+    a turn-constructional unit or two before yielding the floor. This validator only
+    rejects a monologue that ignores that norm outright, because the length check can
+    only run after the whole opening has already streamed to the client as a draft.
+    Sentence counting is independent of TTS fragment merge in `segment_dialogue`.
+    """
+
+    def __init__(self, inner: CharacterDialogueValidator | None = None) -> None:
+        self._inner = inner or CharacterDialogueValidator()
+
+    def validate(
+        self,
+        payload: object,
+        *,
+        required_speech_level: SpeechLevel | None = None,
+        forbid_final_proposal: bool = True,
+        future_signal_required: bool = False,
+    ) -> str:
+        dialogue = self._inner.validate(
+            payload,
+            required_speech_level=required_speech_level,
+            forbid_final_proposal=forbid_final_proposal,
+            future_signal_required=future_signal_required,
+        )
+        _assert_opening_sentence_count(dialogue)
+        return dialogue
+
+    def validate_text(
+        self,
+        dialogue: str,
+        *,
+        required_speech_level: SpeechLevel | None = None,
+        forbid_final_proposal: bool = True,
+        future_signal_required: bool = False,
+    ) -> str:
+        validated = self._inner.validate_text(
+            dialogue,
+            required_speech_level=required_speech_level,
+            forbid_final_proposal=forbid_final_proposal,
+            future_signal_required=future_signal_required,
+        )
+        _assert_opening_sentence_count(validated)
+        return validated
+
+
+def count_opening_sentences(text: str) -> int:
+    return sum(1 for part in _OPENING_SENTENCE_BOUNDARY.split(text) if part.strip())
+
+
+def _assert_opening_sentence_count(dialogue: str) -> None:
+    count = count_opening_sentences(dialogue)
+    if count < 1 or count > OPENING_SENTENCE_CEILING:
+        _fail(
+            "OPENING_SENTENCE_COUNT_INVALID",
+            "$.dialogue",
+            f"session opening must be 1 to {OPENING_SENTENCE_CEILING} sentences",
+        )
+
+
 def validate_plain_text_dialogue_format(dialogue: str) -> str:
     """Validate the writer's wire format without applying semantic dialogue rules."""
     stripped = dialogue.strip()
@@ -365,9 +425,7 @@ class TurnAssessmentValidator:
         if root["schemaVersion"] != "turn-assessment-v1":
             _fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
         user_source = _bounded_text(user_message, "$input.userMessage", 8_000)
-        character_source = _bounded_text(
-            character_dialogue, "$input.characterDialogue", 8_000
-        )
+        character_source = _bounded_text(character_dialogue, "$input.characterDialogue", 8_000)
         wrapped = {
             "schemaVersion": "core-turn-proposal-v1",
             "dialogue": character_source,
@@ -562,9 +620,7 @@ def _common_dialogue_validation(
         },
     }
     try:
-        return validator.validate(
-            payload, required_speech_level=required_speech_level
-        ).dialogue
+        return validator.validate(payload, required_speech_level=required_speech_level).dialogue
     except ProposalValidationError as error:
         issue = error.issues[0]
         _fail(issue.code, issue.path, issue.message)
@@ -612,9 +668,7 @@ def _contradicts_act(dialogue: str, expected_act: ObjectiveAct) -> bool:
     return True
 
 
-def _exact_fields(
-    value: Mapping[str, object], expected: frozenset[str], path: str
-) -> None:
+def _exact_fields(value: Mapping[str, object], expected: frozenset[str], path: str) -> None:
     actual = frozenset(value)
     if actual != expected:
         _fail(
@@ -662,6 +716,9 @@ __all__ = [
     "TURN_ASSESSMENT_JSON_SCHEMA",
     "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
     "CharacterDialogueValidator",
+    "OpeningDialogueValidator",
+    "count_opening_sentences",
+    "OPENING_SENTENCE_CEILING",
     "FinalChapterDialogueValidator",
     "SplitOutputValidationError",
     "SplitOutputValidationIssue",

@@ -29,6 +29,7 @@ from relationship_quest_chat.application.errors import (
     GenerationCapacityExceeded,
     GenerationFailure,
     IdempotencyKeyReused,
+    OpeningWindowClosed,
     PlaythroughNotFound,
     ProviderUnconfigured,
     RunNotFound,
@@ -241,6 +242,17 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
     (
         TurnSuperseded,
         HttpMapping(409, _static("TURN_SUPERSEDED", retryable=False)),
+    ),
+    (
+        OpeningWindowClosed,
+        HttpMapping(
+            409,
+            _static(
+                "OPENING_WINDOW_CLOSED",
+                retryable=False,
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
     ),
     (
         ConcurrentRunUpdate,

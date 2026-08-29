@@ -106,6 +106,7 @@ GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
 신규 client:
+POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
   accepted → draft_delta* → draft_reset? → sentence* → output_ready|failed
 
@@ -119,9 +120,17 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.
 
-새 run의 `messages`는 `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`로
-시작한다. `turnNo: 0`은 예산 밖이라 create 직후 `turn.used`는 0이다. 재개는 같은 pin을 돌려준다.
-카탈로그 `GET /v1/characters`에는 오프닝이 없다.
+`RQC_GENERATED_SESSION_OPENING_ENABLED`는 기본 OFF rollout flag다. **flag OFF**면 새 run의
+`messages`는 고정 `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`로
+시작한다. **flag ON** + v9 content면 create는 `"messages": []`를 주고, 클라이언트가
+`POST /v1/runs/{runId}/opening:stream`을 호출해 생성된 오프닝을 받는다. ON은 authored opening
+block이 없는 프레임이면 run insert 전에 세션 생성을 거부한다. `turnNo: 0`은 turn 예산과
+assessment 밖이라 create 직후 `turn.used`는 0이다. 오프닝이 pin되면 재개·replay는 같은 line을
+돌려준다. 카탈로그 `GET /v1/characters`에는 오프닝이 없다. OFF는 executor kill switch이기도 하다 —
+inline·worker 모두 오프닝에 provider를 부르지 않고, ON 시절 만들어진 empty run도 고정 line
+(`source=pinned`)으로 수렴한다. 오프닝이 아직 없을 때 일반 message는 허용되지만, 첫 일반 turn이
+commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
+운영 flag를 켜지 않는다.
 
 session body는 `{meetingContext?, carryoverFromRunId?}`다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
@@ -218,3 +227,10 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 - [chat-svc Internal API](chat-svc-internal-api.md)
 - [Docker deployment contract](chat-svc-docker.md)
 - [Incident runbook](../runbooks/chat-svc-incidents.md)
+commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
+운영 flag를 켜지 않는다.
+
+`opening:stream`의 success terminal frame은 turn 0 canonical line의 출처를 `source`로 밝힌다:
+정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
+deterministic fallback은 `fallback`, 기존 line이나 OFF kill switch는 `pinned`다. Platform은 이
+세 값을 그대로 전달한다.

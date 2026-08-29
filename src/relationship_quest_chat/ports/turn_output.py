@@ -87,6 +87,14 @@ class TextGenerator(Protocol):
         on_text_delta: Callable[[str], None] | None = None,
     ) -> tuple[TextSegment, ...]: ...
 
+    def generate_opening(
+        self,
+        job: GenerationJob,
+        *,
+        on_sentence: Callable[[TextSegment], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> tuple[TextSegment, ...]: ...
+
 
 class TtsClient(Protocol):
     def speak(self, utterance: TtsUtterance) -> AudioResult: ...

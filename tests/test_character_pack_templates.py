@@ -136,4 +136,4 @@ def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Pa
 
     assert closure.character_id == ids.character_id
     assert closure.chapter_ids == ids.chapter_ids
-    assert closure.prompt_frame_revision == "split-frame-r5-v8"
+    assert closure.prompt_frame_revision == "split-frame-r5-v9"

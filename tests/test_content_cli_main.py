@@ -40,12 +40,12 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
     assert main([
         "pack-validate",
         "--data-dir", str(DATA),
-        "--quest", "han-seoyun-quest-v9",
+        "--quest", "lee-seoyeon-quest-v2",
     ]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
-    assert payload["characterId"] == "han-seoyun"
-    assert payload["promptFrameRevision"] == "split-frame-r5-v8"
+    assert payload["characterId"] == "lee-seoyeon"
+    assert payload["promptFrameRevision"] == "split-frame-r5-v9"
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 
@@ -107,9 +107,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("first-meeting-cafe-han-musical-v7", "first-date-musical-v7"),
-        ("first-date-musical-v7", "some-date-yajang-v7"),
-        ("some-date-yajang-v7", "first-meeting-cafe-han-musical-v7"),
+        ("lee-seoyeon-first-meeting-cafe-v2", "lee-seoyeon-first-date-exhibition-v2"),
+        ("lee-seoyeon-first-date-exhibition-v2", "lee-seoyeon-some-date-yajang-v2"),
+        ("lee-seoyeon-some-date-yajang-v2", "lee-seoyeon-first-meeting-cafe-v2"),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -132,7 +132,7 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
     assert main([
         "pack-validate",
         "--data-dir", str(root),
-        "--quest", "han-seoyun-quest-v9",
+        "--quest", "lee-seoyeon-quest-v2",
     ]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -156,9 +156,9 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
     assert main([
         "pack-validate",
         "--data-dir", str(DATA),
-        "--quest", "han-seoyun-quest-v9",
+        "--quest", "lee-seoyeon-quest-v2",
     ]) == 0
-    assert json.loads(capsys.readouterr().out)["characterId"] == "han-seoyun"
+    assert json.loads(capsys.readouterr().out)["characterId"] == "lee-seoyeon"
 
 
 def test_bump_with_nothing_to_bump_does_not_need_a_database(

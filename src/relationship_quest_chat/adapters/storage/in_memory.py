@@ -51,11 +51,13 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
     GenerationTextCommit,
+    OpeningSource,
     PresentationJob,
     PresentationStatus,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
+    character_text_segments,
     generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -68,6 +70,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
+    OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
@@ -901,6 +904,371 @@ class InMemoryChapterRunRepository:
                 GenerationAttemptDisposition.STARTED,
                 accepted=accepted,
             )
+
+    def opening_generation_job(self, run_id: str) -> GenerationJob | None:
+        with self._lock:
+            job = self._opening_job_locked(run_id)
+            return self._generation_job(job) if job is not None else None
+
+    def enqueue_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> GenerationAttemptStart:
+        return self.start_opening_attempt(
+            run_id,
+            client_message_id,
+            execution_mode=GenerationExecutionMode.WORKER,
+            tts_client_id=tts_client_id,
+            lease_seconds=0,
+        )
+
+    def start_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart:
+        with self._lock:
+            run = self._require_run(run_id)
+            key = (run_id, client_message_id)
+            existing_id = self._generation_by_client_message.get(key)
+            if existing_id is not None:
+                existing = self._generation_jobs[existing_id]
+                if existing.turn_no != 0:
+                    raise IdempotencyKeyReused("client message id was reused")
+            opening = self._opening_job_locked(run_id)
+            pinned = run.run_fields.get("opening_dialogue")
+            if pinned:
+                if opening is not None:
+                    return self._replay_opening_job(
+                        opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                    )
+                return self._synthesize_pinned_opening(
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    opening_text=str(pinned),
+                )
+            status = str(run.run_fields["status"])
+            current_turn = int(run.run_fields["current_turn_no"])
+            if status != ChapterStatus.ACTIVE.value or current_turn > 0:
+                raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
+            if opening is not None:
+                if (
+                    opening.status is GenerationStatus.FAILED
+                    and opening.last_error_retryable
+                    and any(
+                        job.run_id == run_id
+                        and job.job_id != opening.job_id
+                        and job.status in _ACTIVE_GENERATION_STATUSES
+                        for job in self._generation_jobs.values()
+                    )
+                ):
+                    raise GenerationInProgress(
+                        f"generation already active for run: {run_id}"
+                    )
+                return self._replay_opening_job(
+                    opening, execution_mode, tts_client_id, lease_seconds, retry=True
+                )
+            if any(
+                job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
+                for job in self._generation_jobs.values()
+            ):
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+            return self._insert_opening_job(
+                run_id,
+                client_message_id,
+                execution_mode=execution_mode,
+                tts_client_id=tts_client_id,
+                lease_seconds=lease_seconds,
+            )
+
+    def commit_opening_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+        source: OpeningSource,
+    ) -> GenerationTextCommit:
+        with self._lock:
+            job = self._require_generation_job(job_id)
+            if job.status is GenerationStatus.READY:
+                terminal = self._generation_terminal_events[job_id]
+                sentence_events = tuple(
+                    event
+                    for event in self._generation_events
+                    if event.job_id == job_id
+                    and event.event_type == GenerationEventType.SENTENCE.value
+                    and event.payload.get("attempt") == claim_attempt
+                )
+                return GenerationTextCommit(self._generation_job(job), sentence_events, terminal)
+            self._require_active_generation_claim(job, claim_attempt)
+            if job.turn_no != 0:
+                raise ChapterRepositoryError("opening commit requires a turn 0 job")
+            opening = (after.opening_dialogue or "").strip()
+            if not opening:
+                raise ChapterRepositoryError("opening commit requires opening dialogue")
+            if after.dialogue_turns != before.dialogue_turns:
+                raise ChapterRepositoryError("opening commit must not change dialogue")
+            run = self._require_run(job.run_id)
+            current = run.run_fields.get("opening_dialogue")
+            if current is not None and current != after.opening_dialogue:
+                raise ChapterRepositoryError("conflicting opening dialogue")
+            if current is None:
+                self._check_state_version(run, expected_state_version)
+                run.run_fields = dict(run.run_fields, opening_dialogue=after.opening_dialogue)
+                run.state_version = expected_state_version + 1
+                self._touch_playthrough(run)
+            job.status = GenerationStatus.READY
+            job.committed_turn_no = 0
+            job.committed_segments = segments
+            job.lease_expires_at = None
+            job.last_error_code = None
+            job.last_error_retryable = None
+            self._presentation_jobs[job_id] = _PresentationJob(
+                job_id=job_id,
+                run_id=job.run_id,
+                turn_no=0,
+                generation_attempt=claim_attempt,
+                segments=segments,
+                tts_client_id=job.tts_client_id,
+                preset_id=job.preset_id,
+                created_at=self._clock(),
+            )
+            sentence_events = tuple(
+                self._append_generation_event(
+                    job,
+                    GenerationEventType.SENTENCE.value,
+                    {
+                        "attempt": claim_attempt,
+                        "seq": seq,
+                        "segmentId": segment.segment_id,
+                        "text": segment.text,
+                    },
+                )
+                for seq, segment in enumerate(segments)
+            )
+            terminal = self._append_generation_event(
+                job,
+                GenerationEventType.OUTPUT_READY.value,
+                {
+                    "attempt": claim_attempt,
+                    "turnNo": 0,
+                    "segments": [
+                        {"segmentId": item.segment_id, "text": item.text} for item in segments
+                    ],
+                    "source": OpeningSource(source).value,
+                },
+            )
+            self._generation_terminal_events[job_id] = terminal
+            return GenerationTextCommit(self._generation_job(job), sentence_events, terminal)
+
+    def _opening_job_locked(self, run_id: str) -> _GenerationJob | None:
+        matches = [
+            job
+            for job in self._generation_jobs.values()
+            if job.run_id == run_id and job.turn_no == 0
+        ]
+        return matches[0] if matches else None
+
+    def _replay_opening_job(
+        self,
+        job: _GenerationJob,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+        *,
+        retry: bool,
+    ) -> GenerationAttemptStart:
+        if job.status is GenerationStatus.READY:
+            return GenerationAttemptStart(
+                self._generation_job(job),
+                GenerationAttemptDisposition.READY_REPLAY,
+                terminal=self._generation_terminal_events[job.job_id],
+            )
+        if job.status is not GenerationStatus.FAILED:
+            return GenerationAttemptStart(
+                self._generation_job(job),
+                GenerationAttemptDisposition.STARTED,
+            )
+        if not job.last_error_retryable or not retry:
+            return GenerationAttemptStart(
+                self._generation_job(job),
+                GenerationAttemptDisposition.FAILED_REPLAY,
+                terminal=self._generation_terminal_events[job.job_id],
+            )
+        job.attempts += 1
+        job.execution_mode = execution_mode
+        job.tts_client_id = tts_client_id
+        job.status = (
+            GenerationStatus.PENDING
+            if execution_mode is GenerationExecutionMode.WORKER
+            else GenerationStatus.GENERATING_TEXT
+        )
+        job.lease_expires_at = (
+            None
+            if execution_mode is GenerationExecutionMode.WORKER
+            else self._clock() + lease_seconds
+        )
+        job.last_error_code = None
+        job.last_error_retryable = None
+        accepted = self._append_generation_event(
+            job,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": job.attempts,
+                "executionMode": execution_mode.value,
+            },
+        )
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.STARTED,
+            accepted=accepted,
+        )
+
+    def _insert_opening_job(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart:
+        existing = self._opening_job_locked(run_id)
+        if existing is not None:
+            return self._replay_opening_job(
+                existing, execution_mode, tts_client_id, lease_seconds, retry=True
+            )
+        self._generation_seq += 1
+        job = _GenerationJob(
+            job_id=f"gen_{uuid4().hex}",
+            run_id=run_id,
+            turn_no=0,
+            client_message_id=client_message_id,
+            user_text="",
+            created_seq=self._generation_seq,
+            tts_client_id=tts_client_id,
+            attempts=1,
+            execution_mode=execution_mode,
+            status=(
+                GenerationStatus.PENDING
+                if execution_mode is GenerationExecutionMode.WORKER
+                else GenerationStatus.GENERATING_TEXT
+            ),
+            lease_expires_at=(
+                None
+                if execution_mode is GenerationExecutionMode.WORKER
+                else self._clock() + lease_seconds
+            ),
+        )
+        self._generation_jobs[job.job_id] = job
+        self._generation_by_client_message[(run_id, client_message_id)] = job.job_id
+        accepted = self._append_generation_event(
+            job,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": 1,
+                "executionMode": execution_mode.value,
+            },
+        )
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.STARTED,
+            accepted=accepted,
+        )
+
+    def _synthesize_pinned_opening(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        opening_text: str,
+    ) -> GenerationAttemptStart:
+        existing = self._opening_job_locked(run_id)
+        if existing is not None:
+            return self._replay_opening_job(existing, execution_mode, tts_client_id, 0, retry=False)
+        segments = character_text_segments(opening_text)
+        self._generation_seq += 1
+        job = _GenerationJob(
+            job_id=f"gen_{uuid4().hex}",
+            run_id=run_id,
+            turn_no=0,
+            client_message_id=client_message_id,
+            user_text="",
+            created_seq=self._generation_seq,
+            tts_client_id=tts_client_id,
+            attempts=1,
+            execution_mode=execution_mode,
+            status=GenerationStatus.READY,
+            committed_turn_no=0,
+            committed_segments=segments,
+        )
+        self._generation_jobs[job.job_id] = job
+        self._generation_by_client_message[(run_id, client_message_id)] = job.job_id
+        self._append_generation_event(
+            job,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": 1,
+                "executionMode": execution_mode.value,
+            },
+        )
+        for seq, segment in enumerate(segments):
+            self._append_generation_event(
+                job,
+                GenerationEventType.SENTENCE.value,
+                {
+                    "attempt": 1,
+                    "seq": seq,
+                    "segmentId": segment.segment_id,
+                    "text": segment.text,
+                },
+            )
+        terminal = self._append_generation_event(
+            job,
+            GenerationEventType.OUTPUT_READY.value,
+            {
+                "attempt": 1,
+                "turnNo": 0,
+                "segments": [
+                    {"segmentId": item.segment_id, "text": item.text} for item in segments
+                ],
+                "source": OpeningSource.PINNED.value,
+            },
+        )
+        self._generation_terminal_events[job.job_id] = terminal
+        self._presentation_jobs[job.job_id] = _PresentationJob(
+            job_id=job.job_id,
+            run_id=job.run_id,
+            turn_no=0,
+            generation_attempt=1,
+            segments=segments,
+            tts_client_id=tts_client_id,
+            preset_id=job.preset_id,
+            created_at=self._clock(),
+        )
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.READY_REPLAY,
+            terminal=terminal,
+        )
 
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
         with self._lock:

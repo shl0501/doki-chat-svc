@@ -9,9 +9,15 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
-    ChapterSnapshot,
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.generation_failure import (
+    GenerationFailureAction,
+    GenerationStage,
+    classify_generation_failure,
+)
+from relationship_quest_chat.application.run_support import (
+    CHAPTER_OPENING_LINE,
+    chapter_session_history,
 )
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
@@ -27,9 +33,11 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationEventType,
     GenerationJob,
     GenerationStatus,
+    OpeningSource,
     TextSegment,
     TtsDispatchMode,
     TurnOutput,
+    character_text_segments,
     segment_dialogue,
 )
 from relationship_quest_chat.operations.events import (
@@ -65,26 +73,6 @@ def _spoken(text: str) -> str:
     return " ".join(text.split())
 
 
-def chapter_session_history(
-    snapshot: ChapterSnapshot, *, generated_text: str
-) -> tuple[dict[str, str], ...]:
-    """This chapter run's dialogue so far, excluding the new character line.
-
-    vod-svc gets that line separately as `text` (full turn, not sentence-split).
-    """
-
-    messages: list[dict[str, str]] = []
-    if snapshot.opening_dialogue:
-        messages.append({"role": "character", "text": snapshot.opening_dialogue})
-    for turn in snapshot.dialogue_turns:
-        messages.append({"role": "user", "text": turn.user_message})
-        messages.append({"role": "character", "text": turn.character_dialogue})
-    spoken = _spoken(generated_text)
-    if messages and messages[-1]["role"] == "character" and _spoken(messages[-1]["text"]) == spoken:
-        messages.pop()
-    return tuple(messages)
-
-
 @dataclass(frozen=True, slots=True)
 class _GeneratedAttempt:
     segments: tuple[TextSegment, ...]
@@ -94,6 +82,7 @@ class _GeneratedAttempt:
     state_version: int | None = None
     provider_telemetry: ProviderTextTelemetry | None = None
     draft_emitter: DraftDeltaEmitter | None = None
+    draft_reconciliation_required: bool = False
 
 
 class GenerationWorker:
@@ -121,6 +110,7 @@ class GenerationWorker:
         text_only_beta: bool = False,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
         draft_publisher: DraftEventPublisher | None = None,
+        generated_session_opening_enabled: bool = False,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -133,6 +123,7 @@ class GenerationWorker:
         self._text_only_beta = text_only_beta
         self._safety_policy = safety_policy
         self._draft_publisher = draft_publisher
+        self._generated_session_opening_enabled = generated_session_opening_enabled
         self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
@@ -230,12 +221,13 @@ class GenerationWorker:
         heartbeat = asyncio.create_task(self._lease_heartbeat(job, repo_lock))
         try:
             try:
-                channel = (
-                    await self._voice_channel(job, repo_lock) if legacy_presentation else None
-                )
-                job = await self._generate_and_commit(
+                channel = await self._voice_channel(job, repo_lock) if legacy_presentation else None
+                committed_job = await self._generate_and_commit(
                     job, segments, tts_tasks, repo_lock, channel=channel
                 )
+                if committed_job is None:
+                    return
+                job = committed_job
             except ChapterRepositoryError:
                 LOGGER.warning(
                     "generation repository operation ignored: "
@@ -252,7 +244,11 @@ class GenerationWorker:
                         repo_lock,
                         self._repository.fail_generation,
                         job.job_id,
-                        error_code="TEXT_GENERATION_FAILED",
+                        error_code=(
+                            "OPENING_INVARIANT_FAILED"
+                            if job.turn_no == 0
+                            else "TEXT_GENERATION_FAILED"
+                        ),
                         retryable=False,
                         message="Character response generation failed. Please try again.",
                         claim_attempt=job.attempts,
@@ -378,7 +374,9 @@ class GenerationWorker:
         repo_lock: threading.Lock,
         *,
         channel: VoiceChannel | None,
-    ) -> GenerationJob:
+    ) -> GenerationJob | None:
+        if job.turn_no == 0:
+            return await self._generate_and_commit_opening(job, repo_lock)
         if job.committed_turn_no is None:
             produced = await self._generate_text(
                 job, segments, tts_tasks, repo_lock, channel=channel
@@ -432,6 +430,293 @@ class GenerationWorker:
         if job.status is not GenerationStatus.READY:
             await self._emit_sentence_events(job, segments, repo_lock)
         return job
+
+    async def _generate_and_commit_opening(
+        self,
+        job: GenerationJob,
+        repo_lock: threading.Lock,
+    ) -> GenerationJob | None:
+        started = time.monotonic()
+        try:
+            if not self._generated_session_opening_enabled:
+                return await self._commit_opening_dialogue(
+                    job,
+                    repo_lock,
+                    dialogue=CHAPTER_OPENING_LINE,
+                    source=OpeningSource.PINNED,
+                    generated=None,
+                    started=started,
+                )
+            return await self._generate_opening_attempts(job, repo_lock, started=started)
+        except StaleGenerationClaim:
+            raise
+        except Exception as exc:
+            failure = classify_generation_failure(exc, stage=GenerationStage.OPENING)
+            await self._fail_opening(
+                job,
+                repo_lock,
+                error_code="OPENING_INVARIANT_FAILED",
+                retryable=False,
+                failure_kind=failure.failure_kind,
+                started=started,
+            )
+            return None
+
+    async def _generate_opening_attempts(
+        self,
+        job: GenerationJob,
+        repo_lock: threading.Lock,
+        *,
+        started: float,
+    ) -> GenerationJob | None:
+        for retry in range(self._max_attempts):
+            draft: list[str] = []
+            emitter = (
+                DraftDeltaEmitter(job, self._draft_publisher)
+                if self._draft_publisher is not None
+                else None
+            )
+            attempt_started = time.monotonic()
+            try:
+                await self._repo(
+                    repo_lock,
+                    self._repository.renew_generation_lease,
+                    job.job_id,
+                    claim_attempt=job.attempts,
+                    lease_seconds=self._lease_seconds,
+                )
+                provider_started = time.monotonic()
+                kwargs: dict[str, object] = {"on_sentence": None}
+                if emitter is not None:
+
+                    def on_text_delta(
+                        text: str,
+                        *,
+                        draft_for_attempt: list[str] = draft,
+                        emitter_for_attempt: DraftDeltaEmitter = emitter,
+                    ) -> None:
+                        draft_for_attempt.append(text)
+                        emitter_for_attempt.emit(text)
+
+                    kwargs["on_text_delta"] = on_text_delta
+                produced = await asyncio.to_thread(
+                    self._text.generate_opening,
+                    job,
+                    **kwargs,
+                )
+                generated = self._unpack_generated(produced)
+                dialogue = (generated.dialogue or "").strip()
+                if not dialogue or not generated.segments:
+                    raise ValueError("opening generator returned no usable dialogue")
+                self._emit_provider_completed(generated, provider_started)
+            except StaleGenerationClaim:
+                raise
+            except Exception as exc:
+                failure = classify_generation_failure(exc, stage=GenerationStage.OPENING)
+                self._emit_provider_failed(exc, failure.failure_kind, attempt_started)
+                if failure.action is GenerationFailureAction.FALLBACK:
+                    if emitter is not None:
+                        emitter.reset(DraftResetReason.OUTPUT_REJECTED)
+                    return await self._commit_opening_dialogue(
+                        job,
+                        repo_lock,
+                        dialogue=CHAPTER_OPENING_LINE,
+                        source=OpeningSource.FALLBACK,
+                        generated=None,
+                        started=started,
+                    )
+                if failure.action is GenerationFailureAction.FATAL:
+                    if emitter is not None:
+                        emitter.reset(DraftResetReason.OUTPUT_REJECTED)
+                    raise
+                if emitter is not None:
+                    emitter.reset(DraftResetReason.GENERATION_RETRY)
+                if retry + 1 == self._max_attempts:
+                    await self._fail_opening(
+                        job,
+                        repo_lock,
+                        error_code=failure.code,
+                        retryable=True,
+                        failure_kind=failure.failure_kind,
+                        started=started,
+                    )
+                    return None
+                emit_operational_event(
+                    LOGGER,
+                    "generation.retry",
+                    role="generation",
+                    executionMode="worker",
+                    attempt=job.attempts,
+                    failureKind=failure.failure_kind,
+                    latencyMs=max(0, round((time.monotonic() - attempt_started) * 1000)),
+                )
+                delay = self._backoff_base_seconds * (2**retry)
+                if delay > 0:
+                    await asyncio.to_thread(self._sleep, delay)
+                continue
+
+            source = OpeningSource.GENERATED
+            try:
+                decision = self._safety_policy.evaluate_output(dialogue)
+            except Exception:
+                emit_operational_event(
+                    LOGGER,
+                    "safety.decision",
+                    direction="output",
+                    action="BLOCK",
+                    reasonCode="SAFETY_EVALUATION_FAILED",
+                    policyRevision=POLICY_REVISION,
+                )
+                dialogue = CHAPTER_OPENING_LINE
+                generated = None
+                source = OpeningSource.FALLBACK
+            else:
+                if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
+                    emit_operational_event(
+                        LOGGER,
+                        "safety.decision",
+                        direction="output",
+                        action=decision.action.value,
+                        reasonCode=decision.reason_code or "UNSPECIFIED",
+                        policyRevision=decision.policy_revision,
+                    )
+                if decision.action is SafetyAction.BLOCK:
+                    dialogue = CHAPTER_OPENING_LINE
+                    generated = None
+                    source = OpeningSource.FALLBACK
+            if emitter is not None and (
+                source is OpeningSource.FALLBACK
+                or generated is not None
+                and generated.draft_reconciliation_required
+                or draft
+                and "".join(draft) != dialogue
+            ):
+                emitter.reset(DraftResetReason.OUTPUT_REJECTED)
+            return await self._commit_opening_dialogue(
+                job,
+                repo_lock,
+                dialogue=dialogue,
+                source=source,
+                generated=generated,
+                started=started,
+            )
+        raise AssertionError("unreachable")
+
+    async def _commit_opening_dialogue(
+        self,
+        job: GenerationJob,
+        repo_lock: threading.Lock,
+        *,
+        dialogue: str,
+        source: OpeningSource,
+        generated: _GeneratedAttempt | None,
+        started: float,
+    ) -> GenerationJob:
+        if generated is None:
+            persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
+            before = persisted.snapshot
+            snapshot = persisted.snapshot
+            state_version = persisted.state_version
+        else:
+            before = generated.persist_before
+            snapshot = generated.snapshot
+            state_version = generated.state_version
+            if before is None or snapshot is None or state_version is None:
+                raise RuntimeError("opening generation omitted persistence context")
+        segments = character_text_segments(dialogue)
+        if not segments:
+            raise RuntimeError("opening commit requires dialogue segments")
+        after = self._runtime.pin_opening(snapshot, dialogue)
+        committed = await self._repo(
+            repo_lock,
+            self._repository.commit_opening_text,
+            job.job_id,
+            before=before,
+            after=after,
+            expected_state_version=state_version,
+            claim_attempt=job.attempts,
+            segments=segments,
+            source=source,
+        )
+        emit_operational_event(
+            LOGGER,
+            "session_opening.completed",
+            source=source.value,
+            executionMode="worker",
+            latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+        )
+        return committed.job
+
+    async def _fail_opening(
+        self,
+        job: GenerationJob,
+        repo_lock: threading.Lock,
+        *,
+        error_code: str,
+        retryable: bool,
+        failure_kind: str,
+        started: float,
+    ) -> None:
+        terminal = await self._repo(
+            repo_lock,
+            self._repository.fail_generation,
+            job.job_id,
+            error_code=error_code,
+            retryable=retryable,
+            message="",
+            claim_attempt=job.attempts,
+        )
+        if terminal.event_type == GenerationEventType.OUTPUT_READY.value:
+            source = terminal.payload.get("source")
+            if source in {item.value for item in OpeningSource}:
+                emit_operational_event(
+                    LOGGER,
+                    "session_opening.completed",
+                    source=source,
+                    executionMode="worker",
+                    latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+                )
+            return
+        emit_operational_event(
+            LOGGER,
+            "session_opening.failed",
+            failureKind=failure_kind,
+            retryable=retryable,
+            executionMode="worker",
+            latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+        )
+
+    def _emit_provider_completed(
+        self, generated: _GeneratedAttempt, provider_started: float
+    ) -> None:
+        fields: dict[str, object] = {
+            "role": "generation",
+            "latencyMs": max(0, round((time.monotonic() - provider_started) * 1000)),
+        }
+        if generated.provider_telemetry is not None:
+            telemetry = generated.provider_telemetry
+            fields.update(
+                provider=telemetry.provider,
+                endpoint=telemetry.endpoint,
+                latencyMs=telemetry.latency_ms,
+                ttftMs=telemetry.ttft_ms,
+                chunkCount=telemetry.chunk_count,
+            )
+        emit_operational_event(LOGGER, "provider.completed", **fields)
+
+    def _emit_provider_failed(self, exc: BaseException, failure_kind: str, started: float) -> None:
+        fields: dict[str, object] = {
+            "role": "generation",
+            "failureKind": failure_kind,
+            "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
+        }
+        provider = getattr(exc, "provider", None)
+        endpoint = getattr(exc, "endpoint", None)
+        if is_operational_token(provider):
+            fields["provider"] = provider
+        if is_operational_token(endpoint):
+            fields["endpoint"] = endpoint
+        emit_operational_event(LOGGER, "provider.failed", **fields)
 
     async def _apply_output_safety(
         self,
@@ -707,6 +992,7 @@ class GenerationWorker:
                 persist_before=produced.persist_before,
                 state_version=produced.state_version,
                 provider_telemetry=produced.provider_telemetry,
+                draft_reconciliation_required=produced.draft_reconciliation_required,
             )
         return _GeneratedAttempt(segments=tuple(produced))  # type: ignore[arg-type]
 

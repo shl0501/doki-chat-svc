@@ -28,7 +28,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0016_inline_generation"
+EXPECTED_MIGRATION_REVISION = "0017_opening_gen_singleton"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"

@@ -11,6 +11,10 @@ from dataclasses import dataclass
 from typing import Any
 
 PROMPT_FRAME_SCHEMA_VERSION = "prompt-frame-v1"
+PROMPT_FRAME_SCHEMA_VERSION_V2 = "prompt-frame-v2"
+PROMPT_FRAME_SCHEMA_VERSIONS = frozenset(
+    {PROMPT_FRAME_SCHEMA_VERSION, PROMPT_FRAME_SCHEMA_VERSION_V2}
+)
 
 TERMINAL_ACTIONS = ("USER_PROPOSE_ACTIVITY", "USER_CONFIRM_MUTUAL_INTEREST", "USER_CONFESS")
 
@@ -37,6 +41,7 @@ _WRITER_FIELDS = frozenset(
         "normalTurnBlock",
     }
 )
+_WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
 _ASSESSMENT_FIELDS = frozenset({"archiveBoundary", "reasonAxisMatrixIntro", "currentTurnTail"})
@@ -53,6 +58,7 @@ _USER_FINAL_FIELDS = frozenset(
 PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "writer.authorFrame": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.normalTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
+    "writer.openingTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.partnerNameBlock": (
         frozenset({"user_display_name"}),
         frozenset({"user_display_name"}),
@@ -109,6 +115,7 @@ class WriterFrame:
     loop_application_rules: str
     dialogue_output_contract: str
     normal_turn_block: str
+    opening_turn_block: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,13 +174,17 @@ class PromptFrame:
 
 def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> PromptFrame:
     _exact(payload, _ROOT_FIELDS, "prompt_frame")
-    if payload["schemaVersion"] != PROMPT_FRAME_SCHEMA_VERSION:
-        raise PromptFrameError(f"unsupported prompt frame schema: {payload['schemaVersion']}")
+    schema_version = _text(payload["schemaVersion"], "schemaVersion")
+    if schema_version not in PROMPT_FRAME_SCHEMA_VERSIONS:
+        raise PromptFrameError(f"unsupported prompt frame schema: {schema_version}")
     revision = _text(payload["promptFrameRevision"], "promptFrameRevision")
     if revision != key:
         raise PromptFrameError("file name and promptFrameRevision differ")
     writer = _object(payload["writer"], "writer")
-    _exact(writer, _WRITER_FIELDS, "writer")
+    writer_fields = (
+        _WRITER_FIELDS_V2 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2 else _WRITER_FIELDS
+    )
+    _exact(writer, writer_fields, "writer")
     acceptance = _object(writer["acceptance"], "writer.acceptance")
     _exact(acceptance, _ACCEPTANCE_FIELDS, "writer.acceptance")
     context = _object(payload["context"], "context")
@@ -202,12 +213,10 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     if not reason_axis_matrix_intro.endswith("\n"):
         # `reason_axis_matrix` in split.py concatenates `intro + "\n".join(rows)` with no
         # separator of its own — a missing trailing newline glues the intro onto the first row.
-        raise PromptFrameError(
-            'assessment.reasonAxisMatrixIntro must end with "\\n"'
-        )
+        raise PromptFrameError('assessment.reasonAxisMatrixIntro must end with "\\n"')
 
     return PromptFrame(
-        schema_version=PROMPT_FRAME_SCHEMA_VERSION,
+        schema_version=schema_version,
         revision=revision,
         source_digest=_text(digest, "digest"),
         writer=WriterFrame(
@@ -224,6 +233,11 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 writer, "dialogueOutputContract", "writer.dialogueOutputContract"
             ),
             normal_turn_block=field(writer, "normalTurnBlock", "writer.normalTurnBlock"),
+            opening_turn_block=(
+                field(writer, "openingTurnBlock", "writer.openingTurnBlock")
+                if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2
+                else None
+            ),
         ),
         context=ContextFrame(
             past_to_current_rules=field(context, "pastToCurrentRules", "context.pastToCurrentRules")
@@ -335,6 +349,8 @@ def _exact_with_optional(
 __all__ = [
     "PLACEHOLDERS",
     "PROMPT_FRAME_SCHEMA_VERSION",
+    "PROMPT_FRAME_SCHEMA_VERSION_V2",
+    "PROMPT_FRAME_SCHEMA_VERSIONS",
     "TERMINAL_ACTIONS",
     "AssessmentFrame",
     "ContextFrame",

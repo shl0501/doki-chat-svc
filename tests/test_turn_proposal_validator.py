@@ -275,6 +275,25 @@ GENUINELY_CASUAL_DIALOGUES = (
     "그건 좀 아니야",
 )
 
+# Observed live: a session opening broke off on a connective ending with a plain period
+# and no ellipsis, so the trailing-off allowance above did not cover it and the turn fell
+# back to the fixed line. The spoken-register norm explicitly asks for these unfinished
+# utterances, so a connective ending alone is not evidence of banmal when the rest of the
+# turn is clearly polite.
+BROKEN_OFF_CONNECTIVE_POLITE_DIALOGUES = (
+    "안녕하세요, 차성우 씨. 아, 음료는 입에 잘 맞으세요? "
+    "저는 단 걸 별로 안 좋아해서 아메리카노로 시켰는데.",
+    "안녕하세요. 어제 거기 갔는데.",
+    "먼저 와 계셨네요. 저도 방금 도착했거든.",
+)
+
+# The allowance is scoped by polite speech elsewhere in the same turn, so a turn that is
+# casual throughout still fails even when it ends on the same connective.
+BROKEN_OFF_CONNECTIVE_CASUAL_DIALOGUES = (
+    "나 어제 거기 갔는데.",
+    "방금 도착했거든.",
+)
+
 
 @pytest.mark.parametrize("dialogue", TRAILING_OFF_POLITE_DIALOGUES)
 def test_trailing_off_before_a_polite_ending_is_not_a_speech_level_violation(
@@ -289,6 +308,30 @@ def test_trailing_off_before_a_polite_ending_is_not_a_speech_level_violation(
 
 @pytest.mark.parametrize("dialogue", GENUINELY_CASUAL_DIALOGUES)
 def test_real_banmal_is_still_rejected_after_the_trailing_off_fix(
+    dialogue: str,
+) -> None:
+    assert _first_casual_korean_fragment(dialogue) is not None
+    with pytest.raises(SplitOutputValidationError) as error:
+        CharacterDialogueValidator().validate(
+            {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+            required_speech_level=SpeechLevel.POLITE_KOREAN,
+        )
+    assert "SPEECH_LEVEL_MISMATCH" in error.value.codes
+
+
+@pytest.mark.parametrize("dialogue", BROKEN_OFF_CONNECTIVE_POLITE_DIALOGUES)
+def test_breaking_off_on_a_connective_is_not_a_speech_level_violation(
+    dialogue: str,
+) -> None:
+    assert _first_casual_korean_fragment(dialogue) is None
+    CharacterDialogueValidator().validate(
+        {"schemaVersion": "character-dialogue-v1", "dialogue": dialogue},
+        required_speech_level=SpeechLevel.POLITE_KOREAN,
+    )
+
+
+@pytest.mark.parametrize("dialogue", BROKEN_OFF_CONNECTIVE_CASUAL_DIALOGUES)
+def test_connective_allowance_requires_polite_speech_elsewhere_in_the_turn(
     dialogue: str,
 ) -> None:
     assert _first_casual_korean_fragment(dialogue) is not None

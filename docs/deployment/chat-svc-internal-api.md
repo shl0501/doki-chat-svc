@@ -39,6 +39,7 @@ GET  /v1/characters/{characterId}
 GET  /v1/me/characters/{characterId}/journey
 POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
 GET  /v1/runs/{runId}
+POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
   accepted → draft_delta* → sentence/audio/video → output_ready|failed
 POST /v1/runs/{runId}/messages    → 202
@@ -127,10 +128,18 @@ operation-specific additions. Unknown fields must be ignored by callers.
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
-A newly created run's `messages` starts with
-`{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
-`turnNo: 0` is not a budgeted turn; `turn.used` is still 0.
-Resume returns the same pinned line. Catalog `GET /v1/characters` does not include the opening.
+`RQC_GENERATED_SESSION_OPENING_ENABLED` is a default-OFF rollout flag. With **flag OFF**, a newly
+created run keeps the compatibility transcript
+`{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`. With **flag ON** and
+v9 content, create returns `"messages": []`; the client then calls
+`POST /v1/runs/{runId}/opening:stream`. ON refuses session creation before insert if the pinned
+prompt frame has no authored opening block.
+
+`turnNo: 0` is outside the ordinary turn budget and assessment pipeline, so `turn.used` remains 0.
+After an opening is pinned, resume and replay return the same line. Catalog `GET /v1/characters`
+does not include it. OFF is also an executor kill switch: inline and worker never call the provider
+for an opening, and an older empty run converges to the fixed line with `source=pinned`. Keep the
+production flag OFF until the iOS client rollout is ready.
 
 ### Turn result DTO
 
@@ -307,8 +316,10 @@ Required header: `Idempotency-Key`.
 
 Both body fields are optional and capped at 128 characters. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
-`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO;
-a new session starts with the pinned `turnNo: 0` character opening, and resume returns the same line.
+`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO.
+With flag OFF it includes the fixed pinned `turnNo: 0` opening; with flag ON and v9 content it has
+`"messages": []` until the opening stream commits the generated line. Resume returns an existing
+pin unchanged.
 Repeating the same logical request with the same key returns the same session result; callers must reuse the
 key after a timeout.
 
@@ -339,6 +350,49 @@ Returns the canonical Run DTO for its owner. Missing and non-owned runs both ret
 must not infer whether another user's run exists.
 
 ## 6. Dialogue and settlement
+
+### `POST /v1/runs/{runId}/opening:stream`
+
+Generate or replay the character's session opening without fabricating a user message. The strict
+body contains only a required `clientMessageId` and optional `ttsClientId`; `userMessage` is
+rejected with `422`.
+
+```http
+POST /v1/runs/{runId}/opening:stream
+Accept: text/event-stream
+Content-Type: application/json
+
+{
+  "clientMessageId": "opening-retry-key-01",
+  "ttsClientId": null
+}
+```
+
+The response is `200 text/event-stream` and uses the same attempt-aware event shapes as the normal
+stream, with `turnNo: 0`. A successful terminal frame additionally identifies how the canonical
+line was obtained:
+
+```text
+id: 12
+event: output_ready
+data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"segments":[{"segmentId":"s1","text":"오늘 여기서 만나게 되어 반가워요."}],"source":"generated"}
+```
+
+`source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses
+`generated`; deterministic safety/provider fallback uses `fallback`; an existing line or the OFF
+kill switch uses `pinned`. Old fixed-opening runs replay without a provider call. A pinned run's
+first opening request may enqueue presentation when it supplies `ttsClientId`; later retries or a
+different key replay the one turn-zero singleton and do not create a second TTS presentation.
+
+Turn 0 never consumes the ordinary turn budget and never creates an assessment job. If no opening
+request has started, an ordinary message is allowed during this rollout. Once its first ordinary
+turn commits, the opening window is permanently closed and a late opening request returns
+`409 OPENING_WINDOW_CLOSED`; the server never inserts it before existing dialogue. An active
+opening generation still blocks another generation with `GENERATION_IN_PROGRESS`.
+
+`RQC_GENERATED_SESSION_OPENING_ENABLED=false` prevents provider calls in both inline and worker
+execution and pins the compatibility line even for an empty run created while the flag was ON.
+Do not enable the production flag before the iOS client supports this endpoint.
 
 ### `POST /v1/runs/{runId}/messages`
 

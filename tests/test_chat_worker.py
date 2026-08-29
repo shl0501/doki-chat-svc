@@ -943,6 +943,7 @@ def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch)
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
     monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
     monkeypatch.setenv("RQC_TTS_DISPATCH_MODE", "utterance")
+    monkeypatch.setenv("RQC_GENERATED_SESSION_OPENING_ENABLED", "true")
     captured: dict[str, object] = {}
 
     def fake_store(*args, **kwargs):
@@ -954,6 +955,7 @@ def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch)
     app_module._build_default_store()
 
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
+    assert captured["generated_session_opening_enabled"] is True
 
 
 def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> None:

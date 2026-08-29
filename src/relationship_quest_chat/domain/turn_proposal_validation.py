@@ -156,6 +156,7 @@ def core_turn_proposal_json_schema(version: str) -> dict[str, Any]:
         return CORE_TURN_PROPOSAL_JSON_SCHEMA_V2
     raise ValueError(f"unsupported CoreTurnProposal schema: {version}")
 
+
 _ROOT_FIELDS = frozenset({"schemaVersion", "dialogue", "assessment"})
 _ASSESSMENT_FIELDS = frozenset({"impacts", "flagCandidates", "blockerCandidates", "meaningful"})
 _ASSESSMENT_FIELDS_V2 = _ASSESSMENT_FIELDS | frozenset({"objectiveEventCandidates"})
@@ -183,12 +184,14 @@ _CASUAL_KOREAN_ENDING = re.compile(
     r"알려줄게|해줄게|볼게|갈게|하자|보자|가자|잖아|거든|구나|"
     r"겠다|던데|는데|인가|뭐야|좋지|맞지|했지|됐지|했네|좋네)$"
 )
-_POLITE_KOREAN_ENDING = re.compile(
-    r"(?:요|니다|[입합됩갑옵봅줍립겁]니까|세요|습니까|죠)$"
-)
-_POLITE_KOREAN_ADDRESS = re.compile(
-    r"[가-힣]{1,6}\s+(?:씨|님)(?=[가-힣]|[,.!? ]|$)"
-)
+_POLITE_KOREAN_ENDING = re.compile(r"(?:요|니다|[입합됩갑옵봅줍립겁]니까|세요|습니까|죠)$")
+_POLITE_KOREAN_ADDRESS = re.compile(r"[가-힣]{1,6}\s+(?:씨|님)(?=[가-힣]|[,.!? ]|$)")
+# Connective endings that also appear in `_CASUAL_KOREAN_ENDING`. Ending a clause on one
+# of these is how the spoken-register norm's "비완결 발화" surfaces: the speaker breaks off
+# ("...아메리카노로 시켰는데.") instead of choosing a sentence-final form, so the ending is
+# not evidence of banmal. Only these ambiguous connectives qualify — a true casual ending
+# such as "했어" or "좋아" is never a broken-off clause.
+_KOREAN_CONNECTIVE_ENDING = re.compile(r"(?:는데|거든|던데)$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,9 +298,7 @@ class CoreTurnProposalValidator:
             meaningful=meaningful,
         )
 
-    def _objective_event_candidates(
-        self, value: object
-    ) -> tuple[ObjectiveEventCandidate, ...]:
+    def _objective_event_candidates(self, value: object) -> tuple[ObjectiveEventCandidate, ...]:
         path = "$.assessment.objectiveEventCandidates"
         candidates = self._list(value, path)
         if len(candidates) > 3:
@@ -362,8 +363,7 @@ class CoreTurnProposalValidator:
             self._fail(
                 "REASON_AXIS_NOT_ALLOWED",
                 f"{path}.axis",
-                f"axis {axis.value} is not allowed for {reason.code}; "
-                f"allowed axes: {allowed}",
+                f"axis {axis.value} is not allowed for {reason.code}; allowed axes: {allowed}",
             )
         expected_direction = (
             Direction.UP if reason.polarity is ReasonPolarity.POSITIVE else Direction.DOWN
@@ -473,9 +473,11 @@ def _trails_off(terminator: str) -> bool:
 
 
 def _first_casual_korean_fragment(dialogue: str) -> str | None:
-    clauses = [
-        match for match in _DIALOGUE_SENTENCE.finditer(dialogue) if match.group(1).strip()
-    ]
+    clauses = [match for match in _DIALOGUE_SENTENCE.finditer(dialogue) if match.group(1).strip()]
+    polite_elsewhere = any(
+        _POLITE_KOREAN_ENDING.search(other.group(1).strip(" \t\n\r\"'“”‘’()[]"))
+        for other in clauses
+    )
     for index, match in enumerate(clauses):
         fragment = match.group(1).strip(" \t\n\r\"'“”‘’()[]")
         if not fragment or fragment in {"네", "예", "아뇨", "아니요"}:
@@ -486,6 +488,13 @@ def _first_casual_korean_fragment(dialogue: str) -> str | None:
         # deliberately asks for. A clause that trails off at the very end still counts,
         # because nothing follows it.
         if _trails_off(match.group(2)) and index + 1 < len(clauses):
+            continue
+        # Same reasoning for a clause that simply breaks off on a connective ending
+        # ("...아메리카노로 시켰는데.") without an explicit ellipsis. The spoken-register
+        # norm asks for these unfinished utterances, so reading one as banmal punishes the
+        # register the writer frame requests. Requiring polite speech somewhere else in the
+        # same turn keeps this from opening the gate to genuinely casual dialogue.
+        if polite_elsewhere and _KOREAN_CONNECTIVE_ENDING.search(fragment):
             continue
         if _CASUAL_KOREAN_ENDING.search(fragment):
             return fragment[-40:]

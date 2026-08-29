@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from relationship_quest_chat.presentation_worker.loop import (
     PresentationWorker,
     _presentation_retryable,
 )
+from tests.content_contracts import chapter_content
 from tests.test_split_run_repository_contract import _created
 
 
@@ -41,7 +43,7 @@ class _Repo:
     def load_run(self, _run_id):
         return SimpleNamespace(
             character_id="character", user_id="user",
-            snapshot=SimpleNamespace(dialogue_turns=()),
+            snapshot=SimpleNamespace(dialogue_turns=(), opening_dialogue=None),
         )
 
     def renew_presentation_lease(self, *_args, **_kwargs):
@@ -487,3 +489,81 @@ def test_utterance_mode_speaks_committed_text_once_with_run_identity() -> None:
         assert len(repo.completed[0][1].audio_refs) == 2
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+class _SnapshotRepo(_Repo):
+    def __init__(self, snapshot):
+        super().__init__()
+        self._snapshot = snapshot
+
+    def load_run(self, _run_id):
+        return SimpleNamespace(
+            character_id="character",
+            user_id="user",
+            snapshot=self._snapshot,
+        )
+
+
+class _HistoryMedia:
+    def __init__(self) -> None:
+        self.history = None
+
+    def render_turn(self, *_args, history=(), **_kwargs):
+        self.history = history
+        return VideoResult("video")
+
+
+def _snapshot_with_opening(text: str):
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    runtime = ChapterRuntime()
+    snapshot = runtime.start(
+        "run_opening",
+        contract=content.contract,
+        assets=content.assets,
+    )
+    return runtime, replace(snapshot, opening_dialogue=text)
+
+
+def _rendered_history(snapshot, *, turn_no: int, text: str):
+    media = _HistoryMedia()
+    job = PresentationJob(
+        "job",
+        "run",
+        turn_no,
+        1,
+        (TextSegment("s1", text),),
+        "channel",
+        None,
+        PresentationStatus.RUNNING,
+        1,
+        1,
+        created_at=time.time(),
+    )
+
+    async def scenario() -> None:
+        await PresentationWorker(
+            _SnapshotRepo(snapshot),
+            tts=_RecordingTts(),
+            media=media,
+        )._process(job)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+    assert media.history is not None
+    return media.history
+
+
+def test_turn_zero_render_history_is_empty() -> None:
+    _runtime, snapshot = _snapshot_with_opening("여기 처음 와봐.")
+    history = _rendered_history(snapshot, turn_no=0, text="여기 처음 와봐.")
+    assert history == ()
+
+
+def test_turn_one_render_history_starts_with_opening_character_line() -> None:
+    runtime, snapshot = _snapshot_with_opening("여기 처음 와봐.")
+    snapshot = runtime.commit_dialogue(
+        snapshot,
+        user_message="안녕, 오늘 날씨 좋다.",
+        character_dialogue="응, 바람 좋다.",
+    )
+    history = _rendered_history(snapshot, turn_no=1, text="응, 바람 좋다.")
+    assert history[0] == {"role": "character", "text": "여기 처음 와봐."}

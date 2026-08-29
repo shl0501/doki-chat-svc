@@ -47,6 +47,7 @@ def assemble_application(
     tts: TtsClient | None = None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
     safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
+    generated_session_opening_enabled: bool = False,
 ) -> ApplicationServices:
     if assessment_mode not in {ASSESSMENT_MODE_INLINE, ASSESSMENT_MODE_ENQUEUE}:
         raise ValueError(f"unknown assessment mode: {assessment_mode}")
@@ -60,6 +61,7 @@ def assemble_application(
         assessment_mode=assessment_mode,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
         include_debug=include_debug,
+        generated_session_opening_enabled=generated_session_opening_enabled,
     )
     handle = RunHandle(ctx)
     query = RunQuery(handle)

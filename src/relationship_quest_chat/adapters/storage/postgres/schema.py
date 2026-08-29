@@ -444,6 +444,12 @@ generation_jobs = sa.Table(
         ),
     ),
     sa.Index(
+        "uq_generation_jobs_opening_run",
+        "run_id",
+        unique=True,
+        postgresql_where=sa.text("turn_no = 0"),
+    ),
+    sa.Index(
         "idx_generation_jobs_claim",
         "status",
         "available_at",

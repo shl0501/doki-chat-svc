@@ -66,6 +66,7 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    OpeningPromptInput,
     SplitCompiledPrompt,
     SplitPromptCompiler,
     UserFinalMessagePrompt,
@@ -751,8 +752,7 @@ class LegacySplitPromptCompiler:
             raise ValueError("chapter assets are required")
         chapter_assets = assets
         resolved_model_config_version = (
-            model_config_version
-            or self._legacy_dialogue_bundle.dialogue.model_config_revision
+            model_config_version or self._legacy_dialogue_bundle.dialogue.model_config_revision
         )
         _validate_legacy_context(
             relationship_profile=relationship_profile,
@@ -786,9 +786,7 @@ class LegacySplitPromptCompiler:
                 ChatRole.USER,
                 dialogue_output_contract(
                     self._legacy_dialogue_frame,
-                    schema_version=(
-                        self._legacy_dialogue_bundle.dialogue.response_schema_version
-                    ),
+                    schema_version=(self._legacy_dialogue_bundle.dialogue.response_schema_version),
                 ),
             ),
             ChatMessage(ChatRole.ASSISTANT, output_acceptance),
@@ -811,6 +809,31 @@ class LegacySplitPromptCompiler:
             prompt_frame_revision=self._legacy_dialogue_frame.revision,
             prompt_frame_digest=self._legacy_dialogue_frame.source_digest,
         )
+
+    def compile_opening(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec | None = None,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets | None = None,
+        model_config_version: str | None = None,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
+    ) -> SplitCompiledPrompt:
+        if isinstance(persona, PersonaSpecV5):
+            return self._r5.compile_opening(
+                persona=persona,
+                prompt_input=prompt_input,
+                relationship_profile=relationship_profile,
+                contract=contract,
+                assets=assets,
+                model_config_version=model_config_version,
+                carryover_policy=carryover_policy,
+                required_predecessors=required_predecessors,
+            )
+        raise ValueError("opening prompt compilation is r5-only")
 
     def compile_assessment(
         self,
@@ -837,9 +860,7 @@ class LegacySplitPromptCompiler:
             )
         # `None` (every real legacy call site's default) falls back to the instance's
         # `assessor_model_config_version` ctor knob, same rule as serving.
-        resolved_model_config_version = (
-            model_config_version or self._assessor_model_config_version
-        )
+        resolved_model_config_version = model_config_version or self._assessor_model_config_version
         if assets is None:
             raise ValueError("chapter assets are required")
         chapter_assets = assets

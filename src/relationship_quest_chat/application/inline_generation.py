@@ -11,8 +11,15 @@ from typing import Protocol, TypeVar
 from uuid import uuid4
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.generation_failure import (
+    GenerationFailureAction,
+    GenerationStage,
+    classify_generation_failure,
+)
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
+    POLICY_REVISION,
     SAFE_BOUNDARY_RESPONSE,
     SafetyAction,
     SafetyPolicy,
@@ -25,7 +32,9 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationExecutionMode,
     GenerationJob,
+    OpeningSource,
     TurnOutputEvent,
+    character_text_segments,
     generation_user_text_equal,
     segment_dialogue,
 )
@@ -34,12 +43,13 @@ from relationship_quest_chat.operations.events import (
     is_operational_token,
     provider_failure_kind,
 )
-from relationship_quest_chat.ports.author import AuthorClientError, ProviderUnconfigured
+from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentBacklog,
     ChapterRunRepository,
     GenerationInProgress,
     IdempotencyKeyReused,
+    OpeningWindowClosed,
     StaleGenerationClaim,
 )
 
@@ -79,6 +89,7 @@ class InlineGenerationService:
         provider_timeout_seconds: float,
         heartbeat_seconds: float = 10.0,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
+        generated_session_opening_enabled: bool = False,
     ) -> None:
         self._repository = repository
         self._text = text
@@ -89,6 +100,7 @@ class InlineGenerationService:
         self._heartbeat = heartbeat_seconds
         self._runtime = ChapterRuntime()
         self._safety = safety_policy
+        self._generated_session_opening_enabled = generated_session_opening_enabled
 
     async def open(
         self,
@@ -198,6 +210,101 @@ class InlineGenerationService:
             disposition=started.disposition,
         )
 
+    async def open_opening(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> InlineGenerationSession:
+        """Start or replay the one durable turn-zero opening attempt."""
+
+        existing = await self._calls.run(self._repository.opening_generation_job, run_id)
+        if existing is not None:
+            if existing.status.value == "READY" or (
+                existing.status.value == "FAILED" and existing.last_error_retryable is not True
+            ):
+                terminal = await self._calls.run(
+                    self._repository.generation_terminal_event,
+                    existing.job_id,
+                    claim_attempt=existing.attempts,
+                )
+                durable = await self._calls.run(
+                    self._repository.generation_events_after,
+                    run_id,
+                    after_event_id=0,
+                )
+                accepted = next(
+                    (
+                        event
+                        for event in reversed(durable)
+                        if event.job_id == existing.job_id
+                        and event.event_type == "accepted"
+                        and event.payload.get("attempt") == existing.attempts
+                    ),
+                    None,
+                )
+                return InlineGenerationSession(
+                    self,
+                    existing,
+                    None,
+                    accepted,
+                    terminal,
+                    disposition=(
+                        GenerationAttemptDisposition.READY_REPLAY
+                        if existing.status.value == "READY"
+                        else GenerationAttemptDisposition.FAILED_REPLAY
+                    ),
+                )
+            if existing.status.value != "FAILED":
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+
+        lease = await self._capacity.acquire()
+        try:
+            started = await self._calls.run(
+                self._repository.start_opening_attempt,
+                run_id,
+                client_message_id,
+                execution_mode=GenerationExecutionMode.INLINE,
+                tts_client_id=tts_client_id,
+                lease_seconds=self._lease_seconds,
+            )
+        except OpeningWindowClosed:
+            await lease.release()
+            emit_operational_event(
+                LOGGER,
+                "session_opening.window_closed",
+                executionMode="inline",
+            )
+            raise
+        except BaseException:
+            await lease.release()
+            raise
+        if started.disposition is not GenerationAttemptDisposition.STARTED:
+            await lease.release()
+        return InlineGenerationSession(
+            self,
+            started.job,
+            lease if started.disposition is GenerationAttemptDisposition.STARTED else None,
+            started.accepted,
+            started.terminal,
+            disposition=started.disposition,
+        )
+
+    async def _opening_stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
+        if self._generated_session_opening_enabled:
+            async for event in self._text.stream_opening(job):
+                yield event
+            return
+        persisted = await self._calls.run(self._repository.load_run, job.run_id)
+        yield GeneratedTurnText(
+            segments=character_text_segments(CHAPTER_OPENING_LINE),
+            dialogue=CHAPTER_OPENING_LINE,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+        )
+
 
 class InlineGenerationSession:
     def __init__(
@@ -222,7 +329,31 @@ class InlineGenerationSession:
         if self._accepted is not None:
             yield InlineEvent("accepted", durable=self._accepted)
         if self._terminal is not None:
+            if self.job.turn_no == 0:
+                if self._terminal.event_type == "output_ready":
+                    source = self._terminal.payload.get("source")
+                    if source in {item.value for item in OpeningSource}:
+                        emit_operational_event(
+                            LOGGER,
+                            "session_opening.completed",
+                            source=source,
+                            executionMode="inline",
+                            latencyMs=0,
+                        )
+                elif self._terminal.event_type == "failed":
+                    emit_operational_event(
+                        LOGGER,
+                        "session_opening.failed",
+                        failureKind="unknown",
+                        retryable=self._terminal.payload.get("retryable") is True,
+                        executionMode="inline",
+                        latencyMs=0,
+                    )
             yield InlineEvent(self._terminal.event_type, durable=self._terminal)
+            return
+        if self.job.turn_no == 0:
+            async for event in self._opening_events():
+                yield event
             return
         draft_id = f"draft_{uuid4().hex}"
         seq = 0
@@ -417,6 +548,279 @@ class InlineGenerationSession:
                 except Exception:
                     pass
 
+    async def _opening_events(self) -> AsyncIterator[InlineEvent]:
+        draft_id = f"draft_{uuid4().hex}"
+        seq = 0
+        draft: list[str] = []
+        stream = self._service._opening_stream(self.job)
+        iterator = stream.__aiter__()
+        started = time.monotonic()
+        pending: asyncio.Task | None = None
+        terminal_recorded = False
+        try:
+            async with asyncio.timeout(self._service._provider_timeout):
+                while True:
+                    if pending is None:
+                        pending = asyncio.create_task(anext(iterator))
+                    done, _ = await asyncio.wait({pending}, timeout=self._service._heartbeat)
+                    if not done:
+                        await self._service._calls.run(
+                            self._service._repository.renew_generation_lease,
+                            self.job.job_id,
+                            claim_attempt=self.job.attempts,
+                            lease_seconds=self._service._lease_seconds,
+                        )
+                        yield InlineEvent(None, comment="keepalive")
+                        continue
+                    try:
+                        item = pending.result()
+                    except StopAsyncIteration as exc:
+                        raise RuntimeError(
+                            "opening pipeline ended without a completed result"
+                        ) from exc
+                    finally:
+                        pending = None
+                    if isinstance(item, str):
+                        for piece in _utf8_pieces(item, 7000):
+                            draft.append(piece)
+                            yield InlineEvent(
+                                "draft_delta",
+                                {
+                                    "generationJobId": self.job.job_id,
+                                    "turnNo": 0,
+                                    "attempt": self.job.attempts,
+                                    "draftId": draft_id,
+                                    "seq": seq,
+                                    "text": piece,
+                                },
+                            )
+                            seq += 1
+                        continue
+                    if not isinstance(item, GeneratedTurnText):
+                        raise RuntimeError("opening pipeline emitted an unknown event")
+
+                    source = (
+                        OpeningSource.GENERATED
+                        if self._service._generated_session_opening_enabled
+                        else OpeningSource.PINNED
+                    )
+                    if self._service._generated_session_opening_enabled:
+                        self._emit_provider_completed(item, started)
+                        try:
+                            decision = self._service._safety.evaluate_output(item.dialogue)
+                        except Exception:
+                            emit_operational_event(
+                                LOGGER,
+                                "safety.decision",
+                                direction="output",
+                                action="BLOCK",
+                                reasonCode="SAFETY_EVALUATION_FAILED",
+                                policyRevision=POLICY_REVISION,
+                            )
+                            item = await self._fixed_opening_item()
+                            source = OpeningSource.FALLBACK
+                        else:
+                            if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
+                                emit_operational_event(
+                                    LOGGER,
+                                    "safety.decision",
+                                    direction="output",
+                                    action=decision.action.value,
+                                    reasonCode=decision.reason_code or "UNSPECIFIED",
+                                    policyRevision=decision.policy_revision,
+                                )
+                            if decision.action is SafetyAction.BLOCK:
+                                item = await self._fixed_opening_item()
+                                source = OpeningSource.FALLBACK
+
+                    if draft and (
+                        item.draft_reconciliation_required
+                        or "".join(draft) != item.dialogue
+                        or source is OpeningSource.FALLBACK
+                    ):
+                        yield self._opening_draft_reset(draft_id)
+                    committed = await self._commit_opening(item, source)
+                    terminal_recorded = True
+                    self._committed = True
+                    emit_operational_event(
+                        LOGGER,
+                        "session_opening.completed",
+                        source=source.value,
+                        executionMode="inline",
+                        latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+                    )
+                    for event in committed.sentence_events:
+                        yield InlineEvent(event.event_type, durable=event)
+                    yield InlineEvent("output_ready", durable=committed.output_ready)
+                    return
+        except (asyncio.CancelledError, GeneratorExit):
+            emit_operational_event(
+                LOGGER,
+                "generation.disconnect_cancelled",
+                executionMode="inline",
+                attempt=self.job.attempts,
+            )
+            raise
+        except StaleGenerationClaim:
+            event = await self._service._calls.run(
+                self._service._repository.generation_terminal_event,
+                self.job.job_id,
+                claim_attempt=self.job.attempts,
+            )
+            if event is not None:
+                terminal_recorded = True
+                self._committed = event.event_type == "output_ready"
+                yield InlineEvent(event.event_type, durable=event)
+        except Exception as exc:
+            failure = classify_generation_failure(exc, stage=GenerationStage.OPENING)
+            self._emit_opening_failure(exc, failure.failure_kind, started)
+            if failure.action is GenerationFailureAction.FALLBACK:
+                if draft:
+                    yield self._opening_draft_reset(draft_id)
+                try:
+                    committed = await self._commit_opening(
+                        await self._fixed_opening_item(), OpeningSource.FALLBACK
+                    )
+                except StaleGenerationClaim:
+                    event = await self._service._calls.run(
+                        self._service._repository.generation_terminal_event,
+                        self.job.job_id,
+                        claim_attempt=self.job.attempts,
+                    )
+                    if event is not None:
+                        terminal_recorded = True
+                        self._committed = event.event_type == "output_ready"
+                        yield InlineEvent(event.event_type, durable=event)
+                    return
+                except Exception as commit_error:
+                    exc = commit_error
+                    failure = classify_generation_failure(
+                        commit_error, stage=GenerationStage.OPENING
+                    )
+                else:
+                    terminal_recorded = True
+                    self._committed = True
+                    emit_operational_event(
+                        LOGGER,
+                        "session_opening.completed",
+                        source=OpeningSource.FALLBACK.value,
+                        executionMode="inline",
+                        latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+                    )
+                    for event in committed.sentence_events:
+                        yield InlineEvent(event.event_type, durable=event)
+                    yield InlineEvent("output_ready", durable=committed.output_ready)
+                    return
+
+            code = (
+                failure.code
+                if failure.action is GenerationFailureAction.RETRY
+                else "OPENING_INVARIANT_FAILED"
+            )
+            retryable = failure.action is GenerationFailureAction.RETRY
+            try:
+                event = await self._fail(code, retryable=retryable)
+            except StaleGenerationClaim:
+                event = await self._service._calls.run(
+                    self._service._repository.generation_terminal_event,
+                    self.job.job_id,
+                    claim_attempt=self.job.attempts,
+                )
+                if event is None:
+                    return
+            terminal_recorded = True
+            self._committed = event.event_type == "output_ready"
+            emit_operational_event(
+                LOGGER,
+                "session_opening.failed",
+                failureKind=failure.failure_kind,
+                retryable=retryable,
+                executionMode="inline",
+                latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+            )
+            yield InlineEvent(event.event_type, durable=event)
+        finally:
+            if pending is not None:
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            closer = getattr(iterator, "aclose", None)
+            if callable(closer):
+                await closer()
+            if self._lease is not None:
+                await self._lease.release()
+            if not terminal_recorded:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.shield(self._fail("CLIENT_DISCONNECTED", retryable=True)), timeout=5
+                    )
+                except Exception:
+                    pass
+
+    async def _fixed_opening_item(self) -> GeneratedTurnText:
+        persisted = await self._service._calls.run(
+            self._service._repository.load_run, self.job.run_id
+        )
+        return GeneratedTurnText(
+            segments=character_text_segments(CHAPTER_OPENING_LINE),
+            dialogue=CHAPTER_OPENING_LINE,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+        )
+
+    async def _commit_opening(self, item: GeneratedTurnText, source: OpeningSource):
+        after = self._service._runtime.pin_opening(item.snapshot, item.dialogue)
+        return await self._service._calls.run(
+            self._service._repository.commit_opening_text,
+            self.job.job_id,
+            before=item.persist_before,
+            after=after,
+            expected_state_version=item.state_version,
+            claim_attempt=self.job.attempts,
+            segments=item.segments,
+            source=source,
+        )
+
+    def _opening_draft_reset(self, draft_id: str) -> InlineEvent:
+        return InlineEvent(
+            "draft_reset",
+            {
+                "generationJobId": self.job.job_id,
+                "turnNo": 0,
+                "attempt": self.job.attempts,
+                "discardedDraftId": draft_id,
+                "reasonCode": "OUTPUT_REJECTED",
+            },
+        )
+
+    def _emit_provider_completed(self, item: GeneratedTurnText, started: float) -> None:
+        fields: dict[str, object] = {
+            "role": "generation",
+            "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
+        }
+        if item.provider_telemetry is not None:
+            telemetry = item.provider_telemetry
+            fields.update(
+                provider=telemetry.provider,
+                endpoint=telemetry.endpoint,
+                ttftMs=telemetry.ttft_ms,
+                latencyMs=telemetry.latency_ms,
+                chunkCount=telemetry.chunk_count,
+            )
+        emit_operational_event(LOGGER, "provider.completed", **fields)
+
+    def _emit_opening_failure(self, exc: BaseException, failure_kind: str, started: float) -> None:
+        fields: dict[str, object] = {
+            "role": "generation",
+            "failureKind": failure_kind,
+            "latencyMs": max(0, round((time.monotonic() - started) * 1000)),
+        }
+        if is_operational_token(getattr(exc, "provider", None)):
+            fields["provider"] = exc.provider
+        if is_operational_token(getattr(exc, "endpoint", None)):
+            fields["endpoint"] = exc.endpoint
+        emit_operational_event(LOGGER, "provider.failed", **fields)
+
     async def _fail(self, code: str, *, retryable: bool) -> TurnOutputEvent:
         terminal = await self._service._calls.run(
             self._service._repository.generation_terminal_event,
@@ -476,20 +880,5 @@ def _utf8_pieces(text: str, maximum: int) -> tuple[str, ...]:
 
 
 def _provider_failure(error: BaseException) -> tuple[str, bool]:
-    if isinstance(error, TimeoutError):
-        return "PROVIDER_TIMEOUT", True
-    if isinstance(error, ProviderUnconfigured):
-        return "PROVIDER_UNCONFIGURED", False
-    if isinstance(error, ValueError):
-        return "DIALOGUE_RESPONSE_INVALID", False
-    retryable = getattr(error, "retryable", None)
-    if retryable is False:
-        return "PROVIDER_REQUEST_REJECTED", False
-    status = getattr(error, "status_code", None)
-    if status == 429:
-        return "PROVIDER_RATE_LIMITED", True
-    if isinstance(status, int) and status >= 500:
-        return "PROVIDER_UNAVAILABLE", True
-    if "Permanent" in type(error).__name__ or (isinstance(status, int) and 400 <= status < 500):
-        return "PROVIDER_REQUEST_REJECTED", False
-    return "PROVIDER_UNAVAILABLE", True
+    failure = classify_generation_failure(error)
+    return failure.code, failure.retryable

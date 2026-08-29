@@ -9,7 +9,6 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
-    active_shared_prompt_frame_revision,
     resolve_character_pack,
 )
 
@@ -84,9 +83,8 @@ def source() -> FileContentSource:
 def test_han_pack_closure_has_one_persona_and_three_ordered_chapters(
     source: FileContentSource,
 ) -> None:
-    frame = active_shared_prompt_frame_revision(source)
-
-    closure = resolve_character_pack(source, "han-seoyun-quest-v9", frame)
+    # 은퇴한 han 팩은 자기 고정 프레임(v8)으로 닫힌다. 활성 프레임(현재 v9)과 무관하다.
+    closure = resolve_character_pack(source, "han-seoyun-quest-v9", "split-frame-r5-v8")
 
     assert closure.schema_version == "character-pack-closure-v1"
     assert closure.character_id == "han-seoyun"
@@ -104,7 +102,7 @@ def test_han_pack_closure_has_one_persona_and_three_ordered_chapters(
 def test_closure_digest_is_deterministic_across_source_and_pointer_order(
     source: FileContentSource,
 ) -> None:
-    frame = active_shared_prompt_frame_revision(source)
+    frame = "split-frame-r5-v8"
 
     normal = resolve_character_pack(source, "han-seoyun-quest-v9", frame)
     reordered = resolve_character_pack(
@@ -120,7 +118,7 @@ def test_closure_digest_is_deterministic_across_source_and_pointer_order(
 def test_wang_pack_has_distinct_chapters_and_same_shared_frame(
     source: FileContentSource,
 ) -> None:
-    frame = active_shared_prompt_frame_revision(source)
+    frame = "split-frame-r5-v8"
 
     closure = resolve_character_pack(source, "wang-dagyeong-quest-v10", frame)
 
@@ -277,7 +275,7 @@ def test_pack_report_contains_no_definition_bodies(source: FileContentSource) ->
     closure = resolve_character_pack(
         source,
         "han-seoyun-quest-v9",
-        active_shared_prompt_frame_revision(source),
+        "split-frame-r5-v8",
     )
 
     report = closure.as_dict()

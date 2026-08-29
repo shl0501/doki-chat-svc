@@ -679,7 +679,7 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     )
 
 
-def test_readme_deployment_inventory_is_eight_roles_at_migration_0016() -> None:
+def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
@@ -723,9 +723,9 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0016() -> None:
     current_contract_examples = (
         "eight roles",
         "17 roles",
-        "migration head 0016_inline_generation",
-        "head가 `0016_inline_generation`에 닿지 않는다",
-        "`0001`…`0016`",
+        "migration head 0017_opening_gen_singleton",
+        "head가 `0017_opening_gen_singleton`에 닿지 않는다",
+        "`0001`…`0017`",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
     assert all(
@@ -744,7 +744,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0016() -> None:
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0016_inline_generation` |\n"
+        "`0017_opening_gen_singleton` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -761,11 +761,11 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0016() -> None:
         "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
     )
     exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0016`. 손 DDL 없음 |"""
+| 빈 DB → `alembic upgrade head` | `0001`…`0017`. 손 DDL 없음 |"""
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0016_inline_generation`에 닿지 않는다" in readme
+    assert "head가 `0017_opening_gen_singleton`에 닿지 않는다" in readme
     assert (
         "chat-api chat-worker chat-generation-worker chat-presentation-worker"
         in readme
@@ -792,24 +792,25 @@ def test_internal_api_drops_legacy_turn_result_story() -> None:
     assert "/messages` never returns dialogue" in html or "never returns dialogue" in html
 
 
-def test_contracts_document_the_pinned_chapter_opening() -> None:
-    """Catch a Run DTO that still looks empty at session create."""
+def test_contracts_document_the_generated_session_opening_rollout() -> None:
+    """Keep activation, wire, replay, and turn-zero semantics aligned."""
     md = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
     platform = _read("platform-api-chat-contract.md")
-    opening = '{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }'
     for text in (md, html, platform):
-        assert opening in text
+        assert "RQC_GENERATED_SESSION_OPENING_ENABLED" in text
+        assert "/v1/runs/{runId}/opening:stream" in text
+        assert "generated" in text and "fallback" in text and "pinned" in text
+        assert "OPENING_WINDOW_CLOSED" in text
+        assert "turnNo: 0" in text
+        assert "assessment" in text
+        assert "iOS" in text
         assert "안녕하세요, 반가워요." in text
-    assert "A newly created run's `messages` starts with" in md
-    assert "`turnNo: 0` is not a budgeted turn; `turn.used` is still 0." in md
-    assert "Resume returns the same pinned line." in md
-    assert "Catalog `GET /v1/characters` does not include the opening." in md
-    assert "A newly created run's" in html
-    assert "is not a budgeted turn" in html
-    assert "Resume returns the same pinned line" in html
-    assert "does not include the opening" in html
-    assert "카탈로그 `GET /v1/characters`에는 오프닝이 없다" in platform
+        assert "source=pinned" in text
+        assert "flag OFF" in text and "flag ON" in text
+    assert '"messages": []' in md
+    assert '"messages": []' in platform
+    assert '"messages": []' in html
 
 
 def test_contracts_prefer_single_character_catalog() -> None:
@@ -871,8 +872,9 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
-    assert "`0016_inline_generation`" in readme
-    assert "`0001`…`0016`" in readme
+    assert "`0017_opening_gen_singleton`" in readme
+    assert "`0001`…`0017`" in readme
+    assert "`0016_inline_generation`" not in readme
     assert "0015_admin_control_plane" not in readme
     assert "`0001`…`0015`" not in readme
 

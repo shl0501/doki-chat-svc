@@ -30,7 +30,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
@@ -239,6 +239,7 @@ def _build_default_store() -> RunStore:
             timeout_seconds=settings.tts_timeout_seconds,
         ),
         tts_dispatch_mode=settings.tts_dispatch_mode,
+        generated_session_opening_enabled=settings.generated_session_opening_enabled,
     )
 
 
@@ -285,6 +286,9 @@ _inline_generation = InlineGenerationService(
     calls=_inline_calls,
     lease_seconds=_inline_settings.worker_lease_seconds,
     provider_timeout_seconds=_inline_settings.provider_timeout_seconds,
+    generated_session_opening_enabled=(
+        _inline_settings.generated_session_opening_enabled
+    ),
 )
 
 
@@ -318,6 +322,25 @@ class SendMessageBody(BaseModel):
     )
 
     @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class OpenOpeningBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    clientMessageId: str = Field(min_length=1, max_length=128)
+    ttsClientId: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
+    )
+
+    @field_validator("clientMessageId", "ttsClientId", mode="before")
     @classmethod
     def strip_text(cls, value: object) -> object:
         if isinstance(value, str):
@@ -386,6 +409,21 @@ def _accept_message(
             runId=run_id,
         )
         raise
+
+
+def _accept_opening(
+    run_id: str,
+    body: OpenOpeningBody,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    _reject_tts_when_text_only(body.ttsClientId)
+    return _store.accept_opening(
+        run_id,
+        user_id=user_id,
+        client_message_id=body.clientMessageId,
+        tts_client_id=body.ttsClientId,
+    )
 
 
 def _validate_inline_input(message: str) -> None:
@@ -786,6 +824,77 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     # A run owned by someone else raises the same `RunNotFound` a missing run does —
     # 404, not 403 (existence hiding).
     return _store.get(run_id, user_id=_resolve_user(x_user_id))
+
+
+@app.post(
+    "/v1/runs/{run_id}/opening:stream",
+    tags=["Dialogue"],
+    summary="캐릭터 세션 오프닝 접수 및 실시간 출력 스트리밍",
+    description=(
+        "사용자 발화 없이 turn 0 캐릭터 오프닝을 한 번 생성하거나 기존 결과를 재생한다. "
+        "accepted, draft_delta, draft_reset, sentence, output_ready 또는 failed SSE를 전달한다."
+    ),
+)
+async def open_session_opening_stream(
+    run_id: str,
+    request: Request,
+    body: OpenOpeningBody,
+    x_user_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    request_started = time.monotonic()
+    user_id = _resolve_user(x_user_id)
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
+    settings = RuntimeSettings.from_env()
+    if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        _reject_tts_when_text_only(body.ttsClientId)
+        session = await _inline_generation.open_opening(
+            run_id,
+            body.clientMessageId,
+            tts_client_id=body.ttsClientId,
+        )
+        return StreamingResponse(
+            inline_generation_stream(request=request, session=session),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    if not _draft_stream_hub.ready:
+        raise DraftStreamUnavailable()
+    subscription = _draft_stream_hub.subscribe(run_id)
+    try:
+        accepted = await asyncio.to_thread(
+            _accept_opening,
+            run_id,
+            body,
+            user_id=user_id,
+        )
+        job_id = str(accepted["generationJobId"])
+        stored = await asyncio.to_thread(
+            _store.generation_events,
+            run_id,
+            user_id=user_id,
+            after_event_id=0,
+        )
+        accepted_event = next(
+            event
+            for event in reversed(stored)
+            if event.job_id == job_id and event.event_type == "accepted"
+        )
+        return StreamingResponse(
+            live_generation_stream(
+                request=request,
+                store=_store,
+                subscription=subscription,
+                run_id=run_id,
+                user_id=user_id,
+                accepted_event=accepted_event,
+                request_started=request_started,
+            ),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        subscription.close()
+        raise
 
 
 @app.post(

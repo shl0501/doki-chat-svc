@@ -1,24 +1,47 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativePermanentAuthorError
+from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.errors import AssessmentBacklog
+from relationship_quest_chat.application.generation_failure import (
+    GenerationFailureAction,
+    GenerationStage,
+    classify_generation_failure,
+)
 from relationship_quest_chat.application.inline_generation import (
     InlineGenerationService,
     InlineGenerationSession,
     _provider_failure,
+)
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
+from relationship_quest_chat.application.safety import (
+    DEFAULT_SAFETY_POLICY,
+    SafetyAction,
+    SafetyDecision,
+)
+from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    SplitOutputValidationError,
+    SplitOutputValidationIssue,
 )
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     GenerationStatus,
     TurnOutputEvent,
+    character_text_segments,
 )
 from relationship_quest_chat.ports.author import ProviderUnconfigured
 from relationship_quest_chat.ports.chapter_run_repository import IdempotencyKeyReused
+from tests.test_split_run_repository_contract import _created
+
+_DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 class _Calls:
@@ -31,6 +54,70 @@ class _Lease:
 
     async def release(self):
         self.released = True
+
+
+class _Capacity:
+    def __init__(self) -> None:
+        self.leases: list[_Lease] = []
+
+    async def acquire(self) -> _Lease:
+        lease = _Lease()
+        self.leases.append(lease)
+        return lease
+
+
+class _OpeningText:
+    def __init__(
+        self,
+        repository: InMemoryChapterRunRepository,
+        outcome: str | BaseException,
+        *,
+        draft: str | None = None,
+    ) -> None:
+        self.repository = repository
+        self.outcome = outcome
+        self.draft = draft
+        self.calls = 0
+
+    async def stream_opening(self, job: GenerationJob):
+        self.calls += 1
+        if self.draft is not None:
+            yield self.draft
+        if isinstance(self.outcome, BaseException):
+            raise self.outcome
+        persisted = self.repository.load_run(job.run_id)
+        yield GeneratedTurnText(
+            segments=character_text_segments(self.outcome),
+            dialogue=self.outcome,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+        )
+
+
+def _opening_repository() -> InMemoryChapterRunRepository:
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
+    _created(repository, "run-opening-inline")
+    return repository
+
+
+def _opening_service(
+    repository: InMemoryChapterRunRepository,
+    text: object,
+    *,
+    enabled: bool = True,
+    safety_policy: object = DEFAULT_SAFETY_POLICY,
+) -> InlineGenerationService:
+    return InlineGenerationService(
+        repository,
+        text=text,
+        capacity=_Capacity(),
+        calls=_Calls(),
+        lease_seconds=10,
+        provider_timeout_seconds=5,
+        generated_session_opening_enabled=enabled,
+        safety_policy=safety_policy,
+    )
 
 
 class _BlockingText:
@@ -152,6 +239,63 @@ def test_provider_failure_matrix_is_stable() -> None:
     )
 
 
+def test_opening_failure_classifier_separates_retry_fallback_and_fatal() -> None:
+    class RateLimit(Exception):
+        status_code = 429
+
+    class Unavailable(Exception):
+        status_code = 503
+
+    retry = classify_generation_failure(TimeoutError())
+    assert retry.action is GenerationFailureAction.RETRY
+    assert retry.code == "PROVIDER_TIMEOUT"
+    assert retry.retryable is True
+    assert classify_generation_failure(RateLimit()).action is GenerationFailureAction.RETRY
+    assert classify_generation_failure(Unavailable()).action is GenerationFailureAction.RETRY
+
+    unconfigured = classify_generation_failure(ProviderUnconfigured("missing key"))
+    assert unconfigured.action is GenerationFailureAction.FALLBACK
+    assert unconfigured.code == "PROVIDER_UNCONFIGURED"
+    permanent = classify_generation_failure(GeminiNativePermanentAuthorError("refused"))
+    assert permanent.action is GenerationFailureAction.FALLBACK
+    assert permanent.retryable is False
+
+    assert classify_generation_failure(ValueError("programming invariant")).action is (
+        GenerationFailureAction.FATAL
+    )
+    assert classify_generation_failure(RuntimeError("repository invariant")).action is (
+        GenerationFailureAction.FATAL
+    )
+
+
+def test_dialogue_stage_failures_never_use_opening_codes() -> None:
+    """Regression: the shared classifier must not leak opening codes into dialogue.
+
+    `SplitOutputValidationError` subclasses `ValueError`, so a stage-blind
+    classifier mapped ordinary dialogue failures onto `OPENING_OUTPUT_INVALID`.
+    `DIALOGUE_RESPONSE_INVALID` is the code published in the platform contract.
+    """
+
+    issue = SplitOutputValidationIssue(code="EMPTY_DIALOGUE", path="dialogue", message="empty")
+    invalid_output = SplitOutputValidationError(issue)
+
+    for error in (invalid_output, ValueError("bad output"), RuntimeError("invariant")):
+        dialogue = classify_generation_failure(error, stage=GenerationStage.DIALOGUE)
+        assert dialogue.code == "DIALOGUE_RESPONSE_INVALID", error
+        assert not dialogue.code.startswith("OPENING_"), error
+
+    assert classify_generation_failure(ValueError("x")).code == "DIALOGUE_RESPONSE_INVALID"
+    assert _provider_failure(invalid_output) == ("DIALOGUE_RESPONSE_INVALID", False)
+
+    opening_invalid = classify_generation_failure(invalid_output, stage=GenerationStage.OPENING)
+    assert opening_invalid.code == "OPENING_OUTPUT_INVALID"
+    assert opening_invalid.action is GenerationFailureAction.FALLBACK
+    assert (
+        classify_generation_failure(RuntimeError("invariant"), stage=GenerationStage.OPENING).code
+        == "OPENING_INVARIANT_FAILED"
+    )
+
+
 @pytest.mark.parametrize(
     "status",
     [GenerationStatus.READY, GenerationStatus.FAILED, GenerationStatus.GENERATING_TEXT],
@@ -262,5 +406,127 @@ def test_retryable_failed_attempt_checks_backlog_before_capacity() -> None:
         )
         with pytest.raises(AssessmentBacklog):
             await service.open("run", "message", "hello")
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_inline_opening_commits_generated_turn_zero_and_replays_without_provider() -> None:
+    async def scenario() -> None:
+        repository = _opening_repository()
+        text = _OpeningText(repository, "오늘 여기서 만나서 반가워.", draft="오늘 ")
+        service = _opening_service(repository, text)
+
+        first = await service.open_opening("run-opening-inline", "opening-request")
+        first_events = [event async for event in first.events()]
+
+        assert [event.event for event in first_events] == [
+            "accepted",
+            "draft_delta",
+            "draft_reset",
+            "sentence",
+            "output_ready",
+        ]
+        assert first_events[-1].durable.payload["source"] == "generated"
+        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
+            "오늘 여기서 만나서 반가워."
+        )
+        assert repository.pending_assessment_count("run-opening-inline") == 0
+
+        replay = await service.open_opening("run-opening-inline", "opening-request")
+        replay_events = [event async for event in replay.events()]
+        assert replay_events[-1].durable.payload["source"] == "generated"
+        assert text.calls == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_inline_opening_permanent_provider_failure_commits_fixed_fallback() -> None:
+    async def scenario() -> None:
+        repository = _opening_repository()
+        text = _OpeningText(
+            repository,
+            ProviderUnconfigured("private provider configuration"),
+            draft="폐기할 초안",
+        )
+        service = _opening_service(repository, text)
+
+        session = await service.open_opening("run-opening-inline", "opening-request")
+        events = [event async for event in session.events()]
+
+        assert [event.event for event in events][-3:] == [
+            "draft_reset",
+            "sentence",
+            "output_ready",
+        ]
+        assert events[-1].durable.payload["source"] == "fallback"
+        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
+            CHAPTER_OPENING_LINE
+        )
+        assert text.calls == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_inline_opening_retryable_provider_failure_remains_unpinned() -> None:
+    async def scenario() -> None:
+        repository = _opening_repository()
+        text = _OpeningText(repository, TimeoutError(), draft="폐기할 초안")
+        service = _opening_service(repository, text)
+
+        session = await service.open_opening("run-opening-inline", "opening-request")
+        events = [event async for event in session.events()]
+
+        failed = events[-1].durable
+        assert events[-1].event == "failed"
+        assert failed.payload["errorCode"] == "PROVIDER_TIMEOUT"
+        assert failed.payload["retryable"] is True
+        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue is None
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_inline_opening_disabled_uses_pinned_source_without_provider_or_safety() -> None:
+    class ForbiddenText:
+        def stream_opening(self, _job):
+            raise AssertionError("disabled opening called the provider")
+
+    async def scenario() -> None:
+        repository = _opening_repository()
+        service = _opening_service(repository, ForbiddenText(), enabled=False)
+
+        session = await service.open_opening("run-opening-inline", "opening-request")
+        events = [event async for event in session.events()]
+
+        assert events[-1].durable.payload["source"] == "pinned"
+        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
+            CHAPTER_OPENING_LINE
+        )
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+@pytest.mark.parametrize("safety_failure", ["block", "exception"])
+def test_inline_opening_safety_failure_commits_fixed_fallback(
+    safety_failure: str,
+) -> None:
+    class Safety:
+        def evaluate_output(self, _text: str) -> SafetyDecision:
+            if safety_failure == "exception":
+                raise RuntimeError("private safety failure")
+            return SafetyDecision(SafetyAction.BLOCK, "TEST_BLOCK", "test-policy")
+
+    async def scenario() -> None:
+        repository = _opening_repository()
+        text = _OpeningText(repository, "생성됐지만 폐기할 대사.", draft="생성됐지만 ")
+        service = _opening_service(repository, text, safety_policy=Safety())
+
+        session = await service.open_opening("run-opening-inline", "opening-request")
+        events = [event async for event in session.events()]
+
+        assert events[-1].durable.payload["source"] == "fallback"
+        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
+            CHAPTER_OPENING_LINE
+        )
+        assert any(event.event == "draft_reset" for event in events)
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))

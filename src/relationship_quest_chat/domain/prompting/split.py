@@ -97,6 +97,8 @@ R5_SOME_DATE_FINAL_PROMPT_VERSION_V2 = "some-date-final-dialogue-writer-r5-v2"
 # of appending after the contract (which would land the prose past [TOPIC_EVIDENCE]).
 _RELATIONSHIP_EVIDENCE_MARKER = "[RELATIONSHIP_EVIDENCE]\n"
 
+SESSION_OPENING_COMPILER_VERSION = "session-opening-v1"
+
 
 @dataclass(frozen=True, slots=True)
 class DialoguePromptInput:
@@ -121,6 +123,24 @@ class DialoguePromptInput:
         _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         if not self.current_user_message.strip():
             raise ValueError("current user message must not be empty")
+        _validate_user_display_name(self.user_display_name)
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningPromptInput:
+    chapter_id: str
+    scene_key: str
+    meeting_context: MeetingContext | None
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
+    user_display_name: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_common_input(
+            chapter_id=self.chapter_id,
+            scene_key=self.scene_key,
+            history=(),
+        )
+        _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
         _validate_user_display_name(self.user_display_name)
 
 
@@ -267,9 +287,7 @@ class SplitPromptCompiler:
             writer_register if writer_register is not None else bundle.writer_register
         )
         resolved_assessor_vocabulary = (
-            assessor_vocabulary
-            if assessor_vocabulary is not None
-            else bundle.assessor_vocabulary
+            assessor_vocabulary if assessor_vocabulary is not None else bundle.assessor_vocabulary
         )
         resolved_assessor_model_config_version = (
             assessor_model_config_version
@@ -372,6 +390,44 @@ class SplitPromptCompiler:
             required_predecessors=required_predecessors,
         )
 
+    def compile_opening(
+        self,
+        *,
+        persona: PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets | None = None,
+        model_config_version: str | None = None,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
+    ) -> SplitCompiledPrompt:
+        if not isinstance(persona, PersonaSpecV5):
+            raise ValueError(
+                "SplitPromptCompiler is r5-only; use "
+                "relationship_quest_eval.legacy.split_compiler.LegacySplitPromptCompiler "
+                "for flat personas"
+            )
+        if relationship_profile is None:
+            raise ValueError("r5 persona requires a relationship profile")
+        if assets is None:
+            raise ValueError("chapter assets are required")
+        if self._frame.writer.opening_turn_block is None:
+            raise ValueError("opening prompt frame is unavailable")
+        resolved_model_config_version = (
+            model_config_version or self._bundle.dialogue.model_config_revision
+        )
+        return self._compile_modular_opening(
+            persona=persona,
+            relationship_profile=relationship_profile,
+            prompt_input=prompt_input,
+            contract=contract,
+            assets=assets,
+            model_config_version=resolved_model_config_version,
+            carryover_policy=carryover_policy,
+            required_predecessors=required_predecessors,
+        )
+
     def compile_assessment(
         self,
         *,
@@ -399,9 +455,7 @@ class SplitPromptCompiler:
         # back to the instance's `assessor_model_config_version` ctor knob so a single
         # per-run override (Task 3, assessor-vendor-ab) can be set once at compiler
         # construction instead of threaded through every call site.
-        resolved_model_config_version = (
-            model_config_version or self._assessor_model_config_version
-        )
+        resolved_model_config_version = model_config_version or self._assessor_model_config_version
         return self._compile_modular_assessment(
             persona=persona,
             relationship_profile=relationship_profile,
@@ -537,6 +591,91 @@ class SplitPromptCompiler:
             prompt_frame_revision=self._frame.revision,
             prompt_frame_digest=self._frame.source_digest,
             **_modular_metadata(context, history=prompt_input.history),
+        )
+
+    def _compile_modular_opening(
+        self,
+        *,
+        persona: PersonaSpecV5,
+        relationship_profile: ChapterRelationshipProfileSpec,
+        prompt_input: OpeningPromptInput,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets,
+        model_config_version: str,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
+    ) -> SplitCompiledPrompt:
+        context = _resolve_modular_context(
+            persona=persona,
+            relationship_profile=relationship_profile,
+            contract=contract,
+            assets=assets,
+            prompt_input=prompt_input,
+            carryover_policy=carryover_policy,
+            required_predecessors=required_predecessors,
+        )
+        author_acceptance, service_acceptance, output_acceptance = (
+            self._frame.writer.author_acceptance,
+            self._frame.writer.service_acceptance,
+            self._frame.writer.output_acceptance,
+        )
+        messages = (
+            ChatMessage(
+                ChatRole.USER,
+                _r5_author_frame_text(
+                    frame=self._frame,
+                    display_name=persona.display_name,
+                    writer_register=self._writer_register,
+                    user_display_name=prompt_input.user_display_name,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, author_acceptance),
+            ChatMessage(ChatRole.SYSTEM, render_fixed_persona_v5(persona)),
+            *render_prior_chapter_messages(context.prior_chapter_transcripts),
+            ChatMessage(
+                ChatRole.SYSTEM,
+                render_current_relationship_context(
+                    context,
+                    past_to_current_rules=self._frame.context.past_to_current_rules,
+                    meeting_context=prompt_input.meeting_context,
+                    meeting_context_fact_override=self._meeting_context_fact(
+                        prompt_input.meeting_context
+                    ),
+                ),
+            ),
+            ChatMessage(ChatRole.USER, self._bundle.dialogue.contract),
+            ChatMessage(ChatRole.ASSISTANT, service_acceptance),
+            ChatMessage(
+                ChatRole.USER,
+                dialogue_output_contract(
+                    self._frame,
+                    schema_version=self._bundle.dialogue.response_schema_version,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, output_acceptance),
+            ChatMessage(
+                ChatRole.USER,
+                "[CURRENT_BEAT / WRITE_SESSION_OPENING]\n"
+                + opening_turn_block(frame=self._frame, persona=persona),
+            ),
+        )
+        return compiled_prompt(
+            messages=messages,
+            prompt_version=(
+                f"{self._bundle.dialogue.prompt_version}"
+                f"+{SESSION_OPENING_COMPILER_VERSION}+{self._frame.revision}"
+            ),
+            response_schema_version=self._bundle.dialogue.response_schema_version,
+            response_schema=(
+                None
+                if self._bundle.dialogue.response_schema_version
+                == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
+                else CHARACTER_DIALOGUE_JSON_SCHEMA
+            ),
+            model_config_version=model_config_version,
+            prompt_frame_revision=self._frame.revision,
+            prompt_frame_digest=self._frame.source_digest,
+            **_modular_metadata(context, history=()),
         )
 
     def _compile_modular_assessment(
@@ -806,6 +945,7 @@ _R5_WRITER_PROMPT_VERSIONS_V2: dict[str, dict[str, str]] = {
     },
 }
 
+
 def _assessment_response_schema(policy_id: str, *, vocabulary: str) -> dict[str, Any]:
     if policy_id == "first-date-v1":
         return (
@@ -823,9 +963,7 @@ def _assessment_response_schema(policy_id: str, *, vocabulary: str) -> dict[str,
 
 
 def dialogue_output_contract(frame: PromptFrame, *, schema_version: str) -> str:
-    return render_field(
-        frame.writer.dialogue_output_contract, schema_version=schema_version
-    )
+    return render_field(frame.writer.dialogue_output_contract, schema_version=schema_version)
 
 
 def r5_prompt_version_for(
@@ -939,6 +1077,16 @@ def dialogue_turn_block(
     return render_field(frame.writer.normal_turn_block, character_name=persona.display_name)
 
 
+def opening_turn_block(
+    *,
+    frame: PromptFrame,
+    persona: PersonaSpecV5,
+) -> str:
+    if frame.writer.opening_turn_block is None:
+        raise ValueError("opening prompt frame is unavailable")
+    return render_field(frame.writer.opening_turn_block, character_name=persona.display_name)
+
+
 def _bundle_final_settlement_contract(
     prompt_input: FinalDialoguePromptInput, bundle: SplitPromptBundle, frame: PromptFrame
 ) -> str:
@@ -1035,7 +1183,9 @@ def _resolve_modular_context(
     relationship_profile: ChapterRelationshipProfileSpec,
     contract: ChapterContract,
     assets: ChapterPromptAssets,
-    prompt_input: DialoguePromptInput | AssessmentPromptInput | FinalDialoguePromptInput,
+    prompt_input: (
+        DialoguePromptInput | OpeningPromptInput | AssessmentPromptInput | FinalDialoguePromptInput
+    ),
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     required_predecessors: tuple[str, ...] | None = None,
 ) -> ResolvedCharacterContext:
@@ -1162,6 +1312,8 @@ __all__ = [
     "R5_SOME_DATE_FINAL_PROMPT_VERSION_V2",
     "AssessmentPromptInput",
     "DialoguePromptInput",
+    "OpeningPromptInput",
+    "SESSION_OPENING_COMPILER_VERSION",
     "FinalDialoguePromptInput",
     "SplitCompiledPrompt",
     "SplitPromptCompiler",

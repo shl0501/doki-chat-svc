@@ -6,11 +6,14 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
+    OPENING_SENTENCE_CEILING,
     TURN_ASSESSMENT_JSON_SCHEMA,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
+    OpeningDialogueValidator,
     SplitOutputValidationError,
     TurnAssessmentValidator,
+    count_opening_sentences,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
@@ -20,6 +23,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
     TopicEventLedger,
 )
+from relationship_quest_chat.domain.turn_output import segment_dialogue
 
 
 def _assessment_payload() -> dict[str, object]:
@@ -103,9 +107,7 @@ def test_normal_dialogue_allows_character_preference_disclosure() -> None:
             "싶은 마음에 너무 진지하게 받아들였나 봐요."
         ),
         # Same-scene entry language from the same live run.
-        (
-            "우리가 같이 보기로 고른 달빛 도서관, 이제 들어가서 함께 즐겨볼까요?"
-        ),
+        ("우리가 같이 보기로 고른 달빛 도서관, 이제 들어가서 함께 즐겨볼까요?"),
     ],
 )
 def test_first_date_normal_dialogue_allows_same_scene_watch_language(
@@ -209,9 +211,7 @@ def test_assessment_is_grounded_and_derives_topic_event() -> None:
 
     assert assessment.meaningful is True
     assert len(assessment.impacts) == 1
-    assert assessment.topic_event_candidates[0].derived_key == (
-        MUSICAL_PREFERENCE_DISCLOSED
-    )
+    assert assessment.topic_event_candidates[0].derived_key == (MUSICAL_PREFERENCE_DISCLOSED)
 
 
 def test_assessment_rejects_ungrounded_topic_evidence() -> None:
@@ -347,9 +347,7 @@ def test_ch2_assessment_schema_extends_topic_items_with_nullable_candidate_id() 
     assert "candidateId" not in ch1_item["properties"]
     assert set(ch1_item["required"]) == {"activity", "kind", "actor", "evidence"}
 
-    ch2_item = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA["properties"][
-        "topicEventCandidates"
-    ]["items"]
+    ch2_item = FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA["properties"]["topicEventCandidates"]["items"]
     assert set(ch2_item["required"]) == {
         "activity",
         "kind",
@@ -639,7 +637,100 @@ def test_dropping_the_event_keeps_the_user_disclosure_recorded_as_an_impact() ->
         character_dialogue=LIVE_CHARACTER_LINE,
     )
 
-    assert [impact.reason_code for impact in assessment.impacts] == [
-        "THOUGHTFUL_SELF_DISCLOSURE"
-    ]
+    assert [impact.reason_code for impact in assessment.impacts] == ["THOUGHTFUL_SELF_DISCLOSURE"]
     assert assessment.topic_event_candidates == ()
+
+
+class TestOpeningDialogueValidator:
+    def test_one_and_two_sentences_pass_after_dialogue_rules(self) -> None:
+        validator = OpeningDialogueValidator()
+        assert (
+            validator.validate(
+                {
+                    "schemaVersion": "character-dialogue-v1",
+                    "dialogue": "안녕하세요, 반가워요.",
+                },
+                required_speech_level=SpeechLevel.POLITE_KOREAN,
+            )
+            == "안녕하세요, 반가워요."
+        )
+        assert (
+            validator.validate_text(
+                "안녕하세요. 반가워요.",
+                required_speech_level=SpeechLevel.POLITE_KOREAN,
+            )
+            == "안녕하세요. 반가워요."
+        )
+
+    def test_three_sentences_pass_because_brevity_is_a_prompt_norm(self) -> None:
+        """Openings are kept short by the spoken-register norm, not by this gate.
+
+        The gate can only run after the whole opening already streamed to the client
+        as a draft, so rejecting an otherwise good three-sentence opening only buys a
+        visible reset plus a blander fixed fallback.
+        """
+        text = "안녕하세요. 반가워요. 오늘 날씨가 좋네요."
+        assert OpeningDialogueValidator().validate_text(text) == text
+
+    def test_runaway_monologue_past_the_ceiling_is_invalid(self) -> None:
+        validator = OpeningDialogueValidator()
+        runaway = " ".join(f"문장 {index}이에요." for index in range(OPENING_SENTENCE_CEILING + 1))
+        with pytest.raises(SplitOutputValidationError) as captured:
+            validator.validate_text(runaway)
+        assert captured.value.codes == ("OPENING_SENTENCE_COUNT_INVALID",)
+
+    def test_trailing_tilde_is_not_a_sentence_boundary(self) -> None:
+        """`~` marks a lengthened word ending, which the spoken-register norm asks for."""
+        # Counting `~` as a boundary used to make these read as 2 and 6 sentences, so a
+        # heavily lengthened opening could trip the gate on style alone. Undercounting
+        # here is deliberate and safe: the ceiling only has to catch real monologues.
+        assert count_opening_sentences("다행이네요~ 여기 좋죠?") == 1
+        assert count_opening_sentences("아~ 진짜요~ 그쵸~ 저도요~ 좋네요~ 맞아요~") == 1
+        assert count_opening_sentences("안녕하세요~ 반가워요. 여기 좋죠?") == 2
+
+    def test_counts_sentences_without_requiring_space_after_punctuation(self) -> None:
+        validator = OpeningDialogueValidator()
+        assert validator.validate_text("안녕하세요.반가워요.") == "안녕하세요.반가워요."
+        assert validator.validate_text("안녕하세요!반가워요?") == "안녕하세요!반가워요?"
+        assert validator.validate_text("안녕하세요…반가워요~") == "안녕하세요…반가워요~"
+        assert validator.validate_text("안녕하세요.\n반가워요.") == "안녕하세요.\n반가워요."
+
+    def test_counts_sentences_independently_of_tts_fragment_merge(self) -> None:
+        """Counting must not inherit `segment_dialogue`'s TTS-oriented merge."""
+        text = "네. 좋아요. 오늘 날씨가 좋네요."
+        assert len(segment_dialogue(text)) == 2
+        assert count_opening_sentences(text) == 3
+
+    @pytest.mark.parametrize(
+        ("text", "code"),
+        (
+            ("   ", "DIALOGUE_INVALID"),
+            (
+                '{"schemaVersion": "character-dialogue-v1", "dialogue": "안녕하세요."}',
+                "DIALOGUE_FORMAT_INVALID",
+            ),
+            ("한서윤: 안녕하세요.", "DIALOGUE_FORMAT_INVALID"),
+            (
+                "다음 주에 저랑 같이 뮤지컬 한 편 더 보러 가실래요?",
+                "CHARACTER_FINAL_PROPOSAL_FORBIDDEN",
+            ),
+        ),
+    )
+    def test_reuses_existing_bounded_dialogue_codes(self, text: str, code: str) -> None:
+        with pytest.raises(SplitOutputValidationError) as captured:
+            OpeningDialogueValidator().validate_text(
+                text,
+                future_signal_required=True,
+            )
+        assert captured.value.codes == (code,)
+
+    def test_allows_current_date_activity_but_rejects_future_promise(self) -> None:
+        validator = OpeningDialogueValidator()
+        allowed = "우리가 같이 보기로 고른 달빛 도서관, 이제 들어가서 함께 즐겨볼까요?"
+        assert validator.validate_text(allowed, future_signal_required=True) == allowed
+        with pytest.raises(SplitOutputValidationError) as captured:
+            validator.validate_text(
+                "다음 주에 저랑 같이 뮤지컬 한 편 더 보러 가실래요?",
+                future_signal_required=True,
+            )
+        assert captured.value.codes == ("CHARACTER_FINAL_PROPOSAL_FORBIDDEN",)

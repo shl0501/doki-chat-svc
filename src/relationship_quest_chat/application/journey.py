@@ -68,9 +68,16 @@ class JourneyService:
             else None
         )
         if chapter_content is None:
+            if self._handle._generated_session_opening_enabled:
+                raise SessionCreateFailed("generated opening prompt is unavailable")
             raise BadRequest(
                 f"quest chapter is not bound to a chapter definition: {chapter_id}"
             )
+        if (
+            self._handle._generated_session_opening_enabled
+            and chapter_content.prompt_frame.writer.opening_turn_block is None
+        ):
+            raise SessionCreateFailed("generated opening prompt is unavailable")
         assets = chapter_content.assets
         asset_revision = chapter_content.definition.scene.chapter_asset_revision
         contract = chapter_content.contract
@@ -176,7 +183,11 @@ class JourneyService:
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
-        opening = opening_line_for(chapter_id)
+        opening = (
+            None
+            if self._handle._generated_session_opening_enabled
+            else opening_line_for(chapter_id)
+        )
         snapshot = self._handle._runtime.start(
             run_id,
             contract=contract,

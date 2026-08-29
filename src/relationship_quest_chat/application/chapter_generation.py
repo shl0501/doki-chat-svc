@@ -21,6 +21,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
+    OpeningDialogueValidator,
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
@@ -43,6 +44,7 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    OpeningPromptInput,
     SplitCompiledPrompt,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
@@ -520,6 +522,192 @@ class ChapterModelPipeline:
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
+        return prompt_input, compiled, speech_level
+
+    def generate_opening(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
+        on_sentence: Callable[[str], None] | None = None,
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> GeneratedDialogue:
+        prompt_input, compiled, speech_level = self._prepare_opening(
+            persona=persona, prompt_input=prompt_input
+        )
+        opening_validator = OpeningDialogueValidator(self._dialogue_validator)
+        future_signal_required = self._contract.dialogue_policy_id != "first-meeting-v1"
+
+        def _validate(payload: object) -> str:
+            return opening_validator.validate(
+                payload,
+                required_speech_level=speech_level,
+                forbid_final_proposal=True,
+                future_signal_required=future_signal_required,
+            )
+
+        def _stream_prefix_is_safe(dialogue: str) -> bool:
+            try:
+                if compiled.response_schema is None:
+                    opening_validator.validate_text(
+                        dialogue,
+                        required_speech_level=speech_level,
+                        forbid_final_proposal=True,
+                        future_signal_required=future_signal_required,
+                    )
+                else:
+                    opening_validator.validate(
+                        {
+                            "schemaVersion": "character-dialogue-v1",
+                            "dialogue": dialogue,
+                        },
+                        required_speech_level=speech_level,
+                        forbid_final_proposal=True,
+                        future_signal_required=future_signal_required,
+                    )
+            except ValueError:
+                return False
+            return True
+
+        stream = (
+            _DialogueSentenceStream(on_sentence, is_safe_prefix=_stream_prefix_is_safe)
+            if on_sentence is not None
+            else None
+        )
+        if compiled.response_schema is None:
+            if not isinstance(self._dialogue_client, TextStreamingAuthorClient):
+                raise ValueError("plain-text dialogue requires TextStreamingAuthorClient")
+            request = TextAuthorRequest(
+                messages=compiled.messages,
+                model_config_version=compiled.model_config_version,
+                operation_name="generate-session-opening",
+                metadata=_request_metadata(compiled),
+            )
+            completion = self._dialogue_client.complete_text_stream(
+                request,
+                on_text_delta=on_text_delta,
+            )
+            dialogue = opening_validator.validate_text(
+                completion.text,
+                required_speech_level=speech_level,
+                forbid_final_proposal=True,
+                future_signal_required=future_signal_required,
+            )
+            if stream is not None:
+                stream.feed_text(dialogue)
+                stream.finish(dialogue)
+            return GeneratedDialogue(
+                dialogue=dialogue,
+                compiled_prompt=compiled,
+                completions=(completion,),
+                attempt_count=1,
+                repaired=False,
+                attempt_prompt_hashes=(compiled.prompt_hash,),
+                attempt_validation_codes=((),),
+                attempt_validation_details=((),),
+                attempt_payloads=({"dialogue": dialogue},),
+            )
+        if not isinstance(self._dialogue_client, StructuredAuthorClient):
+            raise ValueError("structured dialogue requires StructuredAuthorClient")
+        result = self._complete_with_repair(
+            client=self._dialogue_client,
+            compiled=compiled,
+            operation_name="generate-session-opening",
+            validator=_validate,
+            on_text_delta=stream.feed if stream is not None else None,
+        )
+        if stream is not None:
+            stream.finish(result.value)
+        return GeneratedDialogue(
+            dialogue=result.value,
+            compiled_prompt=compiled,
+            completions=result.completions,
+            attempt_count=result.attempt_count,
+            repaired=result.repaired,
+            attempt_prompt_hashes=result.attempt_prompt_hashes,
+            attempt_validation_codes=result.attempt_validation_codes,
+            attempt_validation_details=result.attempt_validation_details,
+            attempt_payloads=result.attempt_payloads,
+        )
+
+    async def stream_opening(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
+    ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
+        prompt_input, compiled, speech_level = self._prepare_opening(
+            persona=persona,
+            prompt_input=prompt_input,
+        )
+        if compiled.response_schema is not None:
+            raise ValueError("inline streaming supports plain-text dialogue only")
+        if not isinstance(self._dialogue_client, AsyncTextStreamingAuthorClient):
+            raise ValueError("plain-text inline dialogue requires async streaming capability")
+        request = TextAuthorRequest(
+            messages=compiled.messages,
+            model_config_version=compiled.model_config_version,
+            operation_name="generate-session-opening",
+            metadata=_request_metadata(compiled),
+        )
+        completion: TextAuthorCompletion | None = None
+        async for event in self._dialogue_client.stream_text(request):
+            if isinstance(event, TextAuthorDelta):
+                yield DialogueDraft(event.text)
+                continue
+            if isinstance(event, TextAuthorCompleted):
+                completion = event.completion
+        if completion is None:
+            raise ValueError("async dialogue provider ended without completion")
+        dialogue = OpeningDialogueValidator(self._dialogue_validator).validate_text(
+            completion.text,
+            required_speech_level=speech_level,
+            forbid_final_proposal=True,
+            future_signal_required=self._contract.dialogue_policy_id != "first-meeting-v1",
+        )
+        yield DialogueCompleted(
+            GeneratedDialogue(
+                dialogue=dialogue,
+                compiled_prompt=compiled,
+                completions=(completion,),
+                attempt_count=1,
+                repaired=False,
+                attempt_prompt_hashes=(compiled.prompt_hash,),
+                attempt_validation_codes=((),),
+                attempt_validation_details=((),),
+                attempt_payloads=({"dialogue": dialogue},),
+            )
+        )
+
+    def _prepare_opening(
+        self,
+        *,
+        persona: PersonaSpec | PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
+    ) -> tuple[OpeningPromptInput, SplitCompiledPrompt, SpeechLevel]:
+        (
+            resolved_persona,
+            relationship_profile,
+            authoritative_prior,
+            speech_level,
+        ) = self._resolve_call_context(
+            persona=persona,
+            prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
+        )
+        if relationship_profile is not None:
+            prompt_input = replace(
+                prompt_input,
+                prior_chapter_transcripts=authoritative_prior,
+            )
+        compiled = self._prompt_compiler.compile_opening(
+            persona=resolved_persona,
+            prompt_input=prompt_input,
+            relationship_profile=relationship_profile,
+            contract=self._contract,
+            assets=self._assets,
+            carryover_policy=self._carryover_policy(),
+            required_predecessors=self._required_predecessors(),
+        )
         return prompt_input, compiled, speech_level
 
     def generate_user_final_message(

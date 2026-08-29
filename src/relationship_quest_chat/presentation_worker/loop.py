@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
+from relationship_quest_chat.application.run_support import chapter_session_history
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutput
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
@@ -134,19 +135,15 @@ class PresentationWorker:
             if not self._text_only:
                 await self._renew_now(job)
                 try:
+                    character_text = " ".join(x.text for x in job.segments)
                     rendered = await asyncio.to_thread(
                         self._media.render_turn,
                         job.run_id,
                         job.turn_no,
                         preset_ref,
-                        " ".join(x.text for x in job.segments),
-                        history=tuple(
-                            {"role": role, "text": text}
-                            for turn in persisted.snapshot.dialogue_turns
-                            for role, text in (
-                                ("user", turn.user_message),
-                                ("character", turn.character_dialogue),
-                            )
+                        character_text,
+                        history=chapter_session_history(
+                            persisted.snapshot, generated_text=character_text
                         ),
                         idempotency_key=f"presentation:{job.job_id}:video",
                     )

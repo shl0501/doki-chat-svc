@@ -20,6 +20,7 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     CharacterNotFound,
     GenerationFailure,
+    OpeningWindowClosed,
     RunNotFound,
 )
 
@@ -35,6 +36,7 @@ _FORBIDDEN_ROUTE_EXCEPTIONS = {
     "GenerationFailure",
     "ConcurrentRunUpdate",
     "ContentSourceError",
+    "OpeningWindowClosed",
 }
 
 
@@ -226,3 +228,16 @@ def test_bare_key_error_is_not_silently_mapped(monkeypatch) -> None:
 
     assert response.status_code == 500
     assert "RUN_NOT_FOUND" not in response.text
+
+
+def test_opening_window_closed_is_a_non_retryable_conflict(monkeypatch) -> None:
+    response = _client(monkeypatch, OpeningWindowClosed("opening window closed")).post(
+        "/v1/runs/run_x/messages",
+        json={"userMessage": "hi", "clientMessageId": "cmid-open"},
+    )
+
+    assert response.status_code == 409
+    error = response.json()["detail"]["error"]
+    assert error["code"] == "OPENING_WINDOW_CLOSED"
+    assert error["retryable"] is False
+    assert error["turnUnchanged"] is True

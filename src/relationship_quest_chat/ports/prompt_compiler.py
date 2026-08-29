@@ -1,7 +1,7 @@
 """Prompt-compiler port consumed by `ChapterModelPipeline` (serving r5 compiler and the
 eval legacy compiler both satisfy it structurally).
 
-Two typed asymmetries on `SplitPromptCompilerPort`'s three `compile_*` methods are
+Two typed asymmetries on `SplitPromptCompilerPort`'s `compile_*` methods are
 intentional — both are documented here, in one place, instead of repeated per call site:
 
 1. `persona: PersonaSpecV5` — this port is typed r5-only because the serving-only
@@ -39,6 +39,7 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    OpeningPromptInput,
     SplitCompiledPrompt,
     UserFinalMessagePrompt,
 )
@@ -65,6 +66,20 @@ class SplitPromptCompilerPort(Protocol):
         # See the module docstring for why this is typed r5-only.
         persona: PersonaSpecV5,
         prompt_input: DialoguePromptInput,
+        relationship_profile: ChapterRelationshipProfileSpec | None = None,
+        contract: ChapterContract,
+        assets: ChapterPromptAssets | None = None,
+        model_config_version: str | None = None,
+        carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        required_predecessors: tuple[str, ...] | None = None,
+    ) -> SplitCompiledPrompt: ...
+
+    def compile_opening(
+        self,
+        *,
+        # See the module docstring for why this is typed r5-only.
+        persona: PersonaSpecV5,
+        prompt_input: OpeningPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
         assets: ChapterPromptAssets | None = None,

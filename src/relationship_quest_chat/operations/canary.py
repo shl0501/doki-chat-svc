@@ -952,6 +952,9 @@ def _drain_provider_workers(
             poll_seconds=settings.worker_poll_seconds,
             text_only_beta=True,
             safety_policy=recording_safety,
+            generated_session_opening_enabled=(
+                settings.generated_session_opening_enabled
+            ),
         )
         _ensure_before_deadline(deadline=deadline, clock=clock)
         if generation.run_once() != 1:

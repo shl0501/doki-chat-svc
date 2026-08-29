@@ -69,6 +69,17 @@ class ChapterRuntime:
         except ChapterSnapshotError as exc:
             raise ChapterRuntimeViolation(str(exc)) from exc
 
+    def pin_opening(self, snapshot: ChapterSnapshot, dialogue: str) -> ChapterSnapshot:
+        text = dialogue.strip()
+        if not text:
+            raise ChapterRuntimeViolation("opening dialogue must not be empty")
+        current = snapshot.opening_dialogue
+        if current is None:
+            return replace(snapshot, opening_dialogue=text)
+        if current.strip() == text:
+            return snapshot
+        raise ChapterRuntimeViolation("conflicting opening dialogue")
+
     def commit_dialogue(
         self,
         snapshot: ChapterSnapshot,

@@ -438,11 +438,13 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     from tests.test_split_run_repository_contract import _created
 
     constructed: list[type[object]] = []
+    generation_options: list[dict[str, object]] = []
     original_generation_init = GenerationWorker.__init__
     original_assessment_init = AssessmentWorker.__init__
 
     def generation_init(self, *args, **kwargs):
         constructed.append(GenerationWorker)
+        generation_options.append(kwargs)
         original_generation_init(self, *args, **kwargs)
 
     def assessment_init(self, *args, **kwargs):
@@ -495,6 +497,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
             "RQC_DATABASE_URL": "postgresql+psycopg://offline/not-opened",
             "RQC_ASSESSMENT_MODE": "enqueue",
             "RQC_TEXT_ONLY_BETA": "true",
+            "RQC_GENERATED_SESSION_OPENING_ENABLED": "true",
             "GEMINI_API_KEY": "offline-test-key",
         },
         4,
@@ -505,6 +508,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     )
 
     assert constructed == [GenerationWorker, AssessmentWorker]
+    assert generation_options[0]["generated_session_opening_enabled"] is True
     assert result.provider_calls == 2
     assert result.output_blocked is False
     assert repository.load_run("run_1").snapshot.assessed_through_turn == 1

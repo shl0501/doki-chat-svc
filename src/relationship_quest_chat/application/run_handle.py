@@ -57,6 +57,7 @@ class AppContext:
     assessment_mode: str
     final_barrier_timeout_seconds: float
     include_debug: bool
+    generated_session_opening_enabled: bool
     pipelines: dict[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=dict)
 
 
@@ -101,6 +102,10 @@ class RunHandle:
     @property
     def _include_debug(self) -> bool:
         return self._ctx.include_debug
+
+    @property
+    def _generated_session_opening_enabled(self) -> bool:
+        return self._ctx.generated_session_opening_enabled
 
     @property
     def _pipelines(self) -> dict[tuple[Any, ...], ChapterModelPipeline]:

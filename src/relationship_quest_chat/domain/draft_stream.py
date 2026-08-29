@@ -42,8 +42,7 @@ class DraftDelta:
         _validate_identifier(self.generation_job_id, "generation_job_id")
         _validate_identifier(self.run_id, "run_id")
         _validate_identifier(self.draft_id, "draft_id")
-        if isinstance(self.turn_no, bool) or not isinstance(self.turn_no, int) or self.turn_no < 1:
-            raise ValueError("turn_no must be a positive integer")
+        _validate_non_negative_int(self.turn_no, "turn_no")
         _validate_non_negative_int(self.seq, "seq")
         if not isinstance(self.text, str) or not self.text:
             raise ValueError("text must not be empty")
@@ -63,8 +62,7 @@ class DraftReset:
         _validate_identifier(self.generation_job_id, "generation_job_id")
         _validate_identifier(self.run_id, "run_id")
         _validate_identifier(self.discarded_draft_id, "discarded_draft_id")
-        if isinstance(self.turn_no, bool) or not isinstance(self.turn_no, int) or self.turn_no < 1:
-            raise ValueError("turn_no must be a positive integer")
+        _validate_non_negative_int(self.turn_no, "turn_no")
         if not isinstance(self.reason_code, DraftResetReason):
             raise ValueError("reason_code must be a DraftResetReason")
         _validate_non_negative_int(self.published_at_unix_ms, "published_at_unix_ms")

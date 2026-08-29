@@ -6,6 +6,7 @@ from relationship_quest_chat.ports.author import ProviderUnconfigured
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentBacklog,
     IdempotencyKeyReused,
+    OpeningWindowClosed,
     TurnSuperseded,
 )
 
@@ -22,6 +23,7 @@ __all__ = [
     "GenerationFailure",
     "GenerationCapacityExceeded",
     "IdempotencyKeyReused",
+    "OpeningWindowClosed",
     "PlaythroughNotFound",
     "ProviderUnconfigured",
     "RunNotFound",

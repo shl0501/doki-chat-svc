@@ -15,6 +15,7 @@ from __future__ import annotations
 import inspect
 import json
 import typing
+from dataclasses import replace
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
@@ -36,10 +37,12 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    OpeningPromptInput,
     compiler_for_bundle,
 )
 from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
@@ -57,9 +60,7 @@ PROJECT_ROOT = repo_root()
 
 
 def _persona():
-    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r4"
-    )
+    return LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve("han-seoyun-musical-r4")
 
 
 def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
@@ -252,6 +253,67 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
     assert legacy_compiled.prompt_hash == r5_compiled.prompt_hash
 
 
+def _v9_opening_bundle_and_frame():
+    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    payload = json.loads(
+        (PROJECT_ROOT / "data" / "prompt_frames" / "split-frame-r5-v9.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    frame = parse_prompt_frame("split-frame-r5-v9", payload, "digest")
+    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
+    return content, bundle, frame
+
+
+def test_legacy_compiler_delegates_r5_opening_byte_identically_to_serving_compiler() -> None:
+    source = FileContentSource(PROJECT_ROOT / "data")
+    content, bundle, frame = _v9_opening_bundle_and_frame()
+    quest = resolve_quest(source, "han-seoyun-quest-v10")
+    persona = resolve_persona_v5(source, quest.persona_revision)
+    profile = resolve_relationship_profile(source, content.binding.profile_revision)
+    prompt_input = OpeningPromptInput(
+        chapter_id=content.contract.chapter_id,
+        scene_key=content.contract.scene_key,
+        meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        prior_chapter_transcripts=(),
+        user_display_name="민준",
+    )
+    call_kwargs = {
+        "persona": persona,
+        "relationship_profile": profile,
+        "prompt_input": prompt_input,
+        "contract": content.contract,
+        "assets": content.assets,
+        "required_predecessors": (),
+    }
+    r5_compiled = compiler_for_bundle(
+        bundle, frame, chapter_definition=content.definition
+    ).compile_opening(**call_kwargs)
+    legacy_compiled = compiler_for_bundle_legacy(
+        bundle, frame, chapter_definition=content.definition
+    ).compile_opening(**call_kwargs)
+    assert legacy_compiled.prompt_hash == r5_compiled.prompt_hash
+    assert legacy_compiled.prompt_version == r5_compiled.prompt_version
+    assert "+session-opening-v1+split-frame-r5-v9" in legacy_compiled.prompt_version
+
+
+def test_legacy_compiler_rejects_flat_persona_opening() -> None:
+    content, bundle, frame = _v9_opening_bundle_and_frame()
+    compiler = compiler_for_bundle_legacy(bundle, frame, chapter_definition=content.definition)
+    with pytest.raises(ValueError, match="r5-only"):
+        compiler.compile_opening(
+            persona=_persona(),
+            prompt_input=OpeningPromptInput(
+                chapter_id=content.contract.chapter_id,
+                scene_key=content.contract.scene_key,
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+            ),
+            contract=content.contract,
+            assets=content.assets,
+            required_predecessors=(),
+        )
+
+
 # --- (b.1) `LegacySplitPromptCompiler` satisfies `SplitPromptCompilerPort` structurally
 # — eval twin of `tests/test_split_prompting.py::
 # test_split_prompt_compiler_satisfies_the_prompt_compiler_port`. Same member-name
@@ -301,8 +363,7 @@ def test_legacy_split_prompt_compiler_satisfies_the_prompt_compiler_port() -> No
         protocol_params = list(inspect.signature(protocol_attr).parameters)[1:]
         instance_params = list(inspect.signature(instance_attr).parameters)
         assert instance_params == protocol_params, (
-            f"{name} parameter names differ from the port: "
-            f"{instance_params} != {protocol_params}"
+            f"{name} parameter names differ from the port: {instance_params} != {protocol_params}"
         )
 
 

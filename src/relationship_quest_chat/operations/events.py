@@ -44,9 +44,11 @@ _ALLOWED_FIELDS = frozenset(
         "rejections",
         "requestId",
         "resolution",
+        "retryable",
         "role",
         "route",
         "runId",
+        "source",
         "statusClass",
         "ttftMs",
         "transportLatencyMs",
@@ -88,6 +90,9 @@ _ALLOWED_EVENTS = frozenset(
         "provider.completed",
         "provider.failed",
         "safety.decision",
+        "session_opening.completed",
+        "session_opening.failed",
+        "session_opening.window_closed",
         "worker.backlog",
         "worker.heartbeat",
         "worker.started",
@@ -118,6 +123,7 @@ _ENUM_FIELDS = {
     "outcome": frozenset({"FAIL", "PASS"}),
     "resolution": frozenset({"failed", "output_ready", "ready", "retryable_failed"}),
     "role": frozenset({"api", "assessment", "generation"}),
+    "source": frozenset({"fallback", "generated", "pinned"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }
 _INTEGER_LIMITS = {
@@ -166,6 +172,10 @@ def _validate_field(name: str, value: object) -> None:
             or not 0 <= value <= _INTEGER_LIMITS[name]
         ):
             raise ValueError(f"invalid operational event value for {name}")
+        return
+    if name == "retryable":
+        if not isinstance(value, bool):
+            raise ValueError("invalid operational event value for retryable")
         return
     if name == "oldestPendingSeconds":
         if (

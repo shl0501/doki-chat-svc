@@ -56,11 +56,13 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationStatus,
     GenerationTextCommit,
+    OpeningSource,
     PresentationJob,
     PresentationStatus,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
+    character_text_segments,
     generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -73,6 +75,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
+    OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
     PlaythroughSummary,
@@ -88,6 +91,15 @@ ASSESSOR_ROLE = "assessor"
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
+
+_ACTIVE_GENERATION_STATUSES = frozenset(
+    {
+        GenerationStatus.PENDING,
+        GenerationStatus.GENERATING_TEXT,
+        GenerationStatus.TEXT_COMMITTED,
+        GenerationStatus.PREPARING_TURN_OUTPUT,
+    }
+)
 
 JOB_PENDING = "PENDING"
 JOB_RUNNING = "RUNNING"
@@ -999,9 +1011,9 @@ class PostgresChapterRunRepository:
                     )
                 self._require_assessment_capacity(conn, run_id)
                 current_turn = conn.execute(
-                    sa.select(schema.chapter_runs.c.current_turn_no).where(
-                        schema.chapter_runs.c.id == run_id
-                    ).with_for_update()
+                    sa.select(schema.chapter_runs.c.current_turn_no)
+                    .where(schema.chapter_runs.c.id == run_id)
+                    .with_for_update()
                 ).scalar_one()
                 if int(existing["turn_no"]) != int(current_turn) + 1:
                     raise TurnSuperseded("generation turn was superseded")
@@ -1050,9 +1062,9 @@ class PostgresChapterRunRepository:
                     accepted=accepted,
                 )
             turn_no = conn.execute(
-                sa.select(schema.chapter_runs.c.current_turn_no).where(
-                    schema.chapter_runs.c.id == run_id
-                ).with_for_update()
+                sa.select(schema.chapter_runs.c.current_turn_no)
+                .where(schema.chapter_runs.c.id == run_id)
+                .with_for_update()
             ).scalar_one_or_none()
             if turn_no is None:
                 raise UnknownRun(f"unknown run: {run_id}")
@@ -1116,6 +1128,504 @@ class PostgresChapterRunRepository:
                 GenerationAttemptDisposition.STARTED,
                 accepted=accepted,
             )
+
+    def opening_generation_job(self, run_id: str) -> GenerationJob | None:
+        with self._engine.begin() as conn:
+            row = self._opening_job_row(conn, run_id, for_update=False)
+        return self._generation_job_from_row(row) if row is not None else None
+
+    def enqueue_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> GenerationAttemptStart:
+        return self.start_opening_attempt(
+            run_id,
+            client_message_id,
+            execution_mode=GenerationExecutionMode.WORKER,
+            tts_client_id=tts_client_id,
+            lease_seconds=0,
+        )
+
+    def start_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart:
+        jobs = schema.generation_jobs
+        with self._engine.begin() as conn:
+            run_row = (
+                conn.execute(
+                    sa.select(schema.chapter_runs)
+                    .where(schema.chapter_runs.c.id == run_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if run_row is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            client_job = (
+                conn.execute(
+                    sa.select(jobs).where(
+                        jobs.c.run_id == run_id,
+                        jobs.c.client_message_id == client_message_id,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if client_job is not None and int(client_job["turn_no"]) != 0:
+                raise IdempotencyKeyReused("client message id was reused")
+            opening = self._opening_job_row(conn, run_id)
+            pinned = run_row["opening_dialogue"]
+            if pinned:
+                if opening is not None:
+                    return self._replay_opening_row(
+                        conn,
+                        opening,
+                        execution_mode,
+                        tts_client_id,
+                        lease_seconds,
+                        retry=False,
+                    )
+                return self._synthesize_pinned_opening(
+                    conn,
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    opening_text=str(pinned),
+                )
+            if (
+                str(run_row["status"]) != ChapterStatus.ACTIVE.value
+                or int(run_row["current_turn_no"]) > 0
+            ):
+                raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
+            if opening is not None:
+                if (
+                    str(opening["status"]) == GenerationStatus.FAILED.value
+                    and opening["last_error_retryable"] is True
+                ):
+                    active = conn.execute(
+                        sa.select(jobs.c.job_id).where(
+                            jobs.c.run_id == run_id,
+                            jobs.c.job_id != opening["job_id"],
+                            jobs.c.status.in_(
+                                [status.value for status in _ACTIVE_GENERATION_STATUSES]
+                            ),
+                        )
+                    ).scalar_one_or_none()
+                    if active is not None:
+                        raise GenerationInProgress(
+                            f"generation already active for run: {run_id}"
+                        )
+                return self._replay_opening_row(
+                    conn,
+                    opening,
+                    execution_mode,
+                    tts_client_id,
+                    lease_seconds,
+                    retry=True,
+                )
+            active = conn.execute(
+                sa.select(jobs.c.job_id).where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.status.in_([status.value for status in _ACTIVE_GENERATION_STATUSES]),
+                )
+            ).scalar_one_or_none()
+            if active is not None:
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+            return self._insert_opening_job(
+                conn,
+                run_id,
+                client_message_id,
+                execution_mode=execution_mode,
+                tts_client_id=tts_client_id,
+                lease_seconds=lease_seconds,
+            )
+
+    def commit_opening_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+        source: OpeningSource,
+    ) -> GenerationTextCommit:
+        with self._engine.begin() as conn:
+            row = self._locked_generation_job(conn, job_id)
+            if row["status"] == GenerationStatus.READY.value:
+                terminal = self._terminal_generation_event(conn, job_id, "output_ready")
+                sentences = self._generation_events_for_attempt(
+                    conn, job_id, claim_attempt, GenerationEventType.SENTENCE.value
+                )
+                return GenerationTextCommit(self._generation_job_from_row(row), sentences, terminal)
+            self._require_active_generation_claim(conn, row, claim_attempt)
+            if int(row["turn_no"]) != 0:
+                raise ChapterRepositoryError("opening commit requires a turn 0 job")
+            opening = (after.opening_dialogue or "").strip()
+            if not opening:
+                raise ChapterRepositoryError("opening commit requires opening dialogue")
+            if after.dialogue_turns != before.dialogue_turns:
+                raise ChapterRepositoryError("opening commit must not change dialogue")
+            run = (
+                conn.execute(
+                    sa.select(
+                        schema.chapter_runs.c.opening_dialogue,
+                        schema.chapter_runs.c.state_version,
+                    )
+                    .where(schema.chapter_runs.c.id == row["run_id"])
+                    .with_for_update()
+                )
+                .mappings()
+                .one()
+            )
+            current = run["opening_dialogue"]
+            if current is not None and current != after.opening_dialogue:
+                raise ChapterRepositoryError("conflicting opening dialogue")
+            if current is None:
+                self._cas_opening(
+                    conn, row["run_id"], expected_state_version, after.opening_dialogue
+                )
+            committed = [
+                {"segmentId": segment.segment_id, "text": segment.text} for segment in segments
+            ]
+            updated = (
+                conn.execute(
+                    sa.update(schema.generation_jobs)
+                    .where(schema.generation_jobs.c.job_id == job_id)
+                    .values(
+                        status=GenerationStatus.READY.value,
+                        committed_turn_no=0,
+                        committed_segments=committed,
+                        lease_expires_at=None,
+                        last_error_code=None,
+                        last_error_retryable=None,
+                        updated_at=sa.func.now(),
+                    )
+                    .returning(schema.generation_jobs)
+                )
+                .mappings()
+                .one()
+            )
+            conn.execute(
+                pg_insert(schema.presentation_jobs)
+                .values(
+                    job_id=job_id,
+                    run_id=row["run_id"],
+                    turn_no=0,
+                    generation_attempt=claim_attempt,
+                    tts_client_id=row["tts_client_id"],
+                    preset_id=row["preset_id"],
+                )
+                .on_conflict_do_nothing(index_elements=[schema.presentation_jobs.c.job_id])
+            )
+            sentences = tuple(
+                self._insert_generation_event(
+                    conn,
+                    updated,
+                    GenerationEventType.SENTENCE.value,
+                    {
+                        "attempt": claim_attempt,
+                        "seq": seq,
+                        "segmentId": segment.segment_id,
+                        "text": segment.text,
+                    },
+                )
+                for seq, segment in enumerate(segments)
+            )
+            terminal = self._insert_generation_event(
+                conn,
+                updated,
+                GenerationEventType.OUTPUT_READY.value,
+                {
+                    "attempt": claim_attempt,
+                    "turnNo": 0,
+                    "segments": committed,
+                    "source": OpeningSource(source).value,
+                },
+            )
+            return GenerationTextCommit(self._generation_job_from_row(updated), sentences, terminal)
+
+    @staticmethod
+    def _opening_job_row(
+        conn: sa.Connection, run_id: str, *, for_update: bool = True
+    ) -> Mapping | None:
+        query = sa.select(schema.generation_jobs).where(
+            schema.generation_jobs.c.run_id == run_id,
+            schema.generation_jobs.c.turn_no == 0,
+        )
+        if for_update:
+            query = query.with_for_update()
+        return conn.execute(query).mappings().one_or_none()
+
+    def _replay_opening_row(
+        self,
+        conn: sa.Connection,
+        row: Mapping,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+        *,
+        retry: bool,
+    ) -> GenerationAttemptStart:
+        status = GenerationStatus(row["status"])
+        if status is GenerationStatus.READY:
+            return GenerationAttemptStart(
+                self._generation_job_from_row(row),
+                GenerationAttemptDisposition.READY_REPLAY,
+                terminal=self._terminal_generation_event(conn, row["job_id"], "output_ready"),
+            )
+        if status is not GenerationStatus.FAILED:
+            return GenerationAttemptStart(
+                self._generation_job_from_row(row),
+                GenerationAttemptDisposition.STARTED,
+            )
+        if row["last_error_retryable"] is not True or not retry:
+            return GenerationAttemptStart(
+                self._generation_job_from_row(row),
+                GenerationAttemptDisposition.FAILED_REPLAY,
+                terminal=self._terminal_generation_event(conn, row["job_id"], "failed"),
+            )
+        attempt = int(row["attempts"]) + 1
+        updated = (
+            conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(schema.generation_jobs.c.job_id == row["job_id"])
+                .values(
+                    attempts=attempt,
+                    execution_mode=execution_mode.value,
+                    tts_client_id=tts_client_id,
+                    status=(
+                        GenerationStatus.PENDING.value
+                        if execution_mode is GenerationExecutionMode.WORKER
+                        else GenerationStatus.GENERATING_TEXT.value
+                    ),
+                    lease_expires_at=(
+                        None
+                        if execution_mode is GenerationExecutionMode.WORKER
+                        else _db_now_plus(lease_seconds)
+                    ),
+                    last_error_code=None,
+                    last_error_retryable=None,
+                    updated_at=sa.func.now(),
+                )
+                .returning(schema.generation_jobs)
+            )
+            .mappings()
+            .one()
+        )
+        accepted = self._insert_generation_event(
+            conn,
+            updated,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": attempt,
+                "executionMode": execution_mode.value,
+            },
+        )
+        return GenerationAttemptStart(
+            self._generation_job_from_row(updated),
+            GenerationAttemptDisposition.STARTED,
+            accepted=accepted,
+        )
+
+    def _insert_opening_job(
+        self,
+        conn: sa.Connection,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart:
+        jobs = schema.generation_jobs
+        job_id = f"gen_{uuid4().hex}"
+        row = (
+            conn.execute(
+                pg_insert(jobs)
+                .values(
+                    job_id=job_id,
+                    run_id=run_id,
+                    turn_no=0,
+                    client_message_id=client_message_id,
+                    user_text="",
+                    tts_client_id=tts_client_id,
+                    attempts=1,
+                    execution_mode=execution_mode.value,
+                    status=(
+                        GenerationStatus.PENDING.value
+                        if execution_mode is GenerationExecutionMode.WORKER
+                        else GenerationStatus.GENERATING_TEXT.value
+                    ),
+                    lease_expires_at=(
+                        None
+                        if execution_mode is GenerationExecutionMode.WORKER
+                        else _db_now_plus(lease_seconds)
+                    ),
+                )
+                .on_conflict_do_nothing()
+                .returning(jobs)
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            existing = self._opening_job_row(conn, run_id)
+            if existing is not None:
+                return self._replay_opening_row(
+                    conn, existing, execution_mode, tts_client_id, lease_seconds, retry=True
+                )
+            raise GenerationInProgress(f"generation already active for run: {run_id}")
+        accepted = self._insert_generation_event(
+            conn,
+            row,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": 1,
+                "executionMode": execution_mode.value,
+            },
+        )
+        return GenerationAttemptStart(
+            self._generation_job_from_row(row),
+            GenerationAttemptDisposition.STARTED,
+            accepted=accepted,
+        )
+
+    def _synthesize_pinned_opening(
+        self,
+        conn: sa.Connection,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        opening_text: str,
+    ) -> GenerationAttemptStart:
+        existing = self._opening_job_row(conn, run_id)
+        if existing is not None:
+            return self._replay_opening_row(
+                conn, existing, execution_mode, tts_client_id, 0, retry=False
+            )
+        segments = character_text_segments(opening_text)
+        committed = [{"segmentId": item.segment_id, "text": item.text} for item in segments]
+        jobs = schema.generation_jobs
+        job_id = f"gen_{uuid4().hex}"
+        row = (
+            conn.execute(
+                pg_insert(jobs)
+                .values(
+                    job_id=job_id,
+                    run_id=run_id,
+                    turn_no=0,
+                    client_message_id=client_message_id,
+                    user_text="",
+                    tts_client_id=tts_client_id,
+                    attempts=1,
+                    execution_mode=execution_mode.value,
+                    status=GenerationStatus.READY.value,
+                    committed_turn_no=0,
+                    committed_segments=committed,
+                )
+                .on_conflict_do_nothing()
+                .returning(jobs)
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            existing = self._opening_job_row(conn, run_id)
+            if existing is None:
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+            return self._replay_opening_row(
+                conn, existing, execution_mode, tts_client_id, 0, retry=False
+            )
+        self._insert_generation_event(
+            conn,
+            row,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": 1,
+                "executionMode": execution_mode.value,
+            },
+        )
+        for seq, segment in enumerate(segments):
+            self._insert_generation_event(
+                conn,
+                row,
+                GenerationEventType.SENTENCE.value,
+                {
+                    "attempt": 1,
+                    "seq": seq,
+                    "segmentId": segment.segment_id,
+                    "text": segment.text,
+                },
+            )
+        terminal = self._insert_generation_event(
+            conn,
+            row,
+            GenerationEventType.OUTPUT_READY.value,
+            {
+                "attempt": 1,
+                "turnNo": 0,
+                "segments": committed,
+                "source": OpeningSource.PINNED.value,
+            },
+        )
+        conn.execute(
+            pg_insert(schema.presentation_jobs)
+            .values(
+                job_id=job_id,
+                run_id=run_id,
+                turn_no=0,
+                generation_attempt=1,
+                tts_client_id=tts_client_id,
+                preset_id=row["preset_id"],
+            )
+            .on_conflict_do_nothing(index_elements=[schema.presentation_jobs.c.job_id])
+        )
+        return GenerationAttemptStart(
+            self._generation_job_from_row(row),
+            GenerationAttemptDisposition.READY_REPLAY,
+            terminal=terminal,
+        )
+
+    def _cas_opening(
+        self,
+        conn: sa.Connection,
+        run_id: str,
+        expected_state_version: int,
+        opening_dialogue: str | None,
+    ) -> int:
+        updated = conn.execute(
+            sa.update(schema.chapter_runs)
+            .where(
+                schema.chapter_runs.c.id == run_id,
+                schema.chapter_runs.c.state_version == expected_state_version,
+            )
+            .values(
+                state_version=schema.chapter_runs.c.state_version + 1,
+                opening_dialogue=opening_dialogue,
+            )
+        )
+        if updated.rowcount == 0:
+            raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
+        self._touch_playthrough(conn, run_id)
+        return expected_state_version + 1
 
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
         with self._engine.begin() as conn:

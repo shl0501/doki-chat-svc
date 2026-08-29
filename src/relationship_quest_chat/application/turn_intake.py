@@ -24,9 +24,9 @@ from relationship_quest_chat.application.run_support import (
     PendingAssessment,
     RunRecord,
     _axes,
-    _history_from_turns,
     _reaction,
     _stored_dialogue,
+    history_with_opening,
 )
 from relationship_quest_chat.application.safety import SafetyAction, SafetyPolicy
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -38,11 +38,15 @@ from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
+    GenerationStatus,
     public_generation_status,
 )
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
+    GenerationInProgress,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -96,6 +100,69 @@ class TurnIntake:
             raise SafetyPolicyBlocked(safety_decision.reason_code)
         started = self._handle._repository.enqueue_generation_attempt(
             run_id, message_id, message, tts_client_id=channel or None
+        )
+        job = started.job
+        if started.disposition is GenerationAttemptDisposition.READY_REPLAY:
+            emit_operational_event(
+                LOGGER,
+                "generation.replayed",
+                executionMode="worker",
+                resolution="ready",
+                attempt=job.attempts,
+            )
+        elif started.disposition is GenerationAttemptDisposition.FAILED_REPLAY:
+            emit_operational_event(
+                LOGGER,
+                "generation.replayed",
+                executionMode="worker",
+                resolution="failed",
+                attempt=job.attempts,
+            )
+        elif job.attempts > 1:
+            emit_operational_event(
+                LOGGER,
+                "generation.retry",
+                executionMode="worker",
+                attempt=job.attempts,
+            )
+        else:
+            emit_operational_event(
+                LOGGER,
+                "generation.accepted",
+                executionMode="worker",
+                attempt=job.attempts,
+            )
+        return {
+            "runId": run_id,
+            "generationJobId": job.job_id,
+            "status": public_generation_status(job.status),
+        }
+
+    def accept_opening(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+        client_message_id: str | None = None,
+        tts_client_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist or replay the singleton turn-zero opening request.
+
+        An opening has no user text, input-safety decision, assessment admission, or
+        turn-budget cost. The repository owns singleton/retry/window fencing.
+        """
+
+        self._handle.require(run_id, user_id=user_id)
+        message_id = client_message_id.strip() if client_message_id is not None else ""
+        if not message_id:
+            raise RuntimeUseCaseError("clientMessageId must not be empty")
+        channel = tts_client_id.strip() if tts_client_id is not None else None
+        if tts_client_id is not None and not channel:
+            raise RuntimeUseCaseError("ttsClientId must not be empty")
+        started = self._handle._repository.enqueue_opening_attempt(
+            run_id,
+            message_id,
+            tts_client_id=channel,
         )
         job = started.job
         if started.disposition is GenerationAttemptDisposition.READY_REPLAY:
@@ -191,6 +258,15 @@ class TurnIntake:
         if not message:
             raise RuntimeUseCaseError("userMessage must not be empty")
 
+        opening_job = self._handle._repository.opening_generation_job(run_id)
+        if opening_job is not None and opening_job.status in {
+            GenerationStatus.PENDING,
+            GenerationStatus.GENERATING_TEXT,
+            GenerationStatus.TEXT_COMMITTED,
+            GenerationStatus.PREPARING_TURN_OUTPUT,
+        }:
+            raise GenerationInProgress(f"generation already active for run: {run_id}")
+
         route_decision = self._route(rec, message) if allow_terminal_route else None
         prev = _axes(snap.state)
 
@@ -212,7 +288,7 @@ class TurnIntake:
         turn_no = len(snap.dialogue_turns) + 1
         persisted_before = snap
 
-        history = _history_from_turns(snap.dialogue_turns)
+        history = history_with_opening(snap)
         dialogue_input = DialoguePromptInput(
             chapter_id=snap.contract.chapter_id,
             scene_key=snap.contract.scene_key,

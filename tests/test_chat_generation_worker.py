@@ -21,6 +21,7 @@ from relationship_quest_chat.adapters.llm.stub import (
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SAFE_BOUNDARY_RESPONSE,
@@ -54,8 +55,13 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     TextSegment,
     TtsDispatchMode,
+    character_text_segments,
 )
-from relationship_quest_chat.ports.author import RoleClients, TextAuthorCompletion
+from relationship_quest_chat.ports.author import (
+    ProviderUnconfigured,
+    RoleClients,
+    TextAuthorCompletion,
+)
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
@@ -159,6 +165,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 
     class Settings:
         generation_max_in_flight = 32
+        generated_session_opening_enabled = True
         worker_poll_seconds = 0.5
         worker_lease_seconds = 120.0
         worker_max_attempts = 3
@@ -228,6 +235,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     assert roles == [(settings, "runtime")]
     assert repository_calls == [(engine, content_source)]
     assert captured["max_in_flight"] == 32
+    assert captured["generated_session_opening_enabled"] is True
     # RQC_TTS_DISPATCH_MODE reaches the worker; a default here would silently pin
     # sentence mode regardless of the deployment's choice.
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
@@ -269,6 +277,33 @@ class DeltaText:
         if on_sentence is not None:
             on_sentence(segment)
         return (segment,)
+
+
+@dataclass
+class OpeningText:
+    repository: InMemoryChapterRunRepository
+    outcomes: tuple[str | BaseException, ...]
+    draft: str | None = None
+    repaired: bool = False
+    calls: int = 0
+
+    def generate_opening(self, job, *, on_sentence=None, on_text_delta=None):
+        del on_sentence
+        outcome = self.outcomes[min(self.calls, len(self.outcomes) - 1)]
+        self.calls += 1
+        if self.draft is not None and on_text_delta is not None:
+            on_text_delta(self.draft)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        persisted = self.repository.load_run(job.run_id)
+        return GeneratedTurnText(
+            segments=character_text_segments(outcome),
+            dialogue=outcome,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+            draft_reconciliation_required=self.repaired,
+        )
 
 
 @dataclass
@@ -609,6 +644,175 @@ def _repository_with_jobs(
             run_id, f"message_{run_id}", "안녕", tts_client_id=tts_client_id
         )
     return repository
+
+
+def _repository_with_opening() -> InMemoryChapterRunRepository:
+    repository = InMemoryChapterRunRepository(
+        content_source=FileContentSource(_DATA),
+    )
+    _created(repository, "run_opening_worker", user_id="user_opening_worker")
+    repository.enqueue_opening_attempt(
+        "run_opening_worker",
+        "opening-request",
+        tts_client_id=None,
+    )
+    return repository
+
+
+def _run_opening_worker(
+    repository: InMemoryChapterRunRepository,
+    text: object,
+    *,
+    enabled: bool = True,
+    max_attempts: int = 3,
+    draft_publisher: RecordingDraftPublisher | None = None,
+    safety_policy: object = DEFAULT_SAFETY_POLICY,
+) -> None:
+    processed = GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+        max_attempts=max_attempts,
+        backoff_base_seconds=0,
+        draft_publisher=draft_publisher,
+        generated_session_opening_enabled=enabled,
+        safety_policy=safety_policy,
+    ).run_once()
+    assert processed == 1
+
+
+def test_generation_worker_commits_generated_opening_without_assessment() -> None:
+    repository = _repository_with_opening()
+    text = OpeningText(repository, ("오늘 여기서 만나서 반가워.",))
+
+    _run_opening_worker(repository, text)
+
+    persisted = repository.load_run("run_opening_worker")
+    assert persisted.snapshot.opening_dialogue == "오늘 여기서 만나서 반가워."
+    assert persisted.snapshot.dialogue_turns == ()
+    assert repository.pending_assessment_count("run_opening_worker") == 0
+    ready = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert ready.event_type == "output_ready"
+    assert ready.payload["source"] == "generated"
+    assert text.calls == 1
+
+
+def test_generation_worker_permanent_opening_failure_commits_fixed_fallback_once() -> None:
+    repository = _repository_with_opening()
+    publisher = RecordingDraftPublisher()
+    text = OpeningText(
+        repository,
+        (ProviderUnconfigured("private provider configuration"),),
+        draft="폐기할 초안",
+    )
+
+    _run_opening_worker(repository, text, draft_publisher=publisher)
+
+    persisted = repository.load_run("run_opening_worker")
+    assert persisted.snapshot.opening_dialogue == CHAPTER_OPENING_LINE
+    ready = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert ready.payload["source"] == "fallback"
+    assert text.calls == 1
+    assert any(
+        isinstance(event, DraftReset)
+        and event.reason_code is DraftResetReason.OUTPUT_REJECTED
+        for event in publisher.events
+    )
+
+
+def test_generation_worker_retries_only_retryable_opening_failures() -> None:
+    repository = _repository_with_opening()
+    text = OpeningText(repository, (TimeoutError(), TimeoutError()))
+
+    _run_opening_worker(repository, text, max_attempts=2)
+
+    failed = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert failed.event_type == "failed"
+    assert failed.payload["errorCode"] == "PROVIDER_TIMEOUT"
+    assert failed.payload["retryable"] is True
+    assert repository.load_run("run_opening_worker").snapshot.opening_dialogue is None
+    assert text.calls == 2
+
+
+def test_generation_worker_fails_opening_invariant_without_fallback() -> None:
+    repository = _repository_with_opening()
+    text = OpeningText(repository, (RuntimeError("private programming invariant"),))
+
+    _run_opening_worker(repository, text)
+
+    failed = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert failed.event_type == "failed"
+    assert failed.payload["errorCode"] == "OPENING_INVARIANT_FAILED"
+    assert failed.payload["retryable"] is False
+    assert repository.load_run("run_opening_worker").snapshot.opening_dialogue is None
+    assert text.calls == 1
+
+
+def test_generation_worker_disabled_opening_never_calls_provider() -> None:
+    repository = _repository_with_opening()
+
+    _run_opening_worker(repository, object(), enabled=False)
+
+    persisted = repository.load_run("run_opening_worker")
+    assert persisted.snapshot.opening_dialogue == CHAPTER_OPENING_LINE
+    ready = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert ready.payload["source"] == "pinned"
+
+
+@pytest.mark.parametrize("safety_failure", ["block", "exception"])
+def test_generation_worker_opening_safety_failure_uses_fixed_fallback(
+    safety_failure: str,
+) -> None:
+    class Safety:
+        def evaluate_output(self, _text: str) -> SafetyDecision:
+            if safety_failure == "exception":
+                raise RuntimeError("private safety failure")
+            return SafetyDecision(SafetyAction.BLOCK, "TEST_BLOCK", "test-policy")
+
+    repository = _repository_with_opening()
+    publisher = RecordingDraftPublisher()
+    text = OpeningText(repository, ("생성됐지만 폐기할 대사.",), draft="생성됐지만 ")
+
+    _run_opening_worker(
+        repository,
+        text,
+        draft_publisher=publisher,
+        safety_policy=Safety(),
+    )
+
+    persisted = repository.load_run("run_opening_worker")
+    assert persisted.snapshot.opening_dialogue == CHAPTER_OPENING_LINE
+    ready = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
+    assert ready.payload["source"] == "fallback"
+    assert any(
+        isinstance(event, DraftReset)
+        and event.reason_code is DraftResetReason.OUTPUT_REJECTED
+        for event in publisher.events
+    )
+
+
+def test_generation_worker_repaired_opening_resets_draft_then_commits_canonical() -> None:
+    repository = _repository_with_opening()
+    publisher = RecordingDraftPublisher()
+    text = OpeningText(
+        repository,
+        ("수정된 최종 대사.",),
+        draft="수정 전 초안.",
+        repaired=True,
+    )
+
+    _run_opening_worker(repository, text, draft_publisher=publisher)
+
+    assert repository.load_run("run_opening_worker").snapshot.opening_dialogue == (
+        "수정된 최종 대사."
+    )
+    assert any(
+        isinstance(event, DraftReset)
+        and event.reason_code is DraftResetReason.OUTPUT_REJECTED
+        for event in publisher.events
+    )
 
 
 class _FixedRoleClientFactory:

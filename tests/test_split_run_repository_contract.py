@@ -384,6 +384,23 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     listed = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
     assert [run.snapshot.opening_dialogue for run in listed] == ["안녕하세요, 반가워요."]
 
+    runtime = ChapterRuntime()
+    after, _version = _commit(
+        repository,
+        runtime,
+        "run_open",
+        persisted.snapshot,
+        persisted.state_version,
+        user_message="안녕",
+        character_dialogue="응, 안녕.",
+        client_message_id="cm-open-keep",
+        enqueue=False,
+    )
+    assert after.opening_dialogue == "안녕하세요, 반가워요."
+    assert repository.load_run("run_open").snapshot.opening_dialogue == (
+        "안녕하세요, 반가워요."
+    )
+
 
 def test_load_run_rehydrates_instead_of_handing_back_a_cached_snapshot(repository) -> None:
     """저장소는 살아있는 도메인 객체를 캐시하지 않는다 — 매 load가 재수화다.

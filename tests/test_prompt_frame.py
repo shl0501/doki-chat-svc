@@ -131,3 +131,101 @@ def test_render_field_substitutes_only_declared_names_and_keeps_braces_in_values
     assert render_field("A {x} B {y}", x="1", y="{keep}") == "A 1 B {keep}"
     with pytest.raises(PromptFrameError, match="unresolved placeholder"):
         render_field("A {x} {z}", x="1")
+
+
+_V1_REVISIONS = (
+    "split-frame-r5-v1",
+    "split-frame-r5-v2",
+    "split-frame-r5-v7",
+    "split-frame-r5-v8",
+)
+_OPENING_TURN_BLOCK = (
+    "[SESSION_OPENING_TURN]\n"
+    "사용자는 아직 이 세션에서 말하지 않았다. 사용자의 말·행동·생각을 만들어 내지 않는다.\n"
+    "현재 장면과 CURRENT_CHAPTER_RELATIONSHIP_PROFILE의 관계 단계에 맞춰 {character_name}이 "
+    "먼저 건네는 실제 대사 한 턴만 쓴다.\n"
+    "이전 챕터가 있으면 모르는 사람처럼 다시 인사하지 않는다.\n"
+    "챕터 결과를 결론내리거나 다음 약속·데이트를 먼저 제안하지 않는다.\n"
+    "speech_level과 안전 경계를 지킨다."
+)
+
+# Opening length is governed by the writer frame's spoken-register norm (a turn does not
+# stack several speech acts and hold the floor), not by a sentence count in this block.
+# The count that used to live here fought that norm: the norm asks for interjections,
+# backchannels and unfinished utterances, which naturally add clauses.
+_SPOKEN_REGISTER_FLOOR_RULE = "한 턴에 여러 화행을 쌓아 발언권을 오래 점유하지 않는다."
+
+
+def _schema_v2_payload(*, opening_turn_block: str | None) -> dict:
+    payload = _payload()
+    payload["schemaVersion"] = "prompt-frame-v2"
+    if opening_turn_block is not None:
+        payload["writer"]["openingTurnBlock"] = opening_turn_block
+    return payload
+
+
+@pytest.mark.parametrize("revision", _V1_REVISIONS)
+def test_existing_v1_schema_revisions_have_no_opening_turn_block(revision: str) -> None:
+    payload = json.loads((DATA / f"{revision}.json").read_text(encoding="utf-8"))
+    frame = parse_prompt_frame(revision, payload, "digest")
+    assert frame.schema_version == "prompt-frame-v1"
+    assert frame.writer.opening_turn_block is None
+
+
+def test_prompt_frame_v2_requires_opening_turn_block() -> None:
+    payload = _schema_v2_payload(opening_turn_block=_OPENING_TURN_BLOCK)
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+    assert frame.schema_version == "prompt-frame-v2"
+    assert frame.writer.opening_turn_block == _OPENING_TURN_BLOCK
+
+
+def test_prompt_frame_v2_opening_turn_block_requires_character_name() -> None:
+    payload = _schema_v2_payload(
+        opening_turn_block="[SESSION_OPENING_TURN]\n먼저 건네는 대사만 쓴다."
+    )
+    with pytest.raises(PromptFrameError, match="character_name"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_prompt_frame_v2_opening_turn_block_rejects_unknown_placeholder() -> None:
+    payload = _schema_v2_payload(
+        opening_turn_block="[SESSION_OPENING_TURN]\n{character_name} {oops}"
+    )
+    with pytest.raises(PromptFrameError, match="writer.openingTurnBlock.*oops"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_v1_schema_rejects_opening_turn_block() -> None:
+    payload = _payload()
+    payload["writer"]["openingTurnBlock"] = _OPENING_TURN_BLOCK
+    with pytest.raises(PromptFrameError, match="writer fields differ"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_v2_schema_rejects_missing_opening_turn_block() -> None:
+    payload = _schema_v2_payload(opening_turn_block=None)
+    with pytest.raises(PromptFrameError, match="writer fields differ"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_authored_v9_frame_is_v8_plus_opening_turn_block() -> None:
+    v8 = json.loads((DATA / "split-frame-r5-v8.json").read_text(encoding="utf-8"))
+    v9 = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
+    assert v9["schemaVersion"] == "prompt-frame-v2"
+    assert v9["promptFrameRevision"] == "split-frame-r5-v9"
+    assert v9["writer"]["openingTurnBlock"] == _OPENING_TURN_BLOCK
+    v9_writer = dict(v9["writer"])
+    del v9_writer["openingTurnBlock"]
+    # v9 also extends the shared spoken-register norm with the floor-holding rule that
+    # replaced the opening block's sentence count, so that one field is expected to differ.
+    assert v9_writer["spokenRegisterNorm"] == (
+        v8["writer"]["spokenRegisterNorm"] + "\n" + _SPOKEN_REGISTER_FLOOR_RULE
+    )
+    del v9_writer["spokenRegisterNorm"]
+    v8_writer = {key: value for key, value in v8["writer"].items() if key != "spokenRegisterNorm"}
+    assert v9_writer == v8_writer
+    for key in ("context", "assessment", "finalDialogue", "repair", "userFinalMessage"):
+        assert v9[key] == v8[key]
+    frame = parse_prompt_frame("split-frame-r5-v9", v9, "digest")
+    assert frame.schema_version == "prompt-frame-v2"
+    assert frame.writer.opening_turn_block == _OPENING_TURN_BLOCK

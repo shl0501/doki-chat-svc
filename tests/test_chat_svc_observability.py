@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
 )
+from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.presentation_worker.loop import PresentationWorker
 from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_application_services import application_services
@@ -640,3 +641,74 @@ def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
         "private committed dialogue",
     ):
         assert private not in caplog.text
+
+
+def test_session_opening_operational_events_are_bounded_and_text_free(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("tests.session-opening-operations")
+
+    with caplog.at_level(logging.INFO):
+        emit_operational_event(
+            logger,
+            "session_opening.completed",
+            source="generated",
+            executionMode="inline",
+            latencyMs=12,
+        )
+        emit_operational_event(
+            logger,
+            "session_opening.failed",
+            failureKind="timeout",
+            retryable=True,
+            executionMode="worker",
+            latencyMs=23,
+        )
+        emit_operational_event(
+            logger,
+            "session_opening.window_closed",
+            executionMode="inline",
+        )
+
+    payloads = _payloads(caplog)[-3:]
+    assert [payload["event"] for payload in payloads] == [
+        "session_opening.completed",
+        "session_opening.failed",
+        "session_opening.window_closed",
+    ]
+    assert "dialogue" not in caplog.text
+    assert "userId" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("event", "fields"),
+    [
+        (
+            "session_opening.completed",
+            {"source": "private dialogue", "executionMode": "inline", "latencyMs": 1},
+        ),
+        (
+            "session_opening.failed",
+            {
+                "failureKind": "timeout",
+                "retryable": "yes",
+                "executionMode": "worker",
+                "latencyMs": 1,
+            },
+        ),
+        (
+            "session_opening.completed",
+            {
+                "source": "generated",
+                "executionMode": "inline",
+                "latencyMs": 1,
+                "dialogue": "private dialogue",
+            },
+        ),
+    ],
+)
+def test_session_opening_operational_events_reject_unbounded_fields(
+    event: str, fields: dict[str, object]
+) -> None:
+    with pytest.raises(ValueError):
+        emit_operational_event(logging.getLogger(__name__), event, **fields)

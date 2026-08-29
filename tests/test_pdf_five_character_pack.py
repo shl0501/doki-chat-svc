@@ -273,7 +273,7 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
     """
 
     quest = quest_for_character(SOURCE, "seo-jian")
-    assert quest.quest_revision == "seo-jian-quest-v2"
+    assert quest.quest_revision == "seo-jian-quest-v3"
     assert quest.persona_revision == "seo-jian-r3"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
@@ -323,7 +323,7 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
     """
 
     quest = quest_for_character(SOURCE, "park-sera")
-    assert quest.quest_revision == "park-sera-quest-v2"
+    assert quest.quest_revision == "park-sera-quest-v3"
     assert quest.persona_revision == "park-sera-r3"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)

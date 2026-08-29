@@ -146,7 +146,7 @@ def test_decoder_rejects_boolean_integer_fields(field: str) -> None:
     [
         ("generation_job_id", " "),
         ("run_id", "\t"),
-        ("turn_no", 0),
+        ("turn_no", -1),
         ("seq", -1),
         ("text", ""),
         ("published_at_unix_ms", -1),
@@ -173,7 +173,7 @@ def test_draft_delta_constructor_rejects_invalid_invariants(field: str, value: o
     [
         ("generation_job_id", " "),
         ("run_id", "\t"),
-        ("turn_no", 0),
+        ("turn_no", -1),
         ("discarded_draft_id", ""),
         ("reason_code", "GENERATION_RETRY"),
         ("published_at_unix_ms", -1),
@@ -192,6 +192,32 @@ def test_draft_reset_constructor_rejects_invalid_invariants(field: str, value: o
 
     with pytest.raises(ValueError):
         DraftReset(**values)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        DraftDelta(
+            generation_job_id="gen_open",
+            run_id="run_open",
+            turn_no=0,
+            draft_id="draft_open",
+            seq=0,
+            text="안녕",
+            published_at_unix_ms=1_000,
+        ),
+        DraftReset(
+            generation_job_id="gen_open",
+            run_id="run_open",
+            turn_no=0,
+            discarded_draft_id="draft_open",
+            reason_code=DraftResetReason.OUTPUT_REJECTED,
+            published_at_unix_ms=1_001,
+        ),
+    ],
+)
+def test_turn_zero_draft_events_round_trip(event: DraftEvent) -> None:
+    assert decode_draft_event(encode_draft_event(event)) == event
 
 
 @dataclass

@@ -87,6 +87,45 @@ def history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
     return tuple(messages)
 
 
+def history_with_opening(snapshot: ChapterSnapshot) -> tuple[ChatMessage, ...]:
+    """Ordinary-turn prompt history, with a pinned opening as the first assistant line."""
+
+    turns = history_from_turns(snapshot.dialogue_turns)
+    if not snapshot.opening_dialogue:
+        return turns
+    return (ChatMessage(ChatRole.ASSISTANT, snapshot.opening_dialogue), *turns)
+
+
+def _spoken(text: str) -> str:
+    return " ".join(text.split())
+
+
+def chapter_session_history(
+    snapshot: ChapterSnapshot, *, generated_text: str
+) -> tuple[dict[str, str], ...]:
+    """This chapter run's dialogue so far, excluding the new character line.
+
+    vod-svc gets that line separately as `text` (full turn, not sentence-split).
+    Turn 0 presentation therefore omits the opening itself; later turns start with
+    the opening character line.
+    """
+
+    messages: list[dict[str, str]] = []
+    if snapshot.opening_dialogue:
+        messages.append({"role": "character", "text": snapshot.opening_dialogue})
+    for turn in snapshot.dialogue_turns:
+        messages.append({"role": "user", "text": turn.user_message})
+        messages.append({"role": "character", "text": turn.character_dialogue})
+    spoken = _spoken(generated_text)
+    if (
+        messages
+        and messages[-1]["role"] == "character"
+        and _spoken(messages[-1]["text"]) == spoken
+    ):
+        messages.pop()
+    return tuple(messages)
+
+
 @dataclass(frozen=True, slots=True)
 class PendingAssessment:
     """A committed dialogue turn whose assessment call failed and still needs a

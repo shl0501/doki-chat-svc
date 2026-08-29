@@ -51,6 +51,14 @@ def segment_dialogue(text: str) -> tuple[str, ...]:
     return tuple(merged)
 
 
+def character_text_segments(text: str) -> tuple[TextSegment, ...]:
+    parts = segment_dialogue(text)
+    if not parts:
+        stripped = text.strip()
+        return (TextSegment("character-0", stripped),) if stripped else ()
+    return tuple(TextSegment(f"character-{index}", part) for index, part in enumerate(parts))
+
+
 def tts_idempotency_key(run_id: str, turn_ref: str, seq: int, text: str) -> str:
     """Voice-channel dedupe key: same sentence at the same slot dedupes (worker
     reclaim), a repaired sentence at the same slot does not (content hash)."""
@@ -80,6 +88,12 @@ class GenerationStatus(StrEnum):
 class GenerationExecutionMode(StrEnum):
     WORKER = "worker"
     INLINE = "inline"
+
+
+class OpeningSource(StrEnum):
+    GENERATED = "generated"
+    FALLBACK = "fallback"
+    PINNED = "pinned"
 
 
 class PresentationStatus(StrEnum):

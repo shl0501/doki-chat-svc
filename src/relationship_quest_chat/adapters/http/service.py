@@ -103,6 +103,7 @@ class RunStore:
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
+        generated_session_opening_enabled: bool = False,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -135,6 +136,7 @@ class RunStore:
             tts=tts,
             tts_dispatch_mode=tts_dispatch_mode,
             safety_policy=safety_policy,
+            generated_session_opening_enabled=generated_session_opening_enabled,
         )
         self._ctx = self._app.ctx
         self._handle = self._app.handle
@@ -275,6 +277,21 @@ class RunStore:
         return self._turns.accept_message(
             run_id,
             user_message,
+            user_id=user_id,
+            client_message_id=client_message_id,
+            tts_client_id=tts_client_id,
+        )
+
+    def accept_opening(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+        client_message_id: str | None = None,
+        tts_client_id: str | None = None,
+    ) -> dict[str, Any]:
+        return self._turns.accept_opening(
+            run_id,
             user_id=user_id,
             client_message_id=client_message_id,
             tts_client_id=tts_client_id,

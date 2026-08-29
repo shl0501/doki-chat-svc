@@ -18,6 +18,7 @@ from relationship_quest_chat.adapters.http.generation_sse import live_generation
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
+from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.draft_stream import (
     DraftDelta,
     DraftEvent,
@@ -28,12 +29,15 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     GenerationStatus,
+    OpeningSource,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
+    character_text_segments,
 )
 from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+from tests.test_split_run_repository_contract import _created
 
 
 @pytest.fixture
@@ -148,6 +152,77 @@ def _parse_sse_frames(body: str) -> list[dict[str, object]]:
             frame[field] = json.loads(value) if field == "data" else value
         frames.append(frame)
     return frames
+
+
+def _create_empty_opening_run(store: RunStore, run_id: str = "run_opening") -> None:
+    _created(store._repository, run_id, user_id="user_1", meeting_context=None)
+
+
+def _commit_opening_job(store: RunStore, job_id: str, *, text: str) -> None:
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    assert claim.job_id == job_id and claim.turn_no == 0
+    before = store._repository.load_run(claim.run_id)
+    after = ChapterRuntime().pin_opening(before.snapshot, text)
+    store._repository.commit_opening_text(
+        job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claim.attempts,
+        segments=character_text_segments(text),
+        source=OpeningSource.GENERATED,
+    )
+
+
+def _commit_ordinary_turn(store: RunStore, run_id: str) -> None:
+    before = store._repository.load_run(run_id)
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot,
+        user_message="먼저 보낸 일반 메시지",
+        character_dialogue="먼저 확정된 일반 답변",
+    )
+    store._repository.commit_turn(
+        run_id,
+        expected_state_version=before.state_version,
+        before=before.snapshot,
+        after=after,
+        client_message_id="ordinary-first",
+        enqueue_assessment=False,
+    )
+
+
+class _InlineCalls:
+    async def run(self, operation, *args, **kwargs):
+        return operation(*args, **kwargs)
+
+
+class _InlineLease:
+    async def release(self) -> None:
+        return None
+
+
+class _InlineCapacity:
+    async def acquire(self) -> _InlineLease:
+        return _InlineLease()
+
+
+class _InlineOpeningText:
+    def __init__(self, store: RunStore) -> None:
+        self.store = store
+        self.calls = 0
+
+    async def stream_opening(self, job: GenerationJob):
+        self.calls += 1
+        yield "처음 "
+        persisted = self.store._repository.load_run(job.run_id)
+        dialogue = "처음 만나서 반가워."
+        yield GeneratedTurnText(
+            segments=character_text_segments(dialogue),
+            dialogue=dialogue,
+            snapshot=persisted.snapshot,
+            persist_before=persisted.snapshot,
+            state_version=persisted.state_version,
+        )
 
 
 def _streaming_acceptor(
@@ -1415,3 +1490,315 @@ def test_finalize_body_accepts_optional_voice_channel_id_and_rejects_blank(
         headers=headers,
     )
     assert too_long.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"clientMessageId": "   "},
+        {"clientMessageId": "x" * 129},
+        {"clientMessageId": "opening", "ttsClientId": "   "},
+        {"clientMessageId": "opening", "ttsClientId": "x" * 129},
+        {"clientMessageId": "opening", "userMessage": "fabricated user turn"},
+    ],
+)
+def test_opening_stream_body_rejects_missing_blank_long_and_user_message_fields(
+    client: TestClient,
+    headers: dict[str, str],
+    payload: dict[str, str],
+) -> None:
+    response = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json=payload,
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+def test_opening_stream_inline_emits_turn_zero_generated_source(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _create_empty_opening_run(store)
+    text = _InlineOpeningText(store)
+    service = InlineGenerationService(
+        store._repository,
+        text=text,
+        capacity=_InlineCapacity(),
+        calls=_InlineCalls(),
+        lease_seconds=30,
+        provider_timeout_seconds=5,
+        generated_session_opening_enabled=True,
+    )
+    monkeypatch.setattr(app_module, "_inline_generation", service)
+    monkeypatch.setattr(
+        app_module.RuntimeSettings,
+        "from_env",
+        classmethod(
+            lambda cls: SimpleNamespace(
+                generation_execution_mode=GenerationExecutionMode.INLINE,
+                text_only_beta=False,
+            )
+        ),
+    )
+
+    response = client.post(
+        "/v1/runs/run_opening/opening:stream",
+        json={"clientMessageId": "opening-inline"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    frames = _parse_sse_frames(response.text)
+
+    assert response.status_code == 200
+    assert frames[0]["event"] == "accepted"
+    assert frames[-1]["event"] == "output_ready"
+    assert all(frame["data"]["turnNo"] == 0 for frame in frames)
+    assert frames[-1]["data"]["source"] == "generated"
+    assert text.calls == 1
+
+
+def test_opening_stream_worker_subscribes_and_replays_turn_zero_durably(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _create_empty_opening_run(store)
+    hub = FakeDraftHub(ready=True)
+    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+    original = store.accept_opening
+
+    def accept_and_complete(*args, **kwargs):
+        assert hub.subscription_count("run_opening") == 1
+        accepted = original(*args, **kwargs)
+        job_id = accepted["generationJobId"]
+        hub.publish(
+            "run_opening",
+            DraftDelta(
+                generation_job_id=job_id,
+                run_id="run_opening",
+                turn_no=0,
+                draft_id="opening-draft",
+                seq=0,
+                text="처음 만나서 ",
+                published_at_unix_ms=1_000,
+            ),
+        )
+        _commit_opening_job(store, job_id, text="처음 만나서 반가워.")
+        return accepted
+
+    monkeypatch.setattr(store, "accept_opening", accept_and_complete)
+    monkeypatch.setattr(
+        app_module.RuntimeSettings,
+        "from_env",
+        classmethod(
+            lambda cls: SimpleNamespace(
+                generation_execution_mode=GenerationExecutionMode.WORKER,
+                text_only_beta=False,
+            )
+        ),
+    )
+
+    response = client.post(
+        "/v1/runs/run_opening/opening:stream",
+        json={"clientMessageId": "opening-worker"},
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    frames = _parse_sse_frames(response.text)
+
+    assert response.status_code == 200
+    assert [frame["event"] for frame in frames] == [
+        "accepted",
+        "draft_delta",
+        "sentence",
+        "output_ready",
+    ]
+    assert all(frame["data"]["turnNo"] == 0 for frame in frames)
+    assert frames[-1]["data"]["source"] == "generated"
+
+    replay = client.get("/v1/runs/run_opening/events", headers=headers)
+    replay_frames = _parse_sse_frames(replay.text)
+    assert replay_frames[-1]["data"]["source"] == "generated"
+
+
+def test_opening_stream_hides_another_users_run(
+    client: TestClient,
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+
+    response = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening"},
+        headers={"X-User-Id": "other-user"},
+    )
+
+    assert response.status_code == 404
+    assert store._repository.opening_generation_job("run_1") is None
+
+
+def test_opening_stream_rejects_tts_in_text_only_beta(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+    monkeypatch.setattr(
+        app_module.RuntimeSettings,
+        "from_env",
+        classmethod(
+            lambda cls: SimpleNamespace(
+                generation_execution_mode=GenerationExecutionMode.WORKER,
+                text_only_beta=True,
+            )
+        ),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening", "ttsClientId": "voice-channel"},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["code"] == "TTS_DISABLED"
+    assert store._repository.opening_generation_job("run_1") is None
+
+
+def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+
+    first = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening-first"},
+        headers=headers,
+    )
+    same = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening-first"},
+        headers=headers,
+    )
+    different = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening-second"},
+        headers=headers,
+    )
+
+    frames = [_parse_sse_frames(response.text) for response in (first, same, different)]
+    assert all(response.status_code == 200 for response in (first, same, different))
+    assert {items[-1]["data"]["generationJobId"] for items in frames} == {
+        frames[0][-1]["data"]["generationJobId"]
+    }
+    assert all(items[-1]["data"]["source"] == "pinned" for items in frames)
+    presentation = store._repository.claim_presentation_jobs(batch=10, lease_seconds=30)
+    assert len(presentation) == 1
+
+
+def test_opening_stream_active_job_blocks_ordinary_message(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+) -> None:
+    _create_empty_opening_run(store)
+    store.accept_opening(
+        "run_opening",
+        user_id="user_1",
+        client_message_id="opening-active",
+    )
+
+    response = client.post(
+        "/v1/runs/run_opening/messages",
+        json={"userMessage": "일반 메시지", "clientMessageId": "ordinary"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+
+
+def test_ordinary_message_remains_allowed_when_opening_has_not_started(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+) -> None:
+    _create_empty_opening_run(store)
+
+    response = client.post(
+        "/v1/runs/run_opening/messages",
+        json={"userMessage": "일반 메시지", "clientMessageId": "ordinary"},
+        headers=headers,
+    )
+
+    assert response.status_code == 202
+    assert store._repository.opening_generation_job("run_opening") is None
+
+
+def test_opening_stream_returns_window_closed_after_ordinary_turn_commits(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _create_empty_opening_run(store)
+    _commit_ordinary_turn(store, "run_opening")
+    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+
+    response = client.post(
+        "/v1/runs/run_opening/opening:stream",
+        json={"clientMessageId": "opening-too-late"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    error = response.json()["detail"]["error"]
+    assert error["code"] == "OPENING_WINDOW_CLOSED"
+    assert error["retryable"] is False
+    assert store._repository.opening_generation_job("run_opening") is None
+
+
+def test_opening_stream_retry_closes_when_ordinary_turn_commits_first(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _create_empty_opening_run(store)
+    started = store.accept_opening(
+        "run_opening",
+        user_id="user_1",
+        client_message_id="opening-retry",
+    )
+    claimed = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.fail_generation(
+        claimed.job_id,
+        error_code="PROVIDER_TIMEOUT",
+        retryable=True,
+        message="",
+        claim_attempt=claimed.attempts,
+    )
+    _commit_ordinary_turn(store, "run_opening")
+    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+
+    response = client.post(
+        "/v1/runs/run_opening/opening:stream",
+        json={"clientMessageId": "opening-retry"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "OPENING_WINDOW_CLOSED"
+    job = store._repository.opening_generation_job("run_opening")
+    assert job is not None
+    assert job.job_id == started["generationJobId"]
+    assert job.attempts == 1

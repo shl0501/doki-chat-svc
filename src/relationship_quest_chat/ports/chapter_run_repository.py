@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     GenerationTextCommit,
+    OpeningSource,
     PresentationJob,
     TextSegment,
     TurnOutput,
@@ -74,6 +75,10 @@ class IdempotencyKeyReused(ChapterRepositoryError):
 
 class TurnSuperseded(ChapterRepositoryError):
     """A failed attempt's reserved turn was overtaken by another committed turn."""
+
+
+class OpeningWindowClosed(ChapterRepositoryError):
+    """The run is no longer eligible to generate or retry a turn-0 opening."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +223,34 @@ class ChapterRunRepository(Protocol):
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
+    ) -> GenerationTextCommit: ...
+    def opening_generation_job(self, run_id: str) -> GenerationJob | None: ...
+    def enqueue_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        tts_client_id: str | None = None,
+    ) -> GenerationAttemptStart: ...
+    def start_opening_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        lease_seconds: float,
+    ) -> GenerationAttemptStart: ...
+    def commit_opening_text(
+        self,
+        job_id: str,
+        *,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        expected_state_version: int,
+        claim_attempt: int,
+        segments: tuple[TextSegment, ...],
+        source: OpeningSource,
     ) -> GenerationTextCommit: ...
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int
@@ -368,6 +401,7 @@ __all__ = [
     "GenerationInProgress",
     "NewRun",
     "OpenRunExists",
+    "OpeningWindowClosed",
     "PersistedRun",
     "PlaythroughSummary",
     "StaleAssessmentClaim",
