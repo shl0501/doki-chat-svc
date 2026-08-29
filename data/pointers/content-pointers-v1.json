@@ -17,31 +17,31 @@
       "kind": "quest",
       "key": "lee-seoyeon",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v3"
+      "revision": "lee-seoyeon-quest-v4"
     },
     {
       "kind": "quest",
       "key": "lee-haeun",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v3"
+      "revision": "lee-haeun-quest-v4"
     },
     {
       "kind": "quest",
       "key": "han-somin",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v3"
+      "revision": "han-somin-quest-v4"
     },
     {
       "kind": "quest",
       "key": "park-sera",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v4"
+      "revision": "park-sera-quest-v5"
     },
     {
       "kind": "quest",
       "key": "seo-jian",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v4"
+      "revision": "seo-jian-quest-v5"
     },
     {
       "kind": "chapter_asset",

@@ -92,6 +92,21 @@ def _v3_store() -> RunStore:
     )
 
 
+def _v2_store() -> RunStore:
+    base = FileContentSource(REPO / "data")
+    revision = base.pointer("quest", "han-somin")
+    payload, _ = base.raw("quest", revision)
+    payload = deepcopy(payload)
+    payload["schemaVersion"] = "character-quest-v2"
+    del payload["characterUid"]
+    for binding in payload["chapters"]:
+        del binding["chapterUid"]
+    return RunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_source=_QuestOverlaySource(base, revision, payload),
+    )
+
+
 def test_catalog_lists_authored_characters_in_deterministic_order() -> None:
     catalog = _store().list_characters()
 
@@ -125,6 +140,7 @@ def test_catalog_chapter_meta_is_the_backend_canon() -> None:
 
     assert chapters[0] == {
         "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
         "number": 1,
         "title": "친해지기",
         "goal": "대화 속도와 취향을 확인하며 서로를 알아 간다",
@@ -178,7 +194,7 @@ def test_catalog_serves_uids_for_v3_quest() -> None:
 
 
 def test_catalog_omits_uids_for_v2_quest() -> None:
-    entry = _store().character_catalog("han-somin")
+    entry = _v2_store().character_catalog("han-somin")
 
     assert "characterUid" not in entry
     assert all("chapterUid" not in chapter for chapter in entry["chapters"])
