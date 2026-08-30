@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 
@@ -244,7 +245,8 @@ def test_ready_grounded_user_proposal_passes_and_records_confirmation() -> None:
         user_message="아까 뮤지컬 좋아한다고 하셨는데 다음에 같이 보러 가실래요?",
         evidence="다음에 같이 보러 가실래요?",
     )
-    snapshot = runtime.settle(snapshot)
+    next_chapter_uid = UUID("21111111-1111-4111-8111-333333333333")
+    snapshot = runtime.settle(snapshot, next_chapter_uid=next_chapter_uid)
 
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
@@ -533,14 +535,15 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
         ),
         evidence="서윤 씨한테 계속 마음이 가요",
     )
-    snapshot = runtime.settle(snapshot)
+    next_chapter_uid = UUID("21111111-1111-4111-8111-333333333333")
+    snapshot = runtime.settle(snapshot, next_chapter_uid=next_chapter_uid)
 
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
     assert snapshot.settlement.reason_codes == contract.gate_table.pass_codes
     assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT
     assert snapshot.settlement.target_stage is Stage.FLIRTING
-    assert snapshot.settlement.next_chapter_id == "SOME_DATE_YAJANG"
+    assert snapshot.settlement.next_chapter_uid == next_chapter_uid
 
     snapshot = runtime.complete(
         snapshot,

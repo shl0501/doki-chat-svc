@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -364,7 +365,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -400,7 +401,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -438,7 +439,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -477,7 +478,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -513,7 +514,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -603,7 +604,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -688,7 +689,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -770,7 +771,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -1187,7 +1188,7 @@ def _resolve_modular_context(
         DialoguePromptInput | OpeningPromptInput | AssessmentPromptInput | FinalDialoguePromptInput
     ),
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> ResolvedCharacterContext:
     if prompt_input.chapter_id != contract.chapter_key:
         raise ValueError("prompt input chapter differs from the chapter contract")
@@ -1216,7 +1217,7 @@ def _modular_metadata(
         "relationship_profile_digest": context.relationship_profile.source_digest,
         "transcript_policy_version": context.carryover_policy,
         "prior_chapter_ids": tuple(
-            archive.chapter_id for archive in context.prior_chapter_transcripts
+            str(archive.chapter_uid) for archive in context.prior_chapter_transcripts
         ),
         "prior_archive_digests": tuple(
             archive.digest for archive in context.prior_chapter_transcripts

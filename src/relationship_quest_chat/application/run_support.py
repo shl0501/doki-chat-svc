@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
+from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
@@ -151,6 +152,7 @@ class RunRecord:
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
+    quest: QuestSpec
     quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.

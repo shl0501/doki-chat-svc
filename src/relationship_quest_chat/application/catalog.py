@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.application.errors import (
     CatalogUnresolvable,
@@ -38,11 +39,11 @@ class CatalogService:
         except (ContentSourceError, ValueError) as exc:
             raise CatalogUnresolvable(str(exc)) from exc
 
-    def character_catalog(self, character_id: str) -> dict[str, Any]:
-        """`GET /v1/characters/{characterId}` — 그 캐릭터 quest pointer와 챕터만 해석한다."""
+    def character_catalog(self, character_uid: UUID) -> dict[str, Any]:
+        """Resolve one character catalog through its canonical UID pointer."""
 
         try:
-            quest, _ = self._handle.quest_with_release(character_id)
+            quest, _ = self._handle.quest_with_release(character_uid)
             return self._catalog_entry(quest)
         except CharacterNotFound:
             raise
@@ -52,14 +53,15 @@ class CatalogService:
     def _catalog_entry(self, quest: QuestSpec) -> dict[str, Any]:
         chapters: list[dict[str, Any]] = []
         for number, binding in enumerate(quest.chapters, start=1):
-            if binding.chapter_revision is None:
-                continue
+            if binding.chapter_revision is None or binding.chapter_uid is None:
+                raise ValueError("active Quest binding is missing canonical identity")
             resolved = resolve_quest_chapter(
-                self._handle._content_source, quest, binding.chapter_id
+                self._handle._content_source, quest, binding.chapter_uid
             )
             definition = resolved.definition
             chapter_entry = {
-                "chapterId": binding.chapter_id,
+                "chapterUid": str(binding.chapter_uid),
+                "chapterSlug": binding.chapter_slug,
                 "number": number,
                 "title": definition.display.title,
                 "goal": definition.display.goal_summary,
@@ -67,15 +69,14 @@ class CatalogService:
                 "entryStage": definition.entry_stage.value,
                 "kernelReady": definition.display.kernel_ready,
             }
-            if binding.chapter_uid is not None:
-                chapter_entry["chapterUid"] = binding.chapter_uid
             chapters.append(chapter_entry)
+        if quest.character_uid is None:
+            raise ValueError("active Quest is missing character_uid")
         entry = {
-            "characterId": quest.character_id,
+            "characterUid": str(quest.character_uid),
+            "characterSlug": quest.character_slug,
             "name": quest.display_name,
             "tagline": quest.tagline,
             "chapters": chapters,
         }
-        if quest.character_uid is not None:
-            entry["characterUid"] = quest.character_uid
         return entry

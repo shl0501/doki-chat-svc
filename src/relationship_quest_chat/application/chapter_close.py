@@ -4,6 +4,7 @@ import logging
 import time
 from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
@@ -55,6 +56,19 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
         GenerationStatus.PREPARING_TURN_OUTPUT,
     }
 )
+
+
+def _next_chapter_uid(rec: RunRecord) -> UUID | None:
+    for index, binding in enumerate(rec.quest.chapters):
+        if binding.chapter_uid != rec.chapter_uid:
+            continue
+        if index + 1 == len(rec.quest.chapters):
+            return None
+        next_uid = rec.quest.chapters[index + 1].chapter_uid
+        if next_uid is None:
+            raise RuntimeUseCaseError("next Quest binding is missing chapter_uid")
+        return next_uid
+    raise RuntimeUseCaseError("run chapter_uid is not in its pinned Quest")
 
 
 class ChapterClose:
@@ -257,14 +271,14 @@ class ChapterClose:
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
 
-        quest = self._handle.quest(rec.character_id)
+        quest = rec.quest
         completing_playthrough = (
             completed.settlement is not None
             and completed.settlement.outcome is ChapterOutcome.PASS
-            and quest.chapters[-1].chapter_id == rec.chapter_id
+            and quest.chapters[-1].chapter_uid == rec.chapter_uid
             and all(
-                predecessor in {archive.chapter_id for archive in rec.prior_archives}
-                for predecessor in quest.predecessors(rec.chapter_id)
+                predecessor in {archive.chapter_uid for archive in rec.prior_archives}
+                for predecessor in quest.predecessors(rec.chapter_uid)
             )
         )
         rec.state_version = self._handle._repository.record_completion(
@@ -299,7 +313,9 @@ class ChapterClose:
         # A settlement-only PASS archives its ordinary turns: this command writes no
         # terminal pair, and the archive keeps only what the run actually said. Such a
         # run is a carryover source like any other completed PASS.
-        rec.pass_archive = pass_archive_of(completed, rec.quest_session_id)
+        rec.pass_archive = pass_archive_of(
+            completed, rec.quest_session_id, chapter_uid=rec.chapter_uid
+        )
         dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
         rec.prev_axes = _axes(completed.state)
         return dto
@@ -392,7 +408,10 @@ class ChapterClose:
             # The pending-assessment retry at the top of `send_message` already ran
             # unconditionally before routing, so every turn up to this proposal is
             # already projected — `settle` needs nothing further drained here.
-            snap = self._handle._runtime.settle(proposed)
+            snap = self._handle._runtime.settle(
+                proposed,
+                next_chapter_uid=_next_chapter_uid(rec),
+            )
         except ChapterRuntimeViolation as exc:
             # Both runtime steps run before either is written, so a violation in
             # `settle` leaves the run exactly as it was — no half-committed proposal.
@@ -557,6 +576,7 @@ class ChapterClose:
             settled = self._handle._runtime.settle(
                 before,
                 terminal_action_present=True if terminal_action_present else None,
+                next_chapter_uid=_next_chapter_uid(rec),
             )
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
@@ -598,7 +618,7 @@ class ChapterClose:
 
         if snap.settlement.required_character_act is not None:
             final_input = FinalDialoguePromptInput(
-                chapter_id=snap.contract.chapter_id,
+                chapter_id=snap.contract.chapter_key,
                 scene_key=snap.contract.scene_key,
                 meeting_context=rec.meeting_context,
                 history=_history_from_turns(snap.dialogue_turns),
@@ -606,7 +626,7 @@ class ChapterClose:
                 outcome=snap.settlement.outcome,
                 required_character_act=snap.settlement.required_character_act,
                 response_context=response_context(
-                    snap.contract.chapter_id,
+                    snap.contract.chapter_key,
                     snap.settlement,
                     rec.chapter_content,
                 ),
@@ -641,13 +661,13 @@ class ChapterClose:
             # dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
-        quest = self._handle.quest(rec.character_id)
+        quest = rec.quest
         completing_playthrough = (
             snap.settlement.outcome is ChapterOutcome.PASS
-            and quest.chapters[-1].chapter_id == rec.chapter_id
+            and quest.chapters[-1].chapter_uid == rec.chapter_uid
             and all(
-                predecessor in {archive.chapter_id for archive in rec.prior_archives}
-                for predecessor in quest.predecessors(rec.chapter_id)
+                predecessor in {archive.chapter_uid for archive in rec.prior_archives}
+                for predecessor in quest.predecessors(rec.chapter_uid)
             )
         )
         rec.state_version = self._handle._repository.record_completion(
@@ -673,7 +693,7 @@ class ChapterClose:
                     if tts_client_id is None
                     else VoiceChannel(
                         client_id=tts_client_id,
-                        character_id=rec.character_id,
+                        character_id=str(rec.character_uid),
                         user_id=rec.user_id,
                         voice_set=rec.voice_set,
                     )
@@ -682,7 +702,9 @@ class ChapterClose:
                 dialogue=snap.final_character_dialogue,
                 mode=self._tts_dispatch_mode,
             )
-        rec.pass_archive = pass_archive_of(snap, rec.quest_session_id)
+        rec.pass_archive = pass_archive_of(
+            snap, rec.quest_session_id, chapter_uid=rec.chapter_uid
+        )
         rec.snapshot = snap
         dto = self._query._dto(
             rec,

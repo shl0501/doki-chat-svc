@@ -173,7 +173,9 @@ class ScriptedPipelineFactory:
         *,
         persona_revision: str,
         profile_revision: str,
-        chapter_id: str,
+        character_uid,
+        chapter_uid,
+        chapter_key: str,
         assets,
         prior_archives: tuple,
         contract=None,
@@ -186,7 +188,9 @@ class ScriptedPipelineFactory:
             {
                 "persona_revision": persona_revision,
                 "profile_revision": profile_revision,
-                "chapter_id": chapter_id,
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "chapter_key": chapter_key,
                 "assets": assets,
                 "prior_archives": prior_archives,
                 "contract": contract,
@@ -195,10 +199,10 @@ class ScriptedPipelineFactory:
                 "prompt_frame": prompt_frame,
             }
         )
-        if chapter_id in self._by_chapter:
-            return self._by_chapter[chapter_id]
+        if chapter_key in self._by_chapter:
+            return self._by_chapter[chapter_key]
         if self._default_pipeline is None:
-            raise AssertionError(f"no scripted pipeline registered for {chapter_id}")
+            raise AssertionError(f"no scripted pipeline registered for {chapter_key}")
         return self._default_pipeline
 
 

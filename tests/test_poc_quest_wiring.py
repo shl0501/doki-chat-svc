@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -21,7 +22,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.http.service import (
-    RunStore,
     default_content_source,
 )
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
@@ -47,15 +47,14 @@ from relationship_quest_chat.ports.content_registry import (
 )
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH2,
+    ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
-    ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
-    ACTIVE_CHARACTER_IDS,
+    ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
+    ACTIVE_CHARACTER_UIDS,
     quest_spec,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -141,7 +140,7 @@ def test_default_content_source_reads_git_data_tree() -> None:
     """
 
     keys = {key for key, _revision in default_content_source().list_pointers("quest")}
-    assert set(ACTIVE_CHARACTER_IDS) <= keys
+    assert {str(uid) for uid in ACTIVE_CHARACTER_UIDS} <= keys
 
 
 def _raw_json(relative_path: str) -> dict[str, Any]:
@@ -153,8 +152,8 @@ def test_create_pins_every_resolved_content_revision() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
     persisted = store._repository.load_run(run["runId"])
     # 기대값은 resolver 모듈(quest_for_character/resolve_quest_chapter)을 거치지 않고
@@ -167,12 +166,14 @@ def test_create_pins_every_resolved_content_revision() -> None:
         item["revision"]
         for item in pointer_manifest["pointers"]
         if item["kind"] == "quest"
-        and item["key"] == ACTIVE_CHARACTER_ID
+        and item["key"] == str(ACTIVE_CHARACTER_UID)
         and item["state"] == "ACTIVE"
     )
     quest_payload = _raw_json(f"quests/{quest_revision}.json")
     binding = next(
-        chapter for chapter in quest_payload["chapters"] if chapter["chapterId"] == ACTIVE_CH2
+        chapter
+        for chapter in quest_payload["chapters"]
+        if chapter["chapterUid"] == str(ACTIVE_CH2_UID)
     )
     chapter_definition = _raw_json(f"chapter_definitions/{binding['chapterRevision']}.json")
     bundle_revision = chapter_definition["splitPromptBundleRevision"]
@@ -211,30 +212,31 @@ def test_create_passes_quest_revisions_to_the_factory() -> None:
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
 
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH3)
-    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
+    store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH3_UID)
 
     # 기대 revision은 활성 quest 원문에서 읽는다 — 리터럴을 박으면 다음 재발급마다
     # 테스트를 다시 저작해야 하고, store가 실제로 넘긴 값과 무관하게 굳는다.
-    quest = quest_spec(ACTIVE_CHARACTER_ID)
-    binding = quest.binding_for(ACTIVE_CH3)
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
+    binding = quest.binding_for(ACTIVE_CH3_UID)
     assert factory.make_calls[0]["persona_revision"] == quest.persona_revision
     assert factory.make_calls[0]["profile_revision"] == binding.profile_revision
-    assert factory.make_calls[0]["chapter_id"] == ACTIVE_CH3
-    assert factory.make_calls[0]["assets"].chapter_id == ACTIVE_CH3
+    assert factory.make_calls[0]["character_uid"] == ACTIVE_CHARACTER_UID
+    assert factory.make_calls[0]["chapter_uid"] == ACTIVE_CH3_UID
+    assert factory.make_calls[0]["chapter_key"] == factory.make_calls[0]["assets"].chapter_key
 
 
 def test_unknown_character_is_not_found() -> None:
     source = dict_source_from_data()
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
-    with pytest.raises(KeyError, match="unknown characterId"):
-        store.create(character_id="not-a-character", chapter_id=ACTIVE_CH1)
+    with pytest.raises(KeyError, match="unknown characterUid"):
+        store.create(character_uid=uuid4(), chapter_uid=ACTIVE_CH1_UID)
 
 
 def test_chapter_outside_the_quest_is_a_bad_request() -> None:
     source = dict_source_from_data()
-    quest_revision = quest_spec(ACTIVE_CHARACTER_ID).quest_revision
+    quest_revision = quest_spec(ACTIVE_CHARACTER_UID).quest_revision
     quest, digest = source.raw("quest", quest_revision)
     trimmed = {
         **quest,
@@ -243,11 +245,13 @@ def test_chapter_outside_the_quest_is_a_bad_request() -> None:
     }
     source = source.with_definition(
         "quest", "fixture-active-quest-ch1-only", trimmed, digest
-    ).with_pointer("quest", ACTIVE_CHARACTER_ID, "fixture-active-quest-ch1-only")
+    ).with_pointer(
+        "quest", str(ACTIVE_CHARACTER_UID), "fixture-active-quest-ch1-only"
+    )
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
     with pytest.raises(ValueError, match="chapter is not in this character's quest"):
-        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
+        store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH3_UID)
 
 
 class _CallRecordingSource:
@@ -359,8 +363,8 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
     """활성 대표 quest의 ch1 프로필만 픽스처 revision으로 바꾼 다음 revision을 발행하고
     pointer를 옮긴다 — publish 한 번을 그대로 재현한 단일 변수다."""
 
-    quest_spec_now = quest_spec(ACTIVE_CHARACTER_ID)
-    binding = quest_spec_now.binding_for(ACTIVE_CH1)
+    quest_spec_now = quest_spec(ACTIVE_CHARACTER_UID)
+    binding = quest_spec_now.binding_for(ACTIVE_CH1_UID)
     profile, profile_digest = source.raw("relationship_profile", binding.profile_revision)
     fixture_profile = {**profile, "revision": _FIXTURE_PROFILE_REVISION}
     quest, quest_digest = source.raw("quest", quest_spec_now.quest_revision)
@@ -383,7 +387,7 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
             profile_digest,
         )
         .with_definition("quest", _FIXTURE_QUEST_REVISION, fixture_quest, quest_digest)
-        .with_pointer("quest", ACTIVE_CHARACTER_ID, _FIXTURE_QUEST_REVISION)
+        .with_pointer("quest", str(ACTIVE_CHARACTER_UID), _FIXTURE_QUEST_REVISION)
     )
 
 
@@ -395,13 +399,21 @@ def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
-    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r1")
+    store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="revision-r1",
+    )
 
     store._content_source = _quest_v2_source(source)
-    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r2")
+    store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="revision-r2",
+    )
 
     assert [call["profile_revision"] for call in factory.make_calls] == [
-        quest_spec(ACTIVE_CHARACTER_ID).binding_for(ACTIVE_CH1).profile_revision,
+        quest_spec(ACTIVE_CHARACTER_UID).binding_for(ACTIVE_CH1_UID).profile_revision,
         _FIXTURE_PROFILE_REVISION,
     ]
 
@@ -412,7 +424,7 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     store._content_source = _quest_v2_source(source)
     store._runs.clear()  # 프로세스 재시작과 같은 조건 — 캐시 없이 재수화한다
@@ -420,7 +432,7 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     store.get(run["runId"])
 
     assert factory.make_calls[-1]["profile_revision"] == (
-        quest_spec(ACTIVE_CHARACTER_ID).binding_for(ACTIVE_CH1).profile_revision
+        quest_spec(ACTIVE_CHARACTER_UID).binding_for(ACTIVE_CH1_UID).profile_revision
     )
 
 
@@ -528,8 +540,8 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     store = RunStore(pipeline_factory=factory, content_source=source)
 
     run = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )
     store.send_message(run["runId"], "안녕하세요, 오늘 날씨가 좋네요.")
@@ -539,7 +551,10 @@ def test_serving_reads_no_files(monkeypatch) -> None:
     assert settled["settlement"]["outcome"] == "FAIL"
     assert settled["settlement"]["requiredCharacterAct"] == "DEFER"
     assert reloaded["chapter"]["status"] == "COMPLETED"
-    assert reloaded["debug"]["contractChapterId"] == ACTIVE_CH1
+    expected_chapter_key = resolve_quest_chapter(
+        source, quest_for_character_uid(source, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    ).definition.chapter_key
+    assert reloaded["debug"]["contractChapterKey"] == expected_chapter_key
 
 
 def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
@@ -567,10 +582,10 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
     _forbid_file_content(monkeypatch)
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)
 
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
-    assert run["chapterId"] == ACTIVE_CH2
+    assert run["chapterUid"] == str(ACTIVE_CH2_UID)
     resolved_contract = store._runs[run["runId"]].snapshot.contract
     assert resolved_contract.starting_relationship_canon == expected_assets.relationship_canon
     assert resolved_contract.starting_relationship_canon != ()

@@ -70,7 +70,9 @@ def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
         factory.make(
             persona_revision=quest.persona_revision,
             profile_revision=content.binding.profile_revision,
-            chapter_id="FIRST_MEETING_CAFE",
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
+            chapter_key=content.definition.chapter_key,
             assets=content.assets,
             prior_archives=(),
         )

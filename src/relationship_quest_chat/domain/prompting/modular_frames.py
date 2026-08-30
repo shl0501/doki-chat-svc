@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import MeetingContext
@@ -41,7 +42,7 @@ def resolve_character_context(
     assets: ChapterPromptAssets,
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> ResolvedCharacterContext:
     relationship_profile.validate_for(persona=persona, contract=contract)
     if assets.chapter_key != contract.chapter_key:
@@ -49,7 +50,7 @@ def resolve_character_context(
     if carryover_policy not in CARRYOVER_POLICIES:
         raise ValueError(f"unsupported carryover policy: {carryover_policy}")
 
-    actual_chapters = tuple(archive.chapter_id for archive in prior_chapter_transcripts)
+    actual_chapters = tuple(archive.chapter_uid for archive in prior_chapter_transcripts)
     if carryover_policy == NO_CARRYOVER_EVALUATION_POLICY:
         # Pinned off, not merely optional: receiving memory here would silently
         # reintroduce the variable this arm exists to hold at zero.
@@ -208,14 +209,14 @@ def render_prior_chapter_messages(
         messages.append(
             ChatMessage(
                 ChatRole.SYSTEM,
-                f"PAST_CHAPTER_START: {archive.chapter_id}",
+                f"PAST_CHAPTER_START: {archive.chapter_uid}",
             )
         )
         messages.extend(archive.messages)
         messages.append(
             ChatMessage(
                 ChatRole.SYSTEM,
-                f"PAST_CHAPTER_END: {archive.chapter_id}",
+                f"PAST_CHAPTER_END: {archive.chapter_uid}",
             )
         )
     return tuple(messages)

@@ -5,6 +5,7 @@ import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
 from typing import TypeVar
+from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
@@ -76,7 +77,7 @@ class R5SplitGenerationContext:
     relationship_profile: ChapterRelationshipProfileSpec
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
-    required_predecessors: tuple[str, ...] | None = None
+    required_predecessors: tuple[UUID, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.persona, PersonaSpecV5):
@@ -276,7 +277,7 @@ class ChapterModelPipeline:
             return SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
         return self._r5_context.carryover_policy
 
-    def _required_predecessors(self) -> tuple[str, ...] | None:
+    def _required_predecessors(self) -> tuple[UUID, ...] | None:
         if self._r5_context is None:
             return None
         return self._r5_context.required_predecessors
@@ -1164,7 +1165,7 @@ def _request_metadata(compiled: SplitCompiledPrompt) -> tuple[tuple[str, str], .
                 ),
                 ("transcriptPolicyVersion", compiled.transcript_policy_version or ""),
                 (
-                    "priorChapterIds",
+                    "priorChapterUids",
                     json.dumps(
                         compiled.prior_chapter_ids,
                         ensure_ascii=False,

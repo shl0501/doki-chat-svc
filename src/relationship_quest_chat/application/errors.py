@@ -44,7 +44,7 @@ class ApplicationError(Exception):
 
 
 class CharacterNotFound(ApplicationError, KeyError):
-    """No published quest pointer for this characterId (existence hiding)."""
+    """No published quest pointer for this character UID (existence hiding)."""
 
 
 class RunNotFound(ApplicationError, KeyError):

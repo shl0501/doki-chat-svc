@@ -7,7 +7,6 @@ import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -16,6 +15,7 @@ from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
 from tests.conftest import truncate_content_tables
 from tests.content_contracts import ACTIVE_CHARACTER_UID
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg

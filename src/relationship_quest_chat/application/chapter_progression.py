@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
@@ -20,7 +21,7 @@ class ChapterProgressionStore:
     """Process-local canonical archive store for one quest sequence."""
 
     def __init__(self) -> None:
-        self._archives_by_session: dict[str, dict[str, ChapterDialogueArchive]] = {}
+        self._archives_by_session: dict[str, dict[UUID, ChapterDialogueArchive]] = {}
         self._run_ids_by_session: dict[str, set[str]] = {}
 
     def record(
@@ -29,12 +30,15 @@ class ChapterProgressionStore:
         quest_session_id: str,
         *,
         quest: QuestSpec,
+        chapter_uid: UUID,
     ) -> ChapterDialogueArchive:
-        archive = build_successful_chapter_archive(snapshot, quest_session_id)
-        self._require_supported_chapter(archive.chapter_id, quest)
+        archive = build_successful_chapter_archive(
+            snapshot, quest_session_id, chapter_uid=chapter_uid
+        )
+        self._require_supported_chapter(archive.chapter_uid, quest)
 
         by_chapter = self._archives_by_session.get(quest_session_id, {})
-        if archive.chapter_id in by_chapter:
+        if archive.chapter_uid in by_chapter:
             raise ChapterProgressionViolation(
                 "quest session already has an immutable archive for this chapter"
             )
@@ -46,7 +50,7 @@ class ChapterProgressionStore:
 
         predecessors = self.archive_for_next_chapter(
             quest_session_id,
-            archive.chapter_id,
+            archive.chapter_uid,
             quest=quest,
         )
         if (
@@ -61,7 +65,7 @@ class ChapterProgressionStore:
         # archives are frozen and no existing per-session mapping is mutated in place.
         self._archives_by_session[quest_session_id] = {
             **by_chapter,
-            archive.chapter_id: archive,
+            archive.chapter_uid: archive,
         }
         self._run_ids_by_session[quest_session_id] = {*run_ids, archive.run_id}
         return archive
@@ -69,31 +73,34 @@ class ChapterProgressionStore:
     def archive_for_next_chapter(
         self,
         quest_session_id: str,
-        next_chapter_id: str,
+        next_chapter_uid: UUID,
         *,
         quest: QuestSpec,
     ) -> tuple[ChapterDialogueArchive, ...]:
         if not quest_session_id.strip():
             raise ChapterProgressionViolation("quest_session_id must not be empty")
-        self._require_supported_chapter(next_chapter_id, quest)
+        self._require_supported_chapter(next_chapter_uid, quest)
         by_chapter = self._archives_by_session.get(quest_session_id, {})
-        predecessor_ids = quest.predecessors(next_chapter_id)
+        predecessor_uids = quest.predecessors(next_chapter_uid)
         missing = tuple(
-            chapter_id for chapter_id in predecessor_ids if chapter_id not in by_chapter
+            chapter_uid
+            for chapter_uid in predecessor_uids
+            if chapter_uid not in by_chapter
         )
         if missing:
             raise ChapterProgressionViolation(
-                "missing required predecessor archive(s): " + ", ".join(missing)
+                "missing required predecessor archive(s): "
+                + ", ".join(str(chapter_uid) for chapter_uid in missing)
             )
-        return tuple(by_chapter[chapter_id] for chapter_id in predecessor_ids)
+        return tuple(by_chapter[chapter_uid] for chapter_uid in predecessor_uids)
 
     @staticmethod
-    def _require_supported_chapter(chapter_id: str, quest: QuestSpec) -> None:
+    def _require_supported_chapter(chapter_uid: UUID, quest: QuestSpec) -> None:
         try:
-            quest.binding_for(chapter_id)
+            quest.binding_for(chapter_uid)
         except QuestSpecError as exc:
             raise ChapterProgressionViolation(
-                f"unsupported chapter progression target: {chapter_id}"
+                f"unsupported chapter progression target: {chapter_uid}"
             ) from exc
 
 

@@ -9,6 +9,7 @@ carryover suite already uses, then create without attaching it.
 from __future__ import annotations
 
 import uuid
+from uuid import UUID
 
 from relationship_quest_chat.adapters.http.service import (
     DEFAULT_LOCAL_USER_ID,
@@ -19,7 +20,7 @@ from relationship_quest_chat.domain.content.resolvers import resolve_quest_chapt
 from tests.support.archives import make_pass_archive
 
 
-def _resulting_stage(store: RunStore, quest, chapter_id: str):
+def _chapter_content(store: RunStore, quest, chapter_uid: UUID):
     """선행 챕터를 PASS 완주했을 때의 도달 stage를 저작 정의에서 읽는다.
 
     챕터별 리터럴 표를 두면 새 활성 캐릭터가 늘 때마다 헬퍼를 다시 저작해야 하고,
@@ -29,13 +30,13 @@ def _resulting_stage(store: RunStore, quest, chapter_id: str):
     이 헬퍼가 디스크를 새로 열지 않게 하기 위해서다.
     """
 
-    return resolve_quest_chapter(store._content_source, quest, chapter_id).definition.target_stage
+    return resolve_quest_chapter(store._content_source, quest, chapter_uid)
 
 
 def seed_chapter_unlock(
     store: RunStore,
-    character_id: str,
-    chapter_id: str,
+    character_uid: UUID,
+    chapter_uid: UUID,
     *,
     user_id: str = DEFAULT_LOCAL_USER_ID,
 ) -> None:
@@ -46,8 +47,8 @@ def seed_chapter_unlock(
     to the subsequent create — prior archives on the new run stay empty.
     """
 
-    quest = store._quest(character_id)
-    required = quest.predecessors(chapter_id)
+    quest = store._quest(character_uid)
+    required = quest.predecessors(chapter_uid)
     if not required:
         return
 
@@ -55,17 +56,22 @@ def seed_chapter_unlock(
     own_chapter = required[-1]
     prior_archives = tuple(
         make_pass_archive(
-            chapter_id=predecessor_id,
-            resulting_stage=_resulting_stage(store, quest, predecessor_id),
+            chapter_uid=predecessor_uid,
+            resulting_stage=_chapter_content(
+                store, quest, predecessor_uid
+            ).definition.target_stage,
             quest_session_id=session_id,
         )
-        for predecessor_id in required[:-1]
+        for predecessor_uid in required[:-1]
     )
+    own_content = _chapter_content(store, quest, own_chapter)
     rec = RunRecord(
         run_id=f"run_unlock_{uuid.uuid4().hex[:12]}",
         user_id=user_id,
-        character_id=character_id,
-        chapter_id=own_chapter,
+        character_uid=character_uid,
+        chapter_uid=own_chapter,
+        chapter_key=own_content.definition.chapter_key,
+        quest=quest,
         quest_session_id=session_id,
         snapshot=None,  # bookkeeping-only; never reaches send_message
         pipeline=None,
@@ -73,8 +79,8 @@ def seed_chapter_unlock(
         meeting_context=None,
         prior_archives=prior_archives,
         pass_archive=make_pass_archive(
-            chapter_id=own_chapter,
-            resulting_stage=_resulting_stage(store, quest, own_chapter),
+            chapter_uid=own_chapter,
+            resulting_stage=own_content.definition.target_stage,
             quest_session_id=session_id,
         ),
     )

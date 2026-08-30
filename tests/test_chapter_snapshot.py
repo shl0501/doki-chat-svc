@@ -11,10 +11,10 @@ from relationship_quest_chat.domain.chapter.snapshot import (
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 
 
-def _empty_assets(chapter_id: str = "FIRST_MEETING_CAFE") -> ChapterPromptAssets:
+def _empty_assets(chapter_key: str = "FIRST_MEETING_CAFE") -> ChapterPromptAssets:
     return ChapterPromptAssets(
         chapter_asset_id="test",
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         scene_facts=(),
         relationship_canon=(),
         activity_candidates=(),
@@ -36,7 +36,7 @@ def test_initial_snapshot_allows_implicit_stranger_for_first_meeting() -> None:
 def test_initial_snapshot_rejects_missing_state_when_entry_is_not_stranger() -> None:
     assets = ChapterPromptAssets(
         chapter_asset_id="test",
-        chapter_id="FIRST_DATE_MUSICAL",
+        chapter_key="FIRST_DATE_MUSICAL",
         scene_facts=(),
         relationship_canon=("x",),
         activity_candidates=(),

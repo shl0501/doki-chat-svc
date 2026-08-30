@@ -29,7 +29,7 @@ class _ArchiveSettlement(Protocol):
 
 
 class _ArchiveContract(Protocol):
-    chapter_id: str
+    chapter_key: str
     target_stage: Stage | None
 
 

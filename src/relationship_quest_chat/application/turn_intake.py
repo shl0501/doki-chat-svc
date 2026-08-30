@@ -290,7 +290,7 @@ class TurnIntake:
 
         history = history_with_opening(snap)
         dialogue_input = DialoguePromptInput(
-            chapter_id=snap.contract.chapter_id,
+            chapter_id=snap.contract.chapter_key,
             scene_key=snap.contract.scene_key,
             meeting_context=rec.meeting_context,
             history=history,
