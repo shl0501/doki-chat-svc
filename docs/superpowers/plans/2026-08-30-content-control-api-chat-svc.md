@@ -393,9 +393,6 @@ Expected: PASS (3 tests)
 git add src/relationship_quest_chat/application/content_control tests/test_content_control_service.py
 git commit -m "feat(content-control): add artifact validation sequence without admin dependency"
 ```
-git add src/relationship_quest_chat/application/content_control tests/test_content_control_service.py
-git commit -m "feat(content-control): add artifact validation sequence without admin dependency"
-```
 
 ### Task 2: content_control 유스케이스 서비스
 
@@ -783,9 +780,6 @@ Expected: PASS (11 tests)
 - [ ] **Step 5: 커밋한다**
 
 ```bash
-git add src/relationship_quest_chat/application/content_control/service.py tests/test_content_control_service.py
-git commit -m "feat(content-control): add head/validate/publish/reconcile use cases"
-```
 git add src/relationship_quest_chat/application/content_control/service.py tests/test_content_control_service.py
 git commit -m "feat(content-control): add head/validate/publish/reconcile use cases"
 ```
