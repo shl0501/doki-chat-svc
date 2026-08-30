@@ -108,7 +108,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     contract = first_date_contract(assets=assets)
     prompt_input = AssessmentPromptInput(
-        chapter_id=contract.chapter_key,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=(),
@@ -200,7 +200,7 @@ def _assessment_system_blobs(
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
         prompt_input=AssessmentPromptInput(
-            chapter_id=chapter_key,
+            chapter_key=chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=meeting_context,
             history=(),

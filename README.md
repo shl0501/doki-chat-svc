@@ -108,6 +108,9 @@ assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run�
 `Idempotency-Key`.
 SSE replay는 `Last-Event-ID`. `/live` `/ready` `/health`는 프로브라 인증을 우회한다.
 
+Path, query, body의 `characterUid`와 `chapterUid`는 canonical lowercase-hyphenated UUID
+문자열만 받는다. 대문자·하이픈 없는 값·중괄호 표기·비문자열·slug는 `422`이며 fallback은 없다.
+
 ```text
 GET  /v1/characters/{characterUid}
 GET  /v1/me/characters/{characterUid}/journey

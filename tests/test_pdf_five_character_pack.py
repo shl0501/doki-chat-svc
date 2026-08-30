@@ -334,7 +334,7 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
             contract=content.contract,
             assets=content.assets,
             prompt_input=DialoguePromptInput(
-                chapter_id=content.contract.chapter_key,
+                chapter_key=content.contract.chapter_key,
                 scene_key=content.contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -383,7 +383,7 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
             contract=content.contract,
             assets=content.assets,
             prompt_input=DialoguePromptInput(
-                chapter_id=content.contract.chapter_key,
+                chapter_key=content.contract.chapter_key,
                 scene_key=content.contract.scene_key,
                 meeting_context=None,
                 history=(),

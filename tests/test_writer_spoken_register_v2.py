@@ -82,7 +82,7 @@ def _compile_ch2_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -104,7 +104,7 @@ def _compile_ch2_final(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -127,7 +127,7 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -339,7 +339,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 
     dialogue = compiler.compile_dialogue(
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),
@@ -350,7 +350,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
     )
     final = compiler.compile_final_dialogue(
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),
@@ -409,7 +409,7 @@ def test_split_prompt_compiler_rejects_unknown_writer_register() -> None:
 def test_dialogue_prompt_input_rejects_blank_user_display_name() -> None:
     with pytest.raises(ValueError, match="user display name"):
         DialoguePromptInput(
-            chapter_id="FIRST_DATE_MUSICAL",
+            chapter_key="FIRST_DATE_MUSICAL",
             scene_key="scene",
             meeting_context=None,
             history=(),
@@ -421,7 +421,7 @@ def test_dialogue_prompt_input_rejects_blank_user_display_name() -> None:
 def test_final_dialogue_prompt_input_rejects_blank_user_display_name() -> None:
     with pytest.raises(ValueError, match="user display name"):
         FinalDialoguePromptInput(
-            chapter_id="FIRST_DATE_MUSICAL",
+            chapter_key="FIRST_DATE_MUSICAL",
             scene_key="scene",
             meeting_context=None,
             history=(),

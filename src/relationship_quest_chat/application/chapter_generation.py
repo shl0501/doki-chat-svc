@@ -1167,7 +1167,7 @@ def _request_metadata(compiled: SplitCompiledPrompt) -> tuple[tuple[str, str], .
                 (
                     "priorChapterUids",
                     json.dumps(
-                        compiled.prior_chapter_ids,
+                        compiled.prior_chapter_uids,
                         ensure_ascii=False,
                         separators=(",", ":"),
                     ),

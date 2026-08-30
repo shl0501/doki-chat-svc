@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.errors import (
-    BadRequest,
+    ChapterNotInCharacter,
     GenerationFailure,
     ProviderUnconfigured,
     SafetyEvaluationFailed,
@@ -40,6 +40,18 @@ CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
 OTHER_CHARACTER_UID = UUID("31111111-1111-4111-8111-111111111111")
 OTHER_CHAPTER_UID = UUID("41111111-1111-4111-8111-111111111111")
 BAD_CHAPTER_UID = UUID("51111111-1111-4111-8111-111111111111")
+CANONICAL_CHARACTER_TEXT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+CANONICAL_CHAPTER_TEXT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+NON_CANONICAL_CHARACTER_TEXTS = (
+    "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+    "aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa",
+    "{aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa}",
+)
+NON_CANONICAL_CHAPTER_TEXTS = (
+    "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",
+    "bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb",
+    "{bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb}",
+)
 
 
 class _StubStore:
@@ -110,7 +122,7 @@ class _StubStore:
         self.carryover_calls.append((character_uid, chapter_uid))
         self.user_ids.append(user_id)
         if chapter_uid == BAD_CHAPTER_UID:
-            raise BadRequest(f"unknown chapterUid: {chapter_uid}")
+            raise ChapterNotInCharacter(f"unknown chapterUid: {chapter_uid}")
         return {"chapterUid": str(chapter_uid), "options": [], "ineligible": []}
 
     def accept_message(
@@ -628,7 +640,7 @@ def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+    assert response.json()["detail"]["error"]["code"] == "CHAPTER_NOT_IN_CHARACTER"
 
 
 def test_uid_routes_validate_and_deliver_uuid_objects(monkeypatch) -> None:
@@ -654,6 +666,93 @@ def test_uid_routes_validate_and_deliver_uuid_objects(monkeypatch) -> None:
         slug_query.status_code,
         slug_body.status_code,
     } == {422}
+
+
+@pytest.mark.parametrize("malformed", NON_CANONICAL_CHARACTER_TEXTS)
+@pytest.mark.parametrize("route", ("catalog", "journey", "session"))
+def test_character_uid_paths_reject_noncanonical_uuid_text(
+    monkeypatch, malformed: str, route: str
+) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    if route == "catalog":
+        response = client.get(f"/v1/characters/{malformed}")
+    elif route == "journey":
+        response = client.get(f"/v1/me/characters/{malformed}/journey")
+    else:
+        response = client.post(
+            f"/v1/me/characters/{malformed}/chapters/{CANONICAL_CHAPTER_TEXT}/session",
+            json={},
+            headers={"Idempotency-Key": "strict-character-path"},
+        )
+
+    assert response.status_code == 422
+    assert store.catalog_calls == []
+    assert store.journey_calls == []
+    assert store.session_calls == []
+
+
+@pytest.mark.parametrize("malformed", NON_CANONICAL_CHAPTER_TEXTS)
+def test_chapter_uid_session_path_rejects_noncanonical_uuid_text(
+    monkeypatch, malformed: str
+) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        f"/v1/me/characters/{CANONICAL_CHARACTER_TEXT}/chapters/{malformed}/session",
+        json={},
+        headers={"Idempotency-Key": "strict-chapter-path"},
+    )
+
+    assert response.status_code == 422
+    assert store.session_calls == []
+
+
+@pytest.mark.parametrize(
+    ("field", "malformed"),
+    (
+        *(('characterUid', value) for value in NON_CANONICAL_CHARACTER_TEXTS),
+        *(("chapterUid", value) for value in NON_CANONICAL_CHAPTER_TEXTS),
+    ),
+)
+def test_carryover_query_rejects_noncanonical_uuid_text(
+    monkeypatch, field: str, malformed: str
+) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    params = {
+        "characterUid": CANONICAL_CHARACTER_TEXT,
+        "chapterUid": CANONICAL_CHAPTER_TEXT,
+    }
+    params[field] = malformed
+
+    response = client.get("/v1/carryover-options", params=params)
+
+    assert response.status_code == 422
+    assert store.carryover_calls == []
+
+
+@pytest.mark.parametrize(
+    ("field", "malformed"),
+    (
+        *(('characterUid', value) for value in NON_CANONICAL_CHARACTER_TEXTS),
+        *(("chapterUid", value) for value in NON_CANONICAL_CHAPTER_TEXTS),
+        ("characterUid", 226854911280625642308916404954512140970),
+        ("chapterUid", 249540402408688206539808045449963355067),
+    ),
+)
+def test_create_run_body_rejects_noncanonical_or_nonstring_uuid_spelling(
+    monkeypatch, field: str, malformed: object
+) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+    body: dict[str, object] = {
+        "characterUid": CANONICAL_CHARACTER_TEXT,
+        "chapterUid": CANONICAL_CHAPTER_TEXT,
+    }
+    body[field] = malformed
+
+    response = client.post("/v1/runs", json=body)
+
+    assert response.status_code == 422
+    assert store.create_calls == []
 
 
 def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> None:

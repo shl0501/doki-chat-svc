@@ -94,7 +94,7 @@ class PipelineTextGenerator:
         async for event in pipeline.stream_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=snapshot.contract.chapter_key,
+                chapter_key=snapshot.contract.chapter_key,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
                 history=history_with_opening(snapshot),
@@ -181,7 +181,7 @@ class PipelineTextGenerator:
         generated = pipeline.generate_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=snapshot.contract.chapter_key,
+                chapter_key=snapshot.contract.chapter_key,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
                 history=history_with_opening(snapshot),
@@ -254,7 +254,7 @@ class PipelineTextGenerator:
     ) -> OpeningPromptInput:
         snapshot = persisted.snapshot
         return OpeningPromptInput(
-            chapter_id=snapshot.contract.chapter_key,
+            chapter_key=snapshot.contract.chapter_key,
             scene_key=snapshot.contract.scene_key,
             meeting_context=_meeting_context(persisted.meeting_context),
             prior_chapter_transcripts=archives,

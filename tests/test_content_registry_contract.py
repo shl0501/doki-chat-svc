@@ -99,7 +99,7 @@ RESOLVERS = {
 DIGEST_CARRYING_KINDS = ("persona", "relationship_profile", "model_config")
 
 def _dialogue_prompt_input(
-    *, chapter_id: str, scene_key: str, user_display_name: str | None = None
+    *, chapter_key: str, scene_key: str, user_display_name: str | None = None
 ) -> DialoguePromptInput:
     """턴 1, 사용자 발화 1개, 빈 history.
 
@@ -107,7 +107,7 @@ def _dialogue_prompt_input(
     """
 
     return DialoguePromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         scene_key=scene_key,
         meeting_context=None,
         history=(),
@@ -232,7 +232,7 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(sources) -> None:
                 contract=contract,
                 assets=assets,
                 prompt_input=_dialogue_prompt_input(
-                    chapter_id=contract.chapter_key,
+                    chapter_key=contract.chapter_key,
                     scene_key=contract.scene_key,
                     user_display_name="차성우",
                 ),

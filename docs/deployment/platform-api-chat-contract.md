@@ -116,6 +116,11 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
+Every `characterUid` and `chapterUid` supplied in a path, query, or request body must be a
+canonical lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non-string, slug, and fallback
+spellings receive `422`. A chapter UID that is valid but does not belong to the selected character
+receives `400 CHAPTER_NOT_IN_CHARACTER`.
+
 ## 캐릭터 카탈로그 UID
 
 `GET /v1/characters/{characterUid}`와 `GET /v1/characters`의 v4 퀘스트 응답은 다음과 같이

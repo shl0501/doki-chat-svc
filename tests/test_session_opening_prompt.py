@@ -110,14 +110,14 @@ def _active_v9_compiler(content):
 
 def _opening_input(
     *,
-    chapter_id: str,
+    chapter_key: str,
     scene_key: str,
     meeting_context: MeetingContext | None,
     prior: tuple[ChapterDialogueArchive, ...] = (),
     user_display_name: str | None = "민준",
 ) -> OpeningPromptInput:
     return OpeningPromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         scene_key=scene_key,
         meeting_context=meeting_context,
         prior_chapter_transcripts=prior,
@@ -158,21 +158,21 @@ def _r5_context(
 
 
 def test_opening_prompt_input_rejects_blank_chapter_scene_and_name() -> None:
-    with pytest.raises(ValueError, match="chapter_id and scene_key must not be empty"):
+    with pytest.raises(ValueError, match="chapter_key and scene_key must not be empty"):
         OpeningPromptInput(
-            chapter_id=" ",
+            chapter_key=" ",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=None,
         )
-    with pytest.raises(ValueError, match="chapter_id and scene_key must not be empty"):
+    with pytest.raises(ValueError, match="chapter_key and scene_key must not be empty"):
         OpeningPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="",
             meeting_context=None,
         )
     with pytest.raises(ValueError, match="user display name must not be blank"):
         OpeningPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=None,
             user_display_name="   ",
@@ -187,7 +187,7 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
         persona=_active_r5(),
         relationship_profile=_active_profile(content),
         prompt_input=_opening_input(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),),
@@ -223,7 +223,7 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
         persona=_active_r5(),
         relationship_profile=_active_profile(ch1_content),
         prompt_input=_opening_input(
-            chapter_id=ch1.chapter_key,
+            chapter_key=ch1.chapter_key,
             scene_key=ch1.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -242,7 +242,7 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
         persona=_active_r5(),
         relationship_profile=_active_profile(ch2_content),
         prompt_input=_opening_input(
-            chapter_id=ch2.chapter_key,
+            chapter_key=ch2.chapter_key,
             scene_key=ch2.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),),
@@ -263,7 +263,7 @@ def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=_opening_input(
-            chapter_id=content.contract.chapter_key,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -289,7 +289,7 @@ def test_compile_opening_rejects_v8_frame() -> None:
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=_opening_input(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
@@ -305,7 +305,7 @@ def test_compile_dialogue_frozen_prompt_hash_is_unchanged() -> None:
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -350,7 +350,7 @@ def test_generate_opening_plain_text_uses_session_opening_operation_once() -> No
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -370,7 +370,7 @@ def test_generate_opening_plain_text_does_not_repair() -> None:
         pipeline.generate_opening(
             persona=_r5(),
             prompt_input=_opening_input(
-                chapter_id="FIRST_MEETING_CAFE",
+                chapter_key="FIRST_MEETING_CAFE",
                 scene_key="CAFE_FIRST_MEETING",
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
@@ -405,7 +405,7 @@ def test_generate_opening_structured_repair_uses_opening_repair_operation() -> N
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -427,7 +427,7 @@ def test_generate_opening_does_not_call_dialogue_managed_prompt_verifier() -> No
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),

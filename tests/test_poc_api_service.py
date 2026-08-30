@@ -12,13 +12,18 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
+from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
+from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
 )
+from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
@@ -37,6 +42,14 @@ from tests.test_poc_live_generation import (
     StubAssessment,
     StubDialogue,
     simple_assessment,
+)
+from tests.test_poc_quest_wiring import (
+    _ASSESSMENT_PAYLOAD,
+    _DIALOGUE_PAYLOAD,
+    _FixedRoleClientFactory,
+    _journey_behavior,
+    _publish_slug_only_quest,
+    dict_source_from_data,
 )
 
 
@@ -172,3 +185,145 @@ def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
             character_uid=UUID("91111111-1111-4111-8111-111111111111"),
             chapter_uid=ACTIVE_CH1_UID,
         )
+
+
+def _catalog_identity_order(catalog: list[dict[str, object]]) -> tuple[object, ...]:
+    return tuple(
+        (
+            character["characterUid"],
+            tuple(chapter["chapterUid"] for chapter in character["chapters"]),
+        )
+        for character in catalog
+    )
+
+
+@pytest.mark.parametrize("variant", ("missing", "duplicate", "changed"))
+def test_http_boundaries_keep_slug_metadata_out_of_identity_and_behavior(
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+) -> None:
+    source = dict_source_from_data()
+    dialogue_client = StubStructuredAuthorClient(
+        [_DIALOGUE_PAYLOAD, _DIALOGUE_PAYLOAD]
+    )
+    assessor_client = StubStructuredAuthorClient(
+        [_ASSESSMENT_PAYLOAD, _ASSESSMENT_PAYLOAD]
+    )
+    factory = PipelineFactory(
+        _FixedRoleClientFactory(
+            RoleClients(
+                dialogue=dialogue_client,
+                assessor=assessor_client,
+                final=StubStructuredAuthorClient([]),
+            )
+        ),
+        content_source=source,
+    )
+    store = RunStore(pipeline_factory=factory, content_source=source)
+    monkeypatch.setattr(app_module, "_store", store)
+    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
+    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "slug-boundary-secret")
+
+    def headers(user_id: str, **extra: str) -> dict[str, str]:
+        return {
+            "X-User-Id": user_id,
+            "X-RQC-Internal-Token": "slug-boundary-secret",
+            **extra,
+        }
+
+    character_text = str(ACTIVE_CHARACTER_UID)
+    chapter_text = str(ACTIVE_CH1_UID)
+    session_path = (
+        f"/v1/me/characters/{character_text}/chapters/{chapter_text}/session"
+    )
+    journey_path = f"/v1/me/characters/{character_text}/journey"
+
+    with TestClient(app_module.app) as client:
+        baseline_catalog_response = client.get(
+            "/v1/characters", headers=headers("slug-session-owner")
+        )
+        assert baseline_catalog_response.status_code == 200
+        baseline_catalog = baseline_catalog_response.json()
+
+        first_response = client.post(
+            session_path,
+            headers=headers(
+                "slug-session-owner", **{"Idempotency-Key": "stable-session-key"}
+            ),
+            json={},
+        )
+        assert first_response.status_code == 200
+        first = first_response.json()
+        store.send_message(
+            first["runId"],
+            "안녕하세요, 오늘 날씨가 좋네요.",
+            user_id="slug-session-owner",
+        )
+        baseline_run_response = client.get(
+            f"/v1/runs/{first['runId']}", headers=headers("slug-session-owner")
+        )
+        assert baseline_run_response.status_code == 200
+        baseline_run = baseline_run_response.json()
+        baseline_journey_response = client.get(
+            journey_path, headers=headers("slug-session-owner")
+        )
+        assert baseline_journey_response.status_code == 200
+        baseline_journey = baseline_journey_response.json()
+        baseline_cache_keys = tuple(store._pipelines)
+
+        _publish_slug_only_quest(source, variant)
+        restarted_store = RunStore(
+            pipeline_factory=factory,
+            content_source=source,
+            repository=store._repository,
+        )
+        monkeypatch.setattr(app_module, "_store", restarted_store)
+
+        changed_catalog_response = client.get(
+            "/v1/characters", headers=headers("slug-session-owner")
+        )
+        assert changed_catalog_response.status_code == 200
+        changed_catalog = changed_catalog_response.json()
+        changed_journey_response = client.get(
+            journey_path, headers=headers("slug-session-owner")
+        )
+        assert changed_journey_response.status_code == 200
+        changed_journey = changed_journey_response.json()
+        restarted_run_response = client.get(
+            f"/v1/runs/{first['runId']}", headers=headers("slug-session-owner")
+        )
+        assert restarted_run_response.status_code == 200
+        restarted_run = restarted_run_response.json()
+        replay_response = client.post(
+            session_path,
+            headers=headers(
+                "slug-session-owner", **{"Idempotency-Key": "stable-session-key"}
+            ),
+            json={},
+        )
+        assert replay_response.status_code == 200
+
+        second_response = client.post(
+            "/v1/runs",
+            headers=headers("slug-pipeline-owner"),
+            json={"characterUid": character_text, "chapterUid": chapter_text},
+        )
+        assert second_response.status_code == 200
+        second = second_response.json()
+        restarted_store.send_message(
+            second["runId"],
+            "안녕하세요, 오늘 날씨가 좋네요.",
+            user_id="slug-pipeline-owner",
+        )
+
+    assert _catalog_identity_order(changed_catalog) == _catalog_identity_order(
+        baseline_catalog
+    )
+    assert _journey_behavior(changed_journey) == _journey_behavior(baseline_journey)
+    assert replay_response.json()["runId"] == first["runId"]
+    assert restarted_run["relationship"] == baseline_run["relationship"]
+    assert restarted_run["relationship"]["stage"] == baseline_run["relationship"]["stage"]
+    assert restarted_run["relationship"]["axes"] == baseline_run["relationship"]["axes"]
+    assert tuple(restarted_store._pipelines) == baseline_cache_keys
+    assert len(restarted_store._pipelines) == 1
+    assert dialogue_client.requests[1] == dialogue_client.requests[0]

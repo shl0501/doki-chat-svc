@@ -25,6 +25,7 @@ from relationship_quest_chat.application.errors import (
     CatalogUnresolvable,
     ChapterNotActive,
     ChapterNotAvailable,
+    ChapterNotInCharacter,
     CharacterNotFound,
     GenerationCapacityExceeded,
     GenerationFailure,
@@ -345,6 +346,10 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
                 ),
             ),
         ),
+    ),
+    (
+        ChapterNotInCharacter,
+        HttpMapping(400, _static("CHAPTER_NOT_IN_CHARACTER", retryable=False)),
     ),
     (
         BadRequest,

@@ -612,7 +612,7 @@ class ChapterClose:
 
         if snap.settlement.required_character_act is not None:
             final_input = FinalDialoguePromptInput(
-                chapter_id=snap.contract.chapter_key,
+                chapter_key=snap.contract.chapter_key,
                 scene_key=snap.contract.scene_key,
                 meeting_context=rec.meeting_context,
                 history=_history_from_turns(snap.dialogue_turns),

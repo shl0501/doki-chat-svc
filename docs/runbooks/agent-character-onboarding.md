@@ -27,6 +27,9 @@ Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자
 api-server는 검증된 UUID를 그대로 전달하며 chat-svc는 slug, 숫자 ID, 레거시 handle을
 정체성으로 해석하지 않는다. `characterSlug`와 `chapterSlug`는 nullable 표시 메타데이터다.
 생략·중복·변경은 정렬, 검색, 프롬프트, 게이트, 세션, 캐시에 영향을 주지 않는다.
+chat-svc HTTP path, query, body에는 canonical lowercase-hyphenated UUID 문자열만 전달한다.
+대문자·하이픈 없는 값·중괄호 표기·비문자열은 `422`이며 UUID 객체로 검증된 뒤에만 application으로 넘어간다.
+`X-User-Id`는 api-server가 앱 token/JWT를 검증한 뒤 전달하는 member ID이고 토큰 자체가 아니다.
 
 따라서 platform admin에서 UID를 먼저 발급하고, chat-svc 콘텐츠를 그 UID로 발행한 뒤,
 api-server 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
@@ -57,7 +60,7 @@ api-server의 챕터 사본을 현재 발행본에 맞춘다. 이 호출은 `num
 늘지 않으며, 응답의 `created`·`updated`·`deleted`로 무엇이 바뀌었는지 확인한다. 온보딩 7단계 자체는
 늘지 않는다.
 
-활성화 요청이 실패하는 경우는 네 가지다. 슬러그가 없거나 chat-svc에 발행되지 않았으면 422를 반환하고,
+활성화 요청은 chat-svc에 UID가 발행되지 않았으면 422를 반환하고,
 카탈로그에 챕터가 0건이거나 챕터의 `entryStage`가 `number` 기대값(1=STRANGER, 2=ACQUAINTANCE,
 3=FLIRTING)과 어긋나도 422를 반환하며, 카탈로그 검증 자체가 불가능하면 503을 반환한다. 모든 경우에
 예외가 커밋 이전에 발생하므로 변경이 저장되지 않으며, 행은 기존 상태 그대로 남는다. 따라서 사용자에게

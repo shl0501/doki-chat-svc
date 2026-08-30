@@ -806,6 +806,10 @@ def test_contracts_prefer_single_character_catalog() -> None:
             "GET  /v1/characters/{characterUid}" in text
             or "GET /v1/characters/{characterUid}" in text
         )
+        assert "canonical lowercase-hyphenated UUID" in text
+        assert "CHAPTER_NOT_IN_CHARACTER" in text
+        assert "BAD_REQUEST" not in text
+    assert "All IDs are 1–128 characters" not in md
     assert "챕터 선택" in platform and "/v1/characters/{characterUid}" in platform
     assert (
         "챕터 선택(카드 3장)은 GET /v1/characters/{characterUid}의 "

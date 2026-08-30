@@ -126,17 +126,23 @@ def test_http_routes_do_not_translate_use_case_exceptions() -> None:
 
 
 def test_character_not_found_is_not_run_not_found(monkeypatch) -> None:
-    missing_character = _client(monkeypatch, CharacterNotFound("unknown characterId: ghost"))
-    catalog = missing_character.get("/v1/characters/ghost")
-    journey = missing_character.get("/v1/me/characters/ghost/journey")
+    missing_uid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    missing_character = _client(
+        monkeypatch, CharacterNotFound(f"unknown characterUid: {missing_uid}")
+    )
+    catalog = missing_character.get(f"/v1/characters/{missing_uid}")
+    journey = missing_character.get(f"/v1/me/characters/{missing_uid}/journey")
     create = missing_character.post(
         "/v1/runs",
-        json={"characterId": "ghost", "chapterId": "FIRST_MEETING_CAFE"},
+        json={
+            "characterUid": missing_uid,
+            "chapterUid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        },
     )
 
     assert catalog.status_code == journey.status_code == create.status_code == 404
     assert catalog.json()["detail"]["error"]["code"] == "CHARACTER_NOT_FOUND"
-    assert "unknown characterId" in catalog.json()["detail"]["error"]["message"]
+    assert "unknown characterUid" in catalog.json()["detail"]["error"]["message"]
     assert journey.json()["detail"]["error"]["message"] == "character not found"
 
     missing_run = _client(monkeypatch, RunNotFound("run_x"))
@@ -216,7 +222,10 @@ def test_bad_request_is_not_runtime_error(monkeypatch) -> None:
     client = _client(monkeypatch, BadRequest("chapter is not in this character's quest"))
     response = client.post(
         "/v1/runs",
-        json={"characterId": "han-seoyun", "chapterId": "NOT_A_CHAPTER"},
+        json={
+            "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+        },
     )
 
     assert response.status_code == 400
@@ -228,6 +237,26 @@ def test_chapter_not_in_character_is_a_distinct_application_signal() -> None:
 
     assert type(error) is ChapterNotInCharacter
     assert isinstance(error, BadRequest)
+
+
+def test_chapter_not_in_character_has_its_own_http_error_code(monkeypatch) -> None:
+    response = _client(
+        monkeypatch,
+        ChapterNotInCharacter("chapter is not bound by selected character"),
+    ).post(
+        "/v1/runs",
+        json={
+            "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["error"] == {
+        "code": "CHAPTER_NOT_IN_CHARACTER",
+        "message": "chapter is not bound by selected character",
+        "retryable": False,
+    }
 
 
 def test_bare_key_error_is_not_silently_mapped(monkeypatch) -> None:

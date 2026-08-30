@@ -25,7 +25,6 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
-from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import FastAPI, Header, Request
@@ -51,6 +50,7 @@ from relationship_quest_chat.adapters.http.http_errors import (
     http_exception,
     register_exception_handlers,
 )
+from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -337,8 +337,8 @@ _inline_generation = InlineGenerationService(
 
 
 class CreateRunBody(BaseModel):
-    character_uid: UUID = Field(alias="characterUid")
-    chapter_uid: UUID = Field(alias="chapterUid")
+    character_uid: CanonicalUUID = Field(alias="characterUid")
+    chapter_uid: CanonicalUUID = Field(alias="chapterUid")
     meeting_context: str | None = Field(default=None, alias="meetingContext", max_length=128)
     carryover_from_run_id: str | None = Field(
         default=None, alias="carryoverFromRunId", max_length=128
@@ -754,7 +754,7 @@ def list_characters() -> list[dict[str, Any]]:
 
 
 @app.get("/v1/characters/{characterUid}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")
-def get_character(characterUid: UUID) -> dict[str, Any]:
+def get_character(characterUid: CanonicalUUID) -> dict[str, Any]:
     return _store.character_catalog(characterUid)
 
 
@@ -782,8 +782,8 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
     description="사용자가 이어서 진행할 수 있는 챕터 실행 후보를 조회한다.",
 )
 def carryover_options(
-    chapterUid: UUID,
-    characterUid: UUID,
+    chapterUid: CanonicalUUID,
+    characterUid: CanonicalUUID,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     return _store.carryover_options(characterUid, chapterUid, user_id=_resolve_user(x_user_id))
@@ -814,7 +814,7 @@ def list_my_playthroughs(
     description="현재 사용자의 캐릭터별 챕터 진행 상태를 조회한다.",
 )
 def get_character_journey(
-    characterUid: UUID,
+    characterUid: CanonicalUUID,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     return _store.character_journey(characterUid, user_id=_resolve_user(x_user_id))
@@ -830,8 +830,8 @@ def get_character_journey(
     ),
 )
 def open_chapter_session(
-    characterUid: UUID,
-    chapterUid: UUID,
+    characterUid: CanonicalUUID,
+    chapterUid: CanonicalUUID,
     body: OpenChapterSessionBody,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_user_id: str | None = Header(default=None),

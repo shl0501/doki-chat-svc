@@ -61,7 +61,7 @@ def _compiled_assessment(character_uid: UUID, chapter_uid: UUID):
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),

@@ -115,7 +115,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     )
     compiler = _build_compiler(content)
     common = dict(
-        chapter_id=contract.chapter_key, scene_key=contract.scene_key, meeting_context=meeting
+        chapter_key=contract.chapter_key, scene_key=contract.scene_key, meeting_context=meeting
     )
     predecessor_uids = quest.predecessors(chapter_uid)
     prior_chapter_transcripts = _prior_chapter_transcripts(quest, predecessor_uids)
@@ -253,7 +253,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     legacy_generated = legacy_pipeline.generate_dialogue(
         persona=persona,
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),

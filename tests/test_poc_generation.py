@@ -198,7 +198,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
         persona=persona,
         relationship_profile=profile,
         prompt_input=DialoguePromptInput(
-            chapter_id=content.contract.chapter_key,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=None,
             history=(),

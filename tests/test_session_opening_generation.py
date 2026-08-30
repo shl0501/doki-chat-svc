@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_generation import (
     DialogueCompleted,
@@ -24,8 +25,11 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.turn_output import GenerationJob
-from tests.content_contracts import archived_chapter_content
-from tests.test_split_run_repository_contract import _created
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+)
 
 _OPENING = "여기 처음 와봐."
 _USER = "안녕, 오늘 날씨 좋다."
@@ -172,10 +176,20 @@ class _OpeningPipelineFactory:
 def _opening_text_generator(pipeline):
     source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository(content_source=source)
-    _created(repository, "run_opening_pipeline")
+    factory = _OpeningPipelineFactory(pipeline)
+    RunStore(
+        pipeline_factory=factory,
+        content_source=source,
+        repository=repository,
+        generated_session_opening_enabled=True,
+    ).create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        run_id="run_opening_pipeline",
+    )
     generator = PipelineTextGenerator(
         repository,
-        _OpeningPipelineFactory(pipeline),
+        factory,
         source,
     )
     job = GenerationJob(

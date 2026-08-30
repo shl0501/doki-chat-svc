@@ -92,7 +92,7 @@ def test_r2_first_meeting_candidate_compiles_observable_flaw_without_r1_canon() 
         persona=persona,
         relationship_profile=profile,
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),

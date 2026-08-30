@@ -38,7 +38,7 @@ def build_assessment_prompt_input(
     if turn is None:
         raise ValueError(f"run {snapshot.run_id} has no committed dialogue turn {turn_no}")
     return AssessmentPromptInput(
-        chapter_id=snapshot.contract.chapter_key,
+        chapter_key=snapshot.contract.chapter_key,
         scene_key=snapshot.contract.scene_key,
         meeting_context=meeting_context,
         history=history_from_turns(

@@ -117,7 +117,7 @@ class _StructuredOnlyDialogueClient:
 def _first_meeting_dialogue_input() -> DialoguePromptInput:
     contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     return DialoguePromptInput(
-        chapter_id=contract.chapter_key,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         history=(),
@@ -524,7 +524,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     dialogue = pipeline.generate_dialogue(
         persona=persona,
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -535,7 +535,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     assessment = pipeline.assess_turn(
         persona=persona,
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -547,7 +547,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     final = pipeline.generate_final_dialogue(
         persona=persona,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -571,7 +571,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
             compiled.relationship_profile_revision,
             compiled.relationship_profile_digest,
             compiled.transcript_policy_version,
-            compiled.prior_chapter_ids,
+            compiled.prior_chapter_uids,
             compiled.prior_archive_digests,
             compiled.prior_transcript_message_count,
             compiled.current_history_message_count,
@@ -677,7 +677,7 @@ def test_r5_dialogue_does_not_hard_validate_profile_speech_level(
     generated = pipeline.generate_dialogue(
         persona=_r5_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -743,7 +743,7 @@ def test_r5_call_requires_constructor_context_before_compile_or_author_call() ->
         pipeline.generate_dialogue(
             persona=_r5_persona(),
             prompt_input=DialoguePromptInput(
-                chapter_id="FIRST_MEETING_CAFE",
+                chapter_key="FIRST_MEETING_CAFE",
                 scene_key="CAFE_FIRST_MEETING",
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 history=(),
@@ -785,7 +785,7 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
         pipeline.generate_dialogue(
             persona=replace(context.persona, **persona_change),
             prompt_input=DialoguePromptInput(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -834,7 +834,7 @@ def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
         pipeline.generate_dialogue(
             persona=context.persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -901,7 +901,7 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
         pipeline.assess_turn(
             persona=_active_persona(),
             prompt_input=AssessmentPromptInput(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -944,7 +944,7 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
     generated = pipeline.generate_final_dialogue(
         persona=_active_persona(),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),

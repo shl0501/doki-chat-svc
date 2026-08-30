@@ -53,6 +53,10 @@ After a session is open, `GET /v1/runs/{runId}` (and the session response) expos
 `chapter.goalSummary`. The two fields are the same wording under different names. There is no
 `GET /goals` path.
 
+Every `characterUid` and `chapterUid` in a path, query, or request body must be a canonical
+lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non-string, slug, and fallback
+spellings return HTTP `422` before application dispatch.
+
 ## 2. Common representations
 
 ### Error envelope
@@ -301,7 +305,7 @@ Returns eligible prior successful runs for an explicit carryover choice.
 }
 ```
 
-Failures: `404 CHARACTER_NOT_FOUND`, `400 BAD_REQUEST`.
+Failures: `404 CHARACTER_NOT_FOUND`, `400 CHAPTER_NOT_IN_CHARACTER`.
 
 ## 5. Session and run endpoints
 
@@ -327,7 +331,7 @@ pin unchanged.
 Repeating the same logical request with the same key returns the same session result; callers must reuse the
 key after a timeout.
 
-Failures: `400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`,
+Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
 `409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
 
 ### `POST /v1/runs`
@@ -344,9 +348,11 @@ preserves canonical active-playthrough semantics.
 }
 ```
 
-All IDs are 1–128 characters; context and carryover are optional. `meetingContext` follows the same
+Both identity fields accept canonical lowercase-hyphenated UUID strings only; arbitrary IDs, slugs,
+and alternate UUID spellings are rejected with `422`. Context and carryover are optional. `meetingContext` follows the same
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` rule as the session endpoint (`BLIND_DATE` → `400`; chapter 1 only).
-Returns the Run DTO. Failures: `400 BAD_REQUEST`, `404 CHARACTER_NOT_FOUND`, `503 PROVIDER_UNCONFIGURED`.
+Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
+`503 PROVIDER_UNCONFIGURED`.
 
 ### `GET /v1/runs/{runId}`
 

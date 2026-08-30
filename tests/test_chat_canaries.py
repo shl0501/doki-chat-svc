@@ -132,7 +132,9 @@ class _StubHandler(BaseHTTPRequestHandler):
                     },
                 )
                 return
-            if request.path.startswith("/v1/me/characters/") and request.path.endswith("/session"):
+            if request.path == (
+                f"/v1/me/characters/{state.character}/chapters/{state.chapter}/session"
+            ):
                 if state.failure == "session-5xx" and not state.failed_once:
                     state.failed_once = True
                     self._json(503, {"private": "must never be printed"})
@@ -422,6 +424,48 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
     operations = [item for item in state.requests if item.path == "/internal/operations"]
     assert len(operations) >= 2
     assert all(item.headers["x-rqc-internal-token"] == INTERNAL_TOKEN for item in operations)
+
+
+@pytest.mark.parametrize(
+    "session_path",
+    [
+        "/v1/me/characters//chapters//session",
+        f"/v1/me/characters/{CHAPTER}/chapters/{CHARACTER}/session",
+        (
+            "/v1/me/characters/31111111-1111-4111-8111-111111111111/chapters/"
+            "41111111-1111-4111-8111-111111111111/session"
+        ),
+    ],
+    ids=["omitted-uids", "swapped-uids", "wrong-uids"],
+)
+def test_provider_canary_fixture_rejects_inexact_selected_session_path(
+    monkeypatch: pytest.MonkeyPatch,
+    session_path: str,
+) -> None:
+    original_json = canary_module._BoundedHttpClient.json
+
+    def mutate_session_path(self, method, path, **kwargs):
+        if method == "POST" and path.endswith("/session"):
+            path = session_path
+        return original_json(self, method, path, **kwargs)
+
+    monkeypatch.setattr(canary_module._BoundedHttpClient, "json", mutate_session_path)
+
+    with (
+        _server() as (base_url, _state),
+        pytest.raises(CanaryError, match="HTTP_ERROR"),
+    ):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=lambda _environ, max_calls, **_kwargs: _drain_result(
+                min(2, max_calls)
+            ),
+        )
 
 
 def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:

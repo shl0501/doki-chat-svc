@@ -115,14 +115,14 @@ def _expected_prior_archive_messages() -> tuple[ChatMessage, ...]:
 
 def _dialogue_input(
     *,
-    chapter_id: str,
+    chapter_key: str,
     scene_key: str,
     meeting_context: MeetingContext | None,
     prior: tuple[ChapterDialogueArchive, ...] = (),
     history: tuple[ChatMessage, ...] = (),
 ) -> DialoguePromptInput:
     return DialoguePromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         scene_key=scene_key,
         meeting_context=meeting_context,
         history=history,
@@ -143,7 +143,7 @@ def _compile_ch2_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile(_CH2_CONTENT),
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),) if prior is None else prior,
@@ -198,7 +198,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
             persona=_r5(),
             relationship_profile=_profile(content),
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=(),
@@ -208,7 +208,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
 
-        assert compiled.prior_chapter_ids == ()
+        assert compiled.prior_chapter_uids == ()
         assert compiled.prior_archive_digests == ()
         assert compiled.prior_transcript_message_count == 0
         assert compiled.transcript_policy_version == NO_CARRYOVER_EVALUATION_POLICY
@@ -228,7 +228,7 @@ def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -
             persona=_r5(),
             relationship_profile=_profile(_CH2_CONTENT),
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=(_ch1_archive(),),
@@ -315,7 +315,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         persona=_r5(),
         relationship_profile=_profile(_CH1_CONTENT),
         prompt_input=_dialogue_input(
-            chapter_id=ch1_contract.chapter_key,
+            chapter_key=ch1_contract.chapter_key,
             scene_key=ch1_contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -393,7 +393,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
     compiled = compiler.compile_dialogue(
         **kwargs,
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(), _ch2_archive()),
@@ -433,7 +433,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
             compiler.compile_dialogue(
                 **kwargs,
                 prompt_input=_dialogue_input(
-                    chapter_id=contract.chapter_key,
+                    chapter_key=contract.chapter_key,
                     scene_key=contract.scene_key,
                     meeting_context=None,
                     prior=invalid,
@@ -459,7 +459,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
     assessment = compiler.compile_assessment(
         **common,
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -471,7 +471,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
     final = compiler.compile_final_dialogue(
         **common,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -573,7 +573,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     dialogue = compiler.compile_dialogue(
         **common,
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=archive,
@@ -582,7 +582,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     assessment = compiler.compile_assessment(
         **common,
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -594,7 +594,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     final = compiler.compile_final_dialogue(
         **common,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -638,7 +638,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         compiler.compile_dialogue(
             **common,
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=archive,
@@ -647,7 +647,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         compiler.compile_assessment(
             **common,
             prompt_input=AssessmentPromptInput(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -659,7 +659,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         compiler.compile_final_dialogue(
             **common,
             prompt_input=FinalDialoguePromptInput(
-                chapter_id=contract.chapter_key,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -679,7 +679,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
             prompt.relationship_profile_revision,
             prompt.relationship_profile_digest,
             prompt.transcript_policy_version,
-            prompt.prior_chapter_ids,
+            prompt.prior_chapter_uids,
             prompt.prior_archive_digests,
             prompt.prior_transcript_message_count,
             prompt.current_history_message_count,

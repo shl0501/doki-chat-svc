@@ -132,7 +132,7 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
         contract=content.contract,
         assets=content.assets,
         prompt_input=DialoguePromptInput(
-            chapter_id=content.contract.chapter_key,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=None,
             history=(),
@@ -168,7 +168,7 @@ def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_conte
         contract=content.contract,
         assets=content.assets,
         prompt_input=DialoguePromptInput(
-            chapter_id=content.contract.chapter_key,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=MeetingContext.CHANCE_ENCOUNTER,
             history=(),

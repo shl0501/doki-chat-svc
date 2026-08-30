@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeAuthorError
 from relationship_quest_chat.adapters.llm.stub import (
     StubStructuredAuthorClient,
@@ -72,8 +73,8 @@ from relationship_quest_chat.ports.turn_output import (
     TtsUtterance,
     VideoResult,
 )
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
-from tests.test_split_run_repository_contract import _created
 
 _DATA = Path(__file__).resolve().parents[1] / "data"
 _ROUND_TRIP_DIALOGUE = "안녕하세요. 오늘 날씨 좋네요."
@@ -629,17 +630,39 @@ def _repository_with_job(
     return _repository_with_jobs("run_1", tts_client_id=tts_client_id, clock=clock)
 
 
+def _create_canonical_run(
+    repository: InMemoryChapterRunRepository,
+    source: FileContentSource,
+    run_id: str,
+    *,
+    user_id: str,
+    generated_session_opening_enabled: bool = False,
+) -> None:
+    RunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_source=source,
+        repository=repository,
+        generated_session_opening_enabled=generated_session_opening_enabled,
+    ).create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        run_id=run_id,
+        user_id=user_id,
+    )
+
+
 def _repository_with_jobs(
     *run_ids: str,
     tts_client_id: str | None = "client-test",
     clock: FakeClock | None = None,
 ) -> InMemoryChapterRunRepository:
+    source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository(
         time.time if clock is None else clock,
-        content_source=FileContentSource(Path(__file__).resolve().parents[1] / "data"),
+        content_source=source,
     )
     for run_id in run_ids:
-        _created(repository, run_id, user_id=f"user_{run_id}")
+        _create_canonical_run(repository, source, run_id, user_id=f"user_{run_id}")
         repository.enqueue_generation(
             run_id, f"message_{run_id}", "안녕", tts_client_id=tts_client_id
         )
@@ -647,10 +670,17 @@ def _repository_with_jobs(
 
 
 def _repository_with_opening() -> InMemoryChapterRunRepository:
+    source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository(
-        content_source=FileContentSource(_DATA),
+        content_source=source,
     )
-    _created(repository, "run_opening_worker", user_id="user_opening_worker")
+    _create_canonical_run(
+        repository,
+        source,
+        "run_opening_worker",
+        user_id="user_opening_worker",
+        generated_session_opening_enabled=True,
+    )
     repository.enqueue_opening_attempt(
         "run_opening_worker",
         "opening-request",
@@ -909,7 +939,7 @@ def test_generation_worker_round_trip_text_bundle_persists_validated_sentences()
     assert dialogue_client.requests[0].operation_name == "generate-character-dialogue"
 
 
-def test_generation_worker_round_trip_legacy_json_bundle_preserves_output() -> None:
+def test_generation_worker_round_trip_active_bundle_preserves_output() -> None:
     dialogue_client = StubStructuredAuthorClient(
         [{"schemaVersion": "character-dialogue-v1", "dialogue": _ROUND_TRIP_DIALOGUE}]
     )
@@ -918,7 +948,8 @@ def test_generation_worker_round_trip_legacy_json_bundle_preserves_output() -> N
 
     _assert_worker_round_trip_output(repository)
     assert len(dialogue_client.requests) == 1
-    assert dialogue_client.requests[0].response_schema_version == "character-dialogue-v1"
+    assert dialogue_client.requests[0].operation_name == "generate-character-dialogue"
+    assert not hasattr(dialogue_client.requests[0], "response_schema_version")
 
 
 def test_generation_worker_text_path_rejects_json_envelope_without_repair() -> None:

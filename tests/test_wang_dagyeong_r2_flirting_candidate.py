@@ -95,7 +95,7 @@ def test_flirting_candidate_compiles_selective_treatment_without_r1_canon() -> N
         persona=persona,
         relationship_profile=profile,
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -195,7 +195,7 @@ def test_final_accept_prompt_selects_character_expression_without_fixed_formula(
         persona=persona,
         relationship_profile=profile,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_key,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),

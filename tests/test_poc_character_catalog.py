@@ -47,7 +47,7 @@ def _store() -> RunStore:
 def test_catalog_lists_authored_characters_in_deterministic_order() -> None:
     catalog = _store().list_characters()
 
-    # 정렬 정본은 quest `display.order` 오름차순(없으면 characterId 사전순) —
+    # 정렬 정본은 quest `display.order` 오름차순(없으면 characterUid 사전순) —
     # `list_quests()`가 이미 그 순서로 돌려주고 `list_characters()`는 재정렬하지 않는다.
     assert [entry["characterUid"] for entry in catalog] == [
         str(uid) for uid in ACTIVE_CHARACTER_UIDS
@@ -84,6 +84,7 @@ def test_catalog_chapter_meta_is_the_backend_canon() -> None:
     assert chapters[0] == {
         "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
         "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+        "chapterRevision": "lee-seoyeon-first-meeting-cafe-v3",
         "number": 1,
         "title": "친해지기",
         "goal": "대화 속도와 취향을 확인하며 서로를 알아 간다",
@@ -95,7 +96,7 @@ def test_catalog_chapter_meta_is_the_backend_canon() -> None:
         str(chapter_uid): 10 for chapter_uid in ACTIVE_CHAPTER_UIDS
     }
     # 표시 문구가 카탈로그 코드에 박히지 않고 pin된 definition에서만 온다는 것을
-    # 세 챕터 전부에 대해 다시 확인한다. 새 팩의 chapterId는 코드 registry에 없으므로
+    # 세 챕터 전부에 대해 다시 확인한다. 새 팩의 authored chapter key는 코드 registry에 없으므로
     # (registry는 legacy 3챕터만 소유) 정본은 quest → definition 경로 하나뿐이다.
     source = FileContentSource(REPO / "data")
     quest = quest_for_character_uid(
@@ -170,27 +171,30 @@ class _CatalogStubStore:
 
 
 class _OneCharacterStub(_CatalogStubStore):
-    def character_catalog(self, character_id: str) -> dict[str, object]:
+    def character_catalog(self, character_uid: UUID) -> dict[str, object]:
         if self._failure is not None:
             raise self._failure
         match = next(
-            (row for row in self._payload if row["characterId"] == character_id),
+            (row for row in self._payload if row["characterUid"] == str(character_uid)),
             None,
         )
         if match is None:
-            raise CharacterNotFound(character_id)
+            raise CharacterNotFound(str(character_uid))
         return match
 
 
 def test_catalog_route_returns_the_store_payload(monkeypatch) -> None:
     payload = [
         {
-            "characterId": "han-seoyun",
+            "characterUid": str(ACTIVE_CHARACTER_UIDS[0]),
+            "characterSlug": "lee-seoyeon",
             "name": "한서윤",
             "tagline": "뮤지컬을 좋아하는 북 디자이너",
             "chapters": [
                 {
-                    "chapterId": "FIRST_MEETING_CAFE",
+                    "chapterUid": str(ACTIVE_CHAPTER_UIDS[0]),
+                    "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+                    "chapterRevision": "lee-seoyeon-first-meeting-cafe-v3",
                     "number": 1,
                     "title": "카페 첫 만남",
                     "goal": "사용자가 뮤지컬 애프터를 신청하고 수락받는다",
@@ -276,8 +280,8 @@ def test_catalog_is_empty_and_run_creation_fails_clearly_before_publish(
     created = client.post(
         "/v1/runs",
         json={
-            "characterId": "lee-seoyeon",
-            "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+            "characterUid": str(ACTIVE_CHARACTER_UIDS[0]),
+            "chapterUid": str(ACTIVE_CHAPTER_UIDS[0]),
         },
     )
 
@@ -311,26 +315,33 @@ def test_character_catalog_unknown_id_is_key_error() -> None:
 def test_character_catalog_route_returns_one_pack(monkeypatch) -> None:
     payload = [
         {
-            "characterId": "wang-dagyeong",
+            "characterUid": str(ACTIVE_CHARACTER_UIDS[0]),
+            "characterSlug": "lee-seoyeon",
             "name": "왕다경",
             "tagline": "x",
             "chapters": [],
         }
     ]
     monkeypatch.setattr(app_module, "_store", _OneCharacterStub(payload))
-    response = TestClient(app_module.app).get("/v1/characters/wang-dagyeong")
+    response = TestClient(app_module.app).get(
+        f"/v1/characters/{ACTIVE_CHARACTER_UIDS[0]}"
+    )
     assert response.status_code == 200
-    assert response.json()["characterId"] == "wang-dagyeong"
+    assert response.json()["characterUid"] == str(ACTIVE_CHARACTER_UIDS[0])
 
 
 def test_character_catalog_route_404(monkeypatch) -> None:
     monkeypatch.setattr(app_module, "_store", _OneCharacterStub([]))
-    response = TestClient(app_module.app).get("/v1/characters/missing")
+    response = TestClient(app_module.app).get(
+        "/v1/characters/00000000-0000-4000-8000-000000000099"
+    )
     assert response.status_code == 404
     assert response.json()["detail"]["error"]["code"] == "CHARACTER_NOT_FOUND"
 
 
-def test_carryover_options_require_character_id() -> None:
+def test_carryover_options_require_character_uid() -> None:
     client = TestClient(app_module.app)
-    missing = client.get("/v1/carryover-options", params={"chapterId": "FIRST_DATE_MUSICAL"})
+    missing = client.get(
+        "/v1/carryover-options", params={"chapterUid": str(ACTIVE_CHAPTER_UIDS[0])}
+    )
     assert missing.status_code == 422
