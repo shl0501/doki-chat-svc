@@ -21,6 +21,7 @@ import ast
 import json
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -38,6 +39,8 @@ from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
+from relationship_quest_chat.domain.chapter.module_registry import chapter_module
+from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
@@ -51,7 +54,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.content_contracts import chapter_content, start_kwargs
 from tests.support.proposals import impact
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
@@ -64,18 +66,28 @@ _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
 
 
 def _start(run_id: str, chapter_id: str) -> tuple[ChapterRuntime, ChapterSnapshot]:
-    """Start from the published chapter definition — the same contract/state serde needs."""
+    """Start from an authored chapter key without depending on the Task 2 resolver."""
 
-    character_id = "wang-dagyeong" if chapter_id.startswith("WANG_") else "han-seoyun"
-    content = chapter_content(character_id, chapter_id)
+    assets = load_chapter_assets(chapter_id)
+    module = chapter_module(chapter_id)
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=content.contract,
-        initial_state=content.definition.initial_state,
-        assets=content.assets,
+        contract=module.contract_factory(assets=assets),
+        initial_state=module.initial_state,
+        assets=assets,
     )
     return runtime, snapshot
+
+
+def _start_kwargs(chapter_id: str = "FIRST_MEETING_CAFE") -> dict:
+    assets = load_chapter_assets(chapter_id)
+    module = chapter_module(chapter_id)
+    return {
+        "contract": module.contract_factory(assets=assets),
+        "initial_state": module.initial_state,
+        "assets": assets,
+    }
 
 
 def _from_rows(
@@ -91,7 +103,7 @@ def _from_rows(
     )
     return snapshot_from_rows(
         run_id=snapshot.run_id,
-        chapter_id=snapshot.contract.chapter_id,
+        chapter_key=snapshot.contract.chapter_id,
         rows=rows if rows is not None else snapshot_to_rows(snapshot),
         **kwargs,
     )
@@ -563,6 +575,39 @@ def test_snapshot_rows_roundtrip_is_lossless(name: str) -> None:
     assert_roundtrip(SCENARIOS[name]())
 
 
+def test_settlement_next_chapter_uid_round_trips_as_canonical_json() -> None:
+    runtime, snapshot = _ch1_ready("run_uid_settlement")
+    snapshot = runtime.begin_final_proposal(
+        snapshot,
+        user_message="다음에 같이 뮤지컬 보러 가실래요?",
+        evidence="뮤지컬 보러 가실래요",
+    )
+    assert snapshot.settlement_cutoff_turn is not None
+    next_chapter_uid = UUID("21111111-1111-4111-8111-222222222222")
+    decision = ChapterSettlementJudge().decide(
+        contract=snapshot.contract,
+        state_before_proposal=snapshot.state,
+        evidence_ledger=snapshot.evidence_ledger,
+        topic_ledger=snapshot.topic_ledger,
+        assessed_through_turn=snapshot.assessed_through_turn,
+        settlement_cutoff_turn=snapshot.settlement_cutoff_turn,
+        next_chapter_uid=next_chapter_uid,
+    )
+    snapshot = replace(snapshot, settlement=decision)
+
+    rows = snapshot_to_rows(snapshot)
+    assert rows.settlement is not None
+    assert rows.settlement["payload"]["nextChapterUid"] == str(next_chapter_uid)
+    assert "nextChapterId" not in rows.settlement["payload"]
+    rebuilt = _from_rows(snapshot, rows)
+
+    assert rebuilt.settlement is not None
+    assert rebuilt.settlement.next_chapter_uid == next_chapter_uid
+    assert isinstance(rebuilt.settlement.next_chapter_uid, UUID)
+    with pytest.raises(TypeError, match="next_chapter_uid"):
+        replace(decision, next_chapter_uid="FIRST_DATE_MUSICAL")  # type: ignore[arg-type]
+
+
 # ---------------------------------------------------------------------------
 # 행 모양이 태스크 1 스키마의 컬럼명과 일치하는지
 # ---------------------------------------------------------------------------
@@ -665,7 +710,7 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
     snapshot = ChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
-        **start_kwargs(),
+        **_start_kwargs(),
     )
     rows = snapshot_to_rows(snapshot)
     assert rows.run_fields["opening_dialogue"] == "안녕하세요, 반가워요."
@@ -675,7 +720,7 @@ def test_opening_dialogue_survives_row_round_trip() -> None:
 
 
 def test_missing_opening_dialogue_round_trips_as_none() -> None:
-    snapshot = ChapterRuntime().start("run_old", **start_kwargs())
+    snapshot = ChapterRuntime().start("run_old", **_start_kwargs())
     rebuilt = _from_rows(snapshot)
     assert rebuilt.opening_dialogue is None
 
@@ -941,7 +986,7 @@ def test_rehydration_requires_contract_and_initial_state() -> None:
     rows = snapshot_to_rows(snapshot)
     with pytest.raises(ChapterSerdeError, match="requires contract and initial_state"):
         snapshot_from_rows(
-            run_id="run_serde0001", chapter_id="FIRST_MEETING_CAFE", rows=rows
+            run_id="run_serde0001", chapter_key="FIRST_MEETING_CAFE", rows=rows
         )
     rebuilt = _from_rows(snapshot, rows)
 
@@ -978,7 +1023,7 @@ def test_snapshot_from_rows_requires_assets() -> None:
     with pytest.raises(ChapterSerdeError, match="requires assets"):
         snapshot_from_rows(
             run_id=snapshot.run_id,
-            chapter_id=snapshot.contract.chapter_id,
+            chapter_key=snapshot.contract.chapter_id,
             rows=rows,
             contract=snapshot.contract,
             initial_state=RelationshipState(stage=snapshot.contract.entry_stage),

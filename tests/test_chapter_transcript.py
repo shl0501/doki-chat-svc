@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, replace
+from uuid import UUID
 
 import pytest
 
@@ -45,6 +46,20 @@ _POSITIVE_IMPACTS = (
     ("PLAYFUL_BANTER", RelationshipAxis.ATTRACTION),
     ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST),
 )
+
+CHAPTER_UIDS = {
+    "FIRST_MEETING_CAFE": UUID("21111111-1111-4111-8111-111111111111"),
+    "FIRST_DATE_MUSICAL": UUID("21111111-1111-4111-8111-222222222222"),
+    "SOME_DATE_YAJANG": UUID("21111111-1111-4111-8111-333333333333"),
+}
+
+
+def _archive(snapshot: ChapterSnapshot, quest_session_id: str) -> ChapterDialogueArchive:
+    return build_successful_chapter_archive(
+        snapshot,
+        quest_session_id,
+        chapter_uid=CHAPTER_UIDS[snapshot.contract.chapter_id],
+    )
 
 
 def _completed_pass_snapshot(
@@ -134,13 +149,13 @@ def _completed_pass_snapshot(
 def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly() -> None:
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-ch1")
 
-    archive = build_successful_chapter_archive(snapshot, "quest-1")
+    archive = _archive(snapshot, "quest-1")
 
     assert archive == ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-1",
         run_id="run-ch1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=CHAPTER_UIDS["FIRST_MEETING_CAFE"],
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "사용자 발화 1"),
@@ -162,7 +177,7 @@ def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly(
         "schemaVersion": "successful-chapter-transcript-v1",
         "questSessionId": "quest-1",
         "runId": "run-ch1",
-        "chapterId": "FIRST_MEETING_CAFE",
+        "chapterUid": str(CHAPTER_UIDS["FIRST_MEETING_CAFE"]),
         "resultingStage": "ACQUAINTANCE",
         "messages": [message.as_dict() for message in archive.messages],
     }
@@ -174,7 +189,7 @@ def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly(
 def test_successful_archive_contains_no_assessment_or_runtime_internals() -> None:
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-clean")
 
-    archive = build_successful_chapter_archive(snapshot, "quest-clean")
+    archive = _archive(snapshot, "quest-clean")
 
     assert tuple(message.role for message in archive.messages) == (
         ChatRole.USER,
@@ -185,7 +200,7 @@ def test_successful_archive_contains_no_assessment_or_runtime_internals() -> Non
         "schemaVersion",
         "questSessionId",
         "runId",
-        "chapterId",
+        "chapterUid",
         "resultingStage",
         "messages",
     }
@@ -208,7 +223,7 @@ def test_archive_builder_rejects_non_completed_snapshot(status: ChapterStatus) -
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{status}")
 
     with pytest.raises(ChapterTranscriptViolation, match="COMPLETED"):
-        build_successful_chapter_archive(replace(snapshot, status=status), "quest-1")
+        _archive(replace(snapshot, status=status), "quest-1")
 
 
 def test_archive_builder_rejects_a_failed_settlement() -> None:
@@ -223,7 +238,7 @@ def test_archive_builder_rejects_a_failed_settlement() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 @pytest.mark.parametrize("missing", ["proposal", "dialogue"])
@@ -238,7 +253,7 @@ def test_archive_builder_rejects_incomplete_terminal_pair(missing: str) -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="terminal"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
@@ -250,7 +265,7 @@ def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="target stage"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 def test_pass_archive_accepts_settlement_only_completion() -> None:
@@ -270,7 +285,7 @@ def test_pass_archive_accepts_settlement_only_completion() -> None:
         final_character_dialogue=None,
     )
 
-    archive = build_successful_chapter_archive(snapshot, "playthrough-1")
+    archive = _archive(snapshot, "playthrough-1")
 
     assert len(archive.messages) == len(snapshot.dialogue_turns) * 2
     assert archive.messages[-2].content == snapshot.dialogue_turns[-1].user_message
@@ -292,7 +307,7 @@ def test_archive_builder_rejects_a_settlement_only_snapshot_without_dialogue() -
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
@@ -307,7 +322,7 @@ def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="contiguous"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
@@ -323,7 +338,7 @@ def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="target stage"):
-        build_successful_chapter_archive(snapshot, "quest-1")
+        _archive(snapshot, "quest-1")
 
 
 def test_required_predecessor_ids_are_the_shared_canonical_chapter_order() -> None:
@@ -344,7 +359,7 @@ def test_archive_model_rejects_non_alternating_or_internal_roles() -> None:
         "schema_version": SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         "quest_session_id": "quest-invalid",
         "run_id": "run-invalid",
-        "chapter_id": "FIRST_MEETING_CAFE",
+        "chapter_uid": CHAPTER_UIDS["FIRST_MEETING_CAFE"],
         "resulting_stage": Stage.ACQUAINTANCE,
     }
 
@@ -362,5 +377,20 @@ def test_archive_model_rejects_non_alternating_or_internal_roles() -> None:
             messages=(
                 ChatMessage(ChatRole.SYSTEM, "내부 지시"),
                 ChatMessage(ChatRole.ASSISTANT, "응답"),
+            ),
+        )
+
+
+def test_archive_model_rejects_chapter_slug_as_identity() -> None:
+    with pytest.raises(TypeError, match="chapter_uid"):
+        ChapterDialogueArchive(
+            schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+            quest_session_id="quest-invalid",
+            run_id="run-invalid",
+            chapter_uid="FIRST_MEETING_CAFE",  # type: ignore[arg-type]
+            resulting_stage=Stage.ACQUAINTANCE,
+            messages=(
+                ChatMessage(ChatRole.USER, "사용자"),
+                ChatMessage(ChatRole.ASSISTANT, "캐릭터"),
             ),
         )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.objective.models import NEXT_DATE_CONFIRMED_MUSICAL
@@ -49,24 +50,30 @@ class ChapterCompletionAction(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class CoreChapterTemplate:
-    chapter_id: str
+    chapter_key: str
     scene_id: str
     turn_limit: int
     entry_stage: Stage
     objective_key: str
     pass_target_stage: Stage
-    next_chapter_id: str
+    next_chapter_uid: UUID | None
+
+    def __post_init__(self) -> None:
+        if self.next_chapter_uid is not None and not isinstance(
+            self.next_chapter_uid, UUID
+        ):
+            raise TypeError("next_chapter_uid must be a UUID or None")
 
     @classmethod
     def bootstrap(cls) -> CoreChapterTemplate:
         return cls(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_id="CAFE_FIRST_MEETING",
             turn_limit=CHAPTER_TURN_LIMIT,
             entry_stage=Stage.STRANGER,
             objective_key=NEXT_DATE_CONFIRMED_MUSICAL,
             pass_target_stage=Stage.ACQUAINTANCE,
-            next_chapter_id="FIRST_DATE_MUSICAL",
+            next_chapter_uid=None,
         )
 
 
@@ -226,5 +233,11 @@ class JudgeDecision:
     unlocked_objective_key: str | None
     completion_action: ChapterCompletionAction
     target_stage: Stage | None
-    next_chapter_id: str | None
+    next_chapter_uid: UUID | None
     digest: str
+
+    def __post_init__(self) -> None:
+        if self.next_chapter_uid is not None and not isinstance(
+            self.next_chapter_uid, UUID
+        ):
+            raise TypeError("next_chapter_uid must be a UUID or None")

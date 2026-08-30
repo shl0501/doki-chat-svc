@@ -28,6 +28,7 @@ def test_initial_snapshot_allows_implicit_stranger_for_first_meeting() -> None:
         assets=_empty_assets(),
     )
     assert snap.run_id == "run_1"
+    assert snap.template.chapter_key == "FIRST_MEETING_CAFE"
     assert snap.assessed_through_turn == 0
     assert snap.dialogue_turns == ()
 

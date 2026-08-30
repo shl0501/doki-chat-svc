@@ -105,6 +105,7 @@ def initial_snapshot(
     if not run_id.strip():
         raise ChapterSnapshotError("run_id must not be empty")
     chapter_template = template or CoreChapterTemplate.bootstrap()
+    chapter_key = contract.chapter_id
     # Only the original ch1 call shape keeps the implicit STRANGER default. Later
     # chapters must carry their predecessor-derived state explicitly; silently
     # manufacturing STRANGER for an ACQUAINTANCE/FLIRTING entry would discard the
@@ -112,7 +113,7 @@ def initial_snapshot(
     if initial_state is None:
         default_state = RelationshipState()
         if (
-            contract.chapter_id != "FIRST_MEETING_CAFE"
+            chapter_key != "FIRST_MEETING_CAFE"
             or contract.entry_stage is not default_state.stage
         ):
             raise ChapterSnapshotError(

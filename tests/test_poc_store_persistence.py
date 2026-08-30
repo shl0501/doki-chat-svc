@@ -30,9 +30,13 @@ from relationship_quest_chat.ports.chapter_run_repository import ChapterReposito
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1,
+    ACTIVE_CH1_UID,
     ACTIVE_CH2,
+    ACTIVE_CH2_UID,
     ACTIVE_CH3,
+    ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_ID,
+    ACTIVE_CHARACTER_UID,
     DATA,
     chapter_content,
 )
@@ -197,10 +201,14 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
 
 
 @pytest.mark.parametrize(
-    "chapter_id",
-    [ACTIVE_CH1, ACTIVE_CH2, ACTIVE_CH3],
+    ("chapter_id", "chapter_uid"),
+    [
+        (ACTIVE_CH1, ACTIVE_CH1_UID),
+        (ACTIVE_CH2, ACTIVE_CH2_UID),
+        (ACTIVE_CH3, ACTIVE_CH3_UID),
+    ],
 )
-def test_created_run_pins_the_poc_wire(repository, chapter_id) -> None:
+def test_created_run_pins_the_poc_wire(repository, chapter_id, chapter_uid) -> None:
     """생성된 run 행이 이 POC wire의 persona/prompt/model 버전을 실제로 pin한다.
 
     `PersistedRun.assessor_version`은 태스크 7 워커가 turn_assessments를 쓸 때 쓰는
@@ -223,7 +231,8 @@ def test_created_run_pins_the_poc_wire(repository, chapter_id) -> None:
     persisted = repository.load_run(run_id)
     assert persisted.assessor_version == expected_assessor
     assert persisted.user_id == "local-dev-user"
-    assert persisted.chapter_id == chapter_id
+    assert persisted.character_uid == ACTIVE_CHARACTER_UID
+    assert persisted.chapter_uid == chapter_uid
     assert persisted.carryover_from_run_id is None
 
 
@@ -289,7 +298,7 @@ def test_carryover_after_restart(repository) -> None:
     # 재구성된 archive가 Python 레벨에서 실려 있기만 한 게 아니라 ch2 프롬프트 입력까지
     # 도달해야 한다 — 재수화가 계보를 복원했다는 유일한 실증.
     prior = ch2_pipeline.dialogue_prompt_inputs[0].prior_chapter_transcripts
-    assert [archive.chapter_id for archive in prior] == [ACTIVE_CH1]
+    assert [archive.chapter_uid for archive in prior] == [ACTIVE_CH1_UID]
     assert prior[0].messages[-1].content == _CH1_FINAL_LINE
     assert prior[0].messages[-2].content == _CH1_PROPOSAL
 
