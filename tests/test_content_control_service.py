@@ -122,6 +122,7 @@ class FakeGateway:
         self.verify_findings: tuple[VerificationFinding, ...] = ()
         self.reconciled: ReconciledRelease | None = None
         self.publish_calls: list[dict[str, object]] = []
+        self.verify_calls: list[Path] = []
 
     def current_head(self) -> str | None:
         return self.head_value
@@ -135,6 +136,7 @@ class FakeGateway:
         return self.publish_result
 
     def verify(self, *, data_dir):
+        self.verify_calls.append(data_dir)
         return self.verify_findings
 
     def reconcile_successor(self, *, loaded_tree, expected_release_id):
@@ -158,6 +160,13 @@ def _args(artifact) -> dict[str, str]:
     }
 
 
+def test_head_returns_the_current_release(tmp_path: Path) -> None:
+    gateway = FakeGateway()
+    service, _ = _service(tmp_path, gateway)
+
+    assert service.head() == RELEASE_A
+
+
 def test_validate_returns_the_closure_report(tmp_path: Path) -> None:
     service, artifact = _service(tmp_path, FakeGateway())
 
@@ -178,6 +187,7 @@ def test_publish_passes_the_exact_expected_release_id(tmp_path: Path) -> None:
         target_release_id=RELEASE_B, verify_status="PASSED", error_code=None
     )
     assert gateway.publish_calls[0]["expected_release_id"] == RELEASE_A
+    assert len(gateway.verify_calls) == 1
 
 
 def test_publish_reports_verify_failure_without_hiding_the_release(tmp_path: Path) -> None:
@@ -223,6 +233,7 @@ def test_reconcile_head_unchanged(tmp_path: Path) -> None:
         verify_status=None,
         current_release_id=RELEASE_A,
     )
+    assert gateway.verify_calls == []
 
 
 def test_reconcile_successor_current_runs_verify(tmp_path: Path) -> None:
@@ -239,6 +250,7 @@ def test_reconcile_successor_current_runs_verify(tmp_path: Path) -> None:
         verify_status="PASSED",
         current_release_id=RELEASE_B,
     )
+    assert len(gateway.verify_calls) == 1
 
 
 def test_reconcile_successor_superseded_does_not_verify(tmp_path: Path) -> None:
@@ -255,6 +267,7 @@ def test_reconcile_successor_superseded_does_not_verify(tmp_path: Path) -> None:
         verify_status=None,
         current_release_id=f"release-{'c' * 32}",
     )
+    assert gateway.verify_calls == []
 
 
 def test_reconcile_no_safe_successor(tmp_path: Path) -> None:
@@ -271,3 +284,4 @@ def test_reconcile_no_safe_successor(tmp_path: Path) -> None:
         verify_status=None,
         current_release_id=f"release-{'c' * 32}",
     )
+    assert gateway.verify_calls == []
