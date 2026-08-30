@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpecError,
     parse_quest,
 )
+from tests.support.character_pack_template import TemplateCharacterIds
 
 DIGEST = "0" * 64
 REVISION = "fixture-quest-v1"
@@ -154,6 +155,17 @@ def test_rejects_a_key_that_differs_from_the_payload_revision() -> None:
 def test_rejects_an_unsupported_schema_version() -> None:
     with pytest.raises(QuestSpecError, match="unsupported quest schema"):
         parse_quest(REVISION, _payload(schemaVersion="character-quest-v99"), DIGEST)
+
+
+def test_missing_schema_version_uses_the_normal_missing_field_diagnostic() -> None:
+    payload = _v4_payload()
+    del payload["schemaVersion"]
+
+    with pytest.raises(
+        QuestSpecError,
+        match=r"quest fields differ; missing=\['schemaVersion'\], unknown=\[\]",
+    ):
+        parse_quest(V4_REVISION, payload, DIGEST)
 
 
 def test_rejects_unknown_or_missing_root_fields() -> None:
@@ -326,6 +338,40 @@ def test_v4_allows_duplicate_chapter_slugs() -> None:
     quest = parse_quest(V4_REVISION, payload, DIGEST)
 
     assert quest.chapters[0].chapter_slug == quest.chapters[1].chapter_slug
+
+
+def test_v4_slug_changes_and_duplicates_do_not_change_uid_domain_behavior() -> None:
+    original_payload = _v4_payload()
+    changed_payload = _v4_payload()
+    long_duplicate_slug = "slug-metadata-" * 1_000
+    changed_payload["characterSlug"] = long_duplicate_slug
+    for binding in changed_payload["chapters"]:
+        binding["chapterSlug"] = long_duplicate_slug
+
+    original = parse_quest(V4_REVISION, original_payload, DIGEST)
+    changed = parse_quest(V4_REVISION, changed_payload, DIGEST)
+    target_uid = UUID(V4_CHAPTER_UIDS[2])
+
+    assert changed.character_slug == long_duplicate_slug
+    assert changed.binding_for(target_uid).chapter_uid == target_uid
+    assert changed.binding_for(target_uid).profile_revision == (
+        original.binding_for(target_uid).profile_revision
+    )
+    assert changed.chapter_number(target_uid) == original.chapter_number(target_uid)
+    assert changed.predecessors(target_uid) == original.predecessors(target_uid)
+
+
+def test_character_pack_fixture_requires_explicit_uids() -> None:
+    with pytest.raises(TypeError, match="character_uid.*chapter_uids"):
+        TemplateCharacterIds(
+            character_id="fixture-character",
+            persona_revision="fixture-persona-r1",
+            quest_revision="fixture-quest-r1",
+            chapter_ids=("CHAPTER_ONE", "CHAPTER_TWO", "CHAPTER_THREE"),
+            profile_revisions=("profile-1", "profile-2", "profile-3"),
+            chapter_definition_revisions=("definition-1", "definition-2", "definition-3"),
+            chapter_asset_revisions=("asset-1", "asset-2", "asset-3"),
+        )
 
 
 def test_v3_rejects_malformed_uuid() -> None:

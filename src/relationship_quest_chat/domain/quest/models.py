@@ -116,6 +116,13 @@ class QuestSpec:
 def parse_quest(key: str, payload: dict[str, Any], digest: str) -> QuestSpec:
     """저장소 중립 quest 파서. `key == payload["questRevision"]`을 검증한다."""
 
+    if "schemaVersion" not in payload:
+        _require_fields(
+            payload,
+            frozenset({"schemaVersion"}),
+            frozenset(payload),
+            "quest",
+        )
     schema_version = payload.get("schemaVersion")
     if schema_version not in {
         QUEST_SCHEMA_VERSION,

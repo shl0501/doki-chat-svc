@@ -5,7 +5,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V4
 
@@ -24,8 +24,8 @@ class TemplateCharacterIds:
     profile_revisions: tuple[str, str, str]
     chapter_definition_revisions: tuple[str, str, str]
     chapter_asset_revisions: tuple[str, str, str]
-    character_uid: UUID | None = None
-    chapter_uids: tuple[UUID, UUID, UUID] | None = None
+    character_uid: UUID
+    chapter_uids: tuple[UUID, UUID, UUID]
 
 
 def materialize_character_pack_template(
@@ -104,20 +104,16 @@ def materialize_character_pack_template(
         )
 
     quest = _read_template("quests/authoring-template-r1.json")
-    character_uid = ids.character_uid or _fixture_uuid("character", ids.character_id)
-    chapter_uids = ids.chapter_uids or tuple(
-        _fixture_uuid("chapter", chapter_id) for chapter_id in ids.chapter_ids
-    )
     quest["schemaVersion"] = QUEST_SCHEMA_VERSION_V4
     quest["questRevision"] = ids.quest_revision
     quest.pop("characterId")
-    quest["characterUid"] = str(character_uid)
+    quest["characterUid"] = str(ids.character_uid)
     if include_slugs:
         quest["characterSlug"] = ids.character_id
     quest["personaRevision"] = ids.persona_revision
     for index, binding in enumerate(quest["chapters"]):
         binding.pop("chapterId")
-        binding["chapterUid"] = str(chapter_uids[index])
+        binding["chapterUid"] = str(ids.chapter_uids[index])
         if include_slugs:
             binding["chapterSlug"] = ids.chapter_ids[index]
         binding["chapterRevision"] = ids.chapter_definition_revisions[index]
@@ -134,17 +130,13 @@ def materialize_character_pack_template(
     manifest["pointers"].append(
         {
             "kind": "quest",
-            "key": str(character_uid),
+            "key": str(ids.character_uid),
             "state": "ACTIVE",
             "revision": ids.quest_revision,
         }
     )
     _write_json(manifest_path, manifest)
     return data_root
-
-
-def _fixture_uuid(kind: str, value: str) -> UUID:
-    return uuid5(NAMESPACE_URL, f"relationship-quest-chat:{kind}:{value}")
 
 
 def _read_template(relative_path: str) -> dict[str, Any]:
