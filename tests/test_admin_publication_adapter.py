@@ -97,13 +97,13 @@ FOURTH_CHARACTER = TemplateCharacterIds(
 )
 
 
-def retire_quest_pointer(data_dir: Path, character_id: str) -> None:
+def retire_quest_pointer(data_dir: Path, pointer_key: str) -> None:
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["pointers"].append(
         {
             "kind": "quest",
-            "key": character_id,
+            "key": pointer_key,
             "state": "RETIRED",
             "revision": None,
         }
@@ -302,7 +302,7 @@ def test_reconcile_successor_identifies_an_exact_but_superseded_release(
         expected_release_id=first.release_id,
     )
     later_tree = materialize_character_pack_template(tmp_path / "fourth", ids=FOURTH_CHARACTER)
-    retire_quest_pointer(later_tree, THIRD_CHARACTER.character_id)
+    retire_quest_pointer(later_tree, str(THIRD_CHARACTER.character_uid))
     publish(
         data_dir=later_tree,
         engine=pg_content_clean,

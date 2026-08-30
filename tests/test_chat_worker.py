@@ -186,7 +186,7 @@ def _worker(
     return AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=_DATA_CONTENT_SOURCE,
+        content_source=getattr(repository, "content_source", _DATA_CONTENT_SOURCE),
         config=config or WorkerConfig(),
         clock=clock,
     )

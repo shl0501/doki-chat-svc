@@ -101,9 +101,9 @@ def uid_direct_content_repository(pg_content_clean, pg_clean, monkeypatch):
     resolved_chapter_uids = []
     direct_source = object()
 
-    def resolve_direct_runtime(source, *, chapter_id, **_kwargs):
+    def resolve_direct_runtime(source, *, chapter_uid, **_kwargs):
         assert source is direct_source
-        resolved_chapter_uids.append(chapter_id)
+        resolved_chapter_uids.append(chapter_uid)
         return RunChapterRuntime(
             contract=snapshot.contract,
             initial_state=snapshot.state,

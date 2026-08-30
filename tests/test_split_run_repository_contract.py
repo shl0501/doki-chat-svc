@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID
 
 import pytest
@@ -40,6 +41,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     UnknownRun,
 )
 from tests.content_contracts import quest_spec_from
+from tests.support.content_artifacts import materialize_repository_contract_content
 from tests.support.proposals import impact
 from tests.test_split_serde import (
     _MUSICAL_LINE,
@@ -165,12 +167,30 @@ def postgres_contract_repository(engine):
     )
     from relationship_quest_chat.content_cli.publish import publish
 
-    report = publish(data_dir=DATA, engine=engine)
+    with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
+        fixture_data = materialize_repository_contract_content(Path(temporary))
+        report = publish(data_dir=fixture_data, engine=engine)
     source = PostgresContentSource(engine)
     return _ReleaseBoundRepository(
         PostgresChapterRunRepository(engine, content_source=source),
         report.release_id,
         source,
+    )
+
+
+@pytest.mark.pg
+def test_postgres_contract_repository_publishes_its_canonical_uid_bindings(pg_clean) -> None:
+    """The PG contract fixture must publish every UID that its runs can open."""
+
+    repository = postgres_contract_repository(pg_clean)
+
+    quest = quest_spec_from(repository.content_source, CHARACTER_UID)
+    chapter = quest.binding_for(CHAPTER_UID)
+
+    assert quest.character_uid == CHARACTER_UID
+    assert chapter.chapter_uid == CHAPTER_UID
+    assert chapter.chapter_revision == (
+        "fixture-repository-contract-first-meeting-cafe-han-musical-v5"
     )
 
 
@@ -378,7 +398,14 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.chapter_uid == _CHAPTER_UIDS[snapshot.contract.chapter_key]
     assert isinstance(persisted.character_uid, UUID)
     assert isinstance(persisted.chapter_uid, UUID)
-    assert persisted.assessor_version == ASSESSOR_VERSION
+    expected_assessor_version = ASSESSOR_VERSION
+    if isinstance(repository, _ReleaseBoundRepository):
+        expected_assessor_version = (
+            "first-date-turn-assessor-r5-v3"
+            if snapshot.contract.chapter_key == "FIRST_DATE_MUSICAL"
+            else "first-meeting-turn-assessor-r5-v3"
+        )
+    assert persisted.assessor_version == expected_assessor_version
     assert persisted.state_version == 0
 
 
