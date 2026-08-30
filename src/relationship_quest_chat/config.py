@@ -337,6 +337,29 @@ class RuntimeSettings:
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
 
+    def validate_presentation(self) -> None:
+        """presentation 워커의 부팅 검증 — provider 자격 없이 통과해야 한다.
+
+        이 워커는 LLM을 호출하지 않고 HTTP 인증도 받지 않으므로, production에서도
+        provider 키·RQC_AUTH_MODE·RQC_ASSESSMENT_MODE를 요구하지 않는다. 인프라가
+        provider 키를 assessment에만 주입하는 역할 분리를 코드 계약이 지지해야
+        credential이 필요 없는 프로세스에 키를 뿌리는 일이 없다.
+        """
+
+        if self.environment == "production":
+            self._require("RQC_DATABASE_URL", self.database_url)
+            self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
+            if not self.text_only_beta:
+                raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
+        if self.database_url is None:
+            raise SettingsError("RQC_DATABASE_URL is required for presentation-worker")
+        minimum = self.generation_max_in_flight + 2
+        if self.db_pool_size + self.db_max_overflow < minimum:
+            raise SettingsError(
+                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
+                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for presentation-worker"
+            )
+
     def validate_admin(self) -> None:
         required = (
             ("RQC_ADMIN_DATABASE_URL", self.admin_database_url),
