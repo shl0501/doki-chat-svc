@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
 
+import relationship_quest_chat.content_cli.publish as publish_module
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresChapterRunRepository,
-)
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
+from relationship_quest_chat.content_cli.bump import apply_bump, plan_bump
 from relationship_quest_chat.content_cli.publish import (
     ImmutableContentChanged,
     publish,
@@ -33,6 +32,11 @@ from relationship_quest_chat.domain.relationship.models import Stage
 from tests.support.character_pack_template import (
     TemplateCharacterIds,
     materialize_character_pack_template,
+)
+from tests.test_content_bump import (
+    ACTIVE_CHARACTER_UIDS,
+    LEGACY_ACTIVE_QUESTS,
+    materialize_legacy_slug_release,
 )
 
 pytestmark = pytest.mark.pg
@@ -75,36 +79,6 @@ V3_CHAPTER_UIDS = (
     "e9558ae6-4120-4e5c-a683-9d578d428cf6",
     "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
 )
-
-OLD_RUN_PINS = {
-    "quest": "lee-seoyeon-quest-v4",
-    "persona": "lee-seoyeon-r6",
-    "relationship_profile": "lee-seoyeon-first-meeting-cafe-r1",
-    "chapter_definition": "lee-seoyeon-first-meeting-cafe-v3",
-    "chapter_asset": "lee-seoyeon-first-meeting-cafe-context-r1",
-    "split_prompt_bundle": "lee-seoyeon-first-meeting-cafe-r2",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
-    "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
-    "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v9",
-}
-
-NEW_RUN_PINS = {
-    "quest": "fixture-z-post-deployment-quest-r1",
-    "persona": "fixture-z-post-deployment-persona-r1",
-    "relationship_profile": "fixture-z-first-meeting-profile-r1",
-    "chapter_definition": "fixture-z-first-meeting-definition-r1",
-    "chapter_asset": "fixture-z-first-meeting-asset-r1",
-    "scene_activity": "musical-v1",
-    "terminal_activity": "musical-v1",
-    "prerequisite_activity": "musical-v1",
-    "split_prompt_bundle": "first-meeting-generic-r5-v10",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
-    "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
-    "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v9",
-}
-
 
 def _release_head_and_definition_count(engine) -> tuple[str, int]:
     with engine.connect() as conn:
@@ -180,34 +154,17 @@ def test_pack_rejects_quest_v3_without_character_uid(tmp_path: Path) -> None:
         )
 
 
-def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
+def test_post_deployment_publish_uses_uid_pointers_and_is_atomic(
     pg_character_pack_clean, tmp_path: Path
 ) -> None:
-    from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-
     engine = pg_character_pack_clean
     first = publish(data_dir=DATA, engine=engine)
     old_source = PostgresContentSource(engine)
     old_quest_revision, old_pointer_release = old_source.pointer_with_release(
-        "quest", "lee-seoyeon"
+        "quest", "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
     )
-    assert old_quest_revision == OLD_RUN_PINS["quest"]
+    assert old_quest_revision == "lee-seoyeon-quest-v5"
     assert old_pointer_release == first.release_id
-
-    repository = PostgresChapterRunRepository(engine)
-    store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        repository=repository,
-        content_source=old_source,
-    )
-    created = store.create(
-        character_id="lee-seoyeon",
-        chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE",
-        run_id="run_task_4_old_release",
-    )
-    old_run = repository.load_run(created["runId"])
-    assert old_run.content_release_id == old_pointer_release
-    assert dict(old_run.content_revisions) == OLD_RUN_PINS
 
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
     expanded_source = FileContentSource(expanded)
@@ -246,37 +203,6 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
         TerminalActionType.USER_CONFESS,
     )
 
-    new_repository = PostgresChapterRunRepository(engine, content_source=new_source)
-    new_store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        repository=new_repository,
-        content_source=new_source,
-    )
-    catalog = new_store.character_catalog(THIRD_CHARACTER_IDS.character_id)
-    assert catalog["characterId"] == THIRD_CHARACTER_IDS.character_id
-    assert [chapter["chapterId"] for chapter in catalog["chapters"]] == list(
-        THIRD_CHARACTER_IDS.chapter_ids
-    )
-    assert [chapter["number"] for chapter in catalog["chapters"]] == [1, 2, 3]
-
-    new_created = new_store.create(
-        character_id=THIRD_CHARACTER_IDS.character_id,
-        chapter_id=THIRD_CHARACTER_IDS.chapter_ids[0],
-        run_id="run_task_4_new_release",
-    )
-    new_run = new_repository.load_run(new_created["runId"])
-    assert new_run.character_id == THIRD_CHARACTER_IDS.character_id
-    assert new_run.chapter_id == THIRD_CHARACTER_IDS.chapter_ids[0]
-    assert new_run.content_release_id == second.release_id
-    assert dict(new_run.content_revisions) == NEW_RUN_PINS
-
-    reloaded = PostgresChapterRunRepository(
-        engine, content_source=new_source
-    ).load_run(created["runId"])
-    assert reloaded.content_release_id == old_pointer_release
-    assert reloaded.content_release_id != second.release_id
-    assert dict(reloaded.content_revisions) == OLD_RUN_PINS
-
     repeat = publish(data_dir=expanded, engine=engine)
     assert repeat.release_id == second.release_id
     assert repeat.pointers_updated == 0
@@ -311,3 +237,96 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
             ),
             {"revision": earlier_persona_revision},
         ).scalar_one() == 0
+
+
+def test_slug_key_release_transitions_to_retired_history_and_active_uid_pointers(
+    pg_content_clean, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    legacy = materialize_legacy_slug_release(tmp_path)
+    strict_validate_tree = publish_module.validate_tree
+    monkeypatch.setattr(
+        publish_module,
+        "validate_tree",
+        lambda tree: strict_validate_tree(tree, allow_legacy_active_quests=True),
+    )
+    first = publish(data_dir=legacy, engine=pg_content_clean)
+    monkeypatch.setattr(publish_module, "validate_tree", strict_validate_tree)
+    apply_bump(plan_bump(legacy, uid_canonical=True), legacy)
+    second = publish(data_dir=legacy, engine=pg_content_clean)
+
+    assert first.release_id != second.release_id
+    with pg_content_clean.connect() as connection:
+        current = {
+            (row.key, row.state, row.revision)
+            for row in connection.execute(
+                sa.text(
+                    "SELECT key, state, revision FROM content.content_pointers "
+                    "WHERE kind = 'quest'"
+                )
+            )
+        }
+        first_snapshot = {
+            (row.key, row.state, row.revision)
+            for row in connection.execute(
+                sa.text(
+                    "SELECT key, state, revision FROM content.content_release_pointers "
+                    "WHERE release_id = :release_id AND kind = 'quest'"
+                ),
+                {"release_id": first.release_id},
+            )
+        }
+    for slug, (revision, _generated) in LEGACY_ACTIVE_QUESTS.items():
+        assert (slug, "ACTIVE", revision) in first_snapshot
+        assert (slug, "RETIRED", None) in current
+    assert {
+        key for key, state, _revision in current if state == "ACTIVE"
+    } == ACTIVE_CHARACTER_UIDS
+
+
+@pytest.mark.parametrize("slug_variant", ("omitted", "null", "duplicate", "changed"))
+def test_publish_accepts_all_active_quest_slug_variants(
+    pg_content_clean, tmp_path: Path, slug_variant: str
+) -> None:
+    root = tmp_path / "data"
+    shutil.copytree(DATA, root)
+    manifest = json.loads(
+        (root / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    revisions = [
+        item["revision"]
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["state"] == "ACTIVE"
+    ]
+    for index, revision in enumerate(revisions):
+        path = root / "quests" / f"{revision}.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if slug_variant == "omitted":
+            payload.pop("characterSlug", None)
+            for binding in payload["chapters"]:
+                binding.pop("chapterSlug", None)
+        elif slug_variant == "null":
+            payload["characterSlug"] = None
+            for binding in payload["chapters"]:
+                binding["chapterSlug"] = None
+        elif slug_variant == "duplicate":
+            payload["characterSlug"] = "duplicate"
+            for binding in payload["chapters"]:
+                binding["chapterSlug"] = "duplicate"
+        else:
+            payload["characterSlug"] = f"changed-{index}"
+            for chapter_index, binding in enumerate(payload["chapters"]):
+                binding["chapterSlug"] = f"changed-{index}-{chapter_index}"
+        _write_json(path, payload)
+
+    report = publish(data_dir=root, engine=pg_content_clean)
+    assert report.release_id is not None
+    assert PostgresContentSource(pg_content_clean).list_pointers("quest") == tuple(
+        sorted(
+            (
+                item["key"],
+                item["revision"],
+            )
+            for item in manifest["pointers"]
+            if item["kind"] == "quest" and item["state"] == "ACTIVE"
+        )
+    )

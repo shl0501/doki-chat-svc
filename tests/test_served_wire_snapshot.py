@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from uuid import UUID
 
 import pytest
 
@@ -51,15 +52,30 @@ def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -
 @pytest.mark.parametrize(
     "character_id,chapter_id",
     (
-        ("han-somin", "HAN_SOMIN_FIRST_MEETING_CAFE"),
-        ("lee-haeun", "LEE_HAEUN_REUNION_CAFE"),
-        ("lee-seoyeon", "LEE_SEOYEON_FIRST_MEETING_CAFE"),
-        ("park-sera", "PARK_SERA_FIRST_MEETING_CLUB"),
-        ("seo-jian", "SEO_JIAN_STUDY_LIBRARY"),
+        (
+            UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+            UUID("495aea8d-fd46-474b-a1b3-62d718020e03"),
+        ),
+        (
+            UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+            UUID("4a0d2292-c644-42ad-852f-97a892854fdd"),
+        ),
+        (
+            UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+            UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
+        ),
+        (
+            UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+            UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9"),
+        ),
+        (
+            UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+            UUID("d999f04d-58ec-47d5-863f-551d92f977b2"),
+        ),
     ),
 )
 def test_legacy_json_repair_omits_donor_meeting_context_fact(
-    monkeypatch: pytest.MonkeyPatch, character_id: str, chapter_id: str
+    monkeypatch: pytest.MonkeyPatch, character_id: UUID, chapter_id: UUID
 ) -> None:
     """호환성 probe가 donor 카페 약속을 활성 챕터의 사실로 렌더링하면 안 된다."""
 
@@ -81,7 +97,7 @@ def test_legacy_json_repair_omits_donor_meeting_context_fact(
 
 
 @pytest.mark.parametrize("character_id,chapter_id", served_chapters())
-def test_served_wire_matches_fixture(character_id: str, chapter_id: str) -> None:
+def test_served_wire_matches_fixture(character_id: UUID, chapter_id: UUID) -> None:
     actual = served_wire_hashes(character_id, chapter_id)
     expected = _fixture()[f"{character_id}/{chapter_id}"]
     assert actual == expected, (

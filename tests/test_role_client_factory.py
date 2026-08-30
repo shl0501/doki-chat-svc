@@ -7,7 +7,7 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting.bundles import (
@@ -17,7 +17,7 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
 )
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -44,7 +44,7 @@ def _file_source() -> FileContentSource:
 def _bundle(*, dialogue_schema: str):
     source = _file_source()
     content = resolve_quest_chapter(
-        source, quest_for_character(source, ACTIVE_CHARACTER_ID), ACTIVE_CH1
+        source, quest_for_character_uid(source, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
     return replace(
         content.prompt_bundle,

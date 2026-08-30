@@ -36,7 +36,7 @@ from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter import contract as contract_module
 from relationship_quest_chat.domain.chapter import template_assets
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.prompting import split as split_prompting
@@ -49,9 +49,11 @@ from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1,
     ACTIVE_CH2,
+    ACTIVE_CH2_UID,
     ACTIVE_CH3,
     ACTIVE_CHARACTER_ID,
     ACTIVE_CHARACTER_IDS,
+    ACTIVE_CHARACTER_UID,
     quest_spec,
 )
 from tests.test_poc_live_generation import (
@@ -116,16 +118,12 @@ class DictContentSource:
         )
 
     def with_pointer(self, kind: str, key: str, revision: str) -> DictContentSource:
-        return DictContentSource(
-            self._definitions, {**self._pointers, (kind, key): revision}
-        )
+        return DictContentSource(self._definitions, {**self._pointers, (kind, key): revision})
 
 
 def dict_source_from_data() -> DictContentSource:
     tree = load_data_tree(DATA)
-    definitions = {
-        (d.kind, d.revision): (d.payload, d.content_hash) for d in tree.definitions
-    }
+    definitions = {(d.kind, d.revision): (d.payload, d.content_hash) for d in tree.definitions}
     pointers = {(kind, key): revision for kind, key, revision in tree.pointers}
     return DictContentSource(definitions, pointers)
 
@@ -174,9 +172,7 @@ def test_create_pins_every_resolved_content_revision() -> None:
     )
     quest_payload = _raw_json(f"quests/{quest_revision}.json")
     binding = next(
-        chapter
-        for chapter in quest_payload["chapters"]
-        if chapter["chapterId"] == ACTIVE_CH2
+        chapter for chapter in quest_payload["chapters"] if chapter["chapterId"] == ACTIVE_CH2
     )
     chapter_definition = _raw_json(f"chapter_definitions/{binding['chapterRevision']}.json")
     bundle_revision = chapter_definition["splitPromptBundleRevision"]
@@ -330,11 +326,7 @@ def test_factory_resolves_personas_lazily_by_revision() -> None:
     source = dict_source_from_data()
     recorder = _CallRecordingSource(source)
     factory = PipelineFactory(
-        _FixedRoleClientFactory(
-            RoleClients(
-                dialogue=object(), assessor=object(), final=object()
-            )
-        ),
+        _FixedRoleClientFactory(RoleClients(dialogue=object(), assessor=object(), final=object())),
         content_source=recorder,
     )
     assert recorder.calls == []
@@ -352,11 +344,7 @@ def test_factory_sees_a_persona_published_after_construction() -> None:
 
     empty = _MutableContentSource()
     factory = PipelineFactory(
-        _FixedRoleClientFactory(
-            RoleClients(
-                dialogue=object(), assessor=object(), final=object()
-            )
-        ),
+        _FixedRoleClientFactory(RoleClients(dialogue=object(), assessor=object(), final=object())),
         content_source=empty,
     )
 
@@ -373,9 +361,7 @@ def _quest_v2_source(source: DictContentSource) -> DictContentSource:
 
     quest_spec_now = quest_spec(ACTIVE_CHARACTER_ID)
     binding = quest_spec_now.binding_for(ACTIVE_CH1)
-    profile, profile_digest = source.raw(
-        "relationship_profile", binding.profile_revision
-    )
+    profile, profile_digest = source.raw("relationship_profile", binding.profile_revision)
     fixture_profile = {**profile, "revision": _FIXTURE_PROFILE_REVISION}
     quest, quest_digest = source.raw("quest", quest_spec_now.quest_revision)
     fixture_quest = {
@@ -409,14 +395,10 @@ def test_pointer_move_gives_the_next_run_a_new_pipeline() -> None:
     source = dict_source_from_data()
     factory = ScriptedPipelineFactory(ScriptedPipeline())
     store = _store(factory, source)
-    store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r1"
-    )
+    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r1")
 
     store._content_source = _quest_v2_source(source)
-    store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r2"
-    )
+    store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="revision-r2")
 
     assert [call["profile_revision"] for call in factory.make_calls] == [
         quest_spec(ACTIVE_CHARACTER_ID).binding_for(ACTIVE_CH1).profile_revision,
@@ -433,7 +415,7 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
 
     store._content_source = _quest_v2_source(source)
-    store._runs.clear()          # 프로세스 재시작과 같은 조건 — 캐시 없이 재수화한다
+    store._runs.clear()  # 프로세스 재시작과 같은 조건 — 캐시 없이 재수화한다
     store._pipelines.clear()
     store.get(run["runId"])
 
@@ -542,9 +524,7 @@ def test_serving_reads_no_files(monkeypatch) -> None:
 
     monkeypatch.setattr(role_clients_mod, "build_author_client", _stub_client)
 
-    factory = PipelineFactory(
-        EnvRoleClientFactory(source), content_source=source
-    )
+    factory = PipelineFactory(EnvRoleClientFactory(source), content_source=source)
     store = RunStore(pipeline_factory=factory, content_source=source)
 
     run = store.create(
@@ -582,7 +562,7 @@ def test_serving_reads_no_files_for_a_chapter_whose_contract_reads_assets(
     # `scene.chapterAssetRevision`으로 고정된다 — quest 체인을 그대로 타고 내려가
     # 서빙이 쓰는 것과 같은 assets를 얻는다.
     expected_assets = resolve_quest_chapter(
-        source, quest_for_character(source, ACTIVE_CHARACTER_ID), ACTIVE_CH2
+        source, quest_for_character_uid(source, ACTIVE_CHARACTER_UID), ACTIVE_CH2_UID
     ).assets
     _forbid_file_content(monkeypatch)
     store = _store(ScriptedPipelineFactory(ScriptedPipeline()), source)

@@ -364,7 +364,7 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     snapshot = SCENARIOS[name]()
     run_id = snapshot.run_id
     repository.create_run(
-        _new_run(run_id, chapter_uid=_CHAPTER_UIDS[snapshot.contract.chapter_id]),
+        _new_run(run_id, chapter_uid=_CHAPTER_UIDS[snapshot.contract.chapter_key]),
         initial_snapshot=snapshot,
     )
 
@@ -375,10 +375,13 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.snapshot.objective_ledger.digest == snapshot.objective_ledger.digest
     assert persisted.run_id == run_id
     assert persisted.character_uid == CHARACTER_UID
-    assert persisted.chapter_uid == _CHAPTER_UIDS[snapshot.contract.chapter_id]
+    assert persisted.chapter_uid == _CHAPTER_UIDS[snapshot.contract.chapter_key]
     assert isinstance(persisted.character_uid, UUID)
     assert isinstance(persisted.chapter_uid, UUID)
     assert persisted.assessor_version == ASSESSOR_VERSION
+    assert persisted.assessor_version == persisted.generation_pins["assessor"][
+        "prompt_version"
+    ]
     assert persisted.state_version == 0
 
 

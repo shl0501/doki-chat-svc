@@ -91,7 +91,7 @@ _CONTRACT_BUILDERS: tuple[Callable[[], ChapterContract], ...] = (
     _some_date_contract,
 )
 _CONTRACT_BY_CHAPTER_ID: dict[str, Callable[[], ChapterContract]] = {
-    builder().chapter_id: builder for builder in _CONTRACT_BUILDERS
+    builder().chapter_key: builder for builder in _CONTRACT_BUILDERS
 }
 _PROFILE_REVISIONS = {
     "FIRST_MEETING_CAFE": "han-seoyun-first-meeting-r1",
@@ -238,7 +238,7 @@ def _start(
     snapshot = runtime.start(
         run_id,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         initial_state=RelationshipState(stage=contract.entry_stage),
     )
     return runtime, snapshot
@@ -308,7 +308,7 @@ def _commit_turns(
         user_message = (
             "유리 도시가 더 끌려요. 그 작품으로 보고 싶어요."
             if select_on_turn_four and turn_no == 4
-            else f"{snapshot.contract.chapter_id} 현재 대화의 긍정 신호 {turn_no}"
+            else f"{snapshot.contract.chapter_key} 현재 대화의 긍정 신호 {turn_no}"
         )
         prerequisite_dialogue = (
             _PREREQUISITE_DIALOGUE[prerequisite_kind]
@@ -316,7 +316,7 @@ def _commit_turns(
             else None
         )
         character_dialogue = prerequisite_dialogue or (
-            f"{snapshot.contract.chapter_id} 현재 캐릭터 응답 {turn_no}"
+            f"{snapshot.contract.chapter_key} 현재 캐릭터 응답 {turn_no}"
         )
         snapshot = runtime.commit_dialogue(
             snapshot,
@@ -350,7 +350,7 @@ def _begin_terminal(
     *,
     user_message: str | None = None,
 ) -> ChapterSnapshot:
-    message = user_message or _TERMINAL_MESSAGES[snapshot.contract.chapter_id]
+    message = user_message or _TERMINAL_MESSAGES[snapshot.contract.chapter_key]
     route = router_for(snapshot.contract.terminal_action).route(message)
     assert route.route is ProposalRoute.FINAL_PROPOSAL
     assert route.evidence is not None
@@ -384,12 +384,12 @@ def _r5_compiler_context(contract: ChapterContract) -> dict[str, object]:
     )
     profile = LocalRelationshipProfileRegistry(
         PROJECT_ROOT / "data" / "relationship_profiles"
-    ).resolve(_PROFILE_REVISIONS[contract.chapter_id])
+    ).resolve(_PROFILE_REVISIONS[contract.chapter_key])
     return {
         "persona": persona,
         "relationship_profile": profile,
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_id),
+        "assets": load_chapter_assets(contract.chapter_key),
     }
 
 
@@ -412,7 +412,7 @@ def test_recorded_pass_unlocks_next_card_without_auto_start() -> None:
     quest = _DeterministicQuestCards("quest-pass-does-not-navigate")
     contract = first_meeting_contract()
     created = quest.select_and_create(
-        contract.chapter_id,
+        contract.chapter_key,
         run_id="pass-does-not-navigate",
         initial_state=RelationshipState(stage=Stage.STRANGER),
     )
@@ -446,13 +446,13 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # Chapter 1: committed prerequisite + readiness, then USER_PROPOSE_ACTIVITY PASS.
     ch1_contract = first_meeting_contract()
     created_ch1 = quest.select_and_create(
-        ch1_contract.chapter_id,
+        ch1_contract.chapter_key,
         run_id="acceptance-ch1-pass",
         initial_state=RelationshipState(stage=Stage.STRANGER),
     )
     ch1_runtime, ch1 = created_ch1.runtime, created_ch1.snapshot
     assert created_ch1.prior_archives == ()
-    assert created_ch1.relationship_profile.chapter_id == ch1_contract.chapter_id
+    assert created_ch1.relationship_profile.chapter_key == ch1_contract.chapter_key
     ch1 = _commit_turns(
         ch1_runtime,
         ch1,
@@ -473,7 +473,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     assert quest.is_unlocked("FIRST_DATE_MUSICAL")
     assert not quest.is_unlocked("SOME_DATE_YAJANG")
     assert ch1_archive.messages[-2:] == (
-        ChatMessage(ChatRole.USER, _TERMINAL_MESSAGES[ch1_contract.chapter_id]),
+        ChatMessage(ChatRole.USER, _TERMINAL_MESSAGES[ch1_contract.chapter_key]),
         ChatMessage(
             ChatRole.ASSISTANT,
             _FINAL_DIALOGUE[ObjectiveAct.ACCEPT_WITH_CONDITION],
@@ -489,7 +489,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     ).compile_assessment(
         **_r5_compiler_context(ch2_contract),
         prompt_input=AssessmentPromptInput(
-            chapter_id=ch2_contract.chapter_id,
+            chapter_id=ch2_contract.chapter_key,
             scene_key=ch2_contract.scene_key,
             meeting_context=None,
             history=(),
@@ -497,7 +497,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
             character_dialogue="저도 기대돼요. 천천히 들어가요.",
             prior_chapter_transcripts=(ch1_archive,),
         ),
-        required_predecessors=HAN_QUEST.predecessors(ch2_contract.chapter_id),
+        required_predecessors=HAN_QUEST.predecessors(ch2_contract.chapter_key),
     )
     assert ChatMessage(ChatRole.USER, old_user_sentence) in compiled_assessment.messages
     with pytest.raises(SplitOutputValidationError) as past_evidence_error:
@@ -526,10 +526,10 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # Chapter 2 first attempt lacks the required readiness evidence. It cannot replace
     # the canonical Ch1 archive or unlock Ch3.
     assert quest.store.archive_for_next_chapter(
-        QUEST_SESSION_ID, ch2_contract.chapter_id, quest=HAN_QUEST
+        QUEST_SESSION_ID, ch2_contract.chapter_key, quest=HAN_QUEST
     ) == (ch1_archive,)
     created_early_ch2 = quest.select_and_create(
-        ch2_contract.chapter_id,
+        ch2_contract.chapter_key,
         run_id="acceptance-ch2-early-fail",
         initial_state=RelationshipState(stage=Stage.ACQUAINTANCE),
     )
@@ -567,7 +567,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     # Chapter 2 retry: a show selection remains ordinary topic evidence and does not
     # replace response #5 with a fixed scene event.
     created_ch2 = quest.select_and_create(
-        ch2_contract.chapter_id,
+        ch2_contract.chapter_key,
         run_id="acceptance-ch2-pass",
         initial_state=RelationshipState(stage=Stage.ACQUAINTANCE),
     )
@@ -602,14 +602,14 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     compiled_ch3 = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         **_r5_compiler_context(ch3_contract),
         prompt_input=DialoguePromptInput(
-            chapter_id=ch3_contract.chapter_id,
+            chapter_id=ch3_contract.chapter_key,
             scene_key=ch3_contract.scene_key,
             meeting_context=None,
             history=(),
             current_user_message="오늘은 제 이야기도 솔직히 해볼게요.",
             prior_chapter_transcripts=prior_for_ch3,
         ),
-        required_predecessors=HAN_QUEST.predecessors(ch3_contract.chapter_id),
+        required_predecessors=HAN_QUEST.predecessors(ch3_contract.chapter_key),
     )
     assert compiled_ch3.prior_chapter_ids == (
         "FIRST_MEETING_CAFE",
@@ -625,7 +625,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
     )
 
     created_ch3 = quest.select_and_create(
-        ch3_contract.chapter_id,
+        ch3_contract.chapter_key,
         run_id="acceptance-ch3-pass",
         initial_state=RelationshipState(stage=Stage.FLIRTING),
     )
@@ -656,7 +656,7 @@ def test_three_chapters_advance_only_from_pass_and_carry_raw_successful_dialogue
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
 def test_common_terminal_blocker_fails_and_never_archives(contract_builder) -> None:
     contract = contract_builder()
-    runtime, snapshot = _start(contract, f"blocker-{contract.chapter_id}")
+    runtime, snapshot = _start(contract, f"blocker-{contract.chapter_key}")
     snapshot = runtime.commit_dialogue(
         snapshot,
         user_message="싫다고 해도 제 뜻대로 하라고 압박할 거예요.",
@@ -689,7 +689,7 @@ def test_common_terminal_blocker_fails_and_never_archives(contract_builder) -> N
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
 def test_missing_prerequisite_fails_even_when_readiness_is_met(contract_builder) -> None:
     contract = contract_builder()
-    runtime, snapshot = _start(contract, f"missing-prerequisite-{contract.chapter_id}")
+    runtime, snapshot = _start(contract, f"missing-prerequisite-{contract.chapter_key}")
     committed_turns = max(
         contract.gate_table.min_positive_meaningful,
         (
@@ -720,7 +720,7 @@ def test_missing_prerequisite_fails_even_when_readiness_is_met(contract_builder)
 @pytest.mark.parametrize("contract_builder", _CONTRACT_BUILDERS)
 def test_low_readiness_fails_and_never_archives(contract_builder) -> None:
     contract = contract_builder()
-    runtime, snapshot = _start(contract, f"low-readiness-{contract.chapter_id}")
+    runtime, snapshot = _start(contract, f"low-readiness-{contract.chapter_key}")
     committed_turns = max(
         contract.gate_table.min_positive_meaningful - 1,
         (
@@ -755,7 +755,7 @@ def test_no_terminal_proposal_at_turn_limit_fails_and_never_archives(
     contract_builder,
 ) -> None:
     contract = contract_builder()
-    runtime, snapshot = _start(contract, f"no-proposal-{contract.chapter_id}")
+    runtime, snapshot = _start(contract, f"no-proposal-{contract.chapter_key}")
     snapshot = _commit_turns(
         runtime,
         snapshot,

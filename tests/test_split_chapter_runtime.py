@@ -662,9 +662,9 @@ def test_start_requires_explicit_initial_state_after_first_chapter(
 ) -> None:
     with pytest.raises(ChapterRuntimeViolation, match="initial_state"):
         ChapterRuntime().start(
-            f"split-missing-state-{contract.chapter_id}",
+            f"split-missing-state-{contract.chapter_key}",
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
         )
 
 

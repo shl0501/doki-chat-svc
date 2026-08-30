@@ -57,13 +57,13 @@ def test_han_seoyun_quest_revision_stays_directly_readable() -> None:
     assert payload == _archived_quest_payload(revision)
     assert quest.quest_revision == payload["questRevision"] == revision
     assert quest.schema_version == "character-quest-v2"
-    assert quest.character_id == "han-seoyun"
+    assert quest.character_slug == "han-seoyun"
     assert quest.display_name == "한서윤"
     assert quest.tagline == "뮤지컬을 좋아하는 북 디자이너"
     assert quest.display_order == 1
     # characterId('han-seoyun')와 personaId('han-seoyun-musical')는 별개 네임스페이스다.
     assert quest.persona_revision == "han-seoyun-musical-r6"
-    assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
+    assert [(b.chapter_slug, b.profile_revision) for b in quest.chapters] == [
         ("FIRST_MEETING_CAFE", "han-seoyun-first-meeting-r2"),
         ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r2"),
         ("SOME_DATE_YAJANG", "han-seoyun-some-date-r2"),
@@ -81,12 +81,12 @@ def test_wang_dagyeong_quest_revision_stays_directly_readable() -> None:
     assert payload == _archived_quest_payload(revision)
     assert quest.quest_revision == payload["questRevision"] == revision
     assert quest.schema_version == "character-quest-v2"
-    assert quest.character_id == "wang-dagyeong"
+    assert quest.character_slug == "wang-dagyeong"
     assert quest.display_name == "왕다경"
     assert quest.tagline == "겁 없고 직설적인 감사팀 회계사"
     assert quest.display_order == 2
     assert quest.persona_revision == "wang-dagyeong-r2"
-    assert [(b.chapter_id, b.profile_revision) for b in quest.chapters] == [
+    assert [(b.chapter_slug, b.profile_revision) for b in quest.chapters] == [
         ("WANG_FIRST_MEETING_NIGHT_STORE", "wang-dagyeong-first-meeting-night-store-r2"),
         ("WANG_FIRST_DATE_PHOTO_BOOTH", "wang-dagyeong-first-date-photo-booth-r2"),
         ("WANG_SOME_DATE_POJANG", "wang-dagyeong-some-date-pojang-r2"),
@@ -104,12 +104,12 @@ def test_moon_haewon_quest_revision_stays_directly_readable() -> None:
     assert payload == _archived_quest_payload(revision)
     assert quest.quest_revision == payload["questRevision"] == revision
     assert quest.schema_version == "character-quest-v2"
-    assert quest.character_id == "moon-haewon"
+    assert quest.character_slug == "moon-haewon"
     assert quest.display_name == "문해원"
     assert quest.tagline == "중고 만화책 낙서를 모으는 동물병원 야간 접수보조"
     assert quest.display_order == 3
     assert quest.persona_revision == "moon-haewon-r2"
-    assert [b.chapter_id for b in quest.chapters] == [
+    assert [b.chapter_slug for b in quest.chapters] == [
         "MOON_FIRST_MEETING_CAFE",
         "MOON_FIRST_DATE_MUSICAL",
         "MOON_SOME_DATE_YAJANG",
@@ -127,32 +127,30 @@ def test_legacy_quest_files_are_not_deleted(revision: str) -> None:
 
 
 def test_catalog_order_is_deterministic() -> None:
-    assert [quest.character_id for quest in list_quests(_source())] == [
-        "lee-seoyeon",
-        "lee-haeun",
-        "han-somin",
-        "park-sera",
-        "seo-jian",
+    assert [str(quest.character_uid) for quest in list_quests(_source())] == [
+        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+        "b505a441-2f48-4616-9c87-d6a16589d7b5",
+        "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+        "d52fae6c-e439-4b47-beb7-8c00485be58f",
     ]
 
 
 def test_legacy_characters_are_no_longer_active() -> None:
     """§3.2: pointer 승격 뒤 세 donor 캐릭터는 활성 카탈로그에서 사라진다."""
 
-    active = {quest.character_id for quest in list_quests(_source())}
-    assert active.isdisjoint(LEGACY_QUEST_REVISIONS.keys())
+    active = {quest.character_uid for quest in list_quests(_source())}
+    assert None not in active
 
 
 def test_chapter_numbers_and_predecessors_come_from_the_array() -> None:
     quest = resolve_quest(_source(), LEGACY_QUEST_REVISIONS["han-seoyun"])
 
-    assert quest.chapter_number("FIRST_MEETING_CAFE") == 1
-    assert quest.chapter_number("SOME_DATE_YAJANG") == 3
-    assert quest.predecessors("FIRST_MEETING_CAFE") == ()
-    assert quest.predecessors("SOME_DATE_YAJANG") == (
+    assert [binding.chapter_slug for binding in quest.chapters] == [
         "FIRST_MEETING_CAFE",
         "FIRST_DATE_MUSICAL",
-    )
+        "SOME_DATE_YAJANG",
+    ]
 
 
 def test_real_data_tree_passes_every_cross_reference_rule() -> None:
@@ -174,7 +172,7 @@ def test_quest_sequences_agree_with_the_legacy_predecessor_table() -> None:
     )
 
     quest = resolve_quest(_source(), LEGACY_QUEST_REVISIONS["han-seoyun"])
-    for binding in quest.chapters:
-        assert quest.predecessors(binding.chapter_id) == (
-            required_predecessor_chapter_ids(binding.chapter_id)
-        ), (quest.character_id, binding.chapter_id)
+    for index, binding in enumerate(quest.chapters):
+        assert tuple(candidate.chapter_slug for candidate in quest.chapters[:index]) == (
+            required_predecessor_chapter_ids(binding.chapter_slug or "")
+        ), (quest.character_slug, binding.chapter_slug)

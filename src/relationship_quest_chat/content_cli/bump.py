@@ -350,6 +350,7 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
         for kind, old_key, new_key, revision in plan.pointer_rekeys
     }
     retirements = set(plan.pointer_retirements)
+    additions: list[dict[str, Any]] = []
     for entry in manifest["pointers"]:
         if (entry["kind"], entry["key"]) in retirements:
             entry["state"] = "RETIRED"
@@ -357,11 +358,30 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
             continue
         rekey = rekeys.get((entry["kind"], entry["key"]))
         if rekey is not None:
-            entry["key"], entry["revision"] = rekey
+            new_key, revision = rekey
+            entry["state"] = "RETIRED"
+            entry["revision"] = None
+            additions.append(
+                {
+                    "kind": entry["kind"],
+                    "key": new_key,
+                    "state": "ACTIVE",
+                    "revision": revision,
+                }
+            )
             continue
         new_revision = updates.get((entry["kind"], entry["key"]))
         if new_revision is not None:
             entry["revision"] = new_revision
+    existing_identities = {(entry["kind"], entry["key"]) for entry in manifest["pointers"]}
+    duplicate_additions = [
+        (entry["kind"], entry["key"])
+        for entry in additions
+        if (entry["kind"], entry["key"]) in existing_identities
+    ]
+    if duplicate_additions:
+        raise ContentBumpError(f"pointer keys already exist: {duplicate_additions}")
+    manifest["pointers"].extend(additions)
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

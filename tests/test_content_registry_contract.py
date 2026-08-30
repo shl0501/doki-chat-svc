@@ -168,8 +168,8 @@ def test_pointer_reads_match(sources) -> None:
 def test_quest_and_chapter_asset_helpers_match(sources) -> None:
     file_source, pg_source = sources
 
-    assert resolvers.quest_for_character(file_source, FIXTURE_CHARACTER_ID) == (
-        resolvers.quest_for_character(pg_source, FIXTURE_CHARACTER_ID)
+    assert resolvers.resolve_quest(file_source, FIXTURE_QUEST_REVISION) == (
+        resolvers.resolve_quest(pg_source, FIXTURE_QUEST_REVISION)
     )
     assert resolvers.chapter_assets_for_chapter(file_source, "SOME_DATE_YAJANG") == (
         resolvers.chapter_assets_for_chapter(pg_source, "SOME_DATE_YAJANG")
@@ -191,10 +191,10 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> N
     module = chapter_module("FIRST_MEETING_CAFE")
 
     assets_file, asset_revision = resolvers.chapter_assets_for_chapter(
-        file_source, module.chapter_id
+        file_source, module.chapter_key
     )
     assets_pg, asset_revision_pg = resolvers.chapter_assets_for_chapter(
-        pg_source, module.chapter_id
+        pg_source, module.chapter_key
     )
     assert asset_revision == asset_revision_pg
 
@@ -210,7 +210,7 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> N
                 contract=contract,
                 assets=assets,
                 prompt_input=_dialogue_prompt_input(
-                    chapter_id=contract.chapter_id,
+                    chapter_id=contract.chapter_key,
                     scene_key=contract.scene_key,
                     user_display_name="차성우",
                 ),

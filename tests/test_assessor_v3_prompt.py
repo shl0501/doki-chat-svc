@@ -108,7 +108,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     contract = first_date_contract(assets=assets)
     prompt_input = AssessmentPromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_id=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=(),

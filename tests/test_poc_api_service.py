@@ -74,8 +74,8 @@ def test_chapter_ids_match_the_live_contracts() -> None:
         some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
     ):
         assert (
-            chapter_contract("han-seoyun", contract.chapter_id).chapter_id
-            == contract.chapter_id
+            chapter_contract("han-seoyun", contract.chapter_key).chapter_id
+            == contract.chapter_key
         )
 
 

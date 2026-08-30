@@ -103,7 +103,7 @@ def _from_rows(
     )
     return snapshot_from_rows(
         run_id=snapshot.run_id,
-        chapter_key=snapshot.contract.chapter_id,
+        chapter_key=snapshot.contract.chapter_key,
         rows=rows if rows is not None else snapshot_to_rows(snapshot),
         **kwargs,
     )
@@ -1023,7 +1023,7 @@ def test_snapshot_from_rows_requires_assets() -> None:
     with pytest.raises(ChapterSerdeError, match="requires assets"):
         snapshot_from_rows(
             run_id=snapshot.run_id,
-            chapter_key=snapshot.contract.chapter_id,
+            chapter_key=snapshot.contract.chapter_key,
             rows=rows,
             contract=snapshot.contract,
             initial_state=RelationshipState(stage=snapshot.contract.entry_stage),

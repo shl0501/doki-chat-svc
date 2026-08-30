@@ -313,9 +313,15 @@ def _validate_active_pointer_keys(tree: LoadedTree) -> None:
         if kind not in {"quest", "chapter_asset"}:
             continue
         try:
-            UUID(key)
+            parsed = UUID(key)
         except ValueError as exc:
-            raise ContentLoadError(f"active {kind} pointer key must be a UUID: {key}") from exc
+            raise ContentLoadError(
+                f"active {kind} pointer key must be a canonical UUID: {key}"
+            ) from exc
+        if key != str(parsed):
+            raise ContentLoadError(
+                f"active {kind} pointer key must be a canonical UUID: {key}"
+            )
 
 
 def _chapter_assets(tree: LoadedTree) -> dict[str, ChapterPromptAssets]:

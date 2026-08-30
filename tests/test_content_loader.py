@@ -397,7 +397,18 @@ def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("kind", ("quest", "chapter_asset"))
-def test_rejects_a_non_uuid_active_pointer_key(tmp_path: Path, kind: str) -> None:
+@pytest.mark.parametrize(
+    "invalid_key",
+    (
+        "C6FCA6BA-406F-4EC2-A3DD-9677F7215DFE",
+        "c6fca6ba406f4ec2a3dd9677f7215dfe",
+        "{c6fca6ba-406f-4ec2-a3dd-9677f7215dfe}",
+        "not-a-uuid",
+    ),
+)
+def test_rejects_a_noncanonical_active_uuid_pointer_key(
+    tmp_path: Path, kind: str, invalid_key: str
+) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
@@ -406,7 +417,7 @@ def test_rejects_a_non_uuid_active_pointer_key(tmp_path: Path, kind: str) -> Non
         manifest["pointers"].append(
             {
                 "kind": "chapter_asset",
-                "key": "not-a-uuid",
+                "key": invalid_key,
                 "state": "ACTIVE",
                 "revision": "first-meeting-cafe-context-v2",
             }
@@ -417,10 +428,12 @@ def test_rejects_a_non_uuid_active_pointer_key(tmp_path: Path, kind: str) -> Non
             for item in manifest["pointers"]
             if item["kind"] == kind and item["state"] == "ACTIVE"
         )
-        target["key"] = "not-a-uuid"
+        target["key"] = invalid_key
     write_json(manifest_path, manifest)
 
-    with pytest.raises(ContentLoadError, match=f"active {kind} pointer key must be a UUID"):
+    with pytest.raises(
+        ContentLoadError, match=f"active {kind} pointer key must be a canonical UUID"
+    ):
         validate_tree(load_data_tree(data_dir))
 
 
@@ -439,6 +452,44 @@ def test_rejects_an_active_pre_v4_quest(tmp_path: Path) -> None:
 
     with pytest.raises(ContentLoadError, match="active quest must use character-quest-v4"):
         validate_tree(load_data_tree(data_dir))
+
+
+@pytest.mark.parametrize("slug_variant", ("omitted", "null", "duplicate", "changed"))
+def test_validate_tree_accepts_slug_variants_across_all_active_quests(
+    tmp_path: Path, slug_variant: str
+) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    manifest = json.loads(
+        (data_dir / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    revisions = [
+        item["revision"]
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["state"] == "ACTIVE"
+    ]
+    for index, revision in enumerate(revisions):
+        path = data_dir / "quests" / f"{revision}.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if slug_variant == "omitted":
+            payload.pop("characterSlug", None)
+            for binding in payload["chapters"]:
+                binding.pop("chapterSlug", None)
+        elif slug_variant == "null":
+            payload["characterSlug"] = None
+            for binding in payload["chapters"]:
+                binding["chapterSlug"] = None
+        elif slug_variant == "duplicate":
+            payload["characterSlug"] = "duplicate-character-slug"
+            for binding in payload["chapters"]:
+                binding["chapterSlug"] = "duplicate-chapter-slug"
+        else:
+            payload["characterSlug"] = f"changed-character-{index}"
+            for chapter_index, binding in enumerate(payload["chapters"]):
+                binding["chapterSlug"] = f"changed-chapter-{index}-{chapter_index}"
+        write_json(path, payload)
+
+    validate_tree(load_data_tree(data_dir))
 
 
 def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) -> None:

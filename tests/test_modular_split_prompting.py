@@ -126,14 +126,14 @@ def _compile_ch2_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),) if prior is None else prior,
             history=history,
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         required_predecessors=("FIRST_MEETING_CAFE",),
     )
 
@@ -180,17 +180,17 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
         (chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"), "han-seoyun-first-date-r1"),
         (chapter_contract("han-seoyun", "SOME_DATE_YAJANG"), "han-seoyun-some-date-r1"),
     ):
-        compiled = split_compiler("han-seoyun", contract.chapter_id).compile_dialogue(
+        compiled = split_compiler("han-seoyun", contract.chapter_key).compile_dialogue(
             persona=_r5(),
             relationship_profile=_profile(profile_revision),
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=(),
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
 
@@ -215,13 +215,13 @@ def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-date-r1"),
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=(_ch1_archive(),),
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
 
@@ -302,12 +302,12 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=_dialogue_input(
-            chapter_id=ch1_contract.chapter_id,
+            chapter_id=ch1_contract.chapter_key,
             scene_key=ch1_contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
         contract=ch1_contract,
-        assets=load_chapter_assets(ch1_contract.chapter_id),
+        assets=load_chapter_assets(ch1_contract.chapter_key),
         required_predecessors=(),
     )
     assert "PAST_CHAPTER_" not in "\n".join(message.content for message in ch1.messages)
@@ -376,13 +376,13 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
         "persona": _r5(),
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_id),
+        "assets": load_chapter_assets(contract.chapter_key),
         "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
     }
     compiled = compiler.compile_dialogue(
         **kwargs,
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(), _ch2_archive()),
@@ -426,7 +426,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
             compiler.compile_dialogue(
                 **kwargs,
                 prompt_input=_dialogue_input(
-                    chapter_id=contract.chapter_id,
+                    chapter_id=contract.chapter_key,
                     scene_key=contract.scene_key,
                     meeting_context=None,
                     prior=invalid,
@@ -446,13 +446,13 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
         "persona": _r5(),
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_id),
+        "assets": load_chapter_assets(contract.chapter_key),
         "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
     }
     assessment = compiler.compile_assessment(
         **common,
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -464,7 +464,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
     final = compiler.compile_final_dialogue(
         **common,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=history,
@@ -542,7 +542,7 @@ def test_r5_rejects_wrong_predecessor_stage() -> None:
 
 def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
     contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
-    assets = load_chapter_assets(contract.chapter_id)
+    assets = load_chapter_assets(contract.chapter_key)
     compiled = _compile_ch2_dialogue()
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -565,13 +565,13 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
         "persona": _r5(),
         "relationship_profile": profile,
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_id),
+        "assets": load_chapter_assets(contract.chapter_key),
         "required_predecessors": ("FIRST_MEETING_CAFE",),
     }
     dialogue = compiler.compile_dialogue(
         **common,
         prompt_input=_dialogue_input(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=archive,
@@ -580,7 +580,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     assessment = compiler.compile_assessment(
         **common,
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -592,7 +592,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     final = compiler.compile_final_dialogue(
         **common,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -629,14 +629,14 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         "persona": _r5(),
         "relationship_profile": profile,
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_id),
+        "assets": load_chapter_assets(contract.chapter_key),
         "required_predecessors": ("FIRST_MEETING_CAFE",),
     }
     prompts = (
         compiler.compile_dialogue(
             **common,
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 prior=archive,
@@ -645,7 +645,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         compiler.compile_assessment(
             **common,
             prompt_input=AssessmentPromptInput(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),
@@ -657,7 +657,7 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         compiler.compile_final_dialogue(
             **common,
             prompt_input=FinalDialoguePromptInput(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=(),

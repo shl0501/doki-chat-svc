@@ -120,7 +120,7 @@ def test_compile_dialogue_rejects_a_flat_persona() -> None:
         split_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
             persona=flat_persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=content.contract.chapter_id,
+                chapter_id=content.contract.chapter_key,
                 scene_key=content.contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 history=(),
@@ -150,7 +150,7 @@ def test_compile_dialogue_rejects_a_missing_relationship_profile() -> None:
         split_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
             persona=resolve_persona_v5(source, quest.persona_revision),
             prompt_input=DialoguePromptInput(
-                chapter_id=content.contract.chapter_id,
+                chapter_id=content.contract.chapter_key,
                 scene_key=content.contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 history=(),

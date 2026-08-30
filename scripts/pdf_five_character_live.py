@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from dotenv import dotenv_values
 
@@ -25,7 +26,8 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
+    resolve_chapter_definition,
     resolve_quest_chapter,
 )
 
@@ -61,6 +63,21 @@ CANONICAL_CHARACTERS = (
     "park-sera",
     "seo-jian",
 )
+_CHARACTER_UID_BY_KEY = {
+    "lee-seoyeon": UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+    "lee-haeun": UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+    "han-somin": UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+    "park-sera": UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+    "seo-jian": UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+}
+
+
+def _chapter_uid_for_key(source, quest, chapter_key: str) -> UUID:
+    for binding in quest.chapters:
+        definition = resolve_chapter_definition(source, binding.chapter_revision or "")
+        if definition.chapter_key == chapter_key and binding.chapter_uid is not None:
+            return binding.chapter_uid
+    raise KeyError(f"chapter key is not in quest: {chapter_key}")
 
 
 def _chapter(chapter_id: str, *messages: str) -> ChapterScript:
@@ -451,7 +468,7 @@ def run_live_suite(
     store = _store(source, langfuse_tracing=langfuse_tracing)
     scenario_digest = _scenario_digest(character_ids)
     quests = {
-        character_id: quest_for_character(source, character_id)
+        character_id: quest_for_character_uid(source, _CHARACTER_UID_BY_KEY[character_id])
         for character_id in character_ids
     }
     state: dict[str, dict[str, Any]] = {
@@ -490,7 +507,9 @@ def run_live_suite(
             ) as trace_span:
                 try:
                     resolved = resolve_quest_chapter(
-                        source, quests[character_id], chapter.chapter_id
+                        source,
+                        quests[character_id],
+                        _chapter_uid_for_key(source, quests[character_id], chapter.chapter_id),
                     )
                     run = store.create(
                         character_id=character_id,

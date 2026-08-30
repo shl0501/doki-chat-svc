@@ -167,7 +167,7 @@ def _wang_night_store_pass_snapshot():
     snapshot = runtime.start(
         "wang-night-store-pass",
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         initial_state=RelationshipState(stage=contract.entry_stage),
     )
     signals = (

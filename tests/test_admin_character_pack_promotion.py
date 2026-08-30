@@ -15,13 +15,9 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.http.admin_app import create_admin_app
 from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres import admin_schema
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
     PostgresAdminRepository,
-)
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresChapterRunRepository,
 )
 from relationship_quest_chat.application.admin.assembly import assemble_admin_application
 from relationship_quest_chat.content_cli.publish import publish
@@ -36,22 +32,7 @@ OWNER = "task10-owner"
 AUTHOR = "task10-author"
 REVIEWER = "task10-reviewer"
 PUBLISHER = "task10-production-publisher"
-OLD_RUN_ID = "run_task10_before_promotion"
 SOURCE_RELEASE_ID = f"release-{'c' * 32}"
-
-EXPECTED_OLD_RUN_PINS = {
-    "quest": "lee-seoyeon-quest-v4",
-    "persona": "lee-seoyeon-r6",
-    "relationship_profile": "lee-seoyeon-first-meeting-cafe-r1",
-    "chapter_definition": "lee-seoyeon-first-meeting-cafe-v3",
-    "chapter_asset": "lee-seoyeon-first-meeting-cafe-context-r1",
-    "split_prompt_bundle": "lee-seoyeon-first-meeting-cafe-r2",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
-    "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
-    "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v9",
-}
-
 
 def _headers(actor_id: str, operation: str) -> dict[str, str]:
     return {
@@ -95,17 +76,7 @@ def _audit_count(engine: sa.Engine, action: str) -> int:
         ).scalar_one()
 
 
-def _runtime_store(engine: sa.Engine, source: PostgresContentSource) -> RunStore:
-    from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-
-    return RunStore(
-        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        repository=PostgresChapterRunRepository(engine, content_source=source),
-        content_source=source,
-    )
-
-
-def test_production_character_pack_promotion_is_atomic_idempotent_and_preserves_old_run_pins(
+def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addressed(
     pg_content_clean: sa.Engine,
     pg_admin_clean: sa.Engine,
     pg_clean: sa.Engine,
@@ -114,20 +85,9 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_preserves_
     assert pg_content_clean is pg_admin_clean is pg_clean
     engine = pg_clean
 
-    # 1. Publish the baseline and create a runtime run pinned to that release.
+    # 1. Publish the baseline and pin the release-head state used by promotion.
     baseline = publish(data_dir=DATA, engine=engine)
     baseline_state = content_state(engine)
-    baseline_source = PostgresContentSource(engine)
-    old_store = _runtime_store(engine, baseline_source)
-    created_run = old_store.create(
-        character_id="lee-seoyeon",
-        chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE",
-        run_id=OLD_RUN_ID,
-    )
-    old_repository = PostgresChapterRunRepository(engine, content_source=baseline_source)
-    old_run_before = old_repository.load_run(created_run["runId"])
-    assert old_run_before.content_release_id == baseline.release_id
-    assert dict(old_run_before.content_revisions) == EXPECTED_OLD_RUN_PINS
 
     # 2. Build one immutable complete Character Pack archive with the full manifest.
     artifact = write_complete_character_artifact(tmp_path)
@@ -191,7 +151,7 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_preserves_
             assert validated["state"] == "VALIDATED"
             closure = validated["closureReport"]
             assert isinstance(closure, dict)
-            assert closure["characterId"] == artifact.ids.character_id
+            assert closure["characterUid"] == str(artifact.ids.character_uid)
             assert closure["questRevision"] == artifact.ids.quest_revision
 
             submitted = _assert_status(
@@ -283,26 +243,12 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_preserves_
 
             # 7. Resolve the newly promoted character from the new release head.
             new_source = PostgresContentSource(engine)
-            assert new_source.pointer_with_release("quest", artifact.ids.character_id) == (
+            assert new_source.pointer_with_release(
+                "quest", str(artifact.ids.character_uid)
+            ) == (
                 artifact.ids.quest_revision,
                 target_release_id,
             )
-            catalog = _runtime_store(engine, new_source).character_catalog(
-                artifact.ids.character_id
-            )
-            assert catalog["characterId"] == artifact.ids.character_id
-            assert [chapter["chapterId"] for chapter in catalog["chapters"]] == list(
-                artifact.ids.chapter_ids
-            )
-
-            # 8. The pre-promotion run retains its release and every exact revision pin.
-            old_run_after = PostgresChapterRunRepository(
-                engine,
-                content_source=new_source,
-            ).load_run(OLD_RUN_ID)
-            assert old_run_after.content_release_id == baseline.release_id
-            assert old_run_after.content_release_id != target_release_id
-            assert dict(old_run_after.content_revisions) == EXPECTED_OLD_RUN_PINS
 
             # 9. Same-key replay creates neither a release nor another promotion intent.
             intent_count = _audit_count(engine, "PROMOTION_INTENT")

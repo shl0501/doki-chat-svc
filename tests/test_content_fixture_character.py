@@ -125,7 +125,7 @@ def _author_fixture_tree(root: Path) -> Path:
 def test_fixture_character_is_not_in_the_repository_tree() -> None:
     """전제 확인 — 이 캐릭터를 아는 코드도 파일도 저장소에 없다."""
 
-    authored = {quest.character_id for quest in list_quests(FileContentSource(REPO / "data"))}
+    authored = {quest.character_uid for quest in list_quests(FileContentSource(REPO / "data"))}
 
     assert FIXTURE_CHARACTER_ID not in authored
     assert not (REPO / "data" / "quests" / f"{FIXTURE_QUEST_REVISION}.json").exists()

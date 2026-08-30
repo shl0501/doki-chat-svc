@@ -82,7 +82,7 @@ def _compile_ch2_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -91,7 +91,7 @@ def _compile_ch2_dialogue(
             user_display_name=user_display_name,
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 
@@ -104,7 +104,7 @@ def _compile_ch2_final(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -116,7 +116,7 @@ def _compile_ch2_final(
             user_display_name=user_display_name,
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 
@@ -127,7 +127,7 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -136,7 +136,7 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
             prior_chapter_transcripts=(),
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 
@@ -328,7 +328,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
     }[contract_factory]
     assets = load_chapter_assets(chapter_id)
     contract = contract_factory(assets=assets)
-    compiler = split_compiler("han-seoyun", contract.chapter_id, writer_register="v2")
+    compiler = split_compiler("han-seoyun", contract.chapter_key, writer_register="v2")
     common = {
         "persona": _r5(),
         "relationship_profile": _profile(profile_revision),
@@ -339,7 +339,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 
     dialogue = compiler.compile_dialogue(
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),
@@ -350,7 +350,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
     )
     final = compiler.compile_final_dialogue(
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),

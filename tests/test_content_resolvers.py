@@ -242,6 +242,52 @@ def test_list_quests_uses_character_uid_as_the_only_tie_breaker() -> None:
     ]
 
 
+def test_list_quests_orders_equal_and_none_orders_only_by_uid() -> None:
+    rows = (
+        ("40000000-0000-4000-8000-000000000004", None, "same-slug"),
+        ("40000000-0000-4000-8000-000000000002", 7, None),
+        ("40000000-0000-4000-8000-000000000003", None, "changed-z"),
+        ("40000000-0000-4000-8000-000000000001", 7, "same-slug"),
+    )
+    payloads = {}
+    pointers = []
+    for index, (uid, order, slug) in enumerate(rows):
+        revision = f"sorting-fixture-quest-v{index + 1}"
+        payload = {
+            "schemaVersion": "character-quest-v4",
+            "questRevision": revision,
+            "characterUid": uid,
+            "display": {"name": revision, "tagline": "sort", "order": order},
+            "personaRevision": "fixture-persona-r1",
+            "chapters": [
+                {
+                    "chapterUid": f"50000000-0000-4000-8000-{index + 1:012d}",
+                    "chapterRevision": "fixture-definition-r1",
+                    "profileRevision": "fixture-profile-r1",
+                }
+            ],
+        }
+        if slug is not None:
+            payload["characterSlug"] = slug
+        payloads[revision] = payload
+        pointers.append((uid, revision))
+
+    class SortingSource:
+        def raw(self, kind: str, revision: str):
+            return deepcopy(payloads[revision]), "digest"
+
+        def list_pointers(self, kind: str):
+            assert kind == "quest"
+            return tuple(pointers)
+
+    assert [str(quest.character_uid) for quest in resolvers.list_quests(SortingSource())] == [
+        "40000000-0000-4000-8000-000000000001",
+        "40000000-0000-4000-8000-000000000002",
+        "40000000-0000-4000-8000-000000000003",
+        "40000000-0000-4000-8000-000000000004",
+    ]
+
+
 def test_slug_changes_do_not_change_order_or_resolved_revisions() -> None:
     baseline_source = FileContentSource(REAL_DATA)
 

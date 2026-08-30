@@ -3,9 +3,10 @@
 Prefer this over first_meeting_contract() / first_date_contract() when a test
 needs the published chapter definition (turn_limit, gates) rather than the
 legacy in-code builder. Production paths resolve the same way through
-quest_for_character + resolve_quest_chapter.
+UID pointer lookup + resolve_quest_chapter.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -15,7 +16,8 @@ from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
-    quest_for_character,
+    quest_for_character_uid,
+    resolve_chapter_definition,
     resolve_quest,
     resolve_quest_chapter,
 )
@@ -32,6 +34,22 @@ ARCHIVED_QUEST_REVISIONS = {
     "han-seoyun": "han-seoyun-quest-v10",
     "wang-dagyeong": "wang-dagyeong-quest-v11",
     "moon-haewon": "moon-haewon-quest-v3",
+}
+ARCHIVED_CHARACTER_UIDS = {
+    "han-seoyun": UUID("10000000-0000-4000-8000-000000000001"),
+    "wang-dagyeong": UUID("10000000-0000-4000-8000-000000000002"),
+    "moon-haewon": UUID("10000000-0000-4000-8000-000000000003"),
+}
+ARCHIVED_CHAPTER_UIDS = {
+    "FIRST_MEETING_CAFE": UUID("20000000-0000-4000-8000-000000000001"),
+    "FIRST_DATE_MUSICAL": UUID("20000000-0000-4000-8000-000000000002"),
+    "SOME_DATE_YAJANG": UUID("20000000-0000-4000-8000-000000000003"),
+    "WANG_FIRST_MEETING_NIGHT_STORE": UUID("20000000-0000-4000-8000-000000000004"),
+    "WANG_FIRST_DATE_PHOTO_BOOTH": UUID("20000000-0000-4000-8000-000000000005"),
+    "WANG_SOME_DATE_POJANG": UUID("20000000-0000-4000-8000-000000000006"),
+    "MOON_FIRST_MEETING_CAFE": UUID("20000000-0000-4000-8000-000000000007"),
+    "MOON_FIRST_DATE_MUSICAL": UUID("20000000-0000-4000-8000-000000000008"),
+    "MOON_SOME_DATE_YAJANG": UUID("20000000-0000-4000-8000-000000000009"),
 }
 
 # PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. UID가 테스트 정체성이고 기존 문자열은
@@ -69,6 +87,7 @@ ACTIVE_CHARACTER_UIDS = (
     UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
     UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
 )
+ACTIVE_UID_BY_CHARACTER_KEY = dict(zip(ACTIVE_CHARACTER_IDS, ACTIVE_CHARACTER_UIDS, strict=True))
 
 
 def quest_spec(character_id: str) -> QuestSpec:
@@ -86,12 +105,35 @@ def quest_spec_from(source, character_id: str) -> QuestSpec:
 
     archived = ARCHIVED_QUEST_REVISIONS.get(character_id)
     if archived is not None:
-        return resolve_quest(source, archived)
-    return quest_for_character(source, character_id)
+        quest = resolve_quest(source, archived)
+        return replace(
+            quest,
+            schema_version="character-quest-v4",
+            character_uid=ARCHIVED_CHARACTER_UIDS[character_id],
+            chapters=tuple(
+                replace(
+                    binding,
+                    chapter_uid=ARCHIVED_CHAPTER_UIDS[binding.chapter_slug or ""],
+                )
+                for binding in quest.chapters
+            ),
+        )
+    return quest_for_character_uid(source, ACTIVE_UID_BY_CHARACTER_KEY[character_id])
 
 
 def chapter_content(character_id: str, chapter_id: str) -> ResolvedChapterContent:
-    return resolve_quest_chapter(_SOURCE, quest_spec(character_id), chapter_id)
+    quest = quest_spec(character_id)
+    for binding in quest.chapters:
+        if binding.chapter_revision is None:
+            continue
+        definition = resolve_chapter_definition(_SOURCE, binding.chapter_revision)
+        if definition.chapter_key == chapter_id:
+            if binding.chapter_uid is None:
+                raise LookupError(
+                    f"archived quest chapter has no UID: {quest.quest_revision}/{chapter_id}"
+                )
+            return resolve_quest_chapter(_SOURCE, quest, binding.chapter_uid)
+    raise LookupError(f"chapter key is not in quest: {quest.quest_revision}/{chapter_id}")
 
 
 class ArchivedDonorContentSource:
@@ -175,10 +217,8 @@ def pipeline_kwargs(
 
 def model_pipeline(**kwargs) -> ChapterModelPipeline:
     contract = kwargs.get("contract")
-    chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
-    character_id = (
-        "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
-    )
+    chapter_id = contract.chapter_key if contract is not None else "FIRST_MEETING_CAFE"
+    character_id = "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
     return ChapterModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))
 
 

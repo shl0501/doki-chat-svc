@@ -125,14 +125,14 @@ def _factory() -> PipelineFactory:
     )
 
 
-def _make(factory, quest, chapter_id, **kwargs):
+def _make(factory, quest, chapter_uid, **kwargs):
     source = FileContentSource(REPO / "data")
-    content = resolve_quest_chapter(source, quest, chapter_id)
+    content = resolve_quest_chapter(source, quest, chapter_uid)
     kwargs.setdefault("assets", content.assets)
     return factory.make(
         persona_revision=quest.persona_revision,
         profile_revision=content.binding.profile_revision,
-        chapter_id=chapter_id,
+        chapter_id=content.definition.chapter_key,
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=content.prompt_bundle,
@@ -145,9 +145,10 @@ def test_factory_builds_pipeline_for_each_chapter():
     factory = _factory()
     quest = quest_spec("han-seoyun")
     for binding in quest.chapters:
-        pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
+        assert binding.chapter_uid is not None
+        pipeline = _make(factory, quest, binding.chapter_uid, prior_archives=())
         assert isinstance(pipeline, ChapterModelPipeline)
-        assert pipeline.contract.chapter_id == binding.chapter_id
+        assert pipeline.contract.chapter_key == binding.chapter_slug
 
 
 @pytest.mark.parametrize(
@@ -173,11 +174,12 @@ def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
 
     assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r2"
     for binding in quest.chapters:
-        content = resolve_quest_chapter(source, quest, binding.chapter_id)
+        assert binding.chapter_uid is not None
+        content = resolve_quest_chapter(source, quest, binding.chapter_uid)
         pipeline = factory.make(
             persona_revision=quest.persona_revision,
             profile_revision=binding.profile_revision,
-            chapter_id=binding.chapter_id,
+            chapter_id=content.definition.chapter_key,
             assets=content.assets,
             prior_archives=(),
             contract=content.contract,
@@ -221,7 +223,7 @@ def test_wang_prompt_contains_only_the_selected_character_wire():
         persona=context.persona,
         relationship_profile=context.relationship_profile,
         prompt_input=DialoguePromptInput(
-            chapter_id=pipeline.contract.chapter_id,
+            chapter_id=pipeline.contract.chapter_key,
             scene_key=pipeline.contract.scene_key,
             meeting_context=None,
             history=(),
@@ -363,7 +365,7 @@ def test_pipeline_factory_wires_user_final_client_and_model_config() -> None:
     pipeline = factory.make(
         persona_revision=quest.persona_revision,
         profile_revision=content.binding.profile_revision,
-        chapter_id=content.contract.chapter_id,
+        chapter_id=content.contract.chapter_key,
         assets=content.assets,
         prior_archives=(),
         contract=content.contract,

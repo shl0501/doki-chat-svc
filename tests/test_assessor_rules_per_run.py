@@ -20,14 +20,20 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID, start_kwargs
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_ID,
+    ACTIVE_CHARACTER_UID,
+    start_kwargs,
+)
 from tests.test_chat_worker import FakeClock, TurnKeyedPipeline
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -48,9 +54,9 @@ class _StubRoleClients:
 
 def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     source = FileContentSource(DATA)
-    quest = quest_for_character(source, ACTIVE_CHARACTER_ID)
-    binding = quest.binding_for(ACTIVE_CH1)
-    content = resolve_quest_chapter(source, quest, ACTIVE_CH1)
+    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
+    binding = quest.binding_for(ACTIVE_CH1_UID)
+    content = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
     bundle = replace(
         content.prompt_bundle,
         assessment=replace(
@@ -69,7 +75,7 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
         chapter_definition=content.definition,
         prompt_bundle=bundle,
         prompt_frame=content.prompt_frame,
-        required_predecessors=quest.predecessors(ACTIVE_CH1),
+        required_predecessors=quest.predecessors(ACTIVE_CH1_UID),
     )
 
 

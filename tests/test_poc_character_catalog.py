@@ -10,11 +10,12 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
@@ -155,9 +156,12 @@ def test_catalog_chapter_meta_is_the_backend_canon() -> None:
     # 세 챕터 전부에 대해 다시 확인한다. 새 팩의 chapterId는 코드 registry에 없으므로
     # (registry는 legacy 3챕터만 소유) 정본은 quest → definition 경로 하나뿐이다.
     source = FileContentSource(REPO / "data")
-    quest = quest_for_character(source, "lee-seoyeon")
-    for chapter, chapter_id in zip(chapters, LEE_SEOYEON_CHAPTER_IDS, strict=True):
-        definition = resolve_quest_chapter(source, quest, chapter_id).definition
+    quest = quest_for_character_uid(
+        source, UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+    )
+    for chapter, binding in zip(chapters, quest.chapters, strict=True):
+        assert binding.chapter_uid is not None
+        definition = resolve_quest_chapter(source, quest, binding.chapter_uid).definition
         assert chapter["title"] == definition.display.title
         assert chapter["goal"] == definition.display.goal_summary
         assert chapter["turnLimit"] == definition.turn_limit

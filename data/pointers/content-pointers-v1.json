@@ -15,6 +15,36 @@
     },
     {
       "kind": "quest",
+      "key": "lee-seoyeon",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
+      "key": "lee-haeun",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
+      "key": "han-somin",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
+      "key": "park-sera",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
+      "key": "seo-jian",
+      "state": "RETIRED",
+      "revision": null
+    },
+    {
+      "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
       "revision": "lee-seoyeon-quest-v5"

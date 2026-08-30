@@ -156,13 +156,13 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
         prompt_input=_opening_input(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),),
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         required_predecessors=("FIRST_MEETING_CAFE",),
     )
     wire = "\n".join(message.content for message in compiled.messages)
@@ -230,7 +230,7 @@ def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=_opening_input(
-            chapter_id=content.contract.chapter_id,
+            chapter_id=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -256,12 +256,12 @@ def test_compile_opening_rejects_v8_frame() -> None:
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=_opening_input(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
             required_predecessors=(),
         )
 
@@ -272,14 +272,14 @@ def test_compile_dialogue_frozen_prompt_hash_is_unchanged() -> None:
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
             current_user_message="현재 사용자 발화",
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         required_predecessors=(),
     )
     assert compiled.prompt_hash == FROZEN_CH1_DIALOGUE_HASH

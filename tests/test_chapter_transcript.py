@@ -72,7 +72,7 @@ def _completed_pass_snapshot(
     snapshot = runtime.start(
         run_id,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         initial_state=initial_state,
     )
     turn_count = max(
@@ -131,7 +131,7 @@ def _completed_pass_snapshot(
             ),
         )
 
-    terminal_user_message = f"{contract.chapter_id} 마지막 사용자 제안"
+    terminal_user_message = f"{contract.chapter_key} 마지막 사용자 제안"
     snapshot = runtime.begin_final_proposal(
         snapshot,
         user_message=terminal_user_message,
@@ -142,7 +142,7 @@ def _completed_pass_snapshot(
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
     return runtime.complete(
         snapshot,
-        final_character_dialogue=f"{contract.chapter_id} 마지막 캐릭터 응답",
+        final_character_dialogue=f"{contract.chapter_key} 마지막 캐릭터 응답",
     )
 
 

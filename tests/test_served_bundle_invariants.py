@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from uuid import UUID
 
 import pytest
 
@@ -13,21 +14,31 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_persona_v5,
+    resolve_quest_chapter,
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.prompting.bundles import (
     RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY,
     SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
 )
-from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
+from relationship_quest_chat.domain.prompting.split import (
+    AssessmentPromptInput,
+    compiler_for_bundle,
+)
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import DATA, chapter_content, split_compiler
+from tests.content_contracts import DATA
 from tests.support.served_wire import served_chapters
 
 
-def _compiled_assessment(character_id: str, chapter_id: str):
+def _content(character_uid: UUID, chapter_uid: UUID):
+    source = FileContentSource(DATA)
+    quest = quest_for_character_uid(source, character_uid)
+    return source, quest, resolve_quest_chapter(source, quest, chapter_uid)
+
+
+def _compiled_assessment(character_uid: UUID, chapter_uid: UUID):
     """Compile the pointer-current assessor prompt the way serving does.
 
     Mirrors the live call shape in `tests/test_assessor_v3_prompt.py` /
@@ -35,20 +46,22 @@ def _compiled_assessment(character_id: str, chapter_id: str):
     model actually receives, not a second render by the same helper.
     """
 
-    source = FileContentSource(DATA)
-    quest = quest_for_character(source, character_id)
-    content = chapter_content(character_id, chapter_id)
+    source, quest, content = _content(character_uid, chapter_uid)
     contract = content.contract
     meeting_context = (
         MeetingContext.ARRANGED_INTRODUCTION
         if contract.dialogue_policy_id == "first-meeting-v1"
         else None
     )
-    return split_compiler(character_id, chapter_id).compile_assessment(
+    return compiler_for_bundle(
+        content.prompt_bundle,
+        content.prompt_frame,
+        chapter_definition=content.definition,
+    ).compile_assessment(
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=meeting_context,
             history=(),
@@ -61,9 +74,9 @@ def _compiled_assessment(character_id: str, chapter_id: str):
     )
 
 
-@pytest.mark.parametrize("character_id,chapter_id", served_chapters())
-def test_served_bundle_invariants(character_id: str, chapter_id: str) -> None:
-    content = chapter_content(character_id, chapter_id)
+@pytest.mark.parametrize("character_uid,chapter_uid", served_chapters())
+def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> None:
+    _source, _quest, content = _content(character_uid, chapter_uid)
     bundle = content.prompt_bundle
     assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
     assert bundle.frame_revision == content.prompt_frame.revision
@@ -80,7 +93,7 @@ def test_served_bundle_invariants(character_id: str, chapter_id: str) -> None:
     # 다시 읽는 것이라 컴파일 경로가 끊겨도 통과한다. 대신 컴파일된 프롬프트의
     # 마지막 USER 턴(REASON_AXIS_MATRIX가 실리는 near-output 메시지)을 직접 검사한다.
     rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
-    served_user_turn = _compiled_assessment(character_id, chapter_id).messages[-1].content
+    served_user_turn = _compiled_assessment(character_uid, chapter_uid).messages[-1].content
     assert "[REASON_AXIS_MATRIX]" in served_user_turn
     missing = {rule.code for rule in rules.reason_rules if rule.code not in served_user_turn}
     assert missing == set()
