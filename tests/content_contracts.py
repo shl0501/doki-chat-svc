@@ -7,6 +7,7 @@ quest_for_character + resolve_quest_chapter.
 """
 
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
@@ -33,18 +34,26 @@ ARCHIVED_QUEST_REVISIONS = {
     "moon-haewon": "moon-haewon-quest-v3",
 }
 
-# PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. 새 run을 여는 generic 테스트는
-# 내려간 donor pointer를 되살리는 대신 이 활성 캐릭터와 그 exact chapterId를 쓴다.
+# PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. UID가 테스트 정체성이고 기존 문자열은
+# 후속 lane이 분리할 캐릭터 slug와 authored chapter key다.
 ACTIVE_CHARACTER_ID = "lee-seoyeon"
 ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
 ACTIVE_CH2 = "LEE_SEOYEON_FIRST_DATE_EXHIBITION"
 ACTIVE_CH3 = "LEE_SEOYEON_SOME_DATE_YAJANG"
 ACTIVE_CHAPTER_IDS = (ACTIVE_CH1, ACTIVE_CH2, ACTIVE_CH3)
+ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
+ACTIVE_CH2_UID = UUID("4b0be885-922a-406c-9f66-31a048155c93")
+ACTIVE_CH3_UID = UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5")
+ACTIVE_CHAPTER_UIDS = (ACTIVE_CH1_UID, ACTIVE_CH2_UID, ACTIVE_CH3_UID)
 
 # 두 번째 활성 캐릭터 — "다른 캐릭터" 격리/필터를 보는 테스트용.
 OTHER_ACTIVE_CHARACTER_ID = "lee-haeun"
 OTHER_ACTIVE_CH1 = "LEE_HAEUN_REUNION_CAFE"
 OTHER_ACTIVE_CH2 = "LEE_HAEUN_DATE_BOOKSTORE"
+OTHER_ACTIVE_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
+OTHER_ACTIVE_CH1_UID = UUID("4a0d2292-c644-42ad-852f-97a892854fdd")
+OTHER_ACTIVE_CH2_UID = UUID("6eb9ae63-edb9-474f-98ce-53157c52098c")
 
 ACTIVE_CHARACTER_IDS = (
     "lee-seoyeon",
@@ -52,6 +61,13 @@ ACTIVE_CHARACTER_IDS = (
     "han-somin",
     "park-sera",
     "seo-jian",
+)
+ACTIVE_CHARACTER_UIDS = (
+    ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+    UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+    UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
 )
 
 

@@ -7,17 +7,26 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from relationship_quest_chat.domain.quest.models import (
     QUEST_SCHEMA_VERSION,
+    QUEST_SCHEMA_VERSION_V4,
     QuestSpecError,
     parse_quest,
 )
 
 DIGEST = "0" * 64
 REVISION = "fixture-quest-v1"
+V4_REVISION = "fixture-quest-v4"
+V4_CHAR_UID = "11111111-1111-4111-8111-111111111111"
+V4_CHAPTER_UIDS = (
+    "21111111-1111-4111-8111-111111111111",
+    "31111111-1111-4111-8111-111111111111",
+    "41111111-1111-4111-8111-111111111111",
+)
 V3_CHAR_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
 V3_CHAPTER_UIDS = (
     "495aea8d-fd46-474b-a1b3-62d718020e03",
@@ -59,17 +68,48 @@ def _v3_payload() -> dict[str, Any]:
     return payload
 
 
+def _v4_payload() -> dict[str, Any]:
+    return {
+        "schemaVersion": QUEST_SCHEMA_VERSION_V4,
+        "questRevision": V4_REVISION,
+        "characterUid": V4_CHAR_UID,
+        "characterSlug": "fixture-character",
+        "display": {"name": "픽스처", "tagline": "테스트 전용", "order": 2},
+        "personaRevision": "han-seoyun-musical-r5",
+        "chapters": [
+            {
+                "chapterUid": V4_CHAPTER_UIDS[0],
+                "chapterSlug": "fixture-first-meeting",
+                "chapterRevision": "fixture-chapter-v1",
+                "profileRevision": "p1",
+            },
+            {
+                "chapterUid": V4_CHAPTER_UIDS[1],
+                "chapterSlug": "fixture-first-date",
+                "chapterRevision": "fixture-chapter-v2",
+                "profileRevision": "p2",
+            },
+            {
+                "chapterUid": V4_CHAPTER_UIDS[2],
+                "chapterSlug": "fixture-some-date",
+                "chapterRevision": "fixture-chapter-v3",
+                "profileRevision": "p3",
+            },
+        ],
+    }
+
+
 def test_parses_the_reference_payload() -> None:
     quest = parse_quest(REVISION, _payload(), DIGEST)
 
     assert quest.quest_revision == REVISION
-    assert quest.character_id == "fixture-character"
+    assert quest.character_slug == "fixture-character"
     assert quest.display_name == "픽스처"
     assert quest.tagline == "테스트 전용"
     assert quest.display_order == 2
     assert quest.persona_revision == "han-seoyun-musical-r5"
     assert quest.source_digest == DIGEST
-    assert tuple(b.chapter_id for b in quest.chapters) == (
+    assert tuple(b.chapter_slug for b in quest.chapters) == (
         "FIRST_MEETING_CAFE",
         "FIRST_DATE_MUSICAL",
         "SOME_DATE_YAJANG",
@@ -77,33 +117,33 @@ def test_parses_the_reference_payload() -> None:
 
 
 def test_chapter_number_is_one_based_array_position() -> None:
-    quest = parse_quest(REVISION, _payload(), DIGEST)
+    quest = parse_quest(V4_REVISION, _v4_payload(), DIGEST)
 
-    assert quest.chapter_number("FIRST_MEETING_CAFE") == 1
-    assert quest.chapter_number("SOME_DATE_YAJANG") == 3
+    assert quest.chapter_number(UUID(V4_CHAPTER_UIDS[0])) == 1
+    assert quest.chapter_number(UUID(V4_CHAPTER_UIDS[2])) == 3
 
 
 def test_predecessors_are_everything_earlier_in_the_array() -> None:
-    quest = parse_quest(REVISION, _payload(), DIGEST)
+    quest = parse_quest(V4_REVISION, _v4_payload(), DIGEST)
 
-    assert quest.predecessors("FIRST_MEETING_CAFE") == ()
-    assert quest.predecessors("SOME_DATE_YAJANG") == (
-        "FIRST_MEETING_CAFE",
-        "FIRST_DATE_MUSICAL",
+    assert quest.predecessors(UUID(V4_CHAPTER_UIDS[0])) == ()
+    assert quest.predecessors(UUID(V4_CHAPTER_UIDS[2])) == (
+        UUID(V4_CHAPTER_UIDS[0]),
+        UUID(V4_CHAPTER_UIDS[1]),
     )
 
 
 def test_binding_for_returns_the_chapter_profile_revision() -> None:
-    quest = parse_quest(REVISION, _payload(), DIGEST)
+    quest = parse_quest(V4_REVISION, _v4_payload(), DIGEST)
 
-    assert quest.binding_for("FIRST_DATE_MUSICAL").profile_revision == "p2"
+    assert quest.binding_for(UUID(V4_CHAPTER_UIDS[1])).profile_revision == "p2"
 
 
 def test_binding_for_rejects_a_chapter_outside_the_quest() -> None:
-    quest = parse_quest(REVISION, _payload(), DIGEST)
+    quest = parse_quest(V4_REVISION, _v4_payload(), DIGEST)
 
     with pytest.raises(QuestSpecError, match="chapter is not in this quest"):
-        quest.binding_for("UNKNOWN_CHAPTER")
+        quest.binding_for(UUID("51111111-1111-4111-8111-111111111111"))
 
 
 def test_rejects_a_key_that_differs_from_the_payload_revision() -> None:
@@ -160,11 +200,21 @@ def test_rejects_a_non_integer_display_order() -> None:
         parse_quest(REVISION, payload, DIGEST)
 
 
-def test_v3_quest_parses_uids() -> None:
+def test_v3_quest_parses_uids_and_legacy_metadata_without_id_attributes() -> None:
     quest = parse_quest(REVISION, _v3_payload(), DIGEST)
 
-    assert quest.character_uid == V3_CHAR_UID
-    assert tuple(binding.chapter_uid for binding in quest.chapters) == V3_CHAPTER_UIDS
+    assert quest.character_uid == UUID(V3_CHAR_UID)
+    assert quest.character_slug == "fixture-character"
+    assert tuple(binding.chapter_uid for binding in quest.chapters) == tuple(
+        UUID(uid) for uid in V3_CHAPTER_UIDS
+    )
+    assert tuple(binding.chapter_slug for binding in quest.chapters) == (
+        "FIRST_MEETING_CAFE",
+        "FIRST_DATE_MUSICAL",
+        "SOME_DATE_YAJANG",
+    )
+    assert not hasattr(quest, "character_id")
+    assert all(not hasattr(binding, "chapter_id") for binding in quest.chapters)
 
 
 def test_v2_quest_uid_accessors_are_none() -> None:
@@ -180,6 +230,102 @@ def test_v3_requires_character_uid() -> None:
 
     with pytest.raises(QuestSpecError):
         parse_quest(REVISION, payload, DIGEST)
+
+
+def test_v4_parses_uuid_identity_separately_from_optional_slugs() -> None:
+    payload = _v4_payload()
+
+    quest = parse_quest(V4_REVISION, payload, "a" * 64)
+
+    assert quest.character_uid == UUID("11111111-1111-4111-8111-111111111111")
+    assert quest.character_slug == "fixture-character"
+    assert quest.chapters[0].chapter_uid == UUID(
+        "21111111-1111-4111-8111-111111111111"
+    )
+    assert quest.chapters[0].chapter_slug == "fixture-first-meeting"
+    assert not hasattr(quest, "character_id")
+    assert not hasattr(quest.chapters[0], "chapter_id")
+    assert quest.binding_for(UUID(V4_CHAPTER_UIDS[1])).profile_revision == "p2"
+    assert quest.predecessors(UUID(V4_CHAPTER_UIDS[2])) == tuple(
+        UUID(uid) for uid in V4_CHAPTER_UIDS[:2]
+    )
+
+
+@pytest.mark.parametrize("missing", ["characterUid", "chapterUid"])
+def test_v4_requires_character_and_chapter_uids(missing: str) -> None:
+    payload = _v4_payload()
+    if missing == "characterUid":
+        del payload[missing]
+    else:
+        del payload["chapters"][0][missing]
+
+    with pytest.raises(QuestSpecError, match="fields differ"):
+        parse_quest(V4_REVISION, payload, DIGEST)
+
+
+@pytest.mark.parametrize(
+    "slug_value", [pytest.param(None, id="null"), pytest.param("", id="empty")]
+)
+def test_v4_optional_slugs_accept_null_or_any_string(slug_value: str | None) -> None:
+    payload = _v4_payload()
+    payload["characterSlug"] = slug_value
+    payload["chapters"][0]["chapterSlug"] = slug_value
+
+    quest = parse_quest(V4_REVISION, payload, DIGEST)
+
+    assert quest.character_slug == slug_value
+    assert quest.chapters[0].chapter_slug == slug_value
+
+
+def test_v4_optional_slugs_may_be_omitted() -> None:
+    payload = _v4_payload()
+    del payload["characterSlug"]
+    for binding in payload["chapters"]:
+        del binding["chapterSlug"]
+
+    quest = parse_quest(V4_REVISION, payload, DIGEST)
+
+    assert quest.character_slug is None
+    assert all(binding.chapter_slug is None for binding in quest.chapters)
+
+
+@pytest.mark.parametrize(
+    "invalid_uid",
+    [
+        "11111111-1111-4111-8111-11111111111A",
+        "11111111111141118111111111111111",
+        "not-a-uuid",
+    ],
+)
+@pytest.mark.parametrize("field", ["characterUid", "chapterUid"])
+def test_v4_rejects_noncanonical_or_malformed_uids(
+    field: str, invalid_uid: str
+) -> None:
+    payload = _v4_payload()
+    if field == "characterUid":
+        payload[field] = invalid_uid
+    else:
+        payload["chapters"][0][field] = invalid_uid
+
+    with pytest.raises(QuestSpecError, match="lowercase RFC 4122 UUID"):
+        parse_quest(V4_REVISION, payload, DIGEST)
+
+
+def test_v4_rejects_duplicate_chapter_uids() -> None:
+    payload = _v4_payload()
+    payload["chapters"][1]["chapterUid"] = payload["chapters"][0]["chapterUid"]
+
+    with pytest.raises(QuestSpecError, match="must not repeat chapterUid"):
+        parse_quest(V4_REVISION, payload, DIGEST)
+
+
+def test_v4_allows_duplicate_chapter_slugs() -> None:
+    payload = _v4_payload()
+    payload["chapters"][1]["chapterSlug"] = payload["chapters"][0]["chapterSlug"]
+
+    quest = parse_quest(V4_REVISION, payload, DIGEST)
+
+    assert quest.chapters[0].chapter_slug == quest.chapters[1].chapter_slug
 
 
 def test_v3_rejects_malformed_uuid() -> None:
