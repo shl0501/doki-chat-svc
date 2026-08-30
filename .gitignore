@@ -26,3 +26,6 @@ tmp/
 
 # 제3자 콘텐츠 분석 노트(유튜브 자막 재구성 등) — 로컬 보관, 재배포하지 않는다
 docs/research/
+
+# SDD 컨트롤러 스크래치 (superpowers subagent-driven-development)
+.superpowers/
