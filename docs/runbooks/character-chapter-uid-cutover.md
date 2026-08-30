@@ -35,15 +35,36 @@
 
 ## 0. release 작업공간 사전 gate
 
-`BACKEND_UID_WORKTREE`는 검토된 api-svc UID ledger branch의 절대 경로여야 한다. 기본 checkout이나
-운영 DB를 암묵적으로 읽지 않는다.
+`RQC_RELEASE_WORKTREE`와 `BACKEND_UID_WORKTREE`는 각각 검토된 chat-svc와 api-svc release
+worktree의 절대 경로여야 한다. branch 이름은 판정에 사용하지 않는다. coordinator가 승인한
+두 full commit SHA를 `APPROVED_RQC_SHA`, `APPROVED_BACKEND_SHA`로 별도 주입하고, 두 worktree의
+`git rev-parse HEAD`가 해당 값과 정확히 같고 worktree가 clean일 때만 alignment gate를 실행한다.
+기본 checkout이나 운영 DB를 암묵적으로 읽지 않는다.
 
 ```bash
 set -euo pipefail
 : "${RQC_RELEASE_WORKTREE:?set the reviewed chat-svc release worktree path}"
 : "${BACKEND_UID_WORKTREE:?set the reviewed api-svc UID worktree path}"
+: "${APPROVED_RQC_SHA:?set the approved full chat-svc commit SHA}"
+: "${APPROVED_BACKEND_SHA:?set the approved full api-svc commit SHA}"
 
-test "$(git -C "$BACKEND_UID_WORKTREE" branch --show-current)" = "codex/uid-api-ledger"
+test "$(git -C "$RQC_RELEASE_WORKTREE" rev-parse HEAD)" = "$APPROVED_RQC_SHA" || {
+  printf >&2 'chat-svc worktree HEAD does not equal APPROVED_RQC_SHA\n'
+  exit 1
+}
+test "$(git -C "$BACKEND_UID_WORKTREE" rev-parse HEAD)" = "$APPROVED_BACKEND_SHA" || {
+  printf >&2 'api-svc worktree HEAD does not equal APPROVED_BACKEND_SHA\n'
+  exit 1
+}
+test -z "$(git -C "$RQC_RELEASE_WORKTREE" status --porcelain=v1 --untracked-files=all)" || {
+  printf >&2 'chat-svc release worktree is not clean\n'
+  exit 1
+}
+test -z "$(git -C "$BACKEND_UID_WORKTREE" status --porcelain=v1 --untracked-files=all)" || {
+  printf >&2 'api-svc release worktree is not clean\n'
+  exit 1
+}
+
 cd "$RQC_RELEASE_WORKTREE"
 uv run python scripts/verify_platform_uid_alignment.py \
   --pointer-manifest data/pointers/content-pointers-v1.json \
@@ -66,7 +87,8 @@ uv run python scripts/verify_platform_uid_alignment.py \
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
-| api-svc branch | `codex/uid-api-ledger` | | |
+| chat-svc commit | `git rev-parse HEAD == APPROVED_RQC_SHA`, clean | | |
+| api-svc commit | `git rev-parse HEAD == APPROVED_BACKEND_SHA`, clean | | |
 | UID alignment | 5 characters / 15 chapters / exit 0 | | |
 | ledger-only 분류 | 허용, 전부 not chat-ready | | |
 
@@ -101,8 +123,8 @@ database, role, server address, server port의 동일 tuple을 반환해야 한�
 `inet_server_addr()`와 `inet_server_port()`가 NULL이면 두 경로 모두 `unix-socket`으로 정규화한다.
 
 ```bash
-set -euo pipefail
 set +x
+set -euo pipefail
 
 : "${BACKEND_UID_WORKTREE:?set the reviewed api-svc UID worktree path}"
 : "${APPROVED_BACKUP_DIR:?set an approved backup directory}"
@@ -198,6 +220,7 @@ chat-svc 배포 artifact의 Alembic head가 `0019_uid_runtime_identity`인지 �
 비우고 `character_uid uuid`, `chapter_uid uuid` 저장 키를 만든다.
 
 ```bash
+set +x
 set -euo pipefail
 : "${RQC_RELEASE_WORKTREE:?set the reviewed chat-svc release worktree path}"
 : "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
@@ -330,7 +353,7 @@ API_SCHEMA_ACTUAL=$(
        WHERE table_schema = 'public'
          AND ((table_name = 'character' AND column_name = 'chat_character_id')
            OR (table_name = 'character_chapter' AND column_name = 'chat_chapter_id'))
-     ), uid_columns AS (
+     ), exact_columns AS (
        SELECT string_agg(
          table_name || '.' || column_name || ':' || udt_name || ':' || is_nullable,
          ',' ORDER BY table_name, column_name
@@ -338,39 +361,31 @@ API_SCHEMA_ACTUAL=$(
        FROM information_schema.columns
        WHERE table_schema = 'public'
          AND ((table_name = 'character' AND column_name = 'character_uid')
-           OR (table_name = 'character_chapter' AND column_name = 'chapter_uid'))
+           OR (table_name = 'character_chapter'
+               AND column_name IN ('chapter_slug', 'chapter_uid')))
      ), chapter_slug_indexes AS (
-       SELECT count(DISTINCT index_row.indexrelid) AS count
-       FROM pg_index AS index_row
-       JOIN pg_class AS table_row ON table_row.oid = index_row.indrelid
-       JOIN pg_namespace AS namespace_row ON namespace_row.oid = table_row.relnamespace
-       JOIN pg_attribute AS attribute_row
-         ON attribute_row.attrelid = table_row.oid
-        AND attribute_row.attnum = ANY(index_row.indkey)
-       WHERE namespace_row.nspname = 'public'
-         AND table_row.relname = 'character_chapter'
-         AND attribute_row.attname = 'chapter_slug'
-     ), chapter_slug_unique_constraints AS (
-       SELECT count(DISTINCT constraint_row.oid) AS count
+       SELECT count(*) AS count
+       FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND tablename = 'character_chapter'
+         AND indexdef ILIKE '%chapter_slug%'
+     ), chapter_slug_constraints AS (
+       SELECT count(*) AS count
        FROM pg_constraint AS constraint_row
        JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
        JOIN pg_namespace AS namespace_row ON namespace_row.oid = table_row.relnamespace
-       JOIN pg_attribute AS attribute_row
-         ON attribute_row.attrelid = table_row.oid
-        AND attribute_row.attnum = ANY(constraint_row.conkey)
        WHERE namespace_row.nspname = 'public'
          AND table_row.relname = 'character_chapter'
-         AND attribute_row.attname = 'chapter_slug'
-         AND constraint_row.contype = 'u'
+         AND pg_get_constraintdef(constraint_row.oid) ILIKE '%chapter_slug%'
      )
      SELECT legacy_columns.count::text || chr(9) ||
-            COALESCE(uid_columns.signature, '') || chr(9) ||
+            COALESCE(exact_columns.signature, '') || chr(9) ||
             chapter_slug_indexes.count::text || chr(9) ||
-            chapter_slug_unique_constraints.count::text
-     FROM legacy_columns, uid_columns, chapter_slug_indexes,
-          chapter_slug_unique_constraints"
+            chapter_slug_constraints.count::text
+     FROM legacy_columns, exact_columns, chapter_slug_indexes,
+          chapter_slug_constraints"
 )
-API_SCHEMA_EXPECTED=$'0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0'
+API_SCHEMA_EXPECTED=$'0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_slug:text:YES,character_chapter.chapter_uid:uuid:NO\t0\t0'
 printf 'actual api-svc UID schema:   %s\n' "$API_SCHEMA_ACTUAL"
 printf 'expected api-svc UID schema: %s\n' "$API_SCHEMA_EXPECTED"
 test "$API_SCHEMA_ACTUAL" = "$API_SCHEMA_EXPECTED" || {
@@ -379,8 +394,9 @@ test "$API_SCHEMA_ACTUAL" = "$API_SCHEMA_EXPECTED" || {
 }
 ```
 
-마지막 비교는 구 identity column 수 `0`, 정확한 UID column/type/nullability signature,
-`chapter_slug`를 포함하는 index 수 `0`, unique constraint 수 `0`인 네 필드를 한 번에
+마지막 비교는 구 identity column 수 `0`, 정확한 UID와 `chapter_slug` column/type/nullability
+signature, `pg_indexes.indexdef`에 `chapter_slug`가 등장하는 모든 direct·expression index 수 `0`,
+`pg_get_constraintdef`에 `chapter_slug`가 등장하는 모든 constraint 수 `0`인 네 필드를 한 번에
 검사한다. 어느 필드든 다르면 블록이 nonzero로 종료되므로 api-svc UID image 배포와 traffic
 재개로 진행하지 않는다. 회원·미디어 등 비대상 데이터 row count가 백업 전 기록과 같은지도
 확인한다.
@@ -389,8 +405,8 @@ test "$API_SCHEMA_ACTUAL" = "$API_SCHEMA_EXPECTED" || {
 |---|---|---|---|
 | Alembic head/current | `040_character_uid_runtime` | | |
 | 구 slug identity columns | 0 columns | | |
-| UID columns | `character_uid uuid NOT NULL`, `chapter_uid uuid NOT NULL` 정확히 일치 | | |
-| `chapter_slug` index / unique | `0` / `0` | | |
+| exact columns | `character_uid uuid NOT NULL`, `chapter_uid uuid NOT NULL`, `chapter_slug text NULL` 정확히 일치 | | |
+| `chapter_slug` index / constraint | direct·expression 포함 `0` / 모든 종류 `0` | | |
 | UID ledger / 비대상 데이터 | 보존 | | |
 | api-svc image | 승인된 UID SHA | | |
 

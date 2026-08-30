@@ -65,7 +65,19 @@ _FAKE_RUNBOOK_COMMANDS = r"""
 psql() {
   printf 'psql %s\n' "$*" >> "$FAKE_RUNBOOK_LOG"
   case "$*" in
-    *information_schema.columns*) printf '%s\n' "$FAKE_SCHEMA_RESULT" ;;
+    *information_schema.columns*)
+      case "$*" in
+        *pg_indexes*indexdef*ILIKE*pg_get_constraintdef*ILIKE*) ;;
+        *) printf >&2 'schema probe does not inspect index/constraint definitions\n'; return 91 ;;
+      esac
+      case "$*" in
+        *constraint_row.contype*)
+          printf >&2 'schema probe filters out some chapter_slug constraints\n'
+          return 92
+          ;;
+      esac
+      printf '%s\n' "$FAKE_SCHEMA_RESULT"
+      ;;
     *) printf '%s\n' "$FAKE_PSQL_TARGET" ;;
   esac
 }
@@ -93,7 +105,9 @@ sha256sum() { printf 'fake-checksum  %s\n' "$@"; }
 
 _MATCHING_API_TARGET = "dokilabs\tpostgres\t127.0.0.1\t5432"
 _EXPECTED_API_SCHEMA = (
-    "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0"
+    "0\tcharacter.character_uid:uuid:NO,"
+    "character_chapter.chapter_slug:text:YES,"
+    "character_chapter.chapter_uid:uuid:NO\t0\t0"
 )
 
 
@@ -145,6 +159,135 @@ def _execute_runbook_bash(
         check=False,
     )
     return result, sentinel, api_password
+
+
+def _init_git_repo(path: Path, branch: str) -> str:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", branch], cwd=path, check=True)
+    (path / "tracked.txt").write_text("approved\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=path, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Runbook Test",
+            "-c",
+            "user.email=runbook@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "approved",
+        ],
+        cwd=path,
+        check=True,
+    )
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _execute_release_gate(
+    tmp_path: Path,
+    *,
+    approved_rqc_sha: str | None = None,
+    approved_backend_sha: str | None = None,
+    dirty_rqc: bool = False,
+    dirty_backend: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
+    release = tmp_path / "release"
+    backend = tmp_path / "backend"
+    release_sha = _init_git_repo(release, "final/coordinator-chat")
+    backend_sha = _init_git_repo(backend, "final/coordinator-api")
+    if dirty_rqc:
+        (release / "unapproved.txt").write_text("dirty\n", encoding="utf-8")
+    if dirty_backend:
+        (backend / "unapproved.txt").write_text("dirty\n", encoding="utf-8")
+    bash_env = tmp_path / "fake-release-gate-commands.sh"
+    bash_env.write_text(
+        "uv() {\n"
+        "  printf 'aligned characters: 5\\naligned chapters: 15\\n'\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    sentinel = tmp_path / "release-gate-end"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "RQC_RELEASE_WORKTREE": str(release),
+            "BACKEND_UID_WORKTREE": str(backend),
+            "APPROVED_RQC_SHA": approved_rqc_sha or release_sha,
+            "APPROVED_BACKEND_SHA": approved_backend_sha or backend_sha,
+            "RUNBOOK_SENTINEL": str(sentinel),
+        }
+    )
+    script = (
+        _runbook_bash_block("## 0. release 작업공간 사전 gate")
+        + '\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, release, backend
+
+
+def _execute_chat_migration_with_inherited_xtrace(
+    tmp_path: Path,
+    database_url: str,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    release = tmp_path / "release"
+    release.mkdir()
+    command_log = tmp_path / "fake-chat-migration.log"
+    bash_env = tmp_path / "fake-chat-migration-commands.sh"
+    bash_env.write_text(
+        "uv() {\n"
+        "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
+        "  case \"$*\" in\n"
+        "    'run alembic heads') printf '%s\\n' '0019_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0019_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic upgrade 0019_uid_runtime_identity') : ;;\n"
+        "    *) return 90 ;;\n"
+        "  esac\n"
+        "}\n"
+        "psql() {\n"
+        "  printf 'psql mocked\\n' >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
+        "  return 73\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    sentinel = tmp_path / "chat-migration-end"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "FAKE_CHAT_MIGRATION_LOG": str(command_log),
+            "RQC_RELEASE_WORKTREE": str(release),
+            "RQC_DATABASE_URL": database_url,
+            "RUNBOOK_SENTINEL": str(sentinel),
+        }
+    )
+    script = (
+        _runbook_bash_block("## 3. chat-svc 0019 migration과 UID 코드 배포")
+        + '\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-x", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, command_log
 
 
 def _active_quest_metadata() -> dict[str, dict[str, str]]:
@@ -1044,6 +1187,37 @@ def test_uid_cutover_mandatory_bash_blocks_are_syntactically_valid() -> None:
     assert failures == []
 
 
+def test_uid_cutover_release_gate_accepts_any_branch_at_exact_approved_clean_commits(
+    tmp_path: Path,
+) -> None:
+    """Catch branch-name coupling replacing immutable approved commit checks."""
+
+    matching, sentinel, _, _ = _execute_release_gate(tmp_path)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+    assert "aligned characters: 5" in matching.stdout
+    assert "aligned chapters: 15" in matching.stdout
+
+
+def test_uid_cutover_release_gate_fails_closed_on_sha_or_cleanliness_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Catch either worktree advancing or carrying changes after approval."""
+
+    cases = (
+        {"approved_rqc_sha": "0" * 40},
+        {"approved_backend_sha": "0" * 40},
+        {"dirty_rqc": True},
+        {"dirty_backend": True},
+    )
+    for index, case in enumerate(cases):
+        case_path = tmp_path / str(index)
+        case_path.mkdir()
+        result, sentinel, _, _ = _execute_release_gate(case_path, **case)
+        assert result.returncode != 0, case
+        assert not sentinel.exists(), case
+
+
 def test_uid_cutover_smoke_uses_a_supported_meeting_context() -> None:
     """Catch a syntactically valid but unsupported session enum in the operator smoke."""
 
@@ -1093,6 +1267,31 @@ def test_api_database_preflight_compares_two_actual_connections_and_approved_ide
     )
     assert unapproved_identity.returncode != 0
     assert not sentinel.exists()
+
+
+def test_chat_migration_disables_inherited_xtrace_before_secret_use_and_fails_closed(
+    tmp_path: Path,
+) -> None:
+    """Catch either database credential leaking from inherited tracing."""
+
+    marker_password = "CHAT_MIGRATION_XTRACE_MARKER_PASSWORD"
+    marker_url = f"postgresql://chat:{marker_password}@chat-db/chat"
+    result, sentinel, command_log = _execute_chat_migration_with_inherited_xtrace(
+        tmp_path,
+        marker_url,
+    )
+    combined_output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert not sentinel.exists()
+    commands = command_log.read_text(encoding="utf-8")
+    assert "uv run alembic heads" in commands
+    assert "uv run alembic upgrade 0019_uid_runtime_identity" in commands
+    assert "uv run alembic current" in commands
+    assert "psql mocked" in commands
+    assert "RQC_DATABASE_URL" not in combined_output
+    assert "postgresql://" not in combined_output
+    assert marker_url not in combined_output
+    assert marker_password not in combined_output
 
 
 def test_api_database_preflight_python_uses_settings_url_and_executes_target(
@@ -1184,20 +1383,50 @@ def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
     assert matching.returncode == 0, matching.stderr
     assert sentinel.exists()
 
-    mismatches = (
-        "1\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0",
-        "0\tcharacter.character_uid:text:NO,character_chapter.chapter_uid:uuid:NO\t0\t0",
-        "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t1\t0",
-        "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t1",
-    )
-    for schema_result in mismatches:
+    mismatches = {
+        "legacy column": (
+            "1\tcharacter.character_uid:uuid:NO,character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong UID type": (
+            "0\tcharacter.character_uid:text:NO,character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "missing chapter_slug": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong chapter_slug type": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:varchar:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong chapter_slug nullability": (
+            "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_slug:text:NO,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        # The query counts pg_indexes.indexdef matches, so this covers both a direct
+        # chapter_slug index and an expression such as lower(chapter_slug).
+        "direct or expression chapter_slug index": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t1\t0"
+        ),
+        # pg_get_constraintdef is intentionally unfiltered by contype.
+        "any chapter_slug constraint": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t1"
+        ),
+    }
+    for mismatch, schema_result in mismatches.items():
         result, sentinel, _ = _execute_runbook_bash(
             tmp_path,
             heading,
             schema_result=schema_result,
         )
-        assert result.returncode != 0, schema_result
-        assert not sentinel.exists(), schema_result
+        assert result.returncode != 0, mismatch
+        assert not sentinel.exists(), mismatch
 
 
 def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
