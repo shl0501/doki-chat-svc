@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.content.character_pack import (
     resolve_character_pack,
 )
 from relationship_quest_chat.domain.content.resolvers import (
+    list_quests,
     quest_for_character_uid,
     resolve_quest_chapter,
 )
@@ -174,6 +175,7 @@ def test_post_deployment_publish_uses_uid_pointers_and_is_atomic(
         active_shared_prompt_frame_revision(expanded_source),
     )
     assert closure.character_uid == THIRD_CHARACTER_IDS.character_uid
+    assert closure.chapter_uids == THIRD_CHARACTER_IDS.chapter_uids
 
     second = publish(data_dir=expanded, engine=engine)
 
@@ -318,9 +320,32 @@ def test_publish_accepts_all_active_quest_slug_variants(
                 binding["chapterSlug"] = f"changed-{index}-{chapter_index}"
         _write_json(path, payload)
 
+    baseline_source = FileContentSource(DATA)
+    baseline_quests = list_quests(baseline_source)
+    expected_identity_and_revisions = tuple(
+        (
+            quest.character_uid,
+            quest.persona_revision,
+            tuple(
+                (
+                    binding.chapter_uid,
+                    binding.chapter_revision,
+                    binding.profile_revision,
+                    resolve_quest_chapter(
+                        baseline_source, quest, binding.chapter_uid
+                    ).definition.scene.chapter_asset_revision,
+                )
+                for binding in quest.chapters
+                if binding.chapter_uid is not None
+            ),
+        )
+        for quest in baseline_quests
+    )
+
     report = publish(data_dir=root, engine=pg_content_clean)
     assert report.release_id is not None
-    assert PostgresContentSource(pg_content_clean).list_pointers("quest") == tuple(
+    published_source = PostgresContentSource(pg_content_clean)
+    assert published_source.list_pointers("quest") == tuple(
         sorted(
             (
                 item["key"],
@@ -330,3 +355,27 @@ def test_publish_accepts_all_active_quest_slug_variants(
             if item["kind"] == "quest" and item["state"] == "ACTIVE"
         )
     )
+    published_quests = list_quests(published_source)
+    assert tuple(quest.character_uid for quest in published_quests) == tuple(
+        quest.character_uid for quest in baseline_quests
+    )
+    assert tuple(
+        (
+            quest.character_uid,
+            quest.persona_revision,
+            tuple(
+                (
+                    binding.chapter_uid,
+                    binding.chapter_revision,
+                    binding.profile_revision,
+                    resolve_quest_chapter(
+                        published_source, quest, binding.chapter_uid
+                    ).definition.scene.chapter_asset_revision,
+                )
+                for binding in quest.chapters
+                if binding.chapter_uid is not None
+            ),
+        )
+        for quest in published_quests
+    ) == expected_identity_and_revisions
+    assert sum(len(quest.chapters) for quest in published_quests) == 15

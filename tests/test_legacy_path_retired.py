@@ -40,8 +40,8 @@ from relationship_quest_chat.domain.relationship.models import (
 from tests.content_contracts import (
     ACTIVE_CH1,
     ACTIVE_CHARACTER_ID,
+    archived_quest_spec,
     chapter_contract,
-    quest_spec,
 )
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -81,7 +81,7 @@ def test_compiler_requires_a_prompt_bundle():
 
 
 def test_han_first_meeting_contract_matches_chapter_definition():
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     assert contract.turn_limit == 10
     assert contract.gate_table.min_positive_meaningful == 4
     assert contract.gate_table.min_distinct_reasons == 2
@@ -89,7 +89,7 @@ def test_han_first_meeting_contract_matches_chapter_definition():
 
 def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):
     quest = _archive_quest_v1()
-    assert quest.binding_for("FIRST_MEETING_CAFE").chapter_revision is None
+    assert quest.chapters[0].chapter_revision is None
 
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
@@ -162,7 +162,7 @@ def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
 def _wang_night_store_pass_snapshot():
     """PASS snapshot in the same runtime style as tests/test_cross_chapter_carryover.py."""
 
-    contract = chapter_contract("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    contract = chapter_contract("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE")
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         "wang-night-store-pass",
@@ -219,7 +219,7 @@ def _wang_night_store_pass_snapshot():
 def test_progression_accepts_wang_night_store_from_quest_array():
     # 아카이브된 왕다경 revision을 exact로 해석한다 — 활성 pointer가 아니라 이 고정
     # revision의 저작 챕터 의미를 그대로 검증하는 backward-compatibility 테스트다.
-    quest = quest_spec("wang-dagyeong")
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
     store = ChapterProgressionStore()
     snapshot = _wang_night_store_pass_snapshot()
     store.record(snapshot, "quest-wang", quest=quest)

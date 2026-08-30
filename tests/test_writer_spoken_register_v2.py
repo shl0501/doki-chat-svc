@@ -28,7 +28,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.content_contracts import chapter_content, split_compiler
+from tests.content_contracts import archived_chapter_content, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,7 +52,7 @@ _POC_NAME = "차성우"
 
 
 def _served_writer_versions(chapter_id: str) -> tuple[str, str]:
-    bundle = chapter_content("han-seoyun", chapter_id).prompt_bundle
+    bundle = archived_chapter_content("han-seoyun-quest-v10", chapter_id).prompt_bundle
     return bundle.dialogue.prompt_version, bundle.final_dialogue.prompt_version
 
 
@@ -148,7 +148,7 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
 
 
 def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1")
     compiled = _compile_ch2_dialogue(compiler)
 
     assert compiled.messages[0].content == render_field(
@@ -158,7 +158,7 @@ def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change(
 
 
 def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1")
     compiled = _compile_ch2_final(compiler)
 
     assert compiled.messages[0].content == render_field(
@@ -169,10 +169,10 @@ def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -
 
 def test_explicit_v1_register_matches_default() -> None:
     default = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1")
     )
     explicit = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1")
     )
 
     assert default.messages == explicit.messages
@@ -187,7 +187,7 @@ def test_explicit_v1_register_matches_default() -> None:
 
 def test_v2_register_dialogue_renders_spoken_register_norm_and_mints_v2_version() -> None:
     compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2")
     )
     wire = _wire(compiled.messages)
 
@@ -199,7 +199,7 @@ def test_v2_register_dialogue_renders_spoken_register_norm_and_mints_v2_version(
 
 def test_v2_register_final_renders_spoken_register_norm_and_mints_v2_version() -> None:
     compiled = _compile_ch2_final(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2")
     )
     wire = _wire(compiled.messages)
 
@@ -217,7 +217,7 @@ def test_v2_register_final_renders_spoken_register_norm_and_mints_v2_version() -
 
 def test_v2_register_with_user_display_name_renders_partner_name_block_dialogue() -> None:
     compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2"),
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2"),
         user_display_name=_POC_NAME,
     )
     wire = _wire(compiled.messages)
@@ -230,7 +230,7 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_dialogue(
 
 def test_v2_register_with_user_display_name_renders_partner_name_block_final() -> None:
     compiled = _compile_ch2_final(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2"),
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2"),
         user_display_name=_POC_NAME,
     )
     wire = _wire(compiled.messages)
@@ -243,7 +243,7 @@ def test_v2_register_with_user_display_name_renders_partner_name_block_final() -
 
 def test_v2_register_without_name_renders_no_partner_name_block() -> None:
     compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2")
     )
     wire = _wire(compiled.messages)
 
@@ -254,12 +254,12 @@ def test_v2_register_without_name_renders_no_partner_name_block() -> None:
 def test_v1_register_rejects_user_display_name_instead_of_silently_dropping_it() -> None:
     with pytest.raises(ValueError, match="writer_register"):
         _compile_ch2_dialogue(
-            split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1"),
+            split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1"),
             user_display_name=_POC_NAME,
         )
     with pytest.raises(ValueError, match="writer_register"):
         _compile_ch2_final(
-            split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1"),
+            split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1"),
             user_display_name=_POC_NAME,
         )
 
@@ -272,10 +272,10 @@ def test_v1_register_rejects_user_display_name_instead_of_silently_dropping_it()
 
 def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -> None:
     default_compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v1")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v1")
     )
     v2_compiled = _compile_ch2_dialogue(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2")
     )
 
     default_wire = _wire(default_compiled.messages)
@@ -328,7 +328,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
     }[contract_factory]
     assets = load_chapter_assets(chapter_id)
     contract = contract_factory(assets=assets)
-    compiler = split_compiler("han-seoyun", contract.chapter_key, writer_register="v2")
+    compiler = split_compiler("han-seoyun-quest-v10", contract.chapter_key, writer_register="v2")
     common = {
         "persona": _r5(),
         "relationship_profile": _profile(profile_revision),
@@ -379,17 +379,17 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 
 def test_assessor_compile_is_byte_unaffected_by_writer_register() -> None:
     default_assessment = _compile_ch2_assessment(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
     )
     v2_writer_assessment = _compile_ch2_assessment(
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL", writer_register="v2")
+        split_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL", writer_register="v2")
     )
 
     assert default_assessment.messages == v2_writer_assessment.messages
     assert default_assessment.prompt_version == v2_writer_assessment.prompt_version
     # The assessor name is authored on the served bundle (한 이름 = 한 wire), so derive
     # it from the pointer rather than pinning a constant content reissues move past.
-    served = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    served = archived_chapter_content("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
     assert default_assessment.prompt_version == served.prompt_bundle.assessment.prompt_version
     wire = _wire(v2_writer_assessment.messages)
     assert "SPOKEN_REGISTER_NORM" not in wire

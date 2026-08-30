@@ -153,6 +153,9 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addres
             assert isinstance(closure, dict)
             assert closure["characterUid"] == str(artifact.ids.character_uid)
             assert closure["questRevision"] == artifact.ids.quest_revision
+            assert closure["chapterUids"] == [
+                str(chapter_uid) for chapter_uid in artifact.ids.chapter_uids
+            ]
 
             submitted = _assert_status(
                 client.post(

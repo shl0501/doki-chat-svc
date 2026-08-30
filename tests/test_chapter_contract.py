@@ -42,7 +42,7 @@ def test_serving_turn_limit_is_fixed_at_ten() -> None:
 
 
 def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     judge = FinalSettlementJudge(contract)
     assert contract.gate_table.terminal_blockers == judge.terminal_blockers
     assert (

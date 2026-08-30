@@ -35,7 +35,12 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_content, chapter_contract, split_compiler
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    chapter_contract,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).parents[1]
 
@@ -118,10 +123,10 @@ def _compile_ch2_dialogue(
     history: tuple[ChatMessage, ...] = (),
     bundle: SplitPromptBundle | None = None,
 ):
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     compiler_kwargs = {} if bundle is None else {"bundle": bundle}
     return split_compiler(
-        "han-seoyun", "FIRST_DATE_MUSICAL", **compiler_kwargs
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", **compiler_kwargs
     ).compile_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
@@ -139,7 +144,7 @@ def _compile_ch2_dialogue(
 
 
 def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
-    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     text_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -153,13 +158,12 @@ def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
     assert compiled.response_schema is None
     assert compiled.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
     assert any(
-        CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION in message.content
-        for message in compiled.messages
+        CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION in message.content for message in compiled.messages
     )
 
 
 def test_compile_dialogue_json_bundle_unchanged() -> None:
-    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     json_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -177,10 +181,18 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
     """The controlled arm holds memory at zero so only the prompt structure varies."""
 
     for contract, profile_revision in (
-        (chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"), "han-seoyun-first-date-r1"),
-        (chapter_contract("han-seoyun", "SOME_DATE_YAJANG"), "han-seoyun-some-date-r1"),
+        (
+            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"),
+            "han-seoyun-first-date-r1",
+        ),
+        (
+            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"),
+            "han-seoyun-some-date-r1",
+        ),
     ):
-        compiled = split_compiler("han-seoyun", contract.chapter_key).compile_dialogue(
+        compiled = split_compiler(
+            ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key
+        ).compile_dialogue(
             persona=_r5(),
             relationship_profile=_profile(profile_revision),
             prompt_input=_dialogue_input(
@@ -199,8 +211,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
         assert compiled.prior_transcript_message_count == 0
         assert compiled.transcript_policy_version == NO_CARRYOVER_EVALUATION_POLICY
         assert not any(
-            "PAST_CHAPTER_START" in message.content
-            or "PAST_CHAPTER_END" in message.content
+            "PAST_CHAPTER_START" in message.content or "PAST_CHAPTER_END" in message.content
             for message in compiled.messages
         )
 
@@ -208,10 +219,10 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
 def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -> None:
     """Pinned off means pinned off: passing memory under this policy is an error."""
 
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
 
     with pytest.raises(ValueError, match="no-carryover"):
-        split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+        split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL").compile_dialogue(
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-date-r1"),
             prompt_input=_dialogue_input(
@@ -262,7 +273,7 @@ def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> No
     "changed_profile",
     (
         {"persona_id": "other-persona"},
-        {"chapter_id": "SOME_DATE_YAJANG"},
+        {"chapter_key": "SOME_DATE_YAJANG"},
         {"applies_to_stage": Stage.FLIRTING},
     ),
 )
@@ -297,7 +308,7 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
 
 
 def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() -> None:
-    ch1_contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    ch1_contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     ch1 = split_compiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
@@ -323,9 +334,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         ChatRole.SYSTEM,
         ChatRole.USER,
     )
-    assert ch1.messages[3].content.startswith(
-        "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE"
-    )
+    assert ch1.messages[3].content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
     assert ch1.messages[-2].content.startswith("[CURRENT_BEAT / WRITE_CURRENT_TURN]")
     assert ch1.messages[-1] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
 
@@ -366,8 +375,8 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
 
 
 def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() -> None:
-    contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
-    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
@@ -412,13 +421,9 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
         ChatRole.USER,
     )
     assert compiled.messages[3:11] == _expected_prior_archive_messages()
-    assert compiled.messages[11].content.startswith(
-        "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE"
-    )
+    assert compiled.messages[11].content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
     assert compiled.messages[16:18] == history
-    assert compiled.messages[18].content.startswith(
-        "[CURRENT_BEAT / WRITE_CURRENT_TURN]"
-    )
+    assert compiled.messages[18].content.startswith("[CURRENT_BEAT / WRITE_CURRENT_TURN]")
     assert compiled.messages[19] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
 
     for invalid in ((), (_ch2_archive(), _ch1_archive()), (_ch1_archive(), _ch1_archive())):
@@ -435,13 +440,13 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
 
 
 def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
-    contract = chapter_contract("han-seoyun", "SOME_DATE_YAJANG")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
     )
     prior = (_ch1_archive(), _ch2_archive())
-    compiler = split_compiler("han-seoyun", "SOME_DATE_YAJANG")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
     common = {
         "persona": _r5(),
         "relationship_profile": _profile("han-seoyun-some-date-r1"),
@@ -493,9 +498,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
         ChatRole.USER,
     )
     assert assessment.messages[1:9] == _expected_prior_archive_messages()
-    assert assessment.messages[9].content.startswith(
-        "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE"
-    )
+    assert assessment.messages[9].content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
     assert assessment.messages[11:13] == history
     assert assessment.messages[13].content.startswith("[CURRENT_COMMITTED_TURN]")
 
@@ -522,9 +525,7 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
         ChatRole.USER,
     )
     assert final.messages[3:11] == _expected_prior_archive_messages()
-    assert final.messages[11].content.startswith(
-        "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE"
-    )
+    assert final.messages[11].content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
     assert final.messages[16:18] == history
     assert final.messages[18].content.startswith("[WRITE_FINAL_TURN]")
     assert final.messages[19] == ChatMessage(
@@ -541,7 +542,7 @@ def test_r5_rejects_wrong_predecessor_stage() -> None:
 
 
 def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets(contract.chapter_key)
     compiled = _compile_ch2_dialogue()
     wire = "\n".join(message.content for message in compiled.messages)
@@ -557,10 +558,10 @@ def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
 
 
 def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
-    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
@@ -621,10 +622,10 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
 
 
 def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     profile = _profile("han-seoyun-first-date-r1")
     archive = (_ch1_archive(),)
-    compiler = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
@@ -685,6 +686,9 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
         for prompt in prompts
     }
     assert len(metadata) == 1
-    assert prompts[0].prompt_version == chapter_content(
-        "han-seoyun", "FIRST_DATE_MUSICAL"
-    ).prompt_bundle.dialogue.prompt_version
+    assert (
+        prompts[0].prompt_version
+        == archived_chapter_content(
+            ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
+        ).prompt_bundle.dialogue.prompt_version
+    )

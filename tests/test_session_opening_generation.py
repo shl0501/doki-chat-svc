@@ -24,7 +24,7 @@ from relationship_quest_chat.application.run_support import (
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.turn_output import GenerationJob
-from tests.content_contracts import chapter_content
+from tests.content_contracts import archived_chapter_content
 from tests.test_split_run_repository_contract import _created
 
 _OPENING = "여기 처음 와봐."
@@ -34,7 +34,7 @@ _DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 def _fresh() -> tuple[ChapterRuntime, object]:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         "run_opening",

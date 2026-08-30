@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
+    resolve_chapter_definition,
     resolve_persona_v5,
     resolve_quest_chapter,
     resolve_relationship_profile,
@@ -29,11 +30,12 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.topic.models import TopicEventKind
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
     ARCHIVED_QUEST_REVISIONS,
+    archived_chapter_content,
+    archived_quest_spec,
     chapter_content,
-    quest_spec,
 )
 
 DATA = Path(__file__).parents[1] / "data"
@@ -48,7 +50,7 @@ def test_pipeline_requires_a_prompt_compiler() -> None:
     from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
     from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 
-    content = chapter_content(ACTIVE_CHARACTER_ID, ACTIVE_CH1)
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
     with pytest.raises(ValueError, match="prompt compiler"):
         ChapterModelPipeline(
             dialogue_client=StubStructuredAuthorClient([]),
@@ -62,8 +64,8 @@ def test_pipeline_requires_a_prompt_compiler() -> None:
 def test_pipeline_make_requires_contract_and_prompt_bundle() -> None:
     source = FileContentSource(DATA)
     factory = PipelineFactory(_UnusedRoleClients(), content_source=source)
-    quest = quest_spec("han-seoyun")
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    quest = archived_quest_spec("han-seoyun-quest-v10")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="prompt bundle"):
         factory.make(
             persona_revision=quest.persona_revision,
@@ -84,19 +86,26 @@ def test_all_active_character_chapters_use_the_shared_turn_limit() -> None:
 
     source = FileContentSource(DATA)
     active = list(list_quests(source))
-    archived = [quest_spec(character_id) for character_id in ARCHIVED_QUEST_REVISIONS]
+    archived = [archived_quest_spec(revision) for revision in ARCHIVED_QUEST_REVISIONS]
     assert len(active) == 5
-    for quest in [*active, *archived]:
+    for quest in active:
         for binding in quest.chapters:
             assert binding.chapter_uid is not None
             content = resolve_quest_chapter(source, quest, binding.chapter_uid)
             assert content.definition.turn_limit == 10
             assert content.contract.turn_limit == 10
+    for quest in archived:
+        for binding in quest.chapters:
+            assert binding.chapter_revision is not None
+            chapter_key = resolve_chapter_definition(source, binding.chapter_revision).chapter_key
+            content = archived_chapter_content(quest.quest_revision, chapter_key)
+            assert content.definition.turn_limit == 10
+            assert content.contract.turn_limit == 10
 
 
 def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> None:
-    han = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
-    wang = chapter_content("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    han = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    wang = archived_chapter_content("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE")
 
     assert han.contract.gate_table.prerequisite_kind is TopicEventKind.PREFERENCE_DISCLOSED
     assert wang.contract.gate_table.prerequisite_kind is None
@@ -106,8 +115,8 @@ def test_wang_first_meeting_does_not_inherit_han_musical_preference_gate() -> No
 
 def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> None:
     source = FileContentSource(DATA)
-    quest = quest_spec("wang-dagyeong")
-    content = chapter_content("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
+    content = archived_chapter_content("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE")
     compiler = SplitPromptCompiler(
         writer_register=content.prompt_bundle.writer_register,
         assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
@@ -142,8 +151,8 @@ def test_first_meeting_dialogue_contract_is_loaded_from_the_prompt_bundle() -> N
 
 def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_context() -> None:
     source = FileContentSource(DATA)
-    quest = quest_spec("wang-dagyeong")
-    content = chapter_content("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
+    content = archived_chapter_content("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE")
     compiler = SplitPromptCompiler(
         writer_register=content.prompt_bundle.writer_register,
         assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
@@ -175,7 +184,7 @@ def test_wang_first_meeting_prompt_uses_authored_convenience_store_meeting_conte
 
 
 def test_v2_routers_receive_activity_and_character_identity_as_data() -> None:
-    wang = chapter_content("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    wang = archived_chapter_content("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE")
     invitation = FinalProposalRouter(wang.activity)
     mutual_interest = MutualInterestConfirmRouter(character_display_name="왕다경")
 
