@@ -1,4 +1,4 @@
-# PR에서는 검증만, main에서는 같은 검증을 통과한 커밋만 이미지로 발행한다.
+# PR에서는 검증만, main에서는 검증을 통과한 같은 커밋을 이미지로 발행한다.
 name: backend
 
 on:
@@ -9,27 +9,15 @@ on:
 permissions:
   contents: read
 
-# Superseded pull-request runs are wasted work; the main branch history is not.
+# 앞선 PR 실행은 뒤 커밋이 대체한다. main 이력은 대체하지 않는다.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  backend-fast:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          version: "0.11.28"
-          enable-cache: true
-      - run: uv sync --frozen
-      - run: scripts/gate_all.sh
-
-  backend-postgres:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -52,16 +40,18 @@ jobs:
         with:
           version: "0.11.28"
           enable-cache: true
+
+      # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
       - run: uv sync --frozen
+
+      # gate_all: lint + serving/evaluation 두 pytest 트리(한 세션에 섞지 않는다).
+      # gate_postgres: 위 PostgreSQL에 일회용 DB를 만들어 migration·publish·pg 계약을 검증한다.
+      - run: scripts/gate_all.sh
       - run: scripts/gate_postgres.sh
 
   publish:
-    # PR은 검증으로 끝난다. main에서도 두 gate가 모두 성공한 경우에만 AWS와 배포 레포를 건드린다.
-    if: >-
-      github.event_name == 'push' &&
-      needs.backend-fast.result == 'success' &&
-      needs.backend-postgres.result == 'success'
-    needs: [backend-fast, backend-postgres]
+    if: github.event_name == 'push' && needs.test.result == 'success'
+    needs: [test]
     permissions:
       contents: read
       id-token: write # OIDC — 장기 AWS 액세스 키를 두지 않는다

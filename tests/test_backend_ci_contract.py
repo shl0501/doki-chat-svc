@@ -28,12 +28,11 @@ def _run_commands(job: dict[str, Any]) -> list[list[str]]:
     return commands
 
 
-def test_backend_workflow_has_fast_and_postgres_jobs() -> None:
+def test_backend_workflow_runs_every_gate_in_one_test_job() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "pull_request:" in text
     assert "push:" in text and "main" in text
-    assert "backend-fast:" in text
-    assert "backend-postgres:" in text
+    assert "test:" in text
     assert "scripts/gate_all.sh" in text
     assert "scripts/gate_postgres.sh" in text
     assert "postgres:17.6-alpine@sha256:" in text
@@ -70,5 +69,6 @@ def test_backend_workflow_cancels_superseded_pull_request_runs() -> None:
 
 def test_backend_workflow_bounds_every_job_with_a_timeout() -> None:
     jobs = _jobs()
-    assert jobs["backend-fast"]["timeout-minutes"] == 10
-    assert jobs["backend-postgres"]["timeout-minutes"] == 20
+    for name, job in jobs.items():
+        assert job.get("timeout-minutes"), f"job without timeout: {name}"
+    assert jobs["test"]["timeout-minutes"] == 25
