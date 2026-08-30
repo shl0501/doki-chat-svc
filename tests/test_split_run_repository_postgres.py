@@ -15,7 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.adapters.storage.chapter_assets import RunChapterRuntime
 from relationship_quest_chat.adapters.storage.postgres import content_schema, schema
+from relationship_quest_chat.adapters.storage.postgres import repository as repository_module
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -42,10 +44,21 @@ from tests.test_split_run_repository_contract import (
 pytestmark = pytest.mark.pg
 
 
-def test_repository_round_trips_native_uuid_identity(pg_content_clean, pg_clean) -> None:
+@pytest.fixture
+def uid_direct_content_repository(pg_content_clean, pg_clean, monkeypatch):
     del pg_content_clean
     run_id = "run_pguuid0001"
-    _, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
+    runtime, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
+    snapshot = runtime.commit_dialogue(
+        snapshot,
+        user_message="뮤지컬 이야기를 더 듣고 싶어요.",
+        character_dialogue=_MUSICAL_LINE,
+    )
+    snapshot = runtime.submit_assessment(
+        snapshot,
+        turn_no=1,
+        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+    )
     new_run = _new_run(run_id, legacy=False)
     definitions = sorted(
         {
@@ -85,9 +98,39 @@ def test_repository_round_trips_native_uuid_identity(pg_content_clean, pg_clean)
             ],
         )
 
-    repository = PostgresChapterRunRepository(pg_clean)
+    resolved_chapter_uids = []
+    direct_source = object()
+
+    def resolve_direct_runtime(source, *, chapter_id, **_kwargs):
+        assert source is direct_source
+        resolved_chapter_uids.append(chapter_id)
+        return RunChapterRuntime(
+            contract=snapshot.contract,
+            initial_state=snapshot.state,
+            assets=snapshot.assets,
+        )
+
+    monkeypatch.setattr(
+        repository_module,
+        "resolve_run_chapter_runtime",
+        resolve_direct_runtime,
+    )
+    repository = PostgresChapterRunRepository(pg_clean, content_source=direct_source)
+    return repository, new_run, snapshot, resolved_chapter_uids
+
+
+def test_repository_round_trips_native_uuid_identity(
+    uid_direct_content_repository, pg_clean
+) -> None:
+    repository, new_run, snapshot, resolved_chapter_uids = uid_direct_content_repository
+    run_id = new_run.run_id
     repository.create_run(new_run, initial_snapshot=snapshot)
 
+    loaded = repository.load_run(run_id)
+    (listed,) = repository.list_runs(
+        user_id=new_run.user_id,
+        character_uid=new_run.character_uid,
+    )
     (playthrough,) = repository.list_playthroughs(user_id=new_run.user_id, limit=10)
     with pg_clean.connect() as connection:
         character_uid, chapter_uid = connection.execute(
@@ -103,12 +146,19 @@ def test_repository_round_trips_native_uuid_identity(pg_content_clean, pg_clean)
             )
         ).one()
 
+    assert loaded == listed
+    assert loaded.character_uid == CHARACTER_UID
+    assert loaded.chapter_uid == CHAPTER_UID
+    assert loaded.snapshot == snapshot
+    assert type(loaded.character_uid) is type(CHARACTER_UID)
+    assert type(loaded.chapter_uid) is type(CHAPTER_UID)
     assert playthrough.character_uid == CHARACTER_UID
     assert playthrough.latest_chapter_uid == CHAPTER_UID
     assert character_uid == CHARACTER_UID
     assert chapter_uid == CHAPTER_UID
     assert type(character_uid) is type(CHARACTER_UID)
     assert type(chapter_uid) is type(CHAPTER_UID)
+    assert resolved_chapter_uids == [CHAPTER_UID, CHAPTER_UID]
 
 
 def _wait_for_database_condition(
