@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from urllib.error import HTTPError
+from uuid import UUID
 
 import pytest
 
@@ -36,7 +37,7 @@ class _Response:
 def _channel(**overrides) -> VoiceChannel:
     fields = dict(
         client_id="cl_ab12cd",
-        character_id="han-seoyun",
+        character_uid=UUID("11111111-1111-4111-8111-111111111111"),
         user_id="user_alice",
         voice_set="1-ai",
     )
@@ -62,7 +63,7 @@ def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> 
     (server/docs/contract/v1.md): client id in the path, snake_case body, voice chosen
     by the run's pinned `set` (voice-service accepts direct set only; the platform api
     resolved the character→actor mapping before the run existed). No emotion/profile —
-    tts-svc classifies those itself. character_id/user_id ride along for tracing."""
+    tts-svc classifies those itself. character_uid/user_id ride along for tracing."""
     assert TTS_DELIVER_UTTERANCE.service == "tts-svc"
     assert TTS_DELIVER_UTTERANCE.operation == "deliver_utterance"
     assert TTS_DELIVER_UTTERANCE.method == "POST"
@@ -70,8 +71,7 @@ def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> 
     assert TTS_DELIVER_UTTERANCE.request_fields == (
         "text",
         "set",
-        "character_id",
-        "user_id",
+        "trace",
         "idempotency_key",
     )
     assert TTS_DELIVER_UTTERANCE.response_fields == ()
@@ -120,8 +120,14 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
         "body": {
             "text": "반가워요.",
             "set": "1-ai",
-            "character_id": "han-seoyun",
-            "user_id": "user_alice",
+            "trace": {
+                "client_id": "cl_ab12cd",
+                "character_uid": "11111111-1111-4111-8111-111111111111",
+                "user_id": "user_alice",
+                "run_id": "run_01",
+                "turn_ref": "3",
+                "seq": 0,
+            },
             "idempotency_key": utterance.idempotency_key,
         },
         "timeout": 7.5,
@@ -167,8 +173,8 @@ def test_http_tts_sends_a_null_user_id_when_the_channel_has_none() -> None:
     HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
         _utterance(_channel(user_id=None))
     )
-    assert seen["body"]["user_id"] is None
-    assert seen["body"]["character_id"] == "han-seoyun"
+    assert seen["body"]["trace"]["user_id"] is None
+    assert seen["body"]["trace"]["character_uid"] == ("11111111-1111-4111-8111-111111111111")
 
 
 def test_http_tts_keeps_run_turn_and_seq_only_inside_the_idempotency_key() -> None:
@@ -185,7 +191,15 @@ def test_http_tts_keeps_run_turn_and_seq_only_inside_the_idempotency_key() -> No
     )
 
     body = seen["body"]
-    assert set(body) == {"text", "set", "character_id", "user_id", "idempotency_key"}
+    assert set(body) == {"text", "set", "trace", "idempotency_key"}
+    assert body["trace"] == {
+        "client_id": "cl_ab12cd",
+        "character_uid": "11111111-1111-4111-8111-111111111111",
+        "user_id": "user_alice",
+        "run_id": "run_01",
+        "turn_ref": "final",
+        "seq": 1,
+    }
     assert body["idempotency_key"].startswith("rqc:run_01:final:1:")
 
 

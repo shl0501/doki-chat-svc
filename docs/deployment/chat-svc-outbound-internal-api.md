@@ -36,7 +36,7 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "set", "character_id", "user_id", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
+| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "set", "trace", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 
 ## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
@@ -78,20 +78,27 @@ Content-Type: application/json
 {
   "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요.",
   "set": "1-ai",
-  "character_id": "han-seoyun",
-  "user_id": "user_alice",
+  "trace": {
+    "client_id": "cl_ab12cd",
+    "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+    "user_id": "user_alice",
+    "run_id": "run_01",
+    "turn_ref": "3",
+    "seq": 0
+  },
   "idempotency_key": "rqc:run_01:3:0:ab12cd34ef56"
 }
 ```
 
 - **Voice selection is the run's pinned `set`.** voice-service accepts direct set
   only (its contract: "성우는 set 직접 지정으로만" — the 2026-08-18 wire note's
-  server-side `character_id` mapping was never implemented there). The
+  server-side character mapping was never implemented there). The
   character→actor mapping's authority is the **platform api** (`voice.voice_set`),
   which resolves it when opening the chapter session; chat-svc pins the value on
-  the run (`chapter_runs.voice_set`) and carries it verbatim. `character_id` /
-  `user_id` still ride along for tracing (voice-service drops unknown fields
-  silently). chat-svc sends **no** `profile_id` or emotion — the neutral profile
+  the run (`chapter_runs.voice_set`) and carries it verbatim. The nested `trace`
+  carries `client_id`, UUID `character_uid`, `user_id`, `run_id`, `turn_ref`, and
+  `seq` for observability only; none selects a voice. chat-svc sends **no**
+  `profile_id` or emotion — the neutral profile
   of the set is voice-service's default and emotion is **not sent** (unchanged
   decision). A run with no pinned set never calls out — the adapter fails the
   attempt locally, i.e. caption fallback until the platform maps the character.
@@ -103,9 +110,9 @@ Content-Type: application/json
   This path is at-least-once (worker crash → reclaim → same sentence resent), so
   the receiving side must dedupe on this key — voice-service echoes it verbatim on
   the gateway `utterance-start` frame. The content hash keeps a repaired sentence at
-  the same `seq` from being mistaken for a duplicate. **run / turn / seq travel only
-  inside this key** — voice-service drops unknown body fields silently, so they are
-  not sent as separate fields. `turnNo` is an integer for ordinary turns and the
+  the same `seq` from being mistaken for a duplicate. `run_id`, `turn_ref`, and
+  `seq` are also copied into `trace`, but deduplication still depends only on the
+  top-level key. `turnNo` is an integer for ordinary turns and the
   string `final` for a legacy terminal line written by the explicit-proposal route.
 - Failure codes voice-service defines and what chat-svc does with each: `400`
   (bad text / no voice for that character / value out of range), `404` (**no

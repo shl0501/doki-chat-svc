@@ -6,6 +6,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.outbound.tts import TtsHttpError
@@ -30,8 +31,10 @@ from relationship_quest_chat.presentation_worker.loop import (
     PresentationWorker,
     _presentation_retryable,
 )
-from tests.content_contracts import chapter_content
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID, chapter_content
 from tests.test_split_run_repository_contract import _created
+
+VOICE_CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
 
 
 class _Repo:
@@ -42,7 +45,9 @@ class _Repo:
 
     def load_run(self, _run_id):
         return SimpleNamespace(
-            character_id="character", user_id="user", voice_set="1-ai",
+            character_uid=VOICE_CHARACTER_UID,
+            user_id="user",
+            voice_set="1-ai",
             snapshot=SimpleNamespace(dialogue_turns=(), opening_dialogue=None),
         )
 
@@ -183,7 +188,7 @@ def test_sentence_dispatch_records_complete_utterance_identity_and_order() -> No
 
         assert tts.utterances == [
             TtsUtterance(
-                channel=VoiceChannel("client-voice", "character", "user", voice_set="1-ai"),
+                channel=VoiceChannel("client-voice", VOICE_CHARACTER_UID, "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="7",
                 seq=0,
@@ -192,7 +197,7 @@ def test_sentence_dispatch_records_complete_utterance_identity_and_order() -> No
                 idempotency_key=tts_idempotency_key("run", "7", 0, "first line."),
             ),
             TtsUtterance(
-                channel=VoiceChannel("client-voice", "character", "user", voice_set="1-ai"),
+                channel=VoiceChannel("client-voice", VOICE_CHARACTER_UID, "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="7",
                 seq=1,
@@ -222,9 +227,16 @@ def test_text_only_and_absent_channel_skip_voice_in_sentence_order() -> None:
             worker = PresentationWorker(repo, tts=tts, media=media, text_only_beta=text_only)
             job = _job()
             job = PresentationJob(
-                job.job_id, job.run_id, job.turn_no, job.generation_attempt,
+                job.job_id,
+                job.run_id,
+                job.turn_no,
+                job.generation_attempt,
                 (TextSegment("s1", "first"), TextSegment("s2", "second")),
-                channel, job.preset_id, job.status, job.attempts, job.claim_version,
+                channel,
+                job.preset_id,
+                job.status,
+                job.attempts,
+                job.claim_version,
                 created_at=job.created_at,
             )
             await worker._process(job)
@@ -235,9 +247,16 @@ def test_text_only_and_absent_channel_skip_voice_in_sentence_order() -> None:
         tts = OrderedTts()
         await PresentationWorker(repo, tts=tts, media=_Media())._process(
             PresentationJob(
-                "job", "run", 1, 1,
+                "job",
+                "run",
+                1,
+                1,
                 (TextSegment("s1", "first"), TextSegment("s2", "second")),
-                "channel", None, PresentationStatus.RUNNING, 1, 1,
+                "channel",
+                None,
+                PresentationStatus.RUNNING,
+                1,
+                1,
                 created_at=time.time(),
             )
         )
@@ -281,9 +300,16 @@ def test_utterance_mode_permanent_tts_failure_nulls_every_audio_ref() -> None:
         repo = _Repo()
         tts = PermanentTts()
         job = PresentationJob(
-            "job", "run", 2, 1,
+            "job",
+            "run",
+            2,
+            1,
             (TextSegment("s1", "first"), TextSegment("s2", "second")),
-            "client", None, PresentationStatus.RUNNING, 1, 1,
+            "client",
+            None,
+            PresentationStatus.RUNNING,
+            1,
+            1,
             created_at=time.time(),
         )
         await PresentationWorker(
@@ -295,7 +321,7 @@ def test_utterance_mode_permanent_tts_failure_nulls_every_audio_ref() -> None:
 
         assert tts.utterances == [
             TtsUtterance(
-                channel=VoiceChannel("client", "character", "user", voice_set="1-ai"),
+                channel=VoiceChannel("client", VOICE_CHARACTER_UID, "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="2",
                 seq=0,
@@ -315,9 +341,16 @@ def test_utterance_mode_without_channel_never_dispatches_voice() -> None:
         repo = _Repo()
         tts = _RecordingTts()
         job = PresentationJob(
-            "job", "run", 2, 1,
+            "job",
+            "run",
+            2,
+            1,
             (TextSegment("s1", "first"), TextSegment("s2", "second")),
-            None, None, PresentationStatus.RUNNING, 1, 1,
+            None,
+            None,
+            PresentationStatus.RUNNING,
+            1,
+            1,
             created_at=time.time(),
         )
         await PresentationWorker(
@@ -368,8 +401,16 @@ def test_repair_contract_uses_only_committed_segments_and_reclaim_keeps_keys() -
         tts = RecordingTts()
         worker = PresentationWorker(repo, tts=tts, media=_Media())
         repaired = PresentationJob(
-            "job", "run", 1, 2, (TextSegment("repaired", "validated line"),),
-            "channel", None, PresentationStatus.RUNNING, 2, 2,
+            "job",
+            "run",
+            1,
+            2,
+            (TextSegment("repaired", "validated line"),),
+            "channel",
+            None,
+            PresentationStatus.RUNNING,
+            2,
+            2,
             created_at=time.time(),
         )
         await worker._process(repaired)
@@ -409,7 +450,12 @@ def test_real_reclaim_dispatches_committed_segments_with_stable_keys_once() -> N
         ]
         assert all(
             item.channel
-            == VoiceChannel("client_reclaim", "han-seoyun", "user_reclaim", voice_set="1-ai")
+            == VoiceChannel(
+                "client_reclaim",
+                VOICE_CHARACTER_UID,
+                "user_reclaim",
+                voice_set="1-ai",
+            )
             for item in tts.utterances
         )
         assert media.keys == [f"presentation:{job_id}:video"]
@@ -476,13 +522,22 @@ def test_utterance_mode_speaks_committed_text_once_with_run_identity() -> None:
         tts.release.set()
         media = _Media()
         worker = PresentationWorker(
-            repo, tts=tts, media=media,
+            repo,
+            tts=tts,
+            media=media,
             tts_dispatch_mode=TtsDispatchMode.UTTERANCE,
         )
         job = PresentationJob(
-            "job", "run", 1, 1,
+            "job",
+            "run",
+            1,
+            1,
             (TextSegment("s1", "first"), TextSegment("s2", "second")),
-            "channel", None, PresentationStatus.RUNNING, 1, 1,
+            "channel",
+            None,
+            PresentationStatus.RUNNING,
+            1,
+            1,
             created_at=time.time(),
         )
         await worker._process(job)
@@ -499,7 +554,7 @@ class _SnapshotRepo(_Repo):
 
     def load_run(self, _run_id):
         return SimpleNamespace(
-            character_id="character",
+            character_uid=VOICE_CHARACTER_UID,
             user_id="user",
             voice_set="1-ai",
             snapshot=self._snapshot,
@@ -516,11 +571,12 @@ class _HistoryMedia:
 
 
 def _snapshot_with_opening(text: str):
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         "run_opening",
         contract=content.contract,
+        initial_state=content.definition.initial_state,
         assets=content.assets,
     )
     return runtime, replace(snapshot, opening_dialogue=text)

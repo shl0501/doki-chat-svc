@@ -84,7 +84,7 @@ class PresentationWorker:
             ):
                 channel = VoiceChannel(
                     job.tts_client_id,
-                    persisted.character_id,
+                    persisted.character_uid,
                     persisted.user_id,
                     voice_set=persisted.voice_set,
                 )

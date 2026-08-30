@@ -246,9 +246,7 @@ class ChapterClose:
                 return self._finalize_dto(settled, route="FINALIZE_REPLAY")
         raise conflict
 
-    def _complete_without_dialogue(
-        self, rec: RunRecord, prev: dict[str, int]
-    ) -> dict[str, Any]:
+    def _complete_without_dialogue(self, rec: RunRecord, prev: dict[str, int]) -> dict[str, Any]:
         """Complete a command-settled chapter and persist it — no line, no key.
 
         `client_message_id=None` is passed deliberately: the completion writes no
@@ -353,9 +351,7 @@ class ChapterClose:
         snap = rec.snapshot
         settlement = snap.settlement
         if settlement is None:
-            raise RuntimeUseCaseError(
-                f"run {rec.run_id} is completed without a settlement"
-            )
+            raise RuntimeUseCaseError(f"run {rec.run_id} is completed without a settlement")
         legacy_dialogue = snap.final_character_dialogue
         if legacy_dialogue is None:
             # Settlement-only: neither half of the terminal pair may exist. A run
@@ -539,9 +535,7 @@ class ChapterClose:
                 )
             time.sleep(min(FINAL_BARRIER_POLL_SECONDS, deadline - now))
 
-    def resume_settlement(
-        self, rec: RunRecord, *, terminal_action_present: bool = False
-    ) -> None:
+    def resume_settlement(self, rec: RunRecord, *, terminal_action_present: bool = False) -> None:
         """Settle a RESOLVING run from committed state — after the barrier, if any.
 
         The barrier belongs here rather than at each caller because every path that
@@ -648,9 +642,7 @@ class ChapterClose:
                 fallback=SAFE_BOUNDARY_RESPONSE,
             )
             try:
-                snap = self._handle._runtime.complete(
-                    snap, final_character_dialogue=final_dialogue
-                )
+                snap = self._handle._runtime.complete(snap, final_character_dialogue=final_dialogue)
             except ChapterRuntimeViolation as exc:
                 raise RuntimeUseCaseError(str(exc)) from exc
         else:
@@ -693,7 +685,7 @@ class ChapterClose:
                     if tts_client_id is None
                     else VoiceChannel(
                         client_id=tts_client_id,
-                        character_id=str(rec.character_uid),
+                        character_uid=rec.character_uid,
                         user_id=rec.user_id,
                         voice_set=rec.voice_set,
                     )
@@ -702,9 +694,7 @@ class ChapterClose:
                 dialogue=snap.final_character_dialogue,
                 mode=self._tts_dispatch_mode,
             )
-        rec.pass_archive = pass_archive_of(
-            snap, rec.quest_session_id, chapter_uid=rec.chapter_uid
-        )
+        rec.pass_archive = pass_archive_of(snap, rec.quest_session_id, chapter_uid=rec.chapter_uid)
         rec.snapshot = snap
         dto = self._query._dto(
             rec,

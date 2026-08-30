@@ -19,6 +19,7 @@ import logging
 import threading
 import time
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,9 +49,9 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
 )
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH2,
-    ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CHARACTER_UID,
     chapter_content,
     quest_spec,
 )
@@ -192,7 +193,7 @@ def _worker(
 
 
 def _open_run(store: RunStore) -> str:
-    created = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    created = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     return created["runId"]
 
 
@@ -252,9 +253,9 @@ def test_run_once_processes_job_and_projects(caplog: pytest.LogCaptureFixture) -
         for payload in operational
         if payload["event"] in {"assessment.claimed", "provider.completed", "assessment.completed"}
     ] == ["assessment.claimed", "provider.completed", "assessment.completed"]
-    completed = [
-        payload for payload in operational if payload["event"] == "assessment.completed"
-    ][-1]
+    completed = [payload for payload in operational if payload["event"] == "assessment.completed"][
+        -1
+    ]
     assert completed["role"] == "assessment"
     assert completed["runId"] == run_id
     assert isinstance(completed["latencyMs"], int)
@@ -634,9 +635,7 @@ class _RacingRepository:
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
-    def record_claimed_assessment(
-        self, run_id, *, turn_no, before, after, claim_version
-    ):
+    def record_claimed_assessment(self, run_id, *, turn_no, before, after, claim_version):
         self.record_calls += 1
         self.recorded_claim_versions.append(claim_version)
         if self.record_calls == 1:
@@ -652,9 +651,7 @@ class _RacingRepository:
             claim_version=claim_version,
         )
 
-    def fail_assessment_job(
-        self, run_id, turn_no, *, retry_delay_seconds, claim_version
-    ):
+    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds, claim_version):
         self.failed_jobs.append((run_id, turn_no, retry_delay_seconds, claim_version))
         self.failed_claim_versions.append(claim_version)
         if self._fail_error is not None:
@@ -1075,8 +1072,8 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
         },
     )
     by_chapter = {
-        ACTIVE_CH1: ch1_pipeline,
-        ACTIVE_CH2: ch2_pipeline,
+        chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).definition.chapter_key: ch1_pipeline,
+        chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID).definition.chapter_key: ch2_pipeline,
     }
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
@@ -1096,15 +1093,15 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     assert store.send_message(ch1_run_id, _PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     ch2 = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1_run_id,
     )
     store.send_message(ch2["runId"], "오늘 공연 정말 좋았어요.")
     assert worker.run_once() == 1
 
     prior = ch2_pipeline.assess_calls[0].prior_chapter_transcripts
-    assert [archive.chapter_id for archive in prior] == [ACTIVE_CH1]
+    assert [archive.chapter_uid for archive in prior] == [ACTIVE_CH1_UID]
     assert prior[0].messages[-1].content == _FINAL_LINE
     assert store.get(ch2["runId"])["debug"]["assessedThroughTurn"] == 1
 
@@ -1188,9 +1185,7 @@ def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> No
     with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):
         app_module._build_default_store()
 
-    assert not [
-        record.message for record in caplog.records if _TTS_UNSET_WARNING in record.message
-    ]
+    assert not [record.message for record in caplog.records if _TTS_UNSET_WARNING in record.message]
 
 
 @pytest.mark.pg
@@ -1283,10 +1278,7 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
     assert snapshot.assessed_through_turn == 2
     assert {s.turn_no for s in snapshot.assessment_submissions} == {1, 2}
     # 저장됐는데 투영되지 않은 제출이 없다 = wedge 없음.
-    assert all(
-        s.turn_no <= snapshot.assessed_through_turn
-        for s in snapshot.assessment_submissions
-    )
+    assert all(s.turn_no <= snapshot.assessed_through_turn for s in snapshot.assessment_submissions)
     assert repository.pending_assessment_stats() == (0, 0, None)
 
 
@@ -1298,15 +1290,15 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
 def _persisted_run(
     *,
     run_id: str = "run_pin_test",
-    character_id: str = ACTIVE_CHARACTER_ID,
-    chapter_id: str = ACTIVE_CH1,
+    character_uid: UUID = ACTIVE_CHARACTER_UID,
+    chapter_uid: UUID = ACTIVE_CH1_UID,
     content_revisions: dict[str, str] | None = None,
 ) -> PersistedRun:
     """턴 1이 이미 커밋된 최소 `PersistedRun` — `_pins`가 읽을 pin을 자유롭게 override한다."""
 
     # 계약/자산은 발행된 chapter_definition에서 얻는다. in-code `chapter_module` 레지스트리는
-    # 레거시 3개 chapterId만 알고 있어 승격된 팩에는 쓸 수 없고, 서빙도 이 경로를 쓴다.
-    content = chapter_content(character_id, chapter_id)
+    # 레거시 3개 chapterUid만 알고 있어 승격된 팩에는 쓸 수 없고, 서빙도 이 경로를 쓴다.
+    content = chapter_content(character_uid, chapter_uid)
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
@@ -1321,8 +1313,8 @@ def _persisted_run(
         run_id=run_id,
         user_id=DEFAULT_LOCAL_USER_ID,
         quest_session_id="quest_pin_test",
-        character_id=character_id,
-        chapter_id=chapter_id,
+        character_uid=character_uid,
+        chapter_uid=chapter_uid,
         meeting_context=None,
         carryover_from_run_id=None,
         state_version=1,
@@ -1389,9 +1381,9 @@ def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
 
     factory = ScriptedPipelineFactory()
     # 같은 활성 팩 안의 ch2 프로필 — 실존하지만 ch1의 현행 값과는 다르다.
-    quest = quest_spec(ACTIVE_CHARACTER_ID)
-    content = chapter_content(ACTIVE_CHARACTER_ID, ACTIVE_CH1)
-    other_profile_revision = quest.binding_for(ACTIVE_CH2).profile_revision
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+    other_profile_revision = quest.binding_for(ACTIVE_CH2_UID).profile_revision
     assert other_profile_revision != content.binding.profile_revision
     persisted = _persisted_run(
         content_revisions={

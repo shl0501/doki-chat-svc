@@ -103,20 +103,22 @@ assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run�
 
 `/v1/*`는 Platform이 OAuth를 끝낸 뒤 호출한다. 브라우저 토큰은 받지 않는다.
 
-필수 헤더: `X-User-Id`, `X-RQC-Internal-Token`. 세션 POST는 `Idempotency-Key`.
+필수 헤더: `X-User-Id`, `X-RQC-Internal-Token`. `X-User-Id`는 Platform이 앱
+토큰/JWT를 검증한 뒤 전달하는 member ID이며 토큰 자체가 아니다. 세션 POST는
+`Idempotency-Key`.
 SSE replay는 `Last-Event-ID`. `/live` `/ready` `/health`는 프로브라 인증을 우회한다.
 
 ```text
-GET  /v1/characters/{characterId}
-GET  /v1/me/characters/{characterId}/journey
-POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+GET  /v1/characters/{characterUid}
+GET  /v1/me/characters/{characterUid}/journey
+POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session
 GET  /v1/runs/{runId}
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → 동기 Turn result
 ```
 
-- 챕터 선택(카드 3장): `GET /v1/characters/{characterId}`의 `chapters[].goal`.
+- 챕터 선택(카드 3장): `GET /v1/characters/{characterUid}`의 `chapters[].goal`.
   전체 `GET /v1/characters`는 남아 있으나 챕터 선택 계약이 아니다.
 - 세션 안 목표: `chapter.goalSummary` (같은 문구, 다른 이름). journey는 잠금·진행만.
 - 새 run `messages[0]`: `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
@@ -141,13 +143,13 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 ```bash
 # 한 캐릭터의 챕터 3장
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
-  localhost:8010/v1/characters/wang-dagyeong
+  localhost:8010/v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe
 
-# 세션 — 왕다경은 WANG_* ID. 한서윤 FIRST_MEETING_CAFE를 왕다경에 쓰면 400
+# 세션 — characterUid와 그 캐릭터에 속한 chapterUid를 함께 쓴다.
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
   -H "Idempotency-Key: session-1" -H "Content-Type: application/json" \
   -d '{"meetingContext":"CHANCE_ENCOUNTER"}' \
-  localhost:8010/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session
+  localhost:8010/v1/me/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/chapters/74d2ca6b-83b0-4cc4-94c2-5d61e0962166/session
 
 # 턴 접수 — 202. 대사 본문 없음
 curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
@@ -204,7 +206,7 @@ migrate + publish**가 같은 일을 한다.
 ### 지금 올릴 수 있는 제품 표면
 
 - 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
-- 대화하기: `GET /v1/characters/{characterId}` → 챕터 3장
+- 대화하기: `GET /v1/characters/{characterUid}` → 챕터 3장
 - 팩: 친해지기 / 썸타기 / 고백하기. 한서윤 옛 ID, 왕다경 `WANG_*` + `PHOTO`,
   문해원 `MOON_*`(세 번째 ACTIVE 캐릭터, 2026-08-25 편입)
 - 세션 오프닝 `turnNo: 0` 고정 인사
@@ -273,7 +275,7 @@ canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → �
 generation-worker가 호출하는 포트(`src/relationship_quest_chat/ports/turn_output.py`):
 
 ```text
-TtsClient.speak(TtsUtterance{channel: VoiceChannel(client_id, character_id, user_id), run_id, turn_ref, seq, text, idempotency_key}) -> audio_ref
+TtsClient.speak(TtsUtterance{channel: VoiceChannel(client_id, character_uid, user_id), run_id, turn_ref, seq, text, idempotency_key}) -> audio_ref
 MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 ```
 
@@ -285,8 +287,8 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 - outbound 계약은 `adapters/outbound/catalog.py`와
   `docs/deployment/chat-svc-outbound-internal-api.md`다.
   `RQC_TTS_BASE_URL`이 있으면 voice-service(fish-audio-server 8787)의
-  `POST /api/v1/tts/delivery/clients/{client_id}/utterances`로 문장 `text` +
-  `character_id`/`user_id`(성우는 voice-service가 고른다) + `idempotency_key`를
+  `POST /api/v1/tts/delivery/clients/{client_id}/utterances`로 문장 `text` + pin된
+  `set` + `trace.character_uid`/`trace.user_id` + `idempotency_key`를
   Bearer 인증으로 보내고 202를 수락으로 본다. `RQC_TTS_DISPATCH_MODE`가 발송 단위를
   정한다 — `sentence`(기본, 스트림 중 문장마다) / `utterance`(commit 후 대사 전체를 요청
   1회). chat-svc는 게이트웨이를 직접 부르지 않는다.
@@ -413,7 +415,7 @@ API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. prod
 git data/*.json
   → relationship-quest-content publish
   → DB content_definitions (불변 본문)
-     DB content_pointers   (quest: han-seoyun → han-seoyun-quest-v3)
+     DB content_pointers   (quest: characterUid → quest revision)
 
 POST 세션
   → pointer로 현재 quest revision을 고른 뒤
@@ -433,14 +435,13 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 | split_prompt_bundle | `data/split_prompt_bundles/` | writer/assessor/final 문안 |
 | activity | `data/activities/` | 지금 `musical-v1`, `photo-v1` |
 | quest | `data/quests/` | 캐릭터 = 챕터 3장의 순서 |
-| pointer | `data/pointers/content-pointers-v1.json` | 캐릭터 ID → 현재 quest |
+| pointer | `data/pointers/content-pointers-v1.json` | character UID → 현재 quest |
 
 복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v4`와 `data/chapter_definitions/wang-*.json`)과
 [`docs/character-authoring/r5-templates/`](docs/character-authoring/r5-templates/)다.
 
-슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다. `chapterId`는 캐릭터 소유이고
-전 카탈로그에서 유일해야 한다. 한서윤 `FIRST_MEETING_CAFE` /
-`FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`를 신캐에 재사용하지 않는다.
+슬롯은 항상 **친해지기 → 썸타기 → 고백하기**다. 런타임 정체성은 전역 고유
+`chapterUid`이고, definition 안의 authored chapter key는 프롬프트 콘텐츠에만 쓰인다.
 
 ### 캐릭터 만들기
 
@@ -459,11 +460,12 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    | 친해지기 | `STRANGER` | `USER_PROPOSE_ACTIVITY` | `ACTIVITY_INVITATION` |
    | 썸타기 | `ACQUAINTANCE` | `USER_CONFIRM_MUTUAL_INTEREST` | `MUTUAL_INTEREST_CONFIRMATION` |
    | 고백하기 | `FLIRTING` | `USER_CONFESS` | `CONFESSION` |
-4. **quest-v2** — `data/quests/<id>-quest-v1.json` 예:
-   `schemaVersion: character-quest-v2`, `personaRevision`, `chapters[]`에
-   `chapterId` + `chapterRevision` + `profileRevision`. 배열 순서가 선행 챕터다.
+4. **quest-v4** — `data/quests/<id>-quest-vN.json`에
+   `schemaVersion: character-quest-v4`, `characterUid`, `personaRevision`,
+   `chapters[]`의 `chapterUid` + `chapterRevision` + `profileRevision`을 쓴다.
+   배열 순서가 선행 챕터다.
 5. **pointer** — `data/pointers/content-pointers-v1.json`에
-   `{ "kind": "quest", "key": "<characterId>", "state": "ACTIVE", "revision": "<questRevision>" }`.
+   `{ "kind": "quest", "key": "<characterUid>", "state": "ACTIVE", "revision": "<questRevision>" }`.
    `chapter_asset` pointer는 넣지 않는다. 자산 revision은 definition이 직접 pin한다.
 6. **검증**
    ```bash
@@ -513,7 +515,11 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 
 ## 프론트 (POC)
 
-`apps/poc-web`은 챕터 카드를 `GET /v1/characters/{characterId}`에서 받는다.
+`characterSlug`와 `chapterSlug`는 nullable 표시 메타데이터다. 생략·중복·변경돼도
+정렬, 검색, 프롬프트, 게이트, 세션, 캐시 동작에 어떤 영향도 주지 않는다. 경로,
+query, body에는 UUID만 사용하며 slug fallback이나 UID 매핑표를 두지 않는다.
+
+`apps/poc-web`은 챕터 카드를 `GET /v1/characters/{characterUid}`에서 받는다.
 게이트는 `npm run build`다.
 
 ```bash

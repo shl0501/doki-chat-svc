@@ -15,6 +15,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,6 +35,12 @@ from relationship_quest_chat.operations.snapshot import (
     QueueSnapshot,
 )
 
+CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
+CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
+OTHER_CHARACTER_UID = UUID("31111111-1111-4111-8111-111111111111")
+OTHER_CHAPTER_UID = UUID("41111111-1111-4111-8111-111111111111")
+BAD_CHAPTER_UID = UUID("51111111-1111-4111-8111-111111111111")
+
 
 class _StubStore:
     """A `RunStore`-shaped double.
@@ -49,7 +56,8 @@ class _StubStore:
 
     def __init__(self) -> None:
         self.create_calls: list[dict[str, Any]] = []
-        self.carryover_calls: list[tuple[str, str]] = []
+        self.catalog_calls: list[UUID] = []
+        self.carryover_calls: list[tuple[UUID, UUID]] = []
         self.send_message_calls: list[tuple[str, str]] = []
         self.user_ids: list[str] = []
         self.client_message_ids: list[str | None] = []
@@ -57,7 +65,7 @@ class _StubStore:
         self.allow_terminal_routes: list[bool] = []
         self.finalize_calls: list[tuple[str, str]] = []
         self.finalize_tts_client_ids: list[str | None] = []
-        self.journey_calls: list[tuple[str, str]] = []
+        self.journey_calls: list[tuple[UUID, str]] = []
         self.session_calls: list[dict[str, Any]] = []
         self.generation_failure: GenerationFailure | None = None
         self.provider_unconfigured: ProviderUnconfigured | None = None
@@ -67,8 +75,8 @@ class _StubStore:
     def create(
         self,
         *,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
@@ -76,8 +84,8 @@ class _StubStore:
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
-                "character_id": character_id,
-                "chapter_id": chapter_id,
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
                 "voice_set": voice_set,
@@ -92,14 +100,18 @@ class _StubStore:
         self.user_ids.append(user_id)
         return {"runId": run_id}
 
+    def character_catalog(self, character_uid: UUID) -> dict[str, Any]:
+        self.catalog_calls.append(character_uid)
+        return {"characterUid": str(character_uid), "characterSlug": None, "chapters": []}
+
     def carryover_options(
-        self, character_id: str, chapter_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+        self, character_uid: UUID, chapter_uid: UUID, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, Any]:
-        self.carryover_calls.append((character_id, chapter_id))
+        self.carryover_calls.append((character_uid, chapter_uid))
         self.user_ids.append(user_id)
-        if chapter_id == "NOT_A_CHAPTER":
-            raise BadRequest(f"unknown chapterId: {chapter_id}")
-        return {"chapterId": chapter_id, "options": [], "ineligible": []}
+        if chapter_uid == BAD_CHAPTER_UID:
+            raise BadRequest(f"unknown chapterUid: {chapter_uid}")
+        return {"chapterUid": str(chapter_uid), "options": [], "ineligible": []}
 
     def accept_message(
         self,
@@ -137,10 +149,11 @@ class _StubStore:
             raise self.generation_failure
         return {"runId": run_id, "userFinalMessage": "다음에 같이 만날래요?"}
 
-    def character_journey(self, character_id: str, *, user_id: str) -> dict[str, Any]:
-        self.journey_calls.append((character_id, user_id))
+    def character_journey(self, character_uid: UUID, *, user_id: str) -> dict[str, Any]:
+        self.journey_calls.append((character_uid, user_id))
         return {
-            "characterId": character_id,
+            "characterUid": str(character_uid),
+            "characterSlug": None,
             "playthroughId": None,
             "journeyStatus": "NOT_STARTED",
             "chapters": [],
@@ -149,8 +162,8 @@ class _StubStore:
 
     def resume_or_create_session(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str,
         meeting_context: str | None,
@@ -160,8 +173,8 @@ class _StubStore:
     ) -> dict[str, Any]:
         self.session_calls.append(
             {
-                "character_id": character_id,
-                "chapter_id": chapter_id,
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
                 "user_id": user_id,
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
@@ -241,9 +254,7 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
 
     for rejected in (missing, wrong, user_credentials_only):
         assert rejected.status_code == 401
-        assert rejected.json()["detail"]["error"]["code"] == (
-            "INTERNAL_AUTHENTICATION_REQUIRED"
-        )
+        assert rejected.json()["detail"]["error"]["code"] == ("INTERNAL_AUTHENTICATION_REQUIRED")
     assert accepted.status_code == 200
     assert accepted.headers["X-Request-Id"] == "operations-request-1"
     assert accepted.json() == {
@@ -294,9 +305,7 @@ def test_internal_operations_failure_is_bounded_and_non_secret(
         monkeypatch.setattr(
             app_module,
             "read_operational_snapshot",
-            lambda _engine: (_ for _ in ()).throw(
-                OperationsSnapshotUnavailable(private_detail)
-            ),
+            lambda _engine: (_ for _ in ()).throw(OperationsSnapshotUnavailable(private_detail)),
             raising=False,
         )
     caplog.set_level("INFO")
@@ -345,13 +354,13 @@ def test_character_journey_is_owner_scoped(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
     response = client.get(
-        "/v1/me/characters/wang-dagyeong/journey",
+        f"/v1/me/characters/{CHARACTER_UID}/journey",
         headers={"X-User-Id": "oauth-user-7"},
     )
 
     assert response.status_code == 200
     assert response.json()["journeyStatus"] == "NOT_STARTED"
-    assert store.journey_calls == [("wang-dagyeong", "oauth-user-7")]
+    assert store.journey_calls == [(CHARACTER_UID, "oauth-user-7")]
 
 
 def test_http_completion_event_uses_templated_route_and_contains_no_response_text(
@@ -490,7 +499,7 @@ def test_unhandled_endpoint_exception_emits_one_sanitized_500_completion(
 
 def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
-    path = "/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session"
+    path = f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session"
 
     missing = client.post(path, json={})
     opened = client.post(
@@ -505,8 +514,8 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
     assert opened.json() == {"runId": "run_journey"}
     assert store.session_calls == [
         {
-            "character_id": "wang-dagyeong",
-            "chapter_id": "WANG_FIRST_MEETING_NIGHT_STORE",
+            "character_uid": CHARACTER_UID,
+            "chapter_uid": CHAPTER_UID,
             "user_id": "oauth-user-7",
             "meeting_context": "CHANCE_ENCOUNTER",
             "carryover_from_run_id": None,
@@ -522,8 +531,8 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
     response = client.post(
         "/v1/runs",
         json={
-            "characterId": "han-seoyun",
-            "chapterId": "FIRST_DATE_MUSICAL",
+            "characterUid": str(CHARACTER_UID),
+            "chapterUid": str(CHAPTER_UID),
             "carryoverFromRunId": "run_ch1_pass",
         },
     )
@@ -531,8 +540,8 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
     assert response.status_code == 200
     assert store.create_calls == [
         {
-            "character_id": "han-seoyun",
-            "chapter_id": "FIRST_DATE_MUSICAL",
+            "character_uid": CHARACTER_UID,
+            "chapter_uid": CHAPTER_UID,
             "meeting_context": None,
             "carryover_from_run_id": "run_ch1_pass",
             "voice_set": None,
@@ -545,7 +554,7 @@ def test_create_run_without_carryover_field_defaults_to_none(monkeypatch) -> Non
 
     response = client.post(
         "/v1/runs",
-        json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"},
+        json={"characterUid": str(CHARACTER_UID), "chapterUid": str(CHAPTER_UID)},
     )
 
     assert response.status_code == 200
@@ -557,31 +566,31 @@ def test_carryover_options_returns_store_payload(monkeypatch) -> None:
 
     response = client.get(
         "/v1/carryover-options",
-        params={"characterId": "han-seoyun", "chapterId": "FIRST_DATE_MUSICAL"},
+        params={"characterUid": str(CHARACTER_UID), "chapterUid": str(CHAPTER_UID)},
     )
 
     assert response.status_code == 200
     assert response.json() == {
-        "chapterId": "FIRST_DATE_MUSICAL",
+        "chapterUid": str(CHAPTER_UID),
         "options": [],
         "ineligible": [],
     }
-    assert store.carryover_calls == [("han-seoyun", "FIRST_DATE_MUSICAL")]
+    assert store.carryover_calls == [(CHARACTER_UID, CHAPTER_UID)]
 
 
-def test_carryover_options_passes_explicit_character_id(monkeypatch) -> None:
+def test_carryover_options_passes_explicit_character_uid(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
     response = client.get(
         "/v1/carryover-options",
         params={
-            "characterId": "wang-dagyeong",
-            "chapterId": "FIRST_DATE_MUSICAL",
+            "characterUid": str(OTHER_CHARACTER_UID),
+            "chapterUid": str(OTHER_CHAPTER_UID),
         },
     )
 
     assert response.status_code == 200
-    assert store.carryover_calls == [("wang-dagyeong", "FIRST_DATE_MUSICAL")]
+    assert store.carryover_calls == [(OTHER_CHARACTER_UID, OTHER_CHAPTER_UID)]
 
 
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
@@ -596,7 +605,7 @@ def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
 
     response = client.post(
         "/v1/runs",
-        json={"characterId": "han-seoyun", "chapterId": "FIRST_MEETING_CAFE"},
+        json={"characterUid": str(CHARACTER_UID), "chapterUid": str(CHAPTER_UID)},
     )
 
     assert response.status_code == 503
@@ -615,11 +624,36 @@ def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
 
     response = client.get(
         "/v1/carryover-options",
-        params={"characterId": "han-seoyun", "chapterId": "NOT_A_CHAPTER"},
+        params={"characterUid": str(CHARACTER_UID), "chapterUid": str(BAD_CHAPTER_UID)},
     )
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_uid_routes_validate_and_deliver_uuid_objects(monkeypatch) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    catalog = client.get(f"/v1/characters/{CHARACTER_UID}")
+    slug_catalog = client.get("/v1/characters/han-seoyun")
+    slug_journey = client.get("/v1/me/characters/han-seoyun/journey")
+    slug_query = client.get(
+        "/v1/carryover-options",
+        params={"characterUid": "han-seoyun", "chapterUid": str(CHAPTER_UID)},
+    )
+    slug_body = client.post(
+        "/v1/runs",
+        json={"characterUid": "han-seoyun", "chapterUid": str(CHAPTER_UID)},
+    )
+
+    assert catalog.status_code == 200
+    assert store.catalog_calls == [CHARACTER_UID]
+    assert {
+        slug_catalog.status_code,
+        slug_journey.status_code,
+        slug_query.status_code,
+        slug_body.status_code,
+    } == {422}
 
 
 def test_message_route_accepts_terminal_like_text_as_async_chat(monkeypatch) -> None:
@@ -716,9 +750,9 @@ def test_blocked_message_maps_to_sanitized_422(
         "policyRevision": "text-beta-safety-v1",
         "runId": "run_x",
     }
-    completed = [
-        payload for payload in payloads if payload["event"] == "http.request.completed"
-    ][-1]
+    completed = [payload for payload in payloads if payload["event"] == "http.request.completed"][
+        -1
+    ]
     assert completed["route"] == "/v1/runs/{run_id}/messages"
     assert completed["statusClass"] == "4xx"
     serialized = json.dumps(payloads, ensure_ascii=False)

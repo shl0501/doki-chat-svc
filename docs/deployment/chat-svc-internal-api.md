@@ -23,7 +23,7 @@ internal tokens, provider keys, database URLs, or OAuth credentials.
 
 | Header | Required | Contract |
 |---|---:|---|
-| `X-User-Id` | yes | Platform-issued opaque stable ID; 1–128 characters after trimming. |
+| `X-User-Id` | yes | Platform이 앱 token/JWT를 검증한 뒤 전달하는 member ID; 토큰 자체가 아니며 trim 후 1–128자. |
 | `X-RQC-Internal-Token` | yes | Shared service credential; never sent to browsers. |
 | `X-Request-Id` | no | Correlation ID, maximum 128 characters. chat-svc creates one if absent. |
 | `Last-Event-ID` | event replay only | Optional non-negative durable SSE cursor for `GET /v1/runs/{runId}/events`. |
@@ -35,9 +35,9 @@ the container/orchestrator network.
 ### Recommended call order
 
 ```text
-GET  /v1/characters/{characterId}
-GET  /v1/me/characters/{characterId}/journey
-POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+GET  /v1/characters/{characterUid}
+GET  /v1/me/characters/{characterUid}/journey
+POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session
 GET  /v1/runs/{runId}
 POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
@@ -47,7 +47,7 @@ GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 ```
 
-Chapter select (the three chapter cards) displays `GET /v1/characters/{characterId}` `chapters[].goal`.
+Chapter select (the three chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
 The full list `GET /v1/characters` is not the chapter-select contract. Journey is lock/progress only.
 After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the same copy as
 `chapter.goalSummary`. The two fields are the same wording under different names. There is no
@@ -96,8 +96,8 @@ operation-specific additions. Unknown fields must be ignored by callers.
 ```json
 {
   "runId": "run_01",
-  "characterId": "han-seoyun",
-  "chapterId": "FIRST_MEETING_CAFE",
+  "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+  "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
   "chapter": {
     "status": "ACTIVE",
     "title": "카페 첫 만남",
@@ -180,7 +180,7 @@ actually has one, which today means a run completed through the older proposal p
 
 ## 4. Catalog and journey endpoints
 
-### `GET /v1/characters/{characterId}`
+### `GET /v1/characters/{characterUid}`
 
 Returns one published character pack. This is the chapter-select contract. It is not user-state-specific
 but still requires the internal service headers. A broken pack on another character does not fail this
@@ -188,12 +188,15 @@ request.
 
 ```json
 {
-  "characterId": "wang-dagyeong",
+  "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+  "characterSlug": "lee-seoyeon",
   "name": "왕다경",
   "tagline": "...",
   "chapters": [
     {
-      "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+      "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+      "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v3",
       "number": 1,
       "title": "친해지기",
       "goal": "...",
@@ -206,8 +209,9 @@ request.
 
 Chapter select uses this pack's `chapters[].goal`. It is the same copy as the run DTO's
 `chapter.goalSummary`, under a different field name. Journey does not own the goal text.
-The catalog does not include the opening. `chapterId` is a server-owned string, not a
-fixed three-value union.
+The catalog does not include the opening. `chapterUid` is a server-owned UUID, not a
+fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
+metadata; omission, duplication, and change have no behavioral effect.
 
 Failures: `404 CHARACTER_NOT_FOUND`, `500 CATALOG_UNRESOLVABLE` when this pack cannot be resolved.
 
@@ -220,12 +224,12 @@ It is not user-state-specific but still requires the internal service headers.
 ```json
 [
   {
-    "characterId": "han-seoyun",
+    "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
     "name": "한서윤",
     "tagline": "...",
     "chapters": [
       {
-        "chapterId": "FIRST_MEETING_CAFE",
+        "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
         "number": 1,
         "title": "카페 첫 만남",
         "goal": "...",
@@ -241,18 +245,18 @@ The catalog does not include the opening.
 
 Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
 
-### `GET /v1/me/characters/{characterId}/journey`
+### `GET /v1/me/characters/{characterUid}/journey`
 
 Returns the caller's journey for one character.
 
 ```json
 {
-  "characterId": "han-seoyun",
+  "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "playthroughId": "playthrough_01",
   "journeyStatus": "IN_PROGRESS",
   "chapters": [
     {
-      "chapterId": "FIRST_MEETING_CAFE",
+      "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
       "status": "IN_PROGRESS",
       "activeRunId": "run_01",
       "latestOutcome": null,
@@ -276,18 +280,18 @@ opaque. Invalid input returns `400 BAD_CURSOR`.
 Returns runs belonging to one caller-owned playthrough. A missing or non-owned playthrough returns
 `404 PLAYTHROUGH_NOT_FOUND`.
 
-### `GET /v1/carryover-options?characterId={id}&chapterId={id}`
+### `GET /v1/carryover-options?characterUid={uuid}&chapterUid={uuid}`
 
 Returns eligible prior successful runs for an explicit carryover choice.
 
 ```json
 {
-  "chapterId": "FIRST_DATE_MUSICAL",
+  "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
   "options": [
     {
       "runId": "run_01",
       "questSessionId": "playthrough_01",
-      "chapterId": "FIRST_MEETING_CAFE",
+      "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
       "resultingStage": "ACQUAINTANCE",
       "turnCount": 6,
       "eligible": true
@@ -301,7 +305,7 @@ Failures: `404 CHARACTER_NOT_FOUND`, `400 BAD_REQUEST`.
 
 ## 5. Session and run endpoints
 
-### `POST /v1/me/characters/{characterId}/chapters/{chapterId}/session`
+### `POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session`
 
 Create or resume the caller's open chapter run. This is the recommended entry point.
 
@@ -333,8 +337,8 @@ preserves canonical active-playthrough semantics.
 
 ```json
 {
-  "characterId": "han-seoyun",
-  "chapterId": "FIRST_MEETING_CAFE",
+  "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+  "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
   "meetingContext": "CHANCE_ENCOUNTER",
   "carryoverFromRunId": "run_previous"
 }

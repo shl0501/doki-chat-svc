@@ -362,7 +362,7 @@ class GenerationWorker:
         persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
         return VoiceChannel(
             client_id=job.tts_client_id,
-            character_id=persisted.character_id,
+            character_uid=persisted.character_uid,
             user_id=persisted.user_id,
             voice_set=persisted.voice_set,
         )

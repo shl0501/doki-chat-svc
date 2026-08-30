@@ -344,11 +344,11 @@ def test_stream_docs_parse_exact_request_and_event_payload_fields() -> None:
         assert set(events[event_name]["data"]) == expected_fields[event_name]
 
     qa_failed_heading = (
-        "## Q10. " + chr(96) + "failed" + chr(96)
-        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+        "## Q10. " + chr(96) + "failed" + chr(96) + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
     )
-    assert set(_event_map(_heading_section(qa, qa_failed_heading, 2))["failed"]["data"]) == (
-        expected_fields["failed"]
+    assert (
+        set(_event_map(_heading_section(qa, qa_failed_heading, 2))["failed"]["data"])
+        == (expected_fields["failed"])
     )
 
 
@@ -388,9 +388,7 @@ def test_durable_cursor_and_draft_frames_have_distinct_wire_semantics() -> None:
         assert ids == expected_ids
         assert ids == sorted(ids)
         terminal_names = [
-            str(frame["event"])
-            for frame in frames
-            if frame["event"] in {"output_ready", "failed"}
+            str(frame["event"]) for frame in frames if frame["event"] in {"output_ready", "failed"}
         ]
         assert terminal_names == [event_name]
         for frame in frames:
@@ -414,8 +412,7 @@ def test_failed_frame_is_an_exact_durable_wire_payload_in_all_client_docs() -> N
     internal = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
     qa_failed_heading = (
-        "## Q10. " + chr(96) + "failed" + chr(96)
-        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+        "## Q10. " + chr(96) + "failed" + chr(96) + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
     )
     sources = (
         _heading_section(qa, qa_failed_heading, 2),
@@ -457,14 +454,14 @@ def test_fetch_wrapper_and_reducer_examples_guard_protocol_and_state_boundaries(
     assert "401" in qa and "422" in qa
     assert "auth/validation/state 오류를 legacy POST로 재전송하지 않는다" in _compact(qa)
 
-    assert "replace(/\\r\\n?/g, \"\\n\")" in parser
+    assert 'replace(/\\r\\n?/g, "\\n")' in parser
     assert "onIncompleteFrame(buffer)" in parser
     assert "consumeSseFrame(buffer)" not in parser
     assert "response.body.getReader()" not in parser
     assert "event.seq !== 0" in reducer
     assert "event.seq !== state.nextSeq" in reducer
     assert "state.text + event.text" in reducer
-    assert "segments.map(segment => segment.text).join(\" \")" in qa
+    assert 'segments.map(segment => segment.text).join(" ")' in qa
     assert (
         "draft-aware client는 `draft_delta`로 이미 표시한 text에 durable `sentence` text를 다시 "
         "append하지 않는다."
@@ -572,9 +569,7 @@ def test_markdown_and_html_event_examples_keep_field_parity() -> None:
         html_events = _event_map(_html_pre_text(html))
         assert set(markdown_events) == set(html_events)
         for event_name in markdown_events:
-            assert set(markdown_events[event_name]["data"]) == set(
-                html_events[event_name]["data"]
-            )
+            assert set(markdown_events[event_name]["data"]) == set(html_events[event_name]["data"])
 
 
 def test_draft_streaming_docs_keep_notify_out_of_the_client_contract() -> None:
@@ -665,18 +660,13 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     platform = _read("platform-api-chat-contract.md")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
-    worker_default = (
-        "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
-    )
+    worker_default = "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
     assert worker_default in platform
     assert "Worker rollback sequence (legacy GET presentation timing):" in platform
     assert "sentence* → audio* → video? → output_ready | failed" in platform
     assert "This worker-only sequence is not the inline POST ordering contract." in platform
     assert "chat-presentation-worker" in platform
-    assert (
-        "| presentation-worker | `relationship-quest-presentation-worker` |"
-        in readme
-    )
+    assert "| presentation-worker | `relationship-quest-presentation-worker` |" in readme
 
 
 def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
@@ -728,13 +718,10 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "`0001`…`0017`",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
-    assert all(
-        stale_migration_claim.search(example) for example in stale_migration_examples
-    )
+    assert all(stale_migration_claim.search(example) for example in stale_migration_examples)
     assert all(stale_role_claim.search(example) is None for example in current_contract_examples)
     assert all(
-        stale_migration_claim.search(example) is None
-        for example in current_contract_examples
+        stale_migration_claim.search(example) is None for example in current_contract_examples
     )
     assert stale_role_claim.search(readme) is None
     assert stale_migration_claim.search(readme) is None
@@ -766,10 +753,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
     assert "head가 `0017_opening_gen_singleton`에 닿지 않는다" in readme
-    assert (
-        "chat-api chat-worker chat-generation-worker chat-presentation-worker"
-        in readme
-    )
+    assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
 
 
 def test_internal_api_drops_legacy_turn_result_story() -> None:
@@ -819,18 +803,19 @@ def test_contracts_prefer_single_character_catalog() -> None:
     html = _read("chat-svc-internal-api.html")
     for text in (md, html, platform):
         assert (
-            "GET  /v1/characters/{characterId}" in text
-            or "GET /v1/characters/{characterId}" in text
+            "GET  /v1/characters/{characterUid}" in text
+            or "GET /v1/characters/{characterUid}" in text
         )
-    assert "챕터 선택" in platform and "/v1/characters/{characterId}" in platform
+    assert "챕터 선택" in platform and "/v1/characters/{characterUid}" in platform
     assert (
-        "챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 "
+        "챕터 선택(카드 3장)은 GET /v1/characters/{characterUid}의 "
         "chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 "
         "챕터 선택 계약이 아니다."
     ) in platform
     assert "비권장" in platform
     assert "not the chapter-select" in md.lower()
-    assert "WANG_FIRST_MEETING_NIGHT_STORE" in md
+    assert '"chapterUid"' in md
+    assert '"chapterRevision"' in md
     assert (
         "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
         "Does not resolve every chapter pack. Does not read git data/."

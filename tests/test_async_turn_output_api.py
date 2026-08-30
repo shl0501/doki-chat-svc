@@ -35,17 +35,21 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutputEvent,
     character_text_segments,
 )
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+)
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-from tests.test_split_run_repository_contract import _created
 
 
 @pytest.fixture
 def store() -> RunStore:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=OTHER_ACTIVE_CHARACTER_UID,
+        chapter_uid=OTHER_ACTIVE_CH1_UID,
         run_id="run_1",
         user_id="user_1",
     )
@@ -155,7 +159,13 @@ def _parse_sse_frames(body: str) -> list[dict[str, object]]:
 
 
 def _create_empty_opening_run(store: RunStore, run_id: str = "run_opening") -> None:
-    _created(store._repository, run_id, user_id="user_1", meeting_context=None)
+    store._ctx.generated_session_opening_enabled = True
+    store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        run_id=run_id,
+        user_id="user_1",
+    )
 
 
 def _commit_opening_job(store: RunStore, job_id: str, *, text: str) -> None:
@@ -1352,7 +1362,13 @@ def test_inline_http_rejects_different_text_reuse_in_every_existing_state(
     status: GenerationStatus,
 ) -> None:
     job = GenerationJob(
-        "job", "run_1", 1, "m_1", "original text", status, 1,
+        "job",
+        "run_1",
+        1,
+        "m_1",
+        "original text",
+        status,
+        1,
         execution_mode=GenerationExecutionMode.INLINE,
         last_error_retryable=False if status is GenerationStatus.FAILED else None,
     )
@@ -1370,8 +1386,12 @@ def test_inline_http_rejects_different_text_reuse_in_every_existing_state(
             raise AssertionError("idempotency rejection acquired capacity")
 
     service = InlineGenerationService(
-        Repo(), text=object(), capacity=Capacity(), calls=Calls(),
-        lease_seconds=10, provider_timeout_seconds=5,
+        Repo(),
+        text=object(),
+        capacity=Capacity(),
+        calls=Calls(),
+        lease_seconds=10,
+        provider_timeout_seconds=5,
     )
     monkeypatch.setattr(app_module, "_inline_generation", service)
     monkeypatch.setattr(

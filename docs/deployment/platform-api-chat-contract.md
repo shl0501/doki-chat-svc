@@ -89,7 +89,7 @@ Platform API는 외부 요청의 identity/service headers를 제거한 뒤 다�
 
 | Header | 규칙 |
 |---|---|
-| `X-User-Id` | Platform이 발급한 opaque stable ID, trim 후 1~128자 |
+| `X-User-Id` | Platform이 앱 token/JWT를 검증한 뒤 전달하는 member ID. 토큰 자체가 아니며 trim 후 1~128자 |
 | `X-RQC-Internal-Token` | 배포 secret. browser/OAuth token과 다르며 constant-time 비교 |
 | `X-Request-Id` | 최대 128자 correlation ID. 없으면 chat-svc가 생성해 응답에 반환 |
 | `Idempotency-Key` | chapter session POST에 필수. 동일 logical retry에서 재사용 |
@@ -101,9 +101,9 @@ chat DB 사이에 FK도 만들지 않는다. production에서 user ID와 interna
 ## 호출 순서
 
 ```text
-GET  /v1/characters/{characterId}
-GET  /v1/me/characters/{characterId}/journey
-POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+GET  /v1/characters/{characterUid}
+GET  /v1/me/characters/{characterUid}/journey
+POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session
 GET  /v1/runs/{runId}
 신규 client:
 POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
@@ -118,19 +118,20 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 
 ## 캐릭터 카탈로그 UID
 
-`GET /v1/characters/{characterId}`와 `GET /v1/characters`의 v3 퀘스트 응답은 다음과 같이
+`GET /v1/characters/{characterUid}`와 `GET /v1/characters`의 v4 퀘스트 응답은 다음과 같이
 캐릭터와 각 챕터의 UID를 포함한다.
 
 ```json
 {
-  "characterId": "han-somin",
   "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "characterSlug": null,
   "name": "한소민",
   "tagline": "표현이 크고 밝은 인디 밴드 키보디스트",
   "chapters": [
     {
-      "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
       "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "chapterSlug": null,
+      "chapterRevision": "han-somin-first-meeting-cafe-v3",
       "number": 1,
       "title": "친해지기",
       "goal": "서로의 관심사와 대화 리듬을 확인하며 다음 약속의 계기를 만든다",
@@ -142,12 +143,15 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 }
 ```
 
-`characterUid`와 `chapters[].chapterUid`의 정본은 api-server 원장이며, chat-svc는 퀘스트
-v3에 기입된 사본을 카탈로그로 그대로 서빙한다. v3 이전 퀘스트에서는 두 필드가 존재하지
-않는다. api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로그 응답으로 캐릭터를
+`characterUid`와 `chapters[].chapterUid`의 발급 정본은 platform admin이며, chat-svc는 퀘스트
+v4에 기입된 값을 카탈로그로 그대로 서빙한다. 활성 퀘스트에는 두 필드가 반드시 존재한다.
+api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로그 응답으로 캐릭터를
 활성화하거나 챕터를 재동기화하려는 요청이 거부된다.
 
-챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 챕터 선택 계약이 아니다. 전체 목록은 비권장이다. journey는 잠금·진행만
+`characterSlug`와 `chapterSlug`는 nullable 표시 메타데이터다. 생략, 중복, 변경은
+정렬·검색·프롬프트·게이트·세션·캐시에 영향을 주지 않으며 호출자는 이를 정체성으로 쓰지 않는다.
+
+챕터 선택(카드 3장)은 GET /v1/characters/{characterUid}의 chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 챕터 선택 계약이 아니다. 전체 목록은 비권장이다. journey는 잠금·진행만
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.
 

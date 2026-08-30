@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -77,9 +77,9 @@ def test_openapi_describes_session_and_dialogue_operations_in_korean(monkeypatch
     client = _production_client(monkeypatch)
 
     schema = client.get("/openapi.json").json()
-    session = schema["paths"][
-        "/v1/me/characters/{character_id}/chapters/{chapter_id}/session"
-    ]["post"]
+    session = schema["paths"]["/v1/me/characters/{characterUid}/chapters/{chapterUid}/session"][
+        "post"
+    ]
     message = schema["paths"]["/v1/runs/{run_id}/messages"]["post"]
     message_stream = schema["paths"]["/v1/runs/{run_id}/messages:stream"]["post"]
 
@@ -161,8 +161,8 @@ def test_production_store_payload_omits_debug() -> None:
     )
 
     payload = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
     )
 
     assert "debug" not in payload

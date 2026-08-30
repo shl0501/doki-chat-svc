@@ -33,8 +33,7 @@ class CatalogService:
 
         try:
             return [
-                self._catalog_entry(quest)
-                for quest in list_quests(self._handle._content_source)
+                self._catalog_entry(quest) for quest in list_quests(self._handle._content_source)
             ]
         except (ContentSourceError, ValueError) as exc:
             raise CatalogUnresolvable(str(exc)) from exc
@@ -62,6 +61,7 @@ class CatalogService:
             chapter_entry = {
                 "chapterUid": str(binding.chapter_uid),
                 "chapterSlug": binding.chapter_slug,
+                "chapterRevision": binding.chapter_revision,
                 "number": number,
                 "title": definition.display.title,
                 "goal": definition.display.goal_summary,

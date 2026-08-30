@@ -35,7 +35,7 @@
       <h2 id="boundary">Trust boundary</h2>
       <p>Base URL: <code>https://chat-svc.internal</code>. Platform API는 browser가 보낸 identity/service header를 제거하고 다음 헤더를 직접 기록한다. 유효한 caller 제공 또는 server 생성 request ID가 있으면 일반 응답에는 <code>X-Request-Id</code>가 포함된다. 이는 universal-header 보장이 아니다. 너무 긴 <code>X-Request-Id</code>는 request state 설정 전에 거부되고, 처리되지 않은 outer failure도 header를 막을 수 있다.</p>
       <table><thead><tr><th>Header</th><th>Required</th><th>Contract</th></tr></thead><tbody>
-        <tr><td><code>X-User-Id</code></td><td>yes</td><td>Platform-issued opaque stable ID; trim 후 1–128자.</td></tr>
+        <tr><td><code>X-User-Id</code></td><td>yes</td><td>Platform이 앱 token/JWT를 검증한 뒤 전달하는 member ID; 토큰 자체가 아니며 trim 후 1–128자.</td></tr>
         <tr><td><code>X-RQC-Internal-Token</code></td><td>yes</td><td>Shared internal secret. Browser/OAuth token과 다르며 절대 browser에 전달하지 않는다.</td></tr>
         <tr><td><code>X-Request-Id</code></td><td>no</td><td>최대 128자 correlation ID. 없으면 chat-svc가 생성한다.</td></tr>
         <tr><td><code>Idempotency-Key</code></td><td>session POST</td><td>필수 non-blank retry key; 같은 logical retry에는 같은 key를 사용한다.</td></tr>
@@ -44,9 +44,9 @@
       <div class="callout"><strong>Probe exception.</strong> <code>/live</code>, <code>/ready</code>, <code>/health</code>는 internal orchestration probe라 인증을 우회한다. Private network/loopback에서만 노출해야 한다.</div>
 
       <h3>Recommended call order</h3>
-      <pre>GET  /v1/characters/{characterId}
-GET  /v1/me/characters/{characterId}/journey
-POST /v1/me/characters/{characterId}/chapters/{chapterId}/session
+      <pre>GET  /v1/characters/{characterUid}
+GET  /v1/me/characters/{characterUid}/journey
+POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session
 GET  /v1/runs/{runId}
 POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
@@ -54,7 +54,7 @@ POST /v1/runs/{runId}/messages:stream → 200 SSE
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result</pre>
-      <p>Chapter select (카드 3장)는 <code>GET /v1/characters/{characterId}</code>의 chapters[].<code>goal</code>을 표시한다. The full list <code>GET /v1/characters</code> is not the chapter-select contract. Journey는 lock/progress만. 세션 안 목표는 <code>chapter.goalSummary</code>다. 두 필드는 같은 문구, 다른 이름이다. <code>GET /goals</code> 같은 새 path는 없다.</p>
+      <p>Chapter select (카드 3장)는 <code>GET /v1/characters/{characterUid}</code>의 chapters[].<code>goal</code>을 표시한다. The full list <code>GET /v1/characters</code> is not the chapter-select contract. Journey는 lock/progress만. 세션 안 목표는 <code>chapter.goalSummary</code>다. 두 필드는 같은 문구, 다른 이름이다. <code>GET /goals</code> 같은 새 path는 없다.</p>
 
       <h2 id="models">Common models</h2>
       <h3>Error envelope</h3>
@@ -79,16 +79,16 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result</pre>
       <div class="endpoint"><header><span class="method">GET</span><code>/health</code></header><div class="body"><p><code>/live</code> compatibility alias. Deprecated.</p></div></div>
 
       <h2 id="catalog">Catalog &amp; journey</h2>
-      <div class="endpoint"><header><span class="method">GET</span><code>/v1/characters/{characterId}</code></header><div class="body"><p>한 캐릭터의 발행 팩. This is the chapter-select contract. User state와 무관하지만 internal auth는 필요하다. Chapter select는 chapters[].<code>goal</code>을 표시한다. 런의 <code>chapter.goalSummary</code>와 같은 문구, 다른 이름이다. <code>chapterId</code>는 서버 문자열이다. 예: <code>WANG_FIRST_MEETING_NIGHT_STORE</code>. The catalog does not include the opening.</p><p>Failures: <code>404 CHARACTER_NOT_FOUND</code>, <code>500 CATALOG_UNRESOLVABLE</code>.</p></div></div>
+      <div class="endpoint"><header><span class="method">GET</span><code>/v1/characters/{characterUid}</code></header><div class="body"><p>한 캐릭터의 발행 팩. This is the chapter-select contract. User state와 무관하지만 internal auth는 필요하다. Chapter select는 chapters[].<code>goal</code>을 표시한다. 런의 <code>chapter.goalSummary</code>와 같은 문구, 다른 이름이다. <code>chapterUid</code>는 서버 UUID다. The catalog does not include the opening.</p><p>Failures: <code>404 CHARACTER_NOT_FOUND</code>, <code>500 CATALOG_UNRESOLVABLE</code>.</p></div></div>
       <div class="endpoint"><header><span class="method">GET</span><code>/v1/characters</code></header><div class="body"><p>Published character/chapter catalog. Available but not recommended — not the chapter-select contract. A broken pack can fail the whole list. User state와 무관하지만 internal auth는 필요하다. The catalog does not include the opening.</p><p>Failure: <code>500 CATALOG_UNRESOLVABLE</code>.</p></div></div>
-      <div class="endpoint"><header><span class="method">GET</span><code>/v1/me/characters/{characterId}/journey</code></header><div class="body"><p>Caller의 character journey 및 chapter cards를 반환한다. Card status: LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED.</p><p>Failure: <code>404 CHARACTER_NOT_FOUND</code>.</p></div></div>
+      <div class="endpoint"><header><span class="method">GET</span><code>/v1/me/characters/{characterUid}/journey</code></header><div class="body"><p>Caller의 character journey 및 chapter cards를 반환한다. Card status: LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED.</p><p>Failure: <code>404 CHARACTER_NOT_FOUND</code>.</p></div></div>
       <div class="endpoint"><header><span class="method">GET</span><code>/v1/me/playthroughs?limit=20&amp;cursor={cursor}</code></header><div class="body"><p>Caller-owned paginated playthrough history. Cursor는 opaque이다.</p><p>Failure: <code>400 BAD_CURSOR</code>.</p></div></div>
       <div class="endpoint"><header><span class="method">GET</span><code>/v1/me/playthroughs/{playthroughId}/runs</code></header><div class="body"><p>Caller-owned playthrough의 runs를 반환한다.</p><p>Failure: <code>404 PLAYTHROUGH_NOT_FOUND</code>.</p></div></div>
-      <div class="endpoint"><header><span class="method">GET</span><code>/v1/carryover-options?characterId={id}&amp;chapterId={id}</code></header><div class="body"><p>선택 가능한 prior successful run과 ineligible 사유를 반환한다.</p><p>Failures: <code>404 CHARACTER_NOT_FOUND</code>, <code>400 BAD_REQUEST</code>.</p></div></div>
+      <div class="endpoint"><header><span class="method">GET</span><code>/v1/carryover-options?characterUid={uuid}&amp;chapterUid={uuid}</code></header><div class="body"><p>선택 가능한 prior successful run과 ineligible 사유를 반환한다.</p><p>Failures: <code>404 CHARACTER_NOT_FOUND</code>, <code>400 BAD_REQUEST</code>.</p></div></div>
 
       <h2 id="sessions">Sessions &amp; runs</h2>
-      <div class="endpoint"><header><span class="method post">POST</span><code>/v1/me/characters/{characterId}/chapters/{chapterId}/session</code></header><div class="body"><p><strong>Recommended entry point.</strong> Caller의 open run을 resume하거나 새 canonical session을 만든다. <code>Idempotency-Key</code>가 필수다.</p><pre>{ "meetingContext": "CHANCE_ENCOUNTER", "carryoverFromRunId": "run_previous" }</pre><p><code>meetingContext</code>는 <code>CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION</code>이며 chapter 1(<code>FIRST_MEETING_CAFE</code>)만 의미가 있다. <code>BLIND_DATE</code>는 <code>400</code>이다. Response: full Run DTO. A new session starts with the pinned <code>turnNo: 0</code> character opening; resume returns the same line. Same logical retry는 반드시 같은 key를 사용한다.</p><p>Failures: <code>400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST</code>, <code>404 CHARACTER_NOT_FOUND</code>, <code>409 CHAPTER_NOT_AVAILABLE</code>, <code>503 SESSION_CREATE_FAILED</code>.</p></div></div>
-      <div class="endpoint"><header><span class="method post">POST</span><code>/v1/runs</code></header><div class="body"><p>Legacy/direct creation. Platform integration은 위 session endpoint를 우선 사용한다.</p><pre>{ "characterId":"han-seoyun", "chapterId":"FIRST_MEETING_CAFE", "meetingContext":"CHANCE_ENCOUNTER" }</pre><p>Response: full Run DTO. Failures: <code>400 BAD_REQUEST</code>, <code>404 CHARACTER_NOT_FOUND</code>, <code>503 PROVIDER_UNCONFIGURED</code>.</p></div></div>
+      <div class="endpoint"><header><span class="method post">POST</span><code>/v1/me/characters/{characterUid}/chapters/{chapterUid}/session</code></header><div class="body"><p><strong>Recommended entry point.</strong> Caller의 open run을 resume하거나 새 canonical session을 만든다. <code>Idempotency-Key</code>가 필수다.</p><pre>{ "meetingContext": "CHANCE_ENCOUNTER", "carryoverFromRunId": "run_previous" }</pre><p><code>meetingContext</code>는 <code>CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION</code>이며 chapter 1만 의미가 있다. <code>BLIND_DATE</code>는 <code>400</code>이다. Response: full Run DTO. A new session starts with the pinned <code>turnNo: 0</code> character opening; resume returns the same line. Same logical retry는 반드시 같은 key를 사용한다.</p><p>Failures: <code>400 IDEMPOTENCY_KEY_REQUIRED | BAD_REQUEST</code>, <code>404 CHARACTER_NOT_FOUND</code>, <code>409 CHAPTER_NOT_AVAILABLE</code>, <code>503 SESSION_CREATE_FAILED</code>.</p></div></div>
+      <div class="endpoint"><header><span class="method post">POST</span><code>/v1/runs</code></header><div class="body"><p>Direct creation. Platform integration은 위 session endpoint를 우선 사용한다.</p><pre>{ "characterUid":"c6fca6ba-406f-4ec2-a3dd-9677f7215dfe", "chapterUid":"74d2ca6b-83b0-4cc4-94c2-5d61e0962166", "meetingContext":"CHANCE_ENCOUNTER" }</pre><p>Response: full Run DTO. Failures: <code>400 BAD_REQUEST</code>, <code>404 CHARACTER_NOT_FOUND</code>, <code>503 PROVIDER_UNCONFIGURED</code>.</p></div></div>
       <div class="endpoint"><header><span class="method">GET</span><code>/v1/runs/{runId}</code></header><div class="body"><p>Owner의 full Run DTO를 반환한다. Missing/non-owned run 모두 existence hiding을 위해 <code>404 RUN_NOT_FOUND</code>이다.</p></div></div>
 
       <h2 id="dialogue">Dialogue &amp; finalize</h2>

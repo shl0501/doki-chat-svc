@@ -9,6 +9,8 @@ These tests pin the two seams that broke.
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
@@ -19,11 +21,12 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
-    OTHER_ACTIVE_CH1,
-    OTHER_ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
     chapter_contract,
     quest_spec,
@@ -45,8 +48,8 @@ def _settled_run() -> dict:
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )
     store.send_message(run["runId"], "뮤지컬 좋아하세요? 어떤 작품 보셨어요?")
@@ -61,7 +64,7 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
     assert settlement["outcome"] in {"PASS", "FAIL"}
 
 
-def test_chapter_ids_match_the_live_contracts() -> None:
+def test_chapter_uids_match_the_live_contracts() -> None:
     """DTO title/goalSummary come from the pinned chapter definition, so a
     contract rename that misses a published definition must fail here instead
     of silently describing a chapter that no longer exists.
@@ -74,7 +77,7 @@ def test_chapter_ids_match_the_live_contracts() -> None:
         some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
     ):
         assert (
-            chapter_contract("han-seoyun", contract.chapter_key).chapter_id
+            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key).chapter_key
             == contract.chapter_key
         )
 
@@ -84,10 +87,10 @@ def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:
     the pinned chapter definition display — a single catalog source."""
     pipeline = ScriptedPipeline()
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH3)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH3_UID)
 
-    display = chapter_content(ACTIVE_CHARACTER_ID, ACTIVE_CH3).definition.display
+    display = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID).definition.display
     assert run["chapter"]["title"] == display.title
     assert run["chapter"]["goalSummary"] == display.goal_summary
     assert "POC 미배선" not in run["chapter"]["goalSummary"]
@@ -102,13 +105,13 @@ def test_chapter_three_create_and_normal_turn_work_with_stub_pipeline() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    chapter_id = ACTIVE_CH3
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, chapter_id)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=chapter_id)
+    chapter_uid = ACTIVE_CH3_UID
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, chapter_uid)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=chapter_uid)
 
     dto = store.send_message(run["runId"], "오늘 여기 분위기 좋네요.")
 
-    assert dto["chapterId"] == chapter_id
+    assert dto["chapterUid"] == str(chapter_uid)
     assert dto["chapter"]["status"] == "ACTIVE"
 
 
@@ -127,13 +130,13 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
         pipeline,
         persona="FIRST_PERSONA",
         personas_by_revision={
-            quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision: "SECOND_PERSONA"
+            quest_spec(OTHER_ACTIVE_CHARACTER_UID).persona_revision: "SECOND_PERSONA"
         },
     )
     store = RunStore(pipeline_factory=factory)
-    first = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    first = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     second = store.create(
-        character_id=OTHER_ACTIVE_CHARACTER_ID, chapter_id=OTHER_ACTIVE_CH1
+        character_uid=OTHER_ACTIVE_CHARACTER_UID, chapter_uid=OTHER_ACTIVE_CH1_UID
     )
 
     store.send_message(first["runId"], "첫 번째 캐릭터에게 보내는 말")
@@ -143,26 +146,29 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
     assert pipeline.assess_personas == ["FIRST_PERSONA", "SECOND_PERSONA"]
     assert store._runs[first["runId"]].persona == "FIRST_PERSONA"
     assert store._runs[second["runId"]].persona == "SECOND_PERSONA"
-    assert [call["chapter_id"] for call in factory.make_calls] == [
-        ACTIVE_CH1,
-        OTHER_ACTIVE_CH1,
+    assert [call["chapter_uid"] for call in factory.make_calls] == [
+        ACTIVE_CH1_UID,
+        OTHER_ACTIVE_CH1_UID,
     ]
     # 두 캐릭터의 persona revision이 실제로 다를 때만 FIRST/SECOND 구분이 의미를
     # 가진다. 우연히 같아지면 격리 단언이 조용히 공허해지므로 전제를 못 박는다.
     assert (
-        quest_spec(ACTIVE_CHARACTER_ID).persona_revision
-        != quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision
+        quest_spec(ACTIVE_CHARACTER_UID).persona_revision
+        != quest_spec(OTHER_ACTIVE_CHARACTER_UID).persona_revision
     )
     assert factory.make_calls[0]["persona_revision"] == (
-        quest_spec(ACTIVE_CHARACTER_ID).persona_revision
+        quest_spec(ACTIVE_CHARACTER_UID).persona_revision
     )
     assert factory.make_calls[1]["persona_revision"] == (
-        quest_spec(OTHER_ACTIVE_CHARACTER_ID).persona_revision
+        quest_spec(OTHER_ACTIVE_CHARACTER_UID).persona_revision
     )
 
 
 def test_create_rejects_unknown_character_before_pipeline_selection() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
-    with pytest.raises(KeyError, match="unknown characterId"):
-        store.create(character_id="not-a-character", chapter_id=ACTIVE_CH1)
+    with pytest.raises(KeyError, match="unknown characterUid"):
+        store.create(
+            character_uid=UUID("91111111-1111-4111-8111-111111111111"),
+            chapter_uid=ACTIVE_CH1_UID,
+        )

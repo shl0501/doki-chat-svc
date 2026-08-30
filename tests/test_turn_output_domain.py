@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from uuid import UUID
 
 import pytest
 
@@ -164,7 +165,11 @@ def test_tts_utterance_build_fills_the_key_from_its_own_fields() -> None:
     from relationship_quest_chat.domain.turn_output import tts_idempotency_key
     from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
 
-    channel = VoiceChannel(client_id="cl_1", character_id="han-seoyun", user_id="user_1")
+    channel = VoiceChannel(
+        client_id="cl_1",
+        character_uid=UUID("11111111-1111-4111-8111-111111111111"),
+        user_id="user_1",
+    )
     utterance = TtsUtterance.build(
         channel=channel,
         run_id="run_1",
