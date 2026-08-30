@@ -667,6 +667,41 @@ def test_only_one_active_playthrough_exists_per_user_and_character(repository) -
     assert active.completed_at is None
 
 
+def test_in_memory_indexes_active_playthrough_by_owner_and_character_uid() -> None:
+    from relationship_quest_chat.adapters.storage.in_memory import (
+        InMemoryChapterRunRepository,
+    )
+
+    repository = InMemoryChapterRunRepository()
+    _created(repository, "run_indexed0001")
+
+    assert repository._active_playthrough_by_owner_character == {
+        ("user_alice", CHARACTER_UID): "quest_run_indexed0001"
+    }
+
+
+def test_active_playthroughs_are_separate_for_different_character_uids(repository) -> None:
+    _created(repository, "run_charuid001")
+    _created(
+        repository,
+        "run_charuid002",
+        character_uid=OTHER_CHARACTER_UID,
+        chapter_uid=OTHER_CHAPTER_UID,
+    )
+
+    first = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=CHARACTER_UID
+    )
+    other = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=OTHER_CHARACTER_UID
+    )
+
+    assert first is not None
+    assert first.playthrough_id == "quest_run_charuid001"
+    assert other is not None
+    assert other.playthrough_id == "quest_run_charuid002"
+
+
 def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> None:
     run_id = "run_journeydone"
     runtime, snapshot, version = _play_ready_turns(repository, run_id)
@@ -712,6 +747,13 @@ def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> 
     persisted = repository.load_run(run_id)
     assert persisted.started_at is not None
     assert persisted.completed_at is not None
+
+    _created(repository, "run_journeynew")
+    replacement = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=CHARACTER_UID
+    )
+    assert replacement is not None
+    assert replacement.playthrough_id == "quest_run_journeynew"
 
 
 def test_settlement_only_completion_survives_a_repository_restart(repository) -> None:
