@@ -156,6 +156,18 @@ services:
   chat-api:
     <<: [*chat-image, *chat-hardening, *runtime-box]
     command: ["relationship-quest-chat-api"]
+    tmpfs:
+      - /tmp:size=768m,mode=1777
+    mem_limit: 1g
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+          pids: 128
+        reservations:
+          cpus: "0.10"
+          memory: 128M
     environment:
       <<: *runtime-environment
       RQC_CONTENT_CONTROL_TOKEN: ${RQC_CONTENT_CONTROL_TOKEN:-}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import re
+from inspect import isawaitable
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from relationship_quest_chat.application.content_control.errors import (
     ContentControlAuthFailed,
     ContentControlConflict,
+    ContentControlDependencyUnavailable,
     ContentControlError,
     ContentControlInputInvalid,
     ContentPackInvalid,
@@ -168,6 +170,23 @@ def register_content_control(
         from fastapi.exception_handlers import request_validation_exception_handler
 
         return await request_validation_exception_handler(request, error)
+
+    previous_unexpected = app.exception_handlers.get(Exception) or app.exception_handlers.get(500)
+
+    @app.exception_handler(Exception)
+    async def _handle_unexpected(request: Request, error: Exception):
+        if request.url.path.startswith("/internal/content/v1"):
+            return error_response(
+                ContentControlDependencyUnavailable(
+                    code="CONTENT_DEPENDENCY_UNAVAILABLE"
+                )
+            )
+        if previous_unexpected is not None:
+            response = previous_unexpected(request, error)
+            if isawaitable(response):
+                return await response
+            return response
+        raise error
 
 
 __all__ = [

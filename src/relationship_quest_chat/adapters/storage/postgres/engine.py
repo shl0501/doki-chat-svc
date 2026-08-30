@@ -29,6 +29,7 @@ def build_postgres_engine(settings: RuntimeSettings, *, role: DatabaseRole) -> s
     return sa.create_engine(
         url,
         future=True,
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,

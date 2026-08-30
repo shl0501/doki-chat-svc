@@ -37,6 +37,7 @@ def test_build_runtime_engine_uses_bounded_pool_and_postgres_timeouts(
     assert url == settings.database_url
     assert create_engine.call_args.kwargs == {
         "future": True,
+        "hide_parameters": True,
         "pool_pre_ping": True,
         "pool_size": 7,
         "max_overflow": 3,

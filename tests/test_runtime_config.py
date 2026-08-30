@@ -234,6 +234,7 @@ def test_admin_engine_uses_its_dedicated_dsn_and_connection_policy(
     assert create_engine.call_args.args == (admin_env["RQC_ADMIN_DATABASE_URL"],)
     assert create_engine.call_args.kwargs == {
         "future": True,
+        "hide_parameters": True,
         "pool_pre_ping": True,
         "pool_size": 7,
         "max_overflow": 3,

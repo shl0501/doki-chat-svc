@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -28,12 +29,14 @@ RELEASE_B = f"release-{'b' * 32}"
 
 class FakeGateway:
     def __init__(self) -> None:
-        self.head_value: str | None = RELEASE_A
+        self.head_value: str | None | Exception = RELEASE_A
         self.publish_result: PublicationResult | Exception = PublicationResult(
             release_id=RELEASE_B
         )
 
     def current_head(self):
+        if isinstance(self.head_value, Exception):
+            raise self.head_value
         return self.head_value
 
     def publish(self, *, data_dir, expected_release_id):
@@ -98,6 +101,39 @@ def test_head_returns_the_current_release(harness) -> None:
     )
     assert response.status_code == 200
     assert response.json() == {"releaseId": RELEASE_A}
+
+
+def test_head_dependency_failure_is_503_with_the_bounded_error_envelope(harness) -> None:
+    client, _artifact, gateway = harness
+    gateway.head_value = sa.exc.OperationalError(
+        "SELECT persona FROM content",
+        {"persona": "private persona body"},
+        RuntimeError("database unavailable"),
+    )
+
+    response = TestClient(client.app, raise_server_exceptions=False).get(
+        "/internal/content/v1/head",
+        headers={"X-RQC-Content-Control-Token": TOKEN},
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "CONTENT_DEPENDENCY_UNAVAILABLE",
+            "message": "content control dependency unavailable",
+        }
+    }
+
+
+def test_non_content_control_exceptions_are_not_swallowed(harness) -> None:
+    client, _artifact, _gateway = harness
+
+    @client.app.get("/public-failure")
+    def public_failure() -> None:
+        raise RuntimeError("public route failed")
+
+    with pytest.raises(RuntimeError, match="public route failed"):
+        client.get("/public-failure")
 
 
 def test_validate_returns_the_closure_report(harness) -> None:

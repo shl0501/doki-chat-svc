@@ -63,9 +63,24 @@ def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
     assert "labels" not in admin
 
 
-def test_admin_tmpfs_covers_every_artifact_limit_plus_fixed_overhead() -> None:
-    admin = _services()["chat-admin-api"]
-    tmpfs_mebibytes = int(admin["tmpfs"][0].split("size=", 1)[1].split("m", 1)[0])
+def test_chat_api_has_artifact_materialization_capacity() -> None:
+    chat_api = _services()["chat-api"]
+
+    assert chat_api["tmpfs"] == ["/tmp:size=768m,mode=1777"]
+    assert chat_api["mem_limit"] == "1g"
+    assert chat_api["deploy"]["resources"]["limits"] == {
+        "cpus": "1.0",
+        "memory": "1G",
+        "pids": 128,
+    }
+
+
+@pytest.mark.parametrize("service_name", ["chat-admin-api", "chat-api"])
+def test_content_api_tmpfs_covers_every_artifact_limit_plus_fixed_overhead(
+    service_name: str,
+) -> None:
+    service = _services()[service_name]
+    tmpfs_mebibytes = int(service["tmpfs"][0].split("size=", 1)[1].split("m", 1)[0])
     bounded_artifact_bytes = (
         artifact_store._MAX_RAW_ARCHIVE_SIZE
         + artifact_store._MAX_DECOMPRESSED_TAR_SIZE
