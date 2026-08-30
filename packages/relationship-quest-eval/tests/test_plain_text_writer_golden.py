@@ -87,7 +87,8 @@ def test_plain_text_writer_case_forbids_json_label_and_aside() -> None:
 def test_active_han_first_meeting_uses_character_dialogue_text_v1() -> None:
     bundle = chapter_content("han-seoyun", "FIRST_MEETING_CAFE").prompt_bundle
     assert bundle.dialogue.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
-    assert bundle.revision == "first-meeting-generic-r5-v8"
+    # 아카이브된 han-seoyun-quest-v10이 pin한 번들 — donor 승격 이후에도 이 값으로 고정된다.
+    assert bundle.revision == "first-meeting-generic-r5-v9"
 
 
 def test_plain_text_writer_references_pass_output_contract() -> None:

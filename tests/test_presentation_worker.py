@@ -408,7 +408,8 @@ def test_real_reclaim_dispatches_committed_segments_with_stable_keys_once() -> N
             "validated second.",
         ]
         assert all(
-            item.channel == VoiceChannel("client_reclaim", "han-seoyun", "user_reclaim", voice_set="1-ai")
+            item.channel
+            == VoiceChannel("client_reclaim", "han-seoyun", "user_reclaim", voice_set="1-ai")
             for item in tts.utterances
         )
         assert media.keys == [f"presentation:{job_id}:video"]

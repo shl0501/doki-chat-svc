@@ -32,7 +32,6 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import (
@@ -57,6 +56,7 @@ from relationship_quest_chat.domain.relationship.models import (
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
 from relationship_quest_eval.chapter_models import GoldenResponseContract
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.golden_conversation import response_contract_dict
 from relationship_quest_eval.historical_budgets import (
     historical_eval_contract,
@@ -655,7 +655,7 @@ class SplitChapterLiveEvaluationRunner:
     ) -> ChapterSnapshot:
         source = FileContentSource(self._project_root / "data")
         content = resolve_quest_chapter(
-            source, quest_for_character(source, "han-seoyun"), "FIRST_MEETING_CAFE"
+            source, han_seoyun_quest(source), "FIRST_MEETING_CAFE"
         )
         return runtime.start(
             run_id,

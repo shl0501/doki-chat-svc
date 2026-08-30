@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
 
 from relationship_quest_eval import cli as evaluation_cli
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.paths import repo_root
 
 REPO = repo_root()
@@ -32,7 +32,7 @@ def test_evaluation_arm_pins_match_the_quest_it_measures():
     """
 
     source = _file_source()
-    quest = quest_for_character(source, "han-seoyun")
+    quest = han_seoyun_quest(source)
     for binding in quest.chapters:
         arm = evaluation_cli._r5_chapter_arm_context(
             project_root=REPO,

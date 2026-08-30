@@ -30,7 +30,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_persona_v5,
     resolve_quest,
     resolve_quest_chapter,
@@ -49,6 +48,7 @@ from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPor
 from tests.content_contracts import chapter_content
 
 from relationship_quest_eval.cli import _split_compiler_for
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.legacy import split_compiler as split_compiler_module
 from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
@@ -223,7 +223,7 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
     method_name: str,
 ) -> None:
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = han_seoyun_quest(source)
     content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
     persona = resolve_persona_v5(source, quest.persona_revision)
     profile = resolve_relationship_profile(source, content.binding.profile_revision)

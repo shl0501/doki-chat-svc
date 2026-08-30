@@ -38,19 +38,20 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
         )
 
         created = store.create(
-            character_id="wang-dagyeong", chapter_id="WANG_FIRST_MEETING_NIGHT_STORE"
+            character_id="lee-seoyeon", chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE"
         )
         persisted = repository.load_run(created["runId"])
 
         # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
         # 다시 건드리지 않아도 되게 한다.
         expected_quest_revision = quest_for_character(
-            FileContentSource(DATA), "wang-dagyeong"
+            FileContentSource(DATA), "lee-seoyeon"
         ).quest_revision
         assert persisted.content_pin_version == 2
         assert persisted.content_release_id == report.release_id
         assert persisted.content_revisions["quest"] == expected_quest_revision
-        assert persisted.content_revisions["scene_activity"] == "photo-v1"
+        # 활성 lee-seoyeon 챕터는 activity 슬롯이 없다 — 필수 pin은 번들로 검증한다.
+        assert "split_prompt_bundle" in persisted.content_revisions
         assert set(persisted.generation_pins) == {"dialogue", "assessor", "final"}
         assert persisted.generation_pins["assessor"]["validator_rule_set_version"] == (
             "relationship-rules-v2"

@@ -41,19 +41,16 @@ OLD_RUN_ID = "run_task10_before_promotion"
 SOURCE_RELEASE_ID = f"release-{'c' * 32}"
 
 EXPECTED_OLD_RUN_PINS = {
-    "quest": "han-seoyun-quest-v9",
-    "persona": "han-seoyun-musical-r6",
-    "relationship_profile": "han-seoyun-first-meeting-r2",
-    "chapter_definition": "first-meeting-cafe-han-musical-v7",
-    "chapter_asset": "first-meeting-cafe-context-v2",
-    "scene_activity": "musical-v1",
-    "terminal_activity": "musical-v1",
-    "prerequisite_activity": "musical-v1",
-    "split_prompt_bundle": "first-meeting-generic-r5-v8",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
+    "quest": "lee-seoyeon-quest-v4",
+    "persona": "lee-seoyeon-r6",
+    "relationship_profile": "lee-seoyeon-first-meeting-cafe-r1",
+    "chapter_definition": "lee-seoyeon-first-meeting-cafe-v3",
+    "chapter_asset": "lee-seoyeon-first-meeting-cafe-context-r1",
+    "split_prompt_bundle": "lee-seoyeon-first-meeting-cafe-r2",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
     "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
     "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v8",
+    "prompt_frame": "split-frame-r5-v9",
 }
 
 
@@ -122,8 +119,8 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_preserves_
     baseline_source = PostgresContentSource(engine)
     old_store = _runtime_store(engine, baseline_source)
     created_run = old_store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id="lee-seoyeon",
+        chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE",
         run_id=OLD_RUN_ID,
     )
     old_repository = PostgresChapterRunRepository(engine, content_source=baseline_source)

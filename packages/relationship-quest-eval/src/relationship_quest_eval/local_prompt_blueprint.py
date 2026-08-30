@@ -26,7 +26,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest,
     resolve_quest_chapter,
 )
@@ -45,6 +44,7 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.legacy.split_compiler import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     LegacySplitPromptCompiler,
@@ -245,7 +245,7 @@ def build_missing_local_prompt_blueprints(
     quest = (
         resolve_quest(source, quest_revision)
         if quest_revision is not None
-        else quest_for_character(source, "han-seoyun")
+        else han_seoyun_quest(source)
     )
 
     def _compiler_for(chapter_id: str) -> LegacySplitPromptCompiler:

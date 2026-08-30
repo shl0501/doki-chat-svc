@@ -28,7 +28,10 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     TextSegment,
 )
-from relationship_quest_chat.ports.chapter_run_repository import StaleGenerationClaim
+from relationship_quest_chat.ports.chapter_run_repository import (
+    MAX_PENDING_ASSESSMENTS,
+    StaleGenerationClaim,
+)
 from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
 from relationship_quest_chat.presentation_worker.loop import PresentationWorker
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
@@ -398,7 +401,8 @@ def test_pg_assessment_backlog_rejects_before_inline_capacity(pg_clean) -> None:
     async def scenario() -> None:
         repository = postgres_contract_repository(pg_clean)
         runtime, snapshot, version = _created(repository, "run_backlog_pg")
-        for turn in range(2):
+        # 커밋된 턴 수가 한도에 닿아야 backlog가 거절한다 — 리터럴이면 한도 조정 때 어긋난다.
+        for turn in range(MAX_PENDING_ASSESSMENTS):
             snapshot, version = _commit(
                 repository,
                 runtime,

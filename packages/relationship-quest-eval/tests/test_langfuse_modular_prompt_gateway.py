@@ -25,7 +25,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -39,6 +38,7 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.relationship.models import Stage
 from tests.content_contracts import model_pipeline, split_compiler
 
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.local_prompt_blueprint import ArmPromptKey
 from relationship_quest_eval.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
@@ -84,7 +84,7 @@ def _published_prompt_version(chapter_id: str, kind: SplitPromptKind) -> str:
     source = FileContentSource(PROJECT_ROOT / "data")
     content = resolve_quest_chapter(
         source,
-        quest_for_character(source, "han-seoyun"),
+        han_seoyun_quest(source),
         chapter_id,
     )
     return {

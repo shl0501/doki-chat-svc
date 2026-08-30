@@ -122,6 +122,29 @@ def _client(monkeypatch, repository, pipeline: ScriptedPipeline) -> TestClient:
     return TestClient(app_module.app)
 
 
+def _force_status(repository, run_id: str, status: str) -> None:
+    """저장된 run의 status를 저장소 구현에 맞게 직접 바꾼다.
+
+    in-memory는 `_runs`의 필드를 고치고, PostgreSQL은 같은 행을 SQL UPDATE로 고친다 —
+    두 경로 모두 다음 요청이 저장소에서 다시 읽는 값을 바꾼다.
+    """
+
+    inner = getattr(repository, "_inner", repository)
+    runs = getattr(inner, "_runs", None)
+    if runs is not None:
+        stored = runs[run_id]
+        stored.run_fields = dict(stored.run_fields, status=status)
+        return
+    import sqlalchemy as sa
+
+    engine = inner._engine
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text("UPDATE runtime.chapter_runs SET status = :status WHERE id = :run_id"),
+            {"status": status, "run_id": run_id},
+        )
+
+
 def _one_turn_pipeline() -> ScriptedPipeline:
     return ScriptedPipeline(
         dialogue_script=[StubDialogue("반가워요. 오늘 날씨가 참 좋네요.")],
@@ -168,8 +191,8 @@ def test_finalize_of_an_abandoned_run_is_409_chapter_not_active(
     headers = {"X-User-Id": "user-a"}
     run_id = client.post("/v1/runs", json=_CREATE_CH1, headers=headers).json()["runId"]
     # 저장된 상태를 직접 바꾼다 — 매 요청이 저장소에서 run을 다시 읽는다.
-    stored = repository._runs[run_id]
-    stored.run_fields = dict(stored.run_fields, status=ChapterStatus.ABANDONED.value)
+    # ABANDONED로 가는 제품 API가 없으므로 저장소 종류별로 저장된 행을 직접 고친다.
+    _force_status(repository, run_id, ChapterStatus.ABANDONED.value)
 
     response = client.post(
         f"/v1/runs/{run_id}/finalize",

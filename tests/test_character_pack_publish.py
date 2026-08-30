@@ -71,19 +71,16 @@ V3_CHAPTER_UIDS = (
 )
 
 OLD_RUN_PINS = {
-    "quest": "han-seoyun-quest-v9",
-    "persona": "han-seoyun-musical-r6",
-    "relationship_profile": "han-seoyun-first-meeting-r2",
-    "chapter_definition": "first-meeting-cafe-han-musical-v7",
-    "chapter_asset": "first-meeting-cafe-context-v2",
-    "scene_activity": "musical-v1",
-    "terminal_activity": "musical-v1",
-    "prerequisite_activity": "musical-v1",
-    "split_prompt_bundle": "first-meeting-generic-r5-v8",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
+    "quest": "lee-seoyeon-quest-v4",
+    "persona": "lee-seoyeon-r6",
+    "relationship_profile": "lee-seoyeon-first-meeting-cafe-r1",
+    "chapter_definition": "lee-seoyeon-first-meeting-cafe-v3",
+    "chapter_asset": "lee-seoyeon-first-meeting-cafe-context-r1",
+    "split_prompt_bundle": "lee-seoyeon-first-meeting-cafe-r2",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
     "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
     "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v8",
+    "prompt_frame": "split-frame-r5-v9",
 }
 
 NEW_RUN_PINS = {
@@ -95,11 +92,11 @@ NEW_RUN_PINS = {
     "scene_activity": "musical-v1",
     "terminal_activity": "musical-v1",
     "prerequisite_activity": "musical-v1",
-    "split_prompt_bundle": "first-meeting-generic-r5-v8",
-    "dialogue_model_config": "dialogue-gemini-3-6-flash-minimal-v1",
+    "split_prompt_bundle": "first-meeting-generic-r5-v10",
+    "dialogue_model_config": "dialogue-gemini-3-6-flash-native-minimal-v1",
     "assessor_model_config": "assessor-gemini-3-6-flash-low-v1",
     "final_model_config": "final-dialogue-gemini-3-6-flash-minimal-v1",
-    "prompt_frame": "split-frame-r5-v8",
+    "prompt_frame": "split-frame-r5-v9",
 }
 
 
@@ -181,7 +178,7 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     first = publish(data_dir=DATA, engine=engine)
     old_source = PostgresContentSource(engine)
     old_quest_revision, old_pointer_release = old_source.pointer_with_release(
-        "quest", "han-seoyun"
+        "quest", "lee-seoyeon"
     )
     assert old_quest_revision == OLD_RUN_PINS["quest"]
     assert old_pointer_release == first.release_id
@@ -193,8 +190,8 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
         content_source=old_source,
     )
     created = store.create(
-        character_id="han-seoyun",
-        chapter_id="FIRST_MEETING_CAFE",
+        character_id="lee-seoyeon",
+        chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE",
         run_id="run_task_4_old_release",
     )
     old_run = repository.load_run(created["runId"])

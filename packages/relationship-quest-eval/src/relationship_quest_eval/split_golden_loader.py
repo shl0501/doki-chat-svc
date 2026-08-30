@@ -28,7 +28,6 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FinalSettlementJudge,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import (
@@ -39,6 +38,7 @@ from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.topic.models import TOPIC_EVENT_RULE_SET_VERSION
 
 from relationship_quest_eval.chapter_models import GoldenChapterTurn
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.golden_conversation import (
     GoldenConversationContractError,
     parse_response_contract,
@@ -87,7 +87,7 @@ def _han_first_meeting_contract() -> ChapterContract:
     source = FileContentSource(_DATA_DIR)
     return resolve_quest_chapter(
         source,
-        quest_for_character(source, "han-seoyun"),
+        han_seoyun_quest(source),
         _HAN_FIRST_MEETING_CHAPTER_ID,
     ).contract
 

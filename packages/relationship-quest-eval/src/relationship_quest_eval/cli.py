@@ -37,7 +37,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_prompt_frame,
     resolve_quest_chapter,
     resolve_split_prompt_bundle,
@@ -119,6 +118,7 @@ from relationship_quest_eval.cross_chapter_live import (
     CrossChapterLiveEvaluationRunner,
     cross_chapter_provider_call_budget,
 )
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.evaluator import DeterministicTurnEvaluator
 from relationship_quest_eval.first_date_chapter_live import (
     FIRST_DATE_MODEL_CONFIG_VERSIONS,
@@ -1116,7 +1116,7 @@ _R5_CHAPTER_WRITER_PROMPT_VERSIONS_V2 = {
 
 def _han_chapter_content(project_root: Path, chapter_id: str):
     source = FileContentSource(project_root / "data")
-    return resolve_quest_chapter(source, quest_for_character(source, "han-seoyun"), chapter_id)
+    return resolve_quest_chapter(source, han_seoyun_quest(source), chapter_id)
 
 
 def _split_compiler_for(

@@ -107,10 +107,12 @@ class _ReleaseBoundRepository:
             resolve_quest_chapter,
         )
 
-        # 이 스위트의 스냅샷과 _CONTENT_PINS는 전부 아카이브된 한서윤 revision을 그대로
-        # 고정한다(archived donor behavior) — 활성 pointer가 아니라 그 exact revision으로
-        # 해석해야 저장/재수화 계약이 같은 콘텐츠를 관통한다.
-        quest = quest_spec_from(self.content_source, "han-seoyun")
+        # run을 여는 캐릭터의 quest로 해석한다. 내려간 donor(한서윤 등)는
+        # quest_spec_from이 아카이브된 exact revision으로 답하므로, 이 스위트의
+        # 스냅샷·_CONTENT_PINS가 고정한 콘텐츠와 같은 것을 관통한다. 활성
+        # 캐릭터로 run을 여는 다른 스위트(chat worker, poc 계열)는 그 캐릭터의
+        # 활성 quest로 해석해야 챕터 바인딩이 어긋나지 않는다.
+        quest = quest_spec_from(self.content_source, new_run.character_id)
         chapter = resolve_quest_chapter(
             self.content_source,
             quest,
@@ -441,7 +443,13 @@ def test_load_run_hides_runs_owned_by_another_user(repository) -> None:
 
 def test_list_runs_returns_this_owner_and_character_only(repository) -> None:
     _created(repository, "run_list00001", user_id="user_alice", character_id="han-seoyun")
-    _created(repository, "run_list00002", user_id="user_alice", character_id="wang-dagyeong")
+    _created(
+        repository,
+        "run_list00002",
+        user_id="user_alice",
+        character_id="wang-dagyeong",
+        chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
+    )
     _created(repository, "run_list00003", user_id="user_bob", character_id="han-seoyun")
 
     runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")

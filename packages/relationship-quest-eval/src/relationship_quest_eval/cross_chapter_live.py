@@ -24,7 +24,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -38,6 +37,7 @@ from relationship_quest_eval.cross_chapter_journey import (
     JourneyExpectation,
     JourneySourceDataset,
 )
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.first_date_chapter_live import (
     FirstDateChapterLiveEvaluationRunner,
 )
@@ -75,7 +75,7 @@ class CrossChapterLiveEvaluationError(ValueError):
 def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
     source = FileContentSource(project_root / "data")
     bundle = resolve_quest_chapter(
-        source, quest_for_character(source, "han-seoyun"), chapter_id
+        source, han_seoyun_quest(source), chapter_id
     ).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.prompt_version,
@@ -87,7 +87,7 @@ def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str,
 def _published_model_config_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
     source = FileContentSource(project_root / "data")
     bundle = resolve_quest_chapter(
-        source, quest_for_character(source, "han-seoyun"), chapter_id
+        source, han_seoyun_quest(source), chapter_id
     ).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.model_config_revision,

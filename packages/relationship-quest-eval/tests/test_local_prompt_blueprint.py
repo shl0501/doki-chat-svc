@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
     resolve_quest_chapter,
 )
 
+from relationship_quest_eval.donor_quest import han_seoyun_quest
 from relationship_quest_eval.local_prompt_blueprint import (
     ArmPromptKey,
     MessageListPlaceholder,
@@ -21,7 +21,7 @@ PROJECT_ROOT = repo_root()
 
 def test_candidate_blueprints_use_published_bundle_versions() -> None:
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_for_character(source, "han-seoyun")
+    quest = han_seoyun_quest(source)
     blueprints = build_missing_local_prompt_blueprints(PROJECT_ROOT)
     candidates = tuple(item for item in blueprints if item.key.arm == "candidate")
 
