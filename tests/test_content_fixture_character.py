@@ -15,14 +15,9 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresChapterRunRepository,
-)
-from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.content_cli.publish import publish
-from relationship_quest_chat.domain.content.resolvers import list_quests
-from relationship_quest_chat.ports.author import RoleClients
+from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest
+from relationship_quest_chat.ports.content_registry import ContentSourceError
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -35,26 +30,6 @@ FIXTURE_CHAPTERS = (
     ("FIRST_DATE_MUSICAL", "han-seoyun-first-date-r1"),
     ("SOME_DATE_YAJANG", "han-seoyun-some-date-r1"),
 )
-
-
-class _NeverCalledAuthorClient:
-    """카탈로그 조회와 run 생성은 provider를 부르지 않는다 — 부르면 그 자리에서 실패한다."""
-
-    def complete_structured(self, request):  # noqa: ANN001 - 테스트 더블
-        raise AssertionError(f"provider called: {request.operation_name}")
-
-
-class _FixedRoleClientFactory:
-    def __init__(self, clients: RoleClients) -> None:
-        self._clients = clients
-
-    def clients_for(self, bundle: object) -> RoleClients:
-        return self._clients
-
-
-def _never_called_clients() -> RoleClients:
-    client = _NeverCalledAuthorClient()
-    return RoleClients(dialogue=client, assessor=client, final=client)
 
 
 def _write_json(path: Path, payload: dict) -> None:
@@ -132,7 +107,7 @@ def test_fixture_character_is_not_in_the_repository_tree() -> None:
 
 
 @pytest.mark.pg
-def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_run(
+def test_publishing_a_legacy_fixture_quest_keeps_exact_archive_but_not_canonical_catalog(
     pg_clean, pg_content_clean, tmp_path
 ) -> None:
     engine = pg_content_clean
@@ -145,27 +120,11 @@ def test_publishing_a_legacy_fixture_quest_adds_a_catalog_character_but_not_a_ru
     assert report.created == 5  # persona 1 + profile 3 + quest 1
 
     source = PostgresContentSource(engine)
-    assert source.pointer("quest", FIXTURE_CHARACTER_ID) == FIXTURE_QUEST_REVISION
+    archived = resolve_quest(source, FIXTURE_QUEST_REVISION)
+    assert archived.quest_revision == FIXTURE_QUEST_REVISION
+    assert archived.character_uid is None
 
-    store = RunStore(
-        pipeline_factory=PipelineFactory(
-            _FixedRoleClientFactory(_never_called_clients()), content_source=source
-        ),
-        repository=PostgresChapterRunRepository(engine),
-        content_source=source,
-    )
-
-    # 3) 카탈로그에 등장한다 — display.order=99라 결정론적으로 맨 뒤다.
-    # quest-v1 bindings have no chapterRevision: publishable as archive, but catalog
-    # omits chapters and create refuses (Tasks 1 + 3 + 4).
-    catalog = store.list_characters()
-    assert catalog[-1]["characterId"] == FIXTURE_CHARACTER_ID
-    entry = catalog[-1]
-    assert entry["name"] == "윤하린"
-    assert entry["tagline"] == "픽스처 전용 합성 캐릭터"
-    assert entry["chapters"] == []
-
-    from relationship_quest_chat.application.errors import BadRequest
-
-    with pytest.raises(BadRequest, match="chapter definition"):
-        store.create(character_id=FIXTURE_CHARACTER_ID, chapter_id="FIRST_MEETING_CAFE")
+    # v1에는 canonical UID가 없으므로 UID pointer나 application catalog/run 경로의
+    # 입력으로 승격하지 않는다. exact revision archive로만 읽을 수 있다.
+    with pytest.raises(ContentSourceError, match="active quest must use character-quest-v4"):
+        list_quests(source)

@@ -14,7 +14,7 @@ from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
 from tests.conftest import truncate_content_tables
-from tests.content_contracts import ACTIVE_CHARACTER_UID
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -39,7 +39,8 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
         )
 
         created = store.create(
-            character_id="lee-seoyeon", chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE"
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
         )
         persisted = repository.load_run(created["runId"])
 

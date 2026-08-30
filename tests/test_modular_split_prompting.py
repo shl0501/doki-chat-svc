@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
@@ -33,34 +33,49 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from tests.content_contracts import (
-    ARCHIVED_HAN_QUEST_REVISION,
-    archived_chapter_content,
-    chapter_contract,
-    split_compiler,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    chapter_content,
+    quest_spec,
 )
 
 PROJECT_ROOT = Path(__file__).parents[1]
+_QUEST = quest_spec(ACTIVE_CHARACTER_UID)
+_CH1_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+_CH2_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+_CH3_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
 
 
 def _r5() -> PersonaSpecV5:
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
-        "han-seoyun-musical-r5"
+        _QUEST.persona_revision
     )
     assert isinstance(persona, PersonaSpecV5)
     return persona
 
 
-def _profile(revision: str) -> ChapterRelationshipProfileSpec:
+def _profile(content) -> ChapterRelationshipProfileSpec:
     return LocalRelationshipProfileRegistry(
         PROJECT_ROOT / "data" / "relationship_profiles"
-    ).resolve(revision)
+    ).resolve(content.binding.profile_revision)
+
+
+def _compiler(content, *, bundle: SplitPromptBundle | None = None):
+    return compiler_for_bundle(
+        bundle or content.prompt_bundle,
+        content.prompt_frame,
+        chapter_definition=content.definition,
+    )
 
 
 def _archive(
-    chapter_id: str,
+    chapter_uid: UUID,
     resulting_stage: Stage,
     marker: str,
 ) -> ChapterDialogueArchive:
@@ -68,7 +83,7 @@ def _archive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id=f"run-{marker}",
-        chapter_id=chapter_id,
+        chapter_uid=chapter_uid,
         resulting_stage=resulting_stage,
         messages=(
             ChatMessage(ChatRole.USER, f"과거 사용자 {marker}"),
@@ -78,23 +93,23 @@ def _archive(
 
 
 def _ch1_archive() -> ChapterDialogueArchive:
-    return _archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE, "ch1")
+    return _archive(ACTIVE_CH1_UID, Stage.ACQUAINTANCE, "ch1")
 
 
 def _ch2_archive() -> ChapterDialogueArchive:
-    return _archive("FIRST_DATE_MUSICAL", Stage.FLIRTING, "ch2")
+    return _archive(ACTIVE_CH2_UID, Stage.FLIRTING, "ch2")
 
 
 def _expected_prior_archive_messages() -> tuple[ChatMessage, ...]:
     return (
-        ChatMessage(ChatRole.SYSTEM, "PAST_CHAPTER_START: FIRST_MEETING_CAFE"),
+        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}"),
         ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
         ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch1"),
-        ChatMessage(ChatRole.SYSTEM, "PAST_CHAPTER_END: FIRST_MEETING_CAFE"),
-        ChatMessage(ChatRole.SYSTEM, "PAST_CHAPTER_START: FIRST_DATE_MUSICAL"),
+        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_END: {ACTIVE_CH1_UID}"),
+        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_START: {ACTIVE_CH2_UID}"),
         ChatMessage(ChatRole.USER, "과거 사용자 ch2"),
         ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch2"),
-        ChatMessage(ChatRole.SYSTEM, "PAST_CHAPTER_END: FIRST_DATE_MUSICAL"),
+        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_END: {ACTIVE_CH2_UID}"),
     )
 
 
@@ -123,13 +138,10 @@ def _compile_ch2_dialogue(
     history: tuple[ChatMessage, ...] = (),
     bundle: SplitPromptBundle | None = None,
 ):
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
-    compiler_kwargs = {} if bundle is None else {"bundle": bundle}
-    return split_compiler(
-        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", **compiler_kwargs
-    ).compile_dialogue(
+    contract = _CH2_CONTENT.contract
+    return _compiler(_CH2_CONTENT, bundle=bundle).compile_dialogue(
         persona=_r5(),
-        relationship_profile=profile or _profile("han-seoyun-first-date-r1"),
+        relationship_profile=profile or _profile(_CH2_CONTENT),
         prompt_input=_dialogue_input(
             chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
@@ -138,13 +150,13 @@ def _compile_ch2_dialogue(
             history=history,
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_key),
-        required_predecessors=("FIRST_MEETING_CAFE",),
+        assets=_CH2_CONTENT.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
     )
 
 
 def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
-    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
+    content = _CH2_CONTENT
     text_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -163,7 +175,7 @@ def test_compile_dialogue_text_bundle_has_no_response_schema() -> None:
 
 
 def test_compile_dialogue_json_bundle_unchanged() -> None:
-    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
+    content = _CH2_CONTENT
     json_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -180,21 +192,11 @@ def test_compile_dialogue_json_bundle_unchanged() -> None:
 def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> None:
     """The controlled arm holds memory at zero so only the prompt structure varies."""
 
-    for contract, profile_revision in (
-        (
-            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"),
-            "han-seoyun-first-date-r1",
-        ),
-        (
-            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"),
-            "han-seoyun-some-date-r1",
-        ),
-    ):
-        compiled = split_compiler(
-            ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key
-        ).compile_dialogue(
+    for content in (_CH2_CONTENT, _CH3_CONTENT):
+        contract = content.contract
+        compiled = _compiler(content).compile_dialogue(
             persona=_r5(),
-            relationship_profile=_profile(profile_revision),
+            relationship_profile=_profile(content),
             prompt_input=_dialogue_input(
                 chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
@@ -202,7 +204,7 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
                 prior=(),
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_key),
+            assets=content.assets,
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
 
@@ -219,12 +221,12 @@ def test_no_carryover_policy_compiles_ch2_and_ch3_without_any_past_block() -> No
 def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -> None:
     """Pinned off means pinned off: passing memory under this policy is an error."""
 
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
+    contract = _CH2_CONTENT.contract
 
     with pytest.raises(ValueError, match="no-carryover"):
-        split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL").compile_dialogue(
+        _compiler(_CH2_CONTENT).compile_dialogue(
             persona=_r5(),
-            relationship_profile=_profile("han-seoyun-first-date-r1"),
+            relationship_profile=_profile(_CH2_CONTENT),
             prompt_input=_dialogue_input(
                 chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
@@ -232,7 +234,7 @@ def test_no_carryover_policy_rejects_an_archive_instead_of_silently_using_it() -
                 prior=(_ch1_archive(),),
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_key),
+            assets=_CH2_CONTENT.assets,
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
 
@@ -247,12 +249,12 @@ def test_default_policy_still_requires_the_exact_predecessor_archives() -> None:
 def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> None:
     default = R5SplitGenerationContext(
         persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+        relationship_profile=_profile(_CH2_CONTENT),
         prior_chapter_transcripts=(_ch1_archive(),),
     )
     pinned_off = R5SplitGenerationContext(
         persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+        relationship_profile=_profile(_CH2_CONTENT),
         prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
@@ -263,7 +265,7 @@ def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> No
     with pytest.raises(ValueError, match="no-carryover"):
         R5SplitGenerationContext(
             persona=_r5(),
-            relationship_profile=_profile("han-seoyun-first-date-r1"),
+            relationship_profile=_profile(_CH2_CONTENT),
             prior_chapter_transcripts=(_ch1_archive(),),
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
@@ -273,14 +275,14 @@ def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> No
     "changed_profile",
     (
         {"persona_id": "other-persona"},
-        {"chapter_key": "SOME_DATE_YAJANG"},
+        {"chapter_key": _CH3_CONTENT.definition.chapter_key},
         {"applies_to_stage": Stage.FLIRTING},
     ),
 )
 def test_r5_rejects_profile_persona_chapter_and_stage_mismatch(
     changed_profile: dict[str, object],
 ) -> None:
-    profile = replace(_profile("han-seoyun-first-date-r1"), **changed_profile)
+    profile = replace(_profile(_CH2_CONTENT), **changed_profile)
 
     with pytest.raises(ValueError):
         _compile_ch2_dialogue(profile=profile)
@@ -289,7 +291,7 @@ def test_r5_rejects_profile_persona_chapter_and_stage_mismatch(
 def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
     compiled = _compile_ch2_dialogue()
     wire = "\n".join(message.content for message in compiled.messages)
-    profile = _profile("han-seoyun-first-date-r1")
+    profile = _profile(_CH2_CONTENT)
 
     for loop_id in profile.enabled_loop_refs:
         assert loop_id in wire
@@ -308,17 +310,17 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
 
 
 def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() -> None:
-    ch1_contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
-    ch1 = split_compiler().compile_dialogue(
+    ch1_contract = _CH1_CONTENT.contract
+    ch1 = _compiler(_CH1_CONTENT).compile_dialogue(
         persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-meeting-r1"),
+        relationship_profile=_profile(_CH1_CONTENT),
         prompt_input=_dialogue_input(
             chapter_id=ch1_contract.chapter_key,
             scene_key=ch1_contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
         contract=ch1_contract,
-        assets=load_chapter_assets(ch1_contract.chapter_key),
+        assets=_CH1_CONTENT.assets,
         required_predecessors=(),
     )
     assert "PAST_CHAPTER_" not in "\n".join(message.content for message in ch1.messages)
@@ -363,10 +365,10 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         ChatRole.USER,
     )
     contents = [message.content for message in ch2.messages]
-    assert contents[3] == "PAST_CHAPTER_START: FIRST_MEETING_CAFE"
+    assert contents[3] == f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}"
     assert ch2.messages[4] == ChatMessage(ChatRole.USER, "과거 사용자 ch1")
     assert ch2.messages[5] == ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch1")
-    assert contents[6] == "PAST_CHAPTER_END: FIRST_MEETING_CAFE"
+    assert contents[6] == f"PAST_CHAPTER_END: {ACTIVE_CH1_UID}"
     assert contents.index("현재 history 사용자") > next(
         index
         for index, content in enumerate(contents)
@@ -375,18 +377,18 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
 
 
 def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() -> None:
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
+    contract = _CH3_CONTENT.contract
+    compiler = _compiler(_CH3_CONTENT)
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
     )
     kwargs = {
         "persona": _r5(),
-        "relationship_profile": _profile("han-seoyun-some-date-r1"),
+        "relationship_profile": _profile(_CH3_CONTENT),
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_key),
-        "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
+        "assets": _CH3_CONTENT.assets,
+        "required_predecessors": (ACTIVE_CH1_UID, ACTIVE_CH2_UID),
     }
     compiled = compiler.compile_dialogue(
         **kwargs,
@@ -440,19 +442,19 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
 
 
 def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
+    contract = _CH3_CONTENT.contract
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
     )
     prior = (_ch1_archive(), _ch2_archive())
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG")
+    compiler = _compiler(_CH3_CONTENT)
     common = {
         "persona": _r5(),
-        "relationship_profile": _profile("han-seoyun-some-date-r1"),
+        "relationship_profile": _profile(_CH3_CONTENT),
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_key),
-        "required_predecessors": ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
+        "assets": _CH3_CONTENT.assets,
+        "required_predecessors": (ACTIVE_CH1_UID, ACTIVE_CH2_UID),
     }
     assessment = compiler.compile_assessment(
         **common,
@@ -542,8 +544,7 @@ def test_r5_rejects_wrong_predecessor_stage() -> None:
 
 
 def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
-    assets = load_chapter_assets(contract.chapter_key)
+    assets = _CH2_CONTENT.assets
     compiled = _compile_ch2_dialogue()
     wire = "\n".join(message.content for message in compiled.messages)
 
@@ -558,16 +559,16 @@ def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
 
 
 def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative() -> None:
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
-    profile = _profile("han-seoyun-first-date-r1")
+    contract = _CH2_CONTENT.contract
+    profile = _profile(_CH2_CONTENT)
     archive = (_ch1_archive(),)
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
+    compiler = _compiler(_CH2_CONTENT)
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_key),
-        "required_predecessors": ("FIRST_MEETING_CAFE",),
+        "assets": _CH2_CONTENT.assets,
+        "required_predecessors": (ACTIVE_CH1_UID,),
     }
     dialogue = compiler.compile_dialogue(
         **common,
@@ -622,16 +623,16 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
 
 
 def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities() -> None:
-    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
-    profile = _profile("han-seoyun-first-date-r1")
+    contract = _CH2_CONTENT.contract
+    profile = _profile(_CH2_CONTENT)
     archive = (_ch1_archive(),)
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
+    compiler = _compiler(_CH2_CONTENT)
     common = {
         "persona": _r5(),
         "relationship_profile": profile,
         "contract": contract,
-        "assets": load_chapter_assets(contract.chapter_key),
-        "required_predecessors": ("FIRST_MEETING_CAFE",),
+        "assets": _CH2_CONTENT.assets,
+        "required_predecessors": (ACTIVE_CH1_UID,),
     }
     prompts = (
         compiler.compile_dialogue(
@@ -688,7 +689,5 @@ def test_r5_compiled_metadata_is_identical_across_three_prompt_responsibilities(
     assert len(metadata) == 1
     assert (
         prompts[0].prompt_version
-        == archived_chapter_content(
-            ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
-        ).prompt_bundle.dialogue.prompt_version
+        == _CH2_CONTENT.prompt_bundle.dialogue.prompt_version
     )

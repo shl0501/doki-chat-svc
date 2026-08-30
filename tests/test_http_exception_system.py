@@ -18,6 +18,7 @@ from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     BadRequest,
+    ChapterNotInCharacter,
     CharacterNotFound,
     GenerationFailure,
     OpeningWindowClosed,
@@ -220,6 +221,13 @@ def test_bad_request_is_not_runtime_error(monkeypatch) -> None:
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_chapter_not_in_character_is_a_distinct_application_signal() -> None:
+    error = ChapterNotInCharacter("intentionally opaque detail")
+
+    assert type(error) is ChapterNotInCharacter
+    assert isinstance(error, BadRequest)
 
 
 def test_bare_key_error_is_not_silently_mapped(monkeypatch) -> None:

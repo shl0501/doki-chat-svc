@@ -98,7 +98,7 @@ def _prior_chapter_transcripts(
         target_stage = predecessor_content.contract.target_stage
         if target_stage is None:
             raise ValueError(f"predecessor chapter has no target stage: {predecessor_chapter_uid}")
-        archives.append(make_pass_archive(predecessor_content.definition.chapter_key, target_stage))
+        archives.append(make_pass_archive(predecessor_chapter_uid, target_stage))
     return tuple(archives)
 
 
@@ -119,10 +119,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     )
     predecessor_uids = quest.predecessors(chapter_uid)
     prior_chapter_transcripts = _prior_chapter_transcripts(quest, predecessor_uids)
-    required_predecessors = tuple(
-        resolve_quest_chapter(_SOURCE, quest, uid).definition.chapter_key
-        for uid in predecessor_uids
-    )
+    required_predecessors = predecessor_uids
 
     dialogue = compiler.compile_dialogue(
         persona=persona,

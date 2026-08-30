@@ -482,7 +482,7 @@ class _FakeEngine:
         self.disposed = True
 
 
-HEALTHY_INVARIANTS: list[Any] = ["0018_run_voice_set", 0, 3]
+HEALTHY_INVARIANTS: list[Any] = [EXPECTED_MIGRATION_REVISION, 0, 3]
 
 
 def _engine_factory(engine: _FakeEngine):
@@ -505,8 +505,8 @@ def test_verify_invariants_accepts_a_freshly_bootstrapped_database() -> None:
     ("values", "expected"),
     [
         (["0012_prompt_frame_kind", 0, 3], "alembic_version"),
-        (["0018_run_voice_set", 2, 3], "runtime.settlements"),
-        (["0018_run_voice_set", 0, 0], "content.content_pointers"),
+        ([EXPECTED_MIGRATION_REVISION, 2, 3], "runtime.settlements"),
+        ([EXPECTED_MIGRATION_REVISION, 0, 0], "content.content_pointers"),
     ],
 )
 def test_verify_invariants_reports_only_the_failed_invariant_name(

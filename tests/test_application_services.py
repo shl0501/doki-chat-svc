@@ -15,6 +15,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import (
     ChapterNotActive,
+    ChapterNotInCharacter,
     CharacterNotFound,
     GenerationFailure,
     RuntimeUseCaseError,
@@ -36,6 +37,7 @@ from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
     ACTIVE_CHARACTER_UIDS,
+    OTHER_ACTIVE_CH1_UID,
 )
 from tests.test_poc_live_generation import (
     _CH1_PASS_ASSESS_SCRIPT,
@@ -181,6 +183,16 @@ def test_journey_unknown_character_is_character_not_found() -> None:
         assert "ffffffff-ffff-4fff-8fff-ffffffffffff" in str(exc)
     else:
         raise AssertionError("expected CharacterNotFound")
+
+
+def test_journey_chapter_outside_character_has_a_distinct_typed_signal() -> None:
+    services = application_services()
+
+    with pytest.raises(ChapterNotInCharacter):
+        services.journey.create(
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=OTHER_ACTIVE_CH1_UID,
+        )
 
 
 def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:

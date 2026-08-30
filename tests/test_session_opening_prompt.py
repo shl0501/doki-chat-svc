@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -42,7 +43,16 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import archived_chapter_content, chapter_contract, split_compiler
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+    chapter_content,
+    chapter_contract,
+    quest_spec,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA = PROJECT_ROOT / "data" / "prompt_frames"
@@ -63,6 +73,18 @@ def _profile(revision: str) -> ChapterRelationshipProfileSpec:
     ).resolve(revision)
 
 
+def _active_r5() -> PersonaSpecV5:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        quest_spec(ACTIVE_CHARACTER_UID).persona_revision
+    )
+    assert isinstance(persona, PersonaSpecV5)
+    return persona
+
+
+def _active_profile(content) -> ChapterRelationshipProfileSpec:
+    return _profile(content.binding.profile_revision)
+
+
 def _v9_frame():
     payload = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
     return parse_prompt_frame("split-frame-r5-v9", payload, "digest")
@@ -79,6 +101,11 @@ def _v9_compiler(
         _v9_frame(),
         chapter_definition=content.definition,
     )
+
+
+def _active_v9_compiler(content):
+    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
+    return compiler_for_bundle(bundle, _v9_frame(), chapter_definition=content.definition)
 
 
 def _opening_input(
@@ -103,7 +130,7 @@ def _ch1_archive() -> ChapterDialogueArchive:
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id="run-ch1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
@@ -116,7 +143,7 @@ def _r5_context(
     *,
     profile_revision: str,
     prior: tuple[ChapterDialogueArchive, ...] = (),
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> R5SplitGenerationContext:
     return R5SplitGenerationContext(
         persona=_r5(),
@@ -125,7 +152,7 @@ def _r5_context(
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None
-            else tuple(archive.chapter_id for archive in prior)
+            else tuple(archive.chapter_uid for archive in prior)
         ),
     )
 
@@ -153,11 +180,12 @@ def test_opening_prompt_input_rejects_blank_chapter_scene_and_name() -> None:
 
 
 def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    contract = content.contract
     frame = _v9_frame()
-    compiled = _v9_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL").compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+    compiled = _active_v9_compiler(content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(content),
         prompt_input=_opening_input(
             chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,
@@ -165,8 +193,8 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
             prior=(_ch1_archive(),),
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_key),
-        required_predecessors=("FIRST_MEETING_CAFE",),
+        assets=content.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
     )
     wire = "\n".join(message.content for message in compiled.messages)
     assert frame.writer.loop_application_rules not in wire
@@ -177,7 +205,7 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
     assert compiled.messages[-1].content.startswith("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n")
     rendered = render_field(
         frame.writer.opening_turn_block or "",
-        character_name=_r5().display_name,
+        character_name=_active_r5().display_name,
     )
     assert rendered in compiled.messages[-1].content
     assert compiled.messages[-1].content == ("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n" + rendered)
@@ -189,28 +217,30 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
 
 
 def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
-    ch1 = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
-    compiled_ch1 = _v9_compiler().compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-meeting-r1"),
+    ch1_content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+    ch1 = ch1_content.contract
+    compiled_ch1 = _active_v9_compiler(ch1_content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(ch1_content),
         prompt_input=_opening_input(
             chapter_id=ch1.chapter_key,
             scene_key=ch1.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
         contract=ch1,
-        assets=load_chapter_assets(ch1.chapter_key),
+        assets=ch1_content.assets,
         required_predecessors=(),
     )
     ch1_wire = "\n".join(message.content for message in compiled_ch1.messages)
-    assert _r5().display_name in ch1_wire
+    assert _active_r5().display_name in ch1_wire
     assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch1_wire
     assert "meeting_context=ARRANGED_INTRODUCTION" in ch1_wire
 
-    ch2 = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
-    compiled_ch2 = _v9_compiler("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL").compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+    ch2_content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    ch2 = ch2_content.contract
+    compiled_ch2 = _active_v9_compiler(ch2_content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(ch2_content),
         prompt_input=_opening_input(
             chapter_id=ch2.chapter_key,
             scene_key=ch2.scene_key,
@@ -218,11 +248,11 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
             prior=(_ch1_archive(),),
         ),
         contract=ch2,
-        assets=load_chapter_assets(ch2.chapter_key),
-        required_predecessors=("FIRST_MEETING_CAFE",),
+        assets=ch2_content.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
     )
     ch2_wire = "\n".join(message.content for message in compiled_ch2.messages)
-    assert "PAST_CHAPTER_START: FIRST_MEETING_CAFE" in ch2_wire
+    assert f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}" in ch2_wire
     assert "과거 사용자 ch1" in ch2_wire
     assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch2_wire
 

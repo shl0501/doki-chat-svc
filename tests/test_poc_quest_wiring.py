@@ -58,6 +58,9 @@ from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
+    StubAssessment,
+    StubDialogue,
+    simple_assessment,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -434,6 +437,111 @@ def test_pinned_run_keeps_its_pipeline_after_the_pointer_moves() -> None:
     assert factory.make_calls[-1]["profile_revision"] == (
         quest_spec(ACTIVE_CHARACTER_UID).binding_for(ACTIVE_CH1_UID).profile_revision
     )
+
+
+def _publish_slug_only_quest(source: DictContentSource, variant: str) -> None:
+    current = quest_spec(ACTIVE_CHARACTER_UID)
+    payload, digest = source.raw("quest", current.quest_revision)
+    revision = f"fixture-slug-{variant}-quest-v1"
+    changed = {**payload, "questRevision": revision}
+    chapters = [dict(chapter) for chapter in payload["chapters"]]
+    if variant == "missing":
+        changed.pop("characterSlug", None)
+        for chapter in chapters:
+            chapter.pop("chapterSlug", None)
+    elif variant == "duplicate":
+        changed["characterSlug"] = "duplicate-slug"
+        for chapter in chapters:
+            chapter["chapterSlug"] = "duplicate-slug"
+    elif variant == "changed":
+        changed["characterSlug"] = "changed-character-slug"
+        for index, chapter in enumerate(chapters, start=1):
+            chapter["chapterSlug"] = f"changed-chapter-slug-{index}"
+    else:
+        raise AssertionError(variant)
+    changed["chapters"] = chapters
+    source._definitions[("quest", revision)] = (changed, digest)
+    source._pointers[("quest", str(ACTIVE_CHARACTER_UID))] = revision
+
+
+def _journey_behavior(journey: dict[str, Any]) -> tuple[object, ...]:
+    return (
+        journey["characterUid"],
+        journey["journeyStatus"],
+        tuple(
+            (
+                chapter["chapterUid"],
+                chapter["status"],
+                chapter["activeRunId"],
+                chapter["latestOutcome"],
+            )
+            for chapter in journey["chapters"]
+        ),
+        journey["capabilities"],
+    )
+
+
+@pytest.mark.parametrize("variant", ("missing", "duplicate", "changed"))
+def test_slug_metadata_never_changes_cache_prompt_cards_or_session_identity(
+    variant: str,
+) -> None:
+    source = dict_source_from_data()
+    pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("같은 답변입니다."), StubDialogue("같은 답변입니다.")],
+        assess_script=[
+            StubAssessment(simple_assessment()),
+            StubAssessment(simple_assessment()),
+        ],
+    )
+    factory = ScriptedPipelineFactory(pipeline)
+    store = _store(factory, source)
+    first = store.resume_or_create_session(
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
+        user_id="slug-session-owner",
+        idempotency_key="stable-session-key",
+    )
+    store.send_message(
+        first["runId"],
+        "같은 사용자 메시지",
+        user_id="slug-session-owner",
+    )
+    baseline_journey = store.character_journey(
+        ACTIVE_CHARACTER_UID,
+        user_id="slug-session-owner",
+    )
+
+    _publish_slug_only_quest(source, variant)
+
+    changed_journey = store.character_journey(
+        ACTIVE_CHARACTER_UID,
+        user_id="slug-session-owner",
+    )
+    store._runs.clear()
+    replay = store.resume_or_create_session(
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
+        user_id="slug-session-owner",
+        idempotency_key="stable-session-key",
+    )
+    second = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="slug-pipeline-owner",
+    )
+    store.send_message(
+        second["runId"],
+        "같은 사용자 메시지",
+        user_id="slug-pipeline-owner",
+    )
+
+    assert replay["runId"] == first["runId"]
+    assert _journey_behavior(changed_journey) == _journey_behavior(baseline_journey)
+    assert [chapter["chapterUid"] for chapter in changed_journey["chapters"]] == [
+        chapter["chapterUid"] for chapter in baseline_journey["chapters"]
+    ]
+    assert len(factory.make_calls) == 1
+    assert pipeline.dialogue_prompt_inputs[1] == pipeline.dialogue_prompt_inputs[0]
 
 
 _DIALOGUE_PAYLOAD = {

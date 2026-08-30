@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
@@ -39,12 +39,27 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
-from tests.content_contracts import archived_chapter_content, chapter_contract, split_compiler
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+    chapter_content,
+    chapter_contract,
+    quest_spec,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_ACTIVE_QUEST = quest_spec(ACTIVE_CHARACTER_UID)
+_ACTIVE_CH1_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+_ACTIVE_CH2_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+_ACTIVE_CH3_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
 
 
 def _pipeline(**kwargs):
@@ -124,12 +139,38 @@ def _relationship_profile(revision: str) -> ChapterRelationshipProfileSpec:
     ).resolve(revision)
 
 
+def _active_persona() -> PersonaSpecV5:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        _ACTIVE_QUEST.persona_revision
+    )
+    assert isinstance(persona, PersonaSpecV5)
+    return persona
+
+
+def _active_profile(content) -> ChapterRelationshipProfileSpec:
+    return _relationship_profile(content.binding.profile_revision)
+
+
+def _active_pipeline(content, **kwargs) -> ChapterModelPipeline:
+    kwargs.setdefault("contract", content.contract)
+    kwargs.setdefault("assets", content.assets)
+    kwargs.setdefault(
+        "prompt_compiler",
+        compiler_for_bundle(
+            content.prompt_bundle,
+            content.prompt_frame,
+            chapter_definition=content.definition,
+        ),
+    )
+    return ChapterModelPipeline(**kwargs)
+
+
 def _ch1_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id="run-ch1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
@@ -143,7 +184,7 @@ def _ch2_archive() -> ChapterDialogueArchive:
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id="run-ch2",
-        chapter_id="FIRST_DATE_MUSICAL",
+        chapter_uid=ACTIVE_CH2_UID,
         resulting_stage=Stage.FLIRTING,
         messages=(
             ChatMessage(ChatRole.USER, "과거 사용자 ch2"),
@@ -156,7 +197,7 @@ def _r5_context(
     *,
     profile_revision: str,
     prior: tuple[ChapterDialogueArchive, ...] = (),
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> R5SplitGenerationContext:
     return R5SplitGenerationContext(
         persona=_r5_persona(),
@@ -165,7 +206,25 @@ def _r5_context(
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None
-            else tuple(archive.chapter_id for archive in prior)
+            else tuple(archive.chapter_uid for archive in prior)
+        ),
+    )
+
+
+def _active_r5_context(
+    content,
+    *,
+    prior: tuple[ChapterDialogueArchive, ...] = (),
+    required_predecessors: tuple[UUID, ...] | None = None,
+) -> R5SplitGenerationContext:
+    return R5SplitGenerationContext(
+        persona=_active_persona(),
+        relationship_profile=_active_profile(content),
+        prior_chapter_transcripts=prior,
+        required_predecessors=(
+            required_predecessors
+            if required_predecessors is not None
+            else tuple(archive.chapter_uid for archive in prior)
         ),
     )
 
@@ -415,9 +474,9 @@ def test_compiler_repair_messages_use_the_frame_text() -> None:
 def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     archive = _ch1_archive()
     prior = (archive,)
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
-    content = archived_chapter_content("han-seoyun-quest-v10", contract.chapter_key)
-    profile = _relationship_profile("han-seoyun-first-date-r1")
+    content = _ACTIVE_CH2_CONTENT
+    contract = content.contract
+    profile = _active_profile(content)
     history = (
         ChatMessage(ChatRole.USER, "오늘 공연 기대돼요."),
         ChatMessage(ChatRole.ASSISTANT, "저도 기대돼요."),
@@ -451,18 +510,12 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
             }
         ]
     )
-    context = R5SplitGenerationContext(
-        persona=_r5_persona(),
-        relationship_profile=profile,
-        prior_chapter_transcripts=prior,
-        required_predecessors=tuple(archive.chapter_id for archive in prior),
-    )
-    pipeline = _pipeline(
+    context = _active_r5_context(content, prior=prior)
+    pipeline = _active_pipeline(
+        content,
         dialogue_client=dialogue_client,
         assessor_client=assessor_client,
         final_dialogue_client=final_client,
-        contract=contract,
-        assets=load_chapter_assets(contract.chapter_key),
         r5_context=context,
     )
     persona = context.persona
@@ -532,7 +585,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
             profile.revision,
             profile.source_digest,
             SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-            ("FIRST_MEETING_CAFE",),
+            (str(ACTIVE_CH1_UID),),
             (archive.digest,),
             2,
             2,
@@ -563,7 +616,7 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
                 "transcriptPolicyVersion",
                 SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
             ),
-            ("priorChapterIds", '["FIRST_MEETING_CAFE"]'),
+            ("priorChapterUids", f'["{ACTIVE_CH1_UID}"]'),
             ("priorArchiveDigests", f'["{archive.digest}"]'),
             ("priorTranscriptMessageCount", "2"),
             ("currentHistoryMessageCount", "2"),
@@ -713,19 +766,17 @@ def test_r5_call_requires_constructor_context_before_compile_or_author_call() ->
 def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_call(
     persona_change: dict[str, str],
 ) -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    content = _ACTIVE_CH2_CONTENT
+    contract = content.contract
     archive = _ch1_archive()
-    context = _r5_context(
-        profile_revision="han-seoyun-first-date-r1",
-        prior=(archive,),
-    )
+    context = _active_r5_context(content, prior=(archive,))
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
-    pipeline = _pipeline(
+    pipeline = _active_pipeline(
+        content,
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
-        contract=contract,
         r5_context=context,
         prompt_compiler=compiler,  # type: ignore[arg-type]
     )
@@ -750,7 +801,7 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
 @pytest.mark.parametrize(
     "archive_change",
     (
-        {"chapter_id": "SOME_DATE_YAJANG"},
+        {"chapter_uid": ACTIVE_CH3_UID},
         {"run_id": "different-run"},
         {"quest_session_id": "different-quest"},
         {
@@ -764,19 +815,17 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
 def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
     archive_change: dict[str, object],
 ) -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    content = _ACTIVE_CH2_CONTENT
+    contract = content.contract
     archive = _ch1_archive()
-    context = _r5_context(
-        profile_revision="han-seoyun-first-date-r1",
-        prior=(archive,),
-    )
+    context = _active_r5_context(content, prior=(archive,))
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
-    pipeline = _pipeline(
+    pipeline = _active_pipeline(
+        content,
         dialogue_client=client,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
-        contract=contract,
         r5_context=context,
         prompt_compiler=compiler,  # type: ignore[arg-type]
     )
@@ -799,18 +848,18 @@ def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
 
 
 def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "SOME_DATE_YAJANG")
+    content = _ACTIVE_CH3_CONTENT
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
 
     with pytest.raises(ValueError, match="archive"):
-        _pipeline(
+        _active_pipeline(
+            content,
             dialogue_client=client,
             assessor_client=StubStructuredAuthorClient([]),
             final_dialogue_client=StubStructuredAuthorClient([]),
-            contract=contract,
-            r5_context=_r5_context(
-                profile_revision="han-seoyun-some-date-r1",
+            r5_context=_active_r5_context(
+                content,
                 prior=(_ch2_archive(), _ch1_archive()),
             ),
             prompt_compiler=compiler,  # type: ignore[arg-type]
@@ -821,7 +870,8 @@ def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call
 
 
 def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    content = _ACTIVE_CH2_CONTENT
+    contract = content.contract
     past_only_assessment = {
         "schemaVersion": "turn-assessment-v1",
         "impacts": [
@@ -839,20 +889,17 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
         "meaningful": True,
     }
     client = StubStructuredAuthorClient([past_only_assessment, past_only_assessment])
-    pipeline = _pipeline(
+    pipeline = _active_pipeline(
+        content,
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=client,
         final_dialogue_client=StubStructuredAuthorClient([]),
-        contract=contract,
-        r5_context=_r5_context(
-            profile_revision="han-seoyun-first-date-r1",
-            prior=(_ch1_archive(),),
-        ),
+        r5_context=_active_r5_context(content, prior=(_ch1_archive(),)),
     )
 
     with pytest.raises(SplitOutputInvalidAfterRepair) as captured:
         pipeline.assess_turn(
-            persona=_r5_persona(),
+            persona=_active_persona(),
             prompt_input=AssessmentPromptInput(
                 chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
@@ -870,7 +917,8 @@ def test_r5_assessor_rejects_past_archive_text_as_current_evidence() -> None:
 
 
 def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    content = _ACTIVE_CH2_CONTENT
+    contract = content.contract
     client = StubStructuredAuthorClient(
         [
             {
@@ -885,19 +933,16 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
             },
         ]
     )
-    pipeline = _pipeline(
+    pipeline = _active_pipeline(
+        content,
         dialogue_client=StubStructuredAuthorClient([]),
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=client,
-        contract=contract,
-        r5_context=_r5_context(
-            profile_revision="han-seoyun-first-date-r1",
-            prior=(_ch1_archive(),),
-        ),
+        r5_context=_active_r5_context(content, prior=(_ch1_archive(),)),
     )
 
     generated = pipeline.generate_final_dialogue(
-        persona=_r5_persona(),
+        persona=_active_persona(),
         prompt_input=FinalDialoguePromptInput(
             chapter_id=contract.chapter_key,
             scene_key=contract.scene_key,

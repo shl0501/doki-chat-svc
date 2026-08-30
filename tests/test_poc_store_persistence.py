@@ -13,17 +13,24 @@ stub은 `tests/test_poc_live_generation.py`의 `ScriptedPipeline`/`ScriptedPipel
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
 )
+from relationship_quest_chat.application import run_handle as run_handle_module
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     ChapterNotActive,
+    RuntimeUseCaseError,
 )
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.domain.content.resolvers import resolve_quest
+from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V3
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
@@ -36,6 +43,7 @@ from tests.content_contracts import (
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
     DATA,
+    OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
 )
 from tests.support.uid_run_store import UidRunStore as RunStore
@@ -76,6 +84,15 @@ def repository(request):
 
         return postgres_contract_repository(engine)
     raise AssertionError(request.param)
+
+
+def _store_for_repository(repository, pipeline: ScriptedPipeline | None = None) -> RunStore:
+    source = getattr(repository, "content_source", None) or FileContentSource(DATA)
+    return RunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
+        content_source=source,
+        repository=repository,
+    )
 
 
 def _ch1_pass_pipeline() -> ScriptedPipeline:
@@ -155,6 +172,132 @@ def test_run_survives_store_restart(repository) -> None:
     store2.send_message(run_id, "주말엔 주로 뭐 하세요?")  # 이어서 진행 가능
     assert store2.get(run_id)["turn"]["used"] == 2
     assert store2.get(run_id)["debug"]["assessedThroughTurn"] == 2
+
+
+def test_rehydrate_rejects_persisted_character_mixed_with_another_pinned_quest(
+    repository,
+) -> None:
+    """A row cannot borrow Lee Seoyeon's exact pins under another character UID."""
+
+    store1 = _store_for_repository(repository)
+    run_id = store1.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+
+    if hasattr(repository, "_runs"):
+        repository._runs[run_id].character_uid = OTHER_ACTIVE_CHARACTER_UID
+    else:
+        with repository._engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "UPDATE runtime.quest_playthroughs "
+                    "SET character_uid = :character_uid "
+                    "WHERE id = ("
+                    "SELECT playthrough_id FROM runtime.chapter_runs WHERE id = :run_id"
+                    ")"
+                ),
+                {
+                    "character_uid": OTHER_ACTIVE_CHARACTER_UID,
+                    "run_id": run_id,
+                },
+            )
+
+    restarted = _store_for_repository(repository)
+    with pytest.raises(RuntimeUseCaseError):
+        restarted.get(run_id)
+
+
+def test_rehydrate_rejects_a_non_v4_pinned_quest(repository, monkeypatch) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    quest = resolve_quest(
+        store._handle._content_source,
+        persisted.content_revisions["quest"],
+    )
+    object.__setattr__(quest, "schema_version", QUEST_SCHEMA_VERSION_V3)
+    monkeypatch.setattr(run_handle_module, "resolve_quest", lambda _source, _revision: quest)
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(persisted)
+
+
+def test_rehydrate_rejects_duplicate_pinned_quest_binding(repository, monkeypatch) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    quest = resolve_quest(
+        store._handle._content_source,
+        persisted.content_revisions["quest"],
+    )
+    binding = quest.binding_for(ACTIVE_CH1_UID)
+    object.__setattr__(quest, "chapters", (*quest.chapters, binding))
+    monkeypatch.setattr(run_handle_module, "resolve_quest", lambda _source, _revision: quest)
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(persisted)
+
+
+def test_rehydrate_rejects_persisted_authored_chapter_key_mismatch(repository) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    tampered = replace(
+        persisted,
+        snapshot=replace(
+            persisted.snapshot,
+            contract=replace(
+                persisted.snapshot.contract,
+                chapter_key="NOT_THE_PINNED_CHAPTER",
+            ),
+        ),
+    )
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(tampered)
+
+
+@pytest.mark.parametrize(
+    "missing_slot",
+    (
+        "quest",
+        "persona",
+        "relationship_profile",
+        "chapter_definition",
+        "chapter_asset",
+        "split_prompt_bundle",
+        "prompt_frame",
+    ),
+)
+def test_rehydrate_rejects_every_missing_exact_content_pin(
+    repository,
+    missing_slot: str,
+) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    pins = dict(persisted.content_revisions)
+    if missing_slot not in pins:
+        pytest.skip(f"active chapter does not require {missing_slot}")
+    del pins[missing_slot]
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(
+            replace(persisted, content_revisions=pins)
+        )
 
 
 def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
