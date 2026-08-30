@@ -90,20 +90,74 @@ uv run python scripts/verify_platform_uid_alignment.py \
 
 ## 2. 두 데이터베이스 백업 지점 기록
 
-승인된 secret 주입으로 URL을 설정하되 URL이나 토큰을 로그와 결과 표에 복사하지 않는다.
+chat-svc는 승인된 `RQC_DATABASE_URL`을 사용한다. api-svc Alembic은 별도 URL 환경변수 대신
+backend settings의 `POSTGRES_HOST`, `POSTGRES_PORT`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`를 읽는다. 승인된 secret 주입이 끝난
+같은 shell에서 아래 preflight를 실행한다. xtrace를 끄고 password는 출력하지 않는다.
+api-svc Alembic과 libpq 도구는 이 다섯 값을 공유하며, `PG*` 값은 다른 연결 설정이 끼어들지
+않도록 그 다섯 값에서만 만든다.
 
 ```bash
+set -euo pipefail
+set +x
+
+: "${APPROVED_BACKUP_DIR:?set an approved backup directory}"
+: "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
+for required in POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB; do
+  test -n "${!required:-}" || {
+    printf >&2 'required api-svc database setting is empty: %s\n' "$required"
+    exit 1
+  }
+done
+case "$POSTGRES_PORT" in
+  *[!0-9]*|'') printf >&2 'POSTGRES_PORT must be numeric\n'; exit 1 ;;
+esac
+
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+export PGHOST="$POSTGRES_HOST"
+export PGPORT="$POSTGRES_PORT"
+export PGUSER="$POSTGRES_USER"
+export PGPASSWORD="$POSTGRES_PASSWORD"
+export PGDATABASE="$POSTGRES_DB"
+export PGCONNECT_TIMEOUT=10
+trap 'unset PGPASSWORD' EXIT
+
+API_APPROVED_TARGET=$(printf '%s:%s/%s user=%s' \
+  "$POSTGRES_HOST" "$POSTGRES_PORT" "$POSTGRES_DB" "$POSTGRES_USER")
+API_PSQL_TARGET=$(
+  psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+    --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+    --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+    --set=approved_host="$POSTGRES_HOST" --set=approved_port="$POSTGRES_PORT" \
+    --command "SELECT :'approved_host' || ':' || :'approved_port' || '/' ||
+                      current_database() || ' user=' || current_user"
+)
+printf 'approved api-svc target: %s\n' "$API_APPROVED_TARGET"
+printf 'psql api-svc target:     %s\n' "$API_PSQL_TARGET"
+test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET" || {
+  printf >&2 'api-svc database target mismatch; refusing backup/migration\n'
+  exit 1
+}
+
+cd "$BACKEND_UID_WORKTREE"
+test "$(uv run alembic current | awk '{print $1}')" = "039_voice_set"
+
 mkdir -p "$APPROVED_BACKUP_DIR"
 pg_dump --format=custom --no-owner \
-  --file="$APPROVED_BACKUP_DIR/chat-before-uid-cutover.dump" "$RQC_DATABASE_URL"
+  --file="$APPROVED_BACKUP_DIR/chat-before-uid-cutover.dump" \
+  --dbname="$RQC_DATABASE_URL"
 pg_dump --format=custom --no-owner \
-  --file="$APPROVED_BACKUP_DIR/api-before-uid-cutover.dump" "$API_DATABASE_URL"
+  --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+  --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+  --file="$APPROVED_BACKUP_DIR/api-before-uid-cutover.dump"
 sha256sum "$APPROVED_BACKUP_DIR/chat-before-uid-cutover.dump" \
   "$APPROVED_BACKUP_DIR/api-before-uid-cutover.dump"
 ```
 
-두 dump의 저장소 object/version, checksum, 생성 시각과 당시 Alembic revision을 기록한다. chat
-dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 runtime을 복원하는 용도가 아니다.
+`uv run alembic current`가 실패하거나 psql이 승인 대상의 database/user를 돌려주지 않으면 dump도
+실행하지 않는다. 출력되는 target 두 줄에는 password가 없어야 한다. 두 dump의 저장소
+object/version, checksum, 생성 시각과 당시 Alembic revision을 기록한다. chat dump는 감사·사고
+분석용 백업 지점이며 UID 롤백 때 옛 runtime을 복원하는 용도가 아니다.
 
 | 백업 | object/version | checksum | Alembic revision | restore 검증 |
 |---|---|---|---|---|
@@ -160,13 +214,58 @@ slug pointer가 이력으로 남는 것은 허용하지만 ACTIVE slug pointer�
 
 ## 5. api-svc 040 migration과 UID 코드 배포
 
-```bash
-cd "$BACKEND_UID_WORKTREE"
-API_DATABASE_URL="$API_DATABASE_URL" uv run alembic heads
-API_DATABASE_URL="$API_DATABASE_URL" uv run alembic upgrade 040_character_uid_runtime
-API_DATABASE_URL="$API_DATABASE_URL" uv run alembic current
+Step 2와 같은 승인 shell 또는 새로 secret을 주입한 shell에서 다섯 `POSTGRES_*` 필수값,
+`set -euo pipefail`, `set +x`, `PG*` mapping과 target 비교를 그대로 다시 실행한다. 아래 블록도
+독립 실행 시 fail-closed가 되도록 필수값과 비교를 반복한다. Alembic에는 별도 URL override를
+주지 않는다. backend `alembic/env.py`와 settings가 다섯 `POSTGRES_*`를 읽고, psql은 거기서
+복사한 `PG*` 및 명시 인자만 사용한다.
 
-psql "$API_DATABASE_URL" -v ON_ERROR_STOP=1 -c \
+```bash
+set -euo pipefail
+set +x
+for required in POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB; do
+  test -n "${!required:-}" || {
+    printf >&2 'required api-svc database setting is empty: %s\n' "$required"
+    exit 1
+  }
+done
+case "$POSTGRES_PORT" in
+  *[!0-9]*|'') printf >&2 'POSTGRES_PORT must be numeric\n'; exit 1 ;;
+esac
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+export PGHOST="$POSTGRES_HOST"
+export PGPORT="$POSTGRES_PORT"
+export PGUSER="$POSTGRES_USER"
+export PGPASSWORD="$POSTGRES_PASSWORD"
+export PGDATABASE="$POSTGRES_DB"
+export PGCONNECT_TIMEOUT=10
+trap 'unset PGPASSWORD' EXIT
+
+API_APPROVED_TARGET=$(printf '%s:%s/%s user=%s' \
+  "$POSTGRES_HOST" "$POSTGRES_PORT" "$POSTGRES_DB" "$POSTGRES_USER")
+API_PSQL_TARGET=$(
+  psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+    --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+    --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+    --set=approved_host="$POSTGRES_HOST" --set=approved_port="$POSTGRES_PORT" \
+    --command "SELECT :'approved_host' || ':' || :'approved_port' || '/' ||
+                      current_database() || ' user=' || current_user"
+)
+printf 'approved api-svc target: %s\n' "$API_APPROVED_TARGET"
+printf 'psql api-svc target:     %s\n' "$API_PSQL_TARGET"
+test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET" || {
+  printf >&2 'api-svc database target mismatch; refusing migration\n'
+  exit 1
+}
+
+cd "$BACKEND_UID_WORKTREE"
+test "$(uv run alembic heads | awk '{print $1}')" = "040_character_uid_runtime"
+test "$(uv run alembic current | awk '{print $1}')" = "039_voice_set"
+uv run alembic upgrade 040_character_uid_runtime
+test "$(uv run alembic current | awk '{print $1}')" = "040_character_uid_runtime"
+
+psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+  --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --set=ON_ERROR_STOP=1 -c \
   "SELECT column_name FROM information_schema.columns
    WHERE table_name IN ('character', 'character_chapter')
      AND column_name IN ('chat_character_id', 'chat_chapter_id');"

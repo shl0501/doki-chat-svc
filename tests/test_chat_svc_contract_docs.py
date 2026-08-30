@@ -40,6 +40,26 @@ def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
+def _active_quest_metadata() -> dict[str, dict[str, str]]:
+    manifest = json.loads(
+        (REPO / "data/pointers/content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    active_quests: dict[str, dict[str, str]] = {}
+    for pointer in manifest["pointers"]:
+        if pointer["kind"] != "quest" or pointer["state"] != "ACTIVE":
+            continue
+        revision = pointer["revision"]
+        quest = json.loads(
+            (REPO / "data/quests" / f"{revision}.json").read_text(encoding="utf-8")
+        )
+        assert quest["characterUid"] == pointer["key"]
+        active_quests[pointer["key"]] = {
+            "name": quest["display"]["name"],
+            "revision": revision,
+        }
+    return active_quests
+
+
 class _PreTextParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
@@ -669,7 +689,7 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     assert "| presentation-worker | `relationship-quest-presentation-worker` |" in readme
 
 
-def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
+def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
@@ -683,9 +703,9 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         r"(?<![A-Za-z0-9_])head(?![A-Za-z0-9_])"
         r"[\s`*_:\u2010-\u2015-]*(?:is|at|equals?|=|는|은|가)?"
         r"[\s`*_:\u2010-\u2015-]*"
-        r"00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?"
+        r"00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?"
         r"|`?0001`?\s*(?:…|\.{2,3}|[\u2010-\u2015~/-]|to|through)"
-        r"\s*`?00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?",
+        r"\s*`?00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?",
         flags=re.IGNORECASE,
     )
     stale_role_examples = (
@@ -699,23 +719,23 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "Seven-deployment-roles",
     )
     stale_migration_examples = (
-        "migration head 0015_admin_control_plane",
-        "Migration-Head: `0015_admin_control_plane`",
+        "migration head 0018_run_voice_set",
+        "Migration-Head: `0018_run_voice_set`",
         "alembic head = 0014_previous",
-        "head가 `0015_admin_control_plane`",
-        "schema head is 0015",
-        "`0001`…`0015`",
-        "0001-0015",
-        "0001 – 0015",
-        "0001 through 0015",
-        "migration range: 0001..0015",
+        "head가 `0018_run_voice_set`",
+        "schema head is 0018",
+        "`0001`…`0018`",
+        "0001-0018",
+        "0001 – 0018",
+        "0001 through 0018",
+        "migration range: 0001..0018",
     )
     current_contract_examples = (
         "eight roles",
         "17 roles",
-        "migration head 0017_opening_gen_singleton",
-        "head가 `0017_opening_gen_singleton`에 닿지 않는다",
-        "`0001`…`0017`",
+        "migration head 0019_uid_runtime_identity",
+        "head가 `0019_uid_runtime_identity`에 닿지 않는다",
+        "`0001`…`0019`",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
     assert all(stale_migration_claim.search(example) for example in stale_migration_examples)
@@ -731,7 +751,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0017_opening_gen_singleton` |\n"
+        "`0019_uid_runtime_identity` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -748,11 +768,11 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
     )
     exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0017`. 손 DDL 없음 |"""
+| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |"""
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0017_opening_gen_singleton`에 닿지 않는다" in readme
+    assert "head가 `0019_uid_runtime_identity`에 닿지 않는다" in readme
     assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
 
 
@@ -826,6 +846,126 @@ def test_contracts_prefer_single_character_catalog() -> None:
     ) in md
 
 
+def test_internal_api_uid_name_examples_match_active_quest_metadata() -> None:
+    """Catch an active character UID being labeled with another character's name."""
+
+    active_quests = _active_quest_metadata()
+    examples: list[tuple[str, str]] = []
+    for raw_block in re.findall(
+        r"```json\n(.*?)\n```", _read("chat-svc-internal-api.md"), re.DOTALL
+    ):
+        payload = json.loads(raw_block)
+        items = payload if isinstance(payload, list) else [payload]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            character_uid = item.get("characterUid")
+            name = item.get("name")
+            if character_uid in active_quests and isinstance(name, str):
+                examples.append((character_uid, name))
+
+    assert examples
+    for character_uid, name in examples:
+        assert name == active_quests[character_uid]["name"]
+
+
+def test_readme_canary_uses_the_active_uid_quest_pack() -> None:
+    """Catch rollout smoke instructions that route by a retired slug or stale pack label."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    canary = re.search(r"canary 한 줄:(.*?)(?:\n\n|\Z)", readme, re.DOTALL)
+    assert canary is not None
+    canary_text = canary.group(1)
+    active = _active_quest_metadata()["c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"]
+
+    assert active["name"] in canary_text
+    assert active["revision"] in canary_text
+    assert "/v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe" in canary_text
+    assert "/v1/characters/wang-dagyeong" not in canary_text
+
+
+def test_readme_current_rollout_lists_active_uid_quest_packs() -> None:
+    """Catch the current product surface retaining retired character-pack metadata."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    current_rollout = readme.split("### 파이프라인이 하는 일 (됨)", maxsplit=1)[1].split(
+        "### 운영 오픈을 막는 것", maxsplit=1
+    )[0]
+
+    for metadata in _active_quest_metadata().values():
+        assert metadata["name"] in current_rollout
+        assert metadata["revision"] in current_rollout
+    assert "canonical character UID" in current_rollout
+    assert "slug 누락·중복·변경" in current_rollout
+    assert "왕다경 `WANG_*`" not in current_rollout
+
+
+def test_uid_cutover_api_database_commands_share_one_fail_closed_target() -> None:
+    """Catch Alembic and psql drifting onto different api-svc database settings."""
+
+    runbook = (REPO / "docs/runbooks/character-chapter-uid-cutover.md").read_text(
+        encoding="utf-8"
+    )
+    assert "API_DATABASE_URL" not in runbook
+    for variable in (
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DB",
+    ):
+        assert variable in runbook
+    for contract in (
+        "set -euo pipefail",
+        "set +x",
+        'PGHOST="$POSTGRES_HOST"',
+        'PGPORT="$POSTGRES_PORT"',
+        'PGUSER="$POSTGRES_USER"',
+        'PGPASSWORD="$POSTGRES_PASSWORD"',
+        'PGDATABASE="$POSTGRES_DB"',
+        "API_APPROVED_TARGET",
+        "API_PSQL_TARGET",
+        'test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET"',
+        'test "$(uv run alembic current | awk \'{print $1}\')" = "039_voice_set"',
+        "--no-psqlrc",
+        "ON_ERROR_STOP=1",
+    ):
+        assert contract in runbook
+
+
+def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
+    """Catch the schema explanation lagging behind the canonical UID migration."""
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
+    assert head == "0019_uid_runtime_identity"
+
+    markdown = _read("chat-svc-schema.md")
+    markdown_runtime = markdown.split("## 7. runtime", maxsplit=1)[1].split(
+        "## 8.", maxsplit=1
+    )[0]
+    html = _read("chat-svc-schema.html")
+    html_runtime = html.split('<h2 id="runtime">', maxsplit=1)[1].split(
+        '<h2 id="deviations">', maxsplit=1
+    )[0]
+
+    for text in (markdown, html):
+        assert head in text
+        assert "0015_admin_control_plane" not in text
+    for text in (markdown_runtime, html_runtime):
+        for identity in ("character_uid", "chapter_uid"):
+            assert identity in text
+        for index in (
+            "idx_quest_playthroughs_user_character",
+            "uq_quest_playthroughs_active",
+        ):
+            assert index in text
+        assert "character_id" not in text
+        assert "chapter_id" not in text
+
+
 def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> None:
     """Catch docs that still promise audioRef is a playable URL or omit ttsClientId."""
     md = _read("chat-svc-internal-api.md")
@@ -861,11 +1001,10 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
-    assert "`0017_opening_gen_singleton`" in readme
-    assert "`0001`…`0017`" in readme
-    assert "`0016_inline_generation`" not in readme
-    assert "0015_admin_control_plane" not in readme
-    assert "`0001`…`0015`" not in readme
+    assert "`0019_uid_runtime_identity`" in readme
+    assert "`0001`…`0019`" in readme
+    assert "`0018_run_voice_set`" not in readme
+    assert "`0001`…`0018`" not in readme
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:

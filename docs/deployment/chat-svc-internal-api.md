@@ -194,7 +194,7 @@ request.
 {
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "characterSlug": "lee-seoyeon",
-  "name": "왕다경",
+  "name": "이서연",
   "tagline": "...",
   "chapters": [
     {
@@ -229,7 +229,7 @@ It is not user-state-specific but still requires the internal service headers.
 [
   {
     "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-    "name": "한서윤",
+    "name": "이서연",
     "tagline": "...",
     "chapters": [
       {

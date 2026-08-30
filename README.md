@@ -78,7 +78,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0017_opening_gen_singleton` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0019_uid_runtime_identity` |
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
 | content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
@@ -191,11 +191,11 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0017`. 손 DDL 없음 |
-| 그다음 `publish && verify` | git `data/` → pointer. 한서윤 v8(r6) · 왕다경 v9(r2) · 문해원 v1 |
+| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |
+| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v5` · 이하은 `lee-haeun-quest-v5` · 한소민 `han-somin-quest-v5` · 박세라 `park-sera-quest-v6` · 서지안 `seo-jian-quest-v6` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
-| `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 한서윤 하드코딩 없음 |
+| `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 캐릭터 이름/slug 하드코딩 없음 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -210,12 +210,11 @@ migrate + publish**가 같은 일을 한다.
 
 - 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
 - 대화하기: `GET /v1/characters/{characterUid}` → 챕터 3장
-- 팩: 친해지기 / 썸타기 / 고백하기. 한서윤 옛 ID, 왕다경 `WANG_*` + `PHOTO`,
-  문해원 `MOON_*`(세 번째 ACTIVE 캐릭터, 2026-08-25 편입)
+- 팩: 친해지기 / 썸타기 / 고백하기. ACTIVE pointer와 runtime 정체성은 canonical character UID다.
+  character/chapter slug 누락·중복·변경은 조회·정렬·prompt·gate에 영향을 주지 않는다
 - 세션 오프닝 `turnNo: 0` 고정 인사
-- 첫 만남 `meetingContext`: 소개/우연 전제는 챕터 정의의 authored
-  `meetingContexts`가 소유한다. 왕다경 v6 정의부터 세 캐릭터 모두 산다
-  (구 "왕다경은 장면 사실만" 제한은 해소됨)
+- 첫 만남 `meetingContext`: 소개/우연 전제는 각 ACTIVE 챕터 정의의 authored
+  `meetingContexts`가 소유한다. 캐릭터 이름이나 slug에서 추론하지 않는다
 - 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
 - run pin: publish해도 진행 중 대화는 안 바뀜
 
@@ -260,8 +259,9 @@ migrate + publish**가 같은 일을 한다.
 | 사용자에게 열까 | 아니오 |
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
-canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 왕다경
-`GET /v1/characters/wang-dagyeong` → 세션 1턴 → 끝낼 때는 `/finalize`.
+canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 이서연 팩
+(`lee-seoyeon-quest-v5`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+→ 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
 ## TTS·media 시임
@@ -387,7 +387,7 @@ docker compose --env-file .env --env-file compose.inline.env \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0017_opening_gen_singleton`에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0019_uid_runtime_identity`에 닿지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
