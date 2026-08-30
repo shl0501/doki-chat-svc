@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -150,6 +150,12 @@ def _seq_key(row: Mapping) -> tuple:
 def _turn_key(row: Mapping) -> tuple:
     # run 하나는 assessor pin 하나만 쓰므로 turn_no가 곧 (turn_no, assessor_version)이다.
     return (row["turn_no"],)
+
+
+def _require_uuid(value: object, field: str) -> UUID:
+    if not isinstance(value, UUID):
+        raise TypeError(f"{field} must be a UUID")
+    return value
 
 
 # append-only 테이블과 그 자연키. `RunRows` 필드명 = 테이블명.
@@ -337,8 +343,6 @@ class PostgresChapterRunRepository:
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise ChapterRepositoryError("initial snapshot belongs to another run")
-        if initial_snapshot.contract.chapter_id != new_run.chapter_id:
-            raise ChapterRepositoryError("initial snapshot is not this chapter's run")
         try:
             assessor_version = str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
         except KeyError as error:
@@ -361,7 +365,7 @@ class PostgresChapterRunRepository:
                     sa.insert(schema.chapter_runs).values(
                         id=new_run.run_id,
                         playthrough_id=new_run.quest_session_id,
-                        chapter_id=new_run.chapter_id,
+                        chapter_uid=new_run.chapter_uid,
                         meeting_context=new_run.meeting_context,
                         voice_set=new_run.voice_set,
                         content_release_id=new_run.content_release_id,
@@ -428,7 +432,7 @@ class PostgresChapterRunRepository:
                     sa.insert(schema.quest_playthroughs).values(
                         id=new_run.quest_session_id,
                         user_id=new_run.user_id,
-                        character_id=new_run.character_id,
+                        character_uid=new_run.character_uid,
                         content_release_id=new_run.content_release_id,
                     )
                 )
@@ -436,7 +440,7 @@ class PostgresChapterRunRepository:
                 if _constraint_name(error) == ACTIVE_PLAYTHROUGH_CONSTRAINT:
                     raise ActivePlaythroughExists(
                         "user already has an active playthrough for character: "
-                        f"{new_run.character_id}"
+                        f"{new_run.character_uid}"
                     ) from error
                 raise ChapterRepositoryError(
                     f"playthrough already exists: {new_run.quest_session_id}"
@@ -446,7 +450,7 @@ class PostgresChapterRunRepository:
         owner = conn.execute(
             sa.select(
                 schema.quest_playthroughs.c.user_id,
-                schema.quest_playthroughs.c.character_id,
+                schema.quest_playthroughs.c.character_uid,
                 schema.quest_playthroughs.c.content_release_id,
                 schema.quest_playthroughs.c.status,
             ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
@@ -455,7 +459,7 @@ class PostgresChapterRunRepository:
             raise ChapterRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
         if tuple(owner[:3]) != (
             new_run.user_id,
-            new_run.character_id,
+            new_run.character_uid,
             new_run.content_release_id,
         ):
             raise ChapterRepositoryError(
@@ -478,12 +482,13 @@ class PostgresChapterRunRepository:
             header = self._header(conn, run_id, user_id=user_id)
             return self._persisted(conn, header)
 
-    def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]:
+    def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
+        _require_uuid(character_uid, "character_uid")
         with self._engine.begin() as conn:
             headers = conn.execute(
                 self._header_query()
                 .where(schema.quest_playthroughs.c.user_id == user_id)
-                .where(schema.quest_playthroughs.c.character_id == character_id)
+                .where(schema.quest_playthroughs.c.character_uid == character_uid)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
             return tuple(self._persisted(conn, header) for header in headers)
@@ -507,7 +512,7 @@ class PostgresChapterRunRepository:
             .scalar_subquery()
         )
         latest_chapter = (
-            sa.select(runs.c.chapter_id)
+            sa.select(runs.c.chapter_uid)
             .where(runs.c.playthrough_id == playthroughs.c.id)
             .order_by(runs.c.started_at.desc(), runs.c.id.desc())
             .limit(1)
@@ -522,7 +527,7 @@ class PostgresChapterRunRepository:
         query = (
             sa.select(
                 playthroughs.c.id,
-                playthroughs.c.character_id,
+                playthroughs.c.character_uid,
                 playthroughs.c.content_release_id,
                 playthroughs.c.status,
                 playthroughs.c.created_at,
@@ -530,7 +535,7 @@ class PostgresChapterRunRepository:
                 playthroughs.c.completed_at,
                 run_count.label("run_count"),
                 latest_run.label("latest_run_id"),
-                latest_chapter.label("latest_chapter_id"),
+                latest_chapter.label("latest_chapter_uid"),
             )
             .where(playthroughs.c.user_id == user_id)
             .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
@@ -546,40 +551,41 @@ class PostgresChapterRunRepository:
         return tuple(
             PlaythroughSummary(
                 playthrough_id=row.id,
-                character_id=row.character_id,
+                character_uid=row.character_uid,
                 content_release_id=row.content_release_id,
                 status=row.status,
                 created_at=row.created_at,
                 last_activity_at=row.last_activity_at,
                 run_count=int(row.run_count),
                 latest_run_id=row.latest_run_id,
-                latest_chapter_id=row.latest_chapter_id,
+                latest_chapter_uid=row.latest_chapter_uid,
                 completed_at=row.completed_at,
             )
             for row in rows
         )
 
     def find_active_playthrough(
-        self, *, user_id: str, character_id: str
+        self, *, user_id: str, character_uid: UUID
     ) -> PlaythroughSummary | None:
         return self._find_playthrough(
             user_id=user_id,
-            character_id=character_id,
+            character_uid=character_uid,
             status="ACTIVE",
         )
 
     def find_latest_completed_playthrough(
-        self, *, user_id: str, character_id: str
+        self, *, user_id: str, character_uid: UUID
     ) -> PlaythroughSummary | None:
         return self._find_playthrough(
             user_id=user_id,
-            character_id=character_id,
+            character_uid=character_uid,
             status="COMPLETED",
         )
 
     def _find_playthrough(
-        self, *, user_id: str, character_id: str, status: str
+        self, *, user_id: str, character_uid: UUID, status: str
     ) -> PlaythroughSummary | None:
+        _require_uuid(character_uid, "character_uid")
         playthroughs = schema.quest_playthroughs
         runs = schema.chapter_runs
         latest_run = (
@@ -590,7 +596,7 @@ class PostgresChapterRunRepository:
             .scalar_subquery()
         )
         latest_chapter = (
-            sa.select(runs.c.chapter_id)
+            sa.select(runs.c.chapter_uid)
             .where(runs.c.playthrough_id == playthroughs.c.id)
             .order_by(runs.c.started_at.desc(), runs.c.id.desc())
             .limit(1)
@@ -605,7 +611,7 @@ class PostgresChapterRunRepository:
         query = (
             sa.select(
                 playthroughs.c.id,
-                playthroughs.c.character_id,
+                playthroughs.c.character_uid,
                 playthroughs.c.content_release_id,
                 playthroughs.c.status,
                 playthroughs.c.created_at,
@@ -613,11 +619,11 @@ class PostgresChapterRunRepository:
                 playthroughs.c.completed_at,
                 run_count.label("run_count"),
                 latest_run.label("latest_run_id"),
-                latest_chapter.label("latest_chapter_id"),
+                latest_chapter.label("latest_chapter_uid"),
             )
             .where(
                 playthroughs.c.user_id == user_id,
-                playthroughs.c.character_id == character_id,
+                playthroughs.c.character_uid == character_uid,
                 playthroughs.c.status == status,
             )
             .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
@@ -629,14 +635,14 @@ class PostgresChapterRunRepository:
             return None
         return PlaythroughSummary(
             playthrough_id=row.id,
-            character_id=row.character_id,
+            character_uid=row.character_uid,
             content_release_id=row.content_release_id,
             status=row.status,
             created_at=row.created_at,
             last_activity_at=row.last_activity_at,
             run_count=int(row.run_count),
             latest_run_id=row.latest_run_id,
-            latest_chapter_id=row.latest_chapter_id,
+            latest_chapter_uid=row.latest_chapter_uid,
             completed_at=row.completed_at,
         )
 
@@ -2665,8 +2671,8 @@ class PostgresChapterRunRepository:
             runs.c.id.label("run_id"),
             schema.quest_playthroughs.c.user_id,
             runs.c.playthrough_id.label("quest_session_id"),
-            schema.quest_playthroughs.c.character_id,
-            runs.c.chapter_id,
+            schema.quest_playthroughs.c.character_uid,
+            runs.c.chapter_uid,
             runs.c.meeting_context,
             runs.c.voice_set,
             runs.c.carryover_from_run_id,
@@ -2733,7 +2739,7 @@ class PostgresChapterRunRepository:
         assessor_version = str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
         chapter_runtime = resolve_run_chapter_runtime(
             self._content_source,
-            chapter_id=header.chapter_id,
+            chapter_id=header.chapter_uid,
             content_revisions=content_revisions,
             content_pin_version=2,
             content_release_id=header.content_release_id,
@@ -2743,8 +2749,8 @@ class PostgresChapterRunRepository:
             run_id=header.run_id,
             user_id=header.user_id,
             quest_session_id=header.quest_session_id,
-            character_id=header.character_id,
-            chapter_id=header.chapter_id,
+            character_uid=header.character_uid,
+            chapter_uid=header.chapter_uid,
             meeting_context=header.meeting_context,
             voice_set=header.voice_set,
             carryover_from_run_id=header.carryover_from_run_id,
@@ -2759,7 +2765,7 @@ class PostgresChapterRunRepository:
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
-                chapter_id=header.chapter_id,
+                chapter_key=chapter_runtime.contract.chapter_id,
                 rows=self._rows(conn, header),
                 assets=chapter_runtime.assets,
                 contract=chapter_runtime.contract,

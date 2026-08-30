@@ -93,6 +93,27 @@ def test_fresh_head_has_only_normalized_run_provenance(fresh_database) -> None:
     }.isdisjoint(columns)
 
 
+def test_fresh_head_has_uid_runtime_identity(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    inspector = sa.inspect(fresh_database)
+    playthrough_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
+    }
+    run_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+
+    assert "character_id" not in playthrough_columns
+    assert playthrough_columns["character_uid"]["nullable"] is False
+    assert str(playthrough_columns["character_uid"]["type"]) == "UUID"
+    assert "chapter_id" not in run_columns
+    assert run_columns["chapter_uid"]["nullable"] is False
+    assert str(run_columns["chapter_uid"]["type"]) == "UUID"
+
+
 def test_fresh_head_has_non_null_assessment_claim_version(fresh_database) -> None:
     command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
 
@@ -151,7 +172,7 @@ def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(
             )
         )
 
-    command.upgrade(config, "head")
+    command.upgrade(config, "0018_run_voice_set")
 
     with fresh_database.connect() as conn:
         playthroughs = conn.execute(
@@ -171,6 +192,137 @@ def test_upgrade_deduplicates_active_playthroughs_without_deleting_history(
     assert runs[0].status == "ABANDONED"
     assert runs[1].status == "ABANDONED"
     assert runs[2].status == "ACTIVE"
+
+
+def test_uid_runtime_upgrade_truncates_parent_and_child_rows(fresh_database) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0018_run_voice_set")
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash, published_by) "
+                "VALUES ('release-before-uid', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_id, content_release_id) VALUES "
+                "('playthrough-before-uid', 'user', 'character-slug', 'release-before-uid')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, chapter_id, content_release_id) VALUES "
+                "('run-before-uid', 'playthrough-before-uid', 'AUTHORED_CHAPTER_KEY', "
+                "'release-before-uid')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.dialogue_turns "
+                "(run_id, turn_no, route, user_message, character_dialogue) VALUES "
+                "('run-before-uid', 1, 'NORMAL', 'hello', 'hi')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.relationship_events "
+                "(run_id, turn_no, seq, kind) VALUES ('run-before-uid', 1, 0, 'TURN')"
+            )
+        )
+
+    command.upgrade(config, "0019_uid_runtime_identity")
+
+    inspector = sa.inspect(fresh_database)
+    playthrough_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
+    }
+    run_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+    with fresh_database.connect() as conn:
+        counts = tuple(
+            conn.execute(sa.text(f"SELECT count(*) FROM runtime.{table}")).scalar_one()
+            for table in (
+                "quest_playthroughs",
+                "chapter_runs",
+                "dialogue_turns",
+                "relationship_events",
+            )
+        )
+
+    assert counts == (0, 0, 0, 0)
+    assert "character_id" not in playthrough_columns
+    assert playthrough_columns["character_uid"]["nullable"] is False
+    assert "chapter_id" not in run_columns
+    assert run_columns["chapter_uid"]["nullable"] is False
+
+
+def test_uid_runtime_downgrade_truncates_rows_and_restores_text_identity(
+    fresh_database,
+) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0019_uid_runtime_identity")
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash, published_by) "
+                "VALUES ('release-after-uid', repeat('0', 64), 'test')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_uid, content_release_id) VALUES "
+                "('playthrough-after-uid', 'user', :character_uid, 'release-after-uid')"
+            ),
+            {"character_uid": uuid.UUID("11111111-1111-4111-8111-111111111111")},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, chapter_uid, content_release_id) VALUES "
+                "('run-after-uid', 'playthrough-after-uid', :chapter_uid, "
+                "'release-after-uid')"
+            ),
+            {"chapter_uid": uuid.UUID("21111111-1111-4111-8111-111111111111")},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.dialogue_turns "
+                "(run_id, turn_no, route, user_message, character_dialogue) VALUES "
+                "('run-after-uid', 1, 'NORMAL', 'hello', 'hi')"
+            )
+        )
+
+    command.downgrade(config, "0018_run_voice_set")
+
+    inspector = sa.inspect(fresh_database)
+    playthrough_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
+    }
+    run_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+    with fresh_database.connect() as conn:
+        counts = tuple(
+            conn.execute(sa.text(f"SELECT count(*) FROM runtime.{table}")).scalar_one()
+            for table in ("quest_playthroughs", "chapter_runs", "dialogue_turns")
+        )
+
+    assert counts == (0, 0, 0)
+    assert "character_uid" not in playthrough_columns
+    assert playthrough_columns["character_id"]["nullable"] is False
+    assert isinstance(playthrough_columns["character_id"]["type"], sa.Text)
+    assert "chapter_uid" not in run_columns
+    assert run_columns["chapter_id"]["nullable"] is False
+    assert isinstance(run_columns["chapter_id"]["type"], sa.Text)
 
 
 def test_binary_outcome_upgrade_rejects_existing_settlement_rows(fresh_database) -> None:

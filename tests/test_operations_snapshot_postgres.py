@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 
@@ -8,6 +9,9 @@ from relationship_quest_chat.adapters.storage.postgres import content_schema, sc
 from relationship_quest_chat.operations.snapshot import read_operational_snapshot
 
 pytestmark = pytest.mark.pg
+
+CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
+CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
 
 
 def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
@@ -39,7 +43,7 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
                 schema.quest_playthroughs.insert().values(
                     id=f"playthrough-ops-{number}",
                     user_id=f"user-ops-{number}",
-                    character_id="character-ops",
+                    character_uid=CHARACTER_UID,
                     content_release_id=release_id,
                 )
             )
@@ -48,7 +52,7 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
                     id=f"run-ops-{number}",
                     playthrough_id=f"playthrough-ops-{number}",
                     content_release_id=release_id,
-                    chapter_id="chapter-ops",
+                    chapter_uid=CHAPTER_UID,
                 )
             )
         connection.execute(
