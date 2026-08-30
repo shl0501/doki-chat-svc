@@ -111,6 +111,19 @@ TTS/VOD presentation과 `output_ready` 또는 `failed` 전달까지 포함하는
 사용한다. `: keepalive`는 최대 10초 간격으로 전송되므로 proxy idle timeout은 이 keepalive와 전체
 generation 시간을 허용해야 한다.
 
+## 내부 콘텐츠 제어 API
+
+`RQC_CONTENT_CONTROL_TOKEN`이 설정된 chat-api 프로세스는 `/internal/content/v1`
+(head·validate·publish·reconcile)을 노출한다. 이 라우트는 admin 제어 평면 전용이며
+다음 요구를 지킨다.
+
+- 토큰 미설정 시 라우트가 마운트되지 않는다(fail-closed).
+- 토큰은 `RQC_INTERNAL_AUTH_TOKEN`과 달라야 하며, 사설 네트워크 밖으로 이 경로를
+  노출하지 않는다. 공개 프록시에 `/internal/` 라우팅을 추가하지 않는다.
+- publish는 콘텐츠 DB 쓰기 자격(`RQC_CONTENT_DATABASE_URL`)과 읽기 전용 아티팩트
+  마운트(`RQC_CONTENT_ARTIFACT_ROOT`)를 요구한다.
+- 발행 직렬화는 기존 발행기의 advisory lock + `expectedReleaseId` 비교 그대로다.
+
 ## Platform 및 operations network 계약
 
 Platform gateway는 invite된 18세 이상 사용자만 인증하고 user-level rate limit을 적용한다.

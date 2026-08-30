@@ -156,7 +156,16 @@ services:
   chat-api:
     <<: [*chat-image, *chat-hardening, *runtime-box]
     command: ["relationship-quest-chat-api"]
-    environment: *runtime-environment
+    environment:
+      <<: *runtime-environment
+      RQC_CONTENT_CONTROL_TOKEN: ${RQC_CONTENT_CONTROL_TOKEN:-}
+      RQC_CONTENT_DATABASE_URL: ${RQC_CONTENT_DATABASE_URL:-}
+      RQC_CONTENT_ARTIFACT_ROOT: /srv/relationship-quest/artifacts
+    volumes:
+      - type: bind
+        source: ${RQC_CONTENT_ARTIFACT_HOST_PATH:-./_workspace/artifacts}
+        target: /srv/relationship-quest/artifacts
+        read_only: true
     expose: ["8010"]
     restart: unless-stopped
     stop_grace_period: 45s
