@@ -24,9 +24,61 @@
 - 각 task는 테스트 실패를 먼저 확인하고 최소 구현으로 통과시킨다. task 마지막에는 해당 저장소의 변경 파일만 stage한다.
 - `voice-service`와 `streaming-gateway`는 코드 변경 대상이 아니다. voice-service 선택 키는 계속 `set`, streaming-gateway 경계는 계속 캐릭터·챕터 식별자를 갖지 않는다.
 
+## Parallel Execution Contract
+
+이 계획은 하나의 working tree에서 Task 번호 순서대로 실행하지 않는다. 공통 계약을 먼저 고정한 뒤 파일 소유권이 겹치지 않는 lane을 별도 Git worktree에서 실행하고, 의존성 barrier마다 검토와 focused test를 통과한 커밋만 integration worktree로 가져온다.
+
+### Dependency graph
+
+```mermaid
+flowchart LR
+    T1[Task 1: Quest v4 contract] --> T2[Task 2: chat content]
+    T1 --> T3[Task 3: chat runtime core]
+    T3 --> T4[Task 4: chat PostgreSQL]
+    T2 --> T5[Task 5: chat application integration]
+    T3 --> T5
+    T4 --> T5
+    T5 --> T6[Task 6: chat HTTP and TTS]
+    T7[Task 7: api ledger schema] --> T8[Task 8: api catalog and readiness]
+    T8 --> T9[Task 9: api runtime delegation]
+    T8 --> T10[Task 10: api docs]
+    T2 --> T12[Task 12: cross-repo alignment]
+    T7 --> T12
+    T6 --> T13[Task 13: final integration gate]
+    T9 --> T13
+    T10 --> T13
+    T11[Task 11: backoffice docs] --> T13
+    T12 --> T13
+```
+
+### Wave schedule
+
+| Wave | 동시에 실행할 task | 시작 조건 | 완료 barrier |
+|---|---|---|---|
+| 0 | Task 1 | 없음 | Quest v4 모델과 fixture 계약 커밋을 모든 chat-svc lane의 동일한 base로 사용한다. |
+| 1 | Task 2, Task 3, Task 7, Task 11 | Task 2·3은 Task 1 완료, Task 7·11은 확정된 spec만 필요 | 각 task의 focused test와 파일 소유권 검토를 통과한다. |
+| 2 | Task 4, Task 8, Task 12 | 각각 Task 3, Task 7, Tasks 2·7 완료 | Task 12는 Task 2·7의 검토 완료 커밋을 읽는 전용 worktree에서 실행한다. |
+| 3 | Task 5, Task 9, Task 10 | 각각 Tasks 2·3·4, Task 8, Task 8 완료 | chat application, api runtime, api 문서 결과를 독립적으로 검토한다. |
+| 4 | Task 6 | Task 5 완료 | chat-svc의 HTTP·worker·TTS focused suite를 통과한다. |
+| 5 | Task 13 | Tasks 1~12의 커밋이 integration branch에 반영됨 | 세 저장소 전체 gate와 최종 scope 검토를 통과한다. |
+
+### Worktree and ownership rules
+
+- 실제 실행을 시작할 때 `superpowers:using-git-worktrees`를 먼저 사용한다. 두 agent가 같은 worktree나 같은 branch에서 작업하지 않는다.
+- Task의 `Files` 목록은 배타적 소유권이다. 다른 lane이 그 파일을 수정해야 하면 독자적으로 고치지 않고 해당 소유 task에 실패 재현과 요구사항을 돌려보낸다.
+- relationship-quest-chat은 coordinator `codex/uid-canonical-rollout`, content `codex/uid-chat-content`, runtime `codex/uid-chat-runtime`, alignment `codex/uid-chat-alignment` branch를 사용한다. Task 3과 Task 4는 같은 runtime lane에서 연속 실행하며, Task 5를 시작하기 전에 Task 2·4의 검토 완료 커밋을 coordinator integration worktree에 반영한다. alignment worktree는 Task 2 커밋에서 시작한다.
+- backend-deprecated는 coordinator `codex/uid-api-rollout`, ledger/control-plane `codex/uid-api-ledger`, runtime `codex/uid-api-runtime`, docs `codex/uid-api-docs` branch를 사용한다. Task 7과 Task 8은 같은 ledger lane에서 연속 실행하고, Task 9와 Task 10은 Task 8 커밋에서 각각 분기한다.
+- backoffice는 coordinator `codex/uid-backoffice-rollout`, docs `codex/uid-backoffice-docs` branch를 사용한다.
+- 이 문서의 `Files` 절에 적힌 절대 경로는 저장소와 파일 소유권을 식별하는 기준이다. 실행 agent는 worktree 생성 결과로 받은 절대 경로를 `WORKTREE_ROOT`로 사용하고, 명령에 적힌 해당 저장소의 기본 checkout prefix를 자신의 `WORKTREE_ROOT`로 치환한다. 사용자 작업이 있는 기본 checkout에서 task 명령을 실행하지 않는다.
+- 각 agent는 자신의 task 커밋 hash, 변경 파일 목록, focused test 결과를 coordinator에게 반환한다. coordinator는 diff review를 통과한 커밋만 cherry-pick하고 barrier test를 다시 실행한다.
+- PostgreSQL을 사용하는 lane은 서로 다른 로컬 DB 이름과 `RQC_DATABASE_URL`을 사용한다. mutable DB를 공유하지 않으며 원격 DB를 migration·truncate 대상으로 사용하지 않는다.
+- coordinator는 worktree 생성 직후 Task 12에 Task 7 커밋이 적용된 backend-deprecated worktree의 절대 경로를 `BACKEND_UID_WORKTREE`로 전달한다. Task 12는 그 seed 경로를 `--platform-seed`에 명시하고, 아직 변경되지 않은 형제 저장소 기본 checkout을 암묵적으로 읽지 않는다.
+
 ---
 
 ### Task 1: Quest v4와 UUID 도메인 계약 추가
+
+**Lane:** Foundation · **Wave:** 0 · **Depends on:** 없음
 
 **Files:**
 
@@ -155,6 +207,8 @@
 ---
 
 ### Task 2: 콘텐츠 조회·검증과 활성 다섯 Quest를 UID 포인터로 전환
+
+**Lane:** Chat Content · **Wave:** 1 · **Depends on:** Task 1
 
 **Files:**
 
@@ -300,6 +354,8 @@
 
 ### Task 3: Runtime port와 in-memory 상태를 UUID로 전환
 
+**Lane:** Chat Runtime · **Wave:** 1 · **Depends on:** Task 1
+
 **Files:**
 
 - Modify: `/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/ports/chapter_run_repository.py`
@@ -419,6 +475,8 @@
 
 ### Task 4: chat-svc PostgreSQL runtime을 파괴적 UID migration으로 전환
 
+**Lane:** Chat Runtime · **Wave:** 2 · **Depends on:** Task 3
+
 **Files:**
 
 - Create: `/Users/johnhuh619/projects/relationship-quest-chat/migrations/versions/0019_uid_runtime_identity.py`
@@ -509,6 +567,8 @@
 ---
 
 ### Task 5: chat-svc application journey·run·carryover를 UID로 전환
+
+**Lane:** Chat Integration · **Wave:** 3 · **Depends on:** Tasks 2, 3, 4
 
 **Files:**
 
@@ -622,6 +682,8 @@
 ---
 
 ### Task 6: chat-svc HTTP와 TTS 경계를 UID 전용으로 전환
+
+**Lane:** Chat Boundary · **Wave:** 4 · **Depends on:** Task 5
 
 **Files:**
 
@@ -765,58 +827,9 @@ POST /v1/runs
 
 ---
 
-### Task 7: chat-svc 전체 회귀와 실제 PostgreSQL gate 통과
+### Task 7: api-svc 원장 schema·Admin DTO·seed에서 chat slug 연결 키 제거
 
-**Files:**
-
-- No file changes. 이 task는 Tasks 1~6 결과를 검증하는 gate다.
-
-**Interfaces:**
-
-- 전체 suite가 신규 Quest v4, UID runtime schema, UID HTTP 계약을 동시에 검증한다.
-- message, opening, event replay, assessment, finalize, generated opening, voice dispatch 동작은 identity field 외에 변하지 않는다.
-
-- [ ] **Step 1: 빠른 전체 suite를 실행한다.**
-
-  ```bash
-  cd /Users/johnhuh619/projects/relationship-quest-chat
-  uv run pytest -q
-  ```
-
-  Expected: exit 0.
-
-- [ ] **Step 2: 실제 PostgreSQL을 포함한 migration·repository gate를 실행한다.**
-
-  ```bash
-  cd /Users/johnhuh619/projects/relationship-quest-chat
-  RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run pytest -q -m pg
-  uv run alembic heads
-  ```
-
-  Expected: PostgreSQL suite exit 0, Alembic head는 `0019_uid_runtime_identity` 하나다.
-
-- [ ] **Step 3: lint와 잔여 정체성 이름을 확인한다.**
-
-  ```bash
-  cd /Users/johnhuh619/projects/relationship-quest-chat
-  uv run ruff check .
-  rg -n "characterId|chapterId|character_id|chapter_id" src/relationship_quest_chat/adapters/http src/relationship_quest_chat/application src/relationship_quest_chat/ports/chapter_run_repository.py src/relationship_quest_chat/ports/turn_output.py src/relationship_quest_chat/adapters/storage/in_memory.py src/relationship_quest_chat/adapters/storage/postgres
-  ```
-
-  Expected: Ruff exit 0, identity scan exit 1.
-
-- [ ] **Step 4: 검증 task가 새 diff를 만들지 않았는지 확인한다.**
-
-  ```bash
-  cd /Users/johnhuh619/projects/relationship-quest-chat
-  git status --short
-  ```
-
-  Expected: Tasks 1~6의 커밋 이후 새 diff가 없다. 실패 수정이 필요하면 그 파일을 소유한 task로 돌아가 해당 focused test부터 다시 실행하고 그 task의 명시 경로만 별도 커밋한다.
-
----
-
-### Task 8: api-svc 원장 schema·Admin DTO·seed에서 chat slug 연결 키 제거
+**Lane:** API Ledger · **Wave:** 1 · **Depends on:** 확정된 design spec
 
 **Files:**
 
@@ -830,7 +843,6 @@ POST /v1/runs
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/migrations/test_seed_roundtrip.py`
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/test_character_chapter_model.py`
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/test_seed_bundle_contract.py`
-- Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/test_character_ledger.py`
 
 **Interfaces:**
 
@@ -866,7 +878,7 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  uv run pytest -q tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py tests/test_character_ledger.py
+  uv run pytest -q tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py
   ```
 
   Expected: 040 migration과 새 DTO field 부재로 실패한다.
@@ -915,7 +927,7 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  uv run pytest -q tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py tests/test_character_ledger.py
+  uv run pytest -q tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py
   uv run alembic heads
   ```
 
@@ -925,13 +937,15 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  git add alembic/versions/040_character_uid_runtime.py app/models/character/character.py app/models/character/character_chapter.py app/api/schemas/admin.py app/api/schemas/chapter.py data/seed/content.json tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py tests/test_character_ledger.py
+  git add alembic/versions/040_character_uid_runtime.py app/models/character/character.py app/models/character/character_chapter.py app/api/schemas/admin.py app/api/schemas/chapter.py data/seed/content.json tests/migrations/test_uid_runtime_migration.py tests/migrations/test_seed_roundtrip.py tests/test_character_chapter_model.py tests/test_seed_bundle_contract.py
   git commit -m "feat: remove chat slug ledger identity"
   ```
 
 ---
 
-### Task 9: api-svc catalog sync·activation·chat-ready를 UID 기준으로 전환
+### Task 8: api-svc catalog sync·activation·chat-ready를 UID 기준으로 전환
+
+**Lane:** API Ledger · **Wave:** 2 · **Depends on:** Task 7
 
 **Files:**
 
@@ -942,7 +956,6 @@ POST /v1/runs
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/test_character_chapter_api.py`
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/test_character_ledger.py`
 - Create: `/Users/johnhuh619/projects/backend-deprecated/tests/test_character_availability.py`
-- Modify: `/Users/johnhuh619/projects/backend-deprecated/tests/routes/test_conversations_api.py`
 
 **Interfaces:**
 
@@ -1004,7 +1017,7 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  uv run pytest -q tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py tests/routes/test_conversations_api.py
+  uv run pytest -q tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py
   ```
 
   Expected: slug 기반 fetch와 `chat_character_id` gate 때문에 실패한다.
@@ -1041,7 +1054,7 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  uv run pytest -q tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py tests/routes/test_conversations_api.py
+  uv run pytest -q tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py
   ```
 
   Expected: exit 0.
@@ -1050,13 +1063,15 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
-  git add app/services/character/availability.py app/services/character/ledger.py app/services/character/chapter_sync.py app/api/routes/admin.py tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py tests/routes/test_conversations_api.py
+  git add app/services/character/availability.py app/services/character/ledger.py app/services/character/chapter_sync.py app/api/routes/admin.py tests/test_character_ledger.py tests/test_character_chapter_api.py tests/test_character_availability.py
   git commit -m "feat: sync chat catalog and readiness by uid"
   ```
 
 ---
 
-### Task 10: api-svc 대화·통화·SSE 위임을 character UID로 전환
+### Task 9: api-svc 대화·통화·SSE 위임을 character UID로 전환
+
+**Lane:** API Runtime · **Wave:** 3 · **Depends on:** Task 8과 확정된 chat-svc HTTP spec
 
 **Files:**
 
@@ -1141,17 +1156,16 @@ POST /v1/runs
 
   `character_id`는 api-svc 로컬 DB FK용이고 `character_uid`만 chat-svc 호출에 전달한다. conversation, character chat, relationship, call reset, SSE route의 call site를 이 규칙으로 바꾼다.
 
-- [ ] **Step 6: 위임 테스트와 전체 api-svc suite를 통과시킨다.**
+- [ ] **Step 6: 위임 focused test를 통과시킨다.**
 
   Run:
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
   uv run pytest -q tests/services/character_chat/test_send_message.py tests/test_chat_stream_ledger.py tests/test_conversation_stream_api.py tests/test_conversation_stream_concurrency.py tests/test_conversation_stream_integration.py tests/test_opening_stream.py tests/routes/test_conversations_api.py
-  uv run pytest -q
   ```
 
-  Expected: 두 명령 모두 exit 0.
+  Expected: exit 0. 전체 api-svc suite는 Task 10 문서 커밋까지 통합한 뒤 Task 13에서 한 번 실행한다.
 
 - [ ] **Step 7: active api-svc source scan을 통과시킨다.**
 
@@ -1174,56 +1188,93 @@ POST /v1/runs
 
 ---
 
-### Task 11: Admin·백오피스 계약과 온보딩 절차를 UID 흐름으로 갱신
+### Task 10: api-svc 온보딩 문서를 UID 위임 흐름으로 갱신
+
+**Lane:** API Docs · **Wave:** 3 · **Depends on:** Task 8
 
 **Files:**
 
 - Modify: `/Users/johnhuh619/projects/backend-deprecated/docs/character-onboarding.md`
-- Modify: `/Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md`
-- Modify: `/Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md`
 
 **Interfaces:**
 
 - 원장 생성 → 발급 UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확인 → activation 순서.
 - `chatCharacterId` patch 단계와 slug 실존 검증 설명 제거.
-- `characterSlug`·`chapterSlug`는 optional nullable metadata이며 발행, 동기화, `chatReady`, 활성화, 정렬과 검색을 결정하지 않는다.
-- Admin sync는 character UID path로 catalog를 읽고 chapter UID 집합을 검증한다.
+- api-svc 공개 숫자 `characterId`와 chat-svc `characterUid`의 역할을 분리한다.
+- `X-User-Id`는 앱 JWT에서 검증한 member ID를 api-svc가 넣는 사용자 신뢰 헤더이며 토큰 자체가 아니다.
 
-- [ ] **Step 1: 세 문서의 구 계약 위치를 확인한다.**
+- [ ] **Step 1: api-svc 문서의 구 계약 위치를 확인한다.**
 
   ```bash
-  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|슬러그.*연결|characters/\{slug\}" /Users/johnhuh619/projects/backend-deprecated/docs/character-onboarding.md /Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md /Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md
+  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|슬러그.*연결|characters/\{slug\}" /Users/johnhuh619/projects/backend-deprecated/docs/character-onboarding.md
   ```
 
   Expected: 구 계약 문구가 출력된다.
 
 - [ ] **Step 2: api-svc 온보딩 문서를 수정한다.**
 
-  `chat_character_id`를 위임 gate로 설명한 부분을 세 chapter slot 기반 `chat-ready`로 바꾼다. api-svc 공개 숫자 `characterId`와 chat-svc `characterUid`의 역할을 분리해 설명한다. `X-User-Id`는 앱 JWT에서 검증한 member ID를 api-svc가 넣는 헤더이며 토큰 자체가 아니라는 설명을 유지한다.
+  `chat_character_id`를 위임 gate로 설명한 부분을 세 chapter slot 기반 `chat-ready`로 바꾼다. catalog sync가 character UID path를 사용하고 chapter UID 집합을 검증한다는 점을 기록한다. `characterSlug`·`chapterSlug`는 nullable metadata이며 발행, 동기화, readiness, 활성화, 정렬과 검색을 결정하지 않는다고 명시한다.
 
-- [ ] **Step 3: backoffice API 계약을 수정한다.**
-
-  Admin request/response 표와 JSON 예제에서 `chatCharacterId`를 삭제하고 `chatReady`를 추가한다. chapter의 optional metadata field는 nullable `chapterSlug`로 표기하고 duplicate가 허용된다고 설명한다. catalog 검증 endpoint는 `GET /v1/characters/{characterUid}`로 바꾼다. 422 UID mismatch, 503 catalog unavailable, transaction rollback 규칙을 명시한다.
-
-- [ ] **Step 4: backoffice runbook을 수정한다.**
-
-  Quest 예제를 `character-quest-v4`로 바꾸고 `characterSlug`·`chapterSlug`를 생략 가능한 metadata로 표시한다. 4단계의 slug 연결 PATCH를 삭제하고, sync → `synced == 3`와 `chatReady == true` 확인 → activation 순서로 바꾼다. slug 누락·중복을 고치기 위해 activation을 중단하지 않는다고 명시한다.
-
-- [ ] **Step 5: 문서 contract scan을 통과시킨다.**
+- [ ] **Step 3: 문서 contract scan을 통과시킨다.**
 
   ```bash
-  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|characters/\{slug\}" /Users/johnhuh619/projects/backend-deprecated/docs/character-onboarding.md /Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md /Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md
+  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|characters/\{slug\}" /Users/johnhuh619/projects/backend-deprecated/docs/character-onboarding.md
   ```
 
   Expected: exit 1.
 
-- [ ] **Step 6: 저장소별로 문서 커밋을 만든다.**
+- [ ] **Step 4: api-svc 문서만 커밋한다.**
 
   ```bash
   cd /Users/johnhuh619/projects/backend-deprecated
   git add docs/character-onboarding.md
   git commit -m "docs: describe uid based chat delegation"
+  ```
 
+---
+
+### Task 11: backoffice 계약과 온보딩 절차를 UID 흐름으로 갱신
+
+**Lane:** Backoffice Docs · **Wave:** 1 · **Depends on:** 확정된 design spec
+
+**Files:**
+
+- Modify: `/Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md`
+- Modify: `/Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md`
+
+**Interfaces:**
+
+- Admin sync는 character UID path로 catalog를 읽고 chapter UID 집합을 검증한다.
+- Admin 응답의 `chatReady`는 세 chapter slot의 동기화 상태로 계산한다.
+- `characterSlug`·`chapterSlug`는 optional nullable metadata이며 발행, 동기화, `chatReady`, 활성화, 정렬과 검색을 결정하지 않는다.
+
+- [ ] **Step 1: backoffice 문서의 구 계약 위치를 확인한다.**
+
+  ```bash
+  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|슬러그.*연결|characters/\{slug\}" /Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md /Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md
+  ```
+
+  Expected: 구 계약 문구가 출력된다.
+
+- [ ] **Step 2: backoffice API 계약을 수정한다.**
+
+  Admin request/response 표와 JSON 예제에서 `chatCharacterId`를 삭제하고 `chatReady`를 추가한다. chapter의 optional metadata field는 nullable `chapterSlug`로 표기하고 duplicate가 허용된다고 설명한다. catalog 검증 endpoint는 `GET /v1/characters/{characterUid}`로 바꾼다. 422 UID mismatch, 503 catalog unavailable, transaction rollback 규칙을 명시한다.
+
+- [ ] **Step 3: backoffice runbook을 수정한다.**
+
+  Quest 예제를 `character-quest-v4`로 바꾸고 `characterSlug`·`chapterSlug`를 생략 가능한 metadata로 표시한다. slug 연결 PATCH를 삭제하고, sync → `synced == 3`와 `chatReady == true` 확인 → activation 순서로 바꾼다. slug 누락·중복을 고치기 위해 activation을 중단하지 않는다고 명시한다.
+
+- [ ] **Step 4: 문서 contract scan을 통과시킨다.**
+
+  ```bash
+  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|characters/\{slug\}" /Users/johnhuh619/projects/backoffice/docs/contracts/character-apis.md /Users/johnhuh619/projects/backoffice/docs/runbooks/character-onboarding.md
+  ```
+
+  Expected: exit 1.
+
+- [ ] **Step 5: backoffice 문서만 커밋한다.**
+
+  ```bash
   cd /Users/johnhuh619/projects/backoffice
   git add docs/contracts/character-apis.md docs/runbooks/character-onboarding.md
   git commit -m "docs: switch character onboarding to uid sync"
@@ -1232,6 +1283,8 @@ POST /v1/runs
 ---
 
 ### Task 12: 교차 저장소 UID 정합성 gate와 콜드 전환 runbook 완성
+
+**Lane:** Cross-repo Verification · **Wave:** 2 · **Depends on:** Tasks 2, 7
 
 **Files:**
 
@@ -1278,10 +1331,11 @@ POST /v1/runs
 
   ```bash
   cd /Users/johnhuh619/projects/relationship-quest-chat
-  uv run python scripts/verify_platform_uid_alignment.py --pointer-manifest data/pointers/content-pointers-v1.json --quest-dir data/quests --platform-seed ../backend-deprecated/data/seed/content.json
+  test "$(git -C "$BACKEND_UID_WORKTREE" branch --show-current)" = "codex/uid-api-ledger"
+  uv run python scripts/verify_platform_uid_alignment.py --pointer-manifest data/pointers/content-pointers-v1.json --quest-dir data/quests --platform-seed "$BACKEND_UID_WORKTREE/data/seed/content.json"
   ```
 
-  Expected: 다섯 character와 열다섯 chapter UID가 일치한다는 summary와 exit 0.
+  Expected: `BACKEND_UID_WORKTREE`는 Task 7 커밋이 적용된 절대 경로이고, 다섯 character와 열다섯 chapter UID가 일치한다는 summary와 exit 0이 출력된다.
 
 - [ ] **Step 5: cutover runbook의 필수 사전 gate로 alignment 검사를 기록한다.**
 
@@ -1303,45 +1357,96 @@ POST /v1/runs
 
   rollback은 chat runtime 데이터를 복구하지 않고 이전 코드·스키마를 빈 runtime 위에 재구성하거나 수정된 UID 버전을 재배포한다고 명시한다. slug 호환 계층은 rollback 수단으로도 만들지 않는다.
 
-- [ ] **Step 7: 세 저장소 최종 gate를 실행한다.**
-
-  ```bash
-  cd /Users/johnhuh619/projects/relationship-quest-chat
-  uv run pytest -q
-  RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run pytest -q -m pg
-  uv run ruff check .
-  bash scripts/gate_serving.sh
-
-  cd /Users/johnhuh619/projects/backend-deprecated
-  uv run pytest -q
-  uv run alembic heads
-
-  cd /Users/johnhuh619/projects/backoffice
-  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3" docs/contracts/character-apis.md docs/runbooks/character-onboarding.md
-  ```
-
-  Expected: chat-svc와 api-svc 명령은 exit 0, Alembic head는 `040_character_uid_runtime`, backoffice scan은 exit 1.
-
-- [ ] **Step 8: 최종 diff와 scope를 검토한다.**
-
-  ```bash
-  git -C /Users/johnhuh619/projects/relationship-quest-chat status --short
-  git -C /Users/johnhuh619/projects/backend-deprecated status --short
-  git -C /Users/johnhuh619/projects/backoffice status --short
-  git -C /Users/johnhuh619/projects/relationship-quest-chat diff --check
-  git -C /Users/johnhuh619/projects/backend-deprecated diff --check
-  git -C /Users/johnhuh619/projects/backoffice diff --check
-  ```
-
-  Expected: 새 오류가 없고 사용자 소유 변경은 stage되지 않았다.
-
-- [ ] **Step 9: alignment gate와 runbook을 커밋한다.**
+- [ ] **Step 7: alignment gate와 runbook을 커밋한다.**
 
   ```bash
   cd /Users/johnhuh619/projects/relationship-quest-chat
   git add scripts/verify_platform_uid_alignment.py tests/test_platform_uid_alignment.py docs/runbooks/character-chapter-uid-cutover.md
   git commit -m "ops: gate canonical uid cutover"
   ```
+
+---
+
+### Task 13: 병렬 결과를 통합하고 세 저장소 최종 gate를 통과
+
+**Lane:** Coordinator · **Wave:** 5 · **Depends on:** Tasks 1~12
+
+**Files:**
+
+- No file changes expected. 이 task는 검토된 task 커밋을 통합하고 전체 회귀를 검증하는 barrier다.
+
+**Interfaces:**
+
+- 전체 suite가 Quest v4, UID runtime schema, UID HTTP 계약, api-svc 원장·위임 계약과 문서 계약을 함께 검증한다.
+- message, opening, event replay, assessment, finalize, generated opening, voice dispatch 동작은 identity field 외에 변하지 않는다.
+- 통합 실패는 coordinator가 임의의 교차 lane 수정으로 덮지 않고 파일을 소유한 task로 돌려보낸다.
+- coordinator는 세 integration worktree의 절대 경로를 각각 `RQC_INTEGRATION_WORKTREE`, `API_INTEGRATION_WORKTREE`, `BACKOFFICE_INTEGRATION_WORKTREE`로 설정하고 아래 모든 gate에서 기본 checkout 대신 이 경로를 사용한다.
+
+- [ ] **Step 1: 각 task 산출물과 파일 소유권을 검토한다.**
+
+  coordinator는 Tasks 1~12마다 전달받은 커밋 hash에 `git show --stat`과 base 대비 `git diff --name-only`를 실행하고, 결과를 해당 task의 `Files` 목록과 대조한다. 범위 밖 변경이나 같은 파일을 수정한 두 커밋은 integration branch에 반영하지 않는다.
+
+- [ ] **Step 2: dependency 순서대로 검토 완료 커밋을 통합한다.**
+
+  relationship-quest-chat은 Tasks 1 → 2·3 → 4 → 5 → 6·12, backend-deprecated는 Tasks 7 → 8 → 9·10 순서로 반영한다. backoffice는 Task 11만 반영한다. 같은 barrier 안의 커밋 순서는 파일 소유권이 배타적이므로 의미가 없어야 하며, conflict가 나면 소유권 검토 실패로 처리한다.
+
+- [ ] **Step 3: chat-svc 전체 회귀와 실제 PostgreSQL gate를 실행한다.**
+
+  ```bash
+  cd "$RQC_INTEGRATION_WORKTREE"
+  uv run pytest -q
+  RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run pytest -q -m pg
+  uv run alembic heads
+  uv run ruff check .
+  bash scripts/gate_serving.sh
+  ```
+
+  Expected: test·Ruff·serving gate는 exit 0이고 Alembic head는 `0019_uid_runtime_identity` 하나다.
+
+- [ ] **Step 4: chat-svc 활성 source identity scan을 통과시킨다.**
+
+  ```bash
+  cd "$RQC_INTEGRATION_WORKTREE"
+  rg -n "characterId|chapterId|character_id|chapter_id" src/relationship_quest_chat/adapters/http src/relationship_quest_chat/application src/relationship_quest_chat/ports/chapter_run_repository.py src/relationship_quest_chat/ports/turn_output.py src/relationship_quest_chat/adapters/storage/in_memory.py src/relationship_quest_chat/adapters/storage/postgres
+  ```
+
+  Expected: exit 1. legacy parser와 immutable authored JSON은 이 scan 경로 밖에 있다.
+
+- [ ] **Step 5: api-svc 전체 회귀와 migration gate를 실행한다.**
+
+  ```bash
+  cd "$API_INTEGRATION_WORKTREE"
+  uv run pytest -q
+  uv run alembic heads
+  rg -n "chat_character_id|chatCharacterId|chat_chapter_id|chatChapterId" app data/seed/content.json docs/character-onboarding.md
+  ```
+
+  Expected: pytest exit 0, Alembic head는 `040_character_uid_runtime` 하나이고 active source·문서 scan은 exit 1이다.
+
+- [ ] **Step 6: backoffice 문서 계약과 UID alignment gate를 실행한다.**
+
+  ```bash
+  cd "$BACKOFFICE_INTEGRATION_WORKTREE"
+  rg -n "chatCharacterId|chat_character_id|chatChapterId|chat_chapter_id|character-quest-v3|characters/\{slug\}" docs/contracts/character-apis.md docs/runbooks/character-onboarding.md
+
+  cd "$RQC_INTEGRATION_WORKTREE"
+  uv run python scripts/verify_platform_uid_alignment.py --pointer-manifest data/pointers/content-pointers-v1.json --quest-dir data/quests --platform-seed "$API_INTEGRATION_WORKTREE/data/seed/content.json"
+  ```
+
+  Expected: backoffice scan은 exit 1이고 alignment script는 다섯 character와 열다섯 chapter UID 일치를 출력하며 exit 0이다.
+
+- [ ] **Step 7: 최종 diff와 사용자 소유 변경 보존을 확인한다.**
+
+  ```bash
+  git -C "$RQC_INTEGRATION_WORKTREE" diff --check
+  git -C "$API_INTEGRATION_WORKTREE" diff --check
+  git -C "$BACKOFFICE_INTEGRATION_WORKTREE" diff --check
+  git -C "$RQC_INTEGRATION_WORKTREE" status --short
+  git -C "$API_INTEGRATION_WORKTREE" status --short
+  git -C "$BACKOFFICE_INTEGRATION_WORKTREE" status --short
+  ```
+
+  Expected: 새 whitespace 오류나 미커밋 integration 수정이 없고, 실행 전부터 있던 사용자 소유 변경은 그대로 보존되며 stage되지 않았다. 실패 수정이 필요하면 파일 소유 task의 focused test부터 다시 실행해 새 검토 커밋을 만든 뒤 해당 저장소의 전체 gate를 반복한다.
 
 ---
 
