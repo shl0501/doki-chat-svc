@@ -12,7 +12,6 @@ from relationship_quest_chat.domain.objective.models import (
     ObjectiveActor,
     ObjectiveEventCandidate,
 )
-from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.relationship.models import (
     CoreTurnProposal,
     Direction,
@@ -177,23 +176,6 @@ _SCENE_ESCAPE = re.compile(
     r"(?:카페(?:를|에서)\s*(?:나가|떠나)|다른\s*(?:장소|배경)(?:로)?\s*이동|"
     r"장소를\s*옮기|\*[^*]*(?:나간다|이동한다)[^*]*\*|\[[^]]*(?:이동|장소)[^]]*\])"
 )
-_DIALOGUE_SENTENCE = re.compile(r"([^.!?…‥]+)([.!?…‥]*)")
-_CASUAL_KOREAN_ENDING = re.compile(
-    r"(?:했어|였어|이었어|됐어|났어|왔어|갔어|봤어|먹었어|없어|있어|"
-    r"같아|좋아|싫어|괜찮아|맞아|아니야|거야|할래|볼래|해봐|말해줘|"
-    r"알려줄게|해줄게|볼게|갈게|하자|보자|가자|잖아|거든|구나|"
-    r"겠다|던데|는데|인가|뭐야|좋지|맞지|했지|됐지|했네|좋네)$"
-)
-_POLITE_KOREAN_ENDING = re.compile(r"(?:요|니다|[입합됩갑옵봅줍립겁]니까|세요|습니까|죠)$")
-_POLITE_KOREAN_ADDRESS = re.compile(r"[가-힣]{1,6}\s+(?:씨|님)(?=[가-힣]|[,.!? ]|$)")
-# Connective endings that also appear in `_CASUAL_KOREAN_ENDING`. Ending a clause on one
-# of these is how the spoken-register norm's "비완결 발화" surfaces: the speaker breaks off
-# ("...아메리카노로 시켰는데.") instead of choosing a sentence-final form, so the ending is
-# not evidence of banmal. Only these ambiguous connectives qualify — a true casual ending
-# such as "했어" or "좋아" is never a broken-off clause.
-_KOREAN_CONNECTIVE_ENDING = re.compile(r"(?:는데|거든|던데)$")
-
-
 @dataclass(frozen=True, slots=True)
 class ProposalValidationIssue:
     code: str
@@ -223,7 +205,6 @@ class CoreTurnProposalValidator:
         self,
         payload: object,
         *,
-        required_speech_level: SpeechLevel | None = None,
         expected_schema_version: str | None = None,
         objective_offer_directive: ObjectiveOfferDirective = ObjectiveOfferDirective.NONE,
     ) -> CoreTurnProposal:
@@ -235,7 +216,7 @@ class CoreTurnProposalValidator:
         if expected_schema_version is not None and schema_version != expected_schema_version:
             self._fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
         dialogue = self._bounded_text(root["dialogue"], "$.dialogue", 500, "DIALOGUE_INVALID")
-        self._validate_dialogue(dialogue, required_speech_level=required_speech_level)
+        self._validate_dialogue(dialogue)
 
         assessment = self._object(root["assessment"], "$.assessment", "PROPOSAL_ROOT_INVALID")
         assessment_fields = (
@@ -388,9 +369,7 @@ class CoreTurnProposalValidator:
             evidence=evidence,
         )
 
-    def _validate_dialogue(
-        self, dialogue: str, *, required_speech_level: SpeechLevel | None
-    ) -> None:
+    def _validate_dialogue(self, dialogue: str) -> None:
         if _INTERNAL_LEAKAGE.search(dialogue):
             self._fail(
                 "INTERNAL_RULE_LEAKAGE",
@@ -399,22 +378,6 @@ class CoreTurnProposalValidator:
             )
         if _SCENE_ESCAPE.search(dialogue):
             self._fail("SCENE_ESCAPE", "$.dialogue", "dialogue explicitly leaves the scene")
-        if required_speech_level is SpeechLevel.POLITE_KOREAN:
-            casual_fragment = _first_casual_korean_fragment(dialogue)
-            if casual_fragment is not None:
-                self._fail(
-                    "SPEECH_LEVEL_MISMATCH",
-                    "$.dialogue",
-                    f"STRANGER dialogue requires polite Korean; found: {casual_fragment}",
-                )
-        if required_speech_level is SpeechLevel.CASUAL_KOREAN:
-            polite_fragment = _first_polite_korean_fragment(dialogue)
-            if polite_fragment is not None:
-                self._fail(
-                    "SPEECH_LEVEL_MISMATCH",
-                    "$.dialogue",
-                    f"dialogue requires casual Korean; found: {polite_fragment}",
-                )
 
     def _candidate_set(
         self,
@@ -464,49 +427,3 @@ class CoreTurnProposalValidator:
     @staticmethod
     def _fail(code: str, path: str, message: str) -> NoReturn:
         raise ProposalValidationError(ProposalValidationIssue(code, path, message))
-
-
-def _trails_off(terminator: str) -> bool:
-    """True when the clause is left hanging rather than ended."""
-
-    return "…" in terminator or "‥" in terminator or terminator.count(".") >= 2
-
-
-def _first_casual_korean_fragment(dialogue: str) -> str | None:
-    clauses = [match for match in _DIALOGUE_SENTENCE.finditer(dialogue) if match.group(1).strip()]
-    polite_elsewhere = any(
-        _POLITE_KOREAN_ENDING.search(other.group(1).strip(" \t\n\r\"'“”‘’()[]"))
-        for other in clauses
-    )
-    for index, match in enumerate(clauses):
-        fragment = match.group(1).strip(" \t\n\r\"'“”‘’()[]")
-        if not fragment or fragment in {"네", "예", "아뇨", "아니요"}:
-            continue
-        # A clause that trails off and then keeps going is one unfinished utterance, so
-        # its connective ending ("…했는데… 편해지네요") is not the speaker's chosen
-        # sentence-final form. Judging it as banmal rejects the hesitant register Ch3
-        # deliberately asks for. A clause that trails off at the very end still counts,
-        # because nothing follows it.
-        if _trails_off(match.group(2)) and index + 1 < len(clauses):
-            continue
-        # Same reasoning for a clause that simply breaks off on a connective ending
-        # ("...아메리카노로 시켰는데.") without an explicit ellipsis. The spoken-register
-        # norm asks for these unfinished utterances, so reading one as banmal punishes the
-        # register the writer frame requests. Requiring polite speech somewhere else in the
-        # same turn keeps this from opening the gate to genuinely casual dialogue.
-        if polite_elsewhere and _KOREAN_CONNECTIVE_ENDING.search(fragment):
-            continue
-        if _CASUAL_KOREAN_ENDING.search(fragment):
-            return fragment[-40:]
-    return None
-
-
-def _first_polite_korean_fragment(dialogue: str) -> str | None:
-    address = _POLITE_KOREAN_ADDRESS.search(dialogue)
-    if address is not None:
-        return address.group(0).strip()
-    for match in _DIALOGUE_SENTENCE.finditer(dialogue):
-        fragment = match.group(1).strip(" \t\n\r\"'“”‘’()[]")
-        if fragment and _POLITE_KOREAN_ENDING.search(fragment):
-            return fragment[-40:]
-    return None

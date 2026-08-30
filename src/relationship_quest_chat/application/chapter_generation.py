@@ -331,16 +331,14 @@ class ChapterModelPipeline:
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
-        (
-            prompt_input,
-            compiled,
-            speech_level,
-        ) = self._prepare_dialogue(persona=persona, prompt_input=prompt_input)
+        prompt_input, compiled = self._prepare_dialogue(
+            persona=persona,
+            prompt_input=prompt_input,
+        )
 
         def _validate(payload: object) -> str:
             dialogue = self._dialogue_validator.validate(
                 payload,
-                required_speech_level=speech_level,
                 forbid_final_proposal=True,
                 # Chapters that are themselves a date (ch2+) legitimately talk about
                 # watching today's show together; only future-dated invitations are
@@ -354,7 +352,6 @@ class ChapterModelPipeline:
                 if compiled.response_schema is None:
                     self._dialogue_validator.validate_text(
                         dialogue,
-                        required_speech_level=speech_level,
                         forbid_final_proposal=True,
                         future_signal_required=(
                             self._contract.dialogue_policy_id != "first-meeting-v1"
@@ -366,7 +363,6 @@ class ChapterModelPipeline:
                             "schemaVersion": "character-dialogue-v1",
                             "dialogue": dialogue,
                         },
-                        required_speech_level=speech_level,
                         forbid_final_proposal=True,
                         future_signal_required=(
                             self._contract.dialogue_policy_id != "first-meeting-v1"
@@ -398,7 +394,6 @@ class ChapterModelPipeline:
             )
             dialogue = self._dialogue_validator.validate_text(
                 completion.text,
-                required_speech_level=speech_level,
                 forbid_final_proposal=True,
                 future_signal_required=(self._contract.dialogue_policy_id != "first-meeting-v1"),
             )
@@ -445,7 +440,7 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
     ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
-        prompt_input, compiled, speech_level = self._prepare_dialogue(
+        prompt_input, compiled = self._prepare_dialogue(
             persona=persona,
             prompt_input=prompt_input,
         )
@@ -470,7 +465,6 @@ class ChapterModelPipeline:
             raise ValueError("async dialogue provider ended without completion")
         dialogue = self._dialogue_validator.validate_text(
             completion.text,
-            required_speech_level=speech_level,
             forbid_final_proposal=True,
             future_signal_required=self._contract.dialogue_policy_id != "first-meeting-v1",
         )
@@ -493,12 +487,11 @@ class ChapterModelPipeline:
         *,
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: DialoguePromptInput,
-    ) -> tuple[DialoguePromptInput, SplitCompiledPrompt, SpeechLevel]:
+    ) -> tuple[DialoguePromptInput, SplitCompiledPrompt]:
         (
             resolved_persona,
             relationship_profile,
             authoritative_prior,
-            speech_level,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
@@ -522,7 +515,7 @@ class ChapterModelPipeline:
                 prompt_input=prompt_input,
                 compiled_prompt=compiled,
             )
-        return prompt_input, compiled, speech_level
+        return prompt_input, compiled
 
     def generate_opening(
         self,
@@ -532,7 +525,7 @@ class ChapterModelPipeline:
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
-        prompt_input, compiled, speech_level = self._prepare_opening(
+        prompt_input, compiled = self._prepare_opening(
             persona=persona, prompt_input=prompt_input
         )
         opening_validator = OpeningDialogueValidator(self._dialogue_validator)
@@ -541,7 +534,6 @@ class ChapterModelPipeline:
         def _validate(payload: object) -> str:
             return opening_validator.validate(
                 payload,
-                required_speech_level=speech_level,
                 forbid_final_proposal=True,
                 future_signal_required=future_signal_required,
             )
@@ -551,7 +543,6 @@ class ChapterModelPipeline:
                 if compiled.response_schema is None:
                     opening_validator.validate_text(
                         dialogue,
-                        required_speech_level=speech_level,
                         forbid_final_proposal=True,
                         future_signal_required=future_signal_required,
                     )
@@ -561,7 +552,6 @@ class ChapterModelPipeline:
                             "schemaVersion": "character-dialogue-v1",
                             "dialogue": dialogue,
                         },
-                        required_speech_level=speech_level,
                         forbid_final_proposal=True,
                         future_signal_required=future_signal_required,
                     )
@@ -589,7 +579,6 @@ class ChapterModelPipeline:
             )
             dialogue = opening_validator.validate_text(
                 completion.text,
-                required_speech_level=speech_level,
                 forbid_final_proposal=True,
                 future_signal_required=future_signal_required,
             )
@@ -636,7 +625,7 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: OpeningPromptInput,
     ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
-        prompt_input, compiled, speech_level = self._prepare_opening(
+        prompt_input, compiled = self._prepare_opening(
             persona=persona,
             prompt_input=prompt_input,
         )
@@ -661,7 +650,6 @@ class ChapterModelPipeline:
             raise ValueError("async dialogue provider ended without completion")
         dialogue = OpeningDialogueValidator(self._dialogue_validator).validate_text(
             completion.text,
-            required_speech_level=speech_level,
             forbid_final_proposal=True,
             future_signal_required=self._contract.dialogue_policy_id != "first-meeting-v1",
         )
@@ -684,12 +672,11 @@ class ChapterModelPipeline:
         *,
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: OpeningPromptInput,
-    ) -> tuple[OpeningPromptInput, SplitCompiledPrompt, SpeechLevel]:
+    ) -> tuple[OpeningPromptInput, SplitCompiledPrompt]:
         (
             resolved_persona,
             relationship_profile,
             authoritative_prior,
-            speech_level,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
@@ -708,7 +695,7 @@ class ChapterModelPipeline:
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
         )
-        return prompt_input, compiled, speech_level
+        return prompt_input, compiled
 
     def generate_user_final_message(
         self,
@@ -796,7 +783,6 @@ class ChapterModelPipeline:
             resolved_persona,
             relationship_profile,
             authoritative_prior,
-            _,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
@@ -852,7 +838,6 @@ class ChapterModelPipeline:
             resolved_persona,
             relationship_profile,
             authoritative_prior,
-            speech_level,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
@@ -883,7 +868,6 @@ class ChapterModelPipeline:
             validator=lambda payload: self._final_dialogue_validator.validate(
                 payload,
                 expected_act=prompt_input.required_character_act,
-                required_speech_level=speech_level,
             ),
         )
         return GeneratedFinalDialogue(
@@ -907,7 +891,6 @@ class ChapterModelPipeline:
         PersonaSpec | PersonaSpecV5,
         ChapterRelationshipProfileSpec | None,
         tuple[ChapterDialogueArchive, ...],
-        SpeechLevel | None,
     ]:
         if isinstance(persona, PersonaSpecV5):
             context = self._resolved_r5_context
@@ -932,7 +915,6 @@ class ChapterModelPipeline:
                 expected_persona,
                 context.relationship_profile,
                 context.prior_chapter_transcripts,
-                context.relationship_profile.speech_level,
             )
         if self._r5_context is not None:
             raise ValueError("legacy persona cannot use an r5 generation context")
@@ -940,7 +922,6 @@ class ChapterModelPipeline:
             persona,
             None,
             prior_chapter_transcripts,
-            persona.speech_level_for(self._contract.entry_stage.value),
         )
 
     def _complete_with_repair(

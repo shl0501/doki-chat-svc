@@ -30,7 +30,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     SplitOutputValidationError,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -224,7 +224,7 @@ def test_plain_text_dialogue_forwards_each_provider_delta_before_final_validatio
 
 
 def test_generate_dialogue_text_path_validation_failure_raises_without_second_call() -> None:
-    client = StubTextAuthorClient(["나는 극장 불이 꺼질 때가 좋던데."])
+    client = StubTextAuthorClient(["지금 네 호감도는 25점이야."])
     pipeline = _text_bundle_pipeline(dialogue_client=client)
 
     with pytest.raises(SplitOutputValidationError):
@@ -263,7 +263,7 @@ def test_generate_dialogue_json_path_still_repairs() -> None:
         [
             {
                 "schemaVersion": "character-dialogue-v1",
-                "dialogue": "나는 극장 불이 꺼질 때가 좋던데.",
+                "dialogue": "지금 네 호감도는 25점이야.",
             },
             {
                 "schemaVersion": "character-dialogue-v1",
@@ -572,19 +572,46 @@ def test_r5_three_model_calls_share_resolved_context_metadata() -> None:
     }
 
 
-def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
+@pytest.mark.parametrize(
+    ("speech_level", "mismatched_dialogue", "repair_dialogue"),
+    (
+        (
+            SpeechLevel.POLITE_KOREAN,
+            "나는 극장 불이 꺼질 때가 좋던데.",
+            "저는 극장 불이 꺼질 때가 좋더라고요.",
+        ),
+        (
+            SpeechLevel.CASUAL_KOREAN,
+            "저는 극장 불이 꺼질 때가 좋더라고요.",
+            "나는 극장 불이 꺼질 때가 좋던데.",
+        ),
+    ),
+)
+def test_r5_dialogue_does_not_hard_validate_profile_speech_level(
+    speech_level: SpeechLevel,
+    mismatched_dialogue: str,
+    repair_dialogue: str,
+) -> None:
     contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
     client = StubStructuredAuthorClient(
         [
             {
                 "schemaVersion": "character-dialogue-v1",
-                "dialogue": "나는 극장 불이 꺼질 때가 좋던데.",
+                "dialogue": mismatched_dialogue,
             },
             {
                 "schemaVersion": "character-dialogue-v1",
-                "dialogue": "저는 극장 불이 꺼질 때가 좋더라고요.",
+                "dialogue": repair_dialogue,
             },
         ]
+    )
+    context = _r5_context(profile_revision="han-seoyun-first-meeting-r1")
+    context = replace(
+        context,
+        relationship_profile=replace(
+            context.relationship_profile,
+            speech_level=speech_level,
+        ),
     )
     pipeline = _pipeline(
         dialogue_client=client,
@@ -592,7 +619,7 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
         final_dialogue_client=StubStructuredAuthorClient([]),
         contract=contract,
         prompt_compiler=_json_bundle_compiler(contract.chapter_id),
-        r5_context=_r5_context(profile_revision="han-seoyun-first-meeting-r1"),
+        r5_context=context,
     )
 
     generated = pipeline.generate_dialogue(
@@ -606,8 +633,9 @@ def test_r5_dialogue_validator_uses_profile_current_speech_level() -> None:
         ),
     )
 
-    assert generated.dialogue.startswith("저는")
-    assert generated.attempt_validation_codes == (("SPEECH_LEVEL_MISMATCH",), ())
+    assert generated.dialogue == mismatched_dialogue
+    assert generated.attempt_count == 1
+    assert generated.attempt_validation_codes == ((),)
 
 
 @pytest.mark.parametrize(

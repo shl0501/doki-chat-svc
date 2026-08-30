@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
@@ -237,7 +236,6 @@ class CharacterDialogueValidator:
         self,
         payload: object,
         *,
-        required_speech_level: SpeechLevel | None = None,
         forbid_final_proposal: bool = True,
         future_signal_required: bool = False,
     ) -> str:
@@ -248,7 +246,6 @@ class CharacterDialogueValidator:
         dialogue = _common_dialogue_validation(
             root["dialogue"],
             validator=self._legacy_validator,
-            required_speech_level=required_speech_level,
         )
         if forbid_final_proposal and _contains_character_final_proposal(
             dialogue, future_signal_required=future_signal_required
@@ -268,7 +265,6 @@ class CharacterDialogueValidator:
         self,
         dialogue: str,
         *,
-        required_speech_level: SpeechLevel | None = None,
         forbid_final_proposal: bool = True,
         future_signal_required: bool = False,
     ) -> str:
@@ -276,7 +272,6 @@ class CharacterDialogueValidator:
         validated = _common_dialogue_validation(
             dialogue,
             validator=self._legacy_validator,
-            required_speech_level=required_speech_level,
         )
         validate_plain_text_dialogue_format(validated)
         if forbid_final_proposal and _contains_character_final_proposal(
@@ -311,13 +306,11 @@ class OpeningDialogueValidator:
         self,
         payload: object,
         *,
-        required_speech_level: SpeechLevel | None = None,
         forbid_final_proposal: bool = True,
         future_signal_required: bool = False,
     ) -> str:
         dialogue = self._inner.validate(
             payload,
-            required_speech_level=required_speech_level,
             forbid_final_proposal=forbid_final_proposal,
             future_signal_required=future_signal_required,
         )
@@ -328,13 +321,11 @@ class OpeningDialogueValidator:
         self,
         dialogue: str,
         *,
-        required_speech_level: SpeechLevel | None = None,
         forbid_final_proposal: bool = True,
         future_signal_required: bool = False,
     ) -> str:
         validated = self._inner.validate_text(
             dialogue,
-            required_speech_level=required_speech_level,
             forbid_final_proposal=forbid_final_proposal,
             future_signal_required=future_signal_required,
         )
@@ -570,7 +561,6 @@ class FinalChapterDialogueValidator:
         payload: object,
         *,
         expected_act: ObjectiveAct,
-        required_speech_level: SpeechLevel | None = None,
     ) -> str:
         root = _object(payload, "$", "FINAL_DIALOGUE_ROOT_INVALID")
         _exact_fields(root, _FINAL_DIALOGUE_FIELDS, "$")
@@ -591,7 +581,6 @@ class FinalChapterDialogueValidator:
                 "schemaVersion": CHARACTER_DIALOGUE_SCHEMA_VERSION,
                 "dialogue": root["dialogue"],
             },
-            required_speech_level=required_speech_level,
             forbid_final_proposal=False,
         )
         if _contradicts_act(dialogue, expected_act):
@@ -607,7 +596,6 @@ def _common_dialogue_validation(
     value: object,
     *,
     validator: CoreTurnProposalValidator,
-    required_speech_level: SpeechLevel | None,
 ) -> str:
     payload = {
         "schemaVersion": "core-turn-proposal-v1",
@@ -620,7 +608,7 @@ def _common_dialogue_validation(
         },
     }
     try:
-        return validator.validate(payload, required_speech_level=required_speech_level).dialogue
+        return validator.validate(payload).dialogue
     except ProposalValidationError as error:
         issue = error.issues[0]
         _fail(issue.code, issue.path, issue.message)

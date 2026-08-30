@@ -16,7 +16,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     count_opening_sentences,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
-from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 from relationship_quest_chat.domain.topic.models import (
     MUSICAL_PREFERENCE_DISCLOSED,
@@ -157,15 +156,6 @@ class TestCharacterDialogueValidatorText:
         with pytest.raises(SplitOutputValidationError) as exc:
             validator.validate_text("가" * 501)
         assert "DIALOGUE_INVALID" in exc.value.codes
-
-    def test_validate_text_enforces_speech_level(self) -> None:
-        validator = CharacterDialogueValidator()
-        with pytest.raises(SplitOutputValidationError) as exc:
-            validator.validate_text(
-                "그때 어떻게 넘어갔어? 그냥 가만히 있었어?",
-                required_speech_level=SpeechLevel.POLITE_KOREAN,
-            )
-        assert "SPEECH_LEVEL_MISMATCH" in exc.value.codes
 
     def test_validate_text_forbids_final_proposal(self) -> None:
         validator = CharacterDialogueValidator()
@@ -650,14 +640,12 @@ class TestOpeningDialogueValidator:
                     "schemaVersion": "character-dialogue-v1",
                     "dialogue": "안녕하세요, 반가워요.",
                 },
-                required_speech_level=SpeechLevel.POLITE_KOREAN,
             )
             == "안녕하세요, 반가워요."
         )
         assert (
             validator.validate_text(
                 "안녕하세요. 반가워요.",
-                required_speech_level=SpeechLevel.POLITE_KOREAN,
             )
             == "안녕하세요. 반가워요."
         )

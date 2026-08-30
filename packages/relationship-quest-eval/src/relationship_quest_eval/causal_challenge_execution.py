@@ -344,7 +344,6 @@ def _validate_generator_run_config_and_artifacts(
                     row=row,
                     outcome=outcome,
                     contract=contract,
-                    required_speech_level=(generation_context.relationship_profile.speech_level),
                 ),
             )
             if role == "ASSESSOR":
@@ -522,7 +521,6 @@ def _generation_payload_validator(
     row: dict[str, object],
     outcome: SplitChapterLiveEvaluationOutcome,
     contract,
-    required_speech_level,
 ) -> Callable[[object], object]:
     rules = RelationshipRuleSet.bootstrap()
     if role == "DIALOGUE":
@@ -531,7 +529,6 @@ def _generation_payload_validator(
         def validate_dialogue(payload: object) -> str:
             dialogue = validator.validate(
                 payload,
-                required_speech_level=required_speech_level,
                 forbid_final_proposal=True,
                 future_signal_required=contract.dialogue_policy_id != "first-meeting-v1",
             )
@@ -565,7 +562,6 @@ def _generation_payload_validator(
             dialogue = validator.validate(
                 payload,
                 expected_act=settlement.required_character_act,
-                required_speech_level=required_speech_level,
             )
             if dialogue != row.get("dialogue"):
                 raise ResponseContractJudgeError(

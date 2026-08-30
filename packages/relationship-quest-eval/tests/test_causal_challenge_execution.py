@@ -778,15 +778,9 @@ def test_live_score_rejects_tampered_repair_prompt_hash(
     artifact = outcome.turn_results[0]["dialogueGeneration"]
     valid_payload = deepcopy(artifact["attemptPayloads"][0])
     invalid_payload = {**valid_payload, "dialogue": ""}
-    arm = build_causal_challenge_arm_runtime_context(
-        snapshot=challenge_snapshot,
-        scenario=scenario,
-        project_root=PROJECT_ROOT,
-    )
     with pytest.raises(SplitOutputValidationError) as invalid:
         CharacterDialogueValidator(RelationshipRuleSet.bootstrap()).validate(
             invalid_payload,
-            required_speech_level=arm.r5_generation_context.relationship_profile.speech_level,
             forbid_final_proposal=True,
         )
     details = [

@@ -8,7 +8,7 @@ from typing import Any
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.chapter.models import ObjectiveOfferDirective
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, SpeechLevel
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import CoreTurnProposal
 from relationship_quest_chat.domain.turn_proposal_validation import (
     SUPPORTED_CORE_TURN_PROPOSAL_SCHEMA_VERSIONS,
@@ -136,9 +136,6 @@ class AuthorTurnGenerator:
         if bundle.rule_set_version != self._validator.rule_set_version:
             raise ValueError("prompt bundle and validator rule set versions differ")
         persona = self._persona_registry.resolve(bundle.persona_revision)
-        required_speech_level = persona.speech_level_for(
-            prompt_input.relationship_state.stage.value
-        )
         ir = self._prompt_builder.build(
             bundle=bundle,
             persona=persona,
@@ -165,7 +162,6 @@ class AuthorTurnGenerator:
         try:
             proposal = self._validator.validate(
                 first_completion.payload,
-                required_speech_level=required_speech_level,
                 expected_schema_version=bundle.response_schema_version,
                 objective_offer_directive=prompt_input.objective_offer_directive,
             )
@@ -174,7 +170,6 @@ class AuthorTurnGenerator:
                 compiled=compiled,
                 first_completion=first_completion,
                 first_error=first_error,
-                required_speech_level=required_speech_level,
                 response_schema_version=bundle.response_schema_version,
                 objective_offer_directive=prompt_input.objective_offer_directive,
             )
@@ -193,7 +188,6 @@ class AuthorTurnGenerator:
         compiled: CompiledPrompt,
         first_completion: StructuredAuthorCompletion,
         first_error: ProposalValidationError,
-        required_speech_level: SpeechLevel | None,
         response_schema_version: str,
         objective_offer_directive: ObjectiveOfferDirective,
     ) -> GeneratedAuthorTurn:
@@ -238,7 +232,6 @@ class AuthorTurnGenerator:
         try:
             proposal = self._validator.validate(
                 second_completion.payload,
-                required_speech_level=required_speech_level,
                 expected_schema_version=response_schema_version,
                 objective_offer_directive=objective_offer_directive,
             )
