@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -23,10 +23,15 @@ def _load_json(path: Path) -> dict[str, Any]:
 
 
 def _uuid(value: Any, *, field: str) -> UUID:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} is not a canonical UUID string: {value!r}")
     try:
-        return UUID(str(value))
-    except (AttributeError, TypeError, ValueError) as exc:
-        raise ValueError(f"{field} is not a UUID: {value!r}") from exc
+        parsed = UUID(value)
+    except ValueError as exc:
+        raise ValueError(f"{field} is not a canonical UUID string: {value!r}") from exc
+    if value != str(parsed):
+        raise ValueError(f"{field} is not a canonical UUID string: {value!r}")
+    return parsed
 
 
 def _table_rows(seed: dict[str, Any], table_name: str) -> list[dict[str, Any]]:
@@ -138,6 +143,10 @@ def _platform_ledger(
     return set(character_uid_by_id.values()), chapters_by_character_uid
 
 
+def _format_uid_counts(counts: Counter[UUID]) -> str:
+    return ", ".join(f"{uid} x{counts[uid]}" for uid in sorted(counts, key=str))
+
+
 def verify(pointer_manifest: Path, quest_dir: Path, platform_seed: Path) -> int:
     try:
         quests, errors = _active_quests(_load_json(pointer_manifest), quest_dir)
@@ -155,19 +164,23 @@ def verify(pointer_manifest: Path, quest_dir: Path, platform_seed: Path) -> int:
         if quest_chapters == ledger_chapters:
             continue
 
-        missing = [uid for uid in quest_chapters if uid not in ledger_chapters]
-        extra = [uid for uid in ledger_chapters if uid not in quest_chapters]
-        if missing:
-            errors.append(
-                f"MISSING_CHAPTER_UID: character {character_uid}: "
-                + ", ".join(str(uid) for uid in missing)
-            )
-        if extra:
-            errors.append(
-                f"EXTRA_CHAPTER_UID: character {character_uid}: "
-                + ", ".join(str(uid) for uid in extra)
-            )
-        if not missing and not extra:
+        quest_counts = Counter(quest_chapters)
+        ledger_counts = Counter(ledger_chapters)
+        if quest_counts != ledger_counts:
+            missing = quest_counts - ledger_counts
+            extra = ledger_counts - quest_counts
+            if missing:
+                errors.append(
+                    f"MISSING_CHAPTER_UID: character {character_uid}: "
+                    + _format_uid_counts(missing)
+                )
+            if extra:
+                errors.append(
+                    f"EXTRA_CHAPTER_UID: character {character_uid}: " + _format_uid_counts(extra)
+                )
+            continue
+
+        if quest_chapters != ledger_chapters:
             errors.append(
                 f"REORDERED_CHAPTER_UID: character {character_uid}: "
                 f"Quest {[str(uid) for uid in quest_chapters]} != "

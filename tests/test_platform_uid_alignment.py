@@ -18,6 +18,8 @@ CHAPTER_UIDS = {
     )
     for character_index, character_uid in enumerate(CHARACTER_UIDS, start=1)
 }
+ALPHA_CHARACTER_UID = "abcdefab-cdef-4abc-8def-abcdefabcdef"
+NUMERIC_CHARACTER_UID = "12345678-1234-1234-1234-123456789012"
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -126,6 +128,41 @@ def _rewrite_seed(platform_seed: Path, seed: dict[str, Any]) -> None:
     _write_json(platform_seed, seed)
 
 
+def _replace_first_character_uid(
+    pointer_manifest: Path,
+    quest_dir: Path,
+    seed: dict[str, Any],
+    character_uid: str,
+) -> tuple[dict[str, Any], Path, dict[str, Any]]:
+    manifest = json.loads(pointer_manifest.read_text(encoding="utf-8"))
+    manifest["pointers"][0]["key"] = character_uid
+    _write_json(pointer_manifest, manifest)
+    quest_path = quest_dir / "character-1-quest-v4.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    quest["characterUid"] = character_uid
+    _write_json(quest_path, quest)
+    seed["tables"]["character"]["rows"][0][2] = character_uid
+    return manifest, quest_path, quest
+
+
+def _set_first_character_chapter_uids(
+    quest_dir: Path,
+    seed: dict[str, Any],
+    *,
+    quest_uids: list[str],
+    ledger_uids: list[str],
+) -> None:
+    quest_path = quest_dir / "character-1-quest-v4.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    for chapter, chapter_uid in zip(quest["chapters"], quest_uids, strict=True):
+        chapter["chapterUid"] = chapter_uid
+    _write_json(quest_path, quest)
+    for row, chapter_uid in zip(
+        seed["tables"]["character_chapter"]["rows"][:3], ledger_uids, strict=True
+    ):
+        row[1] = chapter_uid
+
+
 def test_five_aligned_quests_succeed_with_fifteen_chapters(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, _ = _fixture(tmp_path)
 
@@ -195,6 +232,41 @@ def test_reordered_platform_chapter_uids_are_distinguished(tmp_path: Path) -> No
     assert CHARACTER_UIDS[0] in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("quest_uids", "ledger_uids", "missing_count", "extra_count"),
+    [
+        ((0, 0, 1), (0, 1, 1), 1, 1),
+        ((0, 0, 0), (0, 1, 1), 2, 2),
+    ],
+    ids=["one-occurrence-delta", "two-occurrence-delta"],
+)
+def test_chapter_uid_multiplicity_mismatch_is_missing_and_extra_not_reordered(
+    tmp_path: Path,
+    quest_uids: tuple[int, int, int],
+    ledger_uids: tuple[int, int, int],
+    missing_count: int,
+    extra_count: int,
+) -> None:
+    pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
+    first_uids = CHAPTER_UIDS[CHARACTER_UIDS[0]]
+    _set_first_character_chapter_uids(
+        quest_dir,
+        seed,
+        quest_uids=[first_uids[index] for index in quest_uids],
+        ledger_uids=[first_uids[index] for index in ledger_uids],
+    )
+    _rewrite_seed(platform_seed, seed)
+
+    result = _run(pointer_manifest, quest_dir, platform_seed)
+
+    assert result.returncode != 0
+    assert "MISSING_CHAPTER_UID" in result.stderr
+    assert f"{first_uids[0]} x{missing_count}" in result.stderr
+    assert "EXTRA_CHAPTER_UID" in result.stderr
+    assert f"{first_uids[1]} x{extra_count}" in result.stderr
+    assert "REORDERED_CHAPTER_UID" not in result.stderr
+
+
 def test_slug_key_active_pointer_is_distinguished(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, _ = _fixture(tmp_path)
     manifest = json.loads(pointer_manifest.read_text(encoding="utf-8"))
@@ -206,6 +278,94 @@ def test_slug_key_active_pointer_is_distinguished(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "SLUG_KEY_ACTIVE_POINTER" in result.stderr
     assert "character-1" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "noncanonical_key",
+    [
+        ALPHA_CHARACTER_UID.upper(),
+        ALPHA_CHARACTER_UID.replace("-", ""),
+        f"{{{ALPHA_CHARACTER_UID}}}",
+    ],
+    ids=["uppercase", "unhyphenated", "braced"],
+)
+def test_noncanonical_active_pointer_uuid_spelling_is_rejected(
+    tmp_path: Path, noncanonical_key: str
+) -> None:
+    pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
+    manifest, _, _ = _replace_first_character_uid(
+        pointer_manifest, quest_dir, seed, ALPHA_CHARACTER_UID
+    )
+    manifest["pointers"][0]["key"] = noncanonical_key
+    _write_json(pointer_manifest, manifest)
+    _rewrite_seed(platform_seed, seed)
+
+    result = _run(pointer_manifest, quest_dir, platform_seed)
+
+    assert result.returncode != 0
+    assert "SLUG_KEY_ACTIVE_POINTER" in result.stderr
+    assert repr(noncanonical_key) in result.stderr
+
+
+def test_non_string_active_pointer_uuid_is_rejected(tmp_path: Path) -> None:
+    pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
+    manifest, _, _ = _replace_first_character_uid(
+        pointer_manifest, quest_dir, seed, NUMERIC_CHARACTER_UID
+    )
+    non_string_key = 12345678123412341234123456789012
+    manifest["pointers"][0]["key"] = non_string_key
+    _write_json(pointer_manifest, manifest)
+    _rewrite_seed(platform_seed, seed)
+
+    result = _run(pointer_manifest, quest_dir, platform_seed)
+
+    assert result.returncode != 0
+    assert "SLUG_KEY_ACTIVE_POINTER" in result.stderr
+    assert repr(non_string_key) in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("identity_input", "noncanonical_spelling", "diagnostic"),
+    [
+        ("quest-character", ALPHA_CHARACTER_UID.upper(), "INVALID_ACTIVE_QUEST"),
+        (
+            "quest-chapter",
+            CHAPTER_UIDS[CHARACTER_UIDS[0]][0].replace("-", ""),
+            "INVALID_ACTIVE_QUEST",
+        ),
+        ("ledger-character", f"{{{CHARACTER_UIDS[0]}}}", "INVALID_INPUT"),
+        ("ledger-chapter", CHAPTER_UIDS[CHARACTER_UIDS[0]][0].replace("-", ""), "INVALID_INPUT"),
+    ],
+)
+def test_noncanonical_uuid_spelling_is_rejected_at_each_identity_input(
+    tmp_path: Path,
+    identity_input: str,
+    noncanonical_spelling: str,
+    diagnostic: str,
+) -> None:
+    pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
+    quest_path = quest_dir / "character-1-quest-v4.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    if identity_input == "quest-character":
+        _, quest_path, quest = _replace_first_character_uid(
+            pointer_manifest, quest_dir, seed, ALPHA_CHARACTER_UID
+        )
+        quest["characterUid"] = noncanonical_spelling
+        _write_json(quest_path, quest)
+    elif identity_input == "quest-chapter":
+        quest["chapters"][0]["chapterUid"] = noncanonical_spelling
+        _write_json(quest_path, quest)
+    elif identity_input == "ledger-character":
+        seed["tables"]["character"]["rows"][0][2] = noncanonical_spelling
+    else:
+        seed["tables"]["character_chapter"]["rows"][0][1] = noncanonical_spelling
+    _rewrite_seed(platform_seed, seed)
+
+    result = _run(pointer_manifest, quest_dir, platform_seed)
+
+    assert result.returncode != 0
+    assert diagnostic in result.stderr
+    assert "canonical UUID string" in result.stderr
 
 
 def test_non_v4_active_quest_is_distinguished(tmp_path: Path) -> None:
