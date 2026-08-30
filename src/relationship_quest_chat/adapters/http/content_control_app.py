@@ -9,6 +9,7 @@ from inspect import isawaitable
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from starlette.responses import PlainTextResponse
 
 from relationship_quest_chat.application.content_control.errors import (
     ContentControlAuthFailed,
@@ -186,7 +187,7 @@ def register_content_control(
             if isawaitable(response):
                 return await response
             return response
-        raise error
+        return PlainTextResponse("Internal Server Error", status_code=500)
 
 
 __all__ = [

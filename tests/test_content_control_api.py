@@ -132,8 +132,10 @@ def test_non_content_control_exceptions_are_not_swallowed(harness) -> None:
     def public_failure() -> None:
         raise RuntimeError("public route failed")
 
-    with pytest.raises(RuntimeError, match="public route failed"):
-        client.get("/public-failure")
+    response = TestClient(client.app, raise_server_exceptions=False).get("/public-failure")
+
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
 
 
 def test_validate_returns_the_closure_report(harness) -> None:

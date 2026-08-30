@@ -83,3 +83,41 @@ All checks passed!
 ```
 
 The warning in pytest output is the existing Starlette deprecation warning emitted by FastAPI's `TestClient`. The skipped cases are the serving lane's environment-dependent tests; the gate exited successfully.
+
+## Scoped re-review correction: preserve the public bare 500 response
+
+This section supersedes the earlier statement that a non-content-control exception is re-raised when no previous catch-all exists.
+
+- Confirmed that re-raising from the registered server-error handler prevents Starlette from sending its normal response body; a no-raise test client observed status 500 with an empty body.
+- Kept delegation to a previously registered Exception/500 handler unchanged.
+- When no previous catch-all exists, unrelated paths now receive Starlette's default-equivalent `PlainTextResponse("Internal Server Error", status_code=500)`.
+- Content-control paths still receive the bounded 503 `CONTENT_DEPENDENCY_UNAVAILABLE` envelope.
+- Strengthened the unrelated-route regression to assert the actual status and response text with `raise_server_exceptions=False`.
+
+Red command:
+
+```text
+uv run pytest tests/test_content_control_api.py -q
+```
+
+Red output tail:
+
+```text
+FAILED tests/test_content_control_api.py::test_non_content_control_exceptions_are_not_swallowed
+AssertionError: assert '' == 'Internal Server Error'
+1 failed, 12 passed, 1 warning in 1.91s
+```
+
+Covering command and output tail:
+
+```text
+uv run pytest tests/test_content_control_api.py -q
+13 passed, 1 warning in 1.97s
+```
+
+Lint command and output tail:
+
+```text
+uv run ruff check .
+All checks passed!
+```
