@@ -224,6 +224,7 @@ class RunHandle:
             # still exact (`send_message` captures `prev` before generating), but the
             # first `get` after a restart reports zeroes — the same thing a live store's
             # `get` reports between turns.
+            voice_set=persisted.voice_set,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
             pass_archive=pass_archive_of(persisted.snapshot, persisted.quest_session_id),

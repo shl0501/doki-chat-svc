@@ -28,14 +28,19 @@ class VoiceChannel:
     """Where an utterance is spoken and as whom.
 
     `client_id` is the app's gateway channel id (`ttsClientId`, forwarded verbatim —
-    a capability, never logged). `character_id` / `user_id` are the run's identity:
-    tts-svc resolves the voice from them (character default, optional per-user
-    override); chat-svc never picks a voice set or emotion itself.
+    a capability, never logged). `voice_set` is the run's pinned voice-service set
+    ("1-ai" 등) — the character→actor mapping's authority is the platform api, which
+    resolves it before the run is created; chat-svc carries the value verbatim and
+    never picks a set or emotion itself. tts-svc accepts direct `set` only (its
+    contract: "성우는 set 직접 지정으로만"), so a channel without `voice_set` cannot
+    speak — dispatch degrades to the caption fallback. `character_id` / `user_id`
+    remain for tracing.
     """
 
     client_id: str
     character_id: str
     user_id: str | None = None
+    voice_set: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

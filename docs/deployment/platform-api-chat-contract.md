@@ -163,8 +163,12 @@ inline·worker 모두 오프닝에 provider를 부르지 않고, ON 시절 만�
 commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
 운영 flag를 켜지 않는다.
 
-session body는 `{meetingContext?, carryoverFromRunId?}`다. `meetingContext`는
+session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?}`다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
+`voiceSet`은 이 run의 음성 채널이 쓸 voice-service 보이스 세트("1-ai" 등)다 — 캐릭터→성우
+매핑의 정본은 Platform(캐릭터의 voice 매핑 컬럼)이고, Platform이 세션을 열 때 해석해 싣는다.
+chat-svc는 검증 없이 run에 pin하고 발화 접수(`set`)에 그대로 나른다. 없으면 그 run의 발화는
+자막 폴백이다(음성 없음).
 열린 run이 있으면 전체 transcript를 가진 같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의
 create/resume 구분 필드는 선택 정보이며 클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open
 session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.

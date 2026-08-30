@@ -139,6 +139,7 @@ class _StoredRun:
     character_id: str
     chapter_id: str
     meeting_context: str | None
+    voice_set: str | None
     carryover_from_run_id: str | None
     persona_revision: str
     prompt_versions: dict[str, dict[str, str]]
@@ -429,6 +430,7 @@ class InMemoryChapterRunRepository:
                 character_id=new_run.character_id,
                 chapter_id=new_run.chapter_id,
                 meeting_context=new_run.meeting_context,
+                voice_set=new_run.voice_set,
                 carryover_from_run_id=new_run.carryover_from_run_id,
                 persona_revision=new_run.persona_revision,
                 prompt_versions={
@@ -1920,6 +1922,7 @@ class InMemoryChapterRunRepository:
             character_id=run.character_id,
             chapter_id=run.chapter_id,
             meeting_context=run.meeting_context,
+            voice_set=run.voice_set,
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,

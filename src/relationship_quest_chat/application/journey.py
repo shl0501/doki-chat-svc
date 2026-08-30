@@ -59,6 +59,9 @@ class JourneyService:
         playthrough_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
+        # 이 run의 voice-service 보이스 세트. 매핑(캐릭터→성우)의 정본은 플랫폼
+        # api라 여기서는 해석 없이 pin만 한다. None이면 음성 없는 run이다.
+        voice_set: str | None = None,
     ) -> dict[str, Any]:
         quest, content_release_id = self._handle.quest_with_release(character_id)
         binding = self._handle.binding(quest, chapter_id)
@@ -207,6 +210,7 @@ class JourneyService:
                 resolved_meeting_context.value if resolved_meeting_context is not None else None
             ),
             carryover_from_run_id=carryover_from_run_id,
+            voice_set=voice_set,
             persona_revision=quest.persona_revision,
             prompt_versions=_prompt_version_pins(
                 snapshot.contract,
@@ -234,6 +238,7 @@ class JourneyService:
             pipeline=pipeline,
             persona=persona,
             meeting_context=resolved_meeting_context,
+            voice_set=voice_set,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
             carryover_from_run_id=carryover_from_run_id,
@@ -357,6 +362,7 @@ class JourneyService:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
+        voice_set: str | None = None,
     ) -> dict[str, Any]:
         """Resume the canonical open run, or create exactly one available run.
 
@@ -432,6 +438,7 @@ class JourneyService:
                 playthrough_id=playthrough_id,
                 run_id=requested_run_id,
                 user_id=user_id,
+                voice_set=voice_set,
             )
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter

@@ -342,6 +342,7 @@ class CreateRunBody(BaseModel):
     chapterId: str = Field(min_length=1, max_length=128)
     meetingContext: str | None = Field(default=None, max_length=128)
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
+    voiceSet: str | None = Field(default=None, max_length=128)
 
 
 _LEGACY_TTS_OPENAPI_DESCRIPTION = (
@@ -484,6 +485,9 @@ def _validate_inline_input(message: str) -> None:
 class OpenChapterSessionBody(BaseModel):
     meetingContext: str | None = Field(default=None, max_length=128)
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
+    # 이 run의 voice-service 보이스 세트("1-ai" 등). 캐릭터→성우 매핑의 정본은
+    # 플랫폼 api이고 여기서는 받은 값을 run에 pin만 한다. 없으면 음성 없는 run.
+    voiceSet: str | None = Field(default=None, max_length=128)
 
 
 def _error(
@@ -764,6 +768,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         meeting_context=body.meetingContext,
         carryover_from_run_id=body.carryoverFromRunId,
         user_id=_resolve_user(x_user_id),
+        voice_set=body.voiceSet,
     )
 
 
@@ -840,6 +845,7 @@ def open_chapter_session(
         meeting_context=body.meetingContext,
         carryover_from_run_id=body.carryoverFromRunId,
         idempotency_key=idempotency_key,
+        voice_set=body.voiceSet,
     )
 
 

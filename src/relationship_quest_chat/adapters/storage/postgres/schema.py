@@ -98,6 +98,9 @@ chapter_runs = sa.Table(
     sa.Column("chapter_id", sa.Text, nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
     sa.Column("meeting_context", sa.Text),
+    # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
+    # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
+    sa.Column("voice_set", sa.Text),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     sa.Column("current_turn_no", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("assessed_through_turn", sa.Integer, nullable=False, server_default=sa.text("0")),

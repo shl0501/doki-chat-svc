@@ -82,7 +82,12 @@ class PresentationWorker:
                 and not self._text_only
                 and self._age_seconds(job.created_at) <= self._live_ttl
             ):
-                channel = VoiceChannel(job.tts_client_id, persisted.character_id, persisted.user_id)
+                channel = VoiceChannel(
+                    job.tts_client_id,
+                    persisted.character_id,
+                    persisted.user_id,
+                    voice_set=persisted.voice_set,
+                )
             if channel is not None and self._tts_dispatch_mode is TtsDispatchMode.UTTERANCE:
                 whole = " ".join(item.text for item in job.segments)
                 await self._renew_now(job)

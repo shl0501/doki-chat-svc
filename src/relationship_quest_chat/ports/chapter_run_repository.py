@@ -121,6 +121,10 @@ class NewRun:
     content_pin_version: int = 1
     content_release_id: str | None = None
     generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    # 이 run의 음성 채널이 쓸 voice-service 보이스 세트("1-ai" 등). 매핑(캐릭터→성우)의
+    # 정본은 플랫폼 api이고 chat-svc는 받은 값을 발송에 그대로 나른다. None이면 이 run의
+    # 발화는 자막 폴백이다(구 run·매핑 미지정 캐릭터 호환).
+    voice_set: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +146,8 @@ class PersistedRun:
     generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    # NewRun.voice_set 그대로 — 워커가 load_run 한 번으로 음성 채널을 채울 때 쓴다.
+    voice_set: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -364,6 +364,7 @@ class GenerationWorker:
             client_id=job.tts_client_id,
             character_id=persisted.character_id,
             user_id=persisted.user_id,
+            voice_set=persisted.voice_set,
         )
 
     async def _generate_and_commit(
