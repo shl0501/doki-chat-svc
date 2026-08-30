@@ -101,6 +101,7 @@ chapter_runs = sa.Table(
     # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
     # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
     sa.Column("voice_set", sa.Text),
+    sa.Column("user_display_name", sa.Text),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     sa.Column("current_turn_no", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("assessed_through_turn", sa.Integer, nullable=False, server_default=sa.text("0")),

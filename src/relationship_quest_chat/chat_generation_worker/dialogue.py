@@ -100,7 +100,7 @@ class PipelineTextGenerator:
                 history=history_with_opening(snapshot),
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
-                user_display_name=self._pipeline_factory.user_display_name,
+                user_display_name=self._user_display_name(persisted),
             ),
         ):
             if isinstance(event, DialogueDraft):
@@ -160,6 +160,17 @@ class PipelineTextGenerator:
         persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
         return persisted, archives, pipeline, persona
 
+    def _user_display_name(self, persisted) -> str:
+        """이 run 에서 캐릭터가 부를 사용자 이름.
+
+        run 생성 요청이 실어 온 값을 쓰고, 없으면 예전 상수로 떨어진다. 상수는 사용자
+        프로필 조회가 없던 시절의 대역이라 누가 대화하든 같은 이름이었다 — 값을 보내는
+        클라이언트부터 실제 이름으로 불린다.
+        """
+        return getattr(persisted, "user_display_name", None) or (
+            self._pipeline_factory.user_display_name
+        )
+
     def generate(
         self,
         job: GenerationJob,
@@ -189,7 +200,7 @@ class PipelineTextGenerator:
                 history=history_with_opening(snapshot),
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
-                user_display_name=self._pipeline_factory.user_display_name,
+                user_display_name=self._user_display_name(persisted),
             ),
             on_sentence=emit,
             on_text_delta=on_text_delta,
@@ -260,7 +271,7 @@ class PipelineTextGenerator:
             scene_key=snapshot.contract.scene_key,
             meeting_context=_meeting_context(persisted.meeting_context),
             prior_chapter_transcripts=archives,
-            user_display_name=self._pipeline_factory.user_display_name,
+            user_display_name=self._user_display_name(persisted),
         )
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):

@@ -73,6 +73,7 @@ class _StubStore:
         carryover_from_run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
+        user_display_name: str | None = None,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -157,6 +158,7 @@ class _StubStore:
         carryover_from_run_id: str | None,
         idempotency_key: str,
         voice_set: str | None = None,
+        user_display_name: str | None = None,
     ) -> dict[str, Any]:
         self.session_calls.append(
             {
@@ -167,6 +169,7 @@ class _StubStore:
                 "carryover_from_run_id": carryover_from_run_id,
                 "idempotency_key": idempotency_key,
                 "voice_set": voice_set,
+                "user_display_name": user_display_name,
             }
         )
         return {"runId": "run_journey"}
@@ -512,6 +515,7 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "carryover_from_run_id": None,
             "idempotency_key": "open-card-123",
             "voice_set": None,
+            "user_display_name": None,
         }
     ]
 
@@ -821,3 +825,35 @@ def test_text_only_beta_passes_missing_finalize_tts_client_to_store(monkeypatch)
 
     assert response.status_code == 200
     assert store.finalize_tts_client_ids == [None]
+
+
+def test_open_chapter_session_passes_user_display_name_through(monkeypatch) -> None:
+    """세션 요청이 실어 온 사용자 이름이 run 까지 그대로 간다.
+
+    지금까지 이름은 `DEFAULT_USER_PROFILE_DISPLAY_NAME` 상수 하나였다 — 프로세스에 하나뿐인
+    `PipelineFactory`가 들고 있어서 누가 대화하든 캐릭터는 같은 이름으로 불렀다. 값이
+    run 까지 닿는지를 여기서 못박는다.
+    """
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = client.post(
+        "/v1/me/characters/lee-seoyeon/chapters/CH/session",
+        headers={"Idempotency-Key": "key-1", "X-User-Id": "oauth-user-7"},
+        json={"userDisplayName": "김도키"},
+    )
+
+    assert response.status_code < 400
+    assert store.session_calls[-1]["user_display_name"] == "김도키"
+
+
+def test_open_chapter_session_without_user_display_name_sends_none(monkeypatch) -> None:
+    """안 보내면 None 이다. 그때는 워커가 예전 상수로 떨어진다."""
+    client, store = _client_with_stub_store(monkeypatch)
+
+    client.post(
+        "/v1/me/characters/lee-seoyeon/chapters/CH/session",
+        headers={"Idempotency-Key": "key-2", "X-User-Id": "oauth-user-7"},
+        json={},
+    )
+
+    assert store.session_calls[-1]["user_display_name"] is None
