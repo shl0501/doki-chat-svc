@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -8,10 +10,23 @@ from relationship_quest_chat.adapters.content.artifact_store import FileContentA
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.content_control.errors import (
     ContentControlConflict,
+    ContentControlInputInvalid,
     ContentPackInvalid,
 )
 from relationship_quest_chat.application.content_control.validation import ArtifactValidator
 from tests.support.content_artifacts import write_complete_character_artifact
+
+
+class ArtifactStoreBomb:
+    @contextmanager
+    def materialize(
+        self,
+        reference: str,
+        *,
+        expected_sha256: str,
+    ) -> Any:
+        raise AssertionError("malformed quest revision must not materialize an artifact")
+        yield
 
 
 def test_validator_yields_closure_for_a_complete_artifact(tmp_path: Path) -> None:
@@ -47,6 +62,22 @@ def test_validator_rejects_a_digest_mismatch_as_conflict(tmp_path: Path) -> None
             raise AssertionError("digest mismatch must not yield")
     assert raised.value.code == "ARTIFACT_DIGEST_MISMATCH"
     assert raised.value.metadata["expectedArtifactSha256"] == "0" * 64
+
+
+def test_validator_rejects_a_malformed_quest_revision_before_materialization() -> None:
+    validator = ArtifactValidator(
+        ArtifactStoreBomb(),
+        source_factory=FileContentSource,
+    )
+
+    with pytest.raises(ContentControlInputInvalid) as raised:
+        with validator.validate(
+            reference="artifact://must-not-materialize.tar",
+            expected_sha256="0" * 64,
+            quest_revision="bad revision/../x",
+        ):
+            raise AssertionError("malformed quest revision must not yield")
+    assert raised.value.code == "CONTENT_INPUT_INVALID"
 
 
 def test_validator_rejects_an_unknown_quest_revision_as_pack_invalid(tmp_path: Path) -> None:

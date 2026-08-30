@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -35,6 +36,8 @@ from relationship_quest_chat.ports.content_registry import (
 
 ContentSourceFactory = Callable[[Path], ContentDefinitionSource]
 
+_BOUNDED_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
 
 @dataclass(frozen=True, slots=True)
 class ArtifactValidation:
@@ -66,6 +69,9 @@ class ArtifactValidator:
         expected_sha256: str,
         quest_revision: str,
     ) -> Iterator[ArtifactValidation]:
+        if _BOUNDED_IDENTIFIER.fullmatch(quest_revision) is None:
+            raise ContentControlInputInvalid(code="CONTENT_INPUT_INVALID")
+
         with self._materialization_gate, ExitStack() as stack:
             try:
                 artifact = stack.enter_context(
