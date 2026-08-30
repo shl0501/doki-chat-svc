@@ -586,6 +586,7 @@ def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
             return SimpleNamespace(
                 character_id="character",
                 user_id="user",
+                voice_set="1-ai",
                 snapshot=SimpleNamespace(dialogue_turns=()),
             )
 

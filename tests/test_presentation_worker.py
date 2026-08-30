@@ -42,7 +42,7 @@ class _Repo:
 
     def load_run(self, _run_id):
         return SimpleNamespace(
-            character_id="character", user_id="user",
+            character_id="character", user_id="user", voice_set="1-ai",
             snapshot=SimpleNamespace(dialogue_turns=(), opening_dialogue=None),
         )
 
@@ -183,7 +183,7 @@ def test_sentence_dispatch_records_complete_utterance_identity_and_order() -> No
 
         assert tts.utterances == [
             TtsUtterance(
-                channel=VoiceChannel("client-voice", "character", "user"),
+                channel=VoiceChannel("client-voice", "character", "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="7",
                 seq=0,
@@ -192,7 +192,7 @@ def test_sentence_dispatch_records_complete_utterance_identity_and_order() -> No
                 idempotency_key=tts_idempotency_key("run", "7", 0, "first line."),
             ),
             TtsUtterance(
-                channel=VoiceChannel("client-voice", "character", "user"),
+                channel=VoiceChannel("client-voice", "character", "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="7",
                 seq=1,
@@ -295,7 +295,7 @@ def test_utterance_mode_permanent_tts_failure_nulls_every_audio_ref() -> None:
 
         assert tts.utterances == [
             TtsUtterance(
-                channel=VoiceChannel("client", "character", "user"),
+                channel=VoiceChannel("client", "character", "user", voice_set="1-ai"),
                 run_id="run",
                 turn_ref="2",
                 seq=0,
@@ -408,7 +408,7 @@ def test_real_reclaim_dispatches_committed_segments_with_stable_keys_once() -> N
             "validated second.",
         ]
         assert all(
-            item.channel == VoiceChannel("client_reclaim", "han-seoyun", "user_reclaim")
+            item.channel == VoiceChannel("client_reclaim", "han-seoyun", "user_reclaim", voice_set="1-ai")
             for item in tts.utterances
         )
         assert media.keys == [f"presentation:{job_id}:video"]
@@ -500,6 +500,7 @@ class _SnapshotRepo(_Repo):
         return SimpleNamespace(
             character_id="character",
             user_id="user",
+            voice_set="1-ai",
             snapshot=self._snapshot,
         )
 

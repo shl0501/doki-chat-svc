@@ -39,7 +39,9 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     operation="deliver_utterance",
     method="POST",
     path="/api/v1/tts/delivery/clients/{client_id}/utterances",
-    request_fields=("text", "character_id", "user_id", "idempotency_key"),
+    # `set`은 run에 pin된 보이스 세트다 — tts-svc는 set 직접 지정만 받는다(계약
+    # "성우는 set 직접 지정으로만"). character_id/user_id는 추적용으로만 나른다.
+    request_fields=("text", "set", "character_id", "user_id", "idempotency_key"),
     response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
     wired=True,
 )

@@ -36,7 +36,7 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "character_id", "user_id", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
+| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "set", "character_id", "user_id", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 
 ## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
@@ -77,21 +77,24 @@ Content-Type: application/json
 
 {
   "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요.",
+  "set": "1-ai",
   "character_id": "han-seoyun",
   "user_id": "user_alice",
   "idempotency_key": "rqc:run_01:3:0:ab12cd34ef56"
 }
 ```
 
-- **Voice selection is voice-service's.** `character_id` is the run's character
-  (`chapter_runs.character_id`); voice-service maps it to a voice actor
-  (`PUT /characters/:character_id/voice`), with `user_id` (`chapter_runs.user_id`,
-  the `X-User-Id` owner) allowing a per-user override
-  (`PUT /users/:user_id/characters/:character_id/voice`). chat-svc sends **no**
-  `set`, `profile_id`, or emotion — the neutral profile of the resolved set is
-  voice-service's default and emotion is **not sent** (unchanged decision). A
-  character with no voice mapping is a **400** from voice-service, i.e. caption
-  fallback until the mapping is registered.
+- **Voice selection is the run's pinned `set`.** voice-service accepts direct set
+  only (its contract: "성우는 set 직접 지정으로만" — the 2026-08-18 wire note's
+  server-side `character_id` mapping was never implemented there). The
+  character→actor mapping's authority is the **platform api** (`voice.voice_set`),
+  which resolves it when opening the chapter session; chat-svc pins the value on
+  the run (`chapter_runs.voice_set`) and carries it verbatim. `character_id` /
+  `user_id` still ride along for tracing (voice-service drops unknown fields
+  silently). chat-svc sends **no** `profile_id` or emotion — the neutral profile
+  of the set is voice-service's default and emotion is **not sent** (unchanged
+  decision). A run with no pinned set never calls out — the adapter fails the
+  attempt locally, i.e. caption fallback until the platform maps the character.
 - Response: **`202` = accepted** (chat-svc treats any 2xx the same). The body
   (`utterance_id`, `session_id`, `asset_id`, …) is drained and ignored. No audio URL
   comes back; audio reaches the app through the gateway, and the file voice-service

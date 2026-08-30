@@ -72,6 +72,7 @@ class _StubStore:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
+        voice_set: str | None = None,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -79,6 +80,7 @@ class _StubStore:
                 "chapter_id": chapter_id,
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
+                "voice_set": voice_set,
             }
         )
         self.user_ids.append(user_id)
@@ -154,6 +156,7 @@ class _StubStore:
         meeting_context: str | None,
         carryover_from_run_id: str | None,
         idempotency_key: str,
+        voice_set: str | None = None,
     ) -> dict[str, Any]:
         self.session_calls.append(
             {
@@ -163,6 +166,7 @@ class _StubStore:
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
                 "idempotency_key": idempotency_key,
+                "voice_set": voice_set,
             }
         )
         return {"runId": "run_journey"}
@@ -507,6 +511,7 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "meeting_context": "CHANCE_ENCOUNTER",
             "carryover_from_run_id": None,
             "idempotency_key": "open-card-123",
+            "voice_set": None,
         }
     ]
 
@@ -530,6 +535,7 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
             "chapter_id": "FIRST_DATE_MUSICAL",
             "meeting_context": None,
             "carryover_from_run_id": "run_ch1_pass",
+            "voice_set": None,
         }
     ]
 

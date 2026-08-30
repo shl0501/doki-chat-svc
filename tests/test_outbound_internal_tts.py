@@ -34,7 +34,12 @@ class _Response:
 
 
 def _channel(**overrides) -> VoiceChannel:
-    fields = dict(client_id="cl_ab12cd", character_id="han-seoyun", user_id="user_alice")
+    fields = dict(
+        client_id="cl_ab12cd",
+        character_id="han-seoyun",
+        user_id="user_alice",
+        voice_set="1-ai",
+    )
     fields.update(overrides)
     return VoiceChannel(**fields)
 
@@ -55,20 +60,23 @@ def _utterance(channel: VoiceChannel | None = None, **overrides) -> TtsUtterance
 def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> None:
     """The wire is voice-service's `POST /tts/delivery/clients/:client_id/utterances`
     (server/docs/contract/v1.md): client id in the path, snake_case body, voice chosen
-    by character_id (+ user_id override). No emotion, no set/profile."""
+    by the run's pinned `set` (voice-service accepts direct set only; the platform api
+    resolved the character→actor mapping before the run existed). No emotion/profile —
+    tts-svc classifies those itself. character_id/user_id ride along for tracing."""
     assert TTS_DELIVER_UTTERANCE.service == "tts-svc"
     assert TTS_DELIVER_UTTERANCE.operation == "deliver_utterance"
     assert TTS_DELIVER_UTTERANCE.method == "POST"
     assert TTS_DELIVER_UTTERANCE.path == "/api/v1/tts/delivery/clients/{client_id}/utterances"
     assert TTS_DELIVER_UTTERANCE.request_fields == (
         "text",
+        "set",
         "character_id",
         "user_id",
         "idempotency_key",
     )
     assert TTS_DELIVER_UTTERANCE.response_fields == ()
     assert TTS_DELIVER_UTTERANCE in OUTBOUND_INTERNAL_APIS
-    for absent in ("emotion", "set", "profile_id", "clientId", "runId", "turnNo", "seq"):
+    for absent in ("emotion", "profile_id", "clientId", "runId", "turnNo", "seq"):
         assert absent not in TTS_DELIVER_UTTERANCE.request_fields
 
 
@@ -111,6 +119,7 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
         "method": "POST",
         "body": {
             "text": "반가워요.",
+            "set": "1-ai",
             "character_id": "han-seoyun",
             "user_id": "user_alice",
             "idempotency_key": utterance.idempotency_key,
@@ -176,7 +185,7 @@ def test_http_tts_keeps_run_turn_and_seq_only_inside_the_idempotency_key() -> No
     )
 
     body = seen["body"]
-    assert set(body) == {"text", "character_id", "user_id", "idempotency_key"}
+    assert set(body) == {"text", "set", "character_id", "user_id", "idempotency_key"}
     assert body["idempotency_key"].startswith("rqc:run_01:final:1:")
 
 
@@ -209,6 +218,23 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
         HttpTtsClient(base_url="http://tts-svc:8787", opener=unreachable).speak(_utterance())
     assert caught.value.status_code is None
     assert caught.value.retryable is True
+
+
+def test_http_tts_refuses_a_channel_without_a_voice_set_without_calling_out() -> None:
+    """tts-svc는 `set` 직접 지정만 받는다 — pin이 없으면 400이 확정이므로 요청을
+    보내지 않고 같은 실패 계약(자막 폴백)으로 떨어진다."""
+    calls = 0
+
+    def opener(request, timeout):
+        nonlocal calls
+        calls += 1
+        return _Response({})
+
+    with pytest.raises(TtsHttpError, match="voice_set"):
+        HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
+            _utterance(_channel(voice_set=None))
+        )
+    assert calls == 0
 
 
 def test_http_tts_refuses_an_empty_sentence_without_calling_out() -> None:

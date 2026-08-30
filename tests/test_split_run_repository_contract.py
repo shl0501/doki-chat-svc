@@ -201,6 +201,7 @@ def _new_run(
     carryover_from_run_id: str | None = None,
     content_revisions: dict[str, str] | None = None,
     legacy: bool = False,
+    voice_set: str | None = "1-ai",
 ) -> NewRun:
     normalized = not legacy and content_revisions is None
     return NewRun(
@@ -212,6 +213,7 @@ def _new_run(
         chapter_id=chapter_id,
         meeting_context=meeting_context,
         carryover_from_run_id=carryover_from_run_id,
+        voice_set=voice_set,
         persona_revision="han-seoyun-musical-r4",
         prompt_versions={
             "dialogue": {"version": "first-meeting-dialogue-writer-v1", "hash": "d1"},
