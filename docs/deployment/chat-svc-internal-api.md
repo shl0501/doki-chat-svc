@@ -124,7 +124,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
     "summary": null
   },
   "settlement": null,
-  "unlockedChapterId": null
+  "unlockedChapterUid": null
 }
 ```
 
@@ -163,7 +163,7 @@ and on `GET /v1/runs/{runId}` `messages`.
   "messages": [],
   "evaluation": { "phase": "IN_PROGRESS", "outcome": null, "completionAction": null, "summary": null },
   "settlement": null,
-  "unlockedChapterId": null,
+  "unlockedChapterUid": null,
   "reaction": { "polarity": "POSITIVE", "label": "...", "reasonCodes": [] }
 }
 ```

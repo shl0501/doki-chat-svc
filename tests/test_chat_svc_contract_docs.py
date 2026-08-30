@@ -1119,6 +1119,15 @@ def test_internal_api_uid_name_examples_match_active_quest_metadata() -> None:
         assert name == active_quests[character_uid]["name"]
 
 
+def test_internal_api_run_examples_use_uid_successor_identity() -> None:
+    """Keep active run/finalize examples on the canonical chapter UID field."""
+
+    internal_api = _read("chat-svc-internal-api.md")
+
+    assert internal_api.count('"unlockedChapterUid": null') == 2
+    assert '"unlockedChapterId"' not in internal_api
+
+
 def test_readme_canary_uses_the_active_uid_quest_pack() -> None:
     """Catch rollout smoke instructions that route by a retired slug or stale pack label."""
 
