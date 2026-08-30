@@ -232,11 +232,13 @@ migrate + publish**가 같은 일을 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
    `ttsClientId`를 거절한다. TTS/media를 이 beta에서 시험하거나 완료로 판정하지 않으며,
    `audioRef`/`videoRef`를 playable production URL로 약속하지 않는다.
-4. **사람 리뷰·Golden** — 한서윤 구세대 Golden 이력은 있으나 2026-08-25 승격된
-   왕다경 r2(quest-v9)·한서윤 r6(quest-v8) 체인은 반복 라이브 게이트
-   (`outputs/bundle-live-cycle-20260825.md`)만 있고 Golden이 없다. 문해원도
-   friendly 3회 반복(2 PASS / 1 결정론 FAIL — 게이트 정상)만 있다. 세 캐릭터
-   현행 체인의 Golden 저작이 잔여 작업이다(왕다경 잔여 약점 2개는 설계 트랙).
+4. **사람 리뷰·Golden** — 한서윤 구세대 Golden 이력, 2026-08-25 승격된 왕다경
+   r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
+   (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
+   (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
+   이서연 `lee-seoyeon-quest-v5`, 이하은 `lee-haeun-quest-v5`,
+   한소민 `han-somin-quest-v5`, 박세라 `park-sera-quest-v6`,
+   서지안 `seo-jian-quest-v6` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사

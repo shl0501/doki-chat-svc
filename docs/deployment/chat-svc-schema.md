@@ -13,6 +13,15 @@ DDL이 이 문서와 어긋나면 **코드 테이블 정의와 마이그레이�
 정체성을 각각 non-null UUID `character_uid`와 `chapter_uid`로 전환한다. slug는 nullable 표시
 메타데이터일 뿐 runtime column, 조회 키 또는 index key가 아니다.
 
+현재 SQLAlchemy runtime metadata의 UID identity signature는 다음과 같다.
+
+```text
+quest_playthroughs.character_uid UUID NOT NULL
+chapter_runs.chapter_uid UUID NOT NULL
+idx_quest_playthroughs_user_character (user_id, character_uid, status) NON-UNIQUE
+uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACTIVE'
+```
+
 ## 1. 한 줄
 
 대화 상태와 저작 문서는 같은 Postgres 안에 살지만 **다른 스키마**다. runtime은 한 유저의

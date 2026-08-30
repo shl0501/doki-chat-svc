@@ -39,8 +39,9 @@
 운영 DB를 암묵적으로 읽지 않는다.
 
 ```bash
-export RQC_RELEASE_WORKTREE=/absolute/path/to/relationship-quest-chat
-export BACKEND_UID_WORKTREE=/absolute/path/to/backend-deprecated
+set -euo pipefail
+: "${RQC_RELEASE_WORKTREE:?set the reviewed chat-svc release worktree path}"
+: "${BACKEND_UID_WORKTREE:?set the reviewed api-svc UID worktree path}"
 
 test "$(git -C "$BACKEND_UID_WORKTREE" branch --show-current)" = "codex/uid-api-ledger"
 cd "$RQC_RELEASE_WORKTREE"
@@ -94,13 +95,16 @@ chat-svc는 승인된 `RQC_DATABASE_URL`을 사용한다. api-svc Alembic은 별
 backend settings의 `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`를 읽는다. 승인된 secret 주입이 끝난
 같은 shell에서 아래 preflight를 실행한다. xtrace를 끄고 password는 출력하지 않는다.
-api-svc Alembic과 libpq 도구는 이 다섯 값을 공유하며, `PG*` 값은 다른 연결 설정이 끼어들지
-않도록 그 다섯 값에서만 만든다.
+api-svc Alembic과 SQLAlchemy preflight는 backend `app.config.Settings().database_url_sync`를
+사용하고, libpq 도구의 `PG*` 값은 같은 다섯 값에서만 만든다. 두 경로가 실제 접속한
+database, role, server address, server port의 동일 tuple을 반환해야 한다. Unix socket 연결에서
+`inet_server_addr()`와 `inet_server_port()`가 NULL이면 두 경로 모두 `unix-socket`으로 정규화한다.
 
 ```bash
 set -euo pipefail
 set +x
 
+: "${BACKEND_UID_WORKTREE:?set the reviewed api-svc UID worktree path}"
 : "${APPROVED_BACKUP_DIR:?set an approved backup directory}"
 : "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
 for required in POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB; do
@@ -113,7 +117,7 @@ case "$POSTGRES_PORT" in
   *[!0-9]*|'') printf >&2 'POSTGRES_PORT must be numeric\n'; exit 1 ;;
 esac
 
-unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS PGLOADBALANCEHOSTS
 export PGHOST="$POSTGRES_HOST"
 export PGPORT="$POSTGRES_PORT"
 export PGUSER="$POSTGRES_USER"
@@ -122,24 +126,47 @@ export PGDATABASE="$POSTGRES_DB"
 export PGCONNECT_TIMEOUT=10
 trap 'unset PGPASSWORD' EXIT
 
-API_APPROVED_TARGET=$(printf '%s:%s/%s user=%s' \
-  "$POSTGRES_HOST" "$POSTGRES_PORT" "$POSTGRES_DB" "$POSTGRES_USER")
+export API_TARGET_SQL="SELECT current_database() || chr(9) || current_user || chr(9) ||
+  COALESCE(inet_server_addr()::text, 'unix-socket') || chr(9) ||
+  COALESCE(inet_server_port()::text, 'unix-socket')"
 API_PSQL_TARGET=$(
   psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
     --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
-    --tuples-only --no-align --set=ON_ERROR_STOP=1 \
-    --set=approved_host="$POSTGRES_HOST" --set=approved_port="$POSTGRES_PORT" \
-    --command "SELECT :'approved_host' || ':' || :'approved_port' || '/' ||
-                      current_database() || ' user=' || current_user"
+    --tuples-only --no-align --set=ON_ERROR_STOP=1 --command "$API_TARGET_SQL"
 )
-printf 'approved api-svc target: %s\n' "$API_APPROVED_TARGET"
-printf 'psql api-svc target:     %s\n' "$API_PSQL_TARGET"
-test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET" || {
-  printf >&2 'api-svc database target mismatch; refusing backup/migration\n'
-  exit 1
-}
 
 cd "$BACKEND_UID_WORKTREE"
+API_SQLALCHEMY_TARGET=$(
+  uv run python - <<'PY'
+import os
+
+from sqlalchemy import create_engine, text
+
+from app.config import Settings
+
+engine = create_engine(Settings().database_url_sync)
+try:
+    with engine.connect() as connection:
+        target = connection.execute(text(os.environ["API_TARGET_SQL"])).scalar_one()
+finally:
+    engine.dispose()
+print(target)
+PY
+)
+
+printf 'psql actual api-svc target:      %s\n' "$API_PSQL_TARGET"
+printf 'SQLAlchemy actual api-svc target: %s\n' "$API_SQLALCHEMY_TARGET"
+test "$API_SQLALCHEMY_TARGET" = "$API_PSQL_TARGET" || {
+  printf >&2 'api-svc SQLAlchemy/libpq target mismatch; refusing backup/migration\n'
+  exit 1
+}
+IFS=$'\t' read -r API_ACTUAL_DB API_ACTUAL_USER API_ACTUAL_ADDRESS API_ACTUAL_PORT \
+  <<< "$API_PSQL_TARGET"
+test "$API_ACTUAL_DB" = "$POSTGRES_DB"
+test "$API_ACTUAL_USER" = "$POSTGRES_USER"
+test -n "$API_ACTUAL_ADDRESS"
+test -n "$API_ACTUAL_PORT"
+
 test "$(uv run alembic current | awk '{print $1}')" = "039_voice_set"
 
 mkdir -p "$APPROVED_BACKUP_DIR"
@@ -154,10 +181,10 @@ sha256sum "$APPROVED_BACKUP_DIR/chat-before-uid-cutover.dump" \
   "$APPROVED_BACKUP_DIR/api-before-uid-cutover.dump"
 ```
 
-`uv run alembic current`가 실패하거나 psql이 승인 대상의 database/user를 돌려주지 않으면 dump도
-실행하지 않는다. 출력되는 target 두 줄에는 password가 없어야 한다. 두 dump의 저장소
-object/version, checksum, 생성 시각과 당시 Alembic revision을 기록한다. chat dump는 감사·사고
-분석용 백업 지점이며 UID 롤백 때 옛 runtime을 복원하는 용도가 아니다.
+`uv run alembic current`가 실패하거나 SQLAlchemy/libpq 실제 tuple이 다르거나 승인 대상의
+database/user가 아니면 dump도 실행하지 않는다. 출력되는 target 두 줄에는 password가 없어야
+한다. 두 dump의 저장소 object/version, checksum, 생성 시각과 당시 Alembic revision을 기록한다.
+chat dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 runtime을 복원하는 용도가 아니다.
 
 | 백업 | object/version | checksum | Alembic revision | restore 검증 |
 |---|---|---|---|---|
@@ -171,6 +198,9 @@ chat-svc 배포 artifact의 Alembic head가 `0019_uid_runtime_identity`인지 �
 비우고 `character_uid uuid`, `chapter_uid uuid` 저장 키를 만든다.
 
 ```bash
+set -euo pipefail
+: "${RQC_RELEASE_WORKTREE:?set the reviewed chat-svc release worktree path}"
+: "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
 cd "$RQC_RELEASE_WORKTREE"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade 0019_uid_runtime_identity
@@ -215,14 +245,16 @@ slug pointer가 이력으로 남는 것은 허용하지만 ACTIVE slug pointer�
 ## 5. api-svc 040 migration과 UID 코드 배포
 
 Step 2와 같은 승인 shell 또는 새로 secret을 주입한 shell에서 다섯 `POSTGRES_*` 필수값,
-`set -euo pipefail`, `set +x`, `PG*` mapping과 target 비교를 그대로 다시 실행한다. 아래 블록도
-독립 실행 시 fail-closed가 되도록 필수값과 비교를 반복한다. Alembic에는 별도 URL override를
-주지 않는다. backend `alembic/env.py`와 settings가 다섯 `POSTGRES_*`를 읽고, psql은 거기서
-복사한 `PG*` 및 명시 인자만 사용한다.
+`set -euo pipefail`, `set +x`, ambient libpq override 제거와 실제 연결 target 비교를 그대로
+다시 실행한다. 아래 블록도 독립 실행 시 fail-closed가 되도록 필수값과 비교를 반복한다.
+Alembic에는 별도 URL override를 주지 않는다. backend `alembic/env.py`는
+`app.config.Settings().database_url_sync`를 사용하고, psql은 같은 다섯 값의 명시 인자를
+사용한다. 두 경로 모두 DB가 반환한 database/user/server address/server port tuple을 비교한다.
 
 ```bash
 set -euo pipefail
 set +x
+: "${BACKEND_UID_WORKTREE:?set the reviewed api-svc UID worktree path}"
 for required in POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB; do
   test -n "${!required:-}" || {
     printf >&2 'required api-svc database setting is empty: %s\n' "$required"
@@ -232,7 +264,8 @@ done
 case "$POSTGRES_PORT" in
   *[!0-9]*|'') printf >&2 'POSTGRES_PORT must be numeric\n'; exit 1 ;;
 esac
-unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS \
+  PGLOADBALANCEHOSTS
 export PGHOST="$POSTGRES_HOST"
 export PGPORT="$POSTGRES_PORT"
 export PGUSER="$POSTGRES_USER"
@@ -241,45 +274,123 @@ export PGDATABASE="$POSTGRES_DB"
 export PGCONNECT_TIMEOUT=10
 trap 'unset PGPASSWORD' EXIT
 
-API_APPROVED_TARGET=$(printf '%s:%s/%s user=%s' \
-  "$POSTGRES_HOST" "$POSTGRES_PORT" "$POSTGRES_DB" "$POSTGRES_USER")
+export API_TARGET_SQL="SELECT current_database() || chr(9) || current_user || chr(9) ||
+  COALESCE(inet_server_addr()::text, 'unix-socket') || chr(9) ||
+  COALESCE(inet_server_port()::text, 'unix-socket')"
 API_PSQL_TARGET=$(
   psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
     --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
-    --tuples-only --no-align --set=ON_ERROR_STOP=1 \
-    --set=approved_host="$POSTGRES_HOST" --set=approved_port="$POSTGRES_PORT" \
-    --command "SELECT :'approved_host' || ':' || :'approved_port' || '/' ||
-                      current_database() || ' user=' || current_user"
+    --tuples-only --no-align --set=ON_ERROR_STOP=1 --command "$API_TARGET_SQL"
 )
-printf 'approved api-svc target: %s\n' "$API_APPROVED_TARGET"
-printf 'psql api-svc target:     %s\n' "$API_PSQL_TARGET"
-test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET" || {
-  printf >&2 'api-svc database target mismatch; refusing migration\n'
-  exit 1
-}
 
 cd "$BACKEND_UID_WORKTREE"
+API_SQLALCHEMY_TARGET=$(
+  uv run python - <<'PY'
+import os
+
+from sqlalchemy import create_engine, text
+
+from app.config import Settings
+
+engine = create_engine(Settings().database_url_sync)
+try:
+    with engine.connect() as connection:
+        target = connection.execute(text(os.environ["API_TARGET_SQL"])).scalar_one()
+finally:
+    engine.dispose()
+print(target)
+PY
+)
+
+printf 'psql actual api-svc target:      %s\n' "$API_PSQL_TARGET"
+printf 'SQLAlchemy actual api-svc target: %s\n' "$API_SQLALCHEMY_TARGET"
+test "$API_SQLALCHEMY_TARGET" = "$API_PSQL_TARGET" || {
+  printf >&2 'api-svc SQLAlchemy/libpq target mismatch; refusing migration\n'
+  exit 1
+}
+IFS=$'\t' read -r API_ACTUAL_DB API_ACTUAL_USER API_ACTUAL_ADDRESS API_ACTUAL_PORT \
+  <<< "$API_PSQL_TARGET"
+test "$API_ACTUAL_DB" = "$POSTGRES_DB"
+test "$API_ACTUAL_USER" = "$POSTGRES_USER"
+test -n "$API_ACTUAL_ADDRESS"
+test -n "$API_ACTUAL_PORT"
+
 test "$(uv run alembic heads | awk '{print $1}')" = "040_character_uid_runtime"
 test "$(uv run alembic current | awk '{print $1}')" = "039_voice_set"
 uv run alembic upgrade 040_character_uid_runtime
 test "$(uv run alembic current | awk '{print $1}')" = "040_character_uid_runtime"
 
-psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
-  --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --set=ON_ERROR_STOP=1 -c \
-  "SELECT column_name FROM information_schema.columns
-   WHERE table_name IN ('character', 'character_chapter')
-     AND column_name IN ('chat_character_id', 'chat_chapter_id');"
+API_SCHEMA_ACTUAL=$(
+  psql --no-psqlrc --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+    --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+    --tuples-only --no-align --set=ON_ERROR_STOP=1 --command \
+    "WITH legacy_columns AS (
+       SELECT count(*) AS count
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND ((table_name = 'character' AND column_name = 'chat_character_id')
+           OR (table_name = 'character_chapter' AND column_name = 'chat_chapter_id'))
+     ), uid_columns AS (
+       SELECT string_agg(
+         table_name || '.' || column_name || ':' || udt_name || ':' || is_nullable,
+         ',' ORDER BY table_name, column_name
+       ) AS signature
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND ((table_name = 'character' AND column_name = 'character_uid')
+           OR (table_name = 'character_chapter' AND column_name = 'chapter_uid'))
+     ), chapter_slug_indexes AS (
+       SELECT count(DISTINCT index_row.indexrelid) AS count
+       FROM pg_index AS index_row
+       JOIN pg_class AS table_row ON table_row.oid = index_row.indrelid
+       JOIN pg_namespace AS namespace_row ON namespace_row.oid = table_row.relnamespace
+       JOIN pg_attribute AS attribute_row
+         ON attribute_row.attrelid = table_row.oid
+        AND attribute_row.attnum = ANY(index_row.indkey)
+       WHERE namespace_row.nspname = 'public'
+         AND table_row.relname = 'character_chapter'
+         AND attribute_row.attname = 'chapter_slug'
+     ), chapter_slug_unique_constraints AS (
+       SELECT count(DISTINCT constraint_row.oid) AS count
+       FROM pg_constraint AS constraint_row
+       JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
+       JOIN pg_namespace AS namespace_row ON namespace_row.oid = table_row.relnamespace
+       JOIN pg_attribute AS attribute_row
+         ON attribute_row.attrelid = table_row.oid
+        AND attribute_row.attnum = ANY(constraint_row.conkey)
+       WHERE namespace_row.nspname = 'public'
+         AND table_row.relname = 'character_chapter'
+         AND attribute_row.attname = 'chapter_slug'
+         AND constraint_row.contype = 'u'
+     )
+     SELECT legacy_columns.count::text || chr(9) ||
+            COALESCE(uid_columns.signature, '') || chr(9) ||
+            chapter_slug_indexes.count::text || chr(9) ||
+            chapter_slug_unique_constraints.count::text
+     FROM legacy_columns, uid_columns, chapter_slug_indexes,
+          chapter_slug_unique_constraints"
+)
+API_SCHEMA_EXPECTED=$'0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0'
+printf 'actual api-svc UID schema:   %s\n' "$API_SCHEMA_ACTUAL"
+printf 'expected api-svc UID schema: %s\n' "$API_SCHEMA_EXPECTED"
+test "$API_SCHEMA_ACTUAL" = "$API_SCHEMA_EXPECTED" || {
+  printf >&2 'api-svc UID schema mismatch; refusing image deploy and traffic\n'
+  exit 1
+}
 ```
 
-마지막 조회는 0 rows여야 한다. `character.character_uid`와
-`character_chapter.chapter_uid`는 non-null UUID로 유지되고, nullable `chapter_slug text`에는
-unique constraint/index가 없어야 한다. 회원·미디어 등 비대상 데이터 row count가 백업 전
-기록과 같은지도 확인한 뒤 승인된 api-svc UID image를 배포한다.
+마지막 비교는 구 identity column 수 `0`, 정확한 UID column/type/nullability signature,
+`chapter_slug`를 포함하는 index 수 `0`, unique constraint 수 `0`인 네 필드를 한 번에
+검사한다. 어느 필드든 다르면 블록이 nonzero로 종료되므로 api-svc UID image 배포와 traffic
+재개로 진행하지 않는다. 회원·미디어 등 비대상 데이터 row count가 백업 전 기록과 같은지도
+확인한다.
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
 | Alembic head/current | `040_character_uid_runtime` | | |
-| 구 slug identity columns | 0 rows | | |
+| 구 slug identity columns | 0 columns | | |
+| UID columns | `character_uid uuid NOT NULL`, `chapter_uid uuid NOT NULL` 정확히 일치 | | |
+| `chapter_slug` index / unique | `0` / `0` | | |
 | UID ledger / 비대상 데이터 | 보존 | | |
 | api-svc image | 승인된 UID SHA | | |
 
@@ -289,6 +400,12 @@ Admin 목록에서 실제 숫자 `character.id`와 `characterUid`를 대조한�
 사용해 sync를 실행한 뒤 목록을 다시 읽는다. 토큰은 출력·증거에 남기지 않는다.
 
 ```bash
+set -euo pipefail
+set +x
+: "${ADMIN_TOKEN:?inject the admin bearer token}"
+: "${API_BASE_URL:?set the approved api-svc base URL}"
+: "${ACTIVE_CHARACTER_NUMERIC_IDS:?set the five active numeric character IDs}"
+
 curl --fail-with-body -sS \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   "$API_BASE_URL/api/v1/admin/characters" > /tmp/uid-admin-characters.json
@@ -324,9 +441,15 @@ synthetic 문자열 대신 앱 JWT에서 api-svc가 실제로 검증한 maintena
 `X-User-Id` 헤더로 보낸다. `X-User-Id`는 token이 아니므로 bearer token 자리에 넣지 않는다.
 
 ```bash
-export CHARACTER_UID=<synced-character-uid>
-export CHAPTER_UID_1=<first-chapter-uid>
-export SMOKE_USER_ID=<verified-real-member-id>
+set -euo pipefail
+set +x
+for required in CHARACTER_UID CHAPTER_UID_1 SMOKE_USER_ID CHANGE_ID CHAT_BASE_URL \
+  RQC_INTERNAL_TOKEN; do
+  test -n "${!required:-}" || {
+    printf >&2 'required smoke setting is empty: %s\n' "$required"
+    exit 1
+  }
+done
 
 curl --fail-with-body -sS \
   -H "X-User-Id: $SMOKE_USER_ID" \
@@ -342,10 +465,12 @@ curl --fail-with-body -sS -X POST \
   -H "Idempotency-Key: uid-cutover-$CHANGE_ID-ch1" \
   -H "X-User-Id: $SMOKE_USER_ID" \
   -H "X-RQC-Internal-Token: $RQC_INTERNAL_TOKEN" \
-  -d '{"meetingContext":"INTRODUCED","carryoverFromRunId":null,"voiceSet":"default"}' \
+  -d '{"meetingContext":"ARRANGED_INTRODUCTION","carryoverFromRunId":null,"voiceSet":"default"}' \
   "$CHAT_BASE_URL/v1/me/characters/$CHARACTER_UID/chapters/$CHAPTER_UID_1/session" \
   > /tmp/session-ch1.json
-export RUN_ID=$(jq -r .runId /tmp/session-ch1.json)
+RUN_ID=$(jq -er .runId /tmp/session-ch1.json)
+: "${RUN_ID:?session response did not contain runId}"
+export RUN_ID
 
 curl --fail-with-body -sS -N -X POST \
   -H 'Content-Type: application/json' \

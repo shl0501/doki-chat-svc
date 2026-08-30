@@ -2,7 +2,10 @@
 
 import ast
 import json
+import os
 import re
+import subprocess
+import sys
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -38,6 +41,110 @@ def test_current_contracts_do_not_describe_hold_outcomes() -> None:
 
 def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
+
+
+def _fenced_blocks(text: str, language: str) -> list[str]:
+    return re.findall(
+        rf"^```{re.escape(language)}\n(.*?)^```$",
+        text,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+
+
+def _runbook_bash_block(heading: str) -> str:
+    runbook = (REPO / "docs/runbooks/character-chapter-uid-cutover.md").read_text(
+        encoding="utf-8"
+    )
+    section = _heading_section(runbook, heading, 2)
+    blocks = _fenced_blocks(section, "bash")
+    assert len(blocks) == 1
+    return blocks[0]
+
+
+_FAKE_RUNBOOK_COMMANDS = r"""
+psql() {
+  printf 'psql %s\n' "$*" >> "$FAKE_RUNBOOK_LOG"
+  case "$*" in
+    *information_schema.columns*) printf '%s\n' "$FAKE_SCHEMA_RESULT" ;;
+    *) printf '%s\n' "$FAKE_PSQL_TARGET" ;;
+  esac
+}
+uv() {
+  printf 'uv %s\n' "$*" >> "$FAKE_RUNBOOK_LOG"
+  case "$*" in
+    "run python -") printf '%s\n' "$FAKE_SQLALCHEMY_TARGET" ;;
+    "run alembic heads") printf '%s\n' '040_character_uid_runtime (head)' ;;
+    "run alembic current")
+      if test "${FAKE_UPGRADED:-false}" = "true"; then
+        printf '%s\n' '040_character_uid_runtime (head)'
+      else
+        printf '%s\n' '039_voice_set'
+      fi
+      ;;
+    "run alembic upgrade 040_character_uid_runtime")
+      export FAKE_UPGRADED=true
+      ;;
+    *) printf >&2 'unexpected fake uv call: %s\n' "$*"; return 90 ;;
+  esac
+}
+pg_dump() { :; }
+sha256sum() { printf 'fake-checksum  %s\n' "$@"; }
+"""
+
+_MATCHING_API_TARGET = "dokilabs\tpostgres\t127.0.0.1\t5432"
+_EXPECTED_API_SCHEMA = (
+    "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0"
+)
+
+
+def _execute_runbook_bash(
+    tmp_path: Path,
+    heading: str,
+    *,
+    psql_target: str = _MATCHING_API_TARGET,
+    sqlalchemy_target: str = _MATCHING_API_TARGET,
+    schema_result: str = _EXPECTED_API_SCHEMA,
+) -> tuple[subprocess.CompletedProcess[str], Path, str]:
+    backend = tmp_path / "backend"
+    backup = tmp_path / "backup"
+    backend.mkdir(exist_ok=True)
+    bash_env = tmp_path / "fake-runbook-commands.sh"
+    bash_env.write_text(_FAKE_RUNBOOK_COMMANDS, encoding="utf-8")
+    runbook_log = tmp_path / "fake-runbook.log"
+    runbook_log.unlink(missing_ok=True)
+    sentinel = tmp_path / "reached-end"
+    sentinel.unlink(missing_ok=True)
+    api_password = "api-secret-never-print"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "FAKE_RUNBOOK_LOG": str(runbook_log),
+            "RUNBOOK_SENTINEL": str(sentinel),
+            "BACKEND_UID_WORKTREE": str(backend),
+            "APPROVED_BACKUP_DIR": str(backup),
+            "RQC_DATABASE_URL": "postgresql://chat:chat-secret@chat-db/chat",
+            "POSTGRES_HOST": "api-db.internal",
+            "POSTGRES_PORT": "5432",
+            "POSTGRES_USER": "postgres",
+            "POSTGRES_PASSWORD": api_password,
+            "POSTGRES_DB": "dokilabs",
+            "FAKE_PSQL_TARGET": psql_target,
+            "FAKE_SQLALCHEMY_TARGET": sqlalchemy_target,
+            "FAKE_SCHEMA_RESULT": schema_result,
+        }
+    )
+    block = _runbook_bash_block(heading)
+    script = f'{block}\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, api_password
 
 
 def _active_quest_metadata() -> dict[str, dict[str, str]]:
@@ -900,70 +1007,246 @@ def test_readme_current_rollout_lists_active_uid_quest_packs() -> None:
     assert "왕다경 `WANG_*`" not in current_rollout
 
 
-def test_uid_cutover_api_database_commands_share_one_fail_closed_target() -> None:
-    """Catch Alembic and psql drifting onto different api-svc database settings."""
+def test_readme_release_blockers_distinguish_archived_evidence_from_active_packs() -> None:
+    """Catch archived three-pack evidence being described as the current chain."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    blockers = readme.split("### 운영 오픈을 막는 것", maxsplit=1)[1].split(
+        "### 판정", maxsplit=1
+    )[0]
+    for metadata in _active_quest_metadata().values():
+        assert metadata["name"] in blockers
+        assert metadata["revision"] in blockers
+    assert "2026-08-25" in blockers
+    assert "과거 증거" in blockers
+    assert "현행 체인" not in blockers
+
+
+def test_uid_cutover_mandatory_bash_blocks_are_syntactically_valid() -> None:
+    """Catch executable runbook blocks containing shell-invalid placeholders."""
 
     runbook = (REPO / "docs/runbooks/character-chapter-uid-cutover.md").read_text(
         encoding="utf-8"
     )
-    assert "API_DATABASE_URL" not in runbook
-    for variable in (
-        "POSTGRES_HOST",
-        "POSTGRES_PORT",
-        "POSTGRES_USER",
-        "POSTGRES_PASSWORD",
-        "POSTGRES_DB",
+    blocks = _fenced_blocks(runbook, "bash")
+    assert blocks
+    failures = []
+    for index, block in enumerate(blocks, start=1):
+        result = subprocess.run(
+            ["bash", "-n"],
+            input=block,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            failures.append((index, result.stderr))
+    assert failures == []
+
+
+def test_uid_cutover_smoke_uses_a_supported_meeting_context() -> None:
+    """Catch a syntactically valid but unsupported session enum in the operator smoke."""
+
+    from relationship_quest_chat.domain.chapter.models import MeetingContext
+
+    smoke = _runbook_bash_block("## 7. 실제 X-User-Id 종단 smoke")
+    match = re.search(r"-d '(\{\"meetingContext\".*?\})'", smoke)
+    assert match is not None
+    payload = json.loads(match.group(1))
+    assert payload["meetingContext"] in {context.value for context in MeetingContext}
+
+
+def test_api_database_preflight_compares_two_actual_connections_and_approved_identity(
+    tmp_path: Path,
+) -> None:
+    """Catch either connection path reaching a different server, database, or role."""
+
+    heading = "## 2. 두 데이터베이스 백업 지점 기록"
+    matching, sentinel, password = _execute_runbook_bash(tmp_path, heading)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+    assert password not in matching.stdout + matching.stderr
+    command_log = (tmp_path / "fake-runbook.log").read_text(encoding="utf-8")
+    assert "uv run python -" in command_log
+    assert "psql " in command_log
+    for database_expression in (
+        "current_database()",
+        "current_user",
+        "inet_server_addr()",
+        "inet_server_port()",
     ):
-        assert variable in runbook
-    for contract in (
-        "set -euo pipefail",
-        "set +x",
-        'PGHOST="$POSTGRES_HOST"',
-        'PGPORT="$POSTGRES_PORT"',
-        'PGUSER="$POSTGRES_USER"',
-        'PGPASSWORD="$POSTGRES_PASSWORD"',
-        'PGDATABASE="$POSTGRES_DB"',
-        "API_APPROVED_TARGET",
-        "API_PSQL_TARGET",
-        'test "$API_PSQL_TARGET" = "$API_APPROVED_TARGET"',
-        'test "$(uv run alembic current | awk \'{print $1}\')" = "039_voice_set"',
-        "--no-psqlrc",
-        "ON_ERROR_STOP=1",
-    ):
-        assert contract in runbook
+        assert database_expression in command_log
+
+    sqlalchemy_mismatch, sentinel, _ = _execute_runbook_bash(
+        tmp_path,
+        heading,
+        sqlalchemy_target="dokilabs\tpostgres\t127.0.0.2\t5432",
+    )
+    assert sqlalchemy_mismatch.returncode != 0
+    assert not sentinel.exists()
+
+    unapproved_identity, sentinel, _ = _execute_runbook_bash(
+        tmp_path,
+        heading,
+        psql_target="other_db\tother_user\t127.0.0.1\t5432",
+        sqlalchemy_target="other_db\tother_user\t127.0.0.1\t5432",
+    )
+    assert unapproved_identity.returncode != 0
+    assert not sentinel.exists()
+
+
+def test_api_database_preflight_python_uses_settings_url_and_executes_target(
+    tmp_path: Path,
+) -> None:
+    """Exercise the documented SQLAlchemy probe from a backend-worktree-shaped cwd."""
+
+    block = _runbook_bash_block("## 2. 두 데이터베이스 백업 지점 기록")
+    matches = re.findall(r"<<'PY'\n(.*?)\nPY", block, flags=re.DOTALL)
+    assert len(matches) == 1
+    probe = matches[0]
+
+    backend = tmp_path / "backend"
+    app = backend / "app"
+    app.mkdir(parents=True)
+    (app / "__init__.py").write_text("", encoding="utf-8")
+    (app / "config.py").write_text(
+        "class Settings:\n"
+        "    database_url_sync = 'postgresql+fake://from-settings'\n",
+        encoding="utf-8",
+    )
+    (backend / "sqlalchemy.py").write_text(
+        """import os
+
+
+class Result:
+    def scalar_one(self):
+        return os.environ["FAKE_SQLALCHEMY_TARGET"]
+
+
+class Connection:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+    def execute(self, statement):
+        assert statement == os.environ["API_TARGET_SQL"]
+        return Result()
+
+
+class Engine:
+    def connect(self):
+        return Connection()
+
+    def dispose(self):
+        return None
+
+
+def create_engine(url):
+    assert url == "postgresql+fake://from-settings"
+    return Engine()
+
+
+def text(value):
+    return value
+""",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env.update(
+        {
+            "API_TARGET_SQL": "SELECT stable-target-tuple",
+            "FAKE_SQLALCHEMY_TARGET": _MATCHING_API_TARGET,
+            "PYTHONPATH": str(backend),
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-"],
+        input=probe,
+        cwd=backend,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == _MATCHING_API_TARGET
+
+
+def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Catch post-upgrade inspection that prints a mismatch but still reaches deploy."""
+
+    heading = "## 5. api-svc 040 migration과 UID 코드 배포"
+    matching, sentinel, _ = _execute_runbook_bash(tmp_path, heading)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+
+    mismatches = (
+        "1\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t0",
+        "0\tcharacter.character_uid:text:NO,character_chapter.chapter_uid:uuid:NO\t0\t0",
+        "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t1\t0",
+        "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_uid:uuid:NO\t0\t1",
+    )
+    for schema_result in mismatches:
+        result, sentinel, _ = _execute_runbook_bash(
+            tmp_path,
+            heading,
+            schema_result=schema_result,
+        )
+        assert result.returncode != 0, schema_result
+        assert not sentinel.exists(), schema_result
 
 
 def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
-    """Catch the schema explanation lagging behind the canonical UID migration."""
+    """Catch schema docs disagreeing with executable SQLAlchemy runtime metadata."""
 
     from alembic.config import Config
     from alembic.script import ScriptDirectory
+    from sqlalchemy.dialects import postgresql
+
+    from relationship_quest_chat.adapters.storage.postgres.schema import (
+        chapter_runs,
+        quest_playthroughs,
+    )
 
     head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
     assert head == "0019_uid_runtime_identity"
 
     markdown = _read("chat-svc-schema.md")
-    markdown_runtime = markdown.split("## 7. runtime", maxsplit=1)[1].split(
-        "## 8.", maxsplit=1
-    )[0]
     html = _read("chat-svc-schema.html")
-    html_runtime = html.split('<h2 id="runtime">', maxsplit=1)[1].split(
-        '<h2 id="deviations">', maxsplit=1
-    )[0]
-
     for text in (markdown, html):
         assert head in text
-        assert "0015_admin_control_plane" not in text
-    for text in (markdown_runtime, html_runtime):
-        for identity in ("character_uid", "chapter_uid"):
-            assert identity in text
-        for index in (
-            "idx_quest_playthroughs_user_character",
-            "uq_quest_playthroughs_active",
-        ):
-            assert index in text
-        assert "character_id" not in text
-        assert "chapter_id" not in text
+
+    identity_columns = (
+        quest_playthroughs.c.character_uid,
+        chapter_runs.c.chapter_uid,
+    )
+    column_signatures = []
+    for column in identity_columns:
+        sql_type = column.type.compile(dialect=postgresql.dialect()).upper()
+        nullability = "NULL" if column.nullable else "NOT NULL"
+        column_signatures.append(f"{column.table.name}.{column.name} {sql_type} {nullability}")
+
+    index_signatures = []
+    for index in sorted(quest_playthroughs.indexes, key=lambda item: item.name or ""):
+        if "character_uid" not in index.columns:
+            continue
+        columns = ", ".join(column.name for column in index.columns)
+        kind = "UNIQUE" if index.unique else "NON-UNIQUE"
+        signature = f"{index.name} ({columns}) {kind}"
+        where = index.dialect_options["postgresql"].get("where")
+        if where is not None:
+            signature += f" WHERE {where}"
+        index_signatures.append(signature)
+
+    assert len(column_signatures) == 2
+    assert len(index_signatures) == 2
+    for text in (markdown, html):
+        for signature in (*column_signatures, *index_signatures):
+            assert signature in text
 
 
 def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> None:

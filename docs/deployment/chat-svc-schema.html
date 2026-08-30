@@ -503,6 +503,11 @@
         <code>character_uid uuid NOT NULL</code> / <code>chapter_uid uuid NOT NULL</code>로 저장해요.
         slug는 nullable 표시 메타데이터일 뿐 runtime column, 조회 키, index key가 아닙니다.
       </div>
+      <p>현재 SQLAlchemy runtime metadata의 UID identity signature는 다음과 같습니다.</p>
+      <pre>quest_playthroughs.character_uid UUID NOT NULL
+chapter_runs.chapter_uid UUID NOT NULL
+idx_quest_playthroughs_user_character (user_id, character_uid, status) NON-UNIQUE
+uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACTIVE'</pre>
 
       <h2 id="json">왜 JSON이에요?</h2>
       <p>
