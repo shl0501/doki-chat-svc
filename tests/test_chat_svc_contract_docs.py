@@ -1123,9 +1123,22 @@ def test_internal_api_run_examples_use_uid_successor_identity() -> None:
     """Keep active run/finalize examples on the canonical chapter UID field."""
 
     internal_api = _read("chat-svc-internal-api.md")
+    for heading in ("### Run DTO", "### Turn result DTO"):
+        section = _heading_section(internal_api, heading, 3)
+        examples: list[dict[str, object]] = []
+        for raw_block in _fenced_blocks(section, "json"):
+            payload = json.loads(raw_block)
+            if isinstance(payload, dict) and {
+                "runId",
+                "chapter",
+                "settlement",
+            } <= payload.keys():
+                examples.append(payload)
 
-    assert internal_api.count('"unlockedChapterUid": null') == 2
-    assert '"unlockedChapterId"' not in internal_api
+        assert examples, heading
+        for payload in examples:
+            assert "unlockedChapterUid" in payload
+            assert "unlockedChapterId" not in payload
 
 
 def test_readme_canary_uses_the_active_uid_quest_pack() -> None:
