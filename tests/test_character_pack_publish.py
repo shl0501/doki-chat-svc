@@ -8,11 +8,19 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
-import relationship_quest_chat.content_cli.publish as publish_module
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    content_definitions,
+    content_pointers,
+    content_release_definitions,
+    content_release_head,
+    content_release_pointers,
+    content_releases,
+)
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.bump import apply_bump, plan_bump
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import (
     ImmutableContentChanged,
     publish,
@@ -97,6 +105,67 @@ def _write_json(path: Path, payload: dict) -> None:
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def _seed_historical_slug_release(engine, data_dir: Path) -> str:
+    """Insert the one pre-UID release into an empty disposable test database."""
+
+    tree = load_data_tree(data_dir)
+    release_id = "release-historical-slug-fixture"
+    pointer_rows = [
+        {"kind": kind, "key": key, "state": "ACTIVE", "revision": revision}
+        for kind, key, revision in tree.pointers
+    ] + [
+        {"kind": kind, "key": key, "state": "RETIRED", "revision": None}
+        for kind, key in tree.retired_pointers
+    ]
+    with engine.begin() as connection:
+        connection.execute(
+            sa.insert(content_definitions),
+            [
+                {
+                    "kind": item.kind,
+                    "revision": item.revision,
+                    "content": item.content_text,
+                    "content_hash": item.content_hash,
+                }
+                for item in tree.definitions
+            ],
+        )
+        connection.execute(
+            sa.insert(content_releases).values(
+                id=release_id,
+                previous_release_id=None,
+                manifest_hash="0" * 64,
+                published_by="historical-test-fixture",
+            )
+        )
+        connection.execute(
+            sa.insert(content_release_definitions),
+            [
+                {
+                    "release_id": release_id,
+                    "kind": item.kind,
+                    "revision": item.revision,
+                }
+                for item in tree.definitions
+            ],
+        )
+        connection.execute(
+            sa.insert(content_release_pointers),
+            [{"release_id": release_id, **row} for row in pointer_rows],
+        )
+        connection.execute(
+            sa.insert(content_pointers),
+            [
+                {**row, "updated_by_release_id": release_id}
+                for row in pointer_rows
+            ],
+        )
+        connection.execute(
+            sa.insert(content_release_head).values(singleton=1, release_id=release_id)
+        )
+    return release_id
 
 
 def _materialize_v3_pack(tmp_path: Path) -> tuple[FileContentSource, Path]:
@@ -242,21 +311,14 @@ def test_post_deployment_publish_uses_uid_pointers_and_is_atomic(
 
 
 def test_slug_key_release_transitions_to_retired_history_and_active_uid_pointers(
-    pg_content_clean, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    pg_content_clean, tmp_path: Path
 ) -> None:
     legacy = materialize_legacy_slug_release(tmp_path)
-    strict_validate_tree = publish_module.validate_tree
-    monkeypatch.setattr(
-        publish_module,
-        "validate_tree",
-        lambda tree: strict_validate_tree(tree, allow_legacy_active_quests=True),
-    )
-    first = publish(data_dir=legacy, engine=pg_content_clean)
-    monkeypatch.setattr(publish_module, "validate_tree", strict_validate_tree)
+    first_release_id = _seed_historical_slug_release(pg_content_clean, legacy)
     apply_bump(plan_bump(legacy, uid_canonical=True), legacy)
     second = publish(data_dir=legacy, engine=pg_content_clean)
 
-    assert first.release_id != second.release_id
+    assert first_release_id != second.release_id
     with pg_content_clean.connect() as connection:
         current = {
             (row.key, row.state, row.revision)
@@ -274,7 +336,7 @@ def test_slug_key_release_transitions_to_retired_history_and_active_uid_pointers
                     "SELECT key, state, revision FROM content.content_release_pointers "
                     "WHERE release_id = :release_id AND kind = 'quest'"
                 ),
-                {"release_id": first.release_id},
+                {"release_id": first_release_id},
             )
         }
     for slug, (revision, _generated) in LEGACY_ACTIVE_QUESTS.items():

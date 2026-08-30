@@ -66,18 +66,21 @@ TARGET_STAGES = (Stage.ACQUAINTANCE, Stage.FLIRTING, Stage.DATING)
 
 @dataclass(frozen=True, slots=True)
 class PdfCharacter:
+    character_uid: UUID
     character_id: str
     display_name: str
     persona_revision: str
     age: int
     occupation: str
     chapter_ids: tuple[str, str, str]
+    chapter_uids: tuple[UUID, UUID, UUID]
     entry_stages: tuple[Stage, Stage, Stage] = ENTRY_STAGES
     target_stages: tuple[Stage, Stage, Stage] = TARGET_STAGES
 
 
 PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
     PdfCharacter(
+        character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
         character_id="lee-seoyeon",
         display_name="이서연",
         persona_revision="lee-seoyeon-r6",
@@ -88,8 +91,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
             "LEE_SEOYEON_SOME_DATE_YAJANG",
         ),
+        chapter_uids=(
+            UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
+            UUID("4b0be885-922a-406c-9f66-31a048155c93"),
+            UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
+        ),
     ),
     PdfCharacter(
+        character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
         character_id="lee-haeun",
         display_name="이하은",
         persona_revision="lee-haeun-r2",
@@ -100,8 +109,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "LEE_HAEUN_DATE_BOOKSTORE",
             "LEE_HAEUN_DATE_HOME",
         ),
+        chapter_uids=(
+            UUID("4a0d2292-c644-42ad-852f-97a892854fdd"),
+            UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
+            UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
+        ),
     ),
     PdfCharacter(
+        character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         character_id="han-somin",
         display_name="한소민",
         persona_revision="han-somin-r2",
@@ -112,8 +127,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "HAN_SOMIN_DATE_PARK",
             "HAN_SOMIN_DATE_REHEARSAL_ROOM",
         ),
+        chapter_uids=(
+            UUID("495aea8d-fd46-474b-a1b3-62d718020e03"),
+            UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
+            UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
+        ),
     ),
     PdfCharacter(
+        character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
         character_id="park-sera",
         display_name="박세라",
         persona_revision="park-sera-r3",
@@ -124,8 +145,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "PARK_SERA_DATE_HOTEL_CAFE",
             "PARK_SERA_DATE_HOTEL_LOUNGE",
         ),
+        chapter_uids=(
+            UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9"),
+            UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
+            UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
+        ),
     ),
     PdfCharacter(
+        character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
         character_id="seo-jian",
         display_name="서지안",
         persona_revision="seo-jian-r3",
@@ -135,6 +162,11 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "SEO_JIAN_STUDY_LIBRARY",
             "SEO_JIAN_WALK_CAMPUS_STREET",
             "SEO_JIAN_DATE_WALK_HOME",
+        ),
+        chapter_uids=(
+            UUID("d999f04d-58ec-47d5-863f-551d92f977b2"),
+            UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
+            UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
         ),
     ),
 )
@@ -150,41 +182,14 @@ FORBIDDEN_DONOR_COPY = {
 }
 
 CHARACTER_IDS = tuple(character.character_id for character in PDF_CHARACTERS)
-CHARACTER_UIDS = {
-    "lee-seoyeon": UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-    "lee-haeun": UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-    "han-somin": UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-    "park-sera": UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-    "seo-jian": UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
-}
-CHAPTER_UIDS = dict(
-    zip(
-        (chapter_id for character in PDF_CHARACTERS for chapter_id in character.chapter_ids),
-        (
-            UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
-            UUID("4b0be885-922a-406c-9f66-31a048155c93"),
-            UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
-            UUID("4a0d2292-c644-42ad-852f-97a892854fdd"),
-            UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
-            UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
-            UUID("495aea8d-fd46-474b-a1b3-62d718020e03"),
-            UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
-            UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
-            UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9"),
-            UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
-            UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
-            UUID("d999f04d-58ec-47d5-863f-551d92f977b2"),
-            UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
-            UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
-        ),
-        strict=True,
-    )
-)
-
 # 15개 챕터를 (캐릭터, 챕터) 쌍으로 펼친다. 정산 회귀는 다섯 팩 중 하나만 통과해도
 # 의미가 없다 — "증거 전용"은 활성 챕터 전부에서 성립해야 하는 불변식이다(§7).
-ALL_CHAPTERS: tuple[tuple[PdfCharacter, str], ...] = tuple(
-    (character, chapter_id) for character in PDF_CHARACTERS for chapter_id in character.chapter_ids
+ALL_CHAPTERS: tuple[tuple[PdfCharacter, str, UUID], ...] = tuple(
+    (character, chapter_id, chapter_uid)
+    for character in PDF_CHARACTERS
+    for chapter_id, chapter_uid in zip(
+        character.chapter_ids, character.chapter_uids, strict=True
+    )
 )
 
 
@@ -192,7 +197,7 @@ def _ids(character: PdfCharacter) -> str:
     return character.character_id
 
 
-def _chapter_ids(case: tuple[PdfCharacter, str]) -> str:
+def _chapter_ids(case: tuple[PdfCharacter, str, UUID]) -> str:
     return case[1]
 
 
@@ -202,7 +207,7 @@ def _raw_text(kind: str, revision: str) -> str:
 
 
 def _quest(character: PdfCharacter):
-    return quest_for_character_uid(SOURCE, CHARACTER_UIDS[character.character_id])
+    return quest_for_character_uid(SOURCE, character.character_uid)
 
 
 @pytest.mark.parametrize("character", PDF_CHARACTERS, ids=_ids)
@@ -215,12 +220,13 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
 
     quest = _quest(character)
     assert quest.persona_revision == character.persona_revision
-    assert tuple(binding.chapter_uid for binding in quest.chapters) == tuple(
-        CHAPTER_UIDS[chapter_id] for chapter_id in character.chapter_ids
-    )
+    assert tuple(binding.chapter_uid for binding in quest.chapters) == character.chapter_uids
 
-    for index, chapter_id in enumerate(character.chapter_ids):
-        content = resolve_quest_chapter(SOURCE, quest, CHAPTER_UIDS[chapter_id])
+    for index, (chapter_id, chapter_uid) in enumerate(
+        zip(character.chapter_ids, character.chapter_uids, strict=True)
+    ):
+        content = resolve_quest_chapter(SOURCE, quest, chapter_uid)
+        assert content.definition.chapter_key == chapter_id
         gate = content.contract.gate_table
         assert content.contract.entry_stage is character.entry_stages[index]
         assert content.contract.target_stage is character.target_stages[index]
@@ -291,7 +297,7 @@ def test_pdf_five_character_tree_passes_every_cross_reference_rule() -> None:
     seen_chapter_uids: set[UUID] = set()
     for character in PDF_CHARACTERS:
         quest = _quest(character)
-        assert quest.character_uid == CHARACTER_UIDS[character.character_id]
+        assert quest.character_uid == character.character_uid
         assert quest.display_name == character.display_name
         assert len(quest.chapters) == 3
         for binding in quest.chapters:
@@ -479,13 +485,16 @@ def _activity_topic_ledger(run_id: str, processed_turns: int) -> TopicEventLedge
 def _decide(
     character: PdfCharacter,
     chapter_id: str,
+    chapter_uid: UUID,
     *,
     run_id: str,
     evidence_ledger: EvidenceLedger,
     topic_ledger: TopicEventLedger,
     cutoff: int,
 ):
-    contract = resolve_quest_chapter(SOURCE, _quest(character), CHAPTER_UIDS[chapter_id]).contract
+    content = resolve_quest_chapter(SOURCE, _quest(character), chapter_uid)
+    assert content.definition.chapter_key == chapter_id
+    contract = content.contract
     return ChapterSettlementJudge().decide(
         contract=contract,
         state_before_proposal=RelationshipState(stage=contract.entry_stage, version=cutoff),
@@ -498,14 +507,16 @@ def _decide(
 
 
 @pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
-def test_every_chapter_passes_on_evidence_alone(case: tuple[PdfCharacter, str]) -> None:
+def test_every_chapter_passes_on_evidence_alone(
+    case: tuple[PdfCharacter, str, UUID],
+) -> None:
     """긍정 meaningful 4건과 reason 2종이면, topic 원장이 비어 있어도 PASS한다(§7).
 
     topic 원장이 비었는데도 prerequisite_disclosed가 True인 것은 선행조건이 None이라
     공허하게 충족되기 때문이다. 이 팩에는 충족시킬 topic event 자체가 없다.
     """
 
-    character, chapter_id = case
+    character, chapter_id, chapter_uid = case
     run_id = f"evidence-only-pass-{chapter_id}"
     # 5턴 중 1턴은 긍정이 아니다. 긍정으로 세어지는 것은 정확히 4건이어야 한다.
     evidence_ledger = _evidence_ledger(
@@ -523,6 +534,7 @@ def test_every_chapter_passes_on_evidence_alone(case: tuple[PdfCharacter, str]) 
     decision = _decide(
         character,
         chapter_id,
+        chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
         topic_ledger=_empty_topic_ledger(run_id, 5),
@@ -548,11 +560,11 @@ def test_every_chapter_passes_on_evidence_alone(case: tuple[PdfCharacter, str]) 
 
 @pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
 def test_every_chapter_fails_readiness_with_three_positive_turns(
-    case: tuple[PdfCharacter, str],
+    case: tuple[PdfCharacter, str, UUID],
 ) -> None:
     """긍정 3건이면 reason이 2종이어도 임계치 미달로 readiness FAIL이다."""
 
-    character, chapter_id = case
+    character, chapter_id, chapter_uid = case
     run_id = f"evidence-only-short-{chapter_id}"
     evidence_ledger = _evidence_ledger(
         run_id,
@@ -568,6 +580,7 @@ def test_every_chapter_fails_readiness_with_three_positive_turns(
     decision = _decide(
         character,
         chapter_id,
+        chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
         topic_ledger=_empty_topic_ledger(run_id, 4),
@@ -586,11 +599,11 @@ def test_every_chapter_fails_readiness_with_three_positive_turns(
 
 @pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
 def test_every_chapter_fails_readiness_with_a_single_reason_code(
-    case: tuple[PdfCharacter, str],
+    case: tuple[PdfCharacter, str, UUID],
 ) -> None:
     """긍정 4건이어도 reason이 1종뿐이면 다양성 임계치에서 막힌다."""
 
-    character, chapter_id = case
+    character, chapter_id, chapter_uid = case
     run_id = f"evidence-only-monotone-{chapter_id}"
     evidence_ledger = _evidence_ledger(
         run_id,
@@ -601,6 +614,7 @@ def test_every_chapter_fails_readiness_with_a_single_reason_code(
     decision = _decide(
         character,
         chapter_id,
+        chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
         topic_ledger=_empty_topic_ledger(run_id, 4),
@@ -616,11 +630,11 @@ def test_every_chapter_fails_readiness_with_a_single_reason_code(
 
 @pytest.mark.parametrize("case", ALL_CHAPTERS, ids=_chapter_ids)
 def test_activity_topic_events_cannot_rescue_a_below_threshold_ledger(
-    case: tuple[PdfCharacter, str],
+    case: tuple[PdfCharacter, str, UUID],
 ) -> None:
     """활동 선호 공개와 옵션 선택을 모두 넣어도 미달 판정은 그대로 FAIL이다."""
 
-    character, chapter_id = case
+    character, chapter_id, chapter_uid = case
     run_id = f"activity-noise-{chapter_id}"
     evidence_ledger = _evidence_ledger(
         run_id,
@@ -636,6 +650,7 @@ def test_activity_topic_events_cannot_rescue_a_below_threshold_ledger(
     baseline = _decide(
         character,
         chapter_id,
+        chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
         topic_ledger=_empty_topic_ledger(run_id, 4),
@@ -644,6 +659,7 @@ def test_activity_topic_events_cannot_rescue_a_below_threshold_ledger(
     with_activity = _decide(
         character,
         chapter_id,
+        chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
         topic_ledger=_activity_topic_ledger(run_id, 4),

@@ -79,9 +79,21 @@ def resolve_run_chapter_runtime(
     chapter_revision = content_revisions.get("chapter_definition")
     if source is not None and quest_revision and chapter_revision:
         quest = resolve_quest(source, quest_revision)
-        resolved = resolve_quest_chapter(source, quest, chapter_id)
-        if resolved.definition.chapter_revision != chapter_revision:
-            raise ValueError("run chapter_definition pin differs from its quest binding")
+        matching_bindings = tuple(
+            binding
+            for binding in quest.chapters
+            if binding.chapter_revision == chapter_revision
+        )
+        if len(matching_bindings) != 1:
+            raise ValueError(
+                "run chapter_definition pin must select exactly one quest binding"
+            )
+        binding = matching_bindings[0]
+        if binding.chapter_uid is None:
+            raise ValueError("run chapter_definition binding does not have a chapter UID")
+        resolved = resolve_quest_chapter(source, quest, binding.chapter_uid)
+        if resolved.definition.chapter_key != chapter_id:
+            raise ValueError("run authored chapter key differs from pinned definition")
         expected = {
             "quest": quest.quest_revision,
             "persona": quest.persona_revision,

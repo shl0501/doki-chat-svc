@@ -14,21 +14,23 @@ split_prompt_bundle로 이어지는 **활성 체인만** targeted로 읽는다 �
 frame 변경이 그 챕터 wire를 provably byte-identical하게 유지할 때만 써야 한다. `--bundle` 경로는
 저작자가 이미 만든 번들을 그대로 연결하므로 이 재발급을 하지 않는다.
 
-`apply_bump`는 쓰기 전에 **기존** 트리를 `load_data_tree` + `validate_tree`로 검증해
-(`ContentBumpError`로 실패), 무효한 출발점 위에 계획을 얹지 않는다. 그 다음 계획된 파일을
-쓰고 pointer manifest를 옮긴 뒤, 결과 트리를 다시 같은 방식으로 검증한다. 두 검증 중 하나라도
-실패하면 예외만 던질 뿐 되돌리지 않는다 — 새로 쓴 파일의 복구는 `git checkout`/`git clean`으로
-호출자가 한다.
+일반 `apply_bump`는 기존 트리를 strict validation한다. UID canonical migration은 dedicated legacy
+parser로 v3 source identity를 읽는다. 둘 다 완성된 임시 staging tree를 strict validation한 뒤에만
+원본 디렉터리를 원자적으로 교체하므로, 실패한 계획은 source tree를 일부만 변경하지 않는다.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import os
 import re
+import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
 
 from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
 from relationship_quest_chat.content_cli.loader import (
@@ -85,6 +87,71 @@ def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
             if isinstance(key, str) and isinstance(revision, str):
                 result[key] = revision
     return result
+
+
+def _legacy_uid_migration_quest_pointers(data_dir: Path) -> dict[str, str]:
+    """Parse the one historical v3/slug release accepted by UID migration only."""
+
+    try:
+        tree = load_data_tree(data_dir)
+    except ContentLoadError as exc:
+        raise ContentBumpError(f"legacy UID migration source cannot be loaded: {exc}") from exc
+    if not tree.explicit_pointer_manifest:
+        raise ContentBumpError("legacy UID migration source requires a pointer manifest")
+    pointers = {
+        key: revision for kind, key, revision in tree.pointers if kind == "quest"
+    }
+    if not pointers:
+        raise ContentBumpError("legacy UID migration source has no ACTIVE quest pointers")
+    seen_character_uids: set[str] = set()
+    seen_chapter_uids: set[str] = set()
+    for slug, revision in pointers.items():
+        payload = _read_definition(data_dir, "quest", revision)
+        filename = f"{revision}.json"
+        if payload.get("schemaVersion") != "character-quest-v3":
+            raise ContentBumpError(f"{filename} is not a legacy character-quest-v3")
+        if payload.get("questRevision") != revision:
+            raise ContentBumpError(f"{filename} questRevision differs from its pointer")
+        if payload.get("characterId") != slug:
+            raise ContentBumpError(f"{filename} characterId differs from its slug pointer")
+        character_uid = _canonical_uuid(payload.get("characterUid"), "characterUid", filename)
+        if character_uid in seen_character_uids:
+            raise ContentBumpError(f"legacy UID migration repeats characterUid {character_uid}")
+        seen_character_uids.add(character_uid)
+        chapters = payload.get("chapters")
+        if not isinstance(chapters, list) or len(chapters) != 3:
+            raise ContentBumpError(f"{filename} must contain exactly three chapter bindings")
+        for index, binding in enumerate(chapters):
+            if not isinstance(binding, dict):
+                raise ContentBumpError(f"{filename} chapter binding {index} must be an object")
+            chapter_id = binding.get("chapterId")
+            if not isinstance(chapter_id, str) or not chapter_id:
+                raise ContentBumpError(f"{filename} chapter binding {index} lacks chapterId")
+            chapter_uid = _canonical_uuid(
+                binding.get("chapterUid"), f"chapters[{index}].chapterUid", filename
+            )
+            if chapter_uid in seen_chapter_uids:
+                raise ContentBumpError(f"legacy UID migration repeats chapterUid {chapter_uid}")
+            seen_chapter_uids.add(chapter_uid)
+            for field in ("chapterRevision", "profileRevision"):
+                value = binding.get(field)
+                if not isinstance(value, str) or not value:
+                    raise ContentBumpError(
+                        f"{filename} chapter binding {index} lacks {field}"
+                    )
+    return pointers
+
+
+def _canonical_uuid(value: object, field: str, filename: str) -> str:
+    if not isinstance(value, str):
+        raise ContentBumpError(f"{filename} {field} must be a canonical UUID")
+    try:
+        parsed = UUID(value)
+    except ValueError as exc:
+        raise ContentBumpError(f"{filename} {field} must be a canonical UUID") from exc
+    if str(parsed) != value:
+        raise ContentBumpError(f"{filename} {field} must be a canonical UUID")
+    return value
 
 
 def _read_definition(data_dir: Path, kind: str, revision: str) -> dict[str, Any]:
@@ -154,7 +221,11 @@ def plan_bump(
     if frame is not None:
         _read_definition(data_dir, "prompt_frame", frame)
 
-    quest_pointers = _active_quest_pointers(data_dir)
+    quest_pointers = (
+        _legacy_uid_migration_quest_pointers(data_dir)
+        if uid_canonical
+        else _active_quest_pointers(data_dir)
+    )
     planned_revisions: dict[str, set[str]] = {kind: set() for kind in KIND_DIRECTORIES}
     writes: list[PlannedWrite] = []
     quest_updates: dict[str, dict[str, Any]] = {}
@@ -327,22 +398,48 @@ def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
-    try:
-        validate_tree(
-            load_data_tree(data_dir),
-            allow_legacy_active_quests=plan.uid_canonical,
-        )
-    except ContentLoadError as exc:
-        raise ContentBumpError(f"tree does not validate before bump: {exc}") from exc
+    if plan.uid_canonical:
+        _legacy_uid_migration_quest_pointers(data_dir)
+    else:
+        try:
+            validate_tree(load_data_tree(data_dir))
+        except (ContentLoadError, ValueError) as exc:
+            raise ContentBumpError(f"tree does not validate before bump: {exc}") from exc
     for write in plan.writes:
         if write.path.exists():
             raise ContentBumpError(f"refusing to overwrite {write.path}")
+    parent = data_dir.parent
+    staged_root = Path(tempfile.mkdtemp(prefix=f".{data_dir.name}-staging-", dir=parent))
+    backup_root = parent / f".{data_dir.name}-backup-{uuid4().hex}"
+    shutil.rmtree(staged_root)
+    shutil.copytree(data_dir, staged_root)
+    try:
+        _apply_plan_to_tree(plan, data_dir, staged_root)
+        try:
+            validate_tree(load_data_tree(staged_root))
+        except (ContentLoadError, ValueError) as exc:
+            label = "staged migrated tree" if plan.uid_canonical else "tree after bump"
+            raise ContentBumpError(f"{label} does not validate: {exc}") from exc
+        os.replace(data_dir, backup_root)
+        try:
+            os.replace(staged_root, data_dir)
+        except BaseException:
+            os.replace(backup_root, data_dir)
+            raise
+        shutil.rmtree(backup_root)
+    finally:
+        if staged_root.exists():
+            shutil.rmtree(staged_root)
+
+
+def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) -> None:
     for write in plan.writes:
-        write.path.parent.mkdir(parents=True, exist_ok=True)
-        write.path.write_text(
+        target_path = target_root / write.path.relative_to(source_root)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(
             json.dumps(write.payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-    manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
+    manifest_path = target_root / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     updates = {(kind, key): revision for kind, key, revision in plan.pointer_updates}
     rekeys = {
@@ -385,10 +482,6 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    try:
-        validate_tree(load_data_tree(data_dir))
-    except ContentLoadError as exc:
-        raise ContentBumpError(f"tree does not validate after bump: {exc}") from exc
 
 
 def describe(plan: BumpPlan, data_dir: Path) -> str:

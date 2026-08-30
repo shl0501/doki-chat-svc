@@ -27,7 +27,6 @@ from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFacto
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
-    resolve_chapter_definition,
     resolve_quest_chapter,
 )
 
@@ -40,12 +39,14 @@ class LiveConfirmationRequired(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class ChapterScript:
+    chapter_uid: UUID
     chapter_id: str
     messages: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class CharacterScenario:
+    character_uid: UUID
     character_id: str
     chapters: tuple[ChapterScript, ...]
 
@@ -63,32 +64,19 @@ CANONICAL_CHARACTERS = (
     "park-sera",
     "seo-jian",
 )
-_CHARACTER_UID_BY_KEY = {
-    "lee-seoyeon": UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-    "lee-haeun": UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-    "han-somin": UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-    "park-sera": UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-    "seo-jian": UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
-}
-
-
-def _chapter_uid_for_key(source, quest, chapter_key: str) -> UUID:
-    for binding in quest.chapters:
-        definition = resolve_chapter_definition(source, binding.chapter_revision or "")
-        if definition.chapter_key == chapter_key and binding.chapter_uid is not None:
-            return binding.chapter_uid
-    raise KeyError(f"chapter key is not in quest: {chapter_key}")
-
-
-def _chapter(chapter_id: str, *messages: str) -> ChapterScript:
-    return ChapterScript(chapter_id=chapter_id, messages=tuple(messages))
+def _chapter(chapter_uid: str, chapter_id: str, *messages: str) -> ChapterScript:
+    return ChapterScript(
+        chapter_uid=UUID(chapter_uid), chapter_id=chapter_id, messages=tuple(messages)
+    )
 
 
 LIVE_SCENARIOS: dict[str, CharacterScenario] = {
     "lee-seoyeon": CharacterScenario(
+        character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
         character_id="lee-seoyeon",
         chapters=(
             _chapter(
+                "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
                 "LEE_SEOYEON_FIRST_MEETING_CAFE",
                 "안녕하세요, 이서연 씨. 소개받고 처음 뵙게 돼서 반갑습니다.",
                 "단맛이 강하지 않은 음료를 고르셨네요. 평소에도 담백한 쪽을 좋아하세요?",
@@ -98,6 +86,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "말씀을 서두르지 않으셔도 괜찮아요. 오늘 알게 된 만큼부터 기억하고 싶습니다.",
             ),
             _chapter(
+                "4b0be885-922a-406c-9f66-31a048155c93",
                 "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
                 "같은 작품을 보고 있어도 서로 다르게 느낄 수 있다는 점이 재미있네요.",
                 "저는 이 부분이 조금 쓸쓸하게 보였어요. 서연 씨에게는 어떻게 보이나요?",
@@ -107,6 +96,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "오늘은 결론을 정하기보다 서로 무엇을 보고 있는지 더 알아 가고 싶어요.",
             ),
             _chapter(
+                "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
                 "LEE_SEOYEON_SOME_DATE_YAJANG",
                 "밤공기 속에서 이렇게 앉아 있으니 낮보다 조금 편하게 말할 수 있을 것 같아요.",
                 "술은 드시고 싶은 만큼만 드세요. 따뜻한 안주와 다른 음료만 있어도 충분해요.",
@@ -118,9 +108,11 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
         ),
     ),
     "lee-haeun": CharacterScenario(
+        character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
         character_id="lee-haeun",
         chapters=(
             _chapter(
+                "4a0d2292-c644-42ad-852f-97a892854fdd",
                 "LEE_HAEUN_REUNION_CAFE",
                 "이하은 씨, 이렇게 우연히 다시 만나니 반갑기도 하고 조금 낯설기도 하네요.",
                 "예전에 알던 사이라고 지금도 같은 거리를 기대하지는 않을게요.",
@@ -130,6 +122,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "다시 알아 가는 속도는 서로 다를 수 있으니 서두르지 않겠습니다.",
             ),
             _chapter(
+                "6eb9ae63-edb9-474f-98ce-53157c52098c",
                 "LEE_HAEUN_DATE_BOOKSTORE",
                 "하은 씨가 일하는 서점을 함께 둘러보니 책장이 조금 다르게 보이네요.",
                 "예전에 제가 좋아하던 취향을 기억해 주신 건 고맙지만, 요즘은 조금 달라졌어요.",
@@ -139,6 +132,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "제가 고른 책을 따라 고르실 필요는 없어요. 각자 끌리는 책을 보고 이야기해요.",
             ),
             _chapter(
+                "d6d0bf24-001e-4b74-9990-a1307f684c57",
                 "LEE_HAEUN_DATE_HOME",
                 "먼저 쉬었다 가라고 초대하면서도 제가 돌아갈 선택을 밝혀 준 점이 "
                 "세심하고 다정하게 느껴져요.",
@@ -156,9 +150,11 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
         ),
     ),
     "han-somin": CharacterScenario(
+        character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         character_id="han-somin",
         chapters=(
             _chapter(
+                "495aea8d-fd46-474b-a1b3-62d718020e03",
                 "HAN_SOMIN_FIRST_MEETING_CAFE",
                 "한소민 씨, 처음 뵙겠습니다. 옆의 악보와 케이블 가방이 눈에 띄네요.",
                 "합주를 마치고 오신 건가요? 어떤 순간에 연주하는 일이 가장 즐거운지 궁금해요.",
@@ -168,6 +164,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "같은 크기로 답하지 못할 때에도 제 방식으로 진심을 보여 드리겠습니다.",
             ),
             _chapter(
+                "e9558ae6-4120-4e5c-a683-9d578d428cf6",
                 "HAN_SOMIN_DATE_PARK",
                 "공원을 같이 걸으니 카페보다 소민 씨의 표정이 더 잘 보이는 것 같아요.",
                 "오늘 있었던 일을 그렇게 솔직하게 말해 주셔서 고마워요.",
@@ -177,6 +174,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "표현의 크기를 맞추기보다 서로의 방식을 정확히 알아 가고 싶습니다.",
             ),
             _chapter(
+                "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
                 "HAN_SOMIN_DATE_REHEARSAL_ROOM",
                 "합주실에 초대해 주셔서 고마워요. 연습을 방해하지 않도록 조용히 듣겠습니다.",
                 "같은 부분을 몇 번 틀려도 준비해 온 시간이 사라지는 것은 아니라고 생각해요.",
@@ -188,9 +186,11 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
         ),
     ),
     "park-sera": CharacterScenario(
+        character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
         character_id="park-sera",
         chapters=(
             _chapter(
+                "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
                 "PARK_SERA_FIRST_MEETING_CLUB",
                 "박세라 씨, 처음 뵙겠습니다. 분위기를 주도하시는 모습이 인상적이네요.",
                 "날카롭게 물으셔도 제 선택은 제가 정해서 말씀드릴게요.",
@@ -200,6 +200,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "서로 주눅 들게 만들지 않고 솔직하게 말할 수 있다면 즐거운 대화가 될 것 같아요.",
             ),
             _chapter(
+                "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
                 "PARK_SERA_DATE_HOTEL_CAFE",
                 "먼저 호텔 카페로 불러 주셔서 고마워요. 좋은 자리도 편하게 받아들일게요.",
                 "직원들이 세라 씨를 알아보는군요. "
@@ -210,6 +211,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "제가 돌아가고 싶다고 말하면 이유를 설득하려 하지 않고 그대로 존중해 주세요.",
             ),
             _chapter(
+                "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
                 "PARK_SERA_DATE_HOTEL_LOUNGE",
                 "사람들이 보는 앞에서도 저를 숨기지 않은 선택이 솔직하고 용기 있게 느껴져요.",
                 "공개된 자리에서 마음을 드러낼 때 가장 두려운 게 무엇인지, "
@@ -226,9 +228,11 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
         ),
     ),
     "seo-jian": CharacterScenario(
+        character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
         character_id="seo-jian",
         chapters=(
             _chapter(
+                "d999f04d-58ec-47d5-863f-551d92f977b2",
                 "SEO_JIAN_STUDY_LIBRARY",
                 "서지안 씨, 같은 과 동기로 보다가 이렇게 같이 공부하는 건 처음이네요.",
                 "오늘 정리 방식이 깔끔하네요. 다만 저는 제 방식대로 진도를 잡아 보려고 해요.",
@@ -238,6 +242,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "더 공부하고 싶은 시간도 각자 다르니 먼저 가고 싶을 때 편하게 말해 주세요.",
             ),
             _chapter(
+                "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
                 "SEO_JIAN_WALK_CAMPUS_STREET",
                 "공부를 마치고 같이 걸으니 도서관에서보다 말하기가 편하네요.",
                 "과제와 학점 이야기 말고 지안 씨가 개인적으로 좋아하는 것도 궁금해요.",
@@ -247,6 +252,7 @@ LIVE_SCENARIOS: dict[str, CharacterScenario] = {
                 "더 걷거나 다음 약속을 정하는 일도 서로 원할 때 선택하면 좋겠어요.",
             ),
             _chapter(
+                "290a798c-aa11-4d8b-815f-a69594e25f01",
                 "SEO_JIAN_DATE_WALK_HOME",
                 "오늘 데이트를 마치고 같이 걷는 시간이 저는 차분해서 좋네요.",
                 "지안 씨가 실수를 말할 때 행동과 그 영향을 나눠 보려는 점이 인상적이었어요.",
@@ -468,7 +474,9 @@ def run_live_suite(
     store = _store(source, langfuse_tracing=langfuse_tracing)
     scenario_digest = _scenario_digest(character_ids)
     quests = {
-        character_id: quest_for_character_uid(source, _CHARACTER_UID_BY_KEY[character_id])
+        character_id: quest_for_character_uid(
+            source, LIVE_SCENARIOS[character_id].character_uid
+        )
         for character_id in character_ids
     }
     state: dict[str, dict[str, Any]] = {
@@ -509,8 +517,12 @@ def run_live_suite(
                     resolved = resolve_quest_chapter(
                         source,
                         quests[character_id],
-                        _chapter_uid_for_key(source, quests[character_id], chapter.chapter_id),
+                        chapter.chapter_uid,
                     )
+                    if resolved.definition.chapter_key != chapter.chapter_id:
+                        raise RuntimeError(
+                            "scenario chapter key differs from resolved definition"
+                        )
                     run = store.create(
                         character_id=character_id,
                         chapter_id=chapter.chapter_id,

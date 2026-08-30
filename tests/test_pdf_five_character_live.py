@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 
@@ -26,15 +25,6 @@ from scripts.pdf_five_character_live import (
 )
 
 REPO = Path(__file__).resolve().parents[1]
-CHARACTER_UID_BY_KEY = {
-    "lee-seoyeon": UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-    "lee-haeun": UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-    "han-somin": UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-    "park-sera": UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-    "seo-jian": UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
-}
-
-
 def test_paid_live_run_requires_explicit_confirmation() -> None:
     with pytest.raises(LiveConfirmationRequired, match="confirm-live-provider"):
         assert_live_confirmation(False)
@@ -153,16 +143,17 @@ def test_scenarios_cover_each_active_pdf_character_chapter_in_quest_order() -> N
 
     assert tuple(LIVE_SCENARIOS) == CANONICAL_CHARACTERS
     assert sum(len(scenario.chapters) for scenario in LIVE_SCENARIOS.values()) == 15
-    for character_id, scenario in LIVE_SCENARIOS.items():
-        quest = quest_for_character_uid(source, CHARACTER_UID_BY_KEY[character_id])
+    for scenario in LIVE_SCENARIOS.values():
+        quest = quest_for_character_uid(source, scenario.character_uid)
         expected = tuple(
             resolve_chapter_definition(source, binding.chapter_revision or "").chapter_key
             for binding in quest.chapters
         )
         assert tuple(chapter.chapter_id for chapter in scenario.chapters) == expected
         for chapter, binding in zip(scenario.chapters, quest.chapters, strict=True):
-            assert binding.chapter_uid is not None
-            resolved = resolve_quest_chapter(source, quest, binding.chapter_uid)
+            assert binding.chapter_uid == chapter.chapter_uid
+            resolved = resolve_quest_chapter(source, quest, chapter.chapter_uid)
+            assert resolved.definition.chapter_key == chapter.chapter_id
             assert (
                 len(chapter.messages)
                 >= resolved.contract.gate_table.min_positive_meaningful

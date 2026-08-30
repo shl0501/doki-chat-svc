@@ -205,7 +205,7 @@ def _load_definition(kind: str, path: Path) -> LoadedDefinition:
     )
 
 
-def validate_tree(tree: LoadedTree, *, allow_legacy_active_quests: bool = False) -> None:
+def validate_tree(tree: LoadedTree) -> None:
     """설계 §6.2의 정적 검증 전체. 실패하면 publish는 아무것도 쓰지 않는다."""
 
     definitions = {(d.kind, d.revision): d for d in tree.definitions}
@@ -233,14 +233,13 @@ def validate_tree(tree: LoadedTree, *, allow_legacy_active_quests: bool = False)
             prompt_frames=prompt_frames,
         )
     if tree.explicit_pointer_manifest:
-        if not allow_legacy_active_quests:
-            _validate_active_pointer_keys(tree)
-            _validate_active_quest_packs(
-                tree,
-                definitions,
-                chapter_definitions=chapter_definitions,
-                prompt_bundles=prompt_bundles,
-            )
+        _validate_active_pointer_keys(tree)
+        _validate_active_quest_packs(
+            tree,
+            definitions,
+            chapter_definitions=chapter_definitions,
+            prompt_bundles=prompt_bundles,
+        )
 
 
 def _validate_active_quest_packs(

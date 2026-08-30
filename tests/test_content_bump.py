@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -126,6 +127,25 @@ def test_uid_canonical_bump_retires_slug_keys_and_adds_uid_keys(tmp_path: Path) 
         if kind == "quest" and item["state"] == "ACTIVE"
     } == ACTIVE_CHARACTER_UIDS
     validate_tree(load_data_tree(root))
+
+
+def test_uid_canonical_bump_validates_complete_staging_before_replacing_source(
+    tmp_path: Path,
+) -> None:
+    root = materialize_legacy_slug_release(tmp_path)
+    original_manifest = (root / "pointers" / "content-pointers-v1.json").read_bytes()
+    plan = plan_bump(root, uid_canonical=True)
+    first_write = plan.writes[0]
+    invalid_write = replace(
+        first_write,
+        payload={**first_write.payload, "characterUid": "not-a-uuid"},
+    )
+
+    with pytest.raises(ContentBumpError, match="staged migrated tree"):
+        apply_bump(replace(plan, writes=(invalid_write, *plan.writes[1:])), root)
+
+    assert (root / "pointers" / "content-pointers-v1.json").read_bytes() == original_manifest
+    assert not any(write.path.exists() for write in plan.writes)
 
 
 def _author_next_frame(root: Path) -> str:

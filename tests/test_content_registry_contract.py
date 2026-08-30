@@ -9,42 +9,68 @@
   `test_resolved_specs_match`의 dataclass 동등성이 이미 포함해 검증하므로 별도 케이스로 늘리지
   않는다.
 
-`data/quests/`는 Phase 3 저작이므로, quest가 필요한 대부분의 테스트는 tmp 픽스처 트리에서
-돈다(`sources` fixture). 마지막 프롬프트 byte-일치 테스트만 예외다 — 그 테스트의 목적은 "실
-콘텐츠가 어느 source를 거쳐도 같은 프롬프트가 되는가"이므로 합성 데이터가 아니라 실
-`data/`를 그대로 발행해 검증한다(`pg_published` fixture). 그 경로는 quest 없이도 성립하는
-persona/profile revision을 직접 지정한다 — quest 자체의 동치성은 이미 `sources` 계열
-테스트가 고정한다.
+모든 테스트는 명시적 character/chapter UUID를 가진 v4 pack fixture 하나를 file/PG source에
+동일하게 공급한다. pointer, exact binding/definition/asset revision, 최종 prompt bytes까지 같은
+fixture closure에서 비교하므로 authored slug/key가 조회 입력으로 끼어들지 않는다.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.content_cli.publish import publish
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.content import resolvers
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.ports.content_registry import CONTENT_KINDS
 from tests.content_contracts import split_compiler
-from tests.content_fixtures import (
-    FIXTURE_CHARACTER_ID,
-    FIXTURE_QUEST_REVISION,
-    build_fixture_data_tree,
+from tests.support.character_pack_template import (
+    TemplateCharacterIds,
+    materialize_character_pack_template,
 )
 
 pytestmark = pytest.mark.pg
 
-REPO = Path(__file__).resolve().parents[1]
+FIXTURE_IDS = TemplateCharacterIds(
+    character_id="registry-contract-character",
+    persona_revision="registry-contract-persona-r1",
+    quest_revision="registry-contract-quest-r1",
+    chapter_ids=(
+        "REGISTRY_CONTRACT_FIRST_MEETING",
+        "REGISTRY_CONTRACT_FIRST_DATE",
+        "REGISTRY_CONTRACT_SOME_DATE",
+    ),
+    profile_revisions=(
+        "registry-contract-first-meeting-profile-r1",
+        "registry-contract-first-date-profile-r1",
+        "registry-contract-some-date-profile-r1",
+    ),
+    chapter_definition_revisions=(
+        "registry-contract-first-meeting-definition-r1",
+        "registry-contract-first-date-definition-r1",
+        "registry-contract-some-date-definition-r1",
+    ),
+    chapter_asset_revisions=(
+        "registry-contract-first-meeting-asset-r1",
+        "registry-contract-first-date-asset-r1",
+        "registry-contract-some-date-asset-r1",
+    ),
+    character_uid=UUID("70000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("70000000-0000-4000-8000-000000000101"),
+        UUID("70000000-0000-4000-8000-000000000102"),
+        UUID("70000000-0000-4000-8000-000000000103"),
+    ),
+)
 
 CASES: tuple[tuple[str, str], ...] = (
     ("persona", "han-seoyun-musical-r5"),
     ("relationship_profile", "han-seoyun-first-meeting-r1"),
-    ("quest", FIXTURE_QUEST_REVISION),
+    ("quest", FIXTURE_IDS.quest_revision),
     ("chapter_definition", "first-date-musical-v5"),
     ("chapter_asset", "first-date-musical-context-v1"),
     ("activity", "musical-v1"),
@@ -72,13 +98,6 @@ RESOLVERS = {
 
 DIGEST_CARRYING_KINDS = ("persona", "relationship_profile", "model_config")
 
-# 3b 프롬프트 byte-일치 테스트 전용 — 실 `data/`에는 아직 quest가 없으므로 챕터 1
-# (`FIRST_MEETING_CAFE`)이 실제로 pin하는 persona/profile revision을 직접 못박는다. 두
-# 값 모두 CASES에도 등장하는 실 저장소 정본이다.
-_REAL_CH1_PERSONA_REVISION = "han-seoyun-musical-r5"
-_REAL_CH1_PROFILE_REVISION = "han-seoyun-first-meeting-r1"
-
-
 def _dialogue_prompt_input(
     *, chapter_id: str, scene_key: str, user_display_name: str | None = None
 ) -> DialoguePromptInput:
@@ -102,22 +121,9 @@ def _dialogue_prompt_input(
 def sources(pg_content_clean, tmp_path: Path):
     """합성 픽스처 트리 하나를 두 어댑터로 각각 읽는다 — quest를 포함한 5개 kind 전부를 다룬다."""
 
-    data_dir = build_fixture_data_tree(tmp_path)
+    data_dir = materialize_character_pack_template(tmp_path, ids=FIXTURE_IDS)
     publish(data_dir=data_dir, engine=pg_content_clean)
     return FileContentSource(data_dir), PostgresContentSource(pg_content_clean)
-
-
-@pytest.fixture()
-def pg_published(pg_content_clean):
-    """실 저장소 `data/`를 pg에 발행하고 그 엔진을 돌려준다 — 3b 전용.
-
-    `sources`는 quest가 없는 실 `data/`의 한계를 피하려고 합성 트리를 쓰지만, 이 fixture는
-    반대로 실 콘텐츠 자체가 어느 source를 거쳐도 같은 프롬프트가 되는지 봐야 하므로 실
-    트리를 그대로 발행한다.
-    """
-
-    publish(data_dir=REPO / "data", engine=pg_content_clean)
-    return pg_content_clean
 
 
 def test_every_content_kind_has_a_case() -> None:
@@ -159,25 +165,34 @@ def test_pointer_reads_match(sources) -> None:
     assert file_source.list_pointers("quest") == pg_source.list_pointers("quest")
     assert file_source.list_pointers("chapter_asset") == pg_source.list_pointers("chapter_asset")
     assert (
-        file_source.pointer("quest", FIXTURE_CHARACTER_ID)
-        == pg_source.pointer("quest", FIXTURE_CHARACTER_ID)
-        == FIXTURE_QUEST_REVISION
+        file_source.pointer("quest", str(FIXTURE_IDS.character_uid))
+        == pg_source.pointer("quest", str(FIXTURE_IDS.character_uid))
+        == FIXTURE_IDS.quest_revision
     )
 
 
 def test_quest_and_chapter_asset_helpers_match(sources) -> None:
     file_source, pg_source = sources
 
-    assert resolvers.resolve_quest(file_source, FIXTURE_QUEST_REVISION) == (
-        resolvers.resolve_quest(pg_source, FIXTURE_QUEST_REVISION)
+    file_quest = resolvers.quest_for_character_uid(file_source, FIXTURE_IDS.character_uid)
+    pg_quest = resolvers.quest_for_character_uid(pg_source, FIXTURE_IDS.character_uid)
+    assert file_quest == pg_quest
+    file_chapter = resolvers.resolve_quest_chapter(
+        file_source, file_quest, FIXTURE_IDS.chapter_uids[2]
     )
-    assert resolvers.chapter_assets_for_chapter(file_source, "SOME_DATE_YAJANG") == (
-        resolvers.chapter_assets_for_chapter(pg_source, "SOME_DATE_YAJANG")
+    pg_chapter = resolvers.resolve_quest_chapter(
+        pg_source, pg_quest, FIXTURE_IDS.chapter_uids[2]
+    )
+    assert file_chapter.definition.chapter_key == FIXTURE_IDS.chapter_ids[2]
+    assert file_chapter.definition == pg_chapter.definition
+    asset_revision = file_chapter.definition.scene.chapter_asset_revision
+    assert resolvers.resolve_chapter_assets(file_source, asset_revision) == (
+        resolvers.resolve_chapter_assets(pg_source, asset_revision)
     )
     assert resolvers.list_quests(file_source) == resolvers.list_quests(pg_source)
 
 
-def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> None:
+def test_both_sources_compile_byte_identical_dialogue_prompts(sources) -> None:
     """파일 source와 pg source로 해석한 콘텐츠가 **같은 프롬프트 바이트**를 만든다.
 
     설계 §12.2-2. 스펙 dataclass 동등성만으로는 부족하다 — 컴파일러는 `source_digest`를
@@ -185,27 +200,34 @@ def test_both_sources_compile_byte_identical_dialogue_prompts(pg_published) -> N
     프롬프트가 달라질 수 있다.
     """
 
-    file_source = FileContentSource(REPO / "data")
-    pg_source = PostgresContentSource(pg_published)
+    file_source, pg_source = sources
     compiler = split_compiler(writer_register="v2")
-    module = chapter_module("FIRST_MEETING_CAFE")
-
-    assets_file, asset_revision = resolvers.chapter_assets_for_chapter(
-        file_source, module.chapter_key
+    file_quest = resolvers.quest_for_character_uid(file_source, FIXTURE_IDS.character_uid)
+    pg_quest = resolvers.quest_for_character_uid(pg_source, FIXTURE_IDS.character_uid)
+    file_chapter = resolvers.resolve_quest_chapter(
+        file_source, file_quest, FIXTURE_IDS.chapter_uids[0]
     )
-    assets_pg, asset_revision_pg = resolvers.chapter_assets_for_chapter(
-        pg_source, module.chapter_key
+    pg_chapter = resolvers.resolve_quest_chapter(
+        pg_source, pg_quest, FIXTURE_IDS.chapter_uids[0]
     )
-    assert asset_revision == asset_revision_pg
+    assert file_chapter.definition.chapter_key == FIXTURE_IDS.chapter_ids[0]
+    assert pg_chapter.definition.chapter_key == FIXTURE_IDS.chapter_ids[0]
+    asset_revision = file_chapter.definition.scene.chapter_asset_revision
+    assert asset_revision == pg_chapter.definition.scene.chapter_asset_revision
+    assets_file = resolvers.resolve_chapter_assets(file_source, asset_revision)
+    assets_pg = resolvers.resolve_chapter_assets(pg_source, asset_revision)
 
     compiled = []
-    for source, assets in ((file_source, assets_file), (pg_source, assets_pg)):
-        contract = module.contract_factory(assets=assets)
+    for source, quest, chapter, assets in (
+        (file_source, file_quest, file_chapter, assets_file),
+        (pg_source, pg_quest, pg_chapter, assets_pg),
+    ):
+        contract = chapter.contract
         compiled.append(
             compiler.compile_dialogue(
-                persona=resolvers.resolve_persona_v5(source, _REAL_CH1_PERSONA_REVISION),
+                persona=resolvers.resolve_persona_v5(source, quest.persona_revision),
                 relationship_profile=resolvers.resolve_relationship_profile(
-                    source, _REAL_CH1_PROFILE_REVISION
+                    source, quest.chapters[0].profile_revision
                 ),
                 contract=contract,
                 assets=assets,
