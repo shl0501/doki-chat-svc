@@ -66,7 +66,9 @@ def test_ab_comparison_advances_candidate_that_removes_repair_without_regression
         arm="baseline",
         bundle="core-dating-product-combined-v2",
         payloads=[
-            _payload("난 좋지. 취향은 다르니까요."),
+            # 첫 응답은 내부 규칙 누출(호감도 언급)로 검증에 걸려 repair를 유발한다.
+            # speech level 검증이 프롬프트 계약으로 옮겨진 뒤에도 살아 있는 규칙이다.
+            _payload("호감도가 올라갔네요. 취향은 다르니까요."),
             _payload("그럴 수도 있죠. 취향은 다르니까요."),
         ],
     )
@@ -79,7 +81,7 @@ def test_ab_comparison_advances_candidate_that_removes_repair_without_regression
 
     comparison = build_ab_comparison(
         experiment_id="ab-test",
-        hypothesis="존댓말 계약을 명시하면 repair가 줄어든다.",
+        hypothesis="내부 규칙 노출 금지를 명시하면 repair가 줄어든다.",
         baseline=baseline,
         candidate=candidate,
     )
