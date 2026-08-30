@@ -28,7 +28,6 @@ x-runtime-environment: &runtime-environment
   RQC_DB_CONNECT_TIMEOUT_SECONDS: ${RQC_DB_CONNECT_TIMEOUT_SECONDS:-10}
   RQC_DB_STATEMENT_TIMEOUT_MS: ${RQC_DB_STATEMENT_TIMEOUT_MS:-30000}
   RQC_WORKER_POLL_SECONDS: ${RQC_WORKER_POLL_SECONDS:-0.5}
-  RQC_WORKER_BATCH_SIZE: ${RQC_WORKER_BATCH_SIZE:-4}
   RQC_WORKER_LEASE_SECONDS: ${RQC_WORKER_LEASE_SECONDS:-120}
   RQC_WORKER_MAX_ATTEMPTS: ${RQC_WORKER_MAX_ATTEMPTS:-3}
   RQC_WORKER_BACKOFF_BASE_SECONDS: ${RQC_WORKER_BACKOFF_BASE_SECONDS:-2}
@@ -239,7 +238,10 @@ services:
   chat-worker:
     <<: [*chat-image, *chat-hardening, *runtime-box]
     command: ["relationship-quest-assessment-worker"]
-    environment: *runtime-environment
+    environment:
+      <<: *runtime-environment
+      RQC_ASSESSMENT_BATCH_SIZE: ${RQC_ASSESSMENT_BATCH_SIZE:-4}
+      RQC_ASSESSMENT_MAX_IN_FLIGHT: ${RQC_ASSESSMENT_MAX_IN_FLIGHT:-4}
     restart: unless-stopped
     stop_grace_period: 90s
     depends_on:

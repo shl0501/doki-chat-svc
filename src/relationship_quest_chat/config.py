@@ -144,7 +144,8 @@ class RuntimeSettings:
     db_connect_timeout_seconds: int
     db_statement_timeout_ms: int
     worker_poll_seconds: float
-    worker_batch_size: int
+    assessment_batch_size: int
+    assessment_max_in_flight: int
     worker_lease_seconds: float
     worker_max_attempts: int
     worker_backoff_base_seconds: float
@@ -209,7 +210,8 @@ class RuntimeSettings:
             db_connect_timeout_seconds=_positive_int(env, "RQC_DB_CONNECT_TIMEOUT_SECONDS", 10),
             db_statement_timeout_ms=_positive_int(env, "RQC_DB_STATEMENT_TIMEOUT_MS", 30000),
             worker_poll_seconds=_positive_float(env, "RQC_WORKER_POLL_SECONDS", 0.5),
-            worker_batch_size=_positive_int(env, "RQC_WORKER_BATCH_SIZE", 4),
+            assessment_batch_size=_positive_int(env, "RQC_ASSESSMENT_BATCH_SIZE", 4),
+            assessment_max_in_flight=_positive_int(env, "RQC_ASSESSMENT_MAX_IN_FLIGHT", 4),
             worker_lease_seconds=_positive_float(env, "RQC_WORKER_LEASE_SECONDS", 120.0),
             worker_max_attempts=_positive_int(env, "RQC_WORKER_MAX_ATTEMPTS", 3),
             worker_backoff_base_seconds=_positive_float(
@@ -306,19 +308,28 @@ class RuntimeSettings:
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
 
-    def validate_worker(self) -> None:
+    def _validate_worker_base(self, role: str) -> None:
         self._validate_production_runtime()
         if self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required for assessment-worker")
+            raise SettingsError(f"RQC_DATABASE_URL is required for {role}")
         if self.assessment_mode not in {None, "enqueue"}:
-            raise SettingsError("RQC_ASSESSMENT_MODE must be enqueue for assessment-worker")
+            raise SettingsError(f"RQC_ASSESSMENT_MODE must be enqueue for {role}")
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
 
+    def validate_worker(self) -> None:
+        self._validate_worker_base("assessment-worker")
+        minimum = self.assessment_max_in_flight + 2
+        if self.db_pool_size + self.db_max_overflow < minimum:
+            raise SettingsError(
+                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
+                "RQC_ASSESSMENT_MAX_IN_FLIGHT + 2 for assessment-worker"
+            )
+
     def validate_generation(self) -> None:
-        self.validate_worker()
+        self._validate_worker_base("chat-generation-worker")
         minimum = self.generation_max_in_flight + 2
         if self.db_pool_size + self.db_max_overflow < minimum:
             raise SettingsError(

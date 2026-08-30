@@ -58,7 +58,11 @@ relationship-quest-content verify
 - generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
-- `RQC_WORKER_BATCH_SIZE`는 assessment-worker 전용이다. generation-worker는 K만 본다
+- assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 claim하고 run별로 묶은 뒤,
+  서로 다른 run을 `RQC_ASSESSMENT_MAX_IN_FLIGHT`(K, 기본 4)개까지 동시에 처리한다.
+  같은 run 안에서는 turn 번호 순으로 처리한다
+- assessment-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
+  (`validate_worker()`가 미달이면 기동을 거절한다)
 
 private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며
@@ -344,9 +348,9 @@ provider 동시 호출 상한은 대략
 
 ```text
 API replica × RQC_PROVIDER_MAX_CONCURRENCY
-+ assessment replica × RQC_WORKER_BATCH_SIZE
++ assessment replica × RQC_ASSESSMENT_MAX_IN_FLIGHT
 + generation replica × RQC_GENERATION_MAX_IN_FLIGHT
 ```
 
-이며 provider quota보다 낮게 둔다. `RQC_WORKER_BATCH_SIZE`는 assessment-only다. worker lease는
-provider timeout보다 길어야 한다.
+이며 provider quota보다 낮게 둔다. `RQC_ASSESSMENT_BATCH_SIZE`는 한 sweep의 claim 크기일 뿐
+동시 호출 상한이 아니다. worker lease는 provider timeout보다 길어야 한다.

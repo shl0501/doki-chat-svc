@@ -5,7 +5,8 @@
 ```text
 recover_expired_leases()            # 죽은 워커의 잡 회수(스윕은 별도 프로세스가 아니다)
 claim_assessment_jobs(batch, lease) # RESOLVING 우선 + created FIFO, SKIP LOCKED
-잡마다: load_run → assessor 호출 → submit_assessment → record_claimed_assessment
+run별 그룹마다(그룹끼리 병렬, 그룹 안은 turn 순):
+  load_run → assessor 호출 → submit_assessment → record_claimed_assessment
 ```
 
 **assessor 호출은 트랜잭션 밖이다.** 저장소 호출은 claim / atomic record+complete의 짧은
@@ -35,6 +36,7 @@ FAILED가 된 잡은 그 run의 커서를 영원히 그 턴 앞에 세워 둔다
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
@@ -99,13 +101,13 @@ STATS_LOG_INTERVAL_SECONDS = 60.0
 class WorkerConfig:
     """한 워커 프로세스의 손잡이 전부.
 
-    `batch_size`가 프로세스당 동시 assessor 호출 상한이고(이 루프는 순차 처리라 정확히는
-    한 바퀴에 부르는 최대 횟수다), 프로세스 수 × 그것이 전체 상한이다 — provider rate
-    limit을 통제하는 유일한 손잡이(§6.1).
+    `batch_size`는 한 번에 claim할 잡 수이고, `max_in_flight`는 서로 다른 run에서 동시에
+    실행할 assessor 호출 상한이다. 같은 run의 잡은 turn 번호 순서대로 하나씩 실행한다.
     """
 
     poll_interval_seconds: float = 0.5
     batch_size: int = 4
+    max_in_flight: int = 4
     lease_seconds: float = 120.0
     max_attempts: int = 3
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
@@ -116,7 +118,8 @@ class WorkerConfig:
 
         return cls(
             poll_interval_seconds=settings.worker_poll_seconds,
-            batch_size=settings.worker_batch_size,
+            batch_size=settings.assessment_batch_size,
+            max_in_flight=settings.assessment_max_in_flight,
             lease_seconds=settings.worker_lease_seconds,
             max_attempts=settings.worker_max_attempts,
             backoff_base_seconds=settings.worker_backoff_base_seconds,
@@ -162,7 +165,10 @@ class AssessmentWorker:
         `run_forever`는 이 값이 0일 때만 잠든다.
         """
 
-        recovered = self._repository.recover_expired_leases()
+        return asyncio.run(self._run_once())
+
+    async def _run_once(self) -> int:
+        recovered = await asyncio.to_thread(self._repository.recover_expired_leases)
         if recovered:
             LOGGER.warning("recovered %d expired assessment lease(s)", recovered)
             emit_operational_event(
@@ -171,8 +177,10 @@ class AssessmentWorker:
                 role="assessment",
                 count=recovered,
             )
-        jobs = self._repository.claim_assessment_jobs(
-            batch=self._config.batch_size, lease_seconds=self._config.lease_seconds
+        jobs = await asyncio.to_thread(
+            self._repository.claim_assessment_jobs,
+            batch=self._config.batch_size,
+            lease_seconds=self._config.lease_seconds,
         )
         if jobs:
             emit_operational_event(
@@ -194,17 +202,50 @@ class AssessmentWorker:
             )
             heartbeat.start()
         try:
+            jobs_by_run: dict[str, list[AssessmentJob]] = {}
             for job in jobs:
-                try:
-                    self._process(job)
-                finally:
-                    with self._heartbeat_state_lock:
-                        self._in_flight -= 1
+                jobs_by_run.setdefault(job.run_id, []).append(job)
+            semaphore = asyncio.Semaphore(self._config.max_in_flight)
+            results = await asyncio.gather(
+                *(
+                    self._process_run_group(
+                        tuple(sorted(run_jobs, key=lambda item: item.turn_no)),
+                        semaphore,
+                    )
+                    for run_jobs in jobs_by_run.values()
+                ),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
         finally:
             if heartbeat is not None:
                 heartbeat_stop.set()
                 heartbeat.join()
         return len(jobs)
+
+    async def _process_run_group(
+        self,
+        jobs: tuple[AssessmentJob, ...],
+        semaphore: asyncio.Semaphore,
+    ) -> None:
+        async with semaphore:
+            await asyncio.to_thread(self._process_run_jobs, jobs)
+
+    def _process_run_jobs(self, jobs: tuple[AssessmentJob, ...]) -> None:
+        first_error: BaseException | None = None
+        for job in jobs:
+            try:
+                self._process(job)
+            except BaseException as exc:  # noqa: BLE001 - claim한 같은 run의 뒤 turn도 비운다
+                if first_error is None:
+                    first_error = exc
+            finally:
+                with self._heartbeat_state_lock:
+                    self._in_flight -= 1
+        if first_error is not None:
+            raise first_error
 
     def _heartbeat_during_work(self, stop: threading.Event) -> None:
         while not stop.wait(STATS_LOG_INTERVAL_SECONDS):
@@ -220,8 +261,10 @@ class AssessmentWorker:
         """
 
         LOGGER.info(
-            "assessment-worker started (batch=%d, poll=%.2fs, lease=%.0fs, max_attempts=%d)",
+            "assessment-worker started "
+            "(batch=%d, max_in_flight=%d, poll=%.2fs, lease=%.0fs, max_attempts=%d)",
             self._config.batch_size,
+            self._config.max_in_flight,
             self._config.poll_interval_seconds,
             self._config.lease_seconds,
             self._config.max_attempts,

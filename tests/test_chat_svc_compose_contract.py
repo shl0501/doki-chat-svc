@@ -105,6 +105,17 @@ def test_generation_healthcheck_runs_the_non_mutating_worker_dependency_check() 
     ]
 
 
+def test_assessment_worker_exposes_separate_batch_and_concurrency_controls() -> None:
+    compose = _compose("compose.yaml")
+    environment = compose["services"]["chat-worker"]["environment"]
+
+    assert environment["RQC_ASSESSMENT_BATCH_SIZE"] == "${RQC_ASSESSMENT_BATCH_SIZE:-4}"
+    assert environment["RQC_ASSESSMENT_MAX_IN_FLIGHT"] == (
+        "${RQC_ASSESSMENT_MAX_IN_FLIGHT:-4}"
+    )
+    assert "RQC_WORKER_BATCH_SIZE" not in environment
+
+
 def test_generation_and_api_share_database_url_without_a_redis_topology() -> None:
     for name in ("compose.yaml", "compose.local.yaml"):
         compose = _compose(name)

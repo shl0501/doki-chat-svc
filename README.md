@@ -85,7 +85,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
-| presentation-worker | `relationship-quest-chat-presentation-worker` | 확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |
+| presentation-worker | `relationship-quest-presentation-worker` | 확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
@@ -93,6 +93,11 @@ port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
 동시 생성은 `replica × K`다. 기본 K=8, 권장 generation replica=2면 큐 없이 받을
 턴은 약 16. K를 올리려면 DB 풀(`≥ K+2`)과 generation 상자(기본 2 CPU / 1G)를
 같이 올린다.
+
+assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run별로 묶는다.
+같은 run의 잡은 turn 순서대로 처리하고, 서로 다른 run은 프로세스당
+`RQC_ASSESSMENT_MAX_IN_FLIGHT`개까지 동시에 처리한다. 기본값은 둘 다 4이며, 동시성 K를
+올리려면 assessment-worker의 DB 풀도 `K+2` 이상으로 함께 올린다.
 
 ## Platform 계약
 
@@ -341,7 +346,7 @@ export RQC_AUTH_MODE=local
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
 uv run relationship-quest-generation-worker
-uv run relationship-quest-chat-presentation-worker
+uv run relationship-quest-presentation-worker
 ```
 
 워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면

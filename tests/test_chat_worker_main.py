@@ -24,7 +24,8 @@ def _settings(**overrides: str) -> RuntimeSettings:
 def test_worker_config_maps_all_environment_knobs() -> None:
     settings = _settings(
         RQC_WORKER_POLL_SECONDS="1.25",
-        RQC_WORKER_BATCH_SIZE="7",
+        RQC_ASSESSMENT_BATCH_SIZE="7",
+        RQC_ASSESSMENT_MAX_IN_FLIGHT="3",
         RQC_WORKER_LEASE_SECONDS="181",
         RQC_WORKER_MAX_ATTEMPTS="5",
         RQC_WORKER_BACKOFF_BASE_SECONDS="3.5",
@@ -33,6 +34,7 @@ def test_worker_config_maps_all_environment_knobs() -> None:
     assert WorkerConfig.from_settings(settings) == WorkerConfig(
         poll_interval_seconds=1.25,
         batch_size=7,
+        max_in_flight=3,
         lease_seconds=181.0,
         max_attempts=5,
         backoff_base_seconds=3.5,

@@ -674,7 +674,7 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     assert "This worker-only sequence is not the inline POST ordering contract." in platform
     assert "chat-presentation-worker" in platform
     assert (
-        "| presentation-worker | `relationship-quest-chat-presentation-worker` |"
+        "| presentation-worker | `relationship-quest-presentation-worker` |"
         in readme
     )
 
@@ -757,7 +757,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "`assessment_jobs` outbox |\n"
         "| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → "
         "output safety → durable text events. limited beta에서는 TTS/media 제외 |\n"
-        "| presentation-worker | `relationship-quest-chat-presentation-worker` | "
+        "| presentation-worker | `relationship-quest-presentation-worker` | "
         "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
     )
     exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |

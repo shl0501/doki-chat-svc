@@ -434,6 +434,29 @@ def test_generation_max_in_flight_defaults_to_8(monkeypatch: pytest.MonkeyPatch)
     assert RuntimeSettings.from_env().generation_max_in_flight == 8
 
 
+def test_assessment_batch_and_max_in_flight_have_separate_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RQC_ASSESSMENT_BATCH_SIZE", raising=False)
+    monkeypatch.delenv("RQC_ASSESSMENT_MAX_IN_FLIGHT", raising=False)
+
+    settings = RuntimeSettings.from_env()
+
+    assert settings.assessment_batch_size == 4
+    assert settings.assessment_max_in_flight == 4
+
+
+def test_validate_worker_rejects_a_pool_smaller_than_assessment_k_plus_two(
+    monkeypatch: pytest.MonkeyPatch, production_env: None
+) -> None:
+    monkeypatch.setenv("RQC_ASSESSMENT_MAX_IN_FLIGHT", "9")
+    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
+    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
+
+    with pytest.raises(SettingsError, match="RQC_ASSESSMENT_MAX_IN_FLIGHT"):
+        RuntimeSettings.from_env().validate_worker()
+
+
 def test_validate_generation_rejects_a_pool_smaller_than_k_plus_two(
     monkeypatch: pytest.MonkeyPatch, production_env: None
 ) -> None:
@@ -451,3 +474,15 @@ def test_validate_worker_does_not_apply_the_generation_pool_rule(
     monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
     monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
     RuntimeSettings.from_env().validate_worker()
+
+
+def test_validate_generation_does_not_apply_the_assessment_pool_rule(
+    monkeypatch: pytest.MonkeyPatch, production_env: None
+) -> None:
+    monkeypatch.setenv("RQC_ASSESSMENT_MAX_IN_FLIGHT", "32")
+    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "4")
+    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
+    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "1")
+    monkeypatch.setenv("RQC_INLINE_DB_MAX_CONCURRENCY", "6")
+
+    RuntimeSettings.from_env().validate_generation()

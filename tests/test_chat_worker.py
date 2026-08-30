@@ -262,6 +262,225 @@ def test_run_once_processes_job_and_projects(caplog: pytest.LogCaptureFixture) -
     assert _TURNS[0][1] not in json.dumps(operational, ensure_ascii=False)
 
 
+class _ClaimedBatchRepository:
+    def __init__(self, jobs: tuple[AssessmentJob, ...]) -> None:
+        self._jobs = jobs
+        self.claim_calls: list[tuple[int, float]] = []
+
+    def recover_expired_leases(self) -> int:
+        return 0
+
+    def claim_assessment_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[AssessmentJob, ...]:
+        self.claim_calls.append((batch, lease_seconds))
+        jobs, self._jobs = self._jobs, ()
+        return jobs
+
+
+def _orchestration_worker(
+    jobs: tuple[AssessmentJob, ...],
+    *,
+    config: WorkerConfig,
+) -> tuple[AssessmentWorker, _ClaimedBatchRepository]:
+    repository = _ClaimedBatchRepository(jobs)
+    worker = AssessmentWorker(
+        repository=repository,
+        pipeline_factory=object(),
+        content_source=object(),
+        config=config,
+    )
+    return worker, repository
+
+
+def test_run_once_parallelizes_different_runs_up_to_max_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = tuple(
+        AssessmentJob(run_id=f"run_{index}", turn_no=1, attempts=0, claim_version=1)
+        for index in range(3)
+    )
+    worker, repository = _orchestration_worker(
+        jobs,
+        config=WorkerConfig(batch_size=3, max_in_flight=2),
+    )
+    lock = threading.Lock()
+    two_started = threading.Event()
+    active = 0
+    maximum_active = 0
+
+    def process(_job: AssessmentJob) -> None:
+        nonlocal active, maximum_active
+        with lock:
+            active += 1
+            maximum_active = max(maximum_active, active)
+            if active == 2:
+                two_started.set()
+        assert two_started.wait(timeout=1.0)
+        with lock:
+            active -= 1
+
+    monkeypatch.setattr(worker, "_process", process)
+
+    assert worker.run_once() == 3
+    assert maximum_active == 2
+    assert repository.claim_calls == [(3, 120.0)]
+
+
+def test_run_once_processes_each_run_in_turn_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = (
+        AssessmentJob(run_id="run_a", turn_no=2, attempts=0, claim_version=1),
+        AssessmentJob(run_id="run_b", turn_no=1, attempts=0, claim_version=1),
+        AssessmentJob(run_id="run_a", turn_no=1, attempts=0, claim_version=1),
+    )
+    worker, _repository = _orchestration_worker(
+        jobs,
+        config=WorkerConfig(batch_size=3, max_in_flight=2),
+    )
+    processed_by_run: dict[str, list[int]] = {}
+    lock = threading.Lock()
+
+    def process(job: AssessmentJob) -> None:
+        with lock:
+            processed_by_run.setdefault(job.run_id, []).append(job.turn_no)
+
+    monkeypatch.setattr(worker, "_process", process)
+
+    assert worker.run_once() == 3
+    assert processed_by_run == {"run_a": [1, 2], "run_b": [1]}
+
+
+def test_run_forever_finishes_all_claimed_run_groups_after_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = tuple(
+        AssessmentJob(run_id=f"run_{index}", turn_no=1, attempts=0, claim_version=1)
+        for index in range(2)
+    )
+    worker, repository = _orchestration_worker(
+        jobs,
+        config=WorkerConfig(batch_size=2, max_in_flight=2),
+    )
+    stop = threading.Event()
+    release = threading.Event()
+    both_started = threading.Event()
+    lock = threading.Lock()
+    started: list[str] = []
+    finished: list[str] = []
+
+    def process(job: AssessmentJob) -> None:
+        with lock:
+            started.append(job.run_id)
+            if len(started) == 2:
+                both_started.set()
+        assert release.wait(timeout=2.0)
+        with lock:
+            finished.append(job.run_id)
+
+    monkeypatch.setattr(worker, "_process", process)
+    thread = threading.Thread(target=worker.run_forever, kwargs={"stop": stop})
+    thread.start()
+    try:
+        assert both_started.wait(timeout=1.0)
+        stop.set()
+    finally:
+        release.set()
+        thread.join(timeout=2.0)
+
+    assert not thread.is_alive()
+    assert set(finished) == {"run_0", "run_1"}
+    assert repository.claim_calls == [(2, 120.0)]
+
+
+def test_run_once_drains_other_claimed_groups_before_propagating_an_unexpected_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = (
+        AssessmentJob(run_id="run_blocked", turn_no=1, attempts=0, claim_version=1),
+        AssessmentJob(run_id="run_broken", turn_no=1, attempts=0, claim_version=1),
+        *(
+            AssessmentJob(
+                run_id=f"run_queued_{index}",
+                turn_no=1,
+                attempts=0,
+                claim_version=1,
+            )
+            for index in range(8)
+        ),
+    )
+    worker, _repository = _orchestration_worker(
+        jobs,
+        config=WorkerConfig(batch_size=len(jobs), max_in_flight=2),
+    )
+    blocked_started = threading.Event()
+    broken = threading.Event()
+    release_blocked = threading.Event()
+    processed: list[str] = []
+    lock = threading.Lock()
+
+    def process(job: AssessmentJob) -> None:
+        if job.run_id == "run_blocked":
+            blocked_started.set()
+            assert release_blocked.wait(timeout=2.0)
+        elif job.run_id == "run_broken":
+            assert blocked_started.wait(timeout=1.0)
+            broken.set()
+            raise RuntimeError("unexpected run-group failure")
+        with lock:
+            processed.append(job.run_id)
+
+    monkeypatch.setattr(worker, "_process", process)
+    errors: list[BaseException] = []
+
+    def drive() -> None:
+        try:
+            worker.run_once()
+        except BaseException as exc:  # noqa: BLE001 - 검증을 위해 호출 스레드로 옮긴다
+            errors.append(exc)
+
+    thread = threading.Thread(target=drive)
+    thread.start()
+    try:
+        assert broken.wait(timeout=1.0)
+        time.sleep(0.05)
+    finally:
+        release_blocked.set()
+        thread.join(timeout=2.0)
+
+    assert not thread.is_alive()
+    assert {job.run_id for job in jobs if job.run_id != "run_broken"} == set(processed)
+    assert len(errors) == 1
+    assert str(errors[0]) == "unexpected run-group failure"
+
+
+def test_run_once_drains_later_turns_in_a_run_before_propagating_an_unexpected_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = tuple(
+        AssessmentJob(run_id="run_a", turn_no=turn_no, attempts=0, claim_version=1)
+        for turn_no in range(1, 4)
+    )
+    worker, _repository = _orchestration_worker(
+        jobs,
+        config=WorkerConfig(batch_size=3, max_in_flight=1),
+    )
+    processed: list[int] = []
+
+    def process(job: AssessmentJob) -> None:
+        processed.append(job.turn_no)
+        if job.turn_no == 1:
+            raise RuntimeError("unexpected first-turn failure")
+
+    monkeypatch.setattr(worker, "_process", process)
+
+    with pytest.raises(RuntimeError, match="unexpected first-turn failure"):
+        worker.run_once()
+
+    assert processed == [1, 2, 3]
+
+
 def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
