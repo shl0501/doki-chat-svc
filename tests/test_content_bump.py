@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -19,17 +20,22 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
-)
-from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CHARACTER_ID,
-    ACTIVE_CHARACTER_IDS,
 )
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 _SOURCE = FileContentSource(DATA)
+ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
+ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
+ACTIVE_CHARACTER_UIDS = {
+    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+    "b505a441-2f48-4616-9c87-d6a16589d7b5",
+    "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+    "d52fae6c-e439-4b47-beb7-8c00485be58f",
+}
 
 # 어떤 활성 번들도 아직 pin하지 않은, 저작만 해두는 새 번들 revision 이름.
 _UNUSED_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r10"
@@ -69,7 +75,7 @@ def _author_next_frame(root: Path) -> str:
     publishes a new frame (as the reasonSemantics move to split-frame-r5-v2 did).
     """
     current = resolve_quest_chapter(
-        _SOURCE, quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID), ACTIVE_CH1
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     ).prompt_frame.revision
     target = next_revision(current)
     frame_dir = root / "prompt_frames"
@@ -84,7 +90,7 @@ def _author_next_frame(root: Path) -> str:
 def test_active_quest_packs_reject_mixed_prompt_frame_structures(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
     current = resolve_quest_chapter(
-        _SOURCE, quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID), ACTIVE_CH1
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
     frame_dir = root / "prompt_frames"
     next_frame = next_revision(current.prompt_frame.revision)
@@ -111,8 +117,8 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
 ) -> None:
     # pointer-현행 quest/번들 revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
     # 다시 건드리지 않아도 되게 한다.
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
-    bundle_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1).prompt_bundle
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
+    bundle_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID).prompt_bundle
     expected_quest_revision = next_revision(quest_before.quest_revision)
     expected_bundle_revision = next_revision(bundle_before.revision)
 
@@ -124,7 +130,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     assert kinds.count("split_prompt_bundle") == 15
     assert kinds.count("chapter_definition") == 15
     assert kinds.count("quest") == 5
-    assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_IDS)
+    assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UIDS)
 
     apply_bump(plan, root)
     tree = load_data_tree(root)
@@ -133,7 +139,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
         (root / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
     )
     quests = {p["key"]: p["revision"] for p in manifest["pointers"] if p["kind"] == "quest"}
-    assert quests[ACTIVE_CHARACTER_ID] == expected_quest_revision
+    assert quests[str(ACTIVE_CHARACTER_UID)] == expected_quest_revision
     new_bundle = json.loads(
         (root / "split_prompt_bundles" / f"{expected_bundle_revision}.json").read_text(
             encoding="utf-8"
@@ -161,8 +167,8 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
 def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     tmp_path: Path,
 ) -> None:
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
-    bundle_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1).prompt_bundle
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
+    bundle_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID).prompt_bundle
     expected_bundle_revision = next_revision(bundle_before.revision)
 
     root = _copy_data(tmp_path)
@@ -179,8 +185,7 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     assert new_bundle["dialogue"]["promptVersion"] == bundle_before.dialogue.prompt_version
     assert new_bundle["assessment"]["promptVersion"] == bundle_before.assessment.prompt_version
     assert (
-        new_bundle["finalDialogue"]["promptVersion"]
-        == bundle_before.final_dialogue.prompt_version
+        new_bundle["finalDialogue"]["promptVersion"] == bundle_before.final_dialogue.prompt_version
     )
     assert new_bundle["assessment"]["contract"] == bundle_before.assessment.contract
 
@@ -189,7 +194,7 @@ def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
     bundle_dir = root / "split_prompt_bundles"
     current = resolve_quest_chapter(
-        _SOURCE, quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID), ACTIVE_CH1
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
     target_bundle_revision = _UNUSED_BUNDLE_REVISION
     src = json.loads(
@@ -207,15 +212,15 @@ def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
 
 def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> None:
     # pointer-현행 chapter_definition/번들 revision에서 파생한다.
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
-    content_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1)
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
+    content_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID)
     expected_chapter_definition_revision = next_revision(content_before.definition.chapter_revision)
     bundle_revision = content_before.prompt_bundle.revision
 
     root = _copy_data(tmp_path)
-    (
-        root / "chapter_definitions" / f"{expected_chapter_definition_revision}.json"
-    ).write_text("{}", encoding="utf-8")
+    (root / "chapter_definitions" / f"{expected_chapter_definition_revision}.json").write_text(
+        "{}", encoding="utf-8"
+    )
     bundle_dir = root / "split_prompt_bundles"
     target_bundle_revision = _UNUSED_BUNDLE_REVISION
     src = json.loads((bundle_dir / f"{bundle_revision}.json").read_text(encoding="utf-8"))
@@ -237,7 +242,7 @@ def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
 
 def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
     quest_path = root / "quests" / f"{quest_before.quest_revision}.json"
     payload = json.loads(quest_path.read_text(encoding="utf-8"))
     del payload["chapters"]
@@ -249,17 +254,19 @@ def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Pat
         plan_bump(root)
 
 
-def test_plan_bump_names_the_quest_file_for_a_binding_missing_chapter_id(tmp_path: Path) -> None:
+def test_plan_bump_names_the_definition_file_missing_its_chapter_key(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
-    quest_path = root / "quests" / f"{quest_before.quest_revision}.json"
-    payload = json.loads(quest_path.read_text(encoding="utf-8"))
-    del payload["chapters"][0]["chapterId"]
-    quest_path.write_text(
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
+    chapter_revision = quest_before.chapters[0].chapter_revision
+    assert chapter_revision is not None
+    definition_path = root / "chapter_definitions" / f"{chapter_revision}.json"
+    payload = json.loads(definition_path.read_text(encoding="utf-8"))
+    del payload["chapterId"]
+    definition_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    with pytest.raises(ContentBumpError, match=f"{quest_before.quest_revision}.json"):
+    with pytest.raises(ContentBumpError, match=definition_path.name):
         plan_bump(root)
 
 
@@ -267,8 +274,8 @@ def test_plan_bump_names_the_chapter_definition_file_for_a_missing_bundle_revisi
     tmp_path: Path,
 ) -> None:
     root = _copy_data(tmp_path)
-    quest_before = quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID)
-    content_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1)
+    quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
+    content_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID)
     chapter_revision = content_before.definition.chapter_revision
     chapter_path = root / "chapter_definitions" / f"{chapter_revision}.json"
     payload = json.loads(chapter_path.read_text(encoding="utf-8"))
@@ -285,7 +292,7 @@ def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Pat
     root = _copy_data(tmp_path)
     bundle_dir = root / "split_prompt_bundles"
     current = resolve_quest_chapter(
-        _SOURCE, quest_for_character(_SOURCE, ACTIVE_CHARACTER_ID), ACTIVE_CH1
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
     target_bundle_revision = _UNUSED_BUNDLE_REVISION
     src = json.loads(

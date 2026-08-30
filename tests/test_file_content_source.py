@@ -47,9 +47,12 @@ def test_chapter_assets_are_addressed_by_chapter_asset_id_not_filename(
     payload, digest = source.raw("chapter_asset", "first-meeting-cafe-context-v2")
 
     assert payload["chapterId"] == "FIRST_MEETING_CAFE"
-    assert digest == hashlib.sha256(
-        (DATA / "chapters" / "first-meeting-cafe-v2.json").read_bytes()
-    ).hexdigest()
+    assert (
+        digest
+        == hashlib.sha256(
+            (DATA / "chapters" / "first-meeting-cafe-v2.json").read_bytes()
+        ).hexdigest()
+    )
 
 
 def test_unknown_revision_raises(source: FileContentSource) -> None:
@@ -57,16 +60,13 @@ def test_unknown_revision_raises(source: FileContentSource) -> None:
         source.raw("persona", "han-seoyun-musical-r99")
 
 
-def test_chapter_asset_pointer_maps_chapter_id_to_asset_id(source: FileContentSource) -> None:
-    assert source.pointer("chapter_asset", "SOME_DATE_YAJANG") == "some-date-yajang-context-v1"
+def test_retired_legacy_chapter_asset_pointer_is_not_resolved(source: FileContentSource) -> None:
+    with pytest.raises(UnknownContentPointer, match="SOME_DATE_YAJANG"):
+        source.pointer("chapter_asset", "SOME_DATE_YAJANG")
 
 
 def test_list_pointers_is_sorted_by_key(source: FileContentSource) -> None:
-    assert source.list_pointers("chapter_asset") == (
-        ("FIRST_DATE_MUSICAL", "first-date-musical-context-v1"),
-        ("FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2"),
-        ("SOME_DATE_YAJANG", "some-date-yajang-context-v1"),
-    )
+    assert source.list_pointers("chapter_asset") == ()
 
 
 def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -> None:
@@ -87,11 +87,11 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
         )
     )
     assert [key for key, _ in expected] == [
-        "han-somin",
-        "lee-haeun",
-        "lee-seoyeon",
-        "park-sera",
-        "seo-jian",
+        "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+        "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+        "b505a441-2f48-4616-9c87-d6a16589d7b5",
+        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "d52fae6c-e439-4b47-beb7-8c00485be58f",
     ]
     assert source.list_pointers("quest") == expected
 
@@ -123,3 +123,24 @@ def test_duplicate_pointer_keys_are_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ContentSourceError, match="matches multiple definitions"):
         FileContentSource(tmp_path).list_pointers("chapter_asset")
+
+
+def test_v4_quest_without_a_manifest_uses_character_uid_as_its_pointer_key(
+    tmp_path: Path,
+) -> None:
+    quests = tmp_path / "quests"
+    quests.mkdir()
+    (quests / "fixture-v4.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": "character-quest-v4",
+                "questRevision": "fixture-v4",
+                "characterUid": "30000000-0000-4000-8000-000000000001",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert FileContentSource(tmp_path).list_pointers("quest") == (
+        ("30000000-0000-4000-8000-000000000001", "fixture-v4"),
+    )

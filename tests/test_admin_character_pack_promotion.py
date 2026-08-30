@@ -28,7 +28,6 @@ from relationship_quest_chat.content_cli.publish import publish
 from tests.support.character_pack_template import DATA
 from tests.support.content_artifacts import write_complete_character_artifact
 from tests.test_content_publish_expected_head import content_state
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg
 
@@ -97,6 +96,8 @@ def _audit_count(engine: sa.Engine, action: str) -> int:
 
 
 def _runtime_store(engine: sa.Engine, source: PostgresContentSource) -> RunStore:
+    from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=PostgresChapterRunRepository(engine, content_source=source),

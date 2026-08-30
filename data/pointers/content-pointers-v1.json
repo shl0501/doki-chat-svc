@@ -15,51 +15,51 @@
     },
     {
       "kind": "quest",
-      "key": "lee-seoyeon",
+      "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v4"
+      "revision": "lee-seoyeon-quest-v5"
     },
     {
       "kind": "quest",
-      "key": "lee-haeun",
+      "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v4"
+      "revision": "lee-haeun-quest-v5"
     },
     {
       "kind": "quest",
-      "key": "han-somin",
+      "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v4"
+      "revision": "han-somin-quest-v5"
     },
     {
       "kind": "quest",
-      "key": "park-sera",
+      "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v5"
+      "revision": "park-sera-quest-v6"
     },
     {
       "kind": "quest",
-      "key": "seo-jian",
+      "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v5"
+      "revision": "seo-jian-quest-v6"
     },
     {
       "kind": "chapter_asset",
       "key": "FIRST_MEETING_CAFE",
-      "state": "ACTIVE",
-      "revision": "first-meeting-cafe-context-v2"
+      "state": "RETIRED",
+      "revision": null
     },
     {
       "kind": "chapter_asset",
       "key": "FIRST_DATE_MUSICAL",
-      "state": "ACTIVE",
-      "revision": "first-date-musical-context-v1"
+      "state": "RETIRED",
+      "revision": null
     },
     {
       "kind": "chapter_asset",
       "key": "SOME_DATE_YAJANG",
-      "state": "ACTIVE",
-      "revision": "some-date-yajang-context-v1"
+      "state": "RETIRED",
+      "revision": null
     },
     {
       "kind": "quest",

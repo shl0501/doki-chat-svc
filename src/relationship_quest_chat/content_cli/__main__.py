@@ -84,6 +84,11 @@ def _parser() -> argparse.ArgumentParser:
     bump.add_argument(
         "--write", action="store_true", help="apply the plan (default: dry-run, plan only)"
     )
+    bump.add_argument(
+        "--uid-canonical",
+        action="store_true",
+        help="reissue active quests as v4 and rekey pointers by characterUid",
+    )
     pack_validate = subparsers.add_parser(
         "pack-validate",
         help="validate one quest-v2 character pack closure (writes nothing)",
@@ -140,13 +145,19 @@ def _bump(args: argparse.Namespace) -> int:
             frame=args.frame,
             names=names,
             keep_prompt_versions=args.keep_prompt_versions,
+            uid_canonical=args.uid_canonical,
         )
         print(describe(plan, data_dir))
         if args.write:
             apply_bump(plan, data_dir)
+            pointer_changes = (
+                len(plan.pointer_updates)
+                + len(plan.pointer_rekeys)
+                + len(plan.pointer_retirements)
+            )
             print(
                 f"wrote {len(plan.writes)} file(s), "
-                f"{len(plan.pointer_updates)} pointer update(s)"
+                f"{pointer_changes} pointer change(s)"
             )
         else:
             print("dry-run; pass --write to apply")

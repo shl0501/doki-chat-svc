@@ -44,7 +44,7 @@ def resolve_character_context(
     required_predecessors: tuple[str, ...] | None = None,
 ) -> ResolvedCharacterContext:
     relationship_profile.validate_for(persona=persona, contract=contract)
-    if assets.chapter_id != contract.chapter_id:
+    if assets.chapter_key != contract.chapter_key:
         raise ValueError("chapter assets differ from the chapter contract")
     if carryover_policy not in CARRYOVER_POLICIES:
         raise ValueError(f"unsupported carryover policy: {carryover_policy}")
@@ -144,7 +144,7 @@ def render_current_relationship_context(
     meeting_fact = None
     if meeting_context is not None:
         meeting_fact = meeting_context_fact_override
-        if meeting_fact is None and context.contract.chapter_id == "FIRST_MEETING_CAFE":
+        if meeting_fact is None and context.contract.chapter_key == "FIRST_MEETING_CAFE":
             meeting_fact = meeting_context_fact(meeting_context)
         if meeting_fact is None:
             raise ValueError("meeting_context is only valid when the chapter authored a fact")
@@ -155,7 +155,7 @@ def render_current_relationship_context(
     )
     scene_lines = (
         "[CURRENT_SCENE]",
-        f"chapter_id={context.contract.chapter_id}",
+        f"chapter_id={context.contract.chapter_key}",
         f"scene_key={context.contract.scene_key}",
     )
     if meeting_context is not None:

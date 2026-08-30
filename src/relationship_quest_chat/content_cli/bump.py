@@ -57,6 +57,9 @@ class PlannedWrite:
 class BumpPlan:
     writes: tuple[PlannedWrite, ...]
     pointer_updates: tuple[tuple[str, str, str], ...]  # (kind, key, new_revision)
+    pointer_rekeys: tuple[tuple[str, str, str, str], ...] = ()
+    pointer_retirements: tuple[tuple[str, str], ...] = ()
+    uid_canonical: bool = False
 
 
 def next_revision(current: str) -> str:
@@ -140,6 +143,7 @@ def plan_bump(
     frame: str | None = None,
     names: dict[tuple[str, str], str] | None = None,
     keep_prompt_versions: bool = False,
+    uid_canonical: bool = False,
 ) -> BumpPlan:
     bundles = dict(bundles or {})
     names = dict(names or {})
@@ -154,6 +158,7 @@ def plan_bump(
     planned_revisions: dict[str, set[str]] = {kind: set() for kind in KIND_DIRECTORIES}
     writes: list[PlannedWrite] = []
     quest_updates: dict[str, dict[str, Any]] = {}
+    pointer_rekeys: list[tuple[str, str, str, str]] = []
     matched_chapter_ids: set[str] = set()
 
     def name_for(kind: str, current: str) -> str:
@@ -167,16 +172,39 @@ def plan_bump(
 
     for character_id, quest_revision in sorted(quest_pointers.items()):
         quest_payload = _read_definition(data_dir, "quest", quest_revision)
+        if uid_canonical:
+            character_uid = _require(quest_payload, "characterUid", f"{quest_revision}.json")
+            new_quest = copy.deepcopy(quest_payload)
+            new_quest["schemaVersion"] = "character-quest-v4"
+            new_quest["characterSlug"] = new_quest.pop("characterId")
+            for binding in _require(new_quest, "chapters", f"{quest_revision}.json"):
+                binding["chapterSlug"] = binding.pop("chapterId").lower().replace("_", "-")
+            new_quest_revision = name_for("quest", quest_revision)
+            planned_revisions["quest"].add(new_quest_revision)
+            new_quest["questRevision"] = new_quest_revision
+            writes.append(
+                PlannedWrite(
+                    path=data_dir / KIND_DIRECTORIES["quest"] / f"{new_quest_revision}.json",
+                    payload=new_quest,
+                    kind="quest",
+                    revision=new_quest_revision,
+                    reason=f"UID canonical identity for {character_id}",
+                )
+            )
+            pointer_rekeys.append(
+                ("quest", character_id, str(character_uid), new_quest_revision)
+            )
+            continue
         new_quest: dict[str, Any] | None = None
         quest_filename = f"{quest_revision}.json"
         chapters = _require(quest_payload, "chapters", quest_filename)
         for binding in chapters:
-            chapter_id = _require(binding, "chapterId", f"{quest_filename} chapter binding")
             chapter_revision = binding.get("chapterRevision")
             if chapter_revision is None:
                 continue
             chapter_payload = _read_definition(data_dir, "chapter_definition", chapter_revision)
             chapter_filename = f"{chapter_revision}.json"
+            chapter_id = _require(chapter_payload, "chapterId", chapter_filename)
             current_bundle = _require(
                 chapter_payload, "splitPromptBundleRevision", chapter_filename
             )
@@ -241,9 +269,7 @@ def plan_bump(
             if new_quest is None:
                 new_quest = copy.deepcopy(quest_payload)
             for new_binding in _require(new_quest, "chapters", quest_filename):
-                if _require(new_binding, "chapterId", f"{quest_filename} chapter binding") == (
-                    chapter_id
-                ):
+                if new_binding.get("chapterRevision") == chapter_revision:
                     new_binding["chapterRevision"] = new_chapter_revision
 
         if new_quest is not None:
@@ -271,7 +297,23 @@ def plan_bump(
         ("quest", character_id, payload["questRevision"])
         for character_id, payload in sorted(quest_updates.items())
     )
-    return BumpPlan(writes=tuple(writes), pointer_updates=pointer_updates)
+    pointer_retirements = ()
+    if uid_canonical:
+        manifest = json.loads(
+            (data_dir / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+        )
+        pointer_retirements = tuple(
+            (item["kind"], item["key"])
+            for item in manifest["pointers"]
+            if item["kind"] == "chapter_asset" and item["state"] == "ACTIVE"
+        )
+    return BumpPlan(
+        writes=tuple(writes),
+        pointer_updates=pointer_updates,
+        pointer_rekeys=tuple(pointer_rekeys),
+        pointer_retirements=pointer_retirements,
+        uid_canonical=uid_canonical,
+    )
 
 
 def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
@@ -286,7 +328,10 @@ def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
 
 def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
     try:
-        validate_tree(load_data_tree(data_dir))
+        validate_tree(
+            load_data_tree(data_dir),
+            allow_legacy_active_quests=plan.uid_canonical,
+        )
     except ContentLoadError as exc:
         raise ContentBumpError(f"tree does not validate before bump: {exc}") from exc
     for write in plan.writes:
@@ -300,7 +345,20 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     updates = {(kind, key): revision for kind, key, revision in plan.pointer_updates}
+    rekeys = {
+        (kind, old_key): (new_key, revision)
+        for kind, old_key, new_key, revision in plan.pointer_rekeys
+    }
+    retirements = set(plan.pointer_retirements)
     for entry in manifest["pointers"]:
+        if (entry["kind"], entry["key"]) in retirements:
+            entry["state"] = "RETIRED"
+            entry["revision"] = None
+            continue
+        rekey = rekeys.get((entry["kind"], entry["key"]))
+        if rekey is not None:
+            entry["key"], entry["revision"] = rekey
+            continue
         new_revision = updates.get((entry["kind"], entry["key"]))
         if new_revision is not None:
             entry["revision"] = new_revision
@@ -316,6 +374,11 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
 def describe(plan: BumpPlan, data_dir: Path) -> str:
     lines = [f"{w.kind:22} {w.revision:45} ← {w.reason}" for w in plan.writes]
     lines += [f"pointer {kind}/{key} → {revision}" for kind, key, revision in plan.pointer_updates]
+    lines += [
+        f"pointer {kind}/{old_key} → {new_key}/{revision}"
+        for kind, old_key, new_key, revision in plan.pointer_rekeys
+    ]
+    lines += [f"retire pointer {kind}/{key}" for kind, key in plan.pointer_retirements]
     return "\n".join(lines) if lines else "nothing to bump"
 
 

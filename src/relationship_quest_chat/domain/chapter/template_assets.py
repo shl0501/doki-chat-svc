@@ -26,13 +26,13 @@ class ChapterPromptAssets:
     """Chapter-owned prompt content the compiler renders instead of hardcoding a chapter."""
 
     chapter_asset_id: str
-    chapter_id: str
+    chapter_key: str
     scene_facts: tuple[str, ...]
     relationship_canon: tuple[str, ...]
     activity_candidates: tuple[ActivityCandidate, ...]
 
     def __post_init__(self) -> None:
-        if not self.chapter_asset_id.strip() or not self.chapter_id.strip():
+        if not self.chapter_asset_id.strip() or not self.chapter_key.strip():
             raise ValueError("chapter asset identity fields must not be empty")
         default_count = sum(1 for candidate in self.activity_candidates if candidate.is_default)
         if self.activity_candidates and default_count != 1:
@@ -75,7 +75,7 @@ def _parse_chapter_assets(payload: dict[str, Any]) -> ChapterPromptAssets:
     )
     return ChapterPromptAssets(
         chapter_asset_id=payload["chapterAssetId"],
-        chapter_id=payload["chapterId"],
+        chapter_key=payload["chapterId"],
         scene_facts=tuple(payload["sceneFacts"]),
         relationship_canon=tuple(payload["relationshipCanon"]),
         activity_candidates=activity_candidates,

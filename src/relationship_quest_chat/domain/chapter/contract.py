@@ -45,7 +45,7 @@ class GateTable:
 
 @dataclass(frozen=True, slots=True)
 class ChapterContract:
-    chapter_id: str
+    chapter_key: str
     scene_key: str
     entry_stage: Stage
     turn_limit: int
@@ -77,7 +77,7 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
     않게 하려는 것이다.
     """
     return ChapterContract(
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
         entry_stage=Stage.STRANGER,
         turn_limit=CHAPTER_TURN_LIMIT,
@@ -122,7 +122,7 @@ def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> Chap
 def first_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
     chapter_assets = assets
     return ChapterContract(
-        chapter_id="FIRST_DATE_MUSICAL",
+        chapter_key="FIRST_DATE_MUSICAL",
         scene_key="MUSICAL_VENUE_FIRST_DATE",
         entry_stage=Stage.ACQUAINTANCE,
         turn_limit=CHAPTER_TURN_LIMIT,
@@ -187,7 +187,7 @@ def some_date_contract(*, assets: ChapterPromptAssets) -> ChapterContract:
     """
     chapter_assets = assets
     return ChapterContract(
-        chapter_id="SOME_DATE_YAJANG",
+        chapter_key="SOME_DATE_YAJANG",
         scene_key="YAJANG_SOME_DATE",
         entry_stage=Stage.FLIRTING,
         turn_limit=CHAPTER_TURN_LIMIT,

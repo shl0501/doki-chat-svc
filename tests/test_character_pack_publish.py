@@ -26,7 +26,7 @@ from relationship_quest_chat.domain.content.character_pack import (
     resolve_character_pack,
 )
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
@@ -34,7 +34,6 @@ from tests.support.character_pack_template import (
     TemplateCharacterIds,
     materialize_character_pack_template,
 )
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg
 
@@ -131,8 +130,13 @@ def _materialize_v3_pack(tmp_path: Path) -> tuple[FileContentSource, Path]:
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["schemaVersion"] = "character-quest-v3"
     quest["characterUid"] = V3_CHARACTER_UID
-    for binding, chapter_uid in zip(quest["chapters"], V3_CHAPTER_UIDS, strict=True):
+    quest["characterId"] = quest.pop("characterSlug")
+    for binding, chapter_uid, chapter_id in zip(
+        quest["chapters"], V3_CHAPTER_UIDS, THIRD_CHARACTER_IDS.chapter_ids, strict=True
+    ):
         binding["chapterUid"] = chapter_uid
+        binding["chapterId"] = binding.pop("chapterSlug")
+        assert binding["chapterId"] == chapter_id
     _write_json(quest_path, quest)
     return FileContentSource(data_root), quest_path
 
@@ -151,17 +155,15 @@ def pg_character_pack_clean(pg_content_clean):
         conn.execute(sa.text(f"TRUNCATE {tables} CASCADE"))
 
 
-def test_pack_accepts_quest_v3(tmp_path: Path) -> None:
+def test_pack_rejects_quest_v3(tmp_path: Path) -> None:
     source, _ = _materialize_v3_pack(tmp_path)
 
-    closure = resolve_character_pack(
-        source,
-        THIRD_CHARACTER_IDS.quest_revision,
-        active_shared_prompt_frame_revision(source),
-    )
-
-    assert closure.character_id == THIRD_CHARACTER_IDS.character_id
-    assert closure.quest_revision == THIRD_CHARACTER_IDS.quest_revision
+    with pytest.raises(CharacterPackValidationError, match="schemaVersion"):
+        resolve_character_pack(
+            source,
+            THIRD_CHARACTER_IDS.quest_revision,
+            "split-frame-r5-v9",
+        )
 
 
 def test_pack_rejects_quest_v3_without_character_uid(tmp_path: Path) -> None:
@@ -181,6 +183,8 @@ def test_pack_rejects_quest_v3_without_character_uid(tmp_path: Path) -> None:
 def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
     pg_character_pack_clean, tmp_path: Path
 ) -> None:
+    from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+
     engine = pg_character_pack_clean
     first = publish(data_dir=DATA, engine=engine)
     old_source = PostgresContentSource(engine)
@@ -212,24 +216,24 @@ def test_post_deployment_publish_preserves_old_runs_and_is_atomic(
         THIRD_CHARACTER_IDS.quest_revision,
         active_shared_prompt_frame_revision(expanded_source),
     )
-    assert closure.character_id == THIRD_CHARACTER_IDS.character_id
+    assert closure.character_uid == THIRD_CHARACTER_IDS.character_uid
 
     second = publish(data_dir=expanded, engine=engine)
 
     assert second.release_id != first.release_id
     assert verify(data_dir=expanded, engine=engine) == ()
     new_source = PostgresContentSource(engine)
-    assert new_source.pointer("quest", THIRD_CHARACTER_IDS.character_id) == (
+    assert new_source.pointer("quest", str(THIRD_CHARACTER_IDS.character_uid)) == (
         THIRD_CHARACTER_IDS.quest_revision
     )
     assert new_source.pointer_with_release(
-        "quest", THIRD_CHARACTER_IDS.character_id
+        "quest", str(THIRD_CHARACTER_IDS.character_uid)
     )[1] == second.release_id
 
-    quest = quest_for_character(new_source, THIRD_CHARACTER_IDS.character_id)
+    quest = quest_for_character_uid(new_source, THIRD_CHARACTER_IDS.character_uid)
     resolved_chapters = tuple(
         resolve_quest_chapter(new_source, quest, chapter_id)
-        for chapter_id in THIRD_CHARACTER_IDS.chapter_ids
+        for chapter_id in THIRD_CHARACTER_IDS.chapter_uids
     )
     assert tuple(content.contract.entry_stage for content in resolved_chapters) == (
         Stage.STRANGER,

@@ -49,7 +49,7 @@ class UnknownChapterModule(ValueError):
 class ChapterModule:
     """한 챕터가 코드로 소유하는 전부."""
 
-    chapter_id: str
+    chapter_key: str
     # `(*, assets: ChapterPromptAssets | None = None) -> ChapterContract`.
     # 세 빌더가 같은 시그니처라 호출부가 챕터를 분기하지 않는다.
     contract_factory: Callable[..., ChapterContract]
@@ -69,7 +69,7 @@ class ChapterModule:
 # `chapter_module_ids()`의 정본 순서다.
 _MODULES: dict[str, ChapterModule] = {
     "FIRST_MEETING_CAFE": ChapterModule(
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         contract_factory=first_meeting_contract,
         initial_state=RelationshipState(),
         title="카페 첫 만남",
@@ -80,7 +80,7 @@ _MODULES: dict[str, ChapterModule] = {
         opening_line=CHAPTER_OPENING_LINE,
     ),
     "FIRST_DATE_MUSICAL": ChapterModule(
-        chapter_id="FIRST_DATE_MUSICAL",
+        chapter_key="FIRST_DATE_MUSICAL",
         contract_factory=first_date_contract,
         initial_state=RelationshipState(
             stage=Stage.ACQUAINTANCE, familiarity=35, trust=30, comfort=35, attraction=30
@@ -93,7 +93,7 @@ _MODULES: dict[str, ChapterModule] = {
         opening_line=CHAPTER_OPENING_LINE,
     ),
     "SOME_DATE_YAJANG": ChapterModule(
-        chapter_id="SOME_DATE_YAJANG",
+        chapter_key="SOME_DATE_YAJANG",
         contract_factory=some_date_contract,
         initial_state=RelationshipState(
             stage=Stage.FLIRTING, familiarity=55, trust=50, comfort=55, attraction=50
@@ -108,13 +108,13 @@ _MODULES: dict[str, ChapterModule] = {
 }
 
 
-def chapter_module(chapter_id: str) -> ChapterModule:
+def chapter_module(chapter_key: str) -> ChapterModule:
     """chapterId로 챕터 모듈을 조회한다."""
 
     try:
-        return _MODULES[chapter_id]
+        return _MODULES[chapter_key]
     except KeyError as exc:
-        raise UnknownChapterModule(f"unknown chapterId: {chapter_id}") from exc
+        raise UnknownChapterModule(f"unknown chapterId: {chapter_key}") from exc
 
 
 def chapter_module_ids() -> tuple[str, ...]:

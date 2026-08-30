@@ -16,28 +16,28 @@ _DEFAULT_CHAPTER_ASSET_DIRECTORY = Path(__file__).resolve().parents[4] / "data" 
 
 
 def load_chapter_assets(
-    chapter_id: str, *, directory: Path = _DEFAULT_CHAPTER_ASSET_DIRECTORY
+    chapter_key: str, *, directory: Path = _DEFAULT_CHAPTER_ASSET_DIRECTORY
 ) -> ChapterPromptAssets:
-    """Resolve the versioned chapter asset file whose `chapterId` matches `chapter_id`.
+    """Resolve the versioned chapter asset file whose `chapterId` matches `chapter_key`.
 
     The loader never hardcodes an asset filename; it looks the file up by the stable
     chapter identifier so a new chapter (or a new asset version for an existing chapter)
     only requires adding a JSON file under `directory`, not touching this loader.
     """
 
-    if not chapter_id.strip():
-        raise ValueError("chapter_id must not be empty")
+    if not chapter_key.strip():
+        raise ValueError("chapter_key must not be empty")
     matches = [
-        path for path in sorted(directory.glob("*.json")) if _chapter_id_of(path) == chapter_id
+        path for path in sorted(directory.glob("*.json")) if _chapter_id_of(path) == chapter_key
     ]
     if not matches:
         raise ValueError(
-            f"no chapter asset file found for chapter_id={chapter_id!r} in {directory}"
+            f"no chapter asset file found for chapter_key={chapter_key!r} in {directory}"
         )
     if len(matches) > 1:
         names = ", ".join(path.name for path in matches)
         raise ValueError(
-            f"multiple chapter asset files found for chapter_id={chapter_id!r}: {names}"
+            f"multiple chapter asset files found for chapter_key={chapter_key!r}: {names}"
         )
     payload, digest = _load_json(matches[0])
     key = payload.get("chapterAssetId")

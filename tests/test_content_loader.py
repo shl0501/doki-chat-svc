@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -13,7 +14,7 @@ from relationship_quest_chat.content_cli.loader import (
     load_data_tree,
     validate_tree,
 )
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
+from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
 from tests.content_fixtures import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_PAYLOAD,
@@ -26,7 +27,13 @@ from tests.content_fixtures import (
 _SOURCE = FileContentSource(REAL_DATA)
 
 # 승격 뒤의 활성 캐릭터 카탈로그와, revision 없이 명시적으로 내려간 donor 캐릭터.
-ACTIVE_CHARACTER_IDS = ("lee-seoyeon", "lee-haeun", "han-somin", "park-sera", "seo-jian")
+ACTIVE_CHARACTER_UIDS = (
+    UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+    UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+    UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+    UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+    UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+)
 RETIRED_CHARACTER_IDS = ("han-seoyun", "wang-dagyeong", "moon-haewon")
 
 
@@ -47,12 +54,12 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "model_config",
         "prompt_frame",
     }
-    assert ("chapter_asset", "FIRST_MEETING_CAFE", "first-meeting-cafe-context-v2") in tree.pointers
+    assert all(kind != "chapter_asset" for kind, _, _ in tree.pointers)
     # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
     # 다시 건드리지 않아도 되게 한다.
-    for character_id in ACTIVE_CHARACTER_IDS:
-        revision = quest_for_character(_SOURCE, character_id).quest_revision
-        assert ("quest", character_id, revision) in tree.pointers
+    for character_uid in ACTIVE_CHARACTER_UIDS:
+        revision = quest_for_character_uid(_SOURCE, character_uid).quest_revision
+        assert ("quest", str(character_uid), revision) in tree.pointers
     # 내려간 donor 캐릭터는 manifest에서 사라지는 것이 아니라 RETIRED로 남는다 —
     # publish가 조용한 pointer 삭제를 거부하기 때문이다.
     for character_id in RETIRED_CHARACTER_IDS:
@@ -77,12 +84,16 @@ def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None
 
     quest_revisions = {d.revision for d in tree.definitions if d.kind == "quest"}
     assert {
-        quest_for_character(_SOURCE, character_id).quest_revision
-        for character_id in ACTIVE_CHARACTER_IDS
+        quest_for_character_uid(_SOURCE, character_uid).quest_revision
+        for character_uid in ACTIVE_CHARACTER_UIDS
     } <= quest_revisions
     assert all(
         definition.payload["schemaVersion"]
-        in {"character-quest-v2", "character-quest-v3"}
+        in {
+            "character-quest-v2",
+            "character-quest-v3",
+            "character-quest-v4",
+        }
         for definition in tree.definitions
         if definition.kind == "quest"
     )
@@ -361,57 +372,72 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 
 
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
-    data_dir = build_fixture_data_tree(tmp_path)
-    quest = dict(FIXTURE_QUEST_PAYLOAD)
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v5.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
-    write_json(data_dir / "quests" / f"{FIXTURE_QUEST_REVISION}.json", quest)
-    (data_dir / "pointers").mkdir(parents=True, exist_ok=True)
-    write_json(
-        data_dir / "pointers" / "content-pointers-v1.json",
-        {
-            "schemaVersion": "content-pointer-manifest-v1",
-            "pointers": [
-                {
-                    "kind": "quest",
-                    "key": FIXTURE_CHARACTER_ID,
-                    "state": "ACTIVE",
-                    "revision": FIXTURE_QUEST_REVISION,
-                }
-            ],
-        },
-    )
+    write_json(quest_path, quest)
     with pytest.raises(ContentLoadError, match="exactly 3 chapters"):
         validate_tree(load_data_tree(data_dir))
 
 
-def test_rejects_active_quests_that_share_a_chapter_id(tmp_path: Path) -> None:
-    data_dir = build_fixture_data_tree(tmp_path)
-    other = dict(FIXTURE_QUEST_PAYLOAD)
-    other["questRevision"] = "fixture-other-quest-v1"
-    other["characterId"] = "fixture-other"
-    write_json(data_dir / "quests" / "fixture-other-quest-v1.json", other)
-    (data_dir / "pointers").mkdir(parents=True, exist_ok=True)
-    write_json(
-        data_dir / "pointers" / "content-pointers-v1.json",
-        {
-            "schemaVersion": "content-pointer-manifest-v1",
-            "pointers": [
-                {
-                    "kind": "quest",
-                    "key": FIXTURE_CHARACTER_ID,
-                    "state": "ACTIVE",
-                    "revision": FIXTURE_QUEST_REVISION,
-                },
-                {
-                    "kind": "quest",
-                    "key": "fixture-other",
-                    "state": "ACTIVE",
-                    "revision": "fixture-other-quest-v1",
-                },
-            ],
-        },
+def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    first = json.loads(
+        (data_dir / "quests" / "lee-seoyeon-quest-v5.json").read_text(encoding="utf-8")
     )
-    with pytest.raises(ContentLoadError, match="duplicate chapterId"):
+    other_path = data_dir / "quests" / "lee-haeun-quest-v5.json"
+    other = json.loads(other_path.read_text(encoding="utf-8"))
+    other["chapters"][0]["chapterUid"] = first["chapters"][0]["chapterUid"]
+    write_json(other_path, other)
+    with pytest.raises(ContentLoadError, match="duplicate chapterUid"):
+        validate_tree(load_data_tree(data_dir))
+
+
+@pytest.mark.parametrize("kind", ("quest", "chapter_asset"))
+def test_rejects_a_non_uuid_active_pointer_key(tmp_path: Path, kind: str) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if kind == "chapter_asset":
+        manifest["pointers"].append(
+            {
+                "kind": "chapter_asset",
+                "key": "not-a-uuid",
+                "state": "ACTIVE",
+                "revision": "first-meeting-cafe-context-v2",
+            }
+        )
+    else:
+        target = next(
+            item
+            for item in manifest["pointers"]
+            if item["kind"] == kind and item["state"] == "ACTIVE"
+        )
+        target["key"] = "not-a-uuid"
+    write_json(manifest_path, manifest)
+
+    with pytest.raises(ContentLoadError, match=f"active {kind} pointer key must be a UUID"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_an_active_pre_v4_quest(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    target = next(
+        item
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["state"] == "ACTIVE"
+    )
+    target["revision"] = "han-somin-quest-v4"
+    write_json(manifest_path, manifest)
+
+    with pytest.raises(ContentLoadError, match="active quest must use character-quest-v4"):
         validate_tree(load_data_tree(data_dir))
 
 

@@ -1189,7 +1189,7 @@ def _resolve_modular_context(
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     required_predecessors: tuple[str, ...] | None = None,
 ) -> ResolvedCharacterContext:
-    if prompt_input.chapter_id != contract.chapter_id:
+    if prompt_input.chapter_id != contract.chapter_key:
         raise ValueError("prompt input chapter differs from the chapter contract")
     if prompt_input.scene_key != contract.scene_key:
         raise ValueError("prompt input scene differs from the chapter contract")
