@@ -27,9 +27,10 @@ api-svc 원장은 이미 `character.character_uid`와
 캐릭터와 챕터의 정체성을 다음 규칙으로 단일화합니다.
 
 1. `characterUid`와 `chapterUid`는 변경할 수 없는 유일한 정본입니다.
-2. 캐릭터와 챕터 슬러그는 사람이 읽고 검색하고 저작할 때 쓰는 별칭입니다.
+2. 캐릭터와 챕터 슬러그는 필요할 때 사람이 읽을 수 있도록 제공하는 선택적 메타데이터입니다.
 3. 서비스 간 API, 콘텐츠 포인터, 플레이스루, 세션, 관계 상태와 캐시는 UID만 사용합니다.
-4. 슬러그가 바뀌어도 동일한 UID의 사용자 관계와 콘텐츠 소유권은 바뀌지 않습니다.
+4. 슬러그가 누락·중복·변경되어도 동일한 UID의 발행, 활성화, 사용자 관계와 콘텐츠
+   소유권은 바뀌지 않습니다.
 5. api-svc는 chat-svc의 슬러그를 원장 연결 키로 저장하지 않습니다.
 
 ## 3. 비목표
@@ -57,23 +58,26 @@ UID 전용 스키마와 API로 콜드 전환합니다. chat-svc의 기존 런타
 
 ## 5. 정체성 모델
 
-| 대상 | 정본 | 별칭 | 허용되는 정본 사용처 |
+| 대상 | 정본 | 비권위 메타데이터 | 허용되는 정본 사용처 |
 |---|---|---|---|
-| 캐릭터 | `characterUid` | `characterSlug` | 서비스 API, Quest 포인터, 플레이스루, 관계 상태, 캐시 |
-| 챕터 | `chapterUid` | `chapterSlug` | 서비스 API, chapter 포인터, run, 콘텐츠 pin, 캐시 |
+| 캐릭터 | `characterUid` | 선택적 `characterSlug` | 서비스 API, Quest 포인터, 플레이스루, 관계 상태, 캐시 |
+| 챕터 | `chapterUid` | 선택적 `chapterSlug` | 서비스 API, chapter 포인터, run, 콘텐츠 pin, 캐시 |
 | api-svc 로컬 행 | 숫자 `character.id` | `handle` | api-svc 내부 FK와 공개 제품 라우팅만 사용합니다. |
 
 UID는 RFC 4122 소문자 하이픈 문자열로 JSON에 직렬화합니다. Python 도메인은
 `uuid.UUID`로 검증·전달하고 PostgreSQL은 `uuid` 타입으로 저장합니다. 콘텐츠 JSON과 HTTP
-경계에서만 문자열 표현을 사용합니다. 별칭은 현재 발행 카탈로그 안에서 유일해야 하지만
-변경할 수 있습니다. 별칭은 FK, 소유권 검사, idempotency material 또는 서비스 간 필수
-입력에 사용하지 않습니다.
+경계에서만 문자열 표현을 사용합니다. 슬러그는 누락되거나 중복되어도 콘텐츠 발행,
+활성화, 조회, 정렬, 검색, 세션 생성과 대화 진행을 막거나 바꾸지 않습니다. 슬러그는 FK,
+소유권 검사, idempotency material, 서비스 간 필수 입력, runtime cache key, prompt 입력 또는
+분기 조건에 사용하지 않습니다. 문자열로 제공된 슬러그에는 빈 값, 길이, 문자 집합과 형태를
+검증하는 규칙을 적용하지 않습니다.
 
 ## 6. chat-svc 콘텐츠 모델
 
 ### 6.1 신규 Quest 스키마
 
-새 활성 콘텐츠는 `character-quest-v4`를 사용합니다. v4의 정체성 필드는 다음과 같습니다.
+새 활성 콘텐츠는 `character-quest-v4`를 사용합니다. v4의 정체성과 선택적 메타데이터 필드는
+다음과 같습니다.
 
 ```json
 {
@@ -90,9 +94,10 @@ UID는 RFC 4122 소문자 하이픈 문자열로 JSON에 직렬화합니다. Pyt
 }
 ```
 
-v4에서는 캐릭터 UID·슬러그와 각 챕터 UID·슬러그가 모두 필수입니다. 캐릭터 UID와
-캐릭터 슬러그는 각각 전체 발행 카탈로그에서 유일해야 하며, 챕터 UID도 전체 발행
-카탈로그에서 중복될 수 없습니다. 캐릭터 안에서는 챕터 슬러그가 중복될 수 없습니다.
+v4에서는 캐릭터 UID와 각 챕터 UID만 필수입니다. `characterSlug`와 `chapterSlug`는
+선택적 nullable 메타데이터이며, 누락과 중복을 모두 허용합니다. 캐릭터 UID와 챕터 UID는
+전체 발행 카탈로그에서 중복될 수 없습니다. 슬러그만 변경한 새 revision을 발행해도 같은
+UID의 사용자 상태, 콘텐츠 선택, prompt, cache key와 API 결과 순서는 달라지지 않습니다.
 
 기존 v1부터 v3까지의 Git revision은 이력으로 남길 수 있습니다. 다만 활성 release와
 pointer는 v4만 가리키며, 신규 runtime run은 구 스키마로 열 수 없습니다.
@@ -102,8 +107,9 @@ pointer는 v4만 가리키며, 신규 runtime run은 구 스키마로 열 수 �
 - `quest` 포인터의 키는 `characterUid`입니다.
 - chapter 정의, chapter asset과 그 밖의 챕터별 pointer 키는 `chapterUid`입니다.
 - revision 키와 release pin은 현재 불변 의미를 유지합니다.
-- 카탈로그 정렬과 표시에는 슬러그를 사용할 수 있지만 조회 결과를 결정하는 키에는
-  사용하지 않습니다.
+- 카탈로그의 명시적 `display.order`가 같거나 없으면 `characterUid`로 정렬합니다. 슬러그는
+  정렬, 필터와 검색에 사용하지 않습니다.
+- 응답에는 선택적 메타데이터로 슬러그를 포함할 수 있지만, 값이 없으면 `null`을 반환합니다.
 
 ## 7. chat-svc 런타임 저장소
 
@@ -135,10 +141,10 @@ POST /v1/runs
      {"characterUid": "...", "chapterUid": "...", ...}
 ```
 
-카탈로그, journey와 session 응답은 `characterUid`, `characterSlug`, `chapterUid`,
-`chapterSlug`를 함께 제공합니다. UID는 정체성이고 슬러그는 표시용 별칭입니다. run ID만
-필요한 후속 스트리밍 응답에는 캐릭터·챕터 필드를 반복하지 않습니다. active API는 정체성
-필드로 `characterId`와 `chapterId`를 반환하지 않습니다.
+카탈로그, journey와 session 응답은 `characterUid`, nullable `characterSlug`, `chapterUid`,
+nullable `chapterSlug`를 함께 제공합니다. UID는 정체성이고 슬러그는 비권위 메타데이터입니다.
+run ID만 필요한 후속 스트리밍 응답에는 캐릭터·챕터 필드를 반복하지 않습니다. active API는
+정체성 필드로 `characterId`와 `chapterId`를 반환하지 않습니다.
 
 run ID 기반 API와 `X-User-Id`, `X-RQC-Internal-Token`, `Idempotency-Key` 계약은 그대로
 유지합니다.
@@ -152,12 +158,15 @@ run ID 기반 API와 `X-User-Id`, `X-RQC-Internal-Token`, `Idempotency-Key` 계�
 - `character_chapter.chapter_uid`는 현재와 같이 non-null unique UUID로 유지합니다.
 - `character_chapter.chat_chapter_id`는 `chapter_slug`로 이름을 바꾸고 동기화된 표시용
   별칭으로만 사용합니다.
+- `chapter_slug`는 길이 제한이 없는 nullable text이며 unique constraint와 index를 갖지
+  않습니다. 누락, 빈 문자열, 중복과 길이는 `chat-ready`와 활성화를 막지 않습니다.
 - api-svc의 숫자 `character.id`와 `character_chapter.character_id` FK는 api-svc 내부에서만
   유지합니다.
 
 대화 위임 가능 여부는 `chat_character_id IS NOT NULL`로 판단하지 않습니다. 정확히 세 개의
-chapter slot이 성공적으로 catalog와 동기화되어 필수 콘텐츠 메타데이터를 가진 상태를
-`chat-ready`로 판단합니다. 별도의 슬러그 매핑 상태는 두지 않습니다.
+chapter slot이 성공적으로 catalog와 동기화되어 UID, title, goal, turn limit과 동기화 시각을
+가진 상태를 `chat-ready`로 판단합니다. chapter revision도 동기화 완료 증거로 요구합니다.
+nullable `chapter_slug`는 이 계산에서 제외하며 별도의 슬러그 매핑 상태는 두지 않습니다.
 
 ### 9.2 Admin 계약
 
@@ -218,6 +227,7 @@ UID 전환 뒤 사용자별 데이터는 다음 기준으로 귀속됩니다.
 - 발행되지 않은 `characterUid`는 `404 CHARACTER_NOT_FOUND`로 처리합니다.
 - 캐릭터에 속하지 않은 `chapterUid`는 `400 CHAPTER_NOT_IN_CHARACTER`로 처리합니다.
 - UID 누락과 중복은 콘텐츠 검증·발행 단계에서 차단합니다.
+- 슬러그 누락과 중복은 허용하며 콘텐츠 검증·발행·활성화 오류로 처리하지 않습니다.
 - api-svc 원장과 chat-svc catalog의 UID가 다르면 Admin 동기화와 활성화를 `422`로
   거부하고 transaction을 롤백합니다.
 - Admin이 chat-svc catalog를 확인할 수 없으면 `503`으로 실패합니다.
@@ -251,7 +261,9 @@ UID 전환 뒤 사용자별 데이터는 다음 기준으로 귀속됩니다.
 
 ### 15.1 chat-svc 자동 검증
 
-- Quest v4가 UID와 별칭을 구분하여 파싱하고 UID 누락·중복을 거부해야 합니다.
+- Quest v4가 UID와 선택적 메타데이터를 구분하여 파싱하고 UID 누락·중복만 거부해야 합니다.
+- 슬러그 누락·중복·변경이 발행 가능 여부, catalog 순서, prompt, journey와 관계 상태를
+  바꾸지 않아야 합니다.
 - character와 chapter 콘텐츠 pointer가 UID로만 조회되어야 합니다.
 - PostgreSQL과 in-memory repository가 `character_uid`, `chapter_uid`를 사용해야 합니다.
 - journey, session, carryover와 direct run 생성 API가 UID만 받아야 합니다.
@@ -289,6 +301,7 @@ UID 전환 뒤 사용자별 데이터는 다음 기준으로 귀속됩니다.
 2. chat-svc active API와 runtime 도메인에 정체성 의미의 `characterId`, `chapterId`,
    `character_id`, `chapter_id`가 남지 않습니다.
 3. active 콘텐츠 pointer와 runtime DB가 UID를 사용합니다.
-4. 슬러그 변경이 사용자 journey, 관계 상태 또는 캐시 소유권을 바꾸지 않습니다.
+4. 슬러그 누락·중복·변경이 발행, 활성화, 조회, 정렬, prompt, 사용자 journey, 관계 상태,
+   캐시 소유권을 바꾸지 않습니다.
 5. 두 저장소의 전체 테스트와 실제 PostgreSQL migration 테스트가 통과합니다.
 6. 콜드 배포 후 catalog, session, streaming, finalize와 관계 완료 스모크가 통과합니다.

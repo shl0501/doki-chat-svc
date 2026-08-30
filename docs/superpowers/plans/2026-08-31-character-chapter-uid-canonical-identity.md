@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 캐릭터와 챕터의 서비스 간 정체성을 `characterUid`·`chapterUid`로 완전히 전환하고, 슬러그는 표시·저작용 별칭으로만 남긴다.
+**Goal:** 캐릭터와 챕터의 서비스 간 정체성을 `characterUid`·`chapterUid`로 완전히 전환하고, 슬러그는 누락·중복·변경되어도 기능에 영향을 주지 않는 선택적 메타데이터로만 남긴다.
 
 **Architecture:** chat-svc는 Quest v4와 UID 포인터를 정본으로 사용하고 runtime PostgreSQL·in-memory 저장소·journey·session·carryover·TTS 추적을 UUID로 통일한다. api-svc는 로컬 숫자 FK를 유지하되 `chat_character_id`를 제거하고 원장 UUID로 chat-svc를 직접 호출하며, 세 chapter slot의 동기화 상태로 `chat-ready`를 계산한다. 전환 시 chat-svc runtime 데이터는 비우고 구·신 API 병행이나 UID→슬러그 변환 경로는 만들지 않는다.
 
@@ -16,7 +16,7 @@
 - 각 저장소의 기존 미커밋 변경은 사용자 소유다. 이 계획에서 명시한 파일만 stage하고 저장소별로 커밋한다.
 - `X-User-Id`, `X-RQC-Internal-Token`, `Idempotency-Key`, `runId`, turn ID, 콘텐츠 revision, `voiceSet`의 의미는 변경하지 않는다.
 - `characterUid`와 `chapterUid`는 Python 내부에서 `uuid.UUID`, PostgreSQL에서 `uuid`, JSON·HTTP 경계에서 소문자 하이픈 문자열로 표현한다.
-- `characterSlug`와 `chapterSlug`는 검색·표시·저작용 별칭이다. FK, 소유권 검사, 멱등성 material, runtime cache key, 서비스 간 필수 입력에 사용하지 않는다.
+- `characterSlug`와 `chapterSlug`는 선택적 nullable 메타데이터다. FK, 소유권 검사, 멱등성 material, runtime cache key, 서비스 간 필수 입력, prompt, 분기, 정렬, 필터, 검색, 발행·활성화 gate에 사용하지 않는다.
 - Quest v1~v3와 기존 chapter definition JSON은 이력으로 읽을 수 있지만, 활성 pointer와 신규 run은 `character-quest-v4`만 허용한다.
 - 활성 API는 정체성 필드로 `characterId`, `chapterId`를 받거나 반환하지 않는다. api-svc 공개 제품 경로의 로컬 숫자 `characterId`는 api-svc 내부 원장 조회 계약이므로 유지한다.
 - chat-svc migration은 runtime 데이터만 비운다. api-svc의 회원·미디어·대화방·숫자 FK와 콘텐츠 이력은 보존한다.
@@ -39,20 +39,21 @@
 
 - `QUEST_SCHEMA_VERSION_V4 = "character-quest-v4"`
 - `QuestSpec.character_uid: UUID | None`
-- `QuestSpec.character_slug: str`
+- `QuestSpec.character_slug: str | None`
 - `QuestChapterBinding.chapter_uid: UUID | None`
-- `QuestChapterBinding.chapter_slug: str`
+- `QuestChapterBinding.chapter_slug: str | None`
 - `QuestSpec.binding_for(chapter_uid: UUID)`와 `QuestSpec.predecessors(chapter_uid: UUID)`는 UID로 동작한다.
-- v1~v3 JSON의 `characterId`·`chapterId`는 파싱 시 slug 속성으로 들어가며, v4 JSON은 `characterUid`·`characterSlug`·`chapterUid`·`chapterSlug`를 모두 요구한다.
+- v1~v3 JSON의 `characterId`·`chapterId`는 파싱 시 legacy metadata로 들어간다. v4 JSON은 `characterUid`·`chapterUid`를 요구하고 `characterSlug`·`chapterSlug`는 생략과 `null`을 허용한다.
 
 - [ ] **Step 1: Quest v4 실패 테스트를 작성한다.**
 
   `tests/test_quest_models.py`에 다음 경우를 추가한다.
 
   - 정상 v4 payload가 `UUID` 객체와 slug를 분리해 반환한다.
-  - `characterUid`, `characterSlug`, `chapterUid`, `chapterSlug` 중 하나라도 없으면 exact-field 오류다.
+  - `characterUid` 또는 `chapterUid`가 없으면 required-field 오류다.
+  - `characterSlug`와 `chapterSlug`가 없거나 `null`이어도 정상 파싱된다.
   - 대문자 UUID, 하이픈 없는 UUID, 잘못된 UUID는 거부한다.
-  - 같은 Quest 안의 chapter UID 중복과 chapter slug 중복을 각각 거부한다.
+  - 같은 Quest 안의 chapter UID 중복은 거부하지만 chapter slug 중복은 허용한다.
   - v3 payload는 계속 파싱되지만 `character_id`·`chapter_id` 속성을 제공하지 않는다.
 
   핵심 assertion은 다음 형태로 고정한다.
@@ -85,7 +86,7 @@
   ```python
   @dataclass(frozen=True, slots=True)
   class QuestChapterBinding:
-      chapter_slug: str
+      chapter_slug: str | None
       profile_revision: str
       chapter_revision: str | None = None
       chapter_uid: UUID | None = None
@@ -95,7 +96,7 @@
   class QuestSpec:
       schema_version: str
       quest_revision: str
-      character_slug: str
+      character_slug: str | None
       display_name: str
       tagline: str
       display_order: int | None
@@ -105,30 +106,31 @@
       character_uid: UUID | None = None
   ```
 
-  v4 exact field 집합은 다음으로 고정한다.
+  v4 required field와 optional field 집합은 다음으로 고정한다.
 
   ```python
-  _ROOT_FIELDS_V4 = frozenset(
+  _ROOT_REQUIRED_FIELDS_V4 = frozenset(
       {
           "schemaVersion",
           "questRevision",
           "characterUid",
-          "characterSlug",
           "display",
           "personaRevision",
           "chapters",
       }
   )
-  _CHAPTER_FIELDS_V4 = frozenset(
-      {"chapterUid", "chapterSlug", "chapterRevision", "profileRevision"}
+  _ROOT_OPTIONAL_FIELDS_V4 = frozenset({"characterSlug"})
+  _CHAPTER_REQUIRED_FIELDS_V4 = frozenset(
+      {"chapterUid", "chapterRevision", "profileRevision"}
   )
+  _CHAPTER_OPTIONAL_FIELDS_V4 = frozenset({"chapterSlug"})
   ```
 
-  `_uuid` helper는 기존 정규식으로 소문자 하이픈 형태를 먼저 검증한 뒤 `UUID(text)`를 반환한다. v1~v3 branch는 기존 JSON 키를 읽어 `character_slug`·`chapter_slug`에 넣고 v3 UID도 `UUID`로 변환한다. `__all__`에 v4 상수를 추가한다.
+  v4 parser는 required key 누락과 required+optional 밖의 unknown key만 거부한다. optional slug는 key가 없거나 값이 `null`이면 `None`, 문자열이면 빈 값과 길이에 관계없이 그대로 파싱한다. slug에는 정규식, 길이와 유일성 검증을 적용하지 않는다. `_uuid` helper는 기존 정규식으로 소문자 하이픈 형태를 먼저 검증한 뒤 `UUID(text)`를 반환한다. v1~v3 branch는 기존 JSON 키를 legacy metadata로 읽고 v3 UID도 `UUID`로 변환한다. `__all__`에 v4 상수를 추가한다.
 
 - [ ] **Step 4: fixture builder를 v4 기본값으로 바꾼다.**
 
-  `tests/content_contracts.py`와 `tests/support/character_pack_template.py`가 새 fixture를 만들 때 `characterUid`·`characterSlug` 및 각 `chapterUid`·`chapterSlug`를 명시하게 한다. legacy parser 테스트에서만 v1~v3 payload를 직접 만든다.
+  `tests/content_contracts.py`와 `tests/support/character_pack_template.py`가 새 fixture를 만들 때 `characterUid`와 각 `chapterUid`를 반드시 넣고 slug는 test parameter로 선택해 넣게 한다. legacy parser 테스트에서만 v1~v3 payload를 직접 만든다.
 
 - [ ] **Step 5: Quest 단위 테스트를 통과시킨다.**
 
@@ -192,7 +194,7 @@
 
 - `quest_for_character_uid(source, character_uid: UUID)`와 Quest pointer key `str(character_uid)`.
 - `resolve_quest_chapter(source, quest, chapter_uid: UUID)`는 UID로 binding을 고른 뒤 binding이 pin한 chapter revision을 직접 해석한다.
-- 활성 pack은 Quest v4만 허용하고 전체 active catalog에서 character UID, character slug, chapter UID가 유일해야 한다.
+- 활성 pack은 Quest v4만 허용하고 전체 active catalog에서 character UID와 chapter UID만 유일해야 한다. slug는 누락과 중복을 허용한다.
 - 기존 versioned chapter definition JSON의 `chapterId`는 신규 slug와 동일성을 요구하지 않는 내부 저작 키 `chapter_key`로 읽는다.
 
 - [ ] **Step 1: UID pointer와 alias 분리 실패 테스트를 추가한다.**
@@ -203,7 +205,9 @@
   - slug pointer만 존재할 때 UID 조회는 실패하며 slug 재시도를 하지 않는다.
   - `resolve_quest_chapter`가 chapter UID로 binding을 선택하고, `chapterSlug`가 바뀌어도 같은 pinned chapter revision을 해석한다.
   - active pointer가 가리키는 v1~v3 Quest를 pack publish가 거부한다.
-  - 서로 다른 active Quest 사이 character UID, character slug, chapter UID 중복을 거부한다.
+  - 서로 다른 active Quest 사이 character UID와 chapter UID 중복은 거부한다.
+  - character slug와 chapter slug가 누락되거나 여러 active Quest에서 중복되어도 publish가 통과한다.
+  - slug만 변경해도 active catalog의 순서와 resolved chapter·persona·profile revision은 그대로다.
   - active `quest` pointer key가 UUID가 아니면 거부한다.
   - active `chapter_asset` pointer key가 UUID가 아니면 거부한다.
 
@@ -224,8 +228,8 @@
 
   | 현재 Python 이름 | 새 Python 이름 | 값의 의미 |
   |---|---|---|
-  | `QuestSpec.character_id` | `character_slug` | authored alias |
-  | `QuestChapterBinding.chapter_id` | `chapter_slug` | authored alias |
+  | `QuestSpec.character_id` | `character_slug` | optional metadata |
+  | `QuestChapterBinding.chapter_id` | `chapter_slug` | optional metadata |
   | `ChapterDefinition.chapter_id` | `chapter_key` | immutable authored module key |
   | `ChapterContract.chapter_id` | `chapter_key` | authored contract key |
   | module registry의 `chapter_id` 인자 | `chapter_key` | authored module lookup |
@@ -245,9 +249,20 @@
 
   `resolve_quest_chapter`는 `quest.binding_for(chapter_uid)`를 호출하고 binding이 pin한 revision으로 definition을 읽는다. legacy definition의 `chapterId`는 `chapter_key`로만 사용하며 binding의 `chapter_slug`와 비교하지 않는다. pointer 조회 실패에서 character slug나 chapter slug로 두 번째 조회를 하지 않는다.
 
+  `list_quests`의 tie-breaker는 slug가 아니라 UID다. 정렬 key는 다음과 같이 고정한다.
+
+  ```python
+  def _quest_sort_key(quest: QuestSpec) -> tuple[bool, int, str]:
+      return (
+          quest.display_order is None,
+          quest.display_order if quest.display_order is not None else 0,
+          str(quest.character_uid),
+      )
+  ```
+
 - [ ] **Step 4: 다섯 활성 Quest v4 파일을 만든다.**
 
-  기존 display, persona revision, chapter revision, profile revision은 그대로 복사한다. 식별 필드는 다음 표와 정확히 일치시킨다.
+  기존 display, persona revision, chapter revision, profile revision은 그대로 복사한다. UID는 다음 표와 정확히 일치시킨다. 표의 slug는 선택적 메타데이터 예시로 유지하며 삭제하거나 중복시켜도 발행과 런타임 결과가 달라지지 않아야 한다.
 
   | Quest revision | characterUid | characterSlug | chapterUid → chapterSlug |
   |---|---|---|---|
@@ -305,10 +320,10 @@
 
 **Interfaces:**
 
-- `NewRun`, `PersistedRun`, `PlaythroughSummary`, `RunRecord`는 `character_uid: UUID`와 `chapter_uid: UUID`를 사용한다. `ChapterDialogueArchive`는 `chapter_uid: UUID`로 predecessor identity를 보존한다. prompt 표시가 필요한 record와 archive는 `character_slug`·`chapter_slug`도 별도 보유한다.
+- `NewRun`, `PersistedRun`, `PlaythroughSummary`, `RunRecord`는 `character_uid: UUID`와 `chapter_uid: UUID`를 사용한다. `ChapterDialogueArchive`는 `chapter_uid: UUID`로 predecessor identity를 보존한다. API metadata를 만드는 `RunRecord`만 nullable `character_slug`·`chapter_slug`를 보유할 수 있다.
 - repository 조회 메서드는 `character_uid: UUID`를 받으며 `latest_chapter_uid: UUID | None`을 반환한다.
 - settlement의 다음 챕터는 `next_chapter_uid: UUID | None`이다.
-- authored prompt/module 선택에 필요한 값은 별도 `chapter_slug`로 전달한다.
+- authored prompt/module 선택에는 definition의 `chapter_key`를 사용하고 slug는 전달하지 않는다.
 
 - [ ] **Step 1: repository contract 실패 테스트를 UUID assertion으로 바꾼다.**
 
@@ -372,7 +387,7 @@
 
 - [ ] **Step 4: progression과 archive 비교를 chapter UID로 바꾼다.**
 
-  `next_chapter_id`는 `next_chapter_uid`, archive의 `chapter_id`는 `chapter_uid`로 바꾼다. 사람이 읽는 prompt facts에는 archive의 `chapter_slug`를 사용하고 authored module 분기에는 definition의 `chapter_key`를 사용한다. idempotent run ID material은 다음과 같이 UUID 문자열을 사용한다.
+  `next_chapter_id`는 `next_chapter_uid`, archive의 `chapter_id`는 `chapter_uid`로 바꾼다. prompt facts와 authored module 분기에는 definition의 `chapter_key`와 사람이 읽는 display title을 사용하며 slug는 넣지 않는다. idempotent run ID material은 다음과 같이 UUID 문자열을 사용한다.
 
   ```python
   material = "\x1f".join(
@@ -532,6 +547,7 @@
   다음 동작을 고정한다.
 
   - 동일 UID와 다른 slug를 가진 새 Quest revision을 pointer로 전환해도 기존 사용자의 같은 playthrough와 관계 상태를 반환한다.
+  - slug가 없거나 중복되어도 pipeline cache key, generated prompt payload, chapter 선택과 journey card 순서가 동일하다.
   - unknown character UID는 `CharacterNotFound` → `404 CHARACTER_NOT_FOUND`다.
   - 존재하는 캐릭터에 속하지 않는 chapter UID는 `BadRequest` → `400 CHAPTER_NOT_IN_CHARACTER`다.
   - carryover의 character/chapter 소유권과 predecessor chain은 UID로 비교한다.
@@ -551,11 +567,11 @@
 
 - [ ] **Step 3: RunHandle과 pipeline key를 UID 기준으로 바꾼다.**
 
-  `quest_with_release`는 `pointer("quest", str(character_uid))`만 호출한다. `binding`은 chapter UID를 받고 `QuestChapterBinding`을 반환한다. pipeline 생성에는 `character_uid`, `chapter_uid`, `chapter_slug`, definition의 `chapter_key`, content revisions를 분리해 전달하고 cache tuple 첫 두 원소는 UUID로 둔다.
+  `quest_with_release`는 `pointer("quest", str(character_uid))`만 호출한다. `binding`은 chapter UID를 받고 `QuestChapterBinding`을 반환한다. pipeline 생성에는 `character_uid`, `chapter_uid`, definition의 `chapter_key`, content revisions를 전달하고 cache tuple 첫 두 원소는 UUID로 둔다. `character_slug`와 `chapter_slug`는 pipeline factory와 prompt compiler에 전달하지 않는다.
 
 - [ ] **Step 4: JourneyService를 UID 기준으로 바꾼다.**
 
-  `NewRun`과 `RunRecord`에는 UUID를 저장한다. UI 응답에는 `binding.chapter_slug`, authored module 선택에는 resolved definition의 `chapter_key`를 사용한다. journey card는 다음 shape를 반환한다.
+  `NewRun`과 `RunRecord`에는 UUID를 저장한다. API metadata에는 nullable `binding.chapter_slug`, authored module 선택에는 resolved definition의 `chapter_key`를 사용한다. journey card는 다음 shape를 반환한다.
 
   ```python
   {
@@ -657,8 +673,10 @@ POST /v1/runs
   - slug를 path/query/body 정체성 위치에 보내면 `422`다.
   - unknown UUID는 `404 CHARACTER_NOT_FOUND`다.
   - 다른 캐릭터의 chapter UID는 `400 CHAPTER_NOT_IN_CHARACTER`다.
-  - catalog·journey·session·run 응답에는 UID와 slug가 있고 정체성 `characterId`·`chapterId`가 없다.
+  - catalog·journey·session·run 응답에는 UID와 nullable slug metadata가 있고 정체성 `characterId`·`chapterId`가 없다.
+  - Quest에서 slug를 생략하면 응답의 `characterSlug`와 `chapterSlug`가 `null`이다.
   - catalog chapter에는 `chapterRevision`이 포함되어 api-svc가 synchronized metadata를 기록할 수 있다.
+  - slug가 누락·중복·변경되어도 catalog 정렬, journey 상태, session run ID와 prompt payload가 동일하다.
   - `X-User-Id`가 없거나 위조된 내부 인증 경로의 기존 거부 동작은 그대로다.
 
 - [ ] **Step 2: TTS contract 실패 테스트를 작성한다.**
@@ -712,7 +730,7 @@ POST /v1/runs
 
 - [ ] **Step 6: README와 chat-svc 온보딩 문서를 새 계약으로 바꾼다.**
 
-  active endpoint, Quest v4 예제, UID pointer, `characterSlug`·`chapterSlug` 별칭 규칙, `X-User-Id`가 토큰이 아니라 api-svc가 검증 후 넣는 사용자 신뢰 헤더라는 설명을 반영한다. 과거 계획·spec·이력용 JSON은 수정하지 않는다.
+  active endpoint, Quest v4 예제, UID pointer, nullable `characterSlug`·`chapterSlug` 메타데이터 규칙, `X-User-Id`가 토큰이 아니라 api-svc가 검증 후 넣는 사용자 신뢰 헤더라는 설명을 반영한다. slug가 정렬·검색·prompt·gate에 쓰이지 않는다고 명시한다. 과거 계획·spec·이력용 JSON은 수정하지 않는다.
 
 - [ ] **Step 7: 경계 테스트를 통과시킨다.**
 
@@ -818,8 +836,8 @@ POST /v1/runs
 
 - `character.character_uid uuid NOT NULL UNIQUE` 유지.
 - `character.chat_character_id`와 `uq_character_chat_character_id` 제거.
-- `character_chapter.chat_chapter_id`를 nullable `chapter_slug varchar(200)`로 rename.
-- unique constraint 이름은 `uq_character_chapter_slug(character_id, chapter_slug)`.
+- `character_chapter.chat_chapter_id`를 nullable `chapter_slug text`로 rename하고 기존 값을 보존한다.
+- `chapter_slug`에는 unique constraint와 index를 만들지 않는다.
 - Admin create/update/response에서 `chatCharacterId` 제거.
 - chapter response는 `chapterSlug`; sync response는 `characterUid`와 chapter UID/slug를 제공한다.
 
@@ -831,8 +849,8 @@ POST /v1/runs
   - `character_uid`와 모든 다른 character column은 보존된다.
   - character_chapter에는 `chapter_slug`가 있고 `chat_chapter_id`가 없다.
   - 기존 `chat_chapter_id` 값은 rename 후 `chapter_slug` 값으로 보존된다.
-  - 새 unique constraint가 같은 character 안의 slug 중복을 거부한다.
-  - downgrade는 column 이름과 constraint를 복원하며 character의 slug column은 nullable로 다시 생긴다.
+  - 같은 character 안의 null slug, 빈 slug, 중복 slug와 1,000자 slug가 모두 저장된다.
+  - downgrade는 200자를 넘는 chapter slug를 null로 만들고, 중복 slug 중 가장 작은 row ID 하나만 유지한 뒤 나머지를 null로 만든다. 그다음 legacy varchar column 이름과 unique constraint를 복원하며 character의 legacy slug column은 nullable null 값으로 다시 생긴다.
 
 - [ ] **Step 2: DTO와 seed 실패 테스트를 작성한다.**
 
@@ -864,11 +882,32 @@ POST /v1/runs
   depends_on = None
   ```
 
-  upgrade는 `uq_character_chat_character_id`를 drop한 뒤 `character.chat_character_id`를 drop하고, `uq_character_chapter_chat_id`를 drop한 뒤 column rename과 `uq_character_chapter_slug` 생성을 수행한다. 다른 table을 truncate하거나 character row를 삭제하지 않는다.
+  upgrade는 `uq_character_chat_character_id`를 drop한 뒤 `character.chat_character_id`를 drop하고, `uq_character_chapter_chat_id`를 drop한 뒤 column을 `chapter_slug`로 rename하고 PostgreSQL `text`로 바꾼다. 새 slug constraint나 index는 만들지 않는다. 다른 table을 truncate하거나 character row를 삭제하지 않는다.
+
+  downgrade에서 legacy varchar와 unique constraint를 복원하기 전에 다음 SQL로 호환되지 않는 metadata만 정리한다.
+
+  ```sql
+  UPDATE character_chapter
+  SET chapter_slug = NULL
+  WHERE char_length(chapter_slug) > 200;
+
+  WITH ranked AS (
+      SELECT id,
+             row_number() OVER (
+                 PARTITION BY character_id, chapter_slug ORDER BY id
+             ) AS duplicate_rank
+      FROM character_chapter
+      WHERE chapter_slug IS NOT NULL
+  )
+  UPDATE character_chapter AS chapter
+  SET chapter_slug = NULL
+  FROM ranked
+  WHERE chapter.id = ranked.id AND ranked.duplicate_rank > 1
+  ```
 
 - [ ] **Step 5: DTO와 seed를 새 이름으로 바꾼다.**
 
-  `CharacterChapter` ORM은 `chapter_slug: Mapped[Optional[str]]`를 갖는다. Pydantic은 `serialization_alias="chapterSlug"` 또는 camel alias generator를 사용한다. Admin character DTO에서 `chat_character_id` field와 alias를 완전히 제거한다.
+  `CharacterChapter` ORM은 길이 제한 없는 `Text` column의 `chapter_slug: Mapped[Optional[str]]`를 갖는다. Pydantic은 `serialization_alias="chapterSlug"` 또는 camel alias generator를 사용하며 slug에 min/max length를 두지 않는다. Admin character DTO에서 `chat_character_id` field와 alias를 완전히 제거한다.
 
 - [ ] **Step 6: migration·model·seed 테스트를 통과시킨다.**
 
@@ -954,9 +993,10 @@ POST /v1/runs
   다음을 검증한다.
 
   - character UID mismatch, chapter UID mismatch, 중복 UID, 누락 slot, number mismatch는 422이고 기존 세 row가 바뀌지 않는다.
-  - 성공 시 row를 chapter UID로 매칭해 `chapter_slug`, title, goal, turn_limit, revision, synced_at을 한 transaction에서 갱신한다.
-  - 정확히 세 row가 있고 각 row의 `chapter_slug`, title, goal, turn_limit, synced_at이 non-null일 때만 `is_chat_ready`가 true다.
-  - alias slug가 변경된 catalog를 다시 sync하면 같은 chapter UID row의 slug만 바뀌고 row ID와 UID는 유지된다.
+  - 성공 시 row를 chapter UID로 매칭해 nullable `chapter_slug`, title, goal, turn_limit, revision, synced_at을 한 transaction에서 갱신한다.
+  - 정확히 세 row가 있고 각 row의 title, goal, turn_limit, revision, synced_at이 non-null일 때만 `is_chat_ready`가 true다.
+  - slug가 누락되거나 세 chapter에서 중복되어도 sync와 activation이 성공한다.
+  - alias slug가 변경된 catalog를 다시 sync하면 같은 chapter UID row의 metadata만 바뀌고 row ID, UID, `chatReady`는 유지된다.
 
 - [ ] **Step 3: 실패를 확인한다.**
 
@@ -971,7 +1011,7 @@ POST /v1/runs
 
 - [ ] **Step 4: fetch와 parser를 UID 기준으로 구현한다.**
 
-  `ledger._MUTABLE_FIELDS`에서 `chat_character_id`를 제거하고 `verify_chat_slug`를 삭제한다. `fetch_catalog`는 UUID path 한 번만 호출한다. `ParsedChapter`는 `chapter_uid: UUID`, `chapter_slug: str`을 가지며 response의 `chapterUid`·`chapterSlug`를 읽는다.
+  `ledger._MUTABLE_FIELDS`에서 `chat_character_id`를 제거하고 `verify_chat_slug`를 삭제한다. `fetch_catalog`는 UUID path 한 번만 호출한다. `ParsedChapter`는 `chapter_uid: UUID`, `chapter_slug: str | None`을 가지며 response의 optional `chapterSlug` 문자열을 길이·형식 검증 없이 읽는다.
 
 - [ ] **Step 5: chat-ready helper와 Admin route를 구현한다.**
 
@@ -983,10 +1023,10 @@ POST /v1/runs
       return (
           [row.number for row in ordered] == [1, 2, 3]
           and all(
-              row.chapter_slug is not None
-              and row.title is not None
+              row.title is not None
               and row.goal is not None
               and row.turn_limit is not None
+              and row.chat_chapter_revision is not None
               and row.synced_at is not None
               for row in ordered
           )
@@ -1066,6 +1106,7 @@ POST /v1/runs
 
   - 세 slot이 동기화되지 않은 캐릭터는 기존 로컬 LLM 경로를 사용한다.
   - chat-ready 캐릭터는 일반 대화·통화 reset·SSE opening에서 UUID path를 사용한다.
+  - character·chapter slug가 null, 중복 또는 변경된 경우에도 같은 UUID request와 같은 run 선택 결과가 나온다.
   - chat-ready 신규 session 생성의 timeout·5xx는 재시도 가능한 `502`다.
   - chat-svc 404/400에서 slug fallback request를 보내지 않는다.
   - 관계 단계 mirror는 로컬 숫자 character FK를 계속 쓰지만 chat-svc 요청에는 그 숫자를 보내지 않는다.
@@ -1145,6 +1186,7 @@ POST /v1/runs
 
 - 원장 생성 → 발급 UID 기록 → Quest v4 저작·발행 → UID catalog sync → `chatReady` 확인 → activation 순서.
 - `chatCharacterId` patch 단계와 slug 실존 검증 설명 제거.
+- `characterSlug`·`chapterSlug`는 optional nullable metadata이며 발행, 동기화, `chatReady`, 활성화, 정렬과 검색을 결정하지 않는다.
 - Admin sync는 character UID path로 catalog를 읽고 chapter UID 집합을 검증한다.
 
 - [ ] **Step 1: 세 문서의 구 계약 위치를 확인한다.**
@@ -1161,11 +1203,11 @@ POST /v1/runs
 
 - [ ] **Step 3: backoffice API 계약을 수정한다.**
 
-  Admin request/response 표와 JSON 예제에서 `chatCharacterId`를 삭제하고 `chatReady`를 추가한다. chapter field는 `chapterSlug`로 표기한다. catalog 검증 endpoint는 `GET /v1/characters/{characterUid}`로 바꾼다. 422 UID mismatch, 503 catalog unavailable, transaction rollback 규칙을 명시한다.
+  Admin request/response 표와 JSON 예제에서 `chatCharacterId`를 삭제하고 `chatReady`를 추가한다. chapter의 optional metadata field는 nullable `chapterSlug`로 표기하고 duplicate가 허용된다고 설명한다. catalog 검증 endpoint는 `GET /v1/characters/{characterUid}`로 바꾼다. 422 UID mismatch, 503 catalog unavailable, transaction rollback 규칙을 명시한다.
 
 - [ ] **Step 4: backoffice runbook을 수정한다.**
 
-  Quest 예제를 `character-quest-v4`로 바꾸고 `characterSlug`·`chapterSlug`를 별칭으로 넣는다. 4단계의 slug 연결 PATCH를 삭제하고, sync → `synced == 3`와 `chatReady == true` 확인 → activation 순서로 바꾼다.
+  Quest 예제를 `character-quest-v4`로 바꾸고 `characterSlug`·`chapterSlug`를 생략 가능한 metadata로 표시한다. 4단계의 slug 연결 PATCH를 삭제하고, sync → `synced == 3`와 `chatReady == true` 확인 → activation 순서로 바꾼다. slug 누락·중복을 고치기 위해 activation을 중단하지 않는다고 명시한다.
 
 - [ ] **Step 5: 문서 contract scan을 통과시킨다.**
 
@@ -1308,8 +1350,9 @@ POST /v1/runs
 - [ ] Quest v4 active pointer 다섯 개가 character UID key를 사용한다.
 - [ ] chat-svc runtime DB, repository, cache, journey, session, carryover, run DTO가 UUID를 사용한다.
 - [ ] active chat-svc API가 slug 또는 정체성 의미의 `characterId`·`chapterId`를 받거나 반환하지 않는다.
-- [ ] 같은 UID의 slug 변경 테스트가 기존 사용자 journey와 관계 상태를 보존한다.
+- [ ] 같은 UID의 slug 누락·중복·변경 테스트가 발행 가능 여부, catalog 순서, prompt, 기존 사용자 journey와 관계 상태를 보존한다.
 - [ ] api-svc active code와 Admin DTO에서 `chat_character_id`·`chatCharacterId`가 제거됐다.
+- [ ] Quest parser, pack validator, api-svc DB와 `chatReady` 계산에 slug 필수·유일성 조건이 없다.
 - [ ] api-svc가 character UID로 catalog·journey·session을 호출하고 세 synchronized slot으로 `chatReady`를 계산한다.
 - [ ] Admin UID mismatch는 422와 transaction rollback, catalog unavailable은 503, 신규 session upstream failure는 retryable 502다.
 - [ ] `X-User-Id`는 앱 token에서 검증된 member ID를 전달하는 헤더로 유지되며 token 자체로 취급되지 않는다.
