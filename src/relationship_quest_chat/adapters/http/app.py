@@ -140,6 +140,51 @@ app.add_middleware(
 register_exception_handlers(app)
 
 
+def _mount_content_control(target: FastAPI) -> None:
+    """Mount the private content-control API only when its token is configured."""
+    settings = RuntimeSettings.from_env()
+    token = settings.content_control_token
+    if token is None:
+        return
+    if settings.content_database_url is None or settings.content_artifact_root is None:
+        raise RuntimeError(
+            "RQC_CONTENT_DATABASE_URL and RQC_CONTENT_ARTIFACT_ROOT are required "
+            "when RQC_CONTENT_CONTROL_TOKEN is set"
+        )
+    from relationship_quest_chat.adapters.content.admin_publication import (
+        PostgresContentPublicationGateway,
+    )
+    from relationship_quest_chat.adapters.content.artifact_store import (
+        FileContentArtifactStore,
+    )
+    from relationship_quest_chat.adapters.content.file_source import FileContentSource
+    from relationship_quest_chat.adapters.http.content_control_app import (
+        register_content_control,
+    )
+    from relationship_quest_chat.adapters.storage.postgres.engine import (
+        build_postgres_engine,
+    )
+    from relationship_quest_chat.application.content_control.service import (
+        ContentControlService,
+    )
+    from relationship_quest_chat.application.content_control.validation import (
+        ArtifactValidator,
+    )
+
+    engine = build_postgres_engine(settings, role="content")
+    service = ContentControlService(
+        ArtifactValidator(
+            FileContentArtifactStore(settings.content_artifact_root),
+            source_factory=FileContentSource,
+        ),
+        PostgresContentPublicationGateway(engine),
+    )
+    register_content_control(target, service, token)
+
+
+_mount_content_control(app)
+
+
 class _LazyPipelineFactory:
     """`PipelineFactory`-shaped proxy that defers the real factory's
     construction — and therefore its provider-key `.env` access via
@@ -476,7 +521,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 "valid internal authentication is required",
                 request_id=request_id,
             )
-    elif request.url.path not in {
+    elif not request.url.path.startswith("/internal/content/") and request.url.path not in {
         "/live",
         "/ready",
         "/health",

@@ -130,6 +130,7 @@ class RuntimeSettings:
     admin_api_port: int
     auth_mode: str | None
     internal_auth_token: str | None
+    content_control_token: str | None
     provider_api_key: str | None
     assessment_mode: str | None
     api_host: str
@@ -192,6 +193,7 @@ class RuntimeSettings:
             admin_api_port=_socket_port(env, "RQC_ADMIN_API_PORT", 8081),
             auth_mode=_optional(env, "RQC_AUTH_MODE"),
             internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
+            content_control_token=_optional(env, "RQC_CONTENT_CONTROL_TOKEN"),
             # Content currently selects Gemini by default but OpenAI remains a supported
             # explicit model config.  Either credential proves a live provider is wired.
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
@@ -256,6 +258,13 @@ class RuntimeSettings:
             if raw_cors
             else (),
         )
+        if (
+            settings.content_control_token is not None
+            and settings.content_control_token == settings.internal_auth_token
+        ):
+            raise SettingsError(
+                "RQC_CONTENT_CONTROL_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ"
+            )
         if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"

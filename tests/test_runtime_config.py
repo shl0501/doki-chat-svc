@@ -10,6 +10,22 @@ from relationship_quest_chat.adapters.storage.postgres.engine import build_postg
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
+def test_content_control_token_must_differ_from_internal_token() -> None:
+    with pytest.raises(SettingsError):
+        RuntimeSettings.from_env(
+            {
+                "RQC_INTERNAL_AUTH_TOKEN": "same-token",
+                "RQC_CONTENT_CONTROL_TOKEN": "same-token",
+            }
+        )
+
+
+def test_content_control_token_is_optional_and_parsed() -> None:
+    settings = RuntimeSettings.from_env({"RQC_CONTENT_CONTROL_TOKEN": "cc-token"})
+    assert settings.content_control_token == "cc-token"
+    assert RuntimeSettings.from_env({}).content_control_token is None
+
+
 @pytest.fixture
 def admin_env(tmp_path: Path) -> dict[str, str]:
     artifact_root = tmp_path / "artifacts"
