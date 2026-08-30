@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 
+import relationship_quest_chat.content_cli.bump as bump_module
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.bump import (
     ContentBumpError,
@@ -146,6 +147,66 @@ def test_uid_canonical_bump_validates_complete_staging_before_replacing_source(
 
     assert (root / "pointers" / "content-pointers-v1.json").read_bytes() == original_manifest
     assert not any(write.path.exists() for write in plan.writes)
+
+
+def test_uid_canonical_bump_failure_before_manifest_commit_keeps_old_release_and_retries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = materialize_legacy_slug_release(tmp_path)
+    manifest_path = root / "pointers" / "content-pointers-v1.json"
+    original_manifest = manifest_path.read_bytes()
+    plan = plan_bump(root, uid_canonical=True)
+    atomic_replace = bump_module._atomic_replace_file
+    placed: list[Path] = []
+
+    def fail_at_manifest(source: Path, target: Path) -> None:
+        assert root.is_dir()
+        if target == manifest_path:
+            assert {write.path for write in plan.writes} == set(placed)
+            assert manifest_path.read_bytes() == original_manifest
+            raise OSError("injected before manifest commit")
+        atomic_replace(source, target)
+        placed.append(target)
+
+    monkeypatch.setattr(bump_module, "_atomic_replace_file", fail_at_manifest)
+    with pytest.raises(OSError, match="injected before manifest commit"):
+        apply_bump(plan, root)
+
+    assert root.is_dir()
+    assert manifest_path.read_bytes() == original_manifest
+    legacy_source = FileContentSource(root)
+    for slug, (legacy_revision, _generated_revision) in LEGACY_ACTIVE_QUESTS.items():
+        assert legacy_source.pointer("quest", slug) == legacy_revision
+
+    monkeypatch.setattr(bump_module, "_atomic_replace_file", atomic_replace)
+    apply_bump(plan, root)
+    assert root.is_dir()
+    validate_tree(load_data_tree(root))
+
+
+def test_uid_canonical_bump_commits_manifest_after_all_immutable_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = materialize_legacy_slug_release(tmp_path)
+    manifest_path = root / "pointers" / "content-pointers-v1.json"
+    original_manifest = manifest_path.read_bytes()
+    plan = plan_bump(root, uid_canonical=True)
+    atomic_replace = bump_module._atomic_replace_file
+    replacements: list[Path] = []
+
+    def record_replacement(source: Path, target: Path) -> None:
+        assert root.is_dir()
+        if target != manifest_path:
+            assert manifest_path.read_bytes() == original_manifest
+        atomic_replace(source, target)
+        replacements.append(target)
+
+    monkeypatch.setattr(bump_module, "_atomic_replace_file", record_replacement)
+    apply_bump(plan, root)
+
+    assert replacements == [*(write.path for write in plan.writes), manifest_path]
+    assert root.is_dir()
+    validate_tree(load_data_tree(root))
 
 
 def _author_next_frame(root: Path) -> str:

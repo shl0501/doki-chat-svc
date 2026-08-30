@@ -15,8 +15,9 @@ frame 변경이 그 챕터 wire를 provably byte-identical하게 유지할 때�
 저작자가 이미 만든 번들을 그대로 연결하므로 이 재발급을 하지 않는다.
 
 일반 `apply_bump`는 기존 트리를 strict validation한다. UID canonical migration은 dedicated legacy
-parser로 v3 source identity를 읽는다. 둘 다 완성된 임시 staging tree를 strict validation한 뒤에만
-원본 디렉터리를 원자적으로 교체하므로, 실패한 계획은 source tree를 일부만 변경하지 않는다.
+parser로 v3 source identity를 읽는다. 둘 다 완성된 임시 staging tree를 strict validation한 뒤,
+새 immutable revision을 원자적으로 배치하고 pointer manifest를 마지막 commit point로 교체한다.
+manifest 교체 전 실패는 이전 release를 계속 보이게 하며 재시도할 수 있다.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
 from relationship_quest_chat.content_cli.loader import (
@@ -406,11 +407,10 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
         except (ContentLoadError, ValueError) as exc:
             raise ContentBumpError(f"tree does not validate before bump: {exc}") from exc
     for write in plan.writes:
-        if write.path.exists():
+        if write.path.exists() and write.path.read_bytes() != _payload_bytes(write.payload):
             raise ContentBumpError(f"refusing to overwrite {write.path}")
     parent = data_dir.parent
     staged_root = Path(tempfile.mkdtemp(prefix=f".{data_dir.name}-staging-", dir=parent))
-    backup_root = parent / f".{data_dir.name}-backup-{uuid4().hex}"
     shutil.rmtree(staged_root)
     shutil.copytree(data_dir, staged_root)
     try:
@@ -420,13 +420,14 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
         except (ContentLoadError, ValueError) as exc:
             label = "staged migrated tree" if plan.uid_canonical else "tree after bump"
             raise ContentBumpError(f"{label} does not validate: {exc}") from exc
-        os.replace(data_dir, backup_root)
-        try:
-            os.replace(staged_root, data_dir)
-        except BaseException:
-            os.replace(backup_root, data_dir)
-            raise
-        shutil.rmtree(backup_root)
+        for write in plan.writes:
+            if not write.path.exists():
+                staged_path = staged_root / write.path.relative_to(data_dir)
+                _atomic_replace_file(staged_path, write.path)
+        _atomic_replace_file(
+            staged_root / "pointers" / "content-pointers-v1.json",
+            data_dir / "pointers" / "content-pointers-v1.json",
+        )
     finally:
         if staged_root.exists():
             shutil.rmtree(staged_root)
@@ -436,9 +437,7 @@ def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) ->
     for write in plan.writes:
         target_path = target_root / write.path.relative_to(source_root)
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(
-            json.dumps(write.payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        target_path.write_bytes(_payload_bytes(write.payload))
     manifest_path = target_root / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     updates = {(kind, key): revision for kind, key, revision in plan.pointer_updates}
@@ -482,6 +481,40 @@ def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) ->
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+
+
+def _payload_bytes(payload: dict[str, Any]) -> bytes:
+    return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _atomic_replace_file(source: Path, target: Path) -> None:
+    """Durably place one staged file without ever removing its destination first."""
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(source.read_bytes())
+            os.fchmod(handle.fileno(), source.stat().st_mode & 0o777)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        temporary = None
+        directory_fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def describe(plan: BumpPlan, data_dir: Path) -> str:
