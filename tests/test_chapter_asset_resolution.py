@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -41,12 +42,14 @@ _GENERATION_PINS = {
         "model_config_slot": "final_model_config",
     },
 }
+_CHAPTER_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 
 
 def test_v2_run_selects_binding_by_pinned_definition_then_asserts_chapter_key() -> None:
     runtime = resolve_run_chapter_runtime(
         FileContentSource(DATA),
-        chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE",
+        chapter_uid=_CHAPTER_UID,
+        chapter_key="LEE_SEOYEON_FIRST_MEETING_CAFE",
         content_revisions=_CONTENT_REVISIONS,
         content_pin_version=2,
         content_release_id="release-fixture",
@@ -61,7 +64,8 @@ def test_v2_run_rejects_authored_key_mismatch_after_pinned_definition_resolution
     with pytest.raises(ValueError, match="authored chapter key differs"):
         resolve_run_chapter_runtime(
             FileContentSource(DATA),
-            chapter_id="SAME_LOOKUP_MUST_NOT_BE_USED",
+            chapter_uid=_CHAPTER_UID,
+            chapter_key="SAME_LOOKUP_MUST_NOT_BE_USED",
             content_revisions=_CONTENT_REVISIONS,
             content_pin_version=2,
             content_release_id="release-fixture",

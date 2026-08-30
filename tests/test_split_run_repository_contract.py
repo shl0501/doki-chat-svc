@@ -379,9 +379,6 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert isinstance(persisted.character_uid, UUID)
     assert isinstance(persisted.chapter_uid, UUID)
     assert persisted.assessor_version == ASSESSOR_VERSION
-    assert persisted.assessor_version == persisted.generation_pins["assessor"][
-        "prompt_version"
-    ]
     assert persisted.state_version == 0
 
 

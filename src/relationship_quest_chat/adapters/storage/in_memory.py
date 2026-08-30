@@ -434,7 +434,7 @@ class InMemoryChapterRunRepository:
                 quest_session_id=new_run.quest_session_id,
                 character_uid=new_run.character_uid,
                 chapter_uid=new_run.chapter_uid,
-                chapter_key=initial_snapshot.contract.chapter_id,
+                chapter_key=initial_snapshot.contract.chapter_key,
                 meeting_context=new_run.meeting_context,
                 voice_set=new_run.voice_set,
                 carryover_from_run_id=new_run.carryover_from_run_id,
@@ -1933,7 +1933,8 @@ class InMemoryChapterRunRepository:
     def _persisted(self, run_id: str, run: _StoredRun) -> PersistedRun:
         chapter_runtime = resolve_run_chapter_runtime(
             self._content_source,
-            chapter_id=run.chapter_key,
+            chapter_uid=run.chapter_uid,
+            chapter_key=run.chapter_key,
             content_revisions=run.content_revisions,
             content_pin_version=run.content_pin_version,
             content_release_id=run.content_release_id,

@@ -58,7 +58,7 @@ def _archive(snapshot: ChapterSnapshot, quest_session_id: str) -> ChapterDialogu
     return build_successful_chapter_archive(
         snapshot,
         quest_session_id,
-        chapter_uid=CHAPTER_UIDS[snapshot.contract.chapter_id],
+        chapter_uid=CHAPTER_UIDS[snapshot.contract.chapter_key],
     )
 
 

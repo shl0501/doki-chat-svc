@@ -499,7 +499,7 @@ def snapshot_from_rows(
         raise ChapterSerdeError("snapshot_from_rows requires contract and initial_state")
     if assets is None:
         raise ChapterSerdeError("snapshot_from_rows requires assets")
-    if contract.chapter_id != chapter_key:
+    if contract.chapter_key != chapter_key:
         raise ChapterSerdeError("snapshot_from_rows contract does not match chapter_key")
     base = initial_snapshot(
         run_id,

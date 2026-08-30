@@ -2739,7 +2739,8 @@ class PostgresChapterRunRepository:
         assessor_version = str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
         chapter_runtime = resolve_run_chapter_runtime(
             self._content_source,
-            chapter_id=header.chapter_uid,
+            chapter_uid=header.chapter_uid,
+            chapter_key=None,
             content_revisions=content_revisions,
             content_pin_version=2,
             content_release_id=header.content_release_id,
@@ -2765,7 +2766,7 @@ class PostgresChapterRunRepository:
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
-                chapter_key=chapter_runtime.contract.chapter_id,
+                chapter_key=chapter_runtime.contract.chapter_key,
                 rows=self._rows(conn, header),
                 assets=chapter_runtime.assets,
                 contract=chapter_runtime.contract,
