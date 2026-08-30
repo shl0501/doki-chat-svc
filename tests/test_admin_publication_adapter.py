@@ -4,6 +4,7 @@ import json
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -55,6 +56,12 @@ THIRD_CHARACTER = TemplateCharacterIds(
         "fixture-task6-third-first-date-asset-r1",
         "fixture-task6-third-some-date-asset-r1",
     ),
+    character_uid=UUID("70000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("70000000-0000-4000-8000-000000000101"),
+        UUID("70000000-0000-4000-8000-000000000102"),
+        UUID("70000000-0000-4000-8000-000000000103"),
+    ),
 )
 
 FOURTH_CHARACTER = TemplateCharacterIds(
@@ -80,6 +87,12 @@ FOURTH_CHARACTER = TemplateCharacterIds(
         "fixture-task6-fourth-first-meeting-asset-r1",
         "fixture-task6-fourth-first-date-asset-r1",
         "fixture-task6-fourth-some-date-asset-r1",
+    ),
+    character_uid=UUID("80000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("80000000-0000-4000-8000-000000000101"),
+        UUID("80000000-0000-4000-8000-000000000102"),
+        UUID("80000000-0000-4000-8000-000000000103"),
     ),
 )
 

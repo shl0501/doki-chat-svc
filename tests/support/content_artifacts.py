@@ -5,6 +5,7 @@ import io
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 from tests.support.character_pack_template import (
     TemplateCharacterIds,
@@ -52,6 +53,12 @@ TASK5_CHARACTER_IDS = TemplateCharacterIds(
         "task5-first-meeting-asset-r1",
         "task5-first-date-asset-r1",
         "task5-some-date-asset-r1",
+    ),
+    character_uid=UUID("10000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("10000000-0000-4000-8000-000000000101"),
+        UUID("10000000-0000-4000-8000-000000000102"),
+        UUID("10000000-0000-4000-8000-000000000103"),
     ),
 )
 

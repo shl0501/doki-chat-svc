@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
@@ -114,6 +115,12 @@ def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Pa
             "template-test-asset-one-r1",
             "template-test-asset-two-r1",
             "template-test-asset-three-r1",
+        ),
+        character_uid=UUID("60000000-0000-4000-8000-000000000001"),
+        chapter_uids=(
+            UUID("60000000-0000-4000-8000-000000000101"),
+            UUID("60000000-0000-4000-8000-000000000102"),
+            UUID("60000000-0000-4000-8000-000000000103"),
         ),
     )
 

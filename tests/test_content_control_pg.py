@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
@@ -54,6 +55,12 @@ CC_CHARACTER_IDS = TemplateCharacterIds(
         "fixture-cc-first-meeting-asset-r1",
         "fixture-cc-first-date-asset-r1",
         "fixture-cc-some-date-asset-r1",
+    ),
+    character_uid=UUID("20000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("20000000-0000-4000-8000-000000000101"),
+        UUID("20000000-0000-4000-8000-000000000102"),
+        UUID("20000000-0000-4000-8000-000000000103"),
     ),
 )
 

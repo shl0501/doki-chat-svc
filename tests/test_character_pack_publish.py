@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -61,6 +62,12 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
         "fixture-z-first-meeting-asset-r1",
         "fixture-z-first-date-asset-r1",
         "fixture-z-some-date-asset-r1",
+    ),
+    character_uid=UUID("30000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("30000000-0000-4000-8000-000000000101"),
+        UUID("30000000-0000-4000-8000-000000000102"),
+        UUID("30000000-0000-4000-8000-000000000103"),
     ),
 )
 V3_CHARACTER_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
