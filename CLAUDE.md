@@ -380,7 +380,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/adapters/outbound/tts.py`,
   `src/relationship_quest_chat/application/voice_dispatch.py`
   - tts-svc **음성 채널 발송**(2026-08-17, wire 확정 2026-08-18): tts-svc의 실체는
-    `~/projects/voice-service`(fish-audio-server, 8787)이고 `streaming-gateway`는 chat-svc와
+    `~/projects/voice-svc`(8787)이고 `streaming-gateway`는 chat-svc와
     직접 인터페이스가 없다. 앱이 `POST /messages`/`/finalize`에 실은 `ttsClientId`를 경로에
     넣어 `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
     (`Authorization: Bearer` = voice-service `API_TOKEN`, 바디 `text`·`character_id`·

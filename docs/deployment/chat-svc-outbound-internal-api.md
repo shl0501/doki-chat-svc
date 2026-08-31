@@ -41,9 +41,9 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 ## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
 
-**tts-svc is voice-service** (`fish-audio-server`, port 8787). This route is its
+**tts-svc is voice-svc** (port 8787). This route is its
 `POST /tts/delivery/clients/:client_id/utterances` — the contract of record is
-`voice-service/server/docs/contract/v1.md`; this section restates only what
+`voice-svc/server/docs/contract/product-api-v1.md`; this section restates only what
 chat-svc sends and expects. chat-svc does **not** talk to the streaming gateway:
 the gateway attaches to voice-service (`WS /api/v1/tts/delivery/gateway`) under the
 same `client_id`, and voice-service pushes the audio down that line.

@@ -31,7 +31,7 @@ class OutboundInternalApi:
         return self.path.format(**{key: quote(value, safe="") for key, value in params.items()})
 
 
-# voice-service (fish-audio-server, 8787) — `server/docs/contract/v1.md`
+# voice-svc (8787) — `server/docs/contract/product-api-v1.md`
 # `POST /tts/delivery/clients/:client_id/utterances`: pushes one sentence into the
 # gateway line attached for that client id. 202 = accepted; audio never comes back here.
 TTS_DELIVER_UTTERANCE = OutboundInternalApi(
