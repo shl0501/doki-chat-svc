@@ -89,7 +89,7 @@ class PresentationWorker:
                     voice_set=persisted.voice_set,
                 )
             if channel is not None and self._tts_dispatch_mode is TtsDispatchMode.UTTERANCE:
-                whole = " ".join(item.text for item in job.segments)
+                whole = "\n".join(item.text for item in job.segments)
                 await self._renew_now(job)
                 try:
                     result = await asyncio.to_thread(

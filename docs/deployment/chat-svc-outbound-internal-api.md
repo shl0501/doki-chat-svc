@@ -45,8 +45,8 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 `POST /tts/delivery/clients/:client_id/utterances` — the contract of record is
 `voice-svc/server/docs/contract/product-api-v1.md`; this section restates only what
 chat-svc sends and expects. chat-svc does **not** talk to the streaming gateway:
-the gateway attaches to voice-service (`WS /api/v1/tts/delivery/gateway`) under the
-same `client_id`, and voice-service pushes the audio down that line.
+the gateway owns the channel under the same `client_id`, and voice-service delivers
+the generated audio through that channel (`ws-push` or one pull cue).
 
 Text for the app's **voice channel**. The app opens that channel on the streaming
 gateway and passes its identifier to chat-svc as `ttsClientId` on `POST /messages`;
@@ -60,7 +60,7 @@ dispatches no utterance, so the value never reaches this path.
 | mode | when | requests per turn | `text` | `seq` in the key |
 |---|---|---|---|---|
 | `sentence` (default) | as each sentence closes in the writer stream, before the turn is committed | one per sentence, **in sentence order** — `seq` n is sent only after n-1 was accepted or gave up | one sentence (split at `. ! ? … ~` / newline; fragments under 4 characters merge into the next) | 0, 1, 2, … |
-| `utterance` | once, **after the whole line is validated and committed** | one | the whole character line (sentences joined by a space; the same string the transcript commits) | always `0` |
+| `utterance` | once, **after the whole line is validated and committed** | one | the whole character script, with validated sentence segments joined by `\n` so voice-service can classify each line | always `0` |
 
 `sentence` buys the earliest first audio at the price of a repair prefix that was
 already spoken (see the spec's "수용한 결함"). `utterance` never voices anything the
@@ -91,9 +91,9 @@ Content-Type: application/json
   which resolves it when opening the chapter session; chat-svc pins the value on
   the run (`chapter_runs.voice_set`) and carries it verbatim. `character_id` /
   `user_id` still ride along for tracing (voice-service drops unknown fields
-  silently). chat-svc sends **no** `profile_id` or emotion — the neutral profile
-  of the set is voice-service's default and emotion is **not sent** (unchanged
-  decision). A run with no pinned set never calls out — the adapter fails the
+  silently). chat-svc sends **no** `profile_id` or emotion. voice-service splits
+  `text` on newlines and classifies each line's emotion, cue, and profile before
+  accepting the request; sending `profile_id` is a `400`. A run with no pinned set never calls out — the adapter fails the
   attempt locally, i.e. caption fallback until the platform maps the character.
 - Response: **`202` = accepted** (chat-svc treats any 2xx the same). The body
   (`utterance_id`, `session_id`, `asset_id`, …) is drained and ignored. No audio URL

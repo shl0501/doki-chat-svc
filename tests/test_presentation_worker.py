@@ -300,8 +300,8 @@ def test_utterance_mode_permanent_tts_failure_nulls_every_audio_ref() -> None:
                 turn_ref="2",
                 seq=0,
                 segment_id="utterance",
-                text="first second",
-                idempotency_key=tts_idempotency_key("run", "2", 0, "first second"),
+                text="first\nsecond",
+                idempotency_key=tts_idempotency_key("run", "2", 0, "first\nsecond"),
             )
         ]
         assert repo.completed[0][1].audio_refs == (None, None)

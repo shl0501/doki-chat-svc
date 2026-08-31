@@ -1143,7 +1143,7 @@ class GenerationWorker:
         """
         if not segments:
             return
-        whole = TextSegment(UTTERANCE_SEGMENT_ID, " ".join(segment.text for segment in segments))
+        whole = TextSegment(UTTERANCE_SEGMENT_ID, "\n".join(segment.text for segment in segments))
         task = asyncio.create_task(self._speak_whole(job, whole, repo_lock, channel=channel))
         for seq in range(len(segments)):
             tts_tasks[seq] = task
