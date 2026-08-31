@@ -284,7 +284,7 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   문장 수만큼 곱한다. 텍스트·media 호출은 재시도한다.
 - outbound 계약은 `adapters/outbound/catalog.py`와
   `docs/deployment/chat-svc-outbound-internal-api.md`다.
-  `RQC_TTS_BASE_URL`이 있으면 voice-service(fish-audio-server 8787)의
+  `RQC_TTS_BASE_URL`이 있으면 voice-svc(8787)의
   `POST /api/v1/tts/delivery/clients/{client_id}/utterances`로 문장 `text` +
   `character_id`/`user_id`(성우는 voice-service가 고른다) + `idempotency_key`를
   Bearer 인증으로 보내고 202를 수락으로 본다. `RQC_TTS_DISPATCH_MODE`가 발송 단위를
