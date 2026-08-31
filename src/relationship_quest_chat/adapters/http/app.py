@@ -346,6 +346,10 @@ class CreateRunBody(BaseModel):
     # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
     userDisplayName: str | None = Field(default=None, max_length=64)
+    #: 캐릭터가 통화를 열며 던지는 첫 마디. 안 주면 챕터 공통 문구를 쓴다.
+    #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
+    #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
+    openingLine: str | None = Field(default=None, max_length=300)
 
 
 _LEGACY_TTS_OPENAPI_DESCRIPTION = (
@@ -494,6 +498,10 @@ class OpenChapterSessionBody(BaseModel):
     # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
     userDisplayName: str | None = Field(default=None, max_length=64)
+    #: 캐릭터가 통화를 열며 던지는 첫 마디. 안 주면 챕터 공통 문구를 쓴다.
+    #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
+    #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
+    openingLine: str | None = Field(default=None, max_length=300)
 
 
 def _error(
@@ -776,6 +784,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         user_id=_resolve_user(x_user_id),
         voice_set=body.voiceSet,
         user_display_name=body.userDisplayName,
+        opening_line=body.openingLine,
     )
 
 
@@ -854,6 +863,7 @@ def open_chapter_session(
         idempotency_key=idempotency_key,
         voice_set=body.voiceSet,
         user_display_name=body.userDisplayName,
+        opening_line=body.openingLine,
     )
 
 

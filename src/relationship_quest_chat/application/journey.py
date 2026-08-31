@@ -63,6 +63,7 @@ class JourneyService:
         # api라 여기서는 해석 없이 pin만 한다. None이면 음성 없는 run이다.
         voice_set: str | None = None,
         user_display_name: str | None = None,
+        opening_line: str | None = None,
     ) -> dict[str, Any]:
         quest, content_release_id = self._handle.quest_with_release(character_id)
         binding = self._handle.binding(quest, chapter_id)
@@ -187,10 +188,13 @@ class JourneyService:
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
+        # 플랫폼이 단계마다 다른 첫 마디를 정해 보낼 수 있다. 안 주면 예전처럼
+        # 챕터 공통 문구다 — 이 서비스는 어느 캐릭터의 몇 단계인지에 따른 연출을
+        # 알지 못하므로, 그 판단은 보내는 쪽이 한다.
         opening = (
             None
             if self._handle._generated_session_opening_enabled
-            else opening_line_for(chapter_id)
+            else (opening_line or opening_line_for(chapter_id))
         )
         snapshot = self._handle._runtime.start(
             run_id,
@@ -367,6 +371,7 @@ class JourneyService:
         idempotency_key: str,
         voice_set: str | None = None,
         user_display_name: str | None = None,
+        opening_line: str | None = None,
     ) -> dict[str, Any]:
         """Resume the canonical open run, or create exactly one available run.
 
@@ -444,6 +449,7 @@ class JourneyService:
                 user_id=user_id,
                 voice_set=voice_set,
                 user_display_name=user_display_name,
+                opening_line=opening_line,
             )
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter
