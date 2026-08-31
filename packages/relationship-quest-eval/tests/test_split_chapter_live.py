@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.golden_conversation import (
     response_contract_dict,
@@ -32,7 +36,9 @@ def _legacy_pipeline(**kwargs):
     (flat `PersonaSpec`), so every runner pipeline in this file needs the eval
     `LegacySplitPromptCompiler` — serving `SplitPromptCompiler` is r5-only."""
     if "prompt_compiler" not in kwargs:
-        content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+        content = archived_chapter_content(
+            ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
+        )
         kwargs["prompt_compiler"] = compiler_for_bundle_legacy(
             content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
         )

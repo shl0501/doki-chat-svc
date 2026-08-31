@@ -64,6 +64,11 @@ from relationship_quest_eval.causal_challenge_models import (
     CausalChallengeScenario,
     reference_assessment_source_digest,
 )
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_key,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.chapter_models import GoldenChapterTurn
 from relationship_quest_eval.first_date_golden_loader import (
     load_first_date_golden,
@@ -687,7 +692,7 @@ def _validate_scenario(scenario: CausalChallengeScenario, *, contract: ChapterCo
         _fail(f"scenario {scenario.scenario_id} requires at least one turn")
     if len(scenario.turns) > contract.turn_limit:
         _fail(
-            f"scenario {scenario.scenario_id} exceeds the {contract.chapter_id} "
+            f"scenario {scenario.scenario_id} exceeds the {contract.chapter_key} "
             f"turn limit ({contract.turn_limit})"
         )
     expected_turn_numbers = tuple(range(1, len(scenario.turns) + 1))
@@ -1779,11 +1784,13 @@ def _archive(value: object, path: str) -> ChapterDialogueArchive:
                 f"invalid context fixture message at {message_path}: {error}"
             ) from error
     try:
-        return ChapterDialogueArchive(
+        return EvaluationChapterDialogueArchive(
             schema_version=_text(payload["schemaVersion"], f"{path}.schemaVersion"),
             quest_session_id=_text(payload["questSessionId"], f"{path}.questSessionId"),
             run_id=_text(payload["runId"], f"{path}.runId"),
-            chapter_id=_text(payload["chapterId"], f"{path}.chapterId"),
+            chapter_uid=evaluation_chapter_uid(
+                _text(payload["chapterId"], f"{path}.chapterId")
+            ),
             resulting_stage=Stage(_text(payload["resultingStage"], f"{path}.resultingStage")),
             messages=tuple(messages),
         )
@@ -1794,7 +1801,7 @@ def _archive(value: object, path: str) -> ChapterDialogueArchive:
 
 
 def _validate_fixture_progression(fixture: CausalChallengeContextFixture) -> None:
-    archive_ids = tuple(archive.chapter_id for archive in fixture.archives)
+    archive_ids = tuple(evaluation_chapter_key(archive.chapter_uid) for archive in fixture.archives)
     valid_progressions = (
         (),
         ("FIRST_MEETING_CAFE",),
@@ -1810,10 +1817,11 @@ def _validate_fixture_progression(fixture: CausalChallengeContextFixture) -> Non
         if any(archive.quest_session_id != session_id for archive in fixture.archives):
             _fail(f"context fixture {fixture.fixture_id} archives must share questSessionId")
     for archive in fixture.archives:
-        expected_stage = _ARCHIVE_RESULTING_STAGES[archive.chapter_id]
+        chapter_key = evaluation_chapter_key(archive.chapter_uid)
+        expected_stage = _ARCHIVE_RESULTING_STAGES[chapter_key]
         if archive.resulting_stage is not expected_stage:
             _fail(
-                f"context fixture {fixture.fixture_id} archive {archive.chapter_id} "
+                f"context fixture {fixture.fixture_id} archive {chapter_key} "
                 "resultingStage differs from its chapter target"
             )
 
@@ -1827,7 +1835,7 @@ def _validate_fixture_for_scenario(
         expected_ids = required_predecessor_chapter_ids(scenario.chapter_id)
     except ChapterTranscriptViolation as error:
         raise CausalChallengeDatasetError(str(error)) from error
-    archive_ids = tuple(archive.chapter_id for archive in fixture.archives)
+    archive_ids = tuple(evaluation_chapter_key(archive.chapter_uid) for archive in fixture.archives)
     if archive_ids != expected_ids:
         _fail(
             f"scenario {scenario.scenario_id} context fixture {fixture.fixture_id} "

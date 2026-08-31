@@ -62,9 +62,9 @@ _CANDIDATES = (
 
 def _load_candidate(contract: ChapterContract, directory_name: str):
     directory = EVALUATION_ROOT / directory_name
-    if contract.chapter_id == "FIRST_MEETING_CAFE":
+    if contract.chapter_key == "FIRST_MEETING_CAFE":
         return SplitGoldenDatasetLoader().load(directory)
-    if contract.chapter_id == "FIRST_DATE_MUSICAL":
+    if contract.chapter_key == "FIRST_DATE_MUSICAL":
         return load_first_date_golden(directory)
     return load_some_date_golden(directory)
 
@@ -145,19 +145,19 @@ def test_r5_candidate_stub_dry_run_uses_pinned_raw_context_for_all_three_calls(
         assessor_client=assessor_client,
         final_dialogue_client=final_client,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         r5_context=R5SplitGenerationContext(
             persona=_persona(),
             relationship_profile=profile,
             prior_chapter_transcripts=context.prior_archives,
             required_predecessors=tuple(
-                archive.chapter_id for archive in context.prior_archives
+                archive.chapter_uid for archive in context.prior_archives
             ),
         ),
     )
     current_user = scenario.turns[0].user_message
     common = {
-        "chapter_id": contract.chapter_id,
+        "chapter_key": contract.chapter_key,
         "scene_key": contract.scene_key,
         "meeting_context": _meeting_context(scenario),
         "prior_chapter_transcripts": context.prior_archives,
@@ -212,7 +212,7 @@ def test_r5_candidate_stub_dry_run_uses_pinned_raw_context_for_all_three_calls(
     }
     # Golden JSON keeps historical r5-v1 names; the product compiler stamps
     # the published split_prompt_bundle (Task 9).
-    published = published_prompt_versions(chapter_id=contract.chapter_id)
+    published = published_prompt_versions(chapter_key=contract.chapter_key)
     assert tuple(item.prompt_version for item in compiled) == tuple(
         published[kind] for kind in ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE")
     )

@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipState,
 )
 
+from relationship_quest_eval.chapter_identity import evaluation_chapter_uid
 from relationship_quest_eval.historical_budgets import (
     HISTORICAL_EVAL_TURN_LIMIT,
     historical_eval_judge_rules,
@@ -46,7 +47,7 @@ def test_pass_completes_early_and_advances_to_the_next_chapter(
         is ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
     )
     assert result.decision.target_stage.value == "ACQUAINTANCE"
-    assert result.decision.next_chapter_id == "FIRST_DATE_MUSICAL"
+    assert result.decision.next_chapter_uid == evaluation_chapter_uid("FIRST_DATE_MUSICAL")
 
 
 def test_promising_but_incomplete_result_fails_and_retries(
@@ -63,7 +64,7 @@ def test_promising_but_incomplete_result_fails_and_retries(
         result.decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
     )
     assert result.decision.target_stage is None
-    assert result.decision.next_chapter_id is None
+    assert result.decision.next_chapter_uid is None
     assert result.decision.unlocked_objective_key is None
 
 

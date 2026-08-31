@@ -28,7 +28,11 @@ from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArc
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.cross_chapter_live import (
     AttemptRuntime,
@@ -58,12 +62,12 @@ def _r5_context(
     profile = LocalRelationshipProfileRegistry(
         PROJECT_ROOT / "data" / "relationship_profiles"
     ).resolve(profile_revision)
-    assert profile.chapter_id == chapter_id
+    assert profile.chapter_key == chapter_id
     return R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
         prior_chapter_transcripts=prior,
-        required_predecessors=tuple(archive.chapter_id for archive in prior),
+        required_predecessors=tuple(archive.chapter_uid for archive in prior),
     )
 
 
@@ -186,7 +190,7 @@ class DeterministicAttemptRuntimeFactory:
             # "baseline" arm drives a flat legacy PersonaSpec — serving
             # `SplitPromptCompiler` is r5-only, so this arm needs the eval
             # `LegacySplitPromptCompiler` instead of `model_pipeline`'s r5-only default.
-            content = chapter_content("han-seoyun", chapter_id)
+            content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
             prompt_compiler_kwargs = {
                 "prompt_compiler": compiler_for_bundle_legacy(
                     content.prompt_bundle,

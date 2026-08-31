@@ -716,7 +716,7 @@ def test_baseline_v3_run_wires_legacy_v2_body_and_rules_v2_into_the_engine_ch3(
             ]
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         prompt_compiler=_split_compiler_for(
             PROJECT_ROOT, "SOME_DATE_YAJANG", **plan.compiler_kwargs
         ),

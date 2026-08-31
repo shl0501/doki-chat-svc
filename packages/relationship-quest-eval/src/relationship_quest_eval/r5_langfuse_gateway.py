@@ -22,6 +22,7 @@ from relationship_quest_chat.application.chapter_runtime import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 
+from relationship_quest_eval.chapter_identity import evaluation_chapter_key
 from relationship_quest_eval.cross_chapter_journey import (
     CROSS_CHAPTER_JOURNEY_SCHEMA_VERSION,
     CrossChapterJourney,
@@ -552,7 +553,7 @@ def build_journey_task_output(
         "attempts": attempts,
         "archives": [
             {
-                "chapterId": archive.chapter_id,
+                "chapterId": evaluation_chapter_key(archive.chapter_uid),
                 "questSessionId": archive.quest_session_id,
                 "runId": archive.run_id,
                 "resultingStage": archive.resulting_stage.value,

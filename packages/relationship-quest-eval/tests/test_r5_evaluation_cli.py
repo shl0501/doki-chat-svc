@@ -271,13 +271,13 @@ def test_r5_prompt_sync_dry_run_default_vocabulary_assessor_versions_are_unchang
         SOME_DATE_ASSESSOR_PROMPT_VERSION
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
-        published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"]
+        published_prompt_versions(chapter_key="FIRST_MEETING_CAFE")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
-        published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"]
+        published_prompt_versions(chapter_key="FIRST_DATE_MUSICAL")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
-        published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"]
+        published_prompt_versions(chapter_key="SOME_DATE_YAJANG")["ASSESSOR"]
     )
     assert forbid_external_calls.calls == []
 
@@ -306,13 +306,13 @@ def test_r5_prompt_sync_dry_run_reaches_v3_vocabulary_and_ch3_v2_assessor(
     )
     # Product compiler stamps published bundle versions, not generated r5-v2 names.
     assert by_binding[("managed-r5-candidate-v1", "FIRST_MEETING_CAFE")] == (
-        published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"]
+        published_prompt_versions(chapter_key="FIRST_MEETING_CAFE")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "FIRST_DATE_MUSICAL")] == (
-        published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"]
+        published_prompt_versions(chapter_key="FIRST_DATE_MUSICAL")["ASSESSOR"]
     )
     assert by_binding[("managed-r5-candidate-v1", "SOME_DATE_YAJANG")] == (
-        published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"]
+        published_prompt_versions(chapter_key="SOME_DATE_YAJANG")["ASSESSOR"]
     )
     assert forbid_external_calls.calls == []
 
@@ -354,9 +354,9 @@ def test_r5_prompt_sync_execute_uses_v3_vocabulary_and_ch3_v2_assessor(
     assert exit_code == 0
     assert len(client.create_calls) == 12
     versions = {result["repositoryPromptVersion"] for result in output["prompts"]}
-    assert published_prompt_versions(chapter_id="FIRST_MEETING_CAFE")["ASSESSOR"] in versions
-    assert published_prompt_versions(chapter_id="FIRST_DATE_MUSICAL")["ASSESSOR"] in versions
-    assert published_prompt_versions(chapter_id="SOME_DATE_YAJANG")["ASSESSOR"] in versions
+    assert published_prompt_versions(chapter_key="FIRST_MEETING_CAFE")["ASSESSOR"] in versions
+    assert published_prompt_versions(chapter_key="FIRST_DATE_MUSICAL")["ASSESSOR"] in versions
+    assert published_prompt_versions(chapter_key="SOME_DATE_YAJANG")["ASSESSOR"] in versions
     assert SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 in versions
 
 
@@ -385,7 +385,7 @@ def _writer_prompt_versions_by_binding(output: dict) -> dict[tuple[str, str, str
 
 def _published_writer_versions() -> dict[tuple[str, str], str]:
     return {
-        (chapter_id, kind): published_prompt_versions(chapter_id=chapter_id)[kind]
+        (chapter_id, kind): published_prompt_versions(chapter_key=chapter_id)[kind]
         for chapter_id in (
             "FIRST_MEETING_CAFE",
             "FIRST_DATE_MUSICAL",

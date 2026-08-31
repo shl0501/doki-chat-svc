@@ -270,11 +270,11 @@ def _manifest(
 def _pin_manifest_against_contract(
     manifest: SomeDateGoldenManifest, *, contract: ChapterContract
 ) -> None:
-    if manifest.chapter_id != contract.chapter_id:
+    if manifest.chapter_id != contract.chapter_key:
         _fail(
             "manifest chapterId "
             f"{manifest.chapter_id!r} differs from some_date_contract().chapter_id "
-            f"{contract.chapter_id!r}"
+            f"{contract.chapter_key!r}"
         )
     if manifest.scene_key != contract.scene_key:
         _fail(
@@ -472,7 +472,7 @@ def _validate_scenarios(
         _fail("some-date Golden scenario IDs must be unique")
     router = router_for(contract.terminal_action)
     for scenario in scenarios:
-        if scenario.chapter_id != contract.chapter_id:
+        if scenario.chapter_id != contract.chapter_key:
             _fail(f"scenario {scenario.scenario_id} chapterId differs from the contract")
         if scenario.scene_key != contract.scene_key:
             _fail(f"scenario {scenario.scenario_id} sceneKey differs from the contract")
