@@ -3,8 +3,8 @@
 This migration intentionally discards every runtime playthrough and descendant row.
 Authored content remains in the separate content schema.
 
-Revision ID: 0019_uid_runtime_identity
-Revises: 0018_run_voice_set
+Revision ID: 0020_uid_runtime_identity
+Revises: 0019_run_user_display
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0019_uid_runtime_identity"
-down_revision = "0018_run_voice_set"
+revision = "0020_uid_runtime_identity"
+down_revision = "0019_run_user_display"
 branch_labels = None
 depends_on = None
 

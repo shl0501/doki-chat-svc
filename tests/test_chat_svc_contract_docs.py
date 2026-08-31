@@ -252,9 +252,9 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0019_uid_runtime_identity (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0019_uid_runtime_identity (head)' ;;\n"
-        "    'run alembic upgrade 0019_uid_runtime_identity') : ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic upgrade 0020_uid_runtime_identity') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
         "}\n"
@@ -983,8 +983,8 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
     current_contract_examples = (
         "eight roles",
         "17 roles",
-        "migration head 0019_uid_runtime_identity",
-        "head가 `0019_uid_runtime_identity`에 닿지 않는다",
+        "migration head 0020_uid_runtime_identity",
+        "head가 `0020_uid_runtime_identity`에 닿지 않는다",
         "`0001`…`0019`",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
@@ -1001,7 +1001,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0019_uid_runtime_identity` |\n"
+        "`0020_uid_runtime_identity` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -1022,7 +1022,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0019_uid_runtime_identity`에 닿지 않는다" in readme
+    assert "head가 `0020_uid_runtime_identity`에 닿지 않는다" in readme
     assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
 
 
@@ -1307,7 +1307,7 @@ def test_chat_migration_disables_inherited_xtrace_before_secret_use_and_fails_cl
     assert not sentinel.exists()
     commands = command_log.read_text(encoding="utf-8")
     assert "uv run alembic heads" in commands
-    assert "uv run alembic upgrade 0019_uid_runtime_identity" in commands
+    assert "uv run alembic upgrade 0020_uid_runtime_identity" in commands
     assert "uv run alembic current" in commands
     assert "psql mocked" in commands
     assert "RQC_DATABASE_URL" not in combined_output
@@ -1464,7 +1464,7 @@ def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
     )
 
     head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
-    assert head == "0019_uid_runtime_identity"
+    assert head == "0020_uid_runtime_identity"
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
@@ -1535,7 +1535,7 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
-    assert "`0019_uid_runtime_identity`" in readme
+    assert "`0020_uid_runtime_identity`" in readme
     assert "`0001`…`0019`" in readme
     assert "`0018_run_voice_set`" not in readme
     assert "`0001`…`0018`" not in readme

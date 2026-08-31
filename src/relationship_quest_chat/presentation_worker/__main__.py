@@ -26,7 +26,7 @@ def main(argv=None) -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     settings = RuntimeSettings.from_env()
-    settings.validate_generation()
+    settings.validate_presentation()
     if args.check:
         return _check(settings)
     return asyncio.run(_run(args, settings))

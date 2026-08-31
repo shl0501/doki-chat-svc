@@ -436,7 +436,7 @@
   <div class="shell">
     <aside>
       <p class="doc-id">CHAT-SVC · SCHEMA RATIONALE</p>
-      <p class="aside-src">정본은 <a href="chat-svc-schema.md">md</a>예요. Alembic head는 <code>0019_uid_runtime_identity</code>.</p>
+      <p class="aside-src">정본은 <a href="chat-svc-schema.md">md</a>예요. Alembic head는 <code>0020_uid_runtime_identity</code>.</p>
       <nav>
         <div class="group">Thesis</div>
         <a href="#thesis">한 줄</a>
@@ -467,7 +467,7 @@
         DDL이랑 싸우면 <code>schema.py</code> / <code>content_schema.py</code>가 이깁니다.
       </p>
       <div class="meta">
-        <span class="chip">head 0019_uid_runtime_identity</span>
+        <span class="chip">head 0020_uid_runtime_identity</span>
         <span class="chip">schema content + runtime</span>
         <span class="chip">md 정본</span>
       </div>
@@ -499,7 +499,7 @@
       </p>
       <div class="callout seal">
         <strong>0019 runtime 정체성</strong>
-        <code>0019_uid_runtime_identity</code>는 기존 runtime 계보를 비운 뒤 캐릭터와 챕터를
+        <code>0020_uid_runtime_identity</code>는 기존 runtime 계보를 비운 뒤 캐릭터와 챕터를
         <code>character_uid uuid NOT NULL</code> / <code>chapter_uid uuid NOT NULL</code>로 저장해요.
         slug는 nullable 표시 메타데이터일 뿐 runtime column, 조회 키, index key가 아닙니다.
       </div>

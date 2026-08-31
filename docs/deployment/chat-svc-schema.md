@@ -1,6 +1,6 @@
 # chat-svc 스키마 — 왜 이렇게 짰는가
 
-현재 head는 Alembic `0019_uid_runtime_identity`이다. 코드 정본은
+현재 head는 Alembic `0020_uid_runtime_identity`이다. 코드 정본은
 `src/relationship_quest_chat/adapters/storage/postgres/schema.py`(runtime)와
 `content_schema.py`(content)다. 이 문서는 DDL 복사가 아니라 **왜 두 스키마로 나눴는지, 저작 JSON을 관계형으로
 안 쪼갰는지, 테이블이 왜 있는지, 컬럼이 왜 그 모양인지**를 설명한다. 관계형
@@ -9,7 +9,7 @@
 DDL이 이 문서와 어긋나면 **코드 테이블 정의와 마이그레이션이 정본**이다.
 시각 해설: [`chat-svc-schema.html`](chat-svc-schema.html). 어긋나면 **이 md가 HTML보다 앞선다**.
 
-`0019_uid_runtime_identity`는 기존 runtime 계보를 의도적으로 비운 뒤 캐릭터·챕터 runtime
+`0020_uid_runtime_identity`는 기존 runtime 계보를 의도적으로 비운 뒤 캐릭터·챕터 runtime
 정체성을 각각 non-null UUID `character_uid`와 `chapter_uid`로 전환한다. slug는 nullable 표시
 메타데이터일 뿐 runtime column, 조회 키 또는 index key가 아니다.
 

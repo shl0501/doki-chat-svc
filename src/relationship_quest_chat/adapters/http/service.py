@@ -196,6 +196,8 @@ class RunStore:
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
+        user_display_name: str | None = None,
+        opening_line: str | None = None,
     ) -> dict[str, Any]:
         return self._journey.create(
             character_uid=character_uid,
@@ -206,6 +208,8 @@ class RunStore:
             run_id=run_id,
             user_id=user_id,
             voice_set=voice_set,
+            user_display_name=user_display_name,
+            opening_line=opening_line,
         )
 
     def character_journey(
@@ -226,6 +230,8 @@ class RunStore:
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
         voice_set: str | None = None,
+        user_display_name: str | None = None,
+        opening_line: str | None = None,
     ) -> dict[str, Any]:
         return self._journey.resume_or_create_session(
             character_uid,
@@ -235,6 +241,8 @@ class RunStore:
             carryover_from_run_id=carryover_from_run_id,
             idempotency_key=idempotency_key,
             voice_set=voice_set,
+            user_display_name=user_display_name,
+            opening_line=opening_line,
         )
 
     def carryover_options(

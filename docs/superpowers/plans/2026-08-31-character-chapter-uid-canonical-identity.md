@@ -479,7 +479,7 @@ flowchart LR
 
 **Files:**
 
-- Create: `/Users/johnhuh619/projects/relationship-quest-chat/migrations/versions/0019_uid_runtime_identity.py`
+- Create: `/Users/johnhuh619/projects/relationship-quest-chat/migrations/versions/0020_uid_runtime_identity.py`
 - Modify: `/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/adapters/storage/postgres/schema.py`
 - Modify: `/Users/johnhuh619/projects/relationship-quest-chat/src/relationship_quest_chat/adapters/storage/postgres/repository.py`
 - Modify: `/Users/johnhuh619/projects/relationship-quest-chat/tests/test_chat_schema_migration.py`
@@ -494,7 +494,7 @@ flowchart LR
 - `runtime.chapter_runs.chapter_uid uuid NOT NULL`
 - `idx_quest_playthroughs_user_character(user_id, character_uid, status)`
 - `uq_quest_playthroughs_active(user_id, character_uid) WHERE status = 'ACTIVE'`
-- migration revision `0019_uid_runtime_identity`, down revision `0018_run_voice_set`.
+- migration revision `0020_uid_runtime_identity`, down revision `0018_run_voice_set`.
 
 - [ ] **Step 1: migration schema 실패 테스트를 작성한다.**
 
@@ -551,7 +551,7 @@ flowchart LR
   ```bash
   cd /Users/johnhuh619/projects/relationship-quest-chat
   RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run pytest -q -m pg tests/test_chat_schema_migration.py tests/test_fresh_migration_path.py tests/test_split_run_repository_postgres.py tests/test_pg_content_fixture.py tests/test_operations_snapshot_postgres.py
-  uv run ruff check migrations/versions/0019_uid_runtime_identity.py src/relationship_quest_chat/adapters/storage/postgres
+  uv run ruff check migrations/versions/0020_uid_runtime_identity.py src/relationship_quest_chat/adapters/storage/postgres
   ```
 
   Expected: 두 명령 모두 exit 0.
@@ -560,7 +560,7 @@ flowchart LR
 
   ```bash
   cd /Users/johnhuh619/projects/relationship-quest-chat
-  git add migrations/versions/0019_uid_runtime_identity.py src/relationship_quest_chat/adapters/storage/postgres/schema.py src/relationship_quest_chat/adapters/storage/postgres/repository.py tests/test_chat_schema_migration.py tests/test_fresh_migration_path.py tests/test_split_run_repository_postgres.py tests/test_pg_content_fixture.py tests/test_operations_snapshot_postgres.py
+  git add migrations/versions/0020_uid_runtime_identity.py src/relationship_quest_chat/adapters/storage/postgres/schema.py src/relationship_quest_chat/adapters/storage/postgres/repository.py tests/test_chat_schema_migration.py tests/test_fresh_migration_path.py tests/test_split_run_repository_postgres.py tests/test_pg_content_fixture.py tests/test_operations_snapshot_postgres.py
   git commit -m "feat: migrate chat runtime storage to uid keys"
   ```
 
@@ -1401,7 +1401,7 @@ POST /v1/runs
   bash scripts/gate_serving.sh
   ```
 
-  Expected: test·Ruff·serving gate는 exit 0이고 Alembic head는 `0019_uid_runtime_identity` 하나다.
+  Expected: test·Ruff·serving gate는 exit 0이고 Alembic head는 `0020_uid_runtime_identity` 하나다.
 
 - [ ] **Step 4: chat-svc 활성 source identity scan을 통과시킨다.**
 

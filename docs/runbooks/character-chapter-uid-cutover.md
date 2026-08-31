@@ -215,7 +215,7 @@ chat dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 run
 
 ## 3. chat-svc 0019 migration과 UID 코드 배포
 
-chat-svc 배포 artifact의 Alembic head가 `0019_uid_runtime_identity`인지 먼저 확인한 뒤 migration을
+chat-svc 배포 artifact의 Alembic head가 `0020_uid_runtime_identity`인지 먼저 확인한 뒤 migration을
 적용한다. 이 migration은 `runtime.quest_playthroughs`를 CASCADE truncate하여 runtime 전체를
 비우고 `character_uid uuid`, `chapter_uid uuid` 저장 키를 만든다.
 
@@ -226,7 +226,7 @@ set -euo pipefail
 : "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
 cd "$RQC_RELEASE_WORKTREE"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads
-RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade 0019_uid_runtime_identity
+RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade 0020_uid_runtime_identity
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current
 
 psql "$RQC_DATABASE_URL" -Atc \
@@ -243,7 +243,7 @@ done
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
-| Alembic head/current | `0019_uid_runtime_identity` | | |
+| Alembic head/current | `0020_uid_runtime_identity` | | |
 | runtime 모든 table | 0 rows | | |
 | runtime identity columns | `character_uid uuid`, `chapter_uid uuid`; 구 identity columns 없음 | | |
 | chat-svc image | 승인된 UID SHA | | |

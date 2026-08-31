@@ -28,7 +28,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0019_uid_runtime_identity"
+EXPECTED_MIGRATION_REVISION = "0020_uid_runtime_identity"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"

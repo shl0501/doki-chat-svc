@@ -175,6 +175,8 @@ class RunRecord:
     # 음성 채널의 voice-service 보이스 세트 pin (chapter_runs.voice_set 사본).
     # None이면 이 run의 발화는 자막 폴백이다.
     voice_set: str | None = None
+    # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
+    user_display_name: str | None = None
     prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the PASS archives of chapters this run's quest session already
     # completed, and — once this run itself completes with PASS — its own archive.

@@ -322,7 +322,7 @@ def test_uid_runtime_upgrade_truncates_parent_and_child_rows(fresh_database) -> 
             run_id="run-before-uid",
         )
 
-    command.upgrade(config, "0019_uid_runtime_identity")
+    command.upgrade(config, "0020_uid_runtime_identity")
 
     inspector = sa.inspect(fresh_database)
     playthrough_columns = {
@@ -356,7 +356,7 @@ def test_uid_runtime_downgrade_truncates_rows_and_restores_text_identity(
     fresh_database,
 ) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "0019_uid_runtime_identity")
+    command.upgrade(config, "0020_uid_runtime_identity")
     with fresh_database.begin() as conn:
         conn.execute(
             sa.text(
