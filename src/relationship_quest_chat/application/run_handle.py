@@ -225,6 +225,7 @@ class RunHandle:
             # first `get` after a restart reports zeroes — the same thing a live store's
             # `get` reports between turns.
             voice_set=persisted.voice_set,
+            user_display_name=persisted.user_display_name,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
             pass_archive=pass_archive_of(persisted.snapshot, persisted.quest_session_id),
