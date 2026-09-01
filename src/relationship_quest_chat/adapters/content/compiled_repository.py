@@ -343,6 +343,7 @@ class CompiledContentRepository:
                 item
                 for item in release.memberships
                 if isinstance(item, CompiledReleaseChapter)
+                and chapter.character_uid == character.character_uid
                 and item.character_uid == character.character_uid
                 and item.chapter_uid == chapter.chapter_uid
                 and item.chapter_revision == chapter.revision

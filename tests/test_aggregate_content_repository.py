@@ -403,6 +403,36 @@ def test_compiled_pinned_content_rejects_mixed_membership_ref(
         repository.pinned_run_content(mixed)
 
 
+def test_compiled_pinned_content_rejects_chapter_row_owner_drift(
+    compiled: CompiledRelease,
+) -> None:
+    repository = CompiledContentRepository(compiled)
+    valid = repository.run_content(
+        character_uid=compiled.characters[0].character_uid,
+        chapter_uid=next(
+            chapter.chapter_uid
+            for chapter in compiled.chapters
+            if chapter.character_uid == compiled.characters[0].character_uid
+        ),
+    )
+    target_index = valid.ref.chapter_version_id - 1
+    corrupted_chapter = replace(
+        compiled.chapters[target_index],
+        character_uid=compiled.characters[1].character_uid,
+    )
+    corrupted = replace(
+        compiled,
+        chapters=(
+            *compiled.chapters[:target_index],
+            corrupted_chapter,
+            *compiled.chapters[target_index + 1 :],
+        ),
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        CompiledContentRepository(corrupted).pinned_run_content(valid.ref)
+
+
 def test_compiled_missing_explicit_release_uses_operation_specific_errors(
     compiled: CompiledRelease,
 ) -> None:
