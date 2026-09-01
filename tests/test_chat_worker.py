@@ -18,6 +18,7 @@ import json
 import logging
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -30,6 +31,7 @@ from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
     DEFAULT_LOCAL_USER_ID,
     RunStore,
+    default_content_repository,
 )
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
@@ -52,8 +54,8 @@ from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
-    quest_spec,
 )
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
@@ -169,7 +171,6 @@ def _store(
 ) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=getattr(repository, "content_source", None),
         repository=repository,
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
@@ -186,7 +187,6 @@ def _worker(
     return AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=getattr(repository, "content_source", _DATA_CONTENT_SOURCE),
         config=config or WorkerConfig(),
         clock=clock,
     )
@@ -288,7 +288,6 @@ def _orchestration_worker(
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=object(),
-        content_source=object(),
         config=config,
     )
     return worker, repository
@@ -801,12 +800,11 @@ def test_local_pre_provider_failure_does_not_emit_provider_failed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
-    repository = _repository_with(_persisted_run())
+    repository = _repository_with(_persisted_run(corrupt=True))
     pipeline = TurnKeyedPipeline()
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=_DATA_CONTENT_SOURCE,
     )
 
     assert worker.run_once() == 1
@@ -1084,7 +1082,6 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
-        content_source=_DATA_CONTENT_SOURCE,
     )
 
     ch1_run_id = _open_run(store)
@@ -1292,19 +1289,23 @@ def _persisted_run(
     run_id: str = "run_pin_test",
     character_uid: UUID = ACTIVE_CHARACTER_UID,
     chapter_uid: UUID = ACTIVE_CH1_UID,
-    content_revisions: dict[str, str] | None = None,
+    corrupt: bool = False,
 ) -> PersistedRun:
-    """턴 1이 이미 커밋된 최소 `PersistedRun` — `_pins`가 읽을 pin을 자유롭게 override한다."""
+    """턴 1이 이미 커밋된 최소 `PersistedRun` with its immutable bundle."""
 
     # 계약/자산은 발행된 chapter_definition에서 얻는다. in-code `chapter_module` 레지스트리는
     # 레거시 3개 chapterUid만 알고 있어 승격된 팩에는 쓸 수 없고, 서빙도 이 경로를 쓴다.
-    content = chapter_content(character_uid, chapter_uid)
+    content = default_content_repository().run_content(
+        character_uid=character_uid,
+        chapter_uid=chapter_uid,
+    )
+    chapter = content.chapter
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         run_id,
-        contract=content.contract,
-        initial_state=content.definition.initial_state,
-        assets=content.assets,
+        contract=chapter.contract,
+        initial_state=chapter.definition.initial_state,
+        assets=chapter.assets,
     )
     snapshot = runtime.commit_dialogue(
         snapshot, user_message=_TURNS[0][0], character_dialogue=_TURNS[0][1]
@@ -1320,7 +1321,14 @@ def _persisted_run(
         state_version=1,
         assessor_version="test",
         snapshot=snapshot,
-        content_revisions=content_revisions or {},
+        content=(
+            replace(
+                content,
+                character=replace(content.character, character_uid=OTHER_ACTIVE_CHARACTER_UID),
+            )
+            if corrupt
+            else content
+        ),
     )
 
 
@@ -1369,40 +1377,20 @@ def _repository_with(persisted: PersistedRun) -> _SingleJobRepository:
     return _SingleJobRepository(persisted)
 
 
-def test_worker_uses_the_pinned_revisions_not_the_current_pointer() -> None:
-    """§14-5 — pointer가 옮겨져도 진행 중 run의 assessment는 pin된 프로필로 만든다.
-
-    `relationship_profile` pin을 **현재 ch1의 실제 pointer 값과 다른**
-    (그러나 실존하는) revision으로 고정한다 — `quest`/`chapter_asset`은 실제 콘텐츠
-    source로 해석돼야 하므로 진짜 값을 쓴다. pin이 같은 값이었다면 `_pins`가 pin을
-    무시하고 quest에서 매번 새로 계산해도 값이 우연히 같아 테스트가 통과했을 것이다 —
-    일부러 다른 값을 pin해 "pin을 실제로 읽는다"는 사실만 남긴다.
-    """
+def test_worker_uses_the_pinned_bundle_without_reading_a_current_pointer() -> None:
+    """A restarted assessment worker passes the stored Aggregate bundle unchanged."""
 
     factory = ScriptedPipelineFactory()
-    # 같은 활성 팩 안의 ch2 프로필 — 실존하지만 ch1의 현행 값과는 다르다.
-    quest = quest_spec(ACTIVE_CHARACTER_UID)
-    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
-    other_profile_revision = quest.binding_for(ACTIVE_CH2_UID).profile_revision
-    assert other_profile_revision != content.binding.profile_revision
-    persisted = _persisted_run(
-        content_revisions={
-            "quest": quest.quest_revision,
-            "chapter_definition": content.content_revisions["chapter_definition"],
-            "relationship_profile": other_profile_revision,
-            "chapter_asset": content.content_revisions["chapter_asset"],
-        }
-    )
+    persisted = _persisted_run()
     worker = AssessmentWorker(
         repository=_repository_with(persisted),
         pipeline_factory=factory,
         config=WorkerConfig(),
-        content_source=_DATA_CONTENT_SOURCE,
     )
 
     worker.run_once()
 
-    assert factory.make_calls[0]["profile_revision"] == other_profile_revision
+    assert factory.make_calls[0]["content"] is persisted.content
 
 
 def test_chat_worker_alias_package_is_gone() -> None:

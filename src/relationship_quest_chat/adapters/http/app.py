@@ -32,7 +32,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.content.aggregate_repository import (
+    PostgresContentRepository,
+)
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.draft_stream import (
@@ -57,7 +59,7 @@ from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_INLINE,
     DEFAULT_LOCAL_USER_ID,
     RunStore,
-    default_content_source,
+    default_content_repository,
 )
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
@@ -82,7 +84,7 @@ from relationship_quest_chat.operations.snapshot import (
     QueueSnapshot,
     read_operational_snapshot,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_repository import ContentRepository
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
 
@@ -193,37 +195,31 @@ class _LazyPipelineFactory:
 
     `import relationship_quest_chat.adapters.http.app` must not touch the environment
     (global import-purity constraint); a plain `RunStore(pipeline_factory=
-    PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source))`
+    PipelineFactory(EnvRoleClientFactory()))`
     at module scope would build the real factory eagerly at import time, which is
     what this class avoids. This module (`app.py`) is the app assembly;
     `_LazyPipelineFactory` is its permanent lazy-construction seam, not a
     placeholder for a later task.
     """
 
-    def __init__(self, content_source: ContentDefinitionSource) -> None:
-        self._content_source = content_source
+    def __init__(self) -> None:
         self._factory: PipelineFactory | None = None
 
     def _ensure(self) -> PipelineFactory:
         if self._factory is None:
             self._factory = PipelineFactory(
                 EnvRoleClientFactory(
-                    self._content_source,
                     require_async_dialogue=(
                         RuntimeSettings.from_env().generation_execution_mode
                         is GenerationExecutionMode.INLINE
                     ),
-                ),
-                content_source=self._content_source,
+                )
             )
         return self._factory
 
     @property
     def user_display_name(self):
         return self._ensure().user_display_name
-
-    def persona_for(self, persona_revision: str):
-        return self._ensure().persona_for(persona_revision)
 
     def make(self, **kwargs) -> ChapterModelPipeline:
         return self._ensure().make(**kwargs)
@@ -268,14 +264,14 @@ def _build_default_store() -> RunStore:
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
         engine = build_postgres_engine(settings, role="runtime")
-        content_source: ContentDefinitionSource = PostgresContentSource(engine)
-        repository = PostgresChapterRunRepository(engine, content_source=content_source)
+        content_repository: ContentRepository = PostgresContentRepository(engine)
+        repository = PostgresChapterRunRepository(engine)
     else:
-        content_source = default_content_source()
-        repository = None  # RunStore가 같은 source로 in-memory 저장소를 만든다
+        content_repository = default_content_repository()
+        repository = None
     return RunStore(
-        pipeline_factory=_LazyPipelineFactory(content_source),
-        content_source=content_source,
+        pipeline_factory=_LazyPipelineFactory(),
+        content_repository=content_repository,
         repository=repository,
         assessment_mode=assessment_mode,
         include_debug=settings.environment != "production",
@@ -322,7 +318,6 @@ _inline_calls = BoundedCallRunner(_inline_settings.inline_db_max_concurrency)
 _inline_text = PipelineTextGenerator(
     _store._repository,
     _store._pipeline_factory,
-    _store._content_source,
     call_runner=_inline_calls,
 )
 _inline_generation = InlineGenerationService(

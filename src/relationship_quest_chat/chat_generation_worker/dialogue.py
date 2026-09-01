@@ -12,17 +12,17 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
-from relationship_quest_chat.application.chapter_generation import DialogueCompleted, DialogueDraft
+from relationship_quest_chat.application.chapter_generation import (
+    ChapterModelPipeline,
+    DialogueCompleted,
+    DialogueDraft,
+)
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
-from relationship_quest_chat.application.errors import RuntimeUseCaseError
+from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import history_with_opening
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest,
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, OpeningPromptInput
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
@@ -30,8 +30,12 @@ from relationship_quest_chat.domain.turn_output import (
     character_text_segments,
 )
 from relationship_quest_chat.ports.author import ProviderTextTelemetry
-from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository, PersistedRun
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRepositoryError,
+    ChapterRunRepository,
+    PersistedRun,
+    validate_run_content_bundle,
+)
 
 
 def _meeting_context(raw: str | None) -> MeetingContext | None:
@@ -79,13 +83,12 @@ class PipelineTextGenerator:
         self,
         repository: ChapterRunRepository,
         pipeline_factory: PipelineFactory,
-        content_source: ContentDefinitionSource,
         call_runner: _AsyncCallRunner | None = None,
     ) -> None:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
-        self._content_source = content_source
         self._call_runner = call_runner
+        self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
 
     async def stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
         persisted, archives, pipeline, persona = await self._prepare_async(job)
@@ -153,9 +156,25 @@ class PipelineTextGenerator:
 
     def _prepare(self, job: GenerationJob):
         persisted = self._repository.load_run(job.run_id)
+        try:
+            validate_run_content_bundle(
+                character_uid=persisted.character_uid,
+                chapter_uid=persisted.chapter_uid,
+                content=persisted.content,
+            )
+            if (
+                persisted.content.chapter.contract.chapter_key
+                != persisted.snapshot.contract.chapter_key
+            ):
+                raise ChapterRepositoryError("run content contract differs from snapshot")
+        except ChapterRepositoryError as exc:
+            raise ContentReleaseInvalid("pinned run content is invalid") from exc
         archives = self._prior_archives(persisted)
-        pipeline = self._pipeline_for(persisted, archives)
-        persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
+        try:
+            pipeline = self._pipeline_for(persisted, archives)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ContentReleaseInvalid("pinned run content is invalid") from exc
+        persona = persisted.content.character.persona
         return persisted, archives, pipeline, persona
 
     def _user_display_name(self, persisted) -> str:
@@ -273,38 +292,22 @@ class PipelineTextGenerator:
         )
 
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
-        pins = self._pins(persisted)
-        quest = resolve_quest(self._content_source, pins["quest"])
-        chapter_content = resolve_quest_chapter(self._content_source, quest, persisted.chapter_uid)
-        return self._pipeline_factory.make(
-            persona_revision=self._persona_revision(persisted),
-            profile_revision=pins["relationship_profile"],
-            character_uid=persisted.character_uid,
-            chapter_uid=persisted.chapter_uid,
-            chapter_key=chapter_content.definition.chapter_key,
-            assets=chapter_content.assets,
-            prior_archives=archives,
-            contract=chapter_content.contract,
-            chapter_definition=chapter_content.definition,
-            prompt_bundle=chapter_content.prompt_bundle,
-            prompt_frame=chapter_content.prompt_frame,
-            required_predecessors=quest.predecessors(persisted.chapter_uid),
+        content = persisted.content
+        ref = content.ref
+        key = (
+            ref.character_version_id,
+            ref.chapter_version_id,
+            ref.generation_profile_version_id,
+            tuple(archive.digest for archive in archives),
         )
-
-    def _pins(self, persisted: PersistedRun) -> dict[str, str]:
-        if not persisted.content_revisions:
-            raise RuntimeUseCaseError("run is missing required content pins")
-        pins = dict(persisted.content_revisions)
-        if not pins.get("quest") or not pins.get("chapter_definition"):
-            raise RuntimeUseCaseError("run is missing required content pins")
-        return pins
-
-    def _persona_revision(self, persisted: PersistedRun) -> str:
-        pins = self._pins(persisted)
-        return (
-            pins.get("persona")
-            or resolve_quest(self._content_source, pins["quest"]).persona_revision
-        )
+        pipeline = self._pipelines.get(key)
+        if pipeline is None:
+            pipeline = self._pipeline_factory.make(
+                content=content,
+                prior_archives=archives,
+            )
+            self._pipelines[key] = pipeline
+        return pipeline
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         chain: list[ChapterDialogueArchive] = []

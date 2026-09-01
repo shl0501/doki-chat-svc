@@ -23,6 +23,7 @@ from relationship_quest_chat.application.safety import (
     SafetyDecision,
     SafetyPolicy,
 )
+from relationship_quest_chat.domain.content.aggregates import GenerationProfile
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.ports.author import (
     RoleClientFactory,
@@ -240,8 +241,16 @@ class BudgetedRoleClientFactory:
     def deadline_exceeded(self) -> bool:
         return self._counter.deadline_exceeded
 
-    def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients:
-        clients = self._delegate.clients_for(bundle)
+    def clients_for(
+        self,
+        *,
+        prompt_bundle: SplitPromptBundle,
+        generation_profile: GenerationProfile,
+    ) -> RoleClients:
+        clients = self._delegate.clients_for(
+            prompt_bundle=prompt_bundle,
+            generation_profile=generation_profile,
+        )
         user_final = (
             None
             if clients.user_final is None
@@ -899,7 +908,6 @@ def _drain_provider_workers(
 ) -> _WorkerDrainResult:
     """Construct both real workers in-process with retries disabled and one-slot batches."""
 
-    from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
     from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
     from relationship_quest_chat.adapters.outbound.tts import LocalTtsClient
     from relationship_quest_chat.adapters.outbound.vod import LocalVodClient
@@ -921,23 +929,22 @@ def _drain_provider_workers(
         raise CanaryError("CANARY_MEDIA_MUST_BE_DISABLED")
     engine = build_postgres_engine(settings, role="runtime")
     try:
-        source = PostgresContentSource(engine)
-        repository = PostgresChapterRunRepository(engine, content_source=source)
+        repository = PostgresChapterRunRepository(engine)
         role_clients = BudgetedRoleClientFactory(
-            EnvRoleClientFactory(source),
+            EnvRoleClientFactory(),
             max_calls=max_calls,
             deadline=deadline,
             clock=clock,
         )
-        pipeline = PipelineFactory(role_clients, content_source=source)
+        pipeline = PipelineFactory(role_clients)
         before_runs = repository.list_runs(user_id=user_id, character_uid=character_uid)
-        if len(before_runs) != 1 or not before_runs[0].content_revisions:
+        if len(before_runs) != 1:
             raise CanaryError("DURABLE_RUN_INVALID")
-        initial_pins = dict(before_runs[0].content_revisions)
+        initial_ref = before_runs[0].content.ref
         recording_safety = _RecordingSafetyPolicy(DEFAULT_SAFETY_POLICY)
         generation = GenerationWorker(
             repository,
-            text=PipelineTextGenerator(repository, pipeline, source),
+            text=PipelineTextGenerator(repository, pipeline),
             tts=LocalTtsClient(),
             media=LocalVodClient(),
             max_in_flight=1,
@@ -960,7 +967,6 @@ def _drain_provider_workers(
         assessment = AssessmentWorker(
             repository=repository,
             pipeline_factory=pipeline,
-            content_source=source,
             config=WorkerConfig(
                 poll_interval_seconds=settings.worker_poll_seconds,
                 batch_size=1,
@@ -982,7 +988,7 @@ def _drain_provider_workers(
         if (
             len(persisted.snapshot.dialogue_turns) != 1
             or persisted.snapshot.assessed_through_turn != 1
-            or dict(persisted.content_revisions) != initial_pins
+            or persisted.content.ref != initial_ref
         ):
             raise CanaryError("DURABLE_RUN_INVALID")
         return _WorkerDrainResult(

@@ -1,145 +1,77 @@
 from __future__ import annotations
 
 import hashlib
-import json
+from pathlib import Path
 
 import pytest
-import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.http.readiness import assert_ready
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
-    content_definitions,
-    content_kinds,
-    content_pointer_kinds,
-    content_pointers,
     content_release_head,
     content_releases,
+    generation_profile_versions,
 )
+from relationship_quest_chat.content_cli.publish import publish
+from relationship_quest_chat.operations.worker_check import check_worker_dependencies
+
+DATA = Path(__file__).parents[1] / "data"
 
 
-def _hash(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+@pytest.mark.pg
+def test_ready_fails_when_release_head_is_missing(pg_content_clean) -> None:
+    with pytest.raises(RuntimeError, match="release head"):
+        assert_ready(pg_content_clean)
 
 
-def _seed_kind(conn, kind: str) -> None:
-    conn.execute(content_kinds.insert().values(kind=kind, description=kind))
-
-
-def _insert_definition(conn, kind: str, revision: str, payload: dict) -> None:
-    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    conn.execute(
-        content_definitions.insert().values(
-            kind=kind,
-            revision=revision,
-            content=text,
-            content_hash=_hash(text),
-        )
-    )
-
-
-def _seed_active_pack(
-    engine: sa.Engine,
-    *,
-    character_id: str,
-    quest_revision: str,
-    bundle_models: tuple[str, ...],
-    model_api_key_env: str,
+@pytest.mark.pg
+def test_ready_accepts_non_empty_aggregate_release_without_credentials(
+    pg_content_clean,
 ) -> None:
-    """Minimal ACTIVE quest closure for readiness: quest → chapter → bundle → model."""
+    publish(data_dir=DATA, engine=pg_content_clean)
 
-    chapter_revision = "fix-ch-v1"
-    bundle_revision = "fix-bundle-v1"
-    release_id = "fixture-ready-release"
-    roles = ("dialogue", "assessment", "finalDialogue")
-    bundle: dict[str, dict[str, str]] = {}
-    for role, model_revision in zip(roles, bundle_models, strict=False):
-        bundle[role] = {"modelConfigRevision": model_revision}
+    assert_ready(pg_content_clean, getenv=lambda _name: None)
 
-    with engine.begin() as conn:
-        # Kinds are migration-seeded; only insert if a test DB is missing one.
-        for kind in ("quest", "chapter_definition", "split_prompt_bundle", "model_config"):
-            exists = conn.execute(
-                sa.select(content_kinds.c.kind).where(content_kinds.c.kind == kind)
-            ).scalar_one_or_none()
-            if exists is None:
-                _seed_kind(conn, kind)
-            if kind in {"quest", "chapter_asset"}:
-                pointer_exists = conn.execute(
-                    sa.select(content_pointer_kinds.c.kind).where(
-                        content_pointer_kinds.c.kind == kind
-                    )
-                ).scalar_one_or_none()
-                if pointer_exists is None:
-                    conn.execute(content_pointer_kinds.insert().values(kind=kind))
 
-        conn.execute(
+@pytest.mark.pg
+def test_ready_rejects_a_head_without_character_or_chapter_membership(
+    pg_content_clean,
+) -> None:
+    empty_release = "release-empty"
+    with pg_content_clean.begin() as connection:
+        connection.execute(
             content_releases.insert().values(
-                id=release_id,
-                manifest_hash=_hash(release_id),
+                id=empty_release,
+                manifest_hash=hashlib.sha256(empty_release.encode()).hexdigest(),
                 published_by="test",
             )
         )
-        conn.execute(
-            content_release_head.insert().values(singleton=1, release_id=release_id)
+        connection.execute(
+            content_release_head.insert().values(singleton=1, release_id=empty_release)
         )
-        _insert_definition(
-            conn,
-            "quest",
-            quest_revision,
-            {"chapters": [{"chapterRevision": chapter_revision}]},
-        )
-        _insert_definition(
-            conn,
-            "chapter_definition",
-            chapter_revision,
-            {"splitPromptBundleRevision": bundle_revision},
-        )
-        _insert_definition(conn, "split_prompt_bundle", bundle_revision, bundle)
-        for model_revision in bundle_models:
-            _insert_definition(
-                conn,
-                "model_config",
-                model_revision,
-                {"apiKeyEnv": model_api_key_env},
-            )
-        conn.execute(
-            content_pointers.insert().values(
-                kind="quest",
-                key=character_id,
-                state="ACTIVE",
-                revision=quest_revision,
-                updated_by_release_id=release_id,
-            )
-        )
+
+    with pytest.raises(RuntimeError, match="character membership"):
+        assert_ready(pg_content_clean)
 
 
 @pytest.mark.pg
-def test_ready_fails_when_no_active_quest_pointer(pg_content_clean) -> None:
-    with pytest.raises(RuntimeError, match="quest"):
-        assert_ready(pg_content_clean, getenv=lambda _name: "set")
+def test_ready_does_not_load_generation_profile_payloads(pg_content_clean) -> None:
+    publish(data_dir=DATA, engine=pg_content_clean)
+    with pg_content_clean.begin() as connection:
+        connection.execute(generation_profile_versions.update().values(payload={}))
+
+    assert_ready(pg_content_clean)
 
 
 @pytest.mark.pg
-def test_ready_does_not_require_han_seoyun(pg_content_clean) -> None:
-    env = {"GEMINI_API_KEY": "x"}
-    _seed_active_pack(
-        pg_content_clean,
-        character_id="wang-dagyeong",
-        quest_revision="fixture-ready-quest-v1",
-        bundle_models=("dialogue-gemini-3-6-flash-minimal-v1",),
-        model_api_key_env="GEMINI_API_KEY",
-    )
-    assert_ready(pg_content_clean, getenv=env.get)
+def test_worker_check_uses_api_key_env_from_every_head_generation_profile(
+    pg_content_clean,
+) -> None:
+    publish(data_dir=DATA, engine=pg_content_clean)
 
-
-@pytest.mark.pg
-def test_ready_fails_when_reachable_model_key_missing(pg_content_clean) -> None:
-    _seed_active_pack(
-        pg_content_clean,
-        character_id="wang-dagyeong",
-        quest_revision="fixture-ready-quest-v1",
-        bundle_models=("dialogue-gemini-3-6-flash-minimal-v1",),
-        model_api_key_env="GEMINI_API_KEY",
-    )
     with pytest.raises(RuntimeError, match="credential"):
-        assert_ready(pg_content_clean, getenv=lambda _name: None)
+        check_worker_dependencies(pg_content_clean, getenv=lambda _name: None)
+
+    check_worker_dependencies(
+        pg_content_clean,
+        getenv=lambda name: "configured" if name == "GEMINI_API_KEY" else None,
+    )

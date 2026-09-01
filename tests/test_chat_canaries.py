@@ -38,8 +38,6 @@ from scripts import chat_load_smoke, chat_provider_canary
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
-    chapter_content,
-    quest_spec,
 )
 
 CHARACTER = ACTIVE_CHARACTER_UID
@@ -344,7 +342,7 @@ class _CountingFactory:
     def __init__(self, client: _CountingClient) -> None:
         self.client = client
 
-    def clients_for(self, _bundle: object) -> RoleClients:
+    def clients_for(self, **_kwargs: object) -> RoleClients:
         return RoleClients(
             dialogue=self.client,
             assessor=self.client,
@@ -352,11 +350,18 @@ class _CountingFactory:
         )
 
 
+def _budgeted_clients(factory: BudgetedRoleClientFactory) -> RoleClients:
+    return factory.clients_for(
+        prompt_bundle=object(),  # type: ignore[arg-type]
+        generation_profile=object(),  # type: ignore[arg-type]
+    )
+
+
 def test_provider_call_budget_is_atomic_across_roles_and_factory_results() -> None:
     delegate_client = _CountingClient()
     factory = BudgetedRoleClientFactory(_CountingFactory(delegate_client), max_calls=4)
-    first = factory.clients_for(None)
-    second = factory.clients_for(None)
+    first = _budgeted_clients(factory)
+    second = _budgeted_clients(factory)
 
     first.dialogue.complete_structured(object())  # type: ignore[arg-type]
     first.assessor.complete_structured(object())  # type: ignore[arg-type]
@@ -376,7 +381,7 @@ def test_plain_text_stream_delegates_and_counts_shared_call() -> None:
     deltas: list[str] = []
     callback = deltas.append
 
-    completion = factory.clients_for(None).dialogue.complete_text_stream(  # type: ignore[attr-defined]
+    completion = _budgeted_clients(factory).dialogue.complete_text_stream(  # type: ignore[attr-defined]
         request, callback
     )
 
@@ -392,7 +397,7 @@ def test_plain_text_stream_surfaces_missing_delegate_method() -> None:
     factory = BudgetedRoleClientFactory(_CountingFactory(delegate_client), max_calls=1)
 
     with pytest.raises(AttributeError, match="delegate.*complete_text_stream"):
-        factory.clients_for(None).dialogue.complete_text_stream(object())  # type: ignore[attr-defined]
+        _budgeted_clients(factory).dialogue.complete_text_stream(object())  # type: ignore[attr-defined]
 
     assert factory.call_count == 1
 
@@ -469,8 +474,6 @@ def test_provider_canary_fixture_rejects_inexact_selected_session_path(
 
 
 def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:
-    from relationship_quest_chat.adapters.content import pg_source as pg_source_module
-    from relationship_quest_chat.adapters.content.file_source import FileContentSource
     from relationship_quest_chat.adapters.llm import role_clients as role_clients_module
     from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
     from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
@@ -499,10 +502,15 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     monkeypatch.setattr(GenerationWorker, "__init__", generation_init)
     monkeypatch.setattr(AssessmentWorker, "__init__", assessment_init)
 
-    source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
-    repository = InMemoryChapterRunRepository(content_source=source)
-    quest = quest_spec(CHARACTER)
-    chapter = chapter_content(CHARACTER, CHAPTER)
+    repository = InMemoryChapterRunRepository()
+    new_run = _new_run(
+        "run_1",
+        user_id="user_run_1",
+        character_uid=CHARACTER,
+        chapter_uid=CHAPTER,
+        meeting_context="ARRANGED_INTRODUCTION",
+    )
+    chapter = new_run.content.chapter
     snapshot = ChapterRuntime().start(
         "run_1",
         contract=chapter.contract,
@@ -510,19 +518,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
         assets=chapter.assets,
     )
     repository.create_run(
-        _new_run(
-            "run_1",
-            user_id="user_run_1",
-            character_uid=CHARACTER,
-            chapter_uid=CHAPTER,
-            meeting_context="ARRANGED_INTRODUCTION",
-            content_revisions={
-                "quest": quest.quest_revision,
-                "persona": quest.persona_revision,
-                "relationship_profile": chapter.binding.profile_revision,
-                **chapter.content_revisions,
-            },
-        ),
+        new_run,
         initial_snapshot=snapshot,
     )
     repository.enqueue_generation("run_1", "message-run-1", "안녕", tts_client_id=None)
@@ -546,13 +542,12 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     factory = _CountingFactory(client)
 
     monkeypatch.setattr(engine_module, "build_postgres_engine", lambda *_args, **_kwargs: engine)
-    monkeypatch.setattr(pg_source_module, "PostgresContentSource", lambda _engine: source)
     monkeypatch.setattr(
         repository_module,
         "PostgresChapterRunRepository",
-        lambda _engine, *, content_source: repository,
+        lambda _engine: repository,
     )
-    monkeypatch.setattr(role_clients_module, "EnvRoleClientFactory", lambda _source: factory)
+    monkeypatch.setattr(role_clients_module, "EnvRoleClientFactory", lambda: factory)
 
     result = canary_module._drain_provider_workers(
         {
@@ -621,7 +616,7 @@ def test_provider_call_does_not_start_when_client_timeout_exceeds_remaining_wall
     )
 
     with pytest.raises(CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"):
-        factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+        _budgeted_clients(factory).dialogue.complete_structured(object())  # type: ignore[arg-type]
 
     assert factory.call_count == 0
     assert delegate_client.calls == 0
@@ -638,7 +633,7 @@ def test_provider_call_uses_real_adapter_timeout_configuration() -> None:
         clock=clock.monotonic,
     )
 
-    factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+    _budgeted_clients(factory).dialogue.complete_structured(object())  # type: ignore[arg-type]
 
     assert factory.call_count == 1
     assert delegate_client.calls == 1
@@ -655,7 +650,7 @@ def test_provider_call_refuses_client_with_hidden_retries() -> None:
     )
 
     with pytest.raises(CanaryError, match="PROVIDER_RETRIES_MUST_BE_DISABLED"):
-        factory.clients_for(None).dialogue.complete_structured(object())  # type: ignore[arg-type]
+        _budgeted_clients(factory).dialogue.complete_structured(object())  # type: ignore[arg-type]
 
     assert factory.call_count == 0
     assert delegate_client.calls == 0

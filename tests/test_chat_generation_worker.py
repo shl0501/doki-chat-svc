@@ -21,6 +21,7 @@ from relationship_quest_chat.adapters.llm.stub import (
 )
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
 from relationship_quest_chat.application.safety import (
@@ -29,6 +30,7 @@ from relationship_quest_chat.application.safety import (
     SafetyAction,
     SafetyDecision,
 )
+from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
 from relationship_quest_chat.chat_generation_worker import loop as worker_loop
 from relationship_quest_chat.chat_generation_worker.dialogue import (
     GeneratedTurnText,
@@ -81,6 +83,136 @@ _ROUND_TRIP_DIALOGUE = "안녕하세요. 오늘 날씨 좋네요."
 _ROUND_TRIP_SEGMENTS = ("안녕하세요.", "오늘 날씨 좋네요.")
 
 
+def test_pipeline_text_generator_builds_from_the_persisted_bundle_only() -> None:
+    """A restarted worker must not need a live content pointer or source."""
+
+    content = SimpleNamespace(
+        ref=SimpleNamespace(
+            character_version_id=11,
+            chapter_version_id=22,
+            generation_profile_version_id=33,
+        )
+    )
+    pipeline = object()
+
+    class Factory:
+        user_display_name = "차성우"
+
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def make(self, **kwargs):
+            self.calls.append(kwargs)
+            return pipeline
+
+    factory = Factory()
+    generator = PipelineTextGenerator(object(), factory)
+
+    selected = generator._pipeline_for(SimpleNamespace(content=content), ())
+
+    assert selected is pipeline
+    assert factory.calls == [{"content": content, "prior_archives": ()}]
+
+
+def test_assessment_worker_builds_from_the_persisted_bundle_only() -> None:
+    """Assessment rehydration must use the same immutable run bundle after restart."""
+
+    content = SimpleNamespace(
+        ref=SimpleNamespace(
+            character_version_id=11,
+            chapter_version_id=22,
+            generation_profile_version_id=33,
+        )
+    )
+    pipeline = object()
+
+    class Factory:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def make(self, **kwargs):
+            self.calls.append(kwargs)
+            return pipeline
+
+    factory = Factory()
+    worker = AssessmentWorker(repository=object(), pipeline_factory=factory)
+
+    selected = worker._pipeline_for(SimpleNamespace(content=content), ())
+
+    assert selected is pipeline
+    assert factory.calls == [{"content": content, "prior_archives": ()}]
+
+
+def test_worker_pipeline_cache_uses_version_ids_and_archive_digest_only() -> None:
+    """Publishing a new head cannot replace a cached run pipeline; transcript changes can."""
+
+    class Factory:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def make(self, **_kwargs):
+            self.calls += 1
+            return object()
+
+    ref = SimpleNamespace(
+        character_version_id=11,
+        chapter_version_id=22,
+        generation_profile_version_id=33,
+    )
+    factory = Factory()
+    generator = PipelineTextGenerator(object(), factory)
+    persisted = SimpleNamespace(content=SimpleNamespace(ref=ref))
+
+    first = generator._pipeline_for(persisted, ())
+    after_head_publish = generator._pipeline_for(persisted, ())
+    after_archive_change = generator._pipeline_for(
+        persisted,
+        (SimpleNamespace(digest="archive-digest-v2"),),
+    )
+
+    assert after_head_publish is first
+    assert after_archive_change is not first
+    assert factory.calls == 2
+
+
+def test_generation_content_corruption_is_terminal_without_provider_retry(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Malformed pinned content must not be reported or retried as provider I/O."""
+
+    class CorruptText:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(self, *_args, **_kwargs):
+            self.calls += 1
+            raise ContentReleaseInvalid("corrupt pinned bundle")
+
+    repository = _repository_with_job(tts_client_id=None)
+    text = CorruptText()
+    caplog.set_level("INFO")
+
+    GenerationWorker(
+        repository,
+        text=text,
+        tts=FakeTts("audio"),
+        media=FakeMedia("video/1"),
+        text_only_beta=True,
+        max_attempts=3,
+        backoff_base_seconds=0,
+    ).run_once()
+
+    assert text.calls == 1
+    assert repository.generation_events_after("run_1", after_event_id=0)[-1].payload[
+        "retryable"
+    ] is False
+    assert [
+        payload
+        for payload in _operational_payloads(caplog)
+        if payload["event"] == "provider.failed"
+    ] == []
+
+
 def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
     payloads: list[dict[str, object]] = []
     for record in caplog.records:
@@ -103,7 +235,6 @@ def test_pipeline_text_generator_streams_dialogue_and_never_calls_assessor() -> 
     generated = PipelineTextGenerator(
         repository,
         factory,
-        FileContentSource(_DATA),
     ).generate(
         GenerationJob(
             job_id="gen_1",
@@ -140,7 +271,6 @@ def test_pipeline_text_generator_carries_native_stream_telemetry() -> None:
     generated = PipelineTextGenerator(
         _repository_with_job(),
         ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
-        FileContentSource(_DATA),
     ).generate(
         GenerationJob(
             job_id="gen_1",
@@ -186,9 +316,8 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 
     settings = Settings()
     engine = object()
-    content_source = object()
     roles: list[object] = []
-    repository_calls: list[tuple[object, object]] = []
+    repository_calls: list[object] = []
     captured: dict[str, object] = {}
     monkeypatch.setattr(entrypoint.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(
@@ -206,13 +335,10 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
         "build_postgres_engine",
         lambda received, *, role: roles.append((received, role)) or engine,
     )
-    monkeypatch.setattr(entrypoint, "PostgresContentSource", lambda received: content_source)
     monkeypatch.setattr(
         entrypoint,
         "PostgresChapterRunRepository",
-        lambda received, *, content_source: (
-            repository_calls.append((received, content_source)) or object()
-        ),
+        lambda received: repository_calls.append(received) or object(),
     )
 
     def fake_worker(*args, **kwargs):
@@ -234,7 +360,7 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 
     assert entrypoint.main(["--once"]) == 0
     assert roles == [(settings, "runtime")]
-    assert repository_calls == [(engine, content_source)]
+    assert repository_calls == [engine]
     assert captured["max_in_flight"] == 32
     assert captured["generated_session_opening_enabled"] is True
     # RQC_TTS_DISPATCH_MODE reaches the worker; a default here would silently pin
@@ -640,7 +766,6 @@ def _create_canonical_run(
 ) -> None:
     RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        content_source=source,
         repository=repository,
         generated_session_opening_enabled=generated_session_opening_enabled,
     ).create(
@@ -849,7 +974,7 @@ class _FixedRoleClientFactory:
     def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, _bundle: object) -> RoleClients:
+    def clients_for(self, **_kwargs: object) -> RoleClients:
         return self._clients
 
 
@@ -862,27 +987,28 @@ class _RoundTripPipelineFactory:
             assessor=StubStructuredAuthorClient([]),
             final=StubStructuredAuthorClient([]),
         )
-        self._delegate = PipelineFactory(
-            _FixedRoleClientFactory(clients),
-            content_source=FileContentSource(_DATA),
-        )
+        self._delegate = PipelineFactory(_FixedRoleClientFactory(clients))
         self._text_bundle = text_bundle
 
     @property
     def user_display_name(self) -> str:
         return self._delegate.user_display_name
 
-    def persona_for(self, persona_revision: str):
-        return self._delegate.persona_for(persona_revision)
-
     def make(self, **kwargs):
         if self._text_bundle:
-            bundle = kwargs["prompt_bundle"]
-            kwargs["prompt_bundle"] = replace(
-                bundle,
-                dialogue=replace(
-                    bundle.dialogue,
-                    response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+            content = kwargs["content"]
+            bundle = content.chapter.prompt_bundle
+            kwargs["content"] = replace(
+                content,
+                chapter=replace(
+                    content.chapter,
+                    prompt_bundle=replace(
+                        bundle,
+                        dialogue=replace(
+                            bundle.dialogue,
+                            response_schema_version=CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
+                        ),
+                    ),
                 ),
             )
         return self._delegate.make(**kwargs)
@@ -893,7 +1019,7 @@ def _run_worker_round_trip(
 ) -> InMemoryChapterRunRepository:
     repository = _repository_with_job(tts_client_id=None)
     factory = _RoundTripPipelineFactory(dialogue_client, text_bundle=text_bundle)
-    text = PipelineTextGenerator(repository, factory, FileContentSource(_DATA))
+    text = PipelineTextGenerator(repository, factory)
 
     processed = GenerationWorker(
         repository,
@@ -957,7 +1083,7 @@ def test_generation_worker_text_path_rejects_json_envelope_without_repair() -> N
     dialogue_client = StubTextAuthorClient([invalid, invalid])
     repository = _repository_with_job()
     factory = _RoundTripPipelineFactory(dialogue_client, text_bundle=True)
-    text = PipelineTextGenerator(repository, factory, FileContentSource(_DATA))
+    text = PipelineTextGenerator(repository, factory)
     tts = FakeTts("audio")
 
     processed = GenerationWorker(
@@ -2209,7 +2335,6 @@ def test_pipeline_text_generator_returns_validated_dialogue_after_repair() -> No
     generated = PipelineTextGenerator(
         repository,
         ScriptedPipelineFactory(pipeline, user_display_name="차성우"),
-        FileContentSource(_DATA),
     ).generate(
         GenerationJob(
             job_id="gen_1",

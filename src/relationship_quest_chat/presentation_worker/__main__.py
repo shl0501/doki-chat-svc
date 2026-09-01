@@ -8,7 +8,6 @@ import sys
 import sqlalchemy as sa
 from alembic.util.exc import CommandError
 
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.outbound.vod import vod_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
@@ -36,7 +35,7 @@ def _check(settings: RuntimeSettings) -> int:
     engine: sa.Engine | None = None
     try:
         engine = build_postgres_engine(settings, role="runtime")
-        check_worker_dependencies(engine, content_source=PostgresContentSource(engine))
+        check_worker_dependencies(engine)
         return 0
     except (CommandError, RuntimeError, sa.exc.SQLAlchemyError) as exc:
         print(str(exc), file=sys.stderr)
@@ -48,8 +47,7 @@ def _check(settings: RuntimeSettings) -> int:
 
 async def _run(args, settings) -> int:
     engine = build_postgres_engine(settings, role="runtime")
-    source = PostgresContentSource(engine)
-    repo = PostgresChapterRunRepository(engine, content_source=source)
+    repo = PostgresChapterRunRepository(engine)
     worker = PresentationWorker(
         repo,
         tts=tts_client_for(

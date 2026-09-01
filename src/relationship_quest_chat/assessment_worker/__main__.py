@@ -22,7 +22,6 @@ import threading
 import sqlalchemy as sa
 from alembic.util.exc import CommandError
 
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.storage.postgres.engine import (
     build_postgres_engine,
@@ -71,24 +70,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = RuntimeSettings.from_env()
         settings.validate_worker()
-        # app.py의 _build_default_store()와 같은 모양이다 — content_source 하나를
-        # repository와 role client 배선 양쪽에 공유한다(§9.6).
+        # API처럼 하나의 runtime engine을 저장소와 pinned content 재수화에 공유한다.
         engine = build_postgres_engine(settings, role="runtime")
-        content_source = PostgresContentSource(engine)
         if args.check:
             try:
-                _check_worker_dependencies(engine, content_source=content_source)
+                _check_worker_dependencies(engine)
                 LOGGER.info("worker dependency check passed")
                 return 0
             finally:
                 engine.dispose()
                 engine = None
-        repository = PostgresChapterRunRepository(engine, content_source=content_source)
+        repository = PostgresChapterRunRepository(engine)
         # `EnvRoleClientFactory`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
-        pipeline_factory = PipelineFactory(
-            EnvRoleClientFactory(content_source), content_source=content_source
-        )
+        pipeline_factory = PipelineFactory(EnvRoleClientFactory())
     except (CommandError, RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
         if engine is not None:
             engine.dispose()
@@ -99,7 +94,6 @@ def main(argv: list[str] | None = None) -> int:
         repository=repository,
         pipeline_factory=pipeline_factory,
         config=WorkerConfig.from_settings(settings),
-        content_source=content_source,
     )
     if args.once:
         processed = worker.run_once()

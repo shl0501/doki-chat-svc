@@ -28,7 +28,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0020_uid_runtime_identity"
+EXPECTED_MIGRATION_REVISION = "0001_initial_schema"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"
@@ -280,23 +280,31 @@ def _verify_invariants(
             revision = connection.execute(
                 sa.text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-            settlements = connection.execute(
-                sa.text("SELECT count(*) FROM runtime.settlements")
+            snapshots = connection.execute(
+                sa.text("SELECT count(*) FROM runtime.run_content_snapshots")
             ).scalar_one()
-            active_quests = connection.execute(
+            character_memberships = connection.execute(
                 sa.text(
-                    "SELECT count(*) FROM content.content_pointers "
-                    "WHERE kind = 'quest' AND state = 'ACTIVE'"
+                    "SELECT count(*) FROM content.release_characters rc "
+                    "JOIN content.content_release_head h ON h.release_id = rc.release_id"
+                )
+            ).scalar_one()
+            chapter_memberships = connection.execute(
+                sa.text(
+                    "SELECT count(*) FROM content.release_chapters rc "
+                    "JOIN content.content_release_head h ON h.release_id = rc.release_id"
                 )
             ).scalar_one()
         if revision != EXPECTED_MIGRATION_REVISION:
             raise CanaryResetError(
                 f"invariant failed: alembic_version is not {EXPECTED_MIGRATION_REVISION}"
             )
-        if int(settlements) != 0:
-            raise CanaryResetError("invariant failed: runtime.settlements is not empty")
-        if int(active_quests) <= 0:
-            raise CanaryResetError("invariant failed: content.content_pointers has no ACTIVE quest")
+        if int(snapshots) != 0:
+            raise CanaryResetError("invariant failed: runtime.run_content_snapshots is not empty")
+        if int(character_memberships) <= 0:
+            raise CanaryResetError("invariant failed: release head has no characters")
+        if int(chapter_memberships) <= 0:
+            raise CanaryResetError("invariant failed: release head has no chapters")
     finally:
         engine.dispose()
 

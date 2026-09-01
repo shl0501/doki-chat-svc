@@ -56,15 +56,11 @@ from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterRuntimeViolation,
 )
-from relationship_quest_chat.application.errors import RuntimeUseCaseError
+from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest,
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.operations.events import (
     emit_operational_event,
@@ -73,14 +69,15 @@ from relationship_quest_chat.operations.events import (
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
+    ChapterRepositoryError,
     ChapterRunRepository,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     PersistedRun,
     StaleAssessmentClaim,
     UnknownRun,
+    validate_run_content_bundle,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
 if TYPE_CHECKING:
     from relationship_quest_chat.config import RuntimeSettings
@@ -138,7 +135,6 @@ class AssessmentWorker:
         *,
         repository: ChapterRunRepository,
         pipeline_factory: PipelineFactory,
-        content_source: ContentDefinitionSource,
         # B008 is a false positive for a frozen dataclass: the default is an immutable
         # value, not per-call mutable state, and every worker shares it harmlessly.
         config: WorkerConfig = WorkerConfig(),  # noqa: B008
@@ -146,7 +142,6 @@ class AssessmentWorker:
     ) -> None:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
-        self._content_source = content_source
         self._config = config
         self._clock = clock
         self._runtime = ChapterRuntime()
@@ -300,9 +295,17 @@ class AssessmentWorker:
             LOGGER.error("assessment job references an unknown run: %s", job.run_id)
             self._fail(job, retry_delay_seconds=None)
             return
+        except (ContentReleaseInvalid, ChapterRepositoryError):
+            LOGGER.error("assessment job has corrupt pinned content: %s", job.run_id)
+            self._fail(job, retry_delay_seconds=None)
+            return
 
         try:
             assessment, rules = self._assess(persisted, job.turn_no)
+        except ContentReleaseInvalid:
+            LOGGER.error("assessment job has corrupt pinned content: %s", job.run_id)
+            self._fail(job, retry_delay_seconds=None)
+            return
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
             # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
             # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
@@ -433,6 +436,19 @@ class AssessmentWorker:
     def _assess(
         self, persisted: PersistedRun, turn_no: int
     ) -> tuple[TurnAssessment, RelationshipRuleSet]:
+        try:
+            validate_run_content_bundle(
+                character_uid=persisted.character_uid,
+                chapter_uid=persisted.chapter_uid,
+                content=persisted.content,
+            )
+            if (
+                persisted.content.chapter.contract.chapter_key
+                != persisted.snapshot.contract.chapter_key
+            ):
+                raise ChapterRepositoryError("run content contract differs from snapshot")
+        except ChapterRepositoryError as exc:
+            raise ContentReleaseInvalid("pinned run content is invalid") from exc
         # 계보는 한 번만 걷는다 — prompt input과 파이프라인 키가 같은 아카이브를 쓴다.
         prior_archives = self._prior_archives(persisted)
         prompt_input = build_assessment_prompt_input(
@@ -445,8 +461,11 @@ class AssessmentWorker:
             ),
             prior_archives=prior_archives,
         )
-        pipeline = self._pipeline_for(persisted, prior_archives)
-        persona = self._pipeline_factory.persona_for(self._persona_revision(persisted))
+        try:
+            pipeline = self._pipeline_for(persisted, prior_archives)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ContentReleaseInvalid("pinned run content is invalid") from exc
+        persona = persisted.content.character.persona
         provider_started = self._clock()
         try:
             generated = pipeline.assess_turn(
@@ -559,54 +578,22 @@ class AssessmentWorker:
         살아 있는 provider 클라이언트는 저장 대상이 아니라 재구성 대상이다.
         """
 
-        pins = self._pins(persisted)
-        quest = resolve_quest(self._content_source, pins["quest"])
-        chapter_content = resolve_quest_chapter(self._content_source, quest, persisted.chapter_uid)
+        content = persisted.content
+        ref = content.ref
         key = (
-            self._persona_revision(persisted),
-            pins["relationship_profile"],
-            pins["chapter_asset"],
-            persisted.chapter_uid,
-            pins.get("chapter_definition", "legacy"),
-            pins.get("split_prompt_bundle", "legacy"),
-            tuple(f"{a.run_id}:{a.chapter_uid}:{len(a.messages)}" for a in archives),
+            ref.character_version_id,
+            ref.chapter_version_id,
+            ref.generation_profile_version_id,
+            tuple(archive.digest for archive in archives),
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
-                persona_revision=self._persona_revision(persisted),
-                profile_revision=pins["relationship_profile"],
-                character_uid=persisted.character_uid,
-                chapter_uid=persisted.chapter_uid,
-                chapter_key=chapter_content.definition.chapter_key,
-                assets=chapter_content.assets,
+                content=content,
                 prior_archives=archives,
-                contract=chapter_content.contract,
-                chapter_definition=chapter_content.definition,
-                prompt_bundle=chapter_content.prompt_bundle,
-                prompt_frame=chapter_content.prompt_frame,
-                required_predecessors=quest.predecessors(persisted.chapter_uid),
             )
             self._pipelines[key] = pipeline
         return pipeline
-
-    def _pins(self, persisted: PersistedRun) -> dict[str, str]:
-        """run이 pin한 콘텐츠 revision. pin 없는 행은 현행 pointer로 채우지 않는다."""
-
-        if not persisted.content_revisions:
-            raise RuntimeUseCaseError("run is missing required content pins")
-        pins = dict(persisted.content_revisions)
-        if not pins.get("quest") or not pins.get("chapter_definition"):
-            raise RuntimeUseCaseError("run is missing required content pins")
-        return pins
-
-    def _persona_revision(self, persisted: PersistedRun) -> str:
-        pins = self._pins(persisted)
-        quest_revision = pins["quest"]
-        return (
-            pins.get("persona")
-            or resolve_quest(self._content_source, quest_revision).persona_revision
-        )
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
