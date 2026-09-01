@@ -36,7 +36,7 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "set", "trace", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
+| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "voice_id", "trace", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 
 ## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
@@ -77,7 +77,7 @@ Content-Type: application/json
 
 {
   "text": "반가워요. 오늘 이야기 나눌 수 있어서 반가워요.",
-  "set": "1-ai",
+  "voice_id": "61a12029-bc92-4753-97b5-1eb3c71b962c",
   "trace": {
     "client_id": "cl_ab12cd",
     "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
@@ -90,12 +90,12 @@ Content-Type: application/json
 }
 ```
 
-- **Voice selection is the run's pinned `set`.** voice-service accepts direct set
-  only (its contract: "성우는 set 직접 지정으로만" — the 2026-08-18 wire note's
-  server-side character mapping was never implemented there). The
+- **Voice selection is sent as `voice_id`.** The run still stores the
+  platform-provided UUID in the legacy `chapter_runs.voice_set` column. Voice
+  names and legacy set aliases are not accepted by voice-service. The
   character→actor mapping's authority is the **platform api** (`voice.voice_set`),
-  which resolves it when opening the chapter session; chat-svc pins the value on
-  the run (`chapter_runs.voice_set`) and carries it verbatim. The nested `trace`
+  which reads it when opening the chapter session; chat-svc pins the UUID on the
+  run and carries it verbatim. The nested `trace`
   carries `client_id`, UUID `character_uid`, `user_id`, `run_id`, `turn_ref`, and
   `seq` for observability only; none selects a voice. chat-svc sends **no**
   `profile_id`; emotion is **not sent** either. voice-service splits `text` on

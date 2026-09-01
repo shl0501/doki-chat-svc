@@ -39,9 +39,9 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     operation="deliver_utterance",
     method="POST",
     path="/api/v1/tts/delivery/clients/{client_id}/utterances",
-    # `set`은 run에 pin된 보이스 세트다 — tts-svc는 set 직접 지정만 받는다(계약
-    # "성우는 set 직접 지정으로만"). trace는 라우팅이 아닌 관측 전용이다.
-    request_fields=("text", "set", "trace", "idempotency_key"),
+    # 내부 run 컬럼은 아직 `voice_set`이지만 새 voice-svc wire에서는 `voice_id`로 보낸다.
+    # trace는 라우팅이 아닌 관측 전용이다.
+    request_fields=("text", "voice_id", "trace", "idempotency_key"),
     response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
     wired=True,
 )

@@ -43,12 +43,13 @@ class LocalTtsClient:
 class HttpTtsClient:
     """POST one utterance (a sentence, or a whole line) for the app's voice channel.
 
-    Bearer token = voice-service `API_TOKEN`. The voice is the run's pinned
-    `voice_set` — resolved by the platform api (character→actor mapping's authority)
-    before the run was created and carried verbatim; tts-svc accepts direct `set`
-    only. No profile or emotion here (tts-svc classifies). run/turn/seq travel only
-    inside `idempotency_key`, which tts-svc echoes on the gateway frame —
-    voice-service drops unknown body fields silently.
+    Bearer token = voice-service `API_TOKEN`. `voice_set` is the legacy run column
+    populated by the platform api before the run is created; its value is a
+    canonical Voice UUID. On the wire it is sent as `voice_id`. Voice names and
+    legacy set aliases are not accepted by voice-service.
+    No profile or emotion is sent because voice-service classifies each line.
+    Run/turn/seq travel only inside `idempotency_key`, which tts-svc echoes on the
+    gateway frame — voice-service drops unknown body fields silently.
     """
 
     def __init__(
@@ -70,14 +71,14 @@ class HttpTtsClient:
             raise TtsHttpError("speak text must not be empty")
         channel = utterance.channel
         if channel.voice_set is None:
-            # tts-svc는 `set` 직접 지정만 받는다(계약: "성우는 set 직접 지정으로만").
+            # tts-svc는 `voice_id` 직접 지정만 받는다.
             # run에 pin된 세트가 없으면 400이 확정이므로 요청을 보내지 않고 같은
             # 실패 계약(자막 폴백)으로 떨어뜨린다 — 원인은 캐릭터→성우 매핑 미지정.
             raise TtsHttpError("voice channel has no voice_set pinned", status_code=None)
         payload = json.dumps(
             {
                 "text": spoken,
-                "set": channel.voice_set,
+                "voice_id": channel.voice_set,
                 "trace": {
                     "client_id": channel.client_id,
                     "character_uid": str(channel.character_uid),

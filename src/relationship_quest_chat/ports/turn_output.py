@@ -29,13 +29,13 @@ class VoiceChannel:
     """Where an utterance is spoken and as whom.
 
     `client_id` is the app's gateway channel id (`ttsClientId`, forwarded verbatim —
-    a capability, never logged). `voice_set` is the run's pinned voice-service set
-    ("1-ai" 등) — the character→actor mapping's authority is the platform api, which
-    resolves it before the run is created; chat-svc carries the value verbatim and
-    never picks a set or emotion itself. tts-svc accepts direct `set` only (its
-    contract: "성우는 set 직접 지정으로만"), so a channel without `voice_set` cannot
-    speak — dispatch degrades to the caption fallback. `character_uid` / `user_id`
-    remain for tracing.
+    a capability, never logged). `voice_set` is the legacy name of the run's pinned
+    voice column; its value is a canonical Voice UUID — the character→voice mapping's
+    authority is the platform api, which pins it before the run is created, and
+    chat-svc carries the value verbatim and never picks a voice or emotion itself.
+    On the wire it is sent as `voice_id`; voice-service accepts neither voice names
+    nor legacy set aliases, so a channel without `voice_set` cannot speak — dispatch
+    degrades to the caption fallback. `character_uid` / `user_id` remain for tracing.
     """
 
     client_id: str

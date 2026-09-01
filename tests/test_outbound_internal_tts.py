@@ -39,7 +39,7 @@ def _channel(**overrides) -> VoiceChannel:
         client_id="cl_ab12cd",
         character_uid=UUID("11111111-1111-4111-8111-111111111111"),
         user_id="user_alice",
-        voice_set="1-ai",
+        voice_set="61a12029-bc92-4753-97b5-1eb3c71b962c",
     )
     fields.update(overrides)
     return VoiceChannel(**fields)
@@ -61,7 +61,7 @@ def _utterance(channel: VoiceChannel | None = None, **overrides) -> TtsUtterance
 def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> None:
     """The wire is voice-service's `POST /tts/delivery/clients/:client_id/utterances`
     (server/docs/contract/v1.md): client id in the path, snake_case body, voice chosen
-    by the run's pinned `set` (voice-service accepts direct set only; the platform api
+    by the run's pinned voice identifier, sent as `voice_id` (the platform api
     resolved the character→actor mapping before the run existed). No emotion/profile —
     tts-svc classifies those itself. character_uid/user_id ride along for tracing."""
     assert TTS_DELIVER_UTTERANCE.service == "tts-svc"
@@ -70,7 +70,7 @@ def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> 
     assert TTS_DELIVER_UTTERANCE.path == "/api/v1/tts/delivery/clients/{client_id}/utterances"
     assert TTS_DELIVER_UTTERANCE.request_fields == (
         "text",
-        "set",
+        "voice_id",
         "trace",
         "idempotency_key",
     )
@@ -119,7 +119,7 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
         "method": "POST",
         "body": {
             "text": "반가워요.",
-            "set": "1-ai",
+            "voice_id": "61a12029-bc92-4753-97b5-1eb3c71b962c",
             "trace": {
                 "client_id": "cl_ab12cd",
                 "character_uid": "11111111-1111-4111-8111-111111111111",
@@ -209,7 +209,7 @@ def test_http_tts_keeps_run_turn_and_seq_only_inside_the_idempotency_key() -> No
     )
 
     body = seen["body"]
-    assert set(body) == {"text", "set", "trace", "idempotency_key"}
+    assert set(body) == {"text", "voice_id", "trace", "idempotency_key"}
     assert body["trace"] == {
         "client_id": "cl_ab12cd",
         "character_uid": "11111111-1111-4111-8111-111111111111",
@@ -253,7 +253,7 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
 
 
 def test_http_tts_refuses_a_channel_without_a_voice_set_without_calling_out() -> None:
-    """tts-svc는 `set` 직접 지정만 받는다 — pin이 없으면 400이 확정이므로 요청을
+    """tts-svc는 `voice_id` 직접 지정만 받는다 — pin이 없으면 400이 확정이므로 요청을
     보내지 않고 같은 실패 계약(자막 폴백)으로 떨어진다."""
     calls = 0
 
